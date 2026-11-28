@@ -176,25 +176,6 @@ impl MoleculeEditor {
         halogens
     }
 
-    /// Publishes restored chemistry, such as a native file's, with the
-    /// restore checks: at least one atom, one connected component, and valid
-    /// stereo. The set is fixed. A rule added to [`Self::finish`] later
-    /// applies to new drafts only, so a molecule an earlier Kekule published
-    /// keeps loading; editors repair such molecules instead.
-    pub(crate) fn finish_restored(self) -> Result<Molecule, MoleculePublicationError> {
-        if self.graph.atom_count() == 0 {
-            return Err(MoleculePublicationError::EmptyGraph);
-        }
-        if !self.graph.is_connected() {
-            let components = self.graph.connected_components().len();
-            return Err(MoleculePublicationError::Disconnected { components });
-        }
-        if let Some(issue) = stereo_violations(&self.graph).into_iter().next() {
-            return Err(MoleculePublicationError::InvalidStereo(issue));
-        }
-        Ok(self.publish_validated().0)
-    }
-
     fn publish(self) -> Result<(Molecule, SlotCompaction), MoleculePublicationError> {
         self.validate()?;
         Ok(self.publish_validated())

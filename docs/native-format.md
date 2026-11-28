@@ -29,8 +29,9 @@ API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
   Floating-point values are stored as their IEEE-754 bits, so coordinates come
   back bitwise identical (`-0.0` stays `-0.0`).
 - **Additive.** A file is a header and a sequence of tagged chunks. New data
-  is a new chunk, a new trailing field of a chunk, or a new issue kind. A
-  reader skips unknown ancillary chunks, unknown trailing bytes, and keeps
+  is a new chunk, a new trailing field of a chunk or entry, a new property
+  type, or a new issue kind. A reader skips unknown ancillary chunks, unknown
+  trailing bytes, and property values and columns of unknown types, and keeps
   unknown issues as they are. The version changes only for a real break.
 - **Restored, not republished.** Decoding rebuilds owners through a
   restore path that checks structure only: references, counts, codes, and
@@ -43,10 +44,13 @@ API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
 - **Bounded.** Declared counts are checked against `NativeReadOptions`
   limits (reported as `LimitExceeded`) before anything is allocated, and
   storage grows only as input bytes arrive, so a short input cannot allocate
-  much memory.
+  much memory. Dense property columns are the one exception; see
+  [Limits](#limits).
 - **Streaming.** The writer and reader work on `std::io::Write` and
   `std::io::Read`. The writer encodes through a staging buffer of at most
-  128 KiB and never holds the whole file. The reader reads exactly the bytes of one
+  128 KiB, plus the entry it is writing for a stereo element, issue,
+  alternate-location decision, polymer entity, or assembly, whose length
+  precedes its fields. It never holds the whole file. The reader reads exactly the bytes of one
   object, so several objects can follow each other in one stream. Neither
   buffers the caller's I/O: wrap an unbuffered file in `BufReader` or
   `BufWriter`.
@@ -78,17 +82,24 @@ These change the format without changing the version:
 - a new trailing field of a chunk or of a length-prefixed entry, with a
   stated default for files that lack it;
 - a new column of a columnar record, as a trailing field;
+- a new property value type, or a new field of `unit`;
 - a new issue kind;
 - a new object kind;
 - a new code of an enumerated field.
 
 An older reader skips an unknown ancillary chunk, ignores trailing bytes it
-does not know, and decodes an unknown issue kind as
-`StructureInterpretIssue::Unrecognized`. It rejects an unknown critical chunk
+does not know, drops property values and columns of a type it does not know,
+and decodes an unknown issue kind as
+`StructureInterpretIssue::Unrecognized`. It reports none of these. It rejects an unknown critical chunk
 ("written by a newer Kekule") and an unknown object kind. An unknown code of
 an enumerated field is rejected as an invalid value, so a new code makes the
 files that use it unreadable by older readers. A newer reader reads every
 older file, and gives each absent trailing field its stated default.
+
+An older reader assumes the default of every trailing field it does not know.
+A trailing field may therefore hold only data whose default an older reader
+may safely assume, such as an annotation it may drop. Data that changes the
+meaning of fields an older reader does know needs a new critical chunk.
 
 Fields of a chunk or entry are append-only. A field is never removed,
 reordered, or reinterpreted, and a tag or code is never reused. Shared field
@@ -124,7 +135,8 @@ cargo test -p kekule --test formats native_versions::record -- --ignored
 
 The fixtures live in `crates/kekule/tests/fixtures/native/`. The newest
 generation holds files of every object kind, every chunk, every issue kind,
-every enumerated code, and every optional branch. Hand-built files add an
+every enumerated code, every optional branch and mode, every packed width,
+and a chunk of several blocks. Hand-built files add an
 unknown ancillary chunk (skipped), an unknown critical chunk (refused), an
 unknown issue kind (kept as `Unrecognized` and written back unchanged),
 trailing bytes in a known chunk (ignored), and a file with the pre-release
@@ -230,7 +242,8 @@ topology            := molecule{d} TOPO
 
 `n` is the geometry count `SSET` states, and `d` the definition count `TOPO`
 states, at least one. A structure set stores either no reports or one per
-geometry, in geometry order. A structure with a report decodes as a
+geometry, in geometry order, as its `reports` flag states, so a set of no
+geometries keeps whether it is interpreted. A structure with a report decodes as a
 `StructureInterpretation`, a structure set with reports as a
 `StructureSetInterpretation`, and a structure set with `GEXT` as a
 `StructureSetDescription`. `GEXT` excludes reports.
@@ -259,10 +272,10 @@ A record repeated within a chunk is stored in one of two ways:
   records, is stored as entries. An entry is `length:u32 payload[length]`,
   and a variant entry is `code length:u32 payload[length]`. An entry's fields
   are append-only like a chunk's, and the reader skips trailing bytes it does
-  not know.
+  not know. An entry may hold entries; each lies within its parent's length.
 
-Stereo elements, issues, alternate-location decisions, polymer entities, and
-assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
+Stereo elements, property values and columns, units, issues,
+alternate-location decisions, polymer entities, and assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
 sites, report atoms and bonds, coordination records, weights, and cluster
 assignments are columns. A component that repeats at object level and can be
 large is a chunk of its own: each molecule definition, each geometry, and
@@ -314,21 +327,25 @@ is implied by group membership.
 ### Properties and units
 
 ```text
-owner      := entry_count:count (key:str value)[entry_count]
-value      := 0 bool | 1 i64 | 2 f64 unit | 3 str
-table      := row_count:count column_count:count column[column_count]
-column     := key:str type:u8 unit? present:bits(row_count) cell[populated]
-unit       := exponent:i32[7] scale:f64 symbol:opt str
+owner      := entry_count:count (key:str type:u8 length:u32 value)[entry_count]
+value      := bool | i64 | f64 unit | str            type 0, 1, 2, 3
+table      := row_count:count column_count:count
+              (key:str type:u8 length:u32 column)[column_count]
+column     := present:bits(row_count) cell[populated]           type 0, 1, 3
+            | unit present:bits(row_count) f64[populated]       type 2
+unit       := length:u32 exponent:i32[7] scale:f64 symbol:opt str
 ```
 
 Keys are valid `PropertyKey`s, strictly ascending in byte order within each
-owner or table. Column `type` is `0` bool (cells `bool`), `1` int (`i64`), `2`
-real (`unit` follows the type; cells `f64`), or `3` string (`str`). A stored
-column has at least one present cell. Unit exponents are in the order length,
-mass, time, temperature, amount, charge, angle; `scale` converts to SI. A
-symbol is restored when it names one of Kekule's unit constants with the same
-dimension and scale; any other symbol is dropped, which leaves the unit
-equal.
+owner or table, skipped entries included. `type` is `0` bool (cells `bool`),
+`1` int (`i64`), `2` real (`f64` in the `unit`), or `3` string (`str`). Each
+value and column is an entry of `length` bytes, and a reader skips one of a
+type it does not know. A stored column has at least one present cell. Unit
+exponents are in the order length, mass, time, temperature, amount, charge,
+angle; `scale` converts to SI. A unit is an entry too, so a new field of it
+is a trailing addition. The writer stores a symbol only when it names one of
+Kekule's unit constants of the same dimension and scale, and the reader
+restores exactly those, so equal units encode to equal bytes.
 
 ```text
 molecule_properties  := owner table(atoms) table(bonds)
@@ -363,10 +380,12 @@ exact and carries no model.
 A **revision** numbers one model's outputs. It starts at 1 and rises whenever
 the model's output changes for any input. Stored perception with an older or
 newer revision is still installed with the revision it records, so the
-installed provenance says which revision produced it. Consumers reuse an
-installed section only when its model, policy, and revision are what they
-would perceive themselves, so re-perception never mixes revisions silently
-(see [Restoring](#restoring)).
+installed provenance says which revision produced it. Consumers that
+perceive what is missing reuse an installed section only when its model,
+policy, and revision are what they would perceive themselves. Stepwise
+perception and consumers that require installed perception read stored
+sections as they are; perceive again to bring them to this Kekule's
+revisions.
 
 The writer stores every installed section by default. With
 `NativeWriteOptions::with_perception(false)` it stores only the valence
@@ -432,7 +451,7 @@ b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
 SSET         := owner geometry_count:count order columns:table(geometry_count)
-                sampling:opt sampling
+                sampling:opt sampling reports:bool
 order        := 0                                  (none)
               | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
                                                    (time)
@@ -594,10 +613,14 @@ issue        := kind:u16 length:u32 payload[length]
 ```
 
 A known kind reads its fields in the order below and ignores the payload's
-trailing bytes. An unknown kind decodes to
-`StructureInterpretIssue::Unrecognized { kind, bytes }`, which holds the
+trailing bytes. An unknown kind, or a known kind whose payload does not
+decode as that kind, decodes to
+`StructureInterpretIssue::Unrecognized { kind, bytes }`. It holds the
 payload, displays "An issue recorded by a newer Kekule.", and is written back
-unchanged. Kinds are dense from 0.
+unchanged. The writer refuses an `Unrecognized` issue whose payload decodes
+as its kind, since it would read back as that issue. A payload is bounded by
+the input bytes only; the checksum guards it against damage. Kinds are dense
+from 0.
 
 These field encodings recur:
 
@@ -673,20 +696,22 @@ These field encodings recur:
 ## Restoring
 
 The reader rebuilds every owner through a crate-private restore path, not
-through `MoleculeEditor` or `TopologyBuilder` publication. The restore path
-checks structure only: that references are in range, counts agree, codes are
-known, lists are permutations where they must be, values are finite where
-the type requires it, and whatever else the in-memory types need so that no
-later use can panic. It applies no chemistry policy: normalization and
+through `MoleculeEditor` or `TopologyBuilder` publication. The decoder checks
+each field as it reads it: codes are known, values are in range and finite
+where the type requires it, counts agree, and limits hold. The restore module
+([`io/native/restore.rs`](../crates/kekule/src/io/native/restore.rs)) then
+makes the fixed set of checks of how a molecule's or topology's parts relate,
+listed below. Neither applies chemistry policy: normalization and
 publication rules such as the oxohalogen form apply only in editors and
-importers. It brings stored stereo into its canonical form, which never
-rejects; when that changes an element, stored perception is discarded, as
-publication discards it. It rewrites nothing else. Any failure is a
-`diagnostics::FormatError` with `Format::Native`, never a panic.
+importers. Restoring brings stored stereo into its canonical form, which
+never rejects; when that changes an element, the stored CIP descriptors are
+discarded, as an edit discards them. It rewrites nothing else. Any failure is
+a `diagnostics::FormatError` with `Format::Native`, never a panic.
 
-The checks are frozen. A test lists every check the restore path makes;
-removing a check is allowed, and adding one is a format break, so the set of
-files a reader accepts never shrinks.
+The checks are frozen. Removing a check is allowed, and adding one is a
+format break, so the set of files a reader accepts never shrinks. A test
+rejects one case for each restore check below and accepts the case at each
+check's boundary.
 
 A restored molecule may hold chemistry today's editors reject, such as an
 unnormalized oxohalogen. It reads, writes, and perceives like any molecule.
@@ -695,34 +720,74 @@ change, make editors repair molecules restored from older files, by
 normalizing or pruning what the rule rejects. It must never make them fail
 to load or fail to publish.
 
+Restore checks:
+
+| Part | A restored owner is rejected when |
+| --- | --- |
+| Molecule | it has no atoms |
+| | a bond names an atom past the molecule's atoms |
+| | a bond joins an atom to itself |
+| | two bonds join the same two atoms |
+| | a mode-`1` adjacency list is not a permutation of its atom's bonds |
+| | it has more than one component |
+| Stereo | an element names an atom past the molecule's atoms |
+| | an element names a bond past the molecule's bonds |
+| | two elements share a focus |
+| | a tetrahedral element lists a carrier twice |
+| | a tetrahedral carrier atom is not bonded to the center |
+| | a neighbor of a tetrahedral center is none of its carriers |
+| | a center's fixed hydrogen count differs from its implicit-hydrogen carriers |
+| | a double-bond element's bond is not double |
+| | a double-bond element's focus atoms are not its bond's ends |
+| | a double-bond carrier is a lone pair |
+| | a double-bond carrier is the other focus atom |
+| | a double-bond carrier atom is not bonded to its endpoint |
+| | an implicit-hydrogen carrier's endpoint has a fixed count of zero |
+| | a double-bond endpoint or an axis end has more than two substituents |
+| | an axis carrier is not an atom |
+| | an axis carrier is bonded to neither axis end, or to both |
+| | both axis carriers are on the same end |
+| Stereo groups | a group has no members |
+| | a group names an element past the molecule's elements |
+| | a group lists a member twice |
+| | an element is a member of two groups |
+| Topology | it has no instances |
+| | an instance names a definition past the stored definitions |
+| | a definition has no instance |
+| | a mode-`1` atom order has another length than the instances' atoms |
+| | a mode-`1` atom order names an atom no instance holds |
+| | a mode-`1` atom order lists an atom twice |
+| | the chains, residues, and sites do not form a hierarchy: a list names a missing node, a residue or site is listed twice or by no parent, an atom is placed twice, or the hierarchy exceeds its capacity |
+| | a site places an atom no instance holds |
+
+Decoder checks:
+
 | Owner | Checks |
 | --- | --- |
-| Molecule | At least one atom. Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Bond endpoints are atoms of the molecule and differ, and at most one bond joins two atoms. Known bond orders. Mode-`1` adjacency lists a permutation of each atom's incident bonds. The graph is connected. |
-| Stereo | Every element's atoms, bond, and carrier atoms exist. At most one element per focus. Tetrahedral: four distinct carriers, each adjacent to the center or implicit, and every neighbor of the center among them; with a fixed hydrogen count, as many implicit-hydrogen carriers as the count. Double bond: the bond is double and its endpoints are the focus atoms; each carrier is adjacent to its endpoint, is not the other endpoint, and is an atom or an implicit hydrogen, and an implicit-hydrogen carrier's endpoint has no fixed count of zero; each endpoint has at most two substituents. Axis: both carriers are atoms, one adjacent to each axis end, and each end has at most two substituents. Groups are nonempty, list each member once, name existing elements, and agree with each element's group. |
-| Properties | Valid, strictly ascending keys. Known value and column types. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
-| Topology | At least one instance. Every instance names a stored definition, and every definition has an instance. A mode-`1` atom order is a permutation of the instances' atoms. Each residue belongs to exactly one chain and each site to exactly one residue. Every site names an existing atom, at most once. Known class codes. |
+| Molecule | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. |
+| Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
+| Topology | Known class codes. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
-| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Reports, when stored, number one per geometry. |
+| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Reports, when the set states them, number one per geometry; a description states none. |
 | Weights | Finite log weights. A stated temperature finite and positive. |
 | Clustering | Every assigned cluster is stored; every representative is a geometry of its own cluster. |
-| Report | Known codes. Dictionary indices name table values. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
+| Report | Known codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
 Stored perception is checked against the decoded graph section by section,
 in chunk order: references in range, ring sets of simple cycles that agree
 with ring membership, conjugation and resonance consistent with aromaticity,
 inferred hydrogens only on atoms whose count is inferred, and CIP descriptors
-of the kind of their element. A section that fails, holds an unknown code, or
-cannot be decoded is discarded, together with the sections that depend on it
-(conjugation and resonance on aromaticity). Limit and I/O failures still
-fail the read. These checks read only stored values, so a later model or revision
-cannot make them fail; a discarded section is perceived again on demand.
+of the kind of their element. Each ring or resonance group lists at most the
+molecule's atoms and bonds; the lists together are bounded by the input
+bytes. A section that fails, holds an unknown code, or cannot be decoded is
+discarded, together with the sections that depend on it (conjugation and
+resonance on aromaticity). Limit and I/O failures still fail the read. These
+checks read only stored values, so a later model or revision cannot make them
+fail; a discarded section is perceived again on demand.
 
-A restored definition counts as perceived by the default profile when its
-installed sections are exactly those the default profile installs, with the
-profile's models and policies at their current revisions. Topology
-perception then shares it, as it shares definitions an edit left untouched.
-A definition with any other revision is perceived again whole, so a perceived
-topology never mixes revisions.
+Stored perception is installed as stored. A restored definition never counts
+as perceived by the default profile, so `Topology::perceived()` perceives it
+again whole, and a perceived topology never mixes revisions.
 
 ## Limits
 
@@ -740,6 +805,16 @@ few input bytes into many atoms by instantiating a large definition many
 times, so set `max_atoms` to what the caller can hold when decoding untrusted
 input.
 
+A dense property column allocates its rows when its presence bits are read:
+up to 24 bytes per row, and each row costs at least one input bit. A
+column's memory is therefore at most about 192 bytes per input byte, and
+its rows are capped by the atom, bond, geometry, and item limits of its
+table's scope. An issue payload is bounded by the input bytes only.
+
+The writer does not apply read limits. They bound a reader's resources, a
+caller may raise them, and a file beyond the defaults is valid. A read that
+exceeds one names the limit, so the caller can raise it.
+
 ## Identifiers
 
 An identifier is a position in the stored owner. `AtomId`, `BondId`,
@@ -751,7 +826,8 @@ restored with `new(raw)`. `InstanceAtomId` and `InstanceBondId` encode as
 low 32 bits, restored with `from_bits`. These encodings are frozen.
 
 Decoding and encoding never change an identifier: a decoded owner has the
-IDs of the owner that was written. An edit changes them, and its
-correspondence maps old IDs to new ones. Interpreting a source file again may
+IDs of the owner that was written. An edit changes them. A molecule edit's
+correspondence maps old atoms, bonds, stereo elements, and stereo groups to
+new ones; a topology edit's maps atoms, bonds, residues, and chains only. Interpreting a source file again may
 give other IDs. An identifier is meaningful only against the owner it was
 taken from or that owner's native round trip.

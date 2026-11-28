@@ -16,7 +16,9 @@ pub fn write<'a>(
 }
 
 /// Encodes one object into `writer`, staging output through a buffer of
-/// at most 128 KiB rather than holding the whole encoding.
+/// at most 128 KiB, plus the entry being written for a stereo element,
+/// issue, alternate-location decision, polymer entity, or assembly, rather
+/// than holding the whole encoding.
 ///
 /// # Errors
 ///
@@ -24,7 +26,8 @@ pub fn write<'a>(
 /// [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io) when
 /// `writer` fails, or
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
-/// when a list or string is too long for its 32-bit length field.
+/// when a list or string is too long for its 32-bit length field, or an
+/// unrecognized issue holds fields that decode as its kind.
 pub fn write_to<'a>(
     writer: &mut impl std::io::Write,
     source: impl Into<NativeSource<'a>>,

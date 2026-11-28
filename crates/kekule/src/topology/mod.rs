@@ -95,7 +95,6 @@ pub(crate) use hierarchy::{
 use hierarchy_index::HierarchyIndex;
 pub(crate) use hierarchy_index::SiteNames;
 pub use perception::TopologyPerceptionError;
-pub(crate) use reconstruct::{RawDefinition, TopologyParts};
 pub(crate) use selection::{expand_mask, Expansion};
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionError};
 pub use transform::{TopologySubset, TopologySubsetCorrespondence, TopologySubsetError};
@@ -275,8 +274,10 @@ impl<C: Copy> ClassAssignment<C> {
 /// [`Topology::atom_index`].
 ///
 /// Every ID of a topology is a position in it. Native decoding and encoding
-/// keep it. An edit may change it, and the edit's correspondence maps old IDs
-/// to new ones. Interpreting a source again may give other IDs.
+/// keep it. An edit may change it. The edit's
+/// [`EditCorrespondence`](edit::EditCorrespondence) maps atoms, bonds,
+/// residues, and chains to the published ones; other IDs have no map.
+/// Interpreting a source again may give other IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstanceAtomId {
     molecule: MoleculeInstanceId,

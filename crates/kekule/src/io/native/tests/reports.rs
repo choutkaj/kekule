@@ -958,6 +958,84 @@ fn issues_of_unknown_kinds_are_kept_as_stored() {
 }
 
 #[test]
+fn issues_whose_fields_do_not_decode_are_kept_as_stored() {
+    let (structure, _) = parts();
+    let report = report(true);
+    let bytes = native::write(
+        NativeSource::interpreted_structure(&structure, &report),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    // `CoordinateModelIgnored` fields read as `EntityTypeInferred` give an
+    // entity kind code past the known ones, the low byte of the row count.
+    let name = find(&bytes, b"QQQQ") - 4;
+    let kind = name - 6;
+    let length = u32::from_le_bytes(bytes[kind + 2..name].try_into().unwrap()) as usize;
+    let fields = bytes[name..name + length].to_vec();
+    assert_eq!(fields[8], 1_632u16.to_le_bytes()[0]);
+    let mut patched = bytes.clone();
+    patched[kind..kind + 2].copy_from_slice(&0u16.to_le_bytes());
+    let patched = resealed(patched);
+    let decoded = read(&patched).unwrap().into_interpretation().unwrap();
+    let unrecognized = StructureInterpretIssue::Unrecognized {
+        kind: 0,
+        bytes: fields.clone(),
+    };
+    assert!(decoded.report().issues().contains(&unrecognized));
+    let again = native::write(&decoded, NativeWriteOptions::default()).unwrap();
+    assert!(again == patched, "the issue is written back unchanged");
+
+    // An unrecognized issue whose fields decode as its kind would read back
+    // as that issue, so the writer refuses it.
+    let mut known = report.clone();
+    known.issues.push(StructureInterpretIssue::Unrecognized {
+        kind: 5,
+        bytes: fields,
+    });
+    let error = native::write(
+        NativeSource::interpreted_structure(&structure, &known),
+        NativeWriteOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("An unrecognized issue of kind 5 holds fields that decode as that kind."),
+        "{error}"
+    );
+}
+
+#[test]
+fn unrecognized_issue_fields_are_bounded_by_the_input_only() {
+    let (structure, _) = parts();
+    let mut report = report(true);
+    let fields = vec![7; 10_000];
+    report.issues.push(StructureInterpretIssue::Unrecognized {
+        kind: 60_000,
+        bytes: fields.clone(),
+    });
+    let bytes = native::write(
+        NativeSource::interpreted_structure(&structure, &report),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let options = NativeReadOptions::default()
+        .with_max_string_bytes(1_000)
+        .unwrap();
+    let decoded = native::read(bytes.as_slice(), options)
+        .unwrap()
+        .into_interpretation()
+        .unwrap();
+    assert_eq!(decoded.report(), &report);
+    let short = NativeReadOptions::default()
+        .with_max_input_bytes(bytes.len() - 1)
+        .unwrap();
+    let error = native::read(bytes.as_slice(), short).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Limit, "{error}");
+}
+
+#[test]
 fn trailing_bytes_of_an_issue_are_skipped() {
     let (structure, _) = parts();
     let report = report(true);
@@ -1155,8 +1233,16 @@ fn issue_messages_have_no_double_spaces() {
 
 /// [`report`] with an issue of a kind this Kekule does not know: the report
 /// of the fixture `interpreted_structure_every_issue`.
+/// The report of `report(false)` with a source order past one byte, a bond
+/// of hydrogen name evidence to another instance's atom, and an issue of an
+/// unknown kind.
 fn every_issue_report() -> StructureInterpretationReport {
     let mut report = report(false);
+    report.instances[0].atoms[0].source_order = 300;
+    report.instances[1].bonds.push(BondProvenance {
+        atoms: [atom(1, 0), atom(0, 0)],
+        evidence: BondEvidence::HydrogenName,
+    });
     report.issues.push(StructureInterpretIssue::Unrecognized {
         kind: 60_000,
         bytes: b"fields of a newer issue".to_vec(),

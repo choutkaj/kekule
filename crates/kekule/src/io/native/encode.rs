@@ -37,7 +37,7 @@ use super::StructureSetDescription;
 use crate::clustering::Clustering;
 use crate::statistics::{WeightSource, Weights};
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
-use crate::units::{BaseDimension, Unit};
+use crate::units::{restorable_symbol, BaseDimension, Unit};
 
 mod report;
 
@@ -87,6 +87,7 @@ pub(crate) fn write_native_to<'a>(
         block: None,
         entry: None,
         spare_entry: Vec::new(),
+        written: 0,
     };
     encoder.header(source.kind())?;
     match source.content {
@@ -97,9 +98,9 @@ pub(crate) fn write_native_to<'a>(
             encoder.structure(structure)?;
             encoder.report(report)?;
         }
-        NativeContent::StructureSet(set) => encoder.structure_set(set)?,
+        NativeContent::StructureSet(set) => encoder.structure_set(set, false)?,
         NativeContent::InterpretedStructureSet(set, reports) => {
-            encoder.structure_set(set)?;
+            encoder.structure_set(set, true)?;
             for report in reports {
                 encoder.report(report)?;
             }
@@ -125,10 +126,12 @@ struct SetHead<'a> {
     order: Option<&'a Order>,
     columns: &'a PropertyTable<GeometryIndex>,
     sampling: Option<&'a Sampling>,
+    /// Whether one report per geometry follows the geometries.
+    reports: bool,
 }
 
 impl<'a> SetHead<'a> {
-    fn of_set(set: &'a StructureSet) -> Self {
+    fn of_set(set: &'a StructureSet, reports: bool) -> Self {
         Self {
             topology: set.topology(),
             properties: set.properties(),
@@ -136,6 +139,7 @@ impl<'a> SetHead<'a> {
             order: set.order(),
             columns: set.columns(),
             sampling: set.sampling(),
+            reports,
         }
     }
 
@@ -147,6 +151,7 @@ impl<'a> SetHead<'a> {
             order: description.order(),
             columns: description.columns(),
             sampling: description.sampling(),
+            reports: false,
         }
     }
 }
@@ -173,14 +178,22 @@ struct Encoder<'w, W: Write> {
     /// chunk.
     block: Option<usize>,
     /// The payload of an open entry, written with its length when the entry
-    /// closes. Entries do not nest.
+    /// closes. Buffered entries do not nest; a sized entry needs no buffer.
     entry: Option<Vec<u8>>,
     /// Storage of a closed entry, reused by the next.
     spare_entry: Vec<u8>,
+    /// Payload bytes written so far, to check sized entries.
+    written: usize,
 }
 
 fn unrepresentable(message: impl Into<String>) -> FormatError {
     FormatError::write(Format::Native, DiagnosticKind::Unsupported, message)
+}
+
+/// The payload length of a unit entry with `symbol`: seven exponents, the
+/// scale, and the symbol.
+fn unit_length(symbol: Option<&str>) -> usize {
+    4 * BASE_DIMENSIONS.len() + 8 + 4 + symbol.map_or(0, str::len)
 }
 
 /// The stored length of `value`, which must be below [`ABSENT_STRING`].
@@ -208,6 +221,7 @@ impl<W: Write> Encoder<'_, W> {
     /// Writes `bytes` to the open entry, to the open chunk's blocks, or, for
     /// the header and end marker, as they are.
     fn bytes(&mut self, bytes: &[u8]) -> Result {
+        self.written += bytes.len();
         if let Some(entry) = &mut self.entry {
             entry.extend_from_slice(bytes);
             return Ok(());
@@ -280,6 +294,23 @@ impl<W: Write> Encoder<'_, W> {
         self.bytes(&payload)?;
         payload.clear();
         self.spare_entry = payload;
+        Ok(())
+    }
+
+    /// Writes an entry whose payload, which `write` writes, is `length`
+    /// bytes long. The payload is not buffered, so sized entries nest and may
+    /// be large.
+    fn sized(&mut self, length: usize, write: impl FnOnce(&mut Self) -> Result) -> Result {
+        let stated = u32::try_from(length)
+            .map_err(|_| unrepresentable("An entry is too long for the native format."))?;
+        self.u32(stated)?;
+        let start = self.written;
+        write(self)?;
+        debug_assert_eq!(
+            self.written - start,
+            length,
+            "a sized entry states its length"
+        );
         Ok(())
     }
 
@@ -660,74 +691,99 @@ impl<W: Write> Encoder<'_, W> {
 
     // Properties.
 
+    /// A unit as an entry: its dimension, scale, and the symbol the reader
+    /// restores, if any.
     fn unit(&mut self, unit: Unit) -> Result {
-        let dimension = unit.dimension();
-        for base in BASE_DIMENSIONS {
-            self.i32(dimension.exponent(base))?;
-        }
-        self.f64(unit.scale())?;
-        self.opt_str(unit.symbol())
+        let symbol = restorable_symbol(unit);
+        self.sized(unit_length(symbol), |e| {
+            let dimension = unit.dimension();
+            for base in BASE_DIMENSIONS {
+                e.i32(dimension.exponent(base))?;
+            }
+            e.f64(unit.scale())?;
+            e.opt_str(symbol)
+        })
     }
 
+    /// Owner values: each a key, a type, and the value as an entry.
     fn owner(&mut self, owner: &OwnerProperties) -> Result {
         self.count(owner.len())?;
         for (key, value) in owner.iter() {
             self.str(key.as_str())?;
-            match value {
-                PropertyValue::Bool(value) => {
-                    self.u8(0)?;
-                    self.bool(*value)?;
-                }
-                PropertyValue::Int(value) => {
-                    self.u8(1)?;
-                    self.i64(*value)?;
-                }
+            let (code, length) = match value {
+                PropertyValue::Bool(_) => (0, 1),
+                PropertyValue::Int(_) => (1, 8),
+                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(restorable_symbol(*unit))),
+                PropertyValue::String(value) => (3, 4 + value.len()),
+            };
+            self.u8(code)?;
+            self.sized(length, |e| match value {
+                PropertyValue::Bool(value) => e.bool(*value),
+                PropertyValue::Int(value) => e.i64(*value),
                 PropertyValue::Real { value, unit } => {
-                    self.u8(2)?;
-                    self.f64(*value)?;
-                    self.unit(*unit)?;
+                    e.f64(*value)?;
+                    e.unit(*unit)
                 }
-                PropertyValue::String(value) => {
-                    self.u8(3)?;
-                    self.str(value)?;
-                }
-            }
+                PropertyValue::String(value) => e.str(value),
+            })?;
         }
         Ok(())
     }
 
+    /// A property table: its rows, then each column as a key, a type, and
+    /// the column as an entry.
     fn table<R: PropertyRow>(&mut self, table: &PropertyTable<R>) -> Result {
-        self.count(table.len())?;
+        let rows = table.len();
+        self.count(rows)?;
         self.count(table.iter().len())?;
+        let flags = rows.div_ceil(8);
         for (key, column) in table.iter() {
             self.str(key.as_str())?;
-            match column {
+            let (code, length) = match column {
+                PropertyColumn::Bool(values) => (0, flags + values.iter().flatten().count()),
+                PropertyColumn::Int(values) => (1, flags + 8 * values.iter().flatten().count()),
+                PropertyColumn::Real { unit, values } => (
+                    2,
+                    4 + unit_length(restorable_symbol(*unit))
+                        + flags
+                        + 8 * values.iter().flatten().count(),
+                ),
+                PropertyColumn::String(values) => (
+                    3,
+                    flags
+                        + values
+                            .iter()
+                            .flatten()
+                            .map(|value| 4 + value.len())
+                            .sum::<usize>(),
+                ),
+            };
+            self.u8(code)?;
+            self.sized(length, |e| match column {
                 PropertyColumn::Bool(values) => {
-                    self.u8(0)?;
-                    self.bits(values.iter().map(Option::is_some))?;
+                    e.bits(values.iter().map(Option::is_some))?;
                     for value in values.iter().flatten() {
-                        self.bool(*value)?;
+                        e.bool(*value)?;
                     }
+                    Ok(())
                 }
                 PropertyColumn::Int(values) => {
-                    self.u8(1)?;
-                    self.bits(values.iter().map(Option::is_some))?;
-                    self.records(values.iter().flatten().map(|value| value.to_le_bytes()))?;
+                    e.bits(values.iter().map(Option::is_some))?;
+                    e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
                 }
                 PropertyColumn::Real { unit, values } => {
-                    self.u8(2)?;
-                    self.unit(*unit)?;
-                    self.bits(values.iter().map(Option::is_some))?;
-                    self.records(values.iter().flatten().map(|value| value.to_le_bytes()))?;
+                    e.unit(*unit)?;
+                    e.bits(values.iter().map(Option::is_some))?;
+                    e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
                 }
                 PropertyColumn::String(values) => {
-                    self.u8(3)?;
-                    self.bits(values.iter().map(Option::is_some))?;
+                    e.bits(values.iter().map(Option::is_some))?;
                     for value in values.iter().flatten() {
-                        self.str(value)?;
+                        e.str(value)?;
                     }
+                    Ok(())
                 }
-            }
+            })?;
         }
         Ok(())
     }
@@ -912,8 +968,8 @@ impl<W: Write> Encoder<'_, W> {
 
     // Structure sets.
 
-    fn structure_set(&mut self, set: &StructureSet) -> Result {
-        self.structure_set_head(SetHead::of_set(set))?;
+    fn structure_set(&mut self, set: &StructureSet, reports: bool) -> Result {
+        self.structure_set_head(SetHead::of_set(set, reports))?;
         for geometry in set.iter().map(GeometryView::payload) {
             self.chunk(GEOM, |e| e.geometry(geometry))?;
         }
@@ -960,12 +1016,13 @@ impl<W: Write> Encoder<'_, W> {
         }
         self.table(head.columns)?;
         match head.sampling {
-            None => self.u8(0),
+            None => self.u8(0)?,
             Some(sampling) => {
                 self.u8(1)?;
-                self.sampling(sampling)
+                self.sampling(sampling)?;
             }
         }
+        self.bool(head.reports)
     }
 
     /// A set's sampling record: the state, the first step, and the named

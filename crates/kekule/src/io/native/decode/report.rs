@@ -19,7 +19,7 @@ use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
 
 /// The last issue kind this Kekule knows.
-const LAST_ISSUE_KIND: u16 = 52;
+pub(super) const LAST_ISSUE_KIND: u16 = 52;
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -134,7 +134,12 @@ impl<R: Read> Decoder<'_, R> {
     /// values and one index per row; absent values are rejected when
     /// `required`.
     fn dictionary_column(&mut self, rows: usize, required: bool) -> Result<Dictionary> {
-        let count = self.count(rows, Resource::Values)?;
+        let count = self.u32()? as usize;
+        if count > rows {
+            return Err(self.invalid(format!(
+                "A string column of {rows} rows has {count} distinct values."
+            )));
+        }
         let table = self.strings(count, required)?;
         let indices = self.packed(rows)?;
         if let Some(index) = indices.iter().find(|&&index| index >= count as u64) {
@@ -613,26 +618,21 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     /// One issue: its kind, then its fields as an entry. An issue of a kind
-    /// this Kekule does not know keeps its fields as stored.
+    /// this Kekule does not know, or whose fields do not decode as its kind,
+    /// keeps its fields as stored. The fields are bounded by the input only.
     fn issue(&mut self) -> Result<StructureInterpretIssue> {
         let kind = self.u16()?;
-        if kind > LAST_ISSUE_KIND {
-            let length = self.u32()? as usize;
-            let max = self.options.max_string_bytes();
-            if length > max {
-                return Err(self.limit(Resource::ValueBytes, max, length));
-            }
-            let mut bytes = Vec::with_capacity(length.min(super::CHUNK_BYTES));
-            self.chunks(length, |chunk| {
-                bytes.extend_from_slice(chunk);
-                Ok(())
-            })?;
-            return Ok(StructureInterpretIssue::Unrecognized { kind, bytes });
-        }
-        self.entry(|decoder| decoder.issue_fields(kind))
+        let length = self.u32()? as usize;
+        let mut bytes = Vec::with_capacity(length.min(super::CHUNK_BYTES));
+        self.chunks(length, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(super::known_issue(kind, &bytes)
+            .unwrap_or(StructureInterpretIssue::Unrecognized { kind, bytes }))
     }
 
-    fn issue_fields(&mut self, kind: u16) -> Result<StructureInterpretIssue> {
+    pub(super) fn issue_fields(&mut self, kind: u16) -> Result<StructureInterpretIssue> {
         use StructureInterpretIssue as Issue;
         Ok(match kind {
             0 => Issue::EntityTypeInferred {

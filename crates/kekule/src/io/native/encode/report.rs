@@ -431,8 +431,16 @@ impl<W: Write> Encoder<'_, W> {
     }
 
     /// One issue: its kind, then its fields as an entry. An unrecognized
-    /// issue is written back as it was read.
+    /// issue is written back as it was read, unless its fields decode as its
+    /// kind: it would read back as that issue.
     fn issue(&mut self, issue: &StructureInterpretIssue) -> Result {
+        if let StructureInterpretIssue::Unrecognized { kind, bytes } = issue {
+            if super::super::decode::known_issue(*kind, bytes).is_some() {
+                return Err(super::unrepresentable(format!(
+                    "An unrecognized issue of kind {kind} holds fields that decode as that kind."
+                )));
+            }
+        }
         self.u16(issue_kind(issue))?;
         self.entry(|e| e.issue_fields(issue))
     }

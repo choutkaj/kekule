@@ -123,9 +123,10 @@ the main branch migrates by the table under "From the SampleSet API".
   (`native::write_to`, `native::read`; format version 1, specified in
   `docs/native-format.md`).
 - A native file is a header and tagged chunks, so the format grows without a
-  new version: a reader skips unknown ancillary chunks and trailing fields,
-  refuses an unknown critical chunk as written by a newer Kekule
-  (`FormatErrorDetail::NativeChunk`), and keeps an issue of an unknown kind as
+  new version: a reader skips unknown ancillary chunks, trailing fields, and
+  property values and columns of unknown types, refuses an unknown critical
+  chunk as written by a newer Kekule (`FormatErrorDetail::NativeChunk`), and
+  keeps an issue of an unknown kind, or one whose fields do not decode, as
   `StructureInterpretIssue::Unrecognized`, written back unchanged. A newer
   version fails with `FormatErrorDetail::NativeVersion { found, oldest,
   newest }`, and the pre-release format with
@@ -133,13 +134,15 @@ the main branch migrates by the table under "From the SampleSet API".
   are tested.
 - Native decoding validates untrusted input within `NativeReadOptions` and
   fails with a `FormatError` of `Format::Native`, never a panic. It restores
-  molecules with a fixed set of structural checks, so a file that loads keeps
-  loading when publication rules tighten.
+  molecules and topologies with a fixed set of checks, so a file that loads
+  keeps loading when publication rules tighten.
 - Each perception section is stored with its model, policy, and revision
   (`revision()` on the models and installed sections,
   `CipPerception::REVISION`). A stored section that does not fit the decoded
-  molecule is discarded instead of failing the read, and analyses reuse an
-  installed section only at the revision they would perceive.
+  molecule is discarded instead of failing the read. Analyses that perceive
+  what is missing reuse an installed section only at the model, policy, and
+  revision they would perceive, and `Topology::perceived()` perceives
+  restored definitions again.
   `NativeWriteOptions::with_perception(false)` still stores valence.
 - Native files keep interpretation reports (`NativeSource::interpreted_structure`,
   `NativeObject::into_interpretation`) and sets described without their

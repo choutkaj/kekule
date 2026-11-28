@@ -6,7 +6,9 @@ use super::reports::{find, parts, read, report, resealed};
 use crate::clustering::Clustering;
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::Point3;
-use crate::native::{self, NativeSource, NativeWriteOptions, StructureSetDescription};
+use crate::native::{
+    self, NativeObject, NativeSource, NativeWriteOptions, StructureSetDescription,
+};
 use crate::statistics::Weights;
 use crate::structure::{Geometry, Order, Positions, StructureSet, TimeAxis};
 use crate::units::{Quantity, DEGREE, KELVIN, NANOMETER, PICOSECOND};
@@ -228,18 +230,25 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
     assert_eq!(bytes[12], 4);
     let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
     assert_eq!(plain[12], 4);
-    assert_eq!(bytes[..plain.len() - 8], plain[..plain.len() - 8]);
 
     // An empty column table follows the two steps, the absent sampling
-    // record's tag follows it, and the set chunk ends. The first geometry's
-    // chunk follows, its positions first.
+    // record's tag follows it, the reports flag ends the set record, and the
+    // set chunk ends. The first geometry's chunk follows, its positions
+    // first.
     let steps = find(&bytes, &STEPS[0].to_le_bytes());
     assert_eq!(bytes[steps + 8..steps + 16], STEPS[1].to_le_bytes());
     assert_eq!(bytes[steps + 16..steps + 20], 2u32.to_le_bytes(), "rows");
     assert_eq!(bytes[steps + 20..steps + 24], 0u32.to_le_bytes(), "columns");
     assert_eq!(bytes[steps + 24], 0, "no sampling record");
-    assert_eq!(bytes[steps + 25..steps + 29], 0u32.to_le_bytes(), "the end");
-    let geometry = steps + 29;
+    assert_eq!((bytes[steps + 25], plain[steps + 25]), (1, 0), "reports");
+    assert_eq!(bytes[steps + 26..steps + 30], 0u32.to_le_bytes(), "the end");
+    let flag = steps + 25;
+    assert_eq!(bytes[..flag], plain[..flag]);
+    assert_eq!(
+        bytes[flag + 1..plain.len() - 8],
+        plain[flag + 1..plain.len() - 8]
+    );
+    let geometry = steps + 30;
     assert_eq!(&bytes[geometry..geometry + 4], b"GEOM");
     let first = set.get(0).unwrap().positions().values().value()[0];
     let stored = [first.x, first.y, first.z]
@@ -249,13 +258,18 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
     assert_eq!(bytes[geometry + 8..geometry + 32], stored);
     // A description has no reports.
     let error = read(&patched(&bytes, geometry, b"GEXT")).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Syntax, "{error}");
+    assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
     assert!(
         error
             .to_string()
-            .contains("The input holds a \"GEOM\" chunk after its object's last chunk."),
+            .contains("A structure set description states reports."),
         "{error}"
     );
+    // A plain set does not take reports.
+    let mut unflagged = bytes.clone();
+    unflagged[flag] = 0;
+    let error = read(&resealed(unflagged)).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Syntax, "{error}");
 
     // A report fewer or more than the geometries.
     let reported = &bytes[plain.len() - 8..bytes.len() - 8];
@@ -267,6 +281,28 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
     extra.extend_from_slice(one);
     extra.extend_from_slice(&bytes[bytes.len() - 8..]);
     assert_eq!(read(&resealed(extra)).unwrap_err().format(), Format::Native);
+}
+
+#[test]
+fn an_empty_interpreted_structure_set_reads_back_interpreted() {
+    let topology = crate::smiles::to_topology("O").unwrap();
+    let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
+    let bytes = native::write(
+        NativeSource::interpreted_structure_set(&set, &[]),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let decoded = read(&bytes).unwrap();
+    assert!(
+        matches!(&decoded, NativeObject::StructureSetInterpretation(interpreted)
+            if interpreted.reports.is_empty() && interpreted.set.is_empty()),
+        "{decoded:?}"
+    );
+    let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
+    assert!(matches!(
+        read(&plain).unwrap(),
+        NativeObject::StructureSet(_)
+    ));
 }
 
 /// Every prefix of `bytes` fails, and no single-byte corruption panics,

@@ -201,6 +201,106 @@ fn molecules_round_trip_represented_chemistry_perception_and_properties() {
     }
 }
 
+/// Methane with an int owner value `alpha`, a real owner value `mass`, and
+/// an atom column `omega`, and its native bytes.
+fn annotated_methane() -> (Molecule, Vec<u8>) {
+    let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+    let mut properties = molecule.properties_mut();
+    properties
+        .owner_mut()
+        .insert(key("alpha"), PropertyValue::Int(3))
+        .unwrap();
+    properties
+        .owner_mut()
+        .insert(key("mass"), PropertyValue::real(16.04, DALTON).unwrap())
+        .unwrap();
+    properties
+        .atoms_mut()
+        .set_value(
+            key("omega"),
+            AtomId::new(0),
+            Some(PropertyValue::Bool(true)),
+        )
+        .unwrap();
+    let bytes = native::write(&molecule, NativeWriteOptions::default()).unwrap();
+    (molecule, bytes)
+}
+
+fn offset(bytes: &[u8], needle: &[u8]) -> usize {
+    bytes
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .unwrap()
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+}
+
+fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
+    let end = bytes.len() - 4;
+    let mut crc = u32::MAX;
+    for &byte in &bytes[..end] {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    bytes[end..].copy_from_slice(&(!crc).to_le_bytes());
+    bytes
+}
+
+fn read_molecule(bytes: &[u8]) -> Molecule {
+    native::read(bytes, NativeReadOptions::default())
+        .unwrap()
+        .into_molecule()
+        .unwrap()
+}
+
+#[test]
+fn values_and_columns_of_unknown_types_are_skipped() {
+    let (molecule, bytes) = annotated_methane();
+    // A key's length and bytes, then its type code and its entry.
+    for name in ["alpha", "omega"] {
+        let code = offset(&bytes, name.as_bytes()) + name.len();
+        let mut newer = bytes.clone();
+        newer[code] = 200;
+        let decoded = read_molecule(&resealed(newer));
+        let mut expected = molecule.clone();
+        let mut properties = expected.properties_mut();
+        if name == "alpha" {
+            properties.owner_mut().remove(&key(name));
+        } else {
+            properties.atoms_mut().remove(&key(name));
+        }
+        assert_eq!(decoded.properties(), expected.properties(), "{name}");
+    }
+}
+
+#[test]
+fn units_take_trailing_fields() {
+    let (molecule, bytes) = annotated_methane();
+    // `mass`: its type, its entry's length, the value, then the unit's
+    // length, exponents, scale, and symbol.
+    let entry = offset(&bytes, b"mass") + 5;
+    let unit = entry + 4 + 8;
+    let unit_length = u32_at(&bytes, unit) as usize;
+    let end = unit + 4 + unit_length;
+    let mut newer = bytes[..end].to_vec();
+    newer.extend_from_slice(b"new");
+    newer.extend_from_slice(&bytes[end..]);
+    for at in [unit, entry, 17] {
+        let length = u32_at(&newer, at) + 3;
+        newer[at..at + 4].copy_from_slice(&length.to_le_bytes());
+    }
+    let decoded = read_molecule(&resealed(newer));
+    assert_eq!(decoded.properties(), molecule.properties());
+}
+
 #[test]
 fn cip_resonance_and_fixed_hydrogens_survive() {
     let mut molecule = perceived("N[C@@H](C)C(=O)[O-]");

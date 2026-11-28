@@ -69,30 +69,6 @@ pub(crate) fn perceive_molecule(molecule: &mut Molecule) -> Result<(), Perceptio
     perceive_molecule_with(molecule, Run::default())
 }
 
-/// Whether `perception` is exactly what [`perceive_molecule`] installs: its
-/// sections and no others, each from the default profile's model and policy
-/// at this Kekule's revision.
-pub(crate) fn is_default_profile(perception: &Perception) -> bool {
-    let valence = has_default_valence(perception);
-    let rings = perception
-        .rings()
-        .and_then(|rings| rings.basis())
-        .is_some_and(|basis| {
-            basis.model() == RingBasisModel::FiguerasSssrLike
-                && basis.revision() == RingBasisModel::FiguerasSssrLike.revision()
-        });
-    let aromaticity = has_default_aromaticity(perception);
-    let conjugation = perception.conjugation().is_some_and(|conjugation| {
-        conjugation.model() == ConjugationModel::RdkitLike
-            && conjugation.revision() == ConjugationModel::RdkitLike.revision()
-    });
-    let resonance = perception.resonance().is_some_and(|resonance| {
-        resonance.model() == ResonanceModel::ChargeMoves
-            && resonance.revision() == ResonanceModel::ChargeMoves.revision()
-    });
-    valence && rings && aromaticity && conjugation && resonance && perception.cip().is_none()
-}
-
 /// Whether installed valence is what the default profile perceives:
 /// RDKit-like and strict, at this Kekule's revision.
 pub(crate) fn has_default_valence(perception: &Perception) -> bool {

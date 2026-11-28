@@ -12,6 +12,7 @@ mod decode;
 mod description;
 mod encode;
 pub(crate) mod entry_points;
+mod restore;
 
 use std::fmt;
 
@@ -607,7 +608,8 @@ impl NativeReadOptions {
         with_max_items
     );
     native_limit!(
-        /// Maximum bytes of one stored string.
+        /// Maximum bytes of one stored string. It does not bound the fields
+        /// of an unrecognized issue; the input limit does.
         max_string_bytes,
         with_max_string_bytes
     );

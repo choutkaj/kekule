@@ -119,11 +119,11 @@ impl Molecule {
     /// Installs the sections of stored perception that fit this molecule,
     /// section by section in installation order, and discards the rest. A
     /// section that depends on a discarded one fails its own check and is
-    /// discarded with it. Returns whether every section was installed.
-    pub(crate) fn install_stored_perception(&mut self, mut state: Perception) -> bool {
+    /// discarded with it.
+    pub(crate) fn install_stored_perception(&mut self, mut state: Perception) {
         if validate_perception(self, &state).is_ok() {
             self.perception = state;
-            return true;
+            return;
         }
         let mut kept = Perception::default();
         for section in PerceptionSection::ALL {
@@ -134,29 +134,6 @@ impl Molecule {
             }
         }
         self.perception = kept;
-        false
-    }
-
-    /// Replaces one atom's incident-bond traversal order, which publication
-    /// does not normalize, for exact reconstruction. Returns `false` and
-    /// changes nothing unless `order` is a permutation of the atom's current
-    /// incident bonds.
-    pub(crate) fn restore_adjacency_order(&mut self, atom: AtomId, order: Vec<BondId>) -> bool {
-        let Some(current) = self.graph.adjacency.get(atom.index()) else {
-            return false;
-        };
-        if current.len() != order.len() {
-            return false;
-        }
-        let mut sorted_current = current.clone();
-        let mut sorted_order = order.clone();
-        sorted_current.sort_unstable();
-        sorted_order.sort_unstable();
-        if sorted_current != sorted_order {
-            return false;
-        }
-        self.graph.adjacency[atom.index()] = order;
-        true
     }
 
     /// Counts explicit hydrogen atoms among this atom's graph neighbors.

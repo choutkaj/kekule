@@ -562,7 +562,7 @@ impl<L: SlotLiveness> Graph<L> {
         Ok(())
     }
 
-    pub(super) fn canonicalize_stereo_element(&self, element: &mut StereoElement) {
+    pub(crate) fn canonicalize_stereo_element(&self, element: &mut StereoElement) {
         match &mut element.kind {
             StereoElementKind::Tetrahedral(stereo) => {
                 if sort_stereo_carriers(&mut stereo.carriers) {
@@ -767,10 +767,6 @@ impl<L: SlotLiveness> Graph<L> {
 /// hydrogen declarations, unique foci, and consistent groups. Each element or
 /// group reports at most its first issue; the result lists every failing one
 /// in element order, then group order.
-///
-/// Restoring a stored molecule runs it too
-/// ([`MoleculeEditor::finish_restored`]), so a new rule here must accept
-/// every molecule an earlier Kekule published.
 pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<StereoViolation> {
     let mut issues = Vec::new();
     let mut foci = BTreeMap::new();

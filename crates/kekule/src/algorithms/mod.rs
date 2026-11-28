@@ -36,8 +36,8 @@ pub use hydrogens::{
 pub use open_valence::{open_valences, OpenValence};
 pub use perception::PerceptionError;
 pub(crate) use perception::{
-    default_ring_set, has_default_aromaticity, has_default_valence, is_default_profile,
-    perceive_molecule, perceive_molecule_with,
+    default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
+    perceive_molecule_with,
 };
 pub(crate) use resonance::perceive_resonance_cancellable;
 pub use resonance::{

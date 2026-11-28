@@ -46,7 +46,7 @@ use kekule::topology::{
     AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
 };
 use kekule::units::{
-    Quantity, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
+    Quantity, Unit, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
     KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND,
     SQUARE_ANGSTROM,
 };
@@ -120,6 +120,12 @@ const FIXTURES: &[Fixture] = &[
     }),
     stable("molecule_codes", NativeKind::Molecule, || {
         write(&coded_molecule(), true)
+    }),
+    stable("molecule_rewired", NativeKind::Molecule, || {
+        write(&rewired_molecule(), true)
+    }),
+    stable("molecule_long_string", NativeKind::Molecule, || {
+        write(&long_string_molecule(), true)
     }),
     stable("topology", NativeKind::Topology, || {
         write(&topology(), true)
@@ -435,25 +441,54 @@ fn the_newest_generation_covers_every_object_kind() {
     }
 }
 
+/// The newest files that the writer wrote, as they are.
+fn written_files() -> Vec<(&'static str, Vec<u8>)> {
+    let generation = newest();
+    FIXTURES
+        .iter()
+        .filter(|fixture| matches!(fixture.reads, Reads::Itself))
+        .map(|fixture| (fixture.name, read(generation, fixture.name)))
+        .collect()
+}
+
 #[test]
 fn the_newest_generation_holds_every_chunk() {
-    let generation = newest();
-    let files = FIXTURES
+    let tags = written_files()
         .iter()
-        .map(|fixture| read(generation, fixture.name))
+        .flat_map(|(_, bytes)| chunks(bytes))
+        .map(|chunk| chunk.tag)
         .collect::<Vec<_>>();
     for tag in [
         b"MOLE", b"pval", b"prng", b"paro", b"pcnj", b"pres", b"pcip", b"TOPO", b"GEOM", b"SSET",
         b"GEXT", b"REPT", b"WGHT", b"CLST", b"KEND",
     ] {
         assert!(
-            files
-                .iter()
-                .any(|bytes| bytes.windows(4).any(|window| window == tag)),
+            tags.contains(tag),
             "no fixture holds a \"{}\" chunk",
             String::from_utf8_lossy(tag)
         );
     }
+}
+
+#[test]
+fn the_writer_fills_every_block_but_a_chunks_last() {
+    let mut split = false;
+    for (name, bytes) in written_files() {
+        for chunk in chunks(&bytes) {
+            let tag = String::from_utf8_lossy(&chunk.tag);
+            let Some((last, full)) = chunk.blocks.split_last() else {
+                continue;
+            };
+            assert!(
+                full.iter().all(|&length| length == BLOCK_BYTES),
+                "{name}: a \"{tag}\" block is short of {BLOCK_BYTES} bytes: {:?}",
+                chunk.blocks
+            );
+            assert!(*last <= BLOCK_BYTES, "{name}: \"{tag}\"");
+            split |= !full.is_empty();
+        }
+    }
+    assert!(split, "no fixture holds a chunk of several blocks");
 }
 
 /// The generation `record` writes: the newest, or after a release or a
@@ -530,12 +565,60 @@ fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// The position of the first chunk tagged `tag` in a native file.
+/// The largest block of a chunk.
+const BLOCK_BYTES: usize = 65_536;
+
+/// One chunk of a native file: its tag, its offset, and its blocks' lengths.
+/// The end marker has no blocks.
+struct Chunk {
+    tag: [u8; 4],
+    offset: usize,
+    blocks: Vec<usize>,
+}
+
+/// The chunks of a native file of the current header, its end marker last.
+fn chunks(bytes: &[u8]) -> Vec<Chunk> {
+    let length = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let mut chunks = Vec::new();
+    let mut at = 13;
+    loop {
+        let offset = at;
+        let tag: [u8; 4] = bytes[at..at + 4].try_into().unwrap();
+        at += 4;
+        let mut blocks = Vec::new();
+        if &tag == b"KEND" {
+            assert_eq!(at + 4, bytes.len(), "the checksum ends the file");
+            chunks.push(Chunk {
+                tag,
+                offset,
+                blocks,
+            });
+            return chunks;
+        }
+        loop {
+            let block = length(at);
+            at += 4;
+            if block == 0 {
+                break;
+            }
+            blocks.push(block);
+            at += block;
+        }
+        chunks.push(Chunk {
+            tag,
+            offset,
+            blocks,
+        });
+    }
+}
+
+/// The offset of the first chunk tagged `tag` in a native file.
 fn chunk(bytes: &[u8], tag: &[u8; 4]) -> usize {
-    bytes
-        .windows(4)
-        .position(|window| window == tag)
+    chunks(bytes)
+        .iter()
+        .find(|chunk| &chunk.tag == tag)
         .expect("the file holds the chunk")
+        .offset
 }
 
 /// One chunk tagged `tag` of two blocks.
@@ -1302,6 +1385,54 @@ fn coded_molecule() -> Molecule {
             AtomId::new(2),
             Some(PropertyValue::Int(i64::MIN)),
         )
+        .unwrap();
+    molecule
+}
+
+/// Butane with its first bond moved to the third carbon, so that carbon's
+/// bonds are not in ascending order, and real properties in units without
+/// a symbol and with a symbol the reader does not restore.
+fn rewired_molecule() -> Molecule {
+    let mut editor = smiles::to_molecules("CCCC")
+        .unwrap()
+        .remove(0)
+        .into_editor();
+    editor
+        .set_bond_endpoints(BondId::new(0), AtomId::new(0), AtomId::new(2))
+        .unwrap();
+    let mut molecule = editor.finish().unwrap();
+    let neighbors = molecule
+        .neighbors(AtomId::new(2))
+        .unwrap()
+        .collect::<Vec<_>>();
+    assert_eq!(neighbors, [1, 3, 0].map(AtomId::new));
+    let dimension = ANGSTROM.dimension();
+    let unnamed = Unit::new(dimension, 2.0 * ANGSTROM.scale(), None).unwrap();
+    let foreign = Unit::new(dimension, 3.0 * ANGSTROM.scale(), Some("3A")).unwrap();
+    let mut properties = molecule.properties_mut();
+    properties
+        .owner_mut()
+        .insert(key("spacing"), PropertyValue::real(1.5, unnamed).unwrap())
+        .unwrap();
+    properties
+        .atoms_mut()
+        .set_value(
+            key("reach"),
+            AtomId::new(2),
+            Some(PropertyValue::real(0.5, foreign).unwrap()),
+        )
+        .unwrap();
+    molecule
+}
+
+/// Methane with a string property longer than a block.
+fn long_string_molecule() -> Molecule {
+    let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+    let text = "0123456789abcdef".repeat(4_200);
+    molecule
+        .properties_mut()
+        .owner_mut()
+        .insert(key("notes"), PropertyValue::String(text))
         .unwrap();
     molecule
 }
