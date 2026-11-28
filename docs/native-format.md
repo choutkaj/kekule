@@ -1,17 +1,17 @@
 # Native serialization format
 
-Kekule's native format is the exact persistence of one canonical owner:
-a `Molecule`, `Topology`, `Structure`, `StructureSet`, `Weights`, or
-`Clustering`. A `Structure` or `StructureSet` may carry its structure
-interpretation reports, as a `StructureInterpretation` or
-`StructureSetInterpretation`. A structure set record may also store only the
-number of its geometries, kept elsewhere, as a `StructureSetDescription`.
-Weights and clusterings are stored beside their set, each in a record of its
-own. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) remain
-interchange formats and are not native persistence; see
-[Identity and reconstruction](../SPEC.md#identity-and-reconstruction).
-The API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is
-in [`io/native`](../crates/kekule/src/io/native/mod.rs).
+Kekule's native format is the exact persistence of one canonical owner: a
+`Molecule`, `Topology`, `Structure`, `StructureSet`, `Weights`, or
+`Clustering`. A structure or structure set may carry its structure
+interpretation reports, which makes it a `StructureInterpretation` or a
+`StructureSetInterpretation`. A structure set may store only the number of
+its geometries, kept elsewhere, which makes it a `StructureSetDescription`.
+Weights and clusterings are stored beside their set, each in a file of its
+own. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
+interchange formats, not native persistence; see
+[Identity and reconstruction](../SPEC.md#identity-and-reconstruction). The
+API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
+[`io/native`](../crates/kekule/src/io/native/mod.rs).
 
 ## Design
 
@@ -19,79 +19,119 @@ in [`io/native`](../crates/kekule/src/io/native/mod.rs).
   topology layout equality: represented chemistry, definitions and instances,
   semantic IDs, dense atom order, hierarchy (label and author identifiers,
   insertion codes, component IDs, atom-site metadata, and child order), and
-  classifications together with whether each was assigned explicitly. It also
+  classifications with whether each was assigned explicitly. It also
   preserves properties at every scope with their units, molecular adjacency
   order, every geometry of a structure or structure set with its positions,
-  cell, occupancies, B factors, velocities, and forces, a set's order (times and steps, steps, or
-  coordinates with their unit), its columns, its sampling record, and its owner properties, the log
-  weights and source of weights, and the clusters and representatives of a
-  clustering. Interpretation reports
-  round-trip field by field and compare equal. Floating-point values are
-  stored as their IEEE-754 bits, so coordinates come back bitwise identical
-  (`-0.0` stays `-0.0`).
-- **Identity.** Semantic IDs round-trip exactly. A decoded topology is a new
-  publication and therefore gets a fresh layout identity; selections bound to
-  the source topology do not bind to the decoded one.
-- **Perception is optional.** The writer stores installed perception with its
-  provenance (models, policies, ring-basis fallback) by default, or omits it.
-  The reader installs stored perception through `Molecule::install_perception`,
-  which validates it against the decoded graph, or discards it.
-- **Validated reconstruction.** Decoding never trusts the input. Molecules are
-  rebuilt through `MoleculeEditor` publication (connectedness, stereo, and
-  normalization checks); topologies through `TopologyBuilder` publication after
-  the hierarchy passes the topology's storage validation; structures through
-  their checked constructors and setters. Any failure is a
-  `diagnostics::FormatError` with `Format::Native`, never a panic.
-- **Bounded.** Declared counts are checked against `NativeReadOptions` limits
-  (reported as `LimitExceeded`) before anything is allocated, and storage grows
-  only as input bytes arrive, so a short input cannot allocate much memory.
+  cell, occupancies, B factors, velocities, and forces, a set's order, columns,
+  sampling record, and owner properties, the log weights and source of
+  weights, and the clusters and representatives of a clustering.
+  Interpretation reports round-trip field by field and compare equal.
+  Floating-point values are stored as their IEEE-754 bits, so coordinates come
+  back bitwise identical (`-0.0` stays `-0.0`).
+- **Additive.** A file is a header and a sequence of tagged chunks. New data
+  is a new chunk, a new trailing field of a chunk, or a new issue kind. A
+  reader skips unknown ancillary chunks, unknown trailing bytes, and keeps
+  unknown issues as they are. The version changes only for a real break.
+- **Restored, not republished.** Decoding rebuilds owners through a
+  restore path that checks structure only: references, counts, codes, and
+  what the in-memory types need. It applies no chemistry policy. The set of
+  files a reader accepts never shrinks. See [Restoring](#restoring).
+- **Perception is ancillary.** Each perception section is its own ancillary
+  chunk with its model, policy, and revision. The reader installs stored
+  perception after checking it against the decoded graph. A section that
+  fails the check is discarded with a note, never rejecting the file.
+- **Bounded.** Declared counts are checked against `NativeReadOptions`
+  limits (reported as `LimitExceeded`) before anything is allocated, and
+  storage grows only as input bytes arrive, so a short input cannot allocate
+  much memory.
 - **Streaming.** The writer and reader work on `std::io::Write` and
   `std::io::Read`. The writer encodes through a fixed 64 KiB staging buffer
-  and never holds the whole file; the reader reads exactly the bytes of one
+  and never holds the whole file. The reader reads exactly the bytes of one
   object, so several objects can follow each other in one stream. Neither
   buffers the caller's I/O: wrap an unbuffered file in `BufReader` or
   `BufWriter`.
-- **Canonical.** Equal values encode to equal bytes: owner properties and
-  property columns are written in key order, and the reader rejects keys that
-  are not strictly ascending.
+- **Canonical.** Equal values encode to equal bytes. The writer emits chunks
+  in one fixed order, cuts blocks at fixed sizes, and writes owner properties
+  and property columns in key order. The reader rejects keys that are not
+  strictly ascending.
 
-## Versioning
+## Versioning and compatibility
 
-The header carries one format version. The writer writes only the newest,
-`NATIVE_FORMAT_VERSION`, currently **10**. The reader reads every version from
-`NATIVE_FORMAT_OLDEST`, currently **10**, to the newest. One decoder reads
-them all and branches on the version only where a layout differs. Any other
-version is rejected with
-`FormatErrorDetail::NativeVersion { found, oldest, newest }` of kind
-`DiagnosticKind::Unsupported`, whose message says whether a newer Kekule
-wrote the input or its version is no longer read. Unknown header flags are
-rejected the same way, so a newer optional section is never silently ignored.
+The header carries one format version, `NATIVE_FORMAT_VERSION`, which is
+**1**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
+**1**, to the newest. A version above the newest is rejected with
+`FormatErrorDetail::NativeVersion` of kind `DiagnosticKind::Unsupported`:
+"The input is in native format version 2, written by a newer Kekule. Update
+Kekule to read it." Version 0 is not a version and is rejected as invalid.
 
-A version freezes when a Kekule release ships it. Until then, the newest
-version may change in place. After that, every layout change increments the
-version, and the reader keeps reading the versions before it. Versions before
-the newest are frozen. `NATIVE_FORMAT_OLDEST` rises only at a major release
-(before 1.0, a minor release), and the changelog names the new value.
+A file that starts with the magic of the pre-release format (first byte
+`0x89`) is rejected with `FormatErrorDetail::NativePreRelease` of kind
+`Unsupported`: "The input is in an early pre-release Kekule format that is no
+longer read."
 
-| Version | Layout |
-| --- | --- |
-| 10 | As specified here. |
+### Additions
 
-Every readable version has files of every kind it has, in
-`crates/kekule/tests/fixtures/native/v<N>/`. A frozen version's files were
-written by its own writer and are never regenerated. Until a release, the
-newest version's files and their fuzz seeds are regenerated whenever its
-layout or a fixture changes:
+These change the format without changing the version:
+
+- a new chunk tag, ancillary for derived data a reader may drop and
+  recompute, critical for data a reader must not drop;
+- a new trailing field of a chunk or of a length-prefixed entry, with a
+  stated default for files that lack it;
+- a new column of a columnar record, as a trailing field;
+- a new issue kind;
+- a new object kind;
+- a new code of an enumerated field.
+
+An older reader skips an unknown ancillary chunk, ignores trailing bytes it
+does not know, and decodes an unknown issue kind as
+`StructureInterpretIssue::Unrecognized`. It rejects an unknown critical chunk
+("written by a newer Kekule") and an unknown object kind. An unknown code of
+an enumerated field is rejected as an invalid value, so a new code makes the
+files that use it unreadable by older readers. A newer reader reads every
+older file, and gives each absent trailing field its stated default.
+
+Fields of a chunk or entry are append-only. A field is never removed,
+reordered, or reinterpreted, and a tag or code is never reused. Shared field
+encodings (`residue`, `unit`, `strings`, `packed`, …) are frozen; a change is
+a new encoding used by new fields.
+
+### Breaks
+
+A change that an addition cannot express is a real break. It gets a new chunk
+tag. The reader keeps a decoder for the old tag beside the new one, so files
+with the old tag stay readable. The main decoder never branches on the
+version. The version changes only if the container itself changes, which
+should never be needed.
+
+### Freezing
+
+A version freezes when a downstream release that ships to users pins a Kekule
+revision that writes it. A `RELEASED` file in the version's fixture folder
+marks the freeze. Once any version has been released:
+
+- `NATIVE_FORMAT_OLDEST` never rises;
+- the files of a frozen fixture folder are never regenerated, and the record
+  test refuses to write into a folder that holds `RELEASED`;
+- a change that alters the bytes of any fixture records a new fixture
+  generation, `v1-2/`, `v1-3/`, and so on, beside the frozen ones.
+
+Until then, `v1/` may change in place, and its files and fuzz seeds are
+regenerated whenever the layout or a fixture changes:
 
 ```sh
 cargo test -p kekule --test formats native_versions::record -- --ignored
 ```
 
-They freeze with the version at the release. Tests decode each file and
-encode it with the current writer, which must give the bytes of the same file
-of the current version. Tests fail when a readable version lacks a file, or
-when files exist for a version outside the readable range. The same files
-seed the `native` fuzz target.
+The fixtures live in `crates/kekule/tests/fixtures/native/`. The newest
+generation holds files of every object kind, every chunk, every issue kind,
+every enumerated code, and every optional branch. Hand-built files add an
+unknown ancillary chunk (skipped), an unknown critical chunk (refused), an
+unknown issue kind (kept as `Unrecognized` and written back unchanged),
+trailing bytes in a known chunk (ignored), and a file with the pre-release
+magic (refused with its own error). Tests decode every file of every
+generation. A file of the newest generation re-encodes to its own bytes. A
+file of a frozen generation decodes to a value equal to its file in the newest
+generation. The same files seed the `native` fuzz target.
 
 ## Layout
 
@@ -104,38 +144,130 @@ IEEE-754 bit pattern. There is no padding or alignment.
 | `f64` | 8 bytes, `f64::to_bits` little-endian |
 | `bool` | `u8`, `0` or `1`; any other value is rejected |
 | `count` | `u32` element count |
+| `usize` | `u64` |
 | `str` | `count` byte length, then that many UTF-8 bytes |
 | `opt str` | `u32` length, `0xFFFF_FFFF` meaning absent, then UTF-8 bytes |
 | `opt T` | `u8` tag `0` (absent) or `1` (present), then `T` |
 | `bits(n)` | `ceil(n / 8)` bytes; bit `i` is bit `i % 8` of byte `i / 8`; unused high bits are zero |
-| `[T; n]` | `n` consecutive `T` without a count |
+| `[T; n]`, `T[n]` | `n` consecutive `T` without a count |
+| `list(T)` | `count`, then that many `T` |
+| `strings(n)` | `n` lengths (`u32`, `0xFFFF_FFFF` for absent), then the present strings' UTF-8 bytes, concatenated in order |
+| `lists(n)` | `n` lengths (`u32`), then every list's `u32` IDs, concatenated in order |
+| `packed(n)` | `width:u8` (1, 2, 4, or 8), then `n` unsigned values of that width, the narrowest that holds the largest |
+| `dict(n)` | `value_count:count strings(value_count) index:packed(n)`: a string column through a table of its distinct values, in order of first appearance; `value_count <= n`, and every index names a table value |
+| `lines` | `count`, then `packed(count)` source line numbers |
 
-### File
+A `required` string column or dictionary has no absent entries.
+
+### Container
 
 ```text
-file      := header payload trailer
-header    := magic[8] version:u32 kind:u8 flags:u8 reserved:u16
-magic     := 0x89 'K' 'E' 'K' 0x0D 0x0A 0x1A 0x0A
-kind      := 1 molecule | 2 topology | 3 structure | 7 interpreted structure
-           | 9 structure set | 10 interpreted structure set | 13 weights
-           | 14 clustering
-flags     := bit 0: perception stored, zero for weights and a clustering;
-             all other bits zero
-reserved  := 0
-trailer   := end:u32 = 0x444E_454B ("KEND") crc:u32
+file    := header chunk* end
+header  := magic[8] version:u32 kind:u8
+magic   := 0x8B 'K' 'E' 'K' 0x0D 0x0A 0x1A 0x0A
+kind    := 1 molecule | 2 topology | 3 structure | 4 structure set
+         | 5 weights | 6 clustering
+chunk   := tag[4] block* 0:u32
+block   := length:u32 bytes[length]           1 <= length <= 2^31
+end     := 'K' 'E' 'N' 'D' crc:u32
 ```
 
-Kinds 4, 5, 6, 8, 11, and 12 are retired and, like any other unlisted kind,
-rejected as unknown.
+The magic's non-ASCII first byte and its CR LF, EOF, and LF bytes detect
+text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `6`
+is rejected as written by a newer Kekule.
 
-Weights and a clustering store no perception, so their bit 0 is zero, and the
-reader rejects either with bit 0 set.
+A tag is four ASCII letters. An uppercase first letter marks a critical
+chunk, a lowercase one an ancillary chunk. Kekule's tags are all uppercase or
+all lowercase for legibility, but only the first letter carries meaning.
+`KEND` is reserved for the end marker. A tag with a byte that is not an ASCII
+letter is rejected as damage.
+
+A chunk's payload is the concatenation of its blocks. A zero length ends the
+chunk. Every block but a chunk's last holds exactly 65,536 bytes, so block
+boundaries follow from the payload alone. Readers accept any block length
+from 1 to 2³¹ and give boundaries no meaning. A reader skips a chunk by
+walking its block lengths.
 
 `crc` is the CRC-32 (IEEE 802.3, reflected polynomial `0xEDB88320`, as used
-by zlib and PNG) of every preceding byte, header included. The decoded object
-is returned only after the checksum matches
-(`FormatErrorDetail::NativeChecksum` otherwise). The magic's non-ASCII first
-byte and its CR LF, EOF, and LF bytes detect text-mode transfer damage.
+by zlib and PNG) of every preceding byte, header and framing included. The
+decoded object is returned only after the checksum matches
+(`FormatErrorDetail::NativeChecksum` otherwise).
+
+### Chunks
+
+| Tag | Class | Holds |
+| --- | --- | --- |
+| `MOLE` | critical | One molecule's represented chemistry and properties |
+| `pval` | ancillary | The molecule's valence perception |
+| `prng` | ancillary | The molecule's ring perception |
+| `paro` | ancillary | The molecule's aromaticity perception |
+| `pcnj` | ancillary | The molecule's conjugation perception |
+| `pres` | ancillary | The molecule's resonance perception |
+| `pcip` | ancillary | The molecule's CIP descriptors |
+| `TOPO` | critical | A topology's definition classes, instances, atom order, hierarchy, and properties |
+| `GEOM` | critical | One geometry |
+| `SSET` | critical | A structure set's properties, geometry count, order, columns, and sampling record |
+| `GEXT` | critical | Marks a structure set whose geometries are stored elsewhere; empty payload |
+| `REPT` | critical | One structure interpretation report |
+| `WGHT` | critical | Weights |
+| `CLST` | critical | A clustering |
+
+No tag is retired.
+
+Each object kind has one chunk grammar:
+
+```text
+molecule kind       := molecule
+topology kind       := topology
+structure kind      := topology GEOM REPT?
+structure set kind  := topology SSET (GEXT | GEOM{n} REPT{n}?)
+weights kind        := WGHT
+clustering kind     := CLST
+
+molecule            := MOLE pval? prng? paro? pcnj? pres? pcip?
+topology            := molecule{d} TOPO
+```
+
+`n` is the geometry count `SSET` states, and `d` the definition count `TOPO`
+states, at least one. A structure set stores either no reports or one per
+geometry, in geometry order. A structure with a report decodes as a
+`StructureInterpretation`, a structure set with reports as a
+`StructureSetInterpretation`, and a structure set with `GEXT` as a
+`StructureSetDescription`. `GEXT` excludes reports.
+
+The writer emits chunks in this order and nothing else. The reader requires
+every known chunk, critical or ancillary, at its place in this order, and
+rejects a known chunk out of place. An unknown ancillary chunk may stand at
+any chunk boundary, from just after the header to just before the end, and
+is skipped: the reader cannot know where a newer writer placed it, and
+skipping it is safe wherever it stands. Each skipped chunk gives a note. An
+unknown critical chunk is rejected with `FormatErrorDetail::NativeChunk` of
+kind `Unsupported`: "The input holds a "XXXX" chunk written by a newer
+Kekule. Update Kekule to read it."
+
+After decoding a known chunk's fields, the reader skips the rest of the
+chunk. The fields of every chunk listed below are required.
+
+### Records in chunks
+
+A record repeated within a chunk is stored in one of two ways:
+
+- **Columns.** A record whose fields each have one encoding (fixed-width
+  values, strings, optional values, or lists of IDs) is stored field by
+  field: every value of one field for all records, then the next field. A new
+  per-record field is a new column at the end of the chunk or entry.
+- **Entries.** A record whose layout depends on a code, or that nests other
+  records, is stored as entries. An entry is `length:u32 payload[length]`,
+  and a variant entry is `code length:u32 payload[length]`. An entry's fields
+  are append-only like a chunk's, and the reader skips trailing bytes it does
+  not know.
+
+Stereo elements, issues, alternate-location decisions, polymer entities, and
+assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
+sites, report atoms and bonds, coordination records, weights, and cluster
+assignments are columns. A component that repeats at object level and can be
+large is a chunk of its own: each molecule definition, each geometry, and
+each report.
 
 ### Molecule
 
@@ -143,42 +275,42 @@ Published molecule IDs are dense, so every list is in ID order and each ID is
 its position.
 
 ```text
-molecule   := atom_count:count atom[atom_count]
-              bond_count:count bond[bond_count]
-              adjacency
-              element_count:count stereo_element[element_count]
-              group_count:count stereo_group[group_count]
-              molecule_properties
-              perception?          (present when header flag 0 is set)
-atom       := element:u8 isotope:u16 charge:i8 radical_electrons:u8
-              radical_spin:u8 hydrogens:u8 hydrogen_count:u8 atom_map:u32
-bond       := a:u32 b:u32 order:u8
-adjacency  := 0                                 ascending bond-ID order
-            | 1 [bond:u32; degree(atom)] for each atom in ID order
+MOLE        := atom_count:count
+               element:u8[atom_count] isotope:u16[atom_count] charge:i8[atom_count]
+               radical_electrons:u8[atom_count] radical_spin:u8[atom_count]
+               hydrogens:u8[atom_count] hydrogen_count:u8[atom_count]
+               atom_map:u32[atom_count]
+               bond_count:count a:u32[bond_count] b:u32[bond_count] order:u8[bond_count]
+               adjacency
+               element_count:count stereo_element[element_count]
+               group_count:count kind:u8[group_count] members:lists(group_count)
+               molecule_properties
+adjacency   := 0                                 ascending bond-ID order
+             | 1 [bond:u32; degree(atom)] for each atom in ID order
 ```
 
-- `element` is the atomic number (1–118). `isotope` and `atom_map` use `0` for
-  none. `radical_electrons` `0` means no radical; `radical_spin` `0` means no
-  explicit spin multiplicity. `hydrogens` is `0` (inferred, count must be `0`)
-  or `1` (fixed `hydrogen_count`).
+- `element` is the atomic number (1–118). `isotope` and `atom_map` use `0`
+  for none. `radical_electrons` `0` means no radical, and `radical_spin` `0`
+  means no explicit spin multiplicity. `hydrogens` is `0` (inferred, count
+  `0`) or `1` (fixed `hydrogen_count`).
 - Bond `order`: `0` zero, `1` single, `2` double, `3` triple, `4` quadruple,
   `5` dative.
-- `adjacency` restores each atom's incident-bond traversal order, which
-  publication does not normalize. Mode `1` must list a permutation of each
-  atom's incident bonds.
+- `adjacency` restores each atom's incident-bond traversal order. Mode `1`
+  lists a permutation of each atom's incident bonds.
 
 ```text
-stereo_element := 0 center:u32 carrier[4] tetrahedral:u8
-                | 1 bond:u32 left:u32 right:u32 carrier carrier double_bond:u8
-                | 2 axis:u32 carrier[2] axis:u8
+stereo_element := kind:u8 length:u32 payload
+payload        := center:u32 carrier[4] orientation:u8              kind 0, tetrahedral
+                | bond:u32 left:u32 right:u32 carrier carrier
+                  orientation:u8                                    kind 1, double bond
+                | axis:u32 carrier[2] orientation:u8                kind 2, axis
 carrier        := 0 atom:u32 | 1 (implicit hydrogen) | 2 (implicit lone pair)
-stereo_group   := kind:u8 member_count:count member:u32[member_count]
 ```
 
 Orientations are `0` unspecified, then `1`/`2` for clockwise/counterclockwise
-(tetrahedral, axis) or together/opposite (double bond). Group kinds: `0`
-absolute, `1` relative, `2` racemic, `3` and, `4` or. An element's group is
-implied by group membership.
+(tetrahedral, axis) or together/opposite (double bond). Stereo group kinds:
+`0` absolute, `1` relative, `2` racemic, `3` and, `4` or. An element's group
+is implied by group membership.
 
 ### Properties and units
 
@@ -190,50 +322,68 @@ column     := key:str type:u8 unit? present:bits(row_count) cell[populated]
 unit       := exponent:i32[7] scale:f64 symbol:opt str
 ```
 
-Keys must be strictly ascending in byte order within each owner or table.
-Column `type` is `0` bool (cells `bool`), `1` int (`i64`), `2` real (`unit`
-follows the type; cells `f64`), or `3` string (`str`). A stored column has
-at least one present cell. Unit exponents are in the order length, mass,
-time, temperature, amount, charge, angle; `scale` converts to SI. A symbol is
-restored when it names one of Kekule's unit constants with the same dimension
-and scale; any other symbol is dropped, which leaves the unit equal.
+Keys are valid `PropertyKey`s, strictly ascending in byte order within each
+owner or table. Column `type` is `0` bool (cells `bool`), `1` int (`i64`), `2`
+real (`unit` follows the type; cells `f64`), or `3` string (`str`). A stored
+column has at least one present cell. Unit exponents are in the order length,
+mass, time, temperature, amount, charge, angle; `scale` converts to SI. A
+symbol is restored when it names one of Kekule's unit constants with the same
+dimension and scale; any other symbol is dropped, which leaves the unit
+equal.
 
 ```text
 molecule_properties  := owner table(atoms) table(bonds)
 topology_properties  := owner table(instances) table(atoms) table(bonds)
                         table(chains) table(residues) table(atom_sites)
-geometry_properties := owner table(atoms) table(bonds)
+geometry_properties  := owner table(atoms) table(bonds)
 ```
 
 ### Perception
 
 ```text
-perception := sections:u8 valence? rings? aromaticity? conjugation? resonance? cip?
-valence    := model:u8 validation:u8 count (atom:u32 hydrogens:u8)[count]
-rings      := atom_flags:bits(atom_count) bond_flags:bits(bond_count)
-              basis:opt (model:u8 depth_first_fallback:bool ring_count:count ring[ring_count])
-ring       := atom_count:count atom:u32[atom_count] bond_count:count bond:u32[bond_count]
-aromaticity:= model:u8 count atom:u32[count] count bond:u32[count]
-conjugation:= model:u8 count atom:u32[count] count bond:u32[count]
-resonance  := model:u8 group_count:count (count atom:u32[..] count bond:u32[..])[group_count]
-cip        := count (element:u32 descriptor:u8)[count]
+pval  := model:u8 revision:u16 validation:u8
+         count atom:u32[count] hydrogens:u8[count]
+prng  := atom_flags:bits(atom_count) bond_flags:bits(bond_count)
+         basis:opt (model:u8 revision:u16 depth_first_fallback:bool
+                    ring_count:count atoms:lists(ring_count) bonds:lists(ring_count))
+paro  := model:u8 revision:u16 atoms:list(u32) bonds:list(u32)
+pcnj  := model:u8 revision:u16 atoms:list(u32) bonds:list(u32)
+pres  := model:u8 revision:u16
+         group_count:count atoms:lists(group_count) bonds:lists(group_count)
+pcip  := revision:u16 count element:u32[count] descriptor:u8[count]
 ```
 
-`sections` bits 0–5 mark valence, rings, aromaticity, conjugation, resonance,
-and CIP in that order; other bits are rejected. Models: valence `0`
-RDKit-like; validation `0` strict, `1` permissive; ring basis `0`
-Figueras SSSR-like; aromaticity `0` RDKit-like, `1` MDL; conjugation `0`
-RDKit-like; resonance `0` charge moves. CIP descriptors: `0` R, `1` S, `2` r, `3` s, `4` seqTrans, `5`
-seqCis, `6` E, `7` Z, `8` M, `9` P, `10` m, `11` p.
+`atom_count` and `bond_count` are the molecule's. Models: valence `0`
+RDKit-like; validation `0` strict, `1` permissive; ring basis `0` Figueras
+SSSR-like; aromaticity `0` RDKit-like, `1` MDL; conjugation `0` RDKit-like;
+resonance `0` charge moves. CIP has no model; its revision is that of
+Kekule's CIP rules. CIP descriptors: `0` R, `1` S, `2` r, `3` s, `4` seqTrans,
+`5` seqCis, `6` E, `7` Z, `8` M, `9` P, `10` m, `11` p. Ring membership is
+exact and carries no model.
+
+A **revision** numbers one model's outputs. It starts at 1 and rises whenever
+the model's output changes for any input. Stored perception with an older or
+newer revision is still installed with the revision it records, so the
+installed provenance says which revision produced it. Consumers reuse an
+installed section only when its model, policy, and revision are what they
+would perceive themselves, so re-perception never mixes revisions silently
+(see [Restoring](#restoring)).
+
+The writer stores every installed section by default. With
+`NativeWriteOptions::with_perception(false)` it stores only the valence
+section, whenever valence is installed, so the inferred hydrogen counts a
+user saw survive a later change of the valence model. With
+`NativeReadOptions::with_perception(false)` the reader skips every
+perception chunk without decoding it.
 
 ### Topology
 
 The hierarchy is stored column by column: every value of one field for all
-nodes of a kind, then the next field. Columns of strings and of ID lists keep
-small reads few and fast for large systems.
+nodes of a kind, then the next field.
 
 ```text
-topology   := definition_count:count (molecule class:u8 explicit:bool)[definition_count]
+TOPO       := definition_count:count class:u8[definition_count]
+              explicit:bits(definition_count)
               instance_count:count definition:u32[instance_count]
               atom_order
               chains residues sites
@@ -258,146 +408,110 @@ sites      := n:count
               (instance:u32 atom:u32)[n]
               type_symbol:strings(n) label_asym:strings(n) auth_asym:strings(n)
               label_atom:strings(n) auth_atom:strings(n)
-strings(n) := length:u32[n] bytes                lengths first, 0xFFFF_FFFF for absent;
-                                                 then the present strings' UTF-8
-                                                 bytes, concatenated in order
-lists(n)   := length:u32[n] id:u32[total]        lengths first, then every list's
-                                                 IDs, concatenated in order
 ```
 
-A `required` string column has no absent entries. `label_seq` holds one `i32`
-for each set bit of `has_label_seq`, in residue order.
+`definition_count` equals the number of molecules before `TOPO`, in
+definition ID order. `label_seq` holds one `i32` for each set bit of
+`has_label_seq`, in residue order. Molecule classes: `0` protein, `1` DNA,
+`2` RNA, `3` carbohydrate, `4` water, `5` ion, `6` small molecule, `7` other.
+Residue classes: `0` amino acid, `1` DNA nucleotide, `2` RNA nucleotide, `3`
+carbohydrate, `4` water, `5` ion, `6` other. Each residue is listed by
+exactly one chain and each site by exactly one residue; a residue's chain and
+a site's residue follow from those lists. Stored classes are restored as
+stored, explicit or inferred, without classifying again.
 
-Molecule classes: `0` protein, `1` DNA, `2` RNA, `3` carbohydrate, `4` water,
-`5` ion, `6` small molecule, `7` other. Residue classes: `0` amino acid,
-`1` DNA nucleotide, `2` RNA nucleotide, `3` carbohydrate, `4` water, `5` ion,
-`6` other. Each residue must be listed by exactly one chain and each site by
-exactly one residue; a residue's chain and a site's residue follow from those
-lists. Stored classes are restored as published, explicit or inferred, without
-reclassification.
-
-### Structures
+### Geometries and structure sets
 
 ```text
-structure      := topology geometry
-structure_set  := set_head geometries
-set_head       := topology owner geometry_count:count order columns:table(geometry_count)
-                  sampling:opt sampling
-sampling       := temperature:f64 pressure:opt f64 from_step:u64
-                  potential_energy:opt str method:opt str
-                  bias_count:count bias:str[bias_count]
-order          := 0                                (none)
-               | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
+GEOM         := positions cell:opt cell occupancies b_factors geometry_properties
+                velocities:opt vectors forces:opt vectors
+positions    := (x:f64 y:f64 z:f64)[atom_count]
+vectors      := (x:f64 y:f64 z:f64)[atom_count]
+cell         := (x:f64 y:f64 z:f64)[3] periodic_axes:u8
+occupancies  := scalars
+b_factors    := scalars
+scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
+
+SSET         := owner geometry_count:count order columns:table(geometry_count)
+                sampling:opt sampling
+order        := 0                                  (none)
+              | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
                                                    (time)
-               | 2 [u64; geometry_count]           (steps)
-               | 3 unit [f64; geometry_count]      (a coordinate in that unit)
-state          := temperature:f64 pressure:opt f64
-geometries     := 0 geometry[geometry_count]       (inline)
-               | 1                                 (stored elsewhere)
-geometry       := geometry_state velocities:opt vectors forces:opt vectors
-geometry_state := positions cell:opt cell occupancies b_factors geometry_properties
-positions      := (x:f64 y:f64 z:f64)[atom_count]
-vectors        := (x:f64 y:f64 z:f64)[atom_count]
-cell           := (x:f64 y:f64 z:f64)[3] periodic_axes:u8
-occupancies    := scalars
-b_factors      := scalars
-scalars        := 0 (absent) | 1 present:bits(atom_count) f64[populated]
+              | 2 [u64; geometry_count]            (steps)
+              | 3 unit [f64; geometry_count]       (a coordinate in that unit)
+sampling     := state from_step:u64 potential_energy:opt str method:opt str
+                bias:list(str)
+state        := temperature:f64 pressure:opt f64
+GEXT         := (empty)
 ```
 
 Values are in Kekule's canonical units: positions and cell vectors in nm,
 B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), energies in
-kJ/mol, temperatures in K, pressures in bar, and time in ps. Cell vectors are the columns a, b, c;
-`periodic_axes` bits 0–2 mark a, b, c. Positions and vectors have exactly
-the topology's atom count; geometry property tables have one row per
-topology atom and bond.
+kJ/mol, temperatures in K, pressures in bar, and time in ps. Cell vectors are
+the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. Positions and
+vectors have exactly the topology's atom count, and geometry property tables
+have one row per topology atom and bond.
 
-A structure is a topology and one geometry; a structure set stores its
-geometries in set order, after what describes them, each laid out as a
-structure's geometry is. A
-time order stores times, steps, or both, each for every geometry; a step order
-a step per geometry; a coordinate order a coordinate per geometry in its unit,
-stored as property units are. Times and coordinates are finite. A set's
-columns are a property table with one row per geometry, in geometry order.
-They hold the geometries' scalars, so a set's geometry has an empty owner
-map, and the reader rejects one that has entries.
+A structure set stores its geometries in set order, each as a structure's
+`GEOM`. A time order stores times, steps, or both, each for every geometry; a
+step order a step per geometry; a coordinate order a coordinate per geometry
+in its unit. A set's columns are a property table with one row per geometry,
+in geometry order. They hold the geometries' scalars, so a set's `GEOM` has
+an empty owner map.
 
 A sampling record stores the sampled state's temperature in K and, in the
-isothermal-isobaric ensemble, its pressure in bar, both finite and positive;
-the first sampled step; the keys of the potential-energy column and the bias
-columns, each named once; and the method's label. The reader checks that a
-named column the table holds is a real column of energies.
+isothermal-isobaric ensemble, its pressure in bar; the first sampled step;
+the keys of the potential-energy column and the bias columns, each named
+once; and the method's label.
 
-The geometries section is inline, or tag `1` for geometries stored elsewhere: such
-a structure set record is a `StructureSetDescription`, whose `geometry_count`
-bounds its order and columns as stored geometries would.
+With `GEXT`, the record is a `StructureSetDescription`: its
+`geometry_count` bounds its order and columns as stored geometries would.
 `StructureSetDescription::of` describes a set in memory or read from a
-trajectory file, so a host stores a file's order, columns, and sampling record
-beside the file. An interpreted structure set stores its geometries inline.
+trajectory file, so a host stores a file's order, columns, and sampling
+record beside the file.
 
 ### Weights and clusterings
 
 ```text
-weights        := geometry_count:count source log_weight:opt f64[geometry_count]
-source         := 0                                (equal)
-               | 1 temperature:opt f64             (given)
-               | 2 temperature:f64 energy:str      (Boltzmann factors of a column)
-               | 3 state                           (the bias of a biased run)
-clustering     := geometry_count:count cluster_count:count
-                  cluster:(opt u32)[geometry_count] representative:u32[cluster_count]
+WGHT    := geometry_count:count source
+           has_log_weight:bits(geometry_count) log_weight:f64[present]
+source  := 0                                  (equal)
+         | 1 temperature:opt f64              (given)
+         | 2 temperature:f64 energy:str       (Boltzmann factors of a column)
+         | 3 state                            (the bias of a biased run)
+CLST    := geometry_count:count cluster_count:count
+           assigned:bits(geometry_count) cluster:u32[present]
+           representative:u32[cluster_count]
 ```
 
 Weights store one optional log weight per geometry of their set, the natural
-logarithm of its weight; a geometry without one is not a sample. Every log
-weight is finite. The source states a temperature in K, finite and positive,
-and Boltzmann weights also the key of their energy column. Bias weights store
-the sampled state.
-
-A clustering stores an optional cluster per geometry and a representative
-geometry per cluster. The reader checks that every cluster a geometry names
-is stored and that every representative is a geometry of its own cluster, so
-no cluster is empty.
-
-A host stores weights and a clustering beside their set's record and checks
-their geometry count against the set's geometries when it reads them.
+logarithm of its weight; a geometry without one is not a sample. The source
+states a temperature in K, and Boltzmann weights also the key of their energy
+column. Bias weights store the sampled state. A clustering stores an optional
+cluster per geometry and a representative geometry per cluster. A host stores
+weights and a clustering beside their set's file and checks their geometry
+count against the set's geometries when it reads them.
 
 ### Interpretation reports
 
-An interpreted structure is a structure followed by its report; an interpreted
-structure set is a structure set followed by one report per geometry, in geometry
-order. Reports are stored as they are: their IDs name atoms, chains,
-residues, and molecule instances of the structure they were interpreted with,
-and the reader does not resolve them.
-
-Report columns use two further encodings. `packed(n)` holds `n` unsigned
-integers in the narrowest width that holds the largest, and `dict(n)` holds
-a string column through a table of its distinct values, in order of first
-appearance.
+A report is stored as it is: its IDs name atoms, chains, residues, and
+molecule instances of the structure it was interpreted with, and the reader
+does not resolve them.
 
 ```text
-packed(n)  := width:u8 value[n]                  width 1, 2, 4, or 8 bytes,
-                                                 little-endian values
-dict(n)    := value_count:count strings(value_count) index:packed(n)
-                                                 value_count <= n; every index
-                                                 names a table value
-list(T)    := count T[count]
-usize      := u64
-```
-
-A `required` dictionary has no absent table values.
-
-```text
-report      := block_name:str selected_model:opt str
+REPT        := block_name:str selected_model:opt str
                entity_definitions:usize coordinate_models:usize
                macromolecules:usize small_molecules:usize
                solvent_molecules:usize applied_connections:usize
                connectivity_candidates:usize
                ignored_coordinate_models:list(str)
                instances
-               coordination:list(coordination)
-               alternate_locations:list(decision)
+               coordination
+               alternate_locations:list(entry(decision))
                issues:list(issue)
-               polymer_entities:list(entity)
-               assemblies:list(assembly)
+               polymer_entities:list(entry(entity))
+               assemblies:list(entry(assembly))
+entry(T)    := length:u32 T
 instances   := n:count
                molecule:packed(n)
                coordinate_model:dict(n)          required
@@ -429,22 +543,24 @@ bonds(m)    := atoms:refs(2m) evidence:packed(m)
                connection_type:dict(evidence 4 rows)         required
 refs(m)     := 0 local:packed(m)                 atom IDs of each row's instance
              | 1 id:packed(m)                    InstanceAtomId::to_bits
+coordination := n:count a:u64[n] b:u64[n]
+               connection_id:strings(n) connection_type:strings(n)   required
+               has_line:bits(n) source_line:packed(present)
 ```
 
 `atom_name`, `component_id`, and `asym_id` are required. The atoms and bonds
 of every instance are stored in instance order, each instance's in its own
 order. `refs` mode `0` holds local atom IDs when every reference is to the
-molecule instance of its provenance; mode `1` holds full IDs.
-Entity kinds: `0` polymer, `1` branched, `2` non-polymer, `3` water, `4`
-another value, stored in `other`. Bond evidence: `0` component table, `1`
-template, `2` polymer link, `3` branch link, `4` connection, `5` distance,
-`6` hydrogen distance, `7` disulfide, `8` hydrogen name.
+molecule instance of its provenance; mode `1` holds full IDs. Coordination
+atoms are `InstanceAtomId::to_bits`. Entity kinds: `0` polymer, `1` branched,
+`2` non-polymer, `3` water, `4` another value, stored in `other`. Bond
+evidence: `0` component table, `1` template, `2` polymer link, `3` branch
+link, `4` connection, `5` distance, `6` hydrogen distance, `7` disulfide, `8`
+hydrogen name.
 
 ```text
-coordination := a:u64 b:u64 connection_id:opt str connection_type:str
-                source_line:opt usize
 decision     := residue available:list(str) selected:list(str) reason
-                selected_lines:count packed omitted_lines:count packed
+                selected_lines:lines omitted_lines:lines
 reason       := 0 highest occupancy | 1 exact selection | 2 preferred label
               | 3 preferred label unavailable | 4 id:str (source conformation)
 residue      := model_id:str asym_id:str position insertion_code:opt str
@@ -464,93 +580,180 @@ generator    := chains:list(str) list(operation)
 operation    := operators:list(str) rotation:f64[9] translation:f64[3]
 ```
 
-An operation's rotation is its three columns, each `x y z`: a proper
-rotation, each entry of RᵀR and its determinant within 10⁻³ of the
-identity's. Its translation is in the canonical length unit.
+An operation's rotation is its three columns, each `x y z`; its translation
+is in the canonical length unit. Polymer types: `0` polypeptide(L), `1`
+polypeptide(D), `2` polydeoxyribonucleotide, `3` polyribonucleotide, `4`
+DNA/RNA hybrid, `5` peptide nucleic acid, `6` cyclic-pseudo-peptide, `7`
+polysaccharide(D), `8` polysaccharide(L), `9` another value. Sequence
+sources: `0` stated, `1` derived. Code origins: `0` component, `1` parent,
+`2` sequence, `3` unknown.
 
-Coordination atoms are `InstanceAtomId::to_bits`. Polymer types: `0`
-polypeptide(L), `1` polypeptide(D), `2` polydeoxyribonucleotide, `3`
-polyribonucleotide, `4` DNA/RNA hybrid, `5` peptide nucleic acid, `6`
-cyclic-pseudo-peptide, `7` polysaccharide(D), `8` polysaccharide(L), `9`
-another value. Sequence sources: `0` stated, `1` derived. Code origins: `0`
-component, `1` parent, `2` sequence, `3` unknown.
+#### Issues
 
-An issue is its kind, then its fields in declaration order, with lists as
-`list`, line lists as `count packed`, residues as `residue`, entity kinds as
-`u8` (`str` follows `4`), charges as `i8`, partners and valences as
-`u8`, bond orders as the `order` of a bond, with `255` for an aromatic
-template bond, neutral onium centres as a `list` of an atom name `str`
-and its hydrogens `u8`, and number fields as `u8` (`0` atom serial
-numbers, `1` residue numbers). `ProtonationAssumed` lists its components
-as `list` of `str` and `usize`.
+```text
+issue        := kind:u16 length:u32 payload[length]
+```
 
-| Kind | Issue | Kind | Issue |
-| --- | --- | --- | --- |
-| 0 | `EntityTypeInferred` | 24 | `BondOrderDiffersFromTemplate` |
-| 1 | `ElementsInferredFromAtomNames` | 25 | `PolymerLinkSkipped` |
-| 2 | `ConnectionsIgnored` | 26 | `LinkingAtomMissing` |
-| 3 | `ConnectionUnresolved` | 27 | `ResidueFitsNoTemplate` |
-| 4 | `ConnectionAmbiguous` | 28 | `StatedOrdersDisagreeWithHydrogens` |
-| 5 | `CoordinateModelIgnored` | 29 | `MetalValenceIncomplete` |
-| 6 | `AlternateLocationOmitted` | 30 | `MetalDonors` |
-| 7 | `AlternateLocationIncomplete` | 31 | `ElementsFromTemplates` |
-| 8 | `AlternateLocationOccupancyMissing` | 32 | `UnsignedCharges` |
-| 9 | `AlternateLocationCombinationRejected` | 33 | `HexadecimalNumbers` |
-| 10 | `AlternateLocationOccupancyTie` | 34 | `NumbersRestart` |
-| 11 | `ConnectivityCandidatesInferred` | 35 | `MetalBondsUnstated` |
-| 12 | `ResidueBondsInferred` | 36 | `ProtonationAssumed` |
-| 13 | `HydrogenAttachedByDistance` | 37 | `HydrogensMissing` |
-| 14 | `ChainBreak` | 38 | `ZeroOccupancyHydrogens` |
-| 15 | `ChargesFromBonds` | 39 | `HydrogenReplacedByCoordination` |
-| 16 | `ProtonationFromHydrogens` | 40 | `StatedChargeKept` |
-| 17 | `ResidueFragmented` | 41 | `StatedChargeRejected` |
-| 18 | `CellOmitted` | 42 | `TemplateChargeUnknown` |
-| 19 | `AssemblyOmitted` | 43 | `TemplateMissing` |
-| 20 | `DisulfideInferred` | 44 | `AtomsMissing` |
-| 21 | `ForceFieldTemplate` | 45 | `TerminalAtomMissing` |
-| 22 | `ResidueBondOrdersUnstated` | 46 | `PolymerLinkMissing` |
-| 23 | `BondNotInTemplate` | 47 | `StatedChargeResonance` |
-|  |  | 48 | `SequenceNotPlaced` |
-|  |  | 49 | `ChargesFromDictionary` |
-|  |  | 50 | `DictionaryAtomsUnmatched` |
-|  |  | 51 | `HydrogenWithSeveralBonds` |
-|  |  | 52 | `HydrogenBeyondTemplateBond` |
+A known kind reads its fields in the order below and ignores the payload's
+trailing bytes. An unknown kind decodes to
+`StructureInterpretIssue::Unrecognized { kind, bytes }`, which holds the
+payload, displays "An issue recorded by a newer Kekule.", and is written back
+unchanged. Kinds are dense from 0.
 
-Connection resolution reasons: `0` unsupported symmetry (`str`), `1` missing
-selector, `2` conflicting selector values (`u8`: `0` label alternate-location
-aliases, `1` label and author alternate locations), `3` conflicting label and
-author selectors, `4` alternate location omitted (`str`), `5` no matching
-atom, `6` multiple matching atoms. A cell omission is its reason (`0`
-incomplete, `1` space group with its `str` name, `2` placeholder), its line
-(`usize`), and its column (`opt usize`). An assembly omission is its
-assembly (`opt str`), its reason (`0` unidentified, `1` no generators, `2`
-expression, `3` unknown operator, `4` unreadable operator, `5` not a
-rotation, `6` too many operations; `2` to `5` with a `str`), and its line
-(`opt usize`).
+These field encodings recur:
+
+| Field | Encoding |
+| --- | --- |
+| residue | `residue` |
+| entity kind | `u8` code as above; `str` follows `4` |
+| charged atoms | `list(name:str charge:i8)` |
+| neutral centres | `list(name:str hydrogens:u8)` |
+| bond order | `u8`, the `order` of a bond |
+| template order | `u8`, the `order` of a bond, or `255` for an aromatic template bond |
+| number field | `u8`: `0` atom serial numbers, `1` residue numbers |
+| connection reason | `u8`: `0` unsupported symmetry, `str` symmetry; `1` missing selector; `2` conflicting selector values, `u8` selector (`0` label alternate-location aliases, `1` label and author alternate locations); `3` conflicting label and author selectors; `4` alternate location omitted, `str` location; `5` no matching atom; `6` multiple matching atoms |
+| cell reason | `u8`: `0` incomplete; `1` space group, `str` name; `2` placeholder |
+| assembly reason | `u8`: `0` unidentified; `1` no generators; `2` expression, `str`; `3` unknown operator, `str`; `4` unreadable operator, `str`; `5` not a rotation, `str` operator; `6` too many operations |
+
+| Kind | Issue | Fields |
+| --- | --- | --- |
+| 0 | `EntityTypeInferred` | `asym_id:str` `kind:entity kind` |
+| 1 | `ElementsInferredFromAtomNames` | `source_lines:lines` |
+| 2 | `ConnectionsIgnored` | `connection_type:str` `count:usize` |
+| 3 | `ConnectionUnresolved` | `connection_id:opt str` `connection_type:str` `partner:u8` `source_line:opt usize` `reason:connection reason` |
+| 4 | `ConnectionAmbiguous` | `connection_id:opt str` `connection_type:str` `partner:u8` `source_line:opt usize` `candidates:usize` `reason:connection reason` |
+| 5 | `CoordinateModelIgnored` | `model_id:str` `atom_site_rows:usize` |
+| 6 | `AlternateLocationOmitted` | `atom_name:str` `alt_id:opt str` `residue` `source_line:usize` |
+| 7 | `AlternateLocationIncomplete` | `residue` `alternative:str` `missing_atoms:list(str)` |
+| 8 | `AlternateLocationOccupancyMissing` | `residue` `source_lines:lines` |
+| 9 | `AlternateLocationCombinationRejected` | `residue` `alternative:str` `reason:str` |
+| 10 | `AlternateLocationOccupancyTie` | `residues:list(residue)` `alternatives:list(str)` |
+| 11 | `ConnectivityCandidatesInferred` | `atom_count:usize` `candidate_count:usize` |
+| 12 | `ResidueBondsInferred` | `residue` `component_id:str` `bonds:usize` `neutral_centres` |
+| 13 | `HydrogenAttachedByDistance` | `residue` `atom_name:str` `heavy_atom_name:str` |
+| 14 | `ChainBreak` | `residue` `next:residue` |
+| 15 | `ChargesFromBonds` | `residue` `component_id:str` `charged_atoms` |
+| 16 | `ProtonationFromHydrogens` | `residue` `component_id:str` `variant:opt str` `charged_atoms` |
+| 17 | `ResidueFragmented` | `residue` `fragments:usize` |
+| 18 | `CellOmitted` | `reason:cell reason` `line:usize` `column:opt usize` |
+| 19 | `AssemblyOmitted` | `assembly:opt str` `reason:assembly reason` `line:opt usize` |
+| 20 | `DisulfideInferred` | `first:residue` `second:residue` |
+| 21 | `ForceFieldTemplate` | `residue` `component_id:str` `force_field:str` |
+| 22 | `ResidueBondOrdersUnstated` | `residue` `component_id:str` `bonds:usize` `neutral_centres` |
+| 23 | `BondNotInTemplate` | `residue` `component_id:str` `first_atom:str` `second_atom:str` |
+| 24 | `BondOrderDiffersFromTemplate` | `residue` `component_id:str` `first_atom:str` `second_atom:str` `order:bond order` `template_order:template order` |
+| 25 | `PolymerLinkSkipped` | `residue` `next:residue` |
+| 26 | `LinkingAtomMissing` | `residue` `next:residue` |
+| 27 | `ResidueFitsNoTemplate` | `residue` `component_id:str` |
+| 28 | `StatedOrdersDisagreeWithHydrogens` | `residue` `component_id:str` |
+| 29 | `MetalValenceIncomplete` | `residue` `component_id:str` `atom_name:str` `valence:u8` |
+| 30 | `MetalDonors` | `residue` `component_id:str` `atom_names:list(str)` |
+| 31 | `ElementsFromTemplates` | `source_lines:lines` |
+| 32 | `UnsignedCharges` | `source_lines:lines` |
+| 33 | `HexadecimalNumbers` | `field:number field` `source_line:usize` |
+| 34 | `NumbersRestart` | `field:number field` `source_line:usize` |
+| 35 | `MetalBondsUnstated` | `residue` `bonds:usize` |
+| 36 | `ProtonationAssumed` | `components:list(component_id:str residues:usize)` |
+| 37 | `HydrogensMissing` | `residue` `component_id:str` `atoms:list(str)` |
+| 38 | `ZeroOccupancyHydrogens` | `residue` `atoms:list(str)` |
+| 39 | `HydrogenReplacedByCoordination` | `residue` `component_id:str` `atoms:list(str)` |
+| 40 | `StatedChargeKept` | `residue` `component_id:str` `atom_name:str` `stated:i8` `derived:i8` |
+| 41 | `StatedChargeRejected` | `residue` `component_id:str` `atom_name:str` `stated:i8` `kept:i8` |
+| 42 | `TemplateChargeUnknown` | `residue` `component_id:str` `atoms:list(str)` |
+| 43 | `TemplateMissing` | `residue` `component_id:str` |
+| 44 | `AtomsMissing` | `residue` `component_id:str` `atoms:list(str)` |
+| 45 | `TerminalAtomMissing` | `residue` `component_id:str` `atom_name:str` `anchor:str` |
+| 46 | `PolymerLinkMissing` | `residue` `component_id:str` `atom_name:str` |
+| 47 | `StatedChargeResonance` | `residue` `component_id:str` `charged_atoms` |
+| 48 | `SequenceNotPlaced` | `chain_id:str` |
+| 49 | `ChargesFromDictionary` | `residue` `component_id:str` `charged_atoms` `unheld:charged atoms` |
+| 50 | `DictionaryAtomsUnmatched` | `residue` `component_id:str` `atoms:list(str)` |
+| 51 | `HydrogenWithSeveralBonds` | `residue` `atom_name:str` `bonds:usize` |
+| 52 | `HydrogenBeyondTemplateBond` | `residue` `atom_name:str` `anchor_name:str` |
+
+## Restoring
+
+The reader rebuilds every owner through a crate-private restore path, not
+through `MoleculeEditor` or `TopologyBuilder` publication. The restore path
+checks structure only: that references are in range, counts agree, codes are
+known, lists are permutations where they must be, values are finite where
+the type requires it, and whatever else the in-memory types need so that no
+later use can panic. It applies no chemistry policy: normalization,
+publication rules such as the oxohalogen form, and stereo plausibility beyond
+reference validity apply only in editors and importers. The restore path
+never canonicalizes or rewrites stored values. Any failure is a
+`diagnostics::FormatError` with `Format::Native`, never a panic.
+
+The checks are frozen. A test lists every check the restore path makes;
+removing a check is allowed, and adding one is a format break, so the set of
+files a reader accepts never shrinks.
+
+A restored molecule may hold chemistry today's editors reject, such as an
+unnormalized oxohalogen. It reads, writes, and perceives like any molecule.
+An editor started from it publishes only after the caller repairs what its
+policy rejects, and its validation names the problem.
+
+| Owner | Checks |
+| --- | --- |
+| Molecule | At least one atom. Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Bond endpoints are atoms of the molecule and differ, and at most one bond joins two atoms. Known bond orders. Mode-`1` adjacency lists a permutation of each atom's incident bonds. The graph is connected. |
+| Stereo | Every element's atoms, bond, and carrier atoms exist. At most one element per focus. Tetrahedral: four distinct carriers, each adjacent to the center or implicit, and every neighbor of the center among them. Double bond: the focus atoms are the bond's endpoints; each carrier is adjacent to its endpoint, is not the other endpoint, and is an atom or an implicit hydrogen; each endpoint has at most two substituents. Axis: both carriers are atoms, one adjacent to each axis end, and each end has at most two substituents. Groups are nonempty, list each member once, name existing elements, and agree with each element's group. |
+| Properties | Valid, strictly ascending keys. Known value and column types. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
+| Topology | At least one instance. Every instance names a stored definition, and every definition has an instance. A mode-`1` atom order is a permutation of the instances' atoms. Each residue belongs to exactly one chain and each site to exactly one residue. Every site names an existing atom, at most once. Known class codes. |
+| Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
+| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Reports, when stored, number one per geometry. |
+| Weights | Finite log weights. A stated temperature finite and positive. |
+| Clustering | Every assigned cluster is stored; every representative is a geometry of its own cluster. |
+| Report | Known codes. Dictionary indices name table values. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
+
+Stored perception is checked against the decoded graph section by section,
+in chunk order: references in range, ring sets of simple cycles that agree
+with ring membership, conjugation and resonance consistent with aromaticity,
+inferred hydrogens only on atoms whose count is inferred, and CIP descriptors
+of the kind of their element. A section that fails, holds an unknown code, or
+cannot be decoded is discarded, together with the sections that depend on it
+(conjugation and resonance on aromaticity), and the reader adds a note
+naming the molecule and the section. Limit and I/O failures still fail the
+read. These checks read only stored values, so a later model or revision
+cannot make them fail; a discarded section is perceived again on demand.
+
+A restored definition counts as perceived by the default profile when its
+installed sections are exactly those the default profile installs, with the
+profile's models and policies at their current revisions. Topology
+perception then shares it, as it shares definitions an edit left untouched.
+A definition with any other revision is perceived again whole, so a perceived
+topology never mixes revisions.
+
+`native::read` returns the object with its notes: skipped unknown ancillary
+chunks and discarded perception sections.
 
 ## Limits
 
 `NativeReadOptions` bounds the input bytes; the atoms and bonds of one
 molecule or topology (including the instance expansion of a topology), which
 also bound atom sites and residue site lists; the geometries of one structure
-set, weights, or clustering, a clustering's clusters, hierarchy chains and residues, property columns and owner
-values, and the entries of report lists; and the byte length of one string.
-The atoms and bonds of one report's instance provenance count against the
-atom and bond limits. The defaults are exported as
+set, weights, or clustering, a clustering's clusters, hierarchy chains and
+residues, property columns and owner values, and the entries of report lists;
+and the byte length of one string. The atoms and bonds of one report's
+instance provenance count against the atom and bond limits. Block lengths and
+skipped chunks count against the input bytes. The defaults are exported as
 `DEFAULT_NATIVE_MAX_*` constants. Exceeding a limit is a `FormatError` of
 kind `DiagnosticKind::Limit` carrying `LimitExceeded`. A topology can expand
 few input bytes into many atoms by instantiating a large definition many
 times, so set `max_atoms` to what the caller can hold when decoding untrusted
 input.
 
-## Identifier encoding
+## Identifiers
 
-Every fixed identifier (`AtomId`, `BondId`, `StereoElementId`,
-`StereoGroupId`, `MoleculeDefinitionId`, `MoleculeInstanceId`, `ChainId`,
-`ResidueId`, `AtomSiteId`, `TopologyAtomIndex`, `TopologyBondIndex`) has a
-stable encoding: its `raw()` `u32`, restored with `new(raw)`.
-`InstanceAtomId` and `InstanceBondId` encode as `to_bits()`, a `u64` holding
-the instance in the high and the local ID in the low 32 bits, restored with
-`from_bits`. These encodings do not change between versions; a decoded
-identifier is meaningful only against the owner it was taken from or that
-owner's native round trip, whose semantic IDs are identical.
+An identifier is a position in the stored owner. `AtomId`, `BondId`,
+`StereoElementId`, `StereoGroupId`, `MoleculeDefinitionId`,
+`MoleculeInstanceId`, `ChainId`, `ResidueId`, `AtomSiteId`,
+`TopologyAtomIndex`, and `TopologyBondIndex` encode as their `raw()` `u32`,
+restored with `new(raw)`. `InstanceAtomId` and `InstanceBondId` encode as
+`to_bits()`, a `u64` holding the instance in the high and the local ID in the
+low 32 bits, restored with `from_bits`. These encodings are frozen.
+
+Decoding and encoding never change an identifier: a decoded owner has the
+IDs of the owner that was written. An edit changes them, and its
+correspondence maps old IDs to new ones. Interpreting a source file again may
+give other IDs. An identifier is meaningful only against the owner it was
+taken from or that owner's native round trip.
