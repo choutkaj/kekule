@@ -120,14 +120,14 @@ impl std::error::Error for StereoSearchError {
     }
 }
 
+/// `mol` with the default profile's valence, rings and aromaticity: itself
+/// when they are installed at this Kekule's revisions, otherwise a perceived
+/// copy.
 pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearchError> {
-    if mol.perception().valence().is_some()
-        && mol.perception().aromaticity().is_some()
-        && mol
-            .perception()
-            .rings()
-            .and_then(|rings| rings.ring_set())
-            .is_some()
+    let perception = mol.perception();
+    if crate::algorithms::has_default_valence(perception)
+        && crate::algorithms::has_default_aromaticity(perception)
+        && crate::algorithms::default_ring_set(perception).is_some()
     {
         Ok(Cow::Borrowed(mol))
     } else {
@@ -143,8 +143,9 @@ pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
 /// bounded by `options`. This operation never modifies represented chemistry
 /// or installs perception on the source molecule.
 ///
-/// Complete installed valence/ring/aromaticity perception is reused; otherwise the
-/// default profile is computed on a temporary copy. Graph hydrogens and known
+/// Installed valence, rings and aromaticity are reused when they are the
+/// default profile's at this Kekule's revisions; otherwise the default profile
+/// is computed on a temporary copy. Graph hydrogens and known
 /// non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
 ///
 /// Neutral, closed-shell three-coordinate nitrogen requires three single-bond

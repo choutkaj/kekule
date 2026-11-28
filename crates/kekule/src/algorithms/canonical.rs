@@ -248,25 +248,26 @@ fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[u32]) 
         return false;
     }
 
+    // An installed ring set is reused only when ring perception would select
+    // it again, so the ranking never depends on stored provenance.
     let mut computed_ring_set = None;
-    let ring_set =
-        if let Some(ring_set) = mol.perception().rings().and_then(|rings| rings.ring_set()) {
-            ring_set
-        } else {
-            let mut staged = mol.clone();
-            let options = super::RingPerceptionOptions::for_molecule(&staged);
-            if super::rings::perceive_rings(&mut staged, options).is_err() {
-                return false;
-            }
-            computed_ring_set.insert(
-                staged
-                    .perception()
-                    .rings()
-                    .and_then(|rings| rings.ring_set())
-                    .expect("rings installed")
-                    .clone(),
-            )
-        };
+    let ring_set = if let Some(ring_set) = super::perception::default_ring_set(mol.perception()) {
+        ring_set
+    } else {
+        let mut staged = mol.clone();
+        let options = super::RingPerceptionOptions::for_molecule(&staged);
+        if super::rings::perceive_rings(&mut staged, options).is_err() {
+            return false;
+        }
+        computed_ring_set.insert(
+            staged
+                .perception()
+                .rings()
+                .and_then(|rings| rings.ring_set())
+                .expect("rings installed")
+                .clone(),
+        )
+    };
     let mut ring_counts = vec![0usize; mol.graph.atom_slot_count()];
     for ring in ring_set.rings() {
         for atom in &ring.atoms {

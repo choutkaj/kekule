@@ -1205,8 +1205,9 @@ fn normalized_direction(vector: Vector3) -> Option<Vector3> {
 /// Whether a nitrogen's lone pair is a tetrahedral stereo carrier under the
 /// shared eligibility model (a three-membered ring or a bridgehead), so source
 /// annotations decode the same nitrogen centers that coordinate inference
-/// finds. Without installed perception it is read from a detached perceived
-/// copy; a graph outside the valence model has no such nitrogen.
+/// finds. Without the default profile's installed perception it is read from
+/// a detached perceived copy; a graph outside the valence model has no such
+/// nitrogen.
 pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     mol: &Graph<L>,
     center: AtomId,

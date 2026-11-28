@@ -178,6 +178,49 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
 }
 
 #[test]
+fn stereo_search_reperceives_installed_perception_of_another_model_or_revision() {
+    use crate::molecule::{AromaticityModel, PerceptionSection};
+    use std::borrow::Cow;
+
+    let prepared = super::super::prepared;
+    let mut current = read_smiles("C[C@H](N)c1ccccc1").unwrap();
+    perceive(&mut current).unwrap();
+    assert!(matches!(prepared(&current), Ok(Cow::Borrowed(_))));
+
+    for section in [
+        PerceptionSection::Valence,
+        PerceptionSection::Rings,
+        PerceptionSection::Aromaticity,
+    ] {
+        let mut stored = current.clone();
+        stored.perception.set_revision(section, 0);
+        let Ok(Cow::Owned(perceived)) = prepared(&stored) else {
+            panic!("{section:?} of another revision is reused");
+        };
+        assert_eq!(perceived.perception(), current.perception());
+    }
+
+    let mut mdl = read_smiles("C[C@H](N)c1ccccc1").unwrap();
+    crate::perception::valence::perceive_valence(
+        &mut mdl,
+        crate::molecule::ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .unwrap();
+    crate::perception::aromaticity::perceive_aromaticity(
+        &mut mdl,
+        AromaticityModel::Mdl,
+        Default::default(),
+    )
+    .unwrap();
+    assert!(mdl.perception().valence().is_some());
+    let Ok(Cow::Owned(perceived)) = prepared(&mdl) else {
+        panic!("MDL aromaticity is reused");
+    };
+    assert_eq!(perceived.perception(), current.perception());
+}
+
+#[test]
 fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_assignment() {
     let mut molecule = read_smiles("CC(F)(Cl)Br").expect("smiles should parse");
     perceive(&mut molecule).expect("molecule should perceive");

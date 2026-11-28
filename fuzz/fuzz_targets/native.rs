@@ -1,9 +1,12 @@
 #![no_main]
+use kekule::mmcif::{MmcifBlockSource, MmcifWriteOptions};
 use kekule::molecule::Molecule;
 use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
+use kekule::pdb::PdbSource;
 use kekule::smiles::SmilesWriteOptions;
 use kekule::stereo::{cip, cleanup, StereoSearchOptions};
+use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
 use libfuzzer_sys::fuzz_target;
 
@@ -42,6 +45,7 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
 /// none of these paths may panic on it.
 fn exercise(molecule: &Molecule) {
     let _ = kekule::smiles::write(molecule, SmilesWriteOptions::isomeric());
+    let _ = kekule::smiles::write(molecule, SmilesWriteOptions::canonical());
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let _ = kekule::molfile::write(
             molecule,
@@ -53,10 +57,35 @@ fn exercise(molecule: &Molecule) {
     if perceived.perceive().is_ok() {
         let _ = cip::assign_cip_descriptors(&mut perceived, Default::default());
         let _ = kekule::smiles::write(&perceived, SmilesWriteOptions::isomeric());
+        let _ = kekule::smiles::write(&perceived, SmilesWriteOptions::canonical());
     }
     let mut editor = molecule.clone().into_editor();
     let _ = cleanup::cleanup_stereo(&mut editor, StereoSearchOptions::default());
     let _ = editor.finish();
+}
+
+/// Sends a restored topology through perception and an editor round trip.
+fn exercise_topology(topology: &Topology) {
+    let _ = topology.perceived();
+    let _ = topology.to_editor().finish();
+}
+
+/// Writes a restored topology without coordinates at the origin, since the
+/// writers need coordinates.
+fn write_at_origin(topology: &Topology) {
+    let positions = Positions::zeros(topology.atom_count());
+    if let Ok(structure) = Structure::new(topology.clone(), positions) {
+        write_structure(&structure);
+    }
+}
+
+/// Writes a restored structure or structure set as mmCIF and PDB.
+fn write_structure<'a, S>(source: S)
+where
+    S: Copy + Into<MmcifBlockSource<'a>> + Into<PdbSource<'a>>,
+{
+    let _ = kekule::mmcif::write([source], MmcifWriteOptions::default());
+    let _ = kekule::pdb::write(source, Default::default());
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -93,5 +122,17 @@ fuzz_target!(|data: &[u8]| {
                 exercise(definition.molecule());
             }
         }
+    }
+    match &object {
+        NativeObject::Structure(value) => write_structure(value),
+        NativeObject::StructureInterpretation(value) => write_structure(value.as_ref()),
+        NativeObject::StructureSet(value) => write_structure(value),
+        NativeObject::StructureSetInterpretation(value) => write_structure(value.as_ref()),
+        NativeObject::Topology(value) => write_at_origin(value),
+        NativeObject::StructureSetDescription(value) => write_at_origin(value.topology()),
+        _ => {}
+    }
+    if let Some(topology) = topology(&object) {
+        exercise_topology(topology);
     }
 });

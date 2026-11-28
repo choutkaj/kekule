@@ -6,13 +6,12 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::perceive_molecule;
+use crate::algorithms::{
+    default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
+};
 use crate::io::is_metal;
 use crate::math::{Point3, Vector3};
-use crate::molecule::{
-    AromaticityModel, AtomId, BondOrder, Element, Molecule, RingBasisModel, ValenceModel,
-    ValenceValidation,
-};
+use crate::molecule::{AtomId, BondOrder, Element, Molecule};
 use crate::structure::AsStructureView;
 use crate::topology::{InstanceAtomId, MoleculeDefinitionId, Topology, TopologyAtomIndex};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
@@ -98,8 +97,9 @@ pub(super) struct HalogenRecord {
 /// Classification reads elements, formal charges, bonds, hydrogen counts,
 /// and aromaticity. A definition with installed valence, ring-set, and
 /// aromaticity perception of the default profile (RDKit-like valence with
-/// strict validation, the RDKit-like ring set and aromaticity) uses it; any
-/// other, such as one with MDL aromaticity, is perceived on a private copy
+/// strict validation, the RDKit-like ring set and aromaticity) at this
+/// Kekule's revisions uses it; any other, such as one with MDL aromaticity
+/// or a ring set from the depth-first fallback, is perceived on a private copy
 /// with the default profile, and the topology is left unchanged. A
 /// definition whose perception fails keeps its represented state: it has no
 /// aromatic rings, and inferred hydrogen counts fall back to standard
@@ -197,20 +197,9 @@ impl InteractionFeatures {
             let perception = molecule.perception();
             // Installed perception is reused only when it is what the
             // default profile would perceive.
-            let installed = perception.valence().is_some_and(|valence| {
-                valence.model() == ValenceModel::RdkitLike
-                    && valence.validation() == ValenceValidation::Strict
-                    && valence.revision() == valence.model().revision()
-            }) && perception.aromaticity().is_some_and(|aromaticity| {
-                aromaticity.model() == AromaticityModel::RdkitLike
-                    && aromaticity.revision() == aromaticity.model().revision()
-            }) && perception
-                .rings()
-                .and_then(|rings| rings.basis())
-                .is_some_and(|basis| {
-                    basis.model() == RingBasisModel::FiguerasSssrLike
-                        && basis.revision() == basis.model().revision()
-                });
+            let installed = has_default_valence(perception)
+                && has_default_aromaticity(perception)
+                && default_ring_set(perception).is_some();
             let copy;
             let (molecule, perceived) = if installed {
                 (molecule, true)

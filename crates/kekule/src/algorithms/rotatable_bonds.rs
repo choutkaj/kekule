@@ -1,10 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::PerceptionError;
-use crate::molecule::{
-    AromaticityModel, AtomId, Bond, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
-    RingPerception, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{AtomId, Bond, BondId, BondOrder, Element, ImplicitHydrogens, Molecule};
 
 use super::rings::compute_ring_membership;
 
@@ -154,7 +151,8 @@ impl RotatableBondSet {
 ///
 /// Ring membership is reused or computed on demand. Resonance exclusions reuse
 /// installed RDKit-like valence and aromaticity with the default Figueras ring
-/// model, or compute the default profile on a temporary copy. Strict valence
+/// basis, all at this Kekule's revisions, or compute the default profile on a
+/// temporary copy. Strict valence
 /// validation applies in either case: installed valence is reused only when
 /// its provenance records strict validation. Incomplete or incompatible
 /// perception is not reused. Valence and resource failures are
@@ -175,23 +173,9 @@ pub fn rotatable_bonds(
     // Cached state is reused only when it was produced by the models and the
     // strict validation this descriptor would perceive with itself, so it
     // cannot hide a failure that an unperceived molecule would report.
-    let valence_matches = perception.valence().is_some_and(|valence| {
-        matches!(valence.model(), ValenceModel::RdkitLike)
-            && valence.validation() == ValenceValidation::Strict
-            && valence.revision() == valence.model().revision()
-    });
-    let aromaticity_matches = perception.aromaticity().is_some_and(|aromaticity| {
-        aromaticity.model() == AromaticityModel::RdkitLike
-            && aromaticity.revision() == aromaticity.model().revision()
-    });
-    let compatible = valence_matches
-        && perception
-            .rings()
-            .and_then(RingPerception::basis)
-            .is_some_and(|basis| {
-                basis.is_sssr_like() && basis.revision() == basis.model().revision()
-            })
-        && aromaticity_matches;
+    let compatible = super::has_default_valence(perception)
+        && super::default_ring_set(perception).is_some()
+        && super::has_default_aromaticity(perception);
     let molecule = if !options.include_resonance_restricted_bonds && !compatible {
         perceived = molecule.clone();
         perceived.perceive()?;
