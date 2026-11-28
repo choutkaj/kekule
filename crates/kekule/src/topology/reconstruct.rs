@@ -6,6 +6,8 @@
 //! instead of being inferred again, so inference rules can change without
 //! changing a stored topology.
 
+use std::sync::Arc;
+
 use crate::molecule::Molecule;
 use crate::properties::TopologyProperties;
 
@@ -14,11 +16,13 @@ use super::{
     TopologyBuildError, TopologyBuilder,
 };
 
-/// One stored definition: its molecule, published class, and whether the
+/// One stored definition: its molecule, whether that molecule holds exactly
+/// the default perception profile, its published class, and whether the
 /// class was assigned explicitly.
 #[derive(Debug, Clone)]
 pub(crate) struct RawDefinition {
     pub(crate) molecule: Molecule,
+    pub(crate) default_perception: bool,
     pub(crate) class: MoleculeClass,
     pub(crate) explicit: bool,
 }
@@ -50,7 +54,10 @@ impl Topology {
         builder.reserve_definitions(definitions.len())?;
         builder.reserve_instances(instances.len())?;
         for definition in definitions {
-            let id = builder.add_molecule_definition(definition.molecule)?;
+            let id = builder.add_shared_definition(
+                Arc::new(definition.molecule),
+                definition.default_perception,
+            )?;
             builder.set_restored_molecule_class(id, definition.class, definition.explicit)?;
         }
         for definition in instances {

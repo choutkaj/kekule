@@ -897,6 +897,15 @@ pub enum StructureInterpretIssue {
         /// The 1-based line of the assembly's first record, when known.
         line: Option<usize>,
     },
+    /// An issue of a kind this Kekule does not know, read from a native
+    /// file written by a newer Kekule. It holds the issue as stored, and a
+    /// native writer writes it back unchanged.
+    Unrecognized {
+        /// The stored issue kind.
+        kind: u16,
+        /// The stored payload.
+        bytes: Vec<u8>,
+    },
 }
 
 /// Writes the issue as one or two sentences, such as `Residue 12 of chain
@@ -1555,6 +1564,9 @@ impl fmt::Display for StructureInterpretIssue {
                     write!(formatter, " at line {line}")?;
                 }
                 write!(formatter, " is not read. {reason}")
+            }
+            Self::Unrecognized { .. } => {
+                formatter.write_str("An issue recorded by a newer Kekule.")
             }
         }
     }

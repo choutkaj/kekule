@@ -15,8 +15,8 @@ pub fn write<'a>(
     crate::io::write_native(source, options)
 }
 
-/// Encodes one object into `writer`, staging output through a fixed
-/// 64 KiB buffer rather than holding the whole encoding.
+/// Encodes one object into `writer`, staging output through a buffer of
+/// at most 128 KiB rather than holding the whole encoding.
 ///
 /// # Errors
 ///
@@ -42,15 +42,20 @@ pub fn write_to<'a>(
 /// [`Format::Native`](crate::diagnostics::Format::Native) with a
 /// [`byte_offset`](FormatError::byte_offset):
 /// [`DiagnosticKind::Syntax`](crate::diagnostics::DiagnosticKind::Syntax)
-/// for truncated input or wrong magic bytes,
+/// for truncated or damaged framing or wrong magic bytes,
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
-/// with [`FormatErrorDetail::NativeVersion`](crate::diagnostics::FormatErrorDetail::NativeVersion)
-/// for a format version outside
-/// [`NATIVE_FORMAT_OLDEST`](crate::native::NATIVE_FORMAT_OLDEST)`..=`[`NATIVE_FORMAT_VERSION`](crate::native::NATIVE_FORMAT_VERSION),
+/// for what only a newer Kekule wrote: a format version above
+/// [`NATIVE_FORMAT_VERSION`](crate::native::NATIVE_FORMAT_VERSION)
+/// ([`FormatErrorDetail::NativeVersion`](crate::diagnostics::FormatErrorDetail::NativeVersion)),
+/// an unknown critical chunk
+/// ([`FormatErrorDetail::NativeChunk`](crate::diagnostics::FormatErrorDetail::NativeChunk)),
+/// or an unknown object kind, and for the pre-release format
+/// ([`FormatErrorDetail::NativePreRelease`](crate::diagnostics::FormatErrorDetail::NativePreRelease)),
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
 /// when `options` is exceeded, and `InvalidValue`, `InvalidReference`,
 /// `Inconsistent`, or `Chemistry` when stored values do not reconstruct
-/// a valid owner or the checksum does not match.
+/// a valid owner or the checksum does not match. Stored perception that does
+/// not fit the decoded molecule is discarded, never failing the read.
 pub fn read(
     mut reader: impl std::io::Read,
     options: NativeReadOptions,

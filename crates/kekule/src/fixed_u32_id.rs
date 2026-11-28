@@ -32,9 +32,9 @@ macro_rules! fixed_u32_id {
                 Self(raw)
             }
 
-            /// Returns the raw value. It is this identifier's stable
-            /// encoding for persistence: `new(id.raw())` restores `id`, and
-            /// the encoding does not change between Kekule versions.
+            /// Returns the raw value, this identifier's encoding for
+            /// persistence: `new(id.raw())` restores `id`. The encoding is
+            /// frozen.
             pub const fn raw(self) -> u32 {
                 self.0
             }

@@ -522,13 +522,16 @@ fn reports_are_stored_only_when_given() {
         .unwrap();
     let plain = native::write(interpretation.structure(), NativeWriteOptions::default()).unwrap();
     let interpreted = native::write(&interpretation, NativeWriteOptions::default()).unwrap();
-    // Both are format version 10: a structure with its report is kind 7.
-    assert_eq!(NATIVE_FORMAT_VERSION, 10);
+    // Both are structures of format version 1: the report is a chunk after
+    // the structure's.
+    assert_eq!(NATIVE_FORMAT_VERSION, 1);
     for bytes in [&plain, &interpreted] {
         assert_eq!(bytes[8..12], NATIVE_FORMAT_VERSION.to_le_bytes());
     }
-    assert_eq!((plain[12], interpreted[12]), (3, 7));
-    assert!(interpreted.len() > plain.len());
+    assert_eq!((plain[12], interpreted[12]), (3, 3));
+    let end = plain.len() - 8;
+    assert_eq!(interpreted[..end], plain[..end]);
+    assert_eq!(&interpreted[end..end + 4], b"REPT");
 
     let error = native::read(plain.as_slice(), NativeReadOptions::default())
         .unwrap()
@@ -546,17 +549,23 @@ fn reports_are_stored_only_when_given() {
         "Cannot interpret the native input. The input holds a structure, not an interpreted structure."
     );
 
-    // This reader rejects the retired kinds 4, 5, 6, 8, 11, and 12 and the
-    // unused kind 15 as unknown.
-    for code in [4, 5, 6, 8, 11, 12, 15] {
-        let mut unknown = interpreted.clone();
+    // Kind 0 is no kind; kinds above 6 are a newer Kekule's.
+    let mut unknown = interpreted.clone();
+    unknown[12] = 0;
+    let error = native::read(unknown.as_slice(), NativeReadOptions::default()).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
+    assert!(
+        error.to_string().contains("The object kind 0 is no kind."),
+        "{error}"
+    );
+    for code in [7, 15, u8::MAX] {
         unknown[12] = code;
         let error = native::read(unknown.as_slice(), NativeReadOptions::default()).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
+        assert_eq!(error.kind(), DiagnosticKind::Unsupported);
         assert!(
-            error
-                .to_string()
-                .contains(&format!("The object kind {code} is unknown.")),
+            error.to_string().contains(&format!(
+                "The input holds an object of kind {code}, written by a newer Kekule."
+            )),
             "{error}"
         );
     }
@@ -579,13 +588,11 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
 }
 
 /// Asserts that the native header of `bytes` is the current version of
-/// `kind`, with no flag but the perception flag and a zero reserved field.
+/// `kind`.
 fn assert_header(bytes: &[u8], kind: u8) {
-    assert_eq!(bytes[..8], [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert_eq!(bytes[..8], [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A]);
     assert_eq!(bytes[8..12], NATIVE_FORMAT_VERSION.to_le_bytes());
     assert_eq!(bytes[12], kind);
-    assert_eq!(bytes[13] & !1, 0);
-    assert_eq!(bytes[14..16], [0, 0]);
 }
 
 /// Three water geometries with every per-geometry field: a cell, occupancies, B
@@ -746,10 +753,8 @@ fn weights_keep_their_log_weights_and_source_bit_for_bit() {
     ];
     for weights in every {
         let bytes = native::write(&weights, NativeWriteOptions::default()).unwrap();
-        assert_header(&bytes, 13);
-        // Weights store no perception, so the flag is zero under either
-        // option.
-        assert_eq!(bytes[13], 0);
+        assert_header(&bytes, 5);
+        // Weights store no perception, so either option writes them alike.
         assert!(
             native::write(
                 &weights,
@@ -773,14 +778,6 @@ fn weights_keep_their_log_weights_and_source_bit_for_bit() {
 
     let weights = Weights::given(log_weights, None).unwrap();
     let bytes = native::write(&weights, NativeWriteOptions::default()).unwrap();
-    let mut flagged = bytes.clone();
-    flagged[13] = 1;
-    let error = native::read(flagged.as_slice(), NativeReadOptions::default()).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
-    assert_eq!(
-        error.to_string(),
-        "Cannot parse the native input at byte 14. The header flags mark stored perception, which weights cannot hold."
-    );
 
     // Weights are no other kind, and no other kind is weights.
     let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default()).unwrap();
@@ -804,10 +801,11 @@ fn weights_keep_their_log_weights_and_source_bit_for_bit() {
         "Cannot interpret the native input. The input holds a structure set, not weights.",
     );
 
-    // The geometry count is bounded before anything is read for it.
+    // The geometry count, after the header, the chunk tag, and the block
+    // length, is bounded before anything is read for it.
     let limited = NativeReadOptions::default().with_max_items(4).unwrap();
     let mut huge = bytes.clone();
-    huge[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+    huge[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
     for (input, options) in [(&bytes, limited), (&huge, NativeReadOptions::default())] {
         let error = native::read(input.as_slice(), options).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Limit);
@@ -862,8 +860,7 @@ fn clusterings_keep_their_clusters_and_representatives() {
     ];
     for clustering in clusterings {
         let bytes = native::write(&clustering, NativeWriteOptions::default()).unwrap();
-        assert_header(&bytes, 14);
-        assert_eq!(bytes[13], 0);
+        assert_header(&bytes, 6);
         let decoded = round_trip(&clustering);
         assert_eq!(decoded.kind(), NativeKind::Clustering);
         assert_eq!(decoded.into_clustering().unwrap(), clustering);
@@ -880,14 +877,6 @@ fn clusterings_keep_their_clusters_and_representatives() {
     assert_eq!(decoded.representatives(), [3, 2]);
 
     let bytes = native::write(&clustering, NativeWriteOptions::default()).unwrap();
-    let mut flagged = bytes.clone();
-    flagged[13] = 1;
-    assert_eq!(
-        native::read(flagged.as_slice(), NativeReadOptions::default())
-            .unwrap_err()
-            .to_string(),
-        "Cannot parse the native input at byte 14. The header flags mark stored perception, which a clustering cannot hold."
-    );
     let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default()).unwrap();
     assert_kind_error(
         read(&bytes).into_weights().unwrap_err(),
@@ -899,7 +888,7 @@ fn clusterings_keep_their_clusters_and_representatives() {
     // Both counts are bounded before anything is read for them.
     let limited = NativeReadOptions::default().with_max_items(3).unwrap();
     let mut huge = bytes.clone();
-    huge[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+    huge[25..29].copy_from_slice(&u32::MAX.to_le_bytes());
     for (input, options) in [(&bytes, limited), (&huge, NativeReadOptions::default())] {
         let error = native::read(input.as_slice(), options).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Limit);
@@ -920,7 +909,7 @@ fn interpreted_structure_sets_keep_one_report_per_geometry() {
     });
     let conformations = document.interpret_conformations(&selections).unwrap();
     let bytes = native::write(&conformations, NativeWriteOptions::default()).unwrap();
-    assert_eq!(bytes[12], 10);
+    assert_eq!(bytes[12], 4);
     let interpretation = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_structure_set_interpretation()
@@ -1097,7 +1086,7 @@ fn structure_sets_of_every_order_are_one_kind() {
     .unwrap();
     for set in [&site, &timed, &scan] {
         let bytes = native::write(set, NativeWriteOptions::default()).unwrap();
-        assert_header(&bytes, 9);
+        assert_header(&bytes, 4);
         assert_same_structure_set(&round_trip(set).into_structure_set().unwrap(), set);
     }
 }
@@ -1155,7 +1144,7 @@ fn water_geometries() -> Vec<Geometry> {
 fn round_trip_set(set: &StructureSet) -> StructureSet {
     assert_header(
         &native::write(set, NativeWriteOptions::default()).unwrap(),
-        9,
+        4,
     );
     let decoded = round_trip(set).into_structure_set().unwrap();
     assert_same_structure_set(&decoded, set);
@@ -1407,9 +1396,13 @@ fn perception_is_optional_on_both_sides() {
         .into_molecule()
         .unwrap();
     assert_eq!(decoded, molecule);
-    assert_eq!(decoded.perception(), &Default::default());
+    // Valence is stored either way; the other sections are not.
+    let perception = decoded.perception();
+    assert_eq!(perception.valence(), molecule.perception().valence());
+    assert!(perception.rings().is_none() && perception.aromaticity().is_none());
 
     let with = native::write(&molecule, NativeWriteOptions::default()).unwrap();
+    assert!(with.len() > without.len());
     let discarded = native::read(
         with.as_slice(),
         NativeReadOptions::default().with_perception(false),
@@ -1448,58 +1441,46 @@ fn objects_follow_each_other_in_one_stream() {
 }
 
 #[test]
-fn readers_reject_foreign_magic_other_versions_and_unknown_flags() {
+fn readers_reject_foreign_magic_and_newer_versions() {
     let bytes = native::write(&perceived("C"), NativeWriteOptions::default()).unwrap();
     let error = native::read(&b"not a native file"[..], NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.format(), Format::Native);
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
     assert_eq!(error.detail(), Some(&FormatErrorDetail::NativeMagic));
 
-    assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (10, 10));
+    let mut early = bytes.clone();
+    early[0] = 0x89;
+    let error = native::read(early.as_slice(), NativeReadOptions::default()).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Unsupported);
+    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativePreRelease));
+
+    assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (1, 1));
     let mut newer = bytes.clone();
-    newer[8..12].copy_from_slice(&11u32.to_le_bytes());
+    newer[8..12].copy_from_slice(&2u32.to_le_bytes());
     let error = native::read(newer.as_slice(), NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::NativeVersion {
-            found: 11,
-            oldest: 10,
-            newest: 10,
+            found: 2,
+            oldest: 1,
+            newest: 1,
         })
     );
     assert_eq!(error.byte_offset(), Some(12));
     assert_eq!(
         error.to_string(),
-        "Cannot parse the native input at byte 12. The input is in native format version 11, written by a newer Kekule. This reader reads version 10."
+        "Cannot parse the native input at byte 12. The input is in native format version 2, written by a newer Kekule. Update Kekule to read it."
     );
 
-    // Versions before the oldest are no longer read.
-    for version in [0u32, 2, 6, 9] {
-        let mut older = bytes.clone();
-        older[8..12].copy_from_slice(&version.to_le_bytes());
-        let error = native::read(older.as_slice(), NativeReadOptions::default()).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Unsupported);
-        assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::NativeVersion {
-                found: version,
-                oldest: 10,
-                newest: 10,
-            })
-        );
-        assert!(
-            error.to_string().ends_with(&format!(
-                "The input is in native format version {version}, which is no longer read. This reader reads version 10."
-            )),
-            "{error}"
-        );
-    }
-
-    let mut flagged = bytes;
-    flagged[13] |= 0b10;
-    let error = native::read(flagged.as_slice(), NativeReadOptions::default()).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Unsupported);
+    let mut none = bytes;
+    none[8..12].copy_from_slice(&0u32.to_le_bytes());
+    let error = native::read(none.as_slice(), NativeReadOptions::default()).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
+    assert_eq!(
+        error.to_string(),
+        "Cannot parse the native input at byte 12. The input states native format version 0, which is no version."
+    );
 }
 
 #[test]
@@ -1561,9 +1542,11 @@ fn limits_bound_declared_counts_before_allocation() {
         );
     }
 
-    // A count far beyond the input is rejected without reserving its storage.
+    // A count far beyond the input, here the first molecule's atom count
+    // after the header, the chunk tag, and the block length, is rejected
+    // without reserving its storage.
     let mut huge = bytes;
-    huge[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+    huge[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
     let error = native::read(huge.as_slice(), NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert!(NativeReadOptions::default().with_max_items(0).is_err());

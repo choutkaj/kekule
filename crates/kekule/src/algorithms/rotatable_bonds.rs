@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::algorithms::PerceptionError;
 use crate::molecule::{
     AromaticityModel, AtomId, Bond, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
-    RingBasisState, RingPerception, ValenceModel, ValenceValidation,
+    RingPerception, ValenceModel, ValenceValidation,
 };
 
 use super::rings::compute_ring_membership;
@@ -178,15 +178,19 @@ pub fn rotatable_bonds(
     let valence_matches = perception.valence().is_some_and(|valence| {
         matches!(valence.model(), ValenceModel::RdkitLike)
             && valence.validation() == ValenceValidation::Strict
+            && valence.revision() == valence.model().revision()
     });
-    let aromaticity_matches = perception
-        .aromaticity()
-        .is_some_and(|aromaticity| aromaticity.model() == AromaticityModel::RdkitLike);
+    let aromaticity_matches = perception.aromaticity().is_some_and(|aromaticity| {
+        aromaticity.model() == AromaticityModel::RdkitLike
+            && aromaticity.revision() == aromaticity.model().revision()
+    });
     let compatible = valence_matches
         && perception
             .rings()
             .and_then(RingPerception::basis)
-            .is_some_and(RingBasisState::is_sssr_like)
+            .is_some_and(|basis| {
+                basis.is_sssr_like() && basis.revision() == basis.model().revision()
+            })
         && aromaticity_matches;
     let molecule = if !options.include_resonance_restricted_bonds && !compatible {
         perceived = molecule.clone();

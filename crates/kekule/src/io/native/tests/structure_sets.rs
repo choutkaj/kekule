@@ -1,7 +1,6 @@
-//! Rejection of hostile structure set, weights, and clustering records,
-//! kinds 9, 10, 13, and 14: every stored log weight, cluster,
-//! representative, order value, and section tag is checked, and no
-//! truncation or corruption panics.
+//! Rejection of hostile structure set, weights, and clustering files, kinds
+//! 4, 5, and 6: every stored log weight, cluster, representative, order
+//! value, and tag is checked, and no truncation or corruption panics.
 
 use super::reports::{find, parts, read, report, resealed};
 use crate::clustering::Clustering;
@@ -22,9 +21,9 @@ const STEPS: [u64; 3] = [
 const LOG_WEIGHTS: [f64; 2] = [-2.091_864_061, 2.290_163_202];
 const TEMPERATURE: f64 = 312.345_678;
 const X: [f64; 3] = [0.111_111, 0.222_222, 0.333_333];
-/// Where a record's content starts: after the magic, the version, the kind,
-/// the perception flag, and two reserved bytes.
-const CONTENT: usize = 16;
+/// Where the payload of a weights or clustering file starts: after the
+/// magic, the version, the kind, the chunk tag, and the block length.
+const CONTENT: usize = 21;
 
 /// Three one-atom geometries at [`X`] nm in `order`.
 fn geometries(order: Order) -> StructureSet {
@@ -91,20 +90,21 @@ fn u32s(values: &[u32]) -> Vec<u8> {
 fn stored_weights_are_finite_and_their_source_known() {
     let weights = weights();
     let bytes = native::write(&weights, NativeWriteOptions::default()).unwrap();
-    assert_eq!(bytes[12], 13, "a weights record");
+    assert_eq!(bytes[12], 5, "a weights file");
+    assert_eq!(&bytes[13..17], b"WGHT");
     assert_eq!(read(&bytes).unwrap().into_weights().unwrap(), weights);
 
-    // The geometry count, the source tag, the temperature, and an optional
-    // log weight per geometry.
+    // The geometry count, the source tag, the temperature, which geometries
+    // have a log weight, and their log weights.
     assert_eq!(bytes[CONTENT..CONTENT + 4], 3u32.to_le_bytes());
     let source = CONTENT + 4;
     assert_eq!(bytes[source], 1, "given weights");
     assert_eq!(bytes[source + 1], 1, "a temperature");
     assert_eq!(find(&bytes, &TEMPERATURE.to_le_bytes()), source + 2);
     let first = source + 11;
-    assert_eq!(bytes[first - 1], 1, "geometry 0 is a sample");
+    assert_eq!(bytes[first - 1], 0b101, "geometries 0 and 2 are samples");
     assert_eq!(find(&bytes, &LOG_WEIGHTS[0].to_le_bytes()), first);
-    assert_eq!(bytes[first + 8], 0, "geometry 1 is no sample");
+    assert_eq!(find(&bytes, &LOG_WEIGHTS[1].to_le_bytes()), first + 8);
 
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_invalid(
@@ -124,9 +124,9 @@ fn stored_weights_are_finite_and_their_source_known() {
         "a source tag",
     );
     assert_invalid(
-        &patched(&bytes, first + 8, &[2]),
-        "The optional value tag is 2, not 0 or 1.",
-        "a sample tag",
+        &patched(&bytes, first - 1, &[0b1101]),
+        "Unused bits of a bit set are not zero.",
+        "a sample flag",
     );
     // Zero and negative log weights are weights of one and below one.
     for log_weight in [0.0f64, -1.0] {
@@ -149,21 +149,23 @@ fn stored_weights_are_finite_and_their_source_known() {
 fn stored_clusterings_are_checked() {
     let clustering = clustering();
     let bytes = native::write(&clustering, NativeWriteOptions::default()).unwrap();
-    assert_eq!(bytes[12], 14, "a clustering record");
+    assert_eq!(bytes[12], 6, "a clustering file");
+    assert_eq!(&bytes[13..17], b"CLST");
     assert_eq!(read(&bytes).unwrap().into_clustering().unwrap(), clustering);
 
-    // The geometry count, the cluster count, an optional cluster per
-    // geometry, and a representative per cluster.
+    // The geometry count, the cluster count, which geometries are in a
+    // cluster, their clusters, and a representative per cluster.
     assert_eq!(bytes[CONTENT..CONTENT + 4], 4u32.to_le_bytes());
     assert_eq!(bytes[CONTENT + 4..CONTENT + 8], 2u32.to_le_bytes());
-    let first = CONTENT + 8;
-    assert_eq!(bytes[first], 1, "geometry 0 is in a cluster");
-    assert_eq!(bytes[first + 5], 0, "geometry 1 is in none");
-    let representatives = first + 16;
+    let flags = CONTENT + 8;
+    assert_eq!(bytes[flags], 0b1101, "geometry 1 is in none");
+    let first = flags + 1;
+    assert_eq!(bytes[first..first + 12], u32s(&[0, 1, 0]));
+    let representatives = first + 12;
     assert_eq!(bytes[representatives..representatives + 8], u32s(&[3, 2]));
     let stored = "The stored clustering is not valid.";
     for (offset, patch, case) in [
-        (first + 1, u32s(&[2]), "a cluster out of range"),
+        (first, u32s(&[2]), "a cluster out of range"),
         (
             representatives,
             u32s(&[1]),
@@ -174,9 +176,9 @@ fn stored_clusterings_are_checked() {
         assert_invalid(&patched(&bytes, offset, &patch), stored, case);
     }
     assert_invalid(
-        &patched(&bytes, first + 5, &[2]),
-        "The cluster tag is 2, not 0 or 1.",
-        "a cluster tag",
+        &patched(&bytes, flags, &[0b1_1101]),
+        "Unused bits of a bit set are not zero.",
+        "a cluster flag",
     );
 }
 
@@ -222,32 +224,37 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
         NativeWriteOptions::default(),
     )
     .unwrap();
-    assert_eq!(bytes[8..12], 10u32.to_le_bytes(), "format version 10");
-    assert_eq!(bytes[12], 10);
+    assert_eq!(bytes[8..12], 1u32.to_le_bytes(), "format version 1");
+    assert_eq!(bytes[12], 4);
     let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
-    assert_eq!(plain[12], 9);
-    assert_eq!(bytes[13..plain.len() - 8], plain[13..plain.len() - 8]);
+    assert_eq!(plain[12], 4);
+    assert_eq!(bytes[..plain.len() - 8], plain[..plain.len() - 8]);
 
     // An empty column table follows the two steps, the absent sampling
-    // record's tag and the geometries tag follow it, and the first
-    // geometry's positions follow that.
+    // record's tag follows it, and the set chunk ends. The first geometry's
+    // chunk follows, its positions first.
     let steps = find(&bytes, &STEPS[0].to_le_bytes());
     assert_eq!(bytes[steps + 8..steps + 16], STEPS[1].to_le_bytes());
     assert_eq!(bytes[steps + 16..steps + 20], 2u32.to_le_bytes(), "rows");
     assert_eq!(bytes[steps + 20..steps + 24], 0u32.to_le_bytes(), "columns");
     assert_eq!(bytes[steps + 24], 0, "no sampling record");
-    let geometries = steps + 25;
-    assert_eq!(bytes[geometries], 0);
+    assert_eq!(bytes[steps + 25..steps + 29], 0u32.to_le_bytes(), "the end");
+    let geometry = steps + 29;
+    assert_eq!(&bytes[geometry..geometry + 4], b"GEOM");
     let first = set.get(0).unwrap().positions().values().value()[0];
     let stored = [first.x, first.y, first.z]
         .iter()
         .flat_map(|value| value.to_le_bytes())
         .collect::<Vec<_>>();
-    assert_eq!(bytes[geometries + 1..geometries + 25], stored);
-    assert_invalid(
-        &patched(&bytes, geometries, &[1]),
-        "An interpreted structure set stores its geometries elsewhere.",
-        "external geometries",
+    assert_eq!(bytes[geometry + 8..geometry + 32], stored);
+    // A description has no reports.
+    let error = read(&patched(&bytes, geometry, b"GEXT")).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Syntax, "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("The input holds a \"GEOM\" chunk after its object's last chunk."),
+        "{error}"
     );
 
     // A report fewer or more than the geometries.

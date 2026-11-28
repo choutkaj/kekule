@@ -767,6 +767,10 @@ impl<L: SlotLiveness> Graph<L> {
 /// hydrogen declarations, unique foci, and consistent groups. Each element or
 /// group reports at most its first issue; the result lists every failing one
 /// in element order, then group order.
+///
+/// Restoring a stored molecule runs it too
+/// ([`MoleculeEditor::finish_restored`]), so a new rule here must accept
+/// every molecule an earlier Kekule published.
 pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<StereoViolation> {
     let mut issues = Vec::new();
     let mut foci = BTreeMap::new();

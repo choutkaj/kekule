@@ -45,8 +45,8 @@ API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
   storage grows only as input bytes arrive, so a short input cannot allocate
   much memory.
 - **Streaming.** The writer and reader work on `std::io::Write` and
-  `std::io::Read`. The writer encodes through a fixed 64 KiB staging buffer
-  and never holds the whole file. The reader reads exactly the bytes of one
+  `std::io::Read`. The writer encodes through a staging buffer of at most
+  128 KiB and never holds the whole file. The reader reads exactly the bytes of one
   object, so several objects can follow each other in one stream. Neither
   buffers the caller's I/O: wrap an unbuffered file in `BufReader` or
   `BufWriter`.

@@ -118,15 +118,27 @@ the main branch migrates by the table under "From the SampleSet API".
   `geometry_metadata` omits them (`GeometryField::OrderStep`, `OrderCoordinate`).
 - The `kekule::native` binary format stores a `Molecule`, `Topology`,
   `Structure`, `StructureSet`, `Weights`, or `Clustering` exactly
-  (`native::write_to`, `native::read`; format version 10, specified in
+  (`native::write_to`, `native::read`; format version 1, specified in
   `docs/native-format.md`).
-- Native readers read every format version from `NATIVE_FORMAT_OLDEST` to
-  `NATIVE_FORMAT_VERSION`, both 10; the writer writes the newest. A version
-  outside the range fails with `FormatErrorDetail::NativeVersion { found,
-  oldest, newest }`. Files of every readable version are tested; the newest
-  version may change in place until a release.
+- A native file is a header and tagged chunks, so the format grows without a
+  new version: a reader skips unknown ancillary chunks and trailing fields,
+  refuses an unknown critical chunk as written by a newer Kekule
+  (`FormatErrorDetail::NativeChunk`), and keeps an issue of an unknown kind as
+  `StructureInterpretIssue::Unrecognized`, written back unchanged. A newer
+  version fails with `FormatErrorDetail::NativeVersion { found, oldest,
+  newest }`, and the pre-release format with
+  `FormatErrorDetail::NativePreRelease`. Fixture files of every generation
+  are tested.
 - Native decoding validates untrusted input within `NativeReadOptions` and
-  fails with a `FormatError` of `Format::Native`, never a panic.
+  fails with a `FormatError` of `Format::Native`, never a panic. It restores
+  molecules with a fixed set of structural checks, so a file that loads keeps
+  loading when publication rules tighten.
+- Each perception section is stored with its model, policy, and revision
+  (`revision()` on the models and installed sections,
+  `CipPerception::REVISION`). A stored section that does not fit the decoded
+  molecule is discarded instead of failing the read, and analyses reuse an
+  installed section only at the revision they would perceive.
+  `NativeWriteOptions::with_perception(false)` still stores valence.
 - Native files keep interpretation reports (`NativeSource::interpreted_structure`,
   `NativeObject::into_interpretation`) and sets described without their
   geometries (`StructureSetDescription`).
@@ -134,7 +146,10 @@ the main branch migrates by the table under "From the SampleSet API".
   `NativeObject::into_weights`, `into_clustering`) store a set's weights and
   clusters apart from the set, indexed by its geometries.
 - `InstanceAtomId::to_bits`/`from_bits` and `InstanceBondId::to_bits`/`from_bits`
-  give a stable `u64` encoding; every other identifier's `raw()` is stable.
+  give a frozen `u64` encoding; every other identifier's `raw()` is frozen.
+  An identifier is a position in its owner: decoding and encoding keep it,
+  an edit's correspondence maps it, and interpreting a source again may give
+  another.
 - The selection language in `kekule::select`: `select::parse` reads text such
   as `within 5 of resname LIG and not water`, and `evaluate` or
   `evaluate_structure` gives an `AtomSelection` (`docs/selection-language.md`).
@@ -1216,7 +1231,7 @@ its geometries. The `Model` items became `Structure` items as listed under Chang
 | `PdbWriteIssue`, `MmcifWriteIssue` (`UnrepresentableSample`, `EmptySampleSet`) | `PdbWriteErrorKind`, `MmcifWriteErrorKind` (`UnrepresentableGeometry`, `EmptyStructureSet`) |
 | `MmcifSampleField` | `MmcifSharedCategory` |
 | `kekule::geometry`, `PeriodicGeometry` | `kekule::math`, `Lattice` |
-| Native format version 5 | Version 10, the only version read |
+| Native format version 5 | Version 1, with a new magic; older files are not read |
 | `FormatErrorDetail::NativeVersion { found, supported }` | `NativeVersion { found, oldest, newest }` |
 | `NativeKind::SampleSet`, `SampleSetInterpretation` | `NativeKind::StructureSet`, `Weights`, `StructureSetInterpretation` |
 | `NativeObject::into_sample_set`, `into_sample_set_interpretation` | `into_structure_set`, `into_weights`, `into_structure_set_interpretation` |

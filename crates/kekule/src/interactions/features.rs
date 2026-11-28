@@ -200,13 +200,17 @@ impl InteractionFeatures {
             let installed = perception.valence().is_some_and(|valence| {
                 valence.model() == ValenceModel::RdkitLike
                     && valence.validation() == ValenceValidation::Strict
+                    && valence.revision() == valence.model().revision()
+            }) && perception.aromaticity().is_some_and(|aromaticity| {
+                aromaticity.model() == AromaticityModel::RdkitLike
+                    && aromaticity.revision() == aromaticity.model().revision()
             }) && perception
-                .aromaticity()
-                .is_some_and(|aromaticity| aromaticity.model() == AromaticityModel::RdkitLike)
-                && perception
-                    .rings()
-                    .and_then(|rings| rings.basis())
-                    .is_some_and(|basis| basis.model() == RingBasisModel::FiguerasSssrLike);
+                .rings()
+                .and_then(|rings| rings.basis())
+                .is_some_and(|basis| {
+                    basis.model() == RingBasisModel::FiguerasSssrLike
+                        && basis.revision() == basis.model().revision()
+                });
             let copy;
             let (molecule, perceived) = if installed {
                 (molecule, true)

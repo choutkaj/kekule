@@ -9,7 +9,7 @@ use super::shared_rows::{SharedRow, SharedRows};
 use super::{InstanceAtomId, ResidueClass};
 
 fixed_u32_id!(
-    /// Stable topology-global semantic identifier of one hierarchy chain;
+    /// Topology-global semantic identifier of one hierarchy chain;
     /// [`Topology::chain`](super::Topology::chain) resolves it.
     ///
     /// Not a dense coordinate index. Chains are numbered in creation order, and
@@ -18,7 +18,7 @@ fixed_u32_id!(
     "chain"
 );
 fixed_u32_id!(
-    /// Stable topology-global semantic identifier of one hierarchy residue;
+    /// Topology-global semantic identifier of one hierarchy residue;
     /// [`Topology::residue`](super::Topology::residue) resolves it.
     ///
     /// Not a dense coordinate index. Residues are numbered in creation order,
@@ -27,7 +27,7 @@ fixed_u32_id!(
     "residue"
 );
 fixed_u32_id!(
-    /// Stable topology-global semantic identifier of one hierarchy atom site;
+    /// Topology-global semantic identifier of one hierarchy atom site;
     /// [`Topology::atom_site`](super::Topology::atom_site) resolves it.
     ///
     /// Not a dense atom index: sites are numbered in creation order,

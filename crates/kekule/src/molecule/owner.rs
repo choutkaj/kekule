@@ -116,6 +116,27 @@ impl Molecule {
         Ok(())
     }
 
+    /// Installs the sections of stored perception that fit this molecule,
+    /// section by section in installation order, and discards the rest. A
+    /// section that depends on a discarded one fails its own check and is
+    /// discarded with it. Returns whether every section was installed.
+    pub(crate) fn install_stored_perception(&mut self, mut state: Perception) -> bool {
+        if validate_perception(self, &state).is_ok() {
+            self.perception = state;
+            return true;
+        }
+        let mut kept = Perception::default();
+        for section in PerceptionSection::ALL {
+            let mut candidate = kept.clone();
+            candidate.take_section(&mut state, section);
+            if validate_perception(self, &candidate).is_ok() {
+                kept = candidate;
+            }
+        }
+        self.perception = kept;
+        false
+    }
+
     /// Replaces one atom's incident-bond traversal order, which publication
     /// does not normalize, for exact reconstruction. Returns `false` and
     /// changes nothing unless `order` is a permutation of the atom's current
@@ -189,6 +210,7 @@ impl Molecule {
     ) {
         self.perception.valence = Some(ValencePerception {
             model,
+            revision: model.revision(),
             validation,
             inferred_hydrogens,
         });
@@ -203,6 +225,7 @@ impl Molecule {
             .valence
             .get_or_insert_with(|| ValencePerception {
                 model: ValenceModel::RdkitLike,
+                revision: ValenceModel::RdkitLike.revision(),
                 validation: ValenceValidation::Permissive,
                 inferred_hydrogens: BTreeMap::new(),
             })
@@ -232,6 +255,7 @@ impl Molecule {
         self.perception.resonance = None;
         self.perception.aromaticity = Some(AromaticityPerception {
             model,
+            revision: model.revision(),
             atoms: BTreeSet::new(),
             bonds: BTreeSet::new(),
         });

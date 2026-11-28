@@ -772,7 +772,7 @@ fn every_report_field_round_trips() {
         NativeWriteOptions::default(),
     )
     .unwrap();
-    assert_eq!(bytes[12], 10, "an interpreted structure set record");
+    assert_eq!(bytes[12], 4, "a structure set");
     let decoded = read(&bytes)
         .unwrap()
         .into_structure_set_interpretation()
@@ -860,11 +860,11 @@ fn corrupt_report_sections_fail_cleanly() {
         NativeWriteOptions::default(),
     )
     .unwrap();
-    // The report follows the structure, before the trailer. Only the kind
-    // byte of the header differs.
+    // The report's chunk follows the structure's, before the end marker.
     let start = plain.len() - 8;
-    assert_eq!((plain[12], bytes[12]), (3, 7));
-    assert_eq!(bytes[13..start], plain[13..start]);
+    assert_eq!((plain[12], bytes[12]), (3, 3));
+    assert_eq!(bytes[..start], plain[..start]);
+    assert_eq!(&bytes[start..start + 4], b"REPT");
 
     for len in start..bytes.len() {
         let error = read(&bytes[..len]).unwrap_err();
@@ -881,17 +881,12 @@ fn corrupt_report_sections_fail_cleanly() {
     }
 
     let cases = [
-        // The block name's length marks an absent string.
+        // The block name's length, after the tag and the block length,
+        // marks an absent string.
         (
-            start,
+            start + 8,
             u32::MAX.to_le_bytes().to_vec(),
             "A required string is absent.",
-        ),
-        // The issue kind of `CoordinateModelIgnored`.
-        (
-            find(&bytes, b"QQQQ") - 5,
-            vec![99],
-            "The interpretation issue kind 99 is unknown.",
         ),
         // The width of the coordinate models' indices.
         (
@@ -913,6 +908,80 @@ fn corrupt_report_sections_fail_cleanly() {
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
         assert!(error.to_string().contains(message), "{error}");
     }
+}
+
+#[test]
+fn issues_of_unknown_kinds_are_kept_as_stored() {
+    let (structure, _) = parts();
+    let report = report(true);
+    let bytes = native::write(
+        NativeSource::interpreted_structure(&structure, &report),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    // `CoordinateModelIgnored` stores its kind, its entry's length, and its
+    // fields, which start with the model name.
+    let name = find(&bytes, b"QQQQ") - 4;
+    let kind = name - 6;
+    let length = u32::from_le_bytes(bytes[kind + 2..name].try_into().unwrap()) as usize;
+    let fields = bytes[name..name + length].to_vec();
+    let mut newer = bytes.clone();
+    newer[kind..kind + 2].copy_from_slice(&999u16.to_le_bytes());
+    let newer = resealed(newer);
+    let decoded = read(&newer).unwrap().into_interpretation().unwrap();
+    let position = report
+        .issues()
+        .iter()
+        .position(|issue| {
+            matches!(
+                issue,
+                StructureInterpretIssue::CoordinateModelIgnored { .. }
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        decoded.report().issues()[position],
+        StructureInterpretIssue::Unrecognized {
+            kind: 999,
+            bytes: fields
+        }
+    );
+    assert_eq!(
+        decoded.report().issues()[position].to_string(),
+        "An issue recorded by a newer Kekule."
+    );
+    let again = native::write(&decoded, NativeWriteOptions::default()).unwrap();
+    assert!(
+        again == newer,
+        "an unrecognized issue is written back unchanged"
+    );
+}
+
+#[test]
+fn trailing_bytes_of_an_issue_are_skipped() {
+    let (structure, _) = parts();
+    let report = report(true);
+    let bytes = native::write(
+        NativeSource::interpreted_structure(&structure, &report),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let name = find(&bytes, b"QQQQ") - 4;
+    let kind = name - 6;
+    let length = u32::from_le_bytes(bytes[kind + 2..name].try_into().unwrap()) as usize;
+    // Three more bytes in the entry, the block, and the chunk.
+    let mut longer = bytes[..name + length].to_vec();
+    longer.extend_from_slice(b"new");
+    longer.extend_from_slice(&bytes[name + length..]);
+    longer[kind + 2..name].copy_from_slice(&(length as u32 + 3).to_le_bytes());
+    let start = find(&bytes, b"REPT") + 4;
+    let block = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap());
+    longer[start..start + 4].copy_from_slice(&(block + 3).to_le_bytes());
+    let decoded = read(&resealed(longer))
+        .unwrap()
+        .into_interpretation()
+        .unwrap();
+    assert_eq!(decoded.report(), &report);
 }
 
 #[test]
@@ -1054,6 +1123,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::ResidueFragmented { .. } => "ResidueFragmented",
         Issue::CellOmitted { .. } => "CellOmitted",
         Issue::AssemblyOmitted { .. } => "AssemblyOmitted",
+        Issue::Unrecognized { .. } => "Unrecognized",
     }
 }
 
@@ -1080,5 +1150,72 @@ fn issue_messages_have_no_double_spaces() {
             let message = issue.to_string();
             assert!(!message.contains("  "), "{message:?}");
         }
+    }
+}
+
+/// [`report`] with an issue of a kind this Kekule does not know: the report
+/// of the fixture `interpreted_structure_every_issue`.
+fn every_issue_report() -> StructureInterpretationReport {
+    let mut report = report(false);
+    report.issues.push(StructureInterpretIssue::Unrecognized {
+        kind: 60_000,
+        bytes: b"fields of a newer issue".to_vec(),
+    });
+    report
+}
+
+/// The folder of the newest native fixture generation: `v1`, then `v1-2`,
+/// and so on.
+pub(super) fn newest_generation() -> std::path::PathBuf {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native");
+    let generation = |name: &str| {
+        let rest = name.strip_prefix('v')?;
+        let (version, number) = rest.split_once('-').unwrap_or((rest, "1"));
+        Some((version.parse::<u32>().ok()?, number.parse::<u32>().ok()?))
+    };
+    let newest = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .max_by_key(|name| generation(name))
+        .expect("a fixture generation exists");
+    root.join(newest)
+}
+
+const EVERY_ISSUE: &str = "interpreted_structure_every_issue";
+
+#[test]
+fn every_issue_kind_reads_from_its_file() {
+    let path = newest_generation().join(format!("{EVERY_ISSUE}.bin"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let decoded = read(&bytes).unwrap().into_interpretation().unwrap();
+    assert_eq!(decoded.report(), &every_issue_report());
+    assert_eq!(decoded.structure().positions(), parts().0.positions());
+}
+
+/// Writes the fixture `interpreted_structure_every_issue` into the newest
+/// generation, and the same file as a seed of the `native` fuzz target.
+#[test]
+#[ignore = "records a file of the newest fixture generation"]
+fn record_every_issue() {
+    let directory = newest_generation();
+    assert!(
+        !directory.join("RELEASED").is_file(),
+        "a released generation is frozen; record native_versions first"
+    );
+    let (structure, _) = parts();
+    let report = every_issue_report();
+    let bytes = native::write(
+        NativeSource::interpreted_structure(&structure, &report),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let generation = directory.file_name().unwrap().to_str().unwrap().to_owned();
+    let seeds =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/native");
+    for path in [
+        directory.join(format!("{EVERY_ISSUE}.bin")),
+        seeds.join(format!("{generation}_{EVERY_ISSUE}.bin")),
+    ] {
+        std::fs::write(path, &bytes).unwrap();
     }
 }

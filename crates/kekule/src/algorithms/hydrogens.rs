@@ -88,7 +88,7 @@ pub enum AddedHydrogenOrigin {
     Inferred,
 }
 
-/// Stable-ID mapping for one materialized hydrogen.
+/// The IDs of one materialized hydrogen and its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddedHydrogen {
     pub(crate) hydrogen: AtomId,
@@ -130,7 +130,7 @@ impl AddHydrogensReport {
     }
 }
 
-/// Stable-ID mapping for one collapsed hydrogen.
+/// The IDs of one collapsed hydrogen and its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovedHydrogen {
     pub(crate) hydrogen: AtomId,

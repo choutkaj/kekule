@@ -126,7 +126,7 @@ impl<W: Write> Encoder<'_, W> {
         Ok(())
     }
 
-    pub(super) fn report(&mut self, report: &StructureInterpretationReport) -> Result {
+    pub(super) fn report_record(&mut self, report: &StructureInterpretationReport) -> Result {
         self.str(&report.block_name)?;
         self.opt_str(report.selected_model.as_deref())?;
         for value in [
@@ -142,17 +142,42 @@ impl<W: Write> Encoder<'_, W> {
         }
         self.str_list(&report.ignored_coordinate_models)?;
         self.instance_provenance(report)?;
-        self.count(report.coordination.len())?;
-        for record in &report.coordination {
-            self.u64(record.atoms[0].to_bits())?;
-            self.u64(record.atoms[1].to_bits())?;
-            self.opt_str(record.connection_id.as_deref())?;
-            self.str(&record.connection_type)?;
-            self.opt_usize(record.source_line)?;
-        }
+        let coordination = &report.coordination;
+        self.count(coordination.len())?;
+        self.records(
+            coordination
+                .iter()
+                .map(|record| record.atoms[0].to_bits().to_le_bytes()),
+        )?;
+        self.records(
+            coordination
+                .iter()
+                .map(|record| record.atoms[1].to_bits().to_le_bytes()),
+        )?;
+        self.strings(|| {
+            coordination
+                .iter()
+                .map(|record| record.connection_id.as_deref())
+        })?;
+        self.strings(|| {
+            coordination
+                .iter()
+                .map(|record| Some(record.connection_type.as_str()))
+        })?;
+        self.bits(
+            coordination
+                .iter()
+                .map(|record| record.source_line.is_some()),
+        )?;
+        self.packed(|| {
+            coordination
+                .iter()
+                .filter_map(|record| record.source_line)
+                .map(|line| line as u64)
+        })?;
         self.count(report.alternate_locations.len())?;
         for decision in &report.alternate_locations {
-            self.alternate_location(decision)?;
+            self.entry(|e| e.alternate_location(decision))?;
         }
         self.count(report.issues.len())?;
         for issue in &report.issues {
@@ -160,11 +185,11 @@ impl<W: Write> Encoder<'_, W> {
         }
         self.count(report.polymer_entities.len())?;
         for entity in &report.polymer_entities {
-            self.polymer_entity(entity)?;
+            self.entry(|e| e.polymer_entity(entity))?;
         }
         self.count(report.assemblies.len())?;
         for assembly in &report.assemblies {
-            self.assembly(assembly)?;
+            self.entry(|e| e.assembly(assembly))?;
         }
         Ok(())
     }
@@ -405,23 +430,26 @@ impl<W: Write> Encoder<'_, W> {
         }
     }
 
+    /// One issue: its kind, then its fields as an entry. An unrecognized
+    /// issue is written back as it was read.
     fn issue(&mut self, issue: &StructureInterpretIssue) -> Result {
+        self.u16(issue_kind(issue))?;
+        self.entry(|e| e.issue_fields(issue))
+    }
+
+    fn issue_fields(&mut self, issue: &StructureInterpretIssue) -> Result {
         use StructureInterpretIssue as Issue;
         match issue {
+            Issue::Unrecognized { bytes, .. } => self.bytes(bytes),
             Issue::EntityTypeInferred { asym_id, kind } => {
-                self.u8(0)?;
                 self.str(asym_id)?;
                 self.entity_kind(kind)
             }
-            Issue::ElementsInferredFromAtomNames { source_lines } => {
-                self.u8(1)?;
-                self.usizes(source_lines)
-            }
+            Issue::ElementsInferredFromAtomNames { source_lines } => self.usizes(source_lines),
             Issue::ConnectionsIgnored {
                 connection_type,
                 count,
             } => {
-                self.u8(2)?;
                 self.str(connection_type)?;
                 self.usize(*count)
             }
@@ -432,7 +460,6 @@ impl<W: Write> Encoder<'_, W> {
                 source_line,
                 reason,
             } => {
-                self.u8(3)?;
                 self.opt_str(connection_id.as_deref())?;
                 self.str(connection_type)?;
                 self.u8(*partner)?;
@@ -447,7 +474,6 @@ impl<W: Write> Encoder<'_, W> {
                 candidates,
                 reason,
             } => {
-                self.u8(4)?;
                 self.opt_str(connection_id.as_deref())?;
                 self.str(connection_type)?;
                 self.u8(*partner)?;
@@ -459,7 +485,6 @@ impl<W: Write> Encoder<'_, W> {
                 model_id,
                 atom_site_rows,
             } => {
-                self.u8(5)?;
                 self.str(model_id)?;
                 self.usize(*atom_site_rows)
             }
@@ -469,7 +494,6 @@ impl<W: Write> Encoder<'_, W> {
                 residue,
                 source_line,
             } => {
-                self.u8(6)?;
                 self.str(atom_name)?;
                 self.opt_str(alt_id.as_deref())?;
                 self.residue(residue)?;
@@ -480,7 +504,6 @@ impl<W: Write> Encoder<'_, W> {
                 alternative,
                 missing_atoms,
             } => {
-                self.u8(7)?;
                 self.residue(residue)?;
                 self.str(alternative)?;
                 self.str_list(missing_atoms)
@@ -489,7 +512,6 @@ impl<W: Write> Encoder<'_, W> {
                 residue,
                 source_lines,
             } => {
-                self.u8(8)?;
                 self.residue(residue)?;
                 self.usizes(source_lines)
             }
@@ -498,7 +520,6 @@ impl<W: Write> Encoder<'_, W> {
                 alternative,
                 reason,
             } => {
-                self.u8(9)?;
                 self.residue(residue)?;
                 self.str(alternative)?;
                 self.str(reason)
@@ -507,7 +528,6 @@ impl<W: Write> Encoder<'_, W> {
                 residues,
                 alternatives,
             } => {
-                self.u8(10)?;
                 self.count(residues.len())?;
                 for residue in residues {
                     self.residue(residue)?;
@@ -518,7 +538,6 @@ impl<W: Write> Encoder<'_, W> {
                 atom_count,
                 candidate_count,
             } => {
-                self.u8(11)?;
                 self.usize(*atom_count)?;
                 self.usize(*candidate_count)
             }
@@ -528,7 +547,6 @@ impl<W: Write> Encoder<'_, W> {
                 bonds,
                 neutral_centres,
             } => {
-                self.u8(12)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.usize(*bonds)?;
@@ -539,20 +557,17 @@ impl<W: Write> Encoder<'_, W> {
                 atom_name,
                 heavy_atom_name,
             } => {
-                self.u8(13)?;
                 self.residue(residue)?;
                 self.str(atom_name)?;
                 self.str(heavy_atom_name)
             }
             Issue::ChainBreak { residue, next } => {
-                self.u8(14)?;
                 self.residue(residue)?;
                 self.residue(next)
             }
             Issue::DisulfideInferred {
                 residues: [left, right],
             } => {
-                self.u8(20)?;
                 self.residue(left)?;
                 self.residue(right)
             }
@@ -561,7 +576,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 force_field,
             } => {
-                self.u8(21)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(force_field)
@@ -572,7 +586,6 @@ impl<W: Write> Encoder<'_, W> {
                 bonds,
                 neutral_centres,
             } => {
-                self.u8(22)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.usize(*bonds)?;
@@ -583,7 +596,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atoms: [left, right],
             } => {
-                self.u8(23)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(left)?;
@@ -596,7 +608,6 @@ impl<W: Write> Encoder<'_, W> {
                 order,
                 template_order,
             } => {
-                self.u8(24)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(left)?;
@@ -608,12 +619,10 @@ impl<W: Write> Encoder<'_, W> {
                 ))
             }
             Issue::PolymerLinkSkipped { residue, next } => {
-                self.u8(25)?;
                 self.residue(residue)?;
                 self.residue(next)
             }
             Issue::LinkingAtomMissing { residue, next } => {
-                self.u8(26)?;
                 self.residue(residue)?;
                 self.residue(next)
             }
@@ -621,7 +630,6 @@ impl<W: Write> Encoder<'_, W> {
                 residue,
                 component_id,
             } => {
-                self.u8(27)?;
                 self.residue(residue)?;
                 self.str(component_id)
             }
@@ -629,7 +637,6 @@ impl<W: Write> Encoder<'_, W> {
                 residue,
                 component_id,
             } => {
-                self.u8(28)?;
                 self.residue(residue)?;
                 self.str(component_id)
             }
@@ -639,7 +646,6 @@ impl<W: Write> Encoder<'_, W> {
                 atom_name,
                 valence,
             } => {
-                self.u8(29)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(atom_name)?;
@@ -650,31 +656,21 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atom_names,
             } => {
-                self.u8(30)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str_list(atom_names)
             }
-            Issue::ElementsFromTemplates { source_lines } => {
-                self.u8(31)?;
-                self.usizes(source_lines)
-            }
-            Issue::UnsignedCharges { source_lines } => {
-                self.u8(32)?;
-                self.usizes(source_lines)
-            }
+            Issue::ElementsFromTemplates { source_lines } => self.usizes(source_lines),
+            Issue::UnsignedCharges { source_lines } => self.usizes(source_lines),
             Issue::HexadecimalNumbers { field, source_line } => {
-                self.u8(33)?;
                 self.u8(number_field_code(*field))?;
                 self.usize(*source_line)
             }
             Issue::NumbersRestart { field, source_line } => {
-                self.u8(34)?;
                 self.u8(number_field_code(*field))?;
                 self.usize(*source_line)
             }
             Issue::MetalBondsUnstated { residue, bonds } => {
-                self.u8(35)?;
                 self.residue(residue)?;
                 self.usize(*bonds)
             }
@@ -683,7 +679,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 charged_atoms,
             } => {
-                self.u8(15)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.charged_atoms(charged_atoms)
@@ -694,14 +689,12 @@ impl<W: Write> Encoder<'_, W> {
                 variant,
                 charged_atoms,
             } => {
-                self.u8(16)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.opt_str(variant.as_deref())?;
                 self.charged_atoms(charged_atoms)
             }
             Issue::ProtonationAssumed { components } => {
-                self.u8(36)?;
                 self.count(components.len())?;
                 for (component, residues) in components {
                     self.str(component)?;
@@ -714,13 +707,11 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atoms,
             } => {
-                self.u8(37)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str_list(atoms)
             }
             Issue::ZeroOccupancyHydrogens { residue, atoms } => {
-                self.u8(38)?;
                 self.residue(residue)?;
                 self.str_list(atoms)
             }
@@ -729,7 +720,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atoms,
             } => {
-                self.u8(39)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str_list(atoms)
@@ -741,7 +731,6 @@ impl<W: Write> Encoder<'_, W> {
                 stated,
                 derived,
             } => {
-                self.u8(40)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(atom_name)?;
@@ -755,7 +744,6 @@ impl<W: Write> Encoder<'_, W> {
                 stated,
                 kept,
             } => {
-                self.u8(41)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(atom_name)?;
@@ -767,7 +755,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atoms,
             } => {
-                self.u8(42)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str_list(atoms)
@@ -776,7 +763,6 @@ impl<W: Write> Encoder<'_, W> {
                 residue,
                 component_id,
             } => {
-                self.u8(43)?;
                 self.residue(residue)?;
                 self.str(component_id)
             }
@@ -785,7 +771,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atoms,
             } => {
-                self.u8(44)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str_list(atoms)
@@ -796,7 +781,6 @@ impl<W: Write> Encoder<'_, W> {
                 atom_name,
                 anchor,
             } => {
-                self.u8(45)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(atom_name)?;
@@ -807,7 +791,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atom_name,
             } => {
-                self.u8(46)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str(atom_name)
@@ -817,22 +800,17 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 charged_atoms,
             } => {
-                self.u8(47)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.charged_atoms(charged_atoms)
             }
-            Issue::SequenceNotPlaced { chain_id } => {
-                self.u8(48)?;
-                self.str(chain_id)
-            }
+            Issue::SequenceNotPlaced { chain_id } => self.str(chain_id),
             Issue::ChargesFromDictionary {
                 residue,
                 component_id,
                 charged_atoms,
                 unheld,
             } => {
-                self.u8(49)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.charged_atoms(charged_atoms)?;
@@ -843,7 +821,6 @@ impl<W: Write> Encoder<'_, W> {
                 component_id,
                 atoms,
             } => {
-                self.u8(50)?;
                 self.residue(residue)?;
                 self.str(component_id)?;
                 self.str_list(atoms)
@@ -853,7 +830,6 @@ impl<W: Write> Encoder<'_, W> {
                 atom_name,
                 bonds,
             } => {
-                self.u8(51)?;
                 self.residue(residue)?;
                 self.str(atom_name)?;
                 self.usize(*bonds)
@@ -863,18 +839,15 @@ impl<W: Write> Encoder<'_, W> {
                 atom_name,
                 anchor_name,
             } => {
-                self.u8(52)?;
                 self.residue(residue)?;
                 self.str(atom_name)?;
                 self.str(anchor_name)
             }
             Issue::ResidueFragmented { residue, fragments } => {
-                self.u8(17)?;
                 self.residue(residue)?;
                 self.usize(*fragments)
             }
             Issue::CellOmitted { reason, location } => {
-                self.u8(18)?;
                 match reason {
                     CellOmissionReason::Incomplete => self.u8(0)?,
                     CellOmissionReason::SpaceGroup { name } => {
@@ -891,7 +864,6 @@ impl<W: Write> Encoder<'_, W> {
                 reason,
                 line,
             } => {
-                self.u8(19)?;
                 self.opt_str(assembly.as_deref())?;
                 match reason {
                     AssemblyOmissionReason::Unidentified => self.u8(0)?,
@@ -1113,5 +1085,66 @@ fn number_field_code(field: NumberField) -> u8 {
     match field {
         NumberField::AtomSerial => 0,
         NumberField::ResidueNumber => 1,
+    }
+}
+
+/// The stored kind of an issue.
+fn issue_kind(issue: &StructureInterpretIssue) -> u16 {
+    use StructureInterpretIssue as Issue;
+    match issue {
+        Issue::EntityTypeInferred { .. } => 0,
+        Issue::ElementsInferredFromAtomNames { .. } => 1,
+        Issue::ConnectionsIgnored { .. } => 2,
+        Issue::ConnectionUnresolved { .. } => 3,
+        Issue::ConnectionAmbiguous { .. } => 4,
+        Issue::CoordinateModelIgnored { .. } => 5,
+        Issue::AlternateLocationOmitted { .. } => 6,
+        Issue::AlternateLocationIncomplete { .. } => 7,
+        Issue::AlternateLocationOccupancyMissing { .. } => 8,
+        Issue::AlternateLocationCombinationRejected { .. } => 9,
+        Issue::AlternateLocationOccupancyTie { .. } => 10,
+        Issue::ConnectivityCandidatesInferred { .. } => 11,
+        Issue::ResidueBondsInferred { .. } => 12,
+        Issue::HydrogenAttachedByDistance { .. } => 13,
+        Issue::ChainBreak { .. } => 14,
+        Issue::ChargesFromBonds { .. } => 15,
+        Issue::ProtonationFromHydrogens { .. } => 16,
+        Issue::ResidueFragmented { .. } => 17,
+        Issue::CellOmitted { .. } => 18,
+        Issue::AssemblyOmitted { .. } => 19,
+        Issue::DisulfideInferred { .. } => 20,
+        Issue::ForceFieldTemplate { .. } => 21,
+        Issue::ResidueBondOrdersUnstated { .. } => 22,
+        Issue::BondNotInTemplate { .. } => 23,
+        Issue::BondOrderDiffersFromTemplate { .. } => 24,
+        Issue::PolymerLinkSkipped { .. } => 25,
+        Issue::LinkingAtomMissing { .. } => 26,
+        Issue::ResidueFitsNoTemplate { .. } => 27,
+        Issue::StatedOrdersDisagreeWithHydrogens { .. } => 28,
+        Issue::MetalValenceIncomplete { .. } => 29,
+        Issue::MetalDonors { .. } => 30,
+        Issue::ElementsFromTemplates { .. } => 31,
+        Issue::UnsignedCharges { .. } => 32,
+        Issue::HexadecimalNumbers { .. } => 33,
+        Issue::NumbersRestart { .. } => 34,
+        Issue::MetalBondsUnstated { .. } => 35,
+        Issue::ProtonationAssumed { .. } => 36,
+        Issue::HydrogensMissing { .. } => 37,
+        Issue::ZeroOccupancyHydrogens { .. } => 38,
+        Issue::HydrogenReplacedByCoordination { .. } => 39,
+        Issue::StatedChargeKept { .. } => 40,
+        Issue::StatedChargeRejected { .. } => 41,
+        Issue::TemplateChargeUnknown { .. } => 42,
+        Issue::TemplateMissing { .. } => 43,
+        Issue::AtomsMissing { .. } => 44,
+        Issue::TerminalAtomMissing { .. } => 45,
+        Issue::PolymerLinkMissing { .. } => 46,
+        Issue::StatedChargeResonance { .. } => 47,
+        Issue::SequenceNotPlaced { .. } => 48,
+        Issue::ChargesFromDictionary { .. } => 49,
+        Issue::DictionaryAtomsUnmatched { .. } => 50,
+        Issue::HydrogenWithSeveralBonds { .. } => 51,
+        Issue::HydrogenBeyondTemplateBond { .. } => 52,
+        Issue::Unrecognized { kind, .. } => *kind,
     }
 }

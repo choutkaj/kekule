@@ -1,25 +1,24 @@
-//! The files of every readable format version cover every kind.
+//! The newest fixture generation covers every header kind.
 
-use std::path::PathBuf;
-
-use crate::io::native::{NativeKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION};
+use super::reports::newest_generation;
+use crate::io::native::NativeKind;
 
 #[test]
-fn every_readable_version_has_files_of_every_kind() {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native");
-    for version in NATIVE_FORMAT_OLDEST..=NATIVE_FORMAT_VERSION {
-        let directory = fixtures.join(format!("v{version}"));
-        // The kind code is the header's thirteenth byte.
-        let stored = std::fs::read_dir(&directory)
-            .unwrap_or_else(|error| panic!("{}: {error}", directory.display()))
-            .map(|entry| std::fs::read(entry.unwrap().path()).unwrap()[12])
-            .collect::<Vec<_>>();
-        for kind in (0..=u8::MAX).filter_map(NativeKind::from_code) {
-            assert!(
-                stored.contains(&kind.code()),
-                "v{version} has no file of kind {}, {kind}",
-                kind.code()
-            );
-        }
+fn the_newest_generation_has_files_of_every_kind() {
+    let directory = newest_generation();
+    // The kind code is the header's thirteenth byte.
+    let stored = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "bin"))
+        .map(|path| std::fs::read(path).unwrap()[12])
+        .collect::<Vec<_>>();
+    for kind in (0..=u8::MAX).filter_map(NativeKind::from_code) {
+        assert!(
+            stored.contains(&kind.code()),
+            "{} has no file of kind {}, {kind}",
+            directory.display(),
+            kind.code()
+        );
     }
 }
