@@ -489,7 +489,7 @@ mod sam {
     }
 
     pub(super) fn flag(index: usize) -> Option<bool> {
-        (index % 5 != 0).then_some(index % 2 == 0)
+        (!index.is_multiple_of(5)).then_some(index.is_multiple_of(2))
     }
 
     pub(super) fn id(index: usize) -> i64 {
@@ -560,8 +560,6 @@ fn sam_structure() -> Structure {
             .insert(PropertyKey::new(name).unwrap(), column)
             .unwrap();
     }
-    drop(atoms);
-    drop(properties);
     structure
 }
 
