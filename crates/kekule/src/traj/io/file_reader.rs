@@ -899,8 +899,19 @@ pub fn open_indexed_trajectory_with(
     open_indexed(path.as_ref(), topology.into(), None, options, run)
 }
 
-/// Opens an indexed path-backed trajectory reader from a previously exported
-/// [`TrajectoryFrameIndex`] without scanning the frames it indexes.
+/// Opens an indexed path-backed trajectory reader from a frame index the
+/// host cached, without scanning the frames it indexes, or by scanning the
+/// file when the cache does not fit it.
+///
+/// `index` holds the bytes of [`TrajectoryFrameIndex::to_bytes`]. A frame
+/// index is a cache: bytes of another version, damaged bytes, an index of
+/// another file or of bytes that changed since, and an index that disagrees
+/// with `options`, such as a DCD index built under another time policy, are
+/// ignored, and the reader scans the file as [`open_indexed_trajectory`]
+/// does. The open report says which happened: it notes
+/// [`TrajectoryOpenNote::IndexImported`] when the index was used and
+/// [`TrajectoryOpenNote::IndexVerified`] when the file was scanned, and a
+/// host then stores [`IndexedFileTrajectoryReader::to_frame_index`] again.
 ///
 /// The topology order contract and `options` are those of
 /// [`open_indexed_trajectory`]. Opening checks that the file begins with the
@@ -915,23 +926,18 @@ pub fn open_indexed_trajectory_with(
 /// read checks that the frame ends exactly where the index places the next
 /// frame, or at the end of the indexed bytes, and records the index's time
 /// and step, so a wrong index yields an error rather than a wrong frame.
-/// DCD times follow the reader's time policy, so a DCD index opens only
-/// under the policy it was built with. Metadata reports the frame count
-/// and, for TRR, whether the frames mix scalar widths.
+/// Metadata reports the frame count and, for TRR, whether the frames mix
+/// scalar widths.
 ///
 /// # Errors
 ///
-/// Returns [`TrajectoryIoErrorKind::IndexMismatch`] when the index was built
-/// for a different file or the file changed since: the indexed bytes, the
-/// format, the first frame offset, or DCD steps and times under the reader's
-/// time policy disagree. Returns the open and header errors of [`open_trajectory`],
-/// the decoding error of the first invalid appended frame, and the frame
-/// index limits of `options` bound the index as
-/// [`TrajectoryIoErrorKind::LimitExceeded`], its frames without positions
-/// counting against the frame limit. An index that records TRR frames
-/// without positions or XYZ frames with extra columns fails with
-/// [`TrajectoryIoErrorKind::UnsupportedVariant`] under options that reject
-/// them. Later reads return
+/// The errors of [`open_indexed_trajectory`], and the decoding error of the
+/// first invalid appended frame. The frame index limits of `options` bound
+/// an imported index as [`TrajectoryIoErrorKind::LimitExceeded`], its frames
+/// without positions counting against the frame limit. An index that
+/// records TRR frames without positions or XYZ frames with extra columns
+/// fails with [`TrajectoryIoErrorKind::UnsupportedVariant`] under options
+/// that reject them, as a scan of the file does. Later reads return
 /// [`TrajectoryIoErrorKind::IndexMismatch`] for a frame that does not end
 /// where the index says or records another time or step, besides the
 /// codec's decoding errors.
@@ -942,16 +948,18 @@ pub fn open_indexed_trajectory_with(
 pub fn open_indexed_trajectory_from_index(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    index: TrajectoryFrameIndex,
+    index: &[u8],
     options: TrajectoryOpenOptions,
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
     open_indexed_trajectory_from_index_with(path, topology, index, options, Run::default())
 }
 
 /// [`open_indexed_trajectory_from_index`] under a [`Run`], as
-/// [`open_indexed_trajectory_with`] runs; it scans only the appended
-/// bytes, and progress counts from the end of the indexed ones. Its items
-/// count every frame indexed so far, the imported ones included.
+/// [`open_indexed_trajectory_with`] runs. With an index it scans only the
+/// appended bytes, and progress counts from the end of the indexed ones;
+/// its items count every frame indexed so far, the imported ones included.
+/// When the index does not fit, progress starts again for the scan of the
+/// whole file.
 ///
 /// # Errors
 ///
@@ -963,11 +971,29 @@ pub fn open_indexed_trajectory_from_index(
 pub fn open_indexed_trajectory_from_index_with(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    index: TrajectoryFrameIndex,
+    index: &[u8],
     options: TrajectoryOpenOptions,
     run: Run<'_>,
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
-    open_indexed(path.as_ref(), topology.into(), Some(index), options, run)
+    let (path, topology) = (path.as_ref(), topology.into());
+    if let Ok(index) = TrajectoryFrameIndex::from_bytes(index, &options.limits) {
+        match open_indexed(
+            path,
+            Arc::clone(&topology),
+            Some(index),
+            options.clone(),
+            run,
+        ) {
+            // The cache does not fit the file or the options.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    TrajectoryIoErrorKind::IndexMismatch | TrajectoryIoErrorKind::InvalidIndex
+                ) => {}
+            opened => return opened,
+        }
+    }
+    open_indexed(path, topology, None, options, run)
 }
 
 /// Opens an indexed reader under `run`, scanning the file unless `index` is

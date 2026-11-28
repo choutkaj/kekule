@@ -341,7 +341,7 @@ fn a_complete_row_that_does_not_parse_is_corrupt() {
 }
 
 #[test]
-fn other_versions_and_unknown_records_are_unsupported() {
+fn other_versions_are_unsupported() {
     let text = String::from_utf8(
         FrameTableWriter::new(Vec::new(), header())
             .unwrap()
@@ -356,10 +356,74 @@ fn other_versions_and_unknown_records_are_unsupported() {
         error.to_string(),
         "The frame table has version \"2\". Only version 1 is read."
     );
-    let record = text.replacen("#time", "#sampling\tvolume\tvolume\n#time", 1);
-    let error = read_frame_table_from(record.as_bytes()).unwrap_err();
-    assert_eq!(error.kind(), FrameTableErrorKind::Unsupported);
-    assert!(error.line().is_some());
+}
+
+/// A table of `header()` as a newer writer might write it: with records
+/// this version does not know and fields after those of known records.
+fn with_newer_records(text: &str) -> String {
+    let lines = text
+        .lines()
+        .map(|line| match line.split('\t').next() {
+            Some("#kekule-frames" | "#time" | "#bias") => format!("{line}\tnewer"),
+            Some("#column") if line.contains("\tstage\t") => format!("{line}\tnewer\tfields"),
+            Some("#column") if line.contains("\tbias.potential\t") => format!(
+                "{line}\tnewer\n#future\trecord\n#state\tchemical_potential\t1\tkJ/mol\n\
+                 #sampling\treplicas\t4\n#"
+            ),
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>();
+    lines.join("\n") + "\n"
+}
+
+#[test]
+fn readers_skip_unknown_records_and_trailing_fields() {
+    let mut writer = FrameTableWriter::new(Vec::new(), header()).unwrap();
+    write_rows(&mut writer, 0..6);
+    let text = String::from_utf8(writer.into_inner().unwrap()).unwrap();
+    let newer = with_newer_records(&text);
+    assert_ne!(newer, text);
+    assert!(newer.contains("#future\trecord\n"));
+    let read = read_frame_table_from(text.as_bytes()).unwrap();
+    assert_eq!(read_frame_table_from(newer.as_bytes()).unwrap(), read);
+
+    // A growing reader skips them too, and reads the rows appended later.
+    let directory = Directory::new();
+    let path = directory.path("frames.tsv");
+    let header_end = newer.find("\n0\t").unwrap() + 1;
+    fs::write(&path, &newer[..header_end]).unwrap();
+    let mut reader = FrameTableReader::open(&path).unwrap();
+    assert!(reader.table().is_empty());
+    fs::write(&path, &newer).unwrap();
+    assert_eq!(reader.refresh().unwrap(), 6);
+    assert_eq!(reader.table(), &read);
+
+    // Fields missing from a known record are still corrupt.
+    let short = text.replacen("#time\ttime", "#time", 1);
+    let error = read_frame_table_from(short.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+    // So is a column of a type this version does not know.
+    let typed = text.replacen("\tstage\ttext", "\tstage\tvector", 1);
+    let error = read_frame_table_from(typed.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+}
+
+#[test]
+fn a_table_with_unknown_records_is_not_continued() {
+    let directory = Directory::new();
+    let path = directory.path("frames.tsv");
+    let mut writer = create_frame_table(&path, header()).unwrap();
+    write_rows(&mut writer, 0..3);
+    drop(writer);
+    let newer = with_newer_records(&fs::read_to_string(&path).unwrap());
+    fs::write(&path, &newer).unwrap();
+    let error = append_frame_table(&path, &header(), KeepRows::All).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Mismatch);
+    assert_eq!(
+        error.to_string(),
+        "The header of the frame table holds records this version of Kekule does not know."
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), newer);
 }
 
 #[test]

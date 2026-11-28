@@ -2,10 +2,12 @@
 //!
 //! An indexed reader's frame offsets are exported as a [`TrajectoryFrameIndex`]
 //! bound to a [`TrajectoryFileFingerprint`] of the bytes it covers, the file
-//! up to the end of its last frame. Opening from an index checks that the
-//! file begins with those bytes, the format, and the first frame's position;
-//! every random read then verifies its frame as usual and checks that it ends
-//! exactly where the index places the next frame, or the indexed bytes' end.
+//! up to the end of its last frame. The fingerprint is frozen; the index is a
+//! cache. Opening from an index checks that the file begins with those
+//! bytes, the format, and the first frame's position, and scans the file
+//! when they disagree; every random read then verifies its frame as usual
+//! and checks that it ends exactly where the index places the next frame, or
+//! the indexed bytes' end.
 
 use crate::traj::trajectory::reason::{Encoding, Part, Reason};
 use std::fmt;
@@ -40,7 +42,11 @@ const SAMPLE_COUNT: u64 = 16;
 
 const INDEX_MAGIC: [u8; 8] = *b"KEKTRIDX";
 const FINGERPRINT_MAGIC: [u8; 8] = *b"KEKTRFPR";
+/// The frame index is a cache: its version may change whenever its layout
+/// does, and opening from an index of another version scans the file.
 const INDEX_VERSION: u32 = 3;
+/// Frozen, with the sampling and hash above and the encoding below; the
+/// fingerprint fixture test pins them (`docs/trajectory-fingerprint.md`).
 const FINGERPRINT_VERSION: u32 = 1;
 const HEADER_BYTES: usize = 72;
 const CHECKSUM_BYTES: usize = 8;
@@ -82,6 +88,11 @@ impl FingerprintSource for SharedFile {
 /// cryptographic digest, and the per-frame checks of an index-backed reader
 /// remain the guard against frames that are not where the index says.
 ///
+/// The fingerprint is frozen at version 1: its sampling, its hash, and its
+/// encoding never change, so a fingerprint a host stored matches the same
+/// file forever. `docs/trajectory-fingerprint.md` specifies all three
+/// exactly.
+///
 /// A file that only grew by appending is the same file with more bytes:
 /// [`Self::is_prefix_of_path`] checks whether a file still begins with the content a fingerprint describes, as a
 /// trajectory that a running simulation keeps writing does. A file whose
@@ -105,8 +116,8 @@ impl FingerprintSource for SharedFile {
 /// # Encoding
 ///
 /// [`Self::to_bytes`] writes version 1 of a little-endian layout. The
-/// [`TrajectoryFrameIndex`] encoding, versioned on its own, holds the same
-/// fields at the same offsets in its bytes 14 to 47:
+/// [`TrajectoryFrameIndex`] encoding holds the same fields at the same
+/// offsets in its bytes 14 to 47:
 ///
 /// | Bytes | Field |
 /// |---|---|
@@ -825,7 +836,7 @@ pub(crate) fn index_mismatch(
     .with_reason(reason)
 }
 
-/// A portable, versioned frame index of one trajectory file.
+/// A frame index of one trajectory file: a cache of its scan.
 ///
 /// It holds the format, the byte offset of every frame, the frame count, each
 /// frame's time and step where the format records them, the counts of TRR
@@ -837,21 +848,26 @@ pub(crate) fn index_mismatch(
 /// store it with [`Self::to_bytes`], and later open the same file without
 /// scanning it again with [`open_indexed_trajectory_from_index`].
 ///
+/// A frame index is a cache, never data a host must keep. Opening from one
+/// scans the file instead when the index does not fit: another version,
+/// damaged bytes, another file, covered bytes that changed, or options it
+/// disagrees with. The open report says whether the index was used, so the
+/// host stores a new one after a scan. Its version changes whenever its
+/// layout does.
+///
 /// A file that only grew by appending since, as a running simulation's
 /// trajectory does, still begins with the covered bytes, so the index opens
 /// it: the reader indexes the appended frames alone, without scanning the
-/// covered ones again (see [`open_indexed_trajectory_from_index`]). A file
-/// whose covered bytes changed does not open.
+/// covered ones again (see [`open_indexed_trajectory_from_index`]).
 ///
 /// An imported index is untrusted input. [`Self::from_bytes`] bounds its
 /// allocation by the [`TrajectoryIoLimits`] and rejects malformed or
-/// corrupted encodings through a checksum; opening rejects an index whose
-/// fingerprint or format disagree with the file; and every frame read through
-/// it is still fully verified and must end exactly where the index places the
-/// next frame and record the time and step the index holds for it. A stale
-/// or corrupted index is therefore a typed
-/// [`TrajectoryIoErrorKind::IndexMismatch`] or
-/// [`TrajectoryIoErrorKind::InvalidIndex`] error, never a wrong frame. Only
+/// corrupted encodings through a checksum; opening scans the file when an
+/// index's fingerprint or format disagree with it; and every frame read
+/// through an index is still fully verified and must end exactly where the
+/// index places the next frame and record the time and step the index holds
+/// for it, or the read fails with [`TrajectoryIoErrorKind::IndexMismatch`].
+/// A stale or corrupted index therefore never yields a wrong frame. Only
 /// the index records which frame is which, so an index deliberately forged
 /// with a valid checksum can at most renumber whole, valid frames of the file,
 /// or change the counts of skipped and extra-column frames that the open
@@ -885,10 +901,8 @@ pub(crate) fn index_mismatch(
 /// the fingerprint fields of the [`TrajectoryFileFingerprint`] encoding. Steps and
 /// times are present exactly when [`Self::steps`] and [`Self::times`] are:
 /// never for XYZ or an empty index; steps always, and times under
-/// [`DcdTimePolicy::HeaderDelta`], for DCD; and both for TRR and XTC. Other
-/// versions, including version 1, which recorded no times or steps, and
-/// version 2, which recorded no frame counts, are rejected with
-/// [`TrajectoryIoErrorKind::InvalidIndex`]; build such an index again.
+/// [`DcdTimePolicy::HeaderDelta`], for DCD; and both for TRR and XTC.
+/// [`Self::from_bytes`] reads version 3 alone.
 ///
 /// [`IndexedFileTrajectoryReader::to_frame_index`]:
 ///     super::IndexedFileTrajectoryReader::to_frame_index
@@ -900,8 +914,7 @@ pub(crate) fn index_mismatch(
 /// ```no_run
 /// use kekule::{smiles, topology::Topology};
 /// use kekule::traj::io::{
-///     open_indexed_trajectory, open_indexed_trajectory_from_index, TrajectoryFrameIndex,
-///     TrajectoryIoLimits,
+///     open_indexed_trajectory, open_indexed_trajectory_from_index, TrajectoryOpenNote,
 /// };
 /// use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 ///
@@ -910,11 +923,18 @@ pub(crate) fn index_mismatch(
 /// let reader = open_indexed_trajectory("ethane.xtc", topology.clone(), Default::default())?;
 /// std::fs::write("ethane.xtc.index", reader.to_frame_index().to_bytes())?;
 ///
-/// // Later: reopen without scanning the file again.
-/// let bytes = std::fs::read("ethane.xtc.index")?;
-/// let index = TrajectoryFrameIndex::from_bytes(&bytes, &TrajectoryIoLimits::default())?;
+/// // Later: reopen without scanning the file again, if the index still fits.
+/// let cached = std::fs::read("ethane.xtc.index").unwrap_or_default();
 /// let mut reader =
-///     open_indexed_trajectory_from_index("ethane.xtc", topology, index, Default::default())?;
+///     open_indexed_trajectory_from_index("ethane.xtc", topology, &cached, Default::default())?;
+/// let scanned = reader
+///     .open_report()
+///     .notes()
+///     .iter()
+///     .any(|note| matches!(note, TrajectoryOpenNote::IndexVerified(_)));
+/// if scanned {
+///     std::fs::write("ethane.xtc.index", reader.to_frame_index().to_bytes())?;
+/// }
 /// let mut frame = reader.frame_buffer();
 /// reader.read_frame(0, &mut frame)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())

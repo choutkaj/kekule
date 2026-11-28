@@ -245,9 +245,13 @@ fn every_format_follows_a_file_its_writer_appends_to() {
                 .same_content(&TrajectoryFileFingerprint::of_path(&path).unwrap()),
             "{format}"
         );
-        let mut reopened =
-            open_indexed_trajectory_from_index(&path, topology(), index, Default::default())
-                .unwrap();
+        let mut reopened = open_indexed_trajectory_from_index(
+            &path,
+            topology(),
+            &index.to_bytes(),
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(frames(&mut reopened), read, "{format}");
     }
 }
@@ -411,14 +415,22 @@ fn refresh_refuses_a_file_whose_indexed_bytes_changed() {
             "{format}"
         );
         assert_eq!(reader.to_frame_index(), before);
-        let error =
-            open_indexed_trajectory_from_index(&path, topology(), before.clone(), growing())
-                .unwrap_err();
-        assert_eq!(
-            error.kind(),
-            TrajectoryIoErrorKind::IndexMismatch,
-            "{format}"
-        );
+        // A cached index of it is ignored: the file is scanned.
+        let reopened =
+            open_indexed_trajectory_from_index(&path, topology(), &before.to_bytes(), growing());
+        let fresh = open_indexed_trajectory(&path, topology(), growing());
+        match (reopened, fresh) {
+            (Ok(reopened), Ok(fresh)) => assert_eq!(
+                reopened.to_frame_index(),
+                fresh.to_frame_index(),
+                "{format}"
+            ),
+            (reopened, fresh) => assert_eq!(
+                reopened.err().map(|error| error.to_string()),
+                fresh.err().map(|error| error.to_string()),
+                "{format}"
+            ),
+        }
         // Nor is a file truncated below the indexed bytes.
         fs::write(&path, &bytes[..second - 1]).unwrap();
         let error = reader.refresh().unwrap_err();
@@ -747,7 +759,7 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
         let mut reopened = open_indexed_trajectory_from_index(
             &path,
             topology(),
-            reader.to_frame_index(),
+            &reader.to_frame_index().to_bytes(),
             Default::default(),
         )
         .unwrap();

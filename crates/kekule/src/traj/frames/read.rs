@@ -92,7 +92,9 @@ pub(super) struct Parsed {
 
 /// Parses a whole frame table.
 pub(super) fn parse(bytes: &[u8]) -> Result<Parsed, FrameTableError> {
-    let ParsedHeader { header, end, lines } = parse_header(bytes)?;
+    let ParsedHeader {
+        header, end, lines, ..
+    } = parse_header(bytes)?;
     let complete = bytes[end..]
         .iter()
         .rposition(|&byte| byte == b'\n')
@@ -125,9 +127,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Parsed, FrameTableError> {
 ///
 /// [`FrameTableErrorKind::Io`] when the file cannot be read,
 /// [`FrameTableErrorKind::Pending`] when its header is not complete,
-/// [`FrameTableErrorKind::Unsupported`] for another version or an unknown
-/// header record, and [`FrameTableErrorKind::Corrupt`] for a complete line
-/// that is not valid.
+/// [`FrameTableErrorKind::Unsupported`] for another version, and
+/// [`FrameTableErrorKind::Corrupt`] for a complete line that is not valid.
+/// Header records this version does not know, and the fields a newer
+/// version added after a known record's, are skipped.
 pub fn read_frame_table(path: impl AsRef<Path>) -> Result<FrameTable, FrameTableError> {
     let bytes = std::fs::read(path).map_err(FrameTableError::read)?;
     parse(&bytes).map(|parsed| parsed.table)

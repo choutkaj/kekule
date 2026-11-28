@@ -1029,3 +1029,6 @@ fn push_flat(operands: &mut Vec<Node>, node: Node, or: bool) {
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

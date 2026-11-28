@@ -519,10 +519,15 @@ fn fixed_atom_dcd_reopened_from_its_index_reconstructs_later_frames_first() {
     std::fs::write(&path, fixed_atom_fixture(DcdEndian::Big)).unwrap();
     let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
         .unwrap()
-        .to_frame_index();
-    let mut reader =
-        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), index, Default::default())
-            .unwrap();
+        .to_frame_index()
+        .to_bytes();
+    let mut reader = open_indexed_trajectory_from_index(
+        &path,
+        Arc::clone(&topology),
+        &index,
+        Default::default(),
+    )
+    .unwrap();
     // The fixed atoms' reference coordinates come from frame 0, which
     // opening verified and decoded.
     let mut buffer = FrameBuffer::new(topology);

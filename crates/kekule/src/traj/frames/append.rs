@@ -71,7 +71,7 @@ impl FrameTableAppendReport {
 /// uninterrupted run would have written. A file whose header is not complete
 /// yet is started again with `header`. Otherwise its header must equal
 /// `header`: the same records with the same values, in any order, whatever
-/// its `##` comments.
+/// its `##` comments, and no record or field this version does not know.
 ///
 /// The file is cut after the kept rows, and the cut is synced to the disk,
 /// before the writer is returned.
@@ -87,7 +87,7 @@ impl FrameTableAppendReport {
 ///
 /// [`FrameTableErrorKind::Io`] when the file cannot be read, cut, or
 /// written; [`FrameTableErrorKind::Mismatch`] when its header differs from
-/// `header`; and the errors of [`read_frame_table`](super::read_frame_table)
+/// `header` or holds records this version does not know; and the errors of [`read_frame_table`](super::read_frame_table)
 /// for a file whose header is not valid, or under [`KeepRows::All`] for a
 /// complete line that is not a valid row. The file is unchanged then.
 pub fn append_frame_table(
@@ -104,6 +104,13 @@ pub fn append_frame_table(
     file.read_to_end(&mut bytes)
         .map_err(FrameTableError::read)?;
     let found = match parse_header(&bytes) {
+        // Records this version skipped cannot be compared with `header`.
+        Ok(ParsedHeader { skipped: true, .. }) => {
+            return Err(FrameTableError::new(
+                FrameTableErrorKind::Mismatch,
+                Reason::UnknownHeader,
+            ))
+        }
         Ok(ParsedHeader { header, .. }) => header,
         Err(error) if error.kind() == FrameTableErrorKind::Pending => {
             cut(&mut file, 0)?;

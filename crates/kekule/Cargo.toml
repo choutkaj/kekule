@@ -33,6 +33,7 @@ include = [
     "/tests/fixtures/corpus/smoke/data/rdkit_atropisomers/*.mol",
     "/tests/fixtures/mmcif/1AKE.cif",
     "/tests/fixtures/mmcif/provenance.toml",
+    "/tests/fixtures/select/conformance.txt",
 ]
 
 [package.metadata.docs.rs]
