@@ -341,7 +341,7 @@ fn a_complete_row_that_does_not_parse_is_corrupt() {
 }
 
 #[test]
-fn other_versions_and_unknown_records_are_unsupported() {
+fn other_versions_are_unsupported() {
     let text = String::from_utf8(
         FrameTableWriter::new(Vec::new(), header())
             .unwrap()
@@ -356,10 +356,171 @@ fn other_versions_and_unknown_records_are_unsupported() {
         error.to_string(),
         "The frame table has version \"2\". Only version 1 is read."
     );
-    let record = text.replacen("#time", "#sampling\tvolume\tvolume\n#time", 1);
-    let error = read_frame_table_from(record.as_bytes()).unwrap_err();
-    assert_eq!(error.kind(), FrameTableErrorKind::Unsupported);
-    assert!(error.line().is_some());
+}
+
+/// A table of `header()` as a newer writer might write it: with records
+/// this version does not know, fields after those of known records, a
+/// state in an unknown unit, and columns it does not know: one of an
+/// unknown type after `stage`, and one of an unknown type and one of an
+/// unknown unit last.
+fn with_newer_records(text: &str) -> String {
+    // The cells of the unknown columns, after the cell at `stage` and last.
+    let cells = |line: &str, stage: &str, last: [&str; 2]| {
+        let mut fields = line.split('\t').map(str::to_owned).collect::<Vec<_>>();
+        fields.insert(3, stage.to_owned());
+        fields.extend(last.map(str::to_owned));
+        fields.join("\t")
+    };
+    let lines = text
+        .lines()
+        .map(|line| match line.split('\t').next() {
+            Some("#kekule-frames" | "#time" | "#bias") => format!("{line}\tnewer"),
+            Some("#column") if line.contains("\tstage\t") => {
+                format!("{line}\tnewer\tfields\n#column\tforce\tvector3\tkJ/mol/nm")
+            }
+            Some("#column") if line.contains("\tbias.potential\t") => format!(
+                "{line}\tnewer\n#future\trecord\n#state\tchemical_potential\t1\tkJ/mol\n\
+                 #sampling\treplicas\t4\n#\n#state\ttemperature\t540\tdegR"
+            ),
+            Some("#column") if line.contains("\treplica\t") => format!(
+                "{line}\n#column\tspectrum\tcomplex\n#column\tflux\treal\tfurlong/fortnight"
+            ),
+            Some("step") => cells(line, "force", ["spectrum", "flux"]),
+            Some(step) if step.parse::<u64>().is_ok() => {
+                cells(line, "1 -2 3", ["not checked", "2.5"])
+            }
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>();
+    lines.join("\n") + "\n"
+}
+
+#[test]
+fn readers_skip_unknown_records_fields_columns_and_units() {
+    let mut writer = FrameTableWriter::new(Vec::new(), header()).unwrap();
+    write_rows(&mut writer, 0..6);
+    let text = String::from_utf8(writer.into_inner().unwrap()).unwrap();
+    let newer = with_newer_records(&text);
+    assert_ne!(newer, text);
+    assert!(newer.contains("#future\trecord\n"));
+    assert!(newer.contains("\tstage\tforce\t"));
+    assert!(newer.contains("\treplica\tspectrum\tflux\n"));
+    assert!(newer.contains("#state\ttemperature\t540\tdegR\n"));
+    let read = read_frame_table_from(text.as_bytes()).unwrap();
+    assert_eq!(read_frame_table_from(newer.as_bytes()).unwrap(), read);
+
+    // A growing reader skips them too, and reads the rows appended later.
+    let directory = Directory::new();
+    let path = directory.path("frames.tsv");
+    let header_end = newer.find("\n0\t").unwrap() + 1;
+    fs::write(&path, &newer[..header_end]).unwrap();
+    let mut reader = FrameTableReader::open(&path).unwrap();
+    assert!(reader.table().is_empty());
+    fs::write(&path, &newer).unwrap();
+    assert_eq!(reader.refresh().unwrap(), 6);
+    assert_eq!(reader.table(), &read);
+
+    // Fields missing from a known record are still corrupt.
+    let short = text.replacen("#time\ttime", "#time", 1);
+    let error = read_frame_table_from(short.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+    // So is a row without the cells of a skipped column.
+    let line = newer
+        .lines()
+        .position(|line| line.starts_with("500\t"))
+        .unwrap();
+    let cut = newer.replacen("\t2.5\n500\t", "\n500\t", 1);
+    let error = read_frame_table_from(cut.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+    assert_eq!(error.line(), Some(line));
+    // A line number counted from 1: the first starting with `start`.
+    let record = |table: &str, start: &str| {
+        1 + table
+            .lines()
+            .position(|line| line.starts_with(start))
+            .unwrap()
+    };
+    // A state in a known unit of another dimension is corrupt.
+    let wrong = newer.replacen(
+        "#state\ttemperature\t300\tK",
+        "#state\ttemperature\t300\tps",
+        1,
+    );
+    let error = read_frame_table_from(wrong.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+    assert_eq!(
+        error.line(),
+        Some(record(&wrong, "#state\ttemperature\t300"))
+    );
+
+    // A skipped column's name is still a column name: it may not repeat a
+    // known column's, nor a later known column take it.
+    let repeats = |table: &str, line: usize| {
+        let error = read_frame_table_from(table.as_bytes()).unwrap_err();
+        assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+        assert_eq!(
+            error.to_string(),
+            format!("Line {line} of the frame table repeats a header record.")
+        );
+    };
+    let skipped = newer
+        .replacen("#column\tforce\tvector3", "#column\tstage\tvector3", 1)
+        .replacen("\tstage\tforce\t", "\tstage\tstage\t", 1);
+    repeats(&skipped, record(&skipped, "#column\tstage\tvector3"));
+    let known = newer
+        .replacen("#column\treplica\tint", "#column\tforce\tint", 1)
+        .replacen("\treplica\tspectrum\t", "\tforce\tspectrum\t", 1);
+    repeats(&known, record(&known, "#column\tforce\tint"));
+}
+
+#[test]
+fn a_table_with_unknown_records_columns_or_units_is_not_continued() {
+    let directory = Directory::new();
+    let path = directory.path("frames.tsv");
+    let mut writer = create_frame_table(&path, header()).unwrap();
+    write_rows(&mut writer, 0..3);
+    drop(writer);
+    let plain = fs::read_to_string(&path).unwrap();
+    let newer = with_newer_records(&plain);
+    fs::write(&path, &newer).unwrap();
+    let error = append_frame_table(&path, &header(), KeepRows::All).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Mismatch);
+    assert_eq!(
+        error.to_string(),
+        "The header of the frame table holds records, fields, column types, or units this version of Kekule does not know."
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+
+    // A column of an unknown type or unit alone is enough, and so is a
+    // state in an unknown unit.
+    let with_last_column = |record: &str| {
+        let lines = plain
+            .lines()
+            .map(|line| match line.split('\t').next() {
+                Some("#column") if line.contains("\treplica\t") => format!("{line}\n{record}"),
+                Some("step") => format!("{line}\tnewer"),
+                Some(step) if step.parse::<u64>().is_ok() => format!("{line}\t"),
+                _ => line.to_owned(),
+            })
+            .collect::<Vec<_>>();
+        lines.join("\n") + "\n"
+    };
+    for table in [
+        with_last_column("#column\tnewer\tcomplex"),
+        with_last_column("#column\tnewer\treal\tfurlong/fortnight"),
+        plain.replacen(
+            "#state\ttemperature\t300\tK\n",
+            "#state\ttemperature\t300\tK\n#state\ttemperature\t540\tdegR\n",
+            1,
+        ),
+    ] {
+        assert_ne!(table, plain);
+        let read = read_frame_table_from(table.as_bytes()).unwrap();
+        assert_eq!(read.header(), &header());
+        fs::write(&path, &table).unwrap();
+        let error = append_frame_table(&path, &header(), KeepRows::All).unwrap_err();
+        assert_eq!(error.kind(), FrameTableErrorKind::Mismatch);
+    }
 }
 
 #[test]

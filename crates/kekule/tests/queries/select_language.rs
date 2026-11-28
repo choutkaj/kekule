@@ -19,7 +19,10 @@ use kekule::select::{
 };
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, AtomView, MoleculeClass, ResidueClass, Topology};
-use kekule::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, ELEMENTARY_CHARGE, NANOMETER};
+use kekule::units::{
+    Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN,
+    KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND,
+};
 use kekule::{mmcif, smiles};
 
 use super::support::fixture;
@@ -318,6 +321,71 @@ impl Atom<'_> {
         self.structure.positions().values().value()[self.view.index().index()]
     }
 
+    fn index(&self) -> usize {
+        self.view.index().index()
+    }
+
+    fn charge(&self) -> i64 {
+        i64::from(self.view.atom().formal_charge())
+    }
+
+    fn isotope(&self) -> Option<u16> {
+        self.view.atom().isotope().map(|number| number.get())
+    }
+
+    fn label_name(&self) -> Option<&str> {
+        self.view.atom_site()?.metadata().label_atom_id()
+    }
+
+    fn label_resid(&self) -> Option<i64> {
+        self.view.residue()?.label_seq_id().map(i64::from)
+    }
+
+    fn label_chain(&self) -> Option<&str> {
+        Some(self.view.chain()?.label_id())
+    }
+
+    fn occupancy(&self) -> Option<f64> {
+        self.structure.occupancy(self.view.index())
+    }
+
+    fn instance(&self) -> i64 {
+        i64::from(self.view.instance().id().raw())
+    }
+
+    fn definition(&self) -> i64 {
+        i64::from(self.view.instance().definition_id().raw())
+    }
+
+    fn neighbors(&self) -> impl Iterator<Item = Element> + '_ {
+        self.view
+            .neighbors()
+            .map(|neighbor| neighbor.atom().element())
+    }
+
+    fn is_nucleic_backbone(&self) -> bool {
+        matches!(self.class(), MoleculeClass::Dna | MoleculeClass::Rna)
+            && matches!(
+                self.residue_class(),
+                Some(ResidueClass::DnaNucleotide | ResidueClass::RnaNucleotide)
+            )
+            && matches!(
+                self.name(),
+                Some(
+                    "P" | "OP1"
+                        | "OP2"
+                        | "OP3"
+                        | "O1P"
+                        | "O2P"
+                        | "O5'"
+                        | "C5'"
+                        | "C4'"
+                        | "C3'"
+                        | "O3'"
+                )
+            )
+    }
+
     fn is_protein_backbone(&self) -> bool {
         self.class() == MoleculeClass::Protein
             && self.residue_class() == Some(ResidueClass::AminoAcid)
@@ -351,6 +419,173 @@ fn near(all: &[Atom<'_>], cutoff: f64, of: impl Fn(&Atom<'_>) -> bool) -> Vec<bo
             })
         })
         .collect()
+}
+
+/// Every atom that shares the key of an atom satisfying `of`; atoms without
+/// a key take their own membership.
+fn same<K: Ord>(
+    all: &[Atom<'_>],
+    key: impl Fn(&Atom<'_>) -> Option<K>,
+    of: impl Fn(&Atom<'_>) -> bool,
+) -> Vec<bool> {
+    let keys = all
+        .iter()
+        .filter(|atom| of(atom))
+        .filter_map(&key)
+        .collect::<std::collections::BTreeSet<_>>();
+    all.iter()
+        .map(|atom| key(atom).map_or_else(|| of(atom), |key| keys.contains(&key)))
+        .collect()
+}
+
+/// Whether each atom lies on a cycle of the bond graph: two of its
+/// neighbors stay connected without it.
+fn on_cycle(all: &[Atom<'_>]) -> Vec<bool> {
+    let neighbors = |index: usize| {
+        all[index]
+            .view
+            .neighbors()
+            .map(|neighbor| neighbor.index().index())
+            .collect::<Vec<_>>()
+    };
+    (0..all.len())
+        .map(|center| {
+            let around = neighbors(center);
+            around.iter().enumerate().any(|(position, &start)| {
+                let mut seen = vec![false; all.len()];
+                seen[center] = true;
+                seen[start] = true;
+                let mut stack = vec![start];
+                while let Some(atom) = stack.pop() {
+                    for next in neighbors(atom) {
+                        if !seen[next] {
+                            seen[next] = true;
+                            stack.push(next);
+                        }
+                    }
+                }
+                around[position + 1..].iter().any(|&other| seen[other])
+            })
+        })
+        .collect()
+}
+
+/// The atom properties the conformance suite gives SAM, by dense index.
+mod sam {
+    pub(super) fn mass(index: usize) -> f64 {
+        1.0 + index as f64
+    }
+
+    pub(super) fn time(index: usize) -> f64 {
+        0.25 * index as f64
+    }
+
+    pub(super) fn energy(index: usize) -> f64 {
+        4.184 * index as f64
+    }
+
+    pub(super) fn angle(index: usize) -> f64 {
+        7.5 * index as f64
+    }
+
+    pub(super) fn temperature(index: usize) -> f64 {
+        280.0 + index as f64
+    }
+
+    pub(super) fn flag(index: usize) -> Option<bool> {
+        (!index.is_multiple_of(5)).then_some(index.is_multiple_of(2))
+    }
+
+    /// In nanometres.
+    pub(super) fn radius(index: usize) -> f64 {
+        0.01 * index as f64
+    }
+
+    pub(super) fn id(index: usize) -> i64 {
+        10 * index as i64
+    }
+}
+
+/// SAM from the dictionary's ideal coordinates, perceived, with atom
+/// properties of every unit dimension the language names.
+fn sam_structure() -> Structure {
+    sam_with("")
+}
+
+/// SAM with 15N at its first atom, 13C at its second, and 2H at its
+/// 28th, its first hydrogen.
+fn labelled_sam() -> Structure {
+    sam_with("M  ISO  3   1  15   2  13  28   2\n")
+}
+
+/// SAM as [`sam_structure`] describes, with `records` added to its V2000
+/// property block.
+fn sam_with(records: &str) -> Structure {
+    let text = std::fs::read_to_string(fixture("placement/ccd-ideal.sdf")).unwrap();
+    let start = text.find("\nSAM\n").unwrap() + 1;
+    let end = start + text[start..].find("M  END").unwrap();
+    let text = format!("{}{records}{}", &text[..end], &text[end..]);
+    let document = kekule::sdf::parse_str(&text, Default::default()).unwrap();
+    let record = document
+        .records()
+        .iter()
+        .find(|record| record.title() == "SAM")
+        .unwrap();
+    let mut structure = record
+        .interpret(Default::default())
+        .unwrap()
+        .into_structure();
+    structure.perceive().unwrap();
+    let count = structure.topology().atom_count();
+    let charges = structure
+        .topology()
+        .atoms()
+        .map(|atom| Some(f64::from(atom.atom().formal_charge())))
+        .collect();
+    let labels = structure
+        .topology()
+        .atoms()
+        .map(|atom| {
+            let element = atom.atom().element();
+            (element != Element::H).then(|| element.symbol().to_owned())
+        })
+        .collect();
+    let real = |unit, value: fn(usize) -> f64| PropertyColumn::Real {
+        unit,
+        values: (0..count).map(|index| Some(value(index))).collect(),
+    };
+    let columns = [
+        (
+            "q",
+            PropertyColumn::Real {
+                unit: ELEMENTARY_CHARGE,
+                values: charges,
+            },
+        ),
+        ("mass", real(DALTON, sam::mass)),
+        ("radius", real(NANOMETER, sam::radius)),
+        ("t", real(PICOSECOND, sam::time)),
+        ("energy", real(KILOJOULE_PER_MOLE, sam::energy)),
+        ("angle", real(DEGREE, sam::angle)),
+        ("temperature", real(KELVIN, sam::temperature)),
+        ("label", PropertyColumn::String(labels)),
+        (
+            "flag",
+            PropertyColumn::Bool((0..count).map(sam::flag).collect()),
+        ),
+        (
+            "id",
+            PropertyColumn::Int((0..count).map(|index| Some(sam::id(index))).collect()),
+        ),
+    ];
+    let mut properties = structure.topology_properties_mut();
+    let mut atoms = properties.atoms_mut();
+    for (name, column) in columns {
+        atoms
+            .insert(PropertyKey::new(name).unwrap(), column)
+            .unwrap();
+    }
+    structure
 }
 
 /// The conformance cases: an expression and its reference predicate.
@@ -483,6 +718,278 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         each("1CRN", "polar_hydrogen or hydrogen", |atom| {
             atom.element() == Element::H
         }),
+        // Every keyword, alias, operator, comparison, unit, and class name.
+        each("1AKE", "elem O and chain A", |atom| {
+            atom.element() == Element::O && atom.chain() == Some("A")
+        }),
+        each("1AKE", "label_name OXT", |atom| {
+            atom.label_name() == Some("OXT")
+        }),
+        each("1AKE", "label_resid 1-3 and label_chain A", |atom| {
+            atom.label_resid()
+                .is_some_and(|number| (1..=3).contains(&number))
+                && atom.label_chain() == Some("A")
+        }),
+        each("1AKE", "label_chain C D", |atom| {
+            matches!(atom.label_chain(), Some("C" | "D"))
+        }),
+        each("1AKE", "resid 10 to 12 and name \"CA\"", |atom| {
+            atom.resid().is_some_and(|(number, code)| {
+                (10..=12).contains(&number) && (number != 12 || code.is_none())
+            }) && atom.name() == Some("CA")
+        }),
+        each("1AKE", "resname 'AP5' and name C1F", |atom| {
+            atom.resname() == Some("AP5") && atom.name() == Some("C1F")
+        }),
+        each("1AKE", "occupancy < 1", |atom| {
+            atom.occupancy().is_some_and(|value| value < 1.0)
+        }),
+        each("1AKE", "occupancy >= 1 and resid 1", |atom| {
+            atom.occupancy().is_some_and(|value| value >= 1.0) && atom.resid() == Some((1, None))
+        }),
+        each("1AKE", "bfactor <= 10", |atom| {
+            atom.b_factor().is_some_and(|value| value <= 10.0)
+        }),
+        each("1AKE", "index >= 3800 or index <= 2", |atom| {
+            atom.index() >= 3800 || atom.index() <= 2
+        }),
+        each("1AKE", "instance 0 2", |atom| {
+            matches!(atom.instance(), 0 | 2)
+        }),
+        each("1AKE", "definition 1", |atom| atom.definition() == 1),
+        each("1AKE", "molclass protein small_molecule", |atom| {
+            matches!(
+                atom.class(),
+                MoleculeClass::Protein | MoleculeClass::SmallMolecule
+            )
+        }),
+        whole("1AKE", "bymolecule (index 0)", |all| {
+            same(all, |atom| Some(atom.instance()), |atom| atom.index() == 0)
+        }),
+        whole("1AKE", "same molecule as resname AP5", |all| {
+            same(
+                all,
+                |atom| Some(atom.instance()),
+                |atom| atom.resname() == Some("AP5"),
+            )
+        }),
+        whole("1AKE", "same chain as (resname AP5 and chain A)", |all| {
+            same(
+                all,
+                |atom| atom.view.chain().map(|chain| chain.id()),
+                |atom| atom.resname() == Some("AP5") && atom.chain() == Some("A"),
+            )
+        }),
+        whole("1CRN", "same residue as name SG", |all| {
+            same(
+                all,
+                |atom| atom.view.residue().map(|residue| residue.id()),
+                |atom| atom.name() == Some("SG"),
+            )
+        }),
+        whole("1CRN", "byres (bonded to name SG)", |all| {
+            let bonded = all
+                .iter()
+                .map(|atom| {
+                    atom.view
+                        .neighbors()
+                        .any(|neighbor| all[neighbor.index().index()].name() == Some("SG"))
+                })
+                .collect::<Vec<_>>();
+            same(
+                all,
+                |atom| atom.view.residue().map(|residue| residue.id()),
+                |atom| bonded[atom.index()],
+            )
+        }),
+        each("1EHZ", "nucleic", |atom| {
+            matches!(atom.class(), MoleculeClass::Dna | MoleculeClass::Rna)
+        }),
+        each("1EHZ", "ion", |atom| atom.class() == MoleculeClass::Ion),
+        each("1EHZ", "backbone", |atom| atom.is_nucleic_backbone()),
+        each("1EHZ", "name O5' \"O3'\" and resid 1-2", |atom| {
+            matches!(atom.name(), Some("O5'" | "O3'"))
+                && atom.resid().is_some_and(|(number, code)| {
+                    (1..=2).contains(&number) && (number != 2 || code.is_none())
+                })
+        }),
+        each("1EHZ", "nucleic and not resclass rna", |atom| {
+            matches!(atom.class(), MoleculeClass::Dna | MoleculeClass::Rna)
+                && atom.residue_class() != Some(ResidueClass::RnaNucleotide)
+        }),
+        each("1K1H", "resclass dna carbohydrate", |atom| {
+            matches!(
+                atom.residue_class(),
+                Some(ResidueClass::DnaNucleotide | ResidueClass::Carbohydrate)
+            )
+        }),
+        each("1EHZ", "resclass water ion other", |atom| {
+            matches!(
+                atom.residue_class(),
+                Some(ResidueClass::Water | ResidueClass::Ion | ResidueClass::Other)
+            )
+        }),
+        each("1EHZ", "molclass rna ion", |atom| {
+            matches!(atom.class(), MoleculeClass::Rna | MoleculeClass::Ion)
+        }),
+        each("1K1H", "molclass dna carbohydrate other", |atom| {
+            matches!(
+                atom.class(),
+                MoleculeClass::Dna | MoleculeClass::Carbohydrate | MoleculeClass::Other
+            )
+        }),
+        each("1K1H", "backbone and resid 1-2", |atom| {
+            atom.is_nucleic_backbone()
+                && atom.resid().is_some_and(|(number, code)| {
+                    (1..=2).contains(&number) && (number != 2 || code.is_none())
+                })
+        }),
+        each("1K1H", "nucleic and not molclass rna", |atom| {
+            atom.class() == MoleculeClass::Dna
+        }),
+        each("SAM", "all", |_| true),
+        each("SAM", "hydrogen", |atom| atom.element() == Element::H),
+        each("SAM", "polar_hydrogen", |atom| {
+            atom.element() == Element::H
+                && atom
+                    .neighbors()
+                    .any(|element| matches!(element, Element::N | Element::O | Element::S))
+        }),
+        each("SAM", "aromatic", |atom| {
+            atom.view.is_aromatic() == Some(true)
+        }),
+        whole("SAM", "ring", on_cycle),
+        whole("SAM", "ring and not aromatic", |all| {
+            on_cycle(all)
+                .into_iter()
+                .zip(all)
+                .map(|(ring, atom)| ring && atom.view.is_aromatic() != Some(true))
+                .collect()
+        }),
+        each("SAM", "smarts \"[OX2H]\"", |atom| {
+            atom.element() == Element::O
+                && atom.neighbors().count() == 2
+                && atom
+                    .neighbors()
+                    .filter(|&element| element == Element::H)
+                    .count()
+                    == 1
+        }),
+        each("SAM", "bonded to element S", |atom| {
+            atom.neighbors().any(|element| element == Element::S)
+        }),
+        each("SAM", "charge = -1", |atom| atom.charge() == -1),
+        each("SAM", "charge == 1", |atom| atom.charge() == 1),
+        each("SAM", "charge != 0", |atom| atom.charge() != 0),
+        each("SAM", "charge > 0 or charge < 0", |atom| atom.charge() != 0),
+        each("SAM", "charge -2--1", |atom| {
+            (-2..=-1).contains(&atom.charge())
+        }),
+        each("SAM", "charge -1 to 0 and element O", |atom| {
+            (-1..=0).contains(&atom.charge()) && atom.element() == Element::O
+        }),
+        each("SAM", "isotope 13", |_| false),
+        each("SAM", "not isotope 1-300", |_| true),
+        whole("SAM", "within 1.9 of element S", |all| {
+            near(all, 1.9, |atom| atom.element() == Element::S)
+        }),
+        whole("SAM", "within 1.9 A of element S", |all| {
+            near(all, 1.9, |atom| atom.element() == Element::S)
+        }),
+        whole("SAM", "within 1.9 Å of element S", |all| {
+            near(all, 1.9, |atom| atom.element() == Element::S)
+        }),
+        whole("SAM", "within 1.9 angstrom of element S", |all| {
+            near(all, 1.9, |atom| atom.element() == Element::S)
+        }),
+        whole("SAM", "within 0.19 nm of element S", |all| {
+            near(all, 1.9, |atom| atom.element() == Element::S)
+        }),
+        whole("SAM", "within 190 pm of element S", |all| {
+            near(all, 1.9, |atom| atom.element() == Element::S)
+        }),
+        whole("SAM", "within 3.6 bohr of element S", |all| {
+            near(all, 3.6 * 0.529_177_210_903, |atom| {
+                atom.element() == Element::S
+            })
+        }),
+        each("SAM", "property q < -0.5 e", |atom| atom.charge() == -1),
+        each("SAM", "property q == 1", |atom| atom.charge() == 1),
+        each("SAM", "property mass >= 20 Da", |atom| {
+            sam::mass(atom.index()) >= 20.0
+        }),
+        each("SAM", "property t < 2100 fs", |atom| {
+            sam::time(atom.index()) < 2.1
+        }),
+        each("SAM", "property t 1 ps to 2 ps", |atom| {
+            (1.0..=2.0).contains(&sam::time(atom.index()))
+        }),
+        each("SAM", "property energy < 10.5 kcal/mol", |atom| {
+            sam::energy(atom.index()) < 10.5 * 4.184
+        }),
+        each("SAM", "property energy > 50 kJ/mol", |atom| {
+            sam::energy(atom.index()) > 50.0
+        }),
+        each("SAM", "property angle >= 1.5 rad", |atom| {
+            sam::angle(atom.index()) >= 1.5_f64.to_degrees()
+        }),
+        each("SAM", "property angle < 45.5 deg", |atom| {
+            sam::angle(atom.index()) < 45.5
+        }),
+        each("SAM", "property temperature > 300.5 K", |atom| {
+            sam::temperature(atom.index()) > 300.5
+        }),
+        each("SAM", "property label N S", |atom| {
+            matches!(atom.element(), Element::N | Element::S)
+        }),
+        each("SAM", "property flag", |atom| {
+            sam::flag(atom.index()) == Some(true)
+        }),
+        each("SAM", "property flag false", |atom| {
+            sam::flag(atom.index()) == Some(false)
+        }),
+        each("SAM", "property id 30-60 100", |atom| {
+            let id = sam::id(atom.index());
+            (30..=60).contains(&id) || id == 100
+        }),
+        each("SAM", "property id != 30 and property id <= 50", |atom| {
+            let id = sam::id(atom.index());
+            id != 30 && id <= 50
+        }),
+        each("SAM-labelled", "isotope 13 15", |atom| {
+            matches!(atom.isotope(), Some(13 | 15))
+        }),
+        each("SAM-labelled", "isotope > 2", |atom| {
+            atom.isotope().is_some_and(|number| number > 2)
+        }),
+        each("SAM-labelled", "hydrogen and isotope 2", |atom| {
+            atom.element() == Element::H && atom.isotope() == Some(2)
+        }),
+        each("SAM-labelled", "not isotope 1-14", |atom| {
+            !atom
+                .isotope()
+                .is_some_and(|number| (1..=14).contains(&number))
+        }),
+        each("SAM", "property radius < 1.55 A", |atom| {
+            sam::radius(atom.index()) < 0.155
+        }),
+        each("SAM", "property radius >= 2.05 Å", |atom| {
+            sam::radius(atom.index()) >= 0.205
+        }),
+        each(
+            "SAM",
+            "property radius 1.05 angstrom to 2.05 angstrom",
+            |atom| (0.105..=0.205).contains(&sam::radius(atom.index())),
+        ),
+        each("SAM", "property radius > 0.305 nm", |atom| {
+            sam::radius(atom.index()) > 0.305
+        }),
+        each("SAM", "property radius <= 125 pm", |atom| {
+            sam::radius(atom.index()) <= 0.125
+        }),
+        each("SAM", "property radius < 3.05 bohr", |atom| {
+            sam::radius(atom.index()) < 3.05 * 0.052_917_721_090_3
+        }),
     ]
 }
 
@@ -515,14 +1022,22 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
     let structures = [
         ("1AKE", structure("mmcif/1AKE.cif")),
         ("1CRN", structure("mmcif/1CRN.cif")),
+        ("1EHZ", structure("mmcif/1EHZ.cif")),
+        ("1K1H", structure("mmcif/1K1H.cif")),
+        ("SAM", sam_structure()),
+        ("SAM-labelled", labelled_sam()),
     ]
     .into_iter()
     .collect::<BTreeMap<_, _>>();
     let mut file = String::from(
         "# Selection-language conformance: structure, expression, and the expected\n\
          # dense atom indices as inclusive ranges (`-` for none). Structures are the\n\
-         # perceived first models of tests/fixtures/mmcif/<structure>.cif. Expected\n\
-         # sets come from per-atom reference predicates, not from the evaluator.\n",
+         # perceived first models of tests/fixtures/mmcif/<structure>.cif, and SAM of\n\
+         # tests/fixtures/placement/ccd-ideal.sdf with the test's atom properties.\n\
+         # SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.\n\
+         # Expected sets come from per-atom reference predicates, not from the\n\
+         # evaluator. The corpus is append-only: a line never changes or goes, and\n\
+         # every keyword, operator, unit, and class name has a line.\n",
     );
     for (name, expression, predicate) in cases() {
         let structure = &structures[name];
@@ -548,15 +1063,28 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
         writeln!(file, "{name}\t{expression}\t{}", ranges(&expected)).unwrap();
     }
     let path = fixture("select/conformance.txt");
-    if std::env::var_os("KEKULE_BLESS").is_some() {
-        std::fs::write(&path, &file).unwrap();
-    }
     let committed = std::fs::read_to_string(&path)
         .unwrap()
         .replace("\r\n", "\n");
+    if std::env::var_os("KEKULE_BLESS").is_some() {
+        // Blessing appends lines; the meaning of existing ones is frozen.
+        let cases = |text: &str| {
+            text.lines()
+                .filter(|line| !line.starts_with('#'))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let (old, new) = (cases(&committed), cases(&file));
+        assert!(
+            new.starts_with(&old),
+            "the selection corpus is append-only: change no line, add new ones last"
+        );
+        std::fs::write(&path, &file).unwrap();
+        return;
+    }
     assert_eq!(
         committed, file,
-        "rerun with KEKULE_BLESS=1 after a reviewed change"
+        "rerun with KEKULE_BLESS=1 after adding cases"
     );
 }
 

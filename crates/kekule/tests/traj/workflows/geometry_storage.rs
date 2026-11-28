@@ -190,11 +190,11 @@ fn every_read_is_the_indexed_frame_of_every_format() {
         );
 
         // Opened again from the kept index, the set reads the same geometries.
-        let index = set.storage().frame_index();
+        let index = set.storage().frame_index().to_bytes();
         let reopened = open_indexed_structure_set_from_index(
             &path,
             Arc::clone(&topology),
-            index,
+            &index,
             Default::default(),
         )
         .unwrap();

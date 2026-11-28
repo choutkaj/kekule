@@ -2,6 +2,7 @@
 
 mod append;
 mod dense_vectors;
+mod fingerprint;
 mod frame_buffers;
 mod frame_index;
 mod frame_tables;

@@ -187,11 +187,11 @@ fuzz_target!(|data: &[u8]| {
     }
     let checksum = fnv1a(&forged);
     forged.extend_from_slice(&checksum.to_le_bytes());
-    let index = TrajectoryFrameIndex::from_bytes(&forged, &limits).expect("forged index decodes");
+    TrajectoryFrameIndex::from_bytes(&forged, &limits).expect("forged index decodes");
     let Ok(mut reader) = open_indexed_trajectory_from_index(
         &case.path,
         Arc::clone(&case.topology),
-        index,
+        &forged,
         Default::default(),
     ) else {
         return;

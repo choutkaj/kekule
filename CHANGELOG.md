@@ -107,7 +107,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `FrameTableErrorKind`. `StructureSet::join_frames` joins a table's real and
   integer columns by step and installs its sampling record (`JoinReport`),
   refusing a set with a different one (`StructureSetError::SamplingMismatch`).
-  The `frame_table` fuzz target reads them.
+  The `frame_table` fuzz target reads them. Readers skip header records,
+  trailing fields, and columns of types or units a newer version adds;
+  `append_frame_table` refuses such a header (`Mismatch`).
 - `FrameTableWriter::get_mut` lends the writer's output beside `get_ref`, and
   `FrameTableWriter<File>::sync` flushes and syncs a table file before a
   checkpoint. `create_frame_table` and `append_frame_table` return a
@@ -153,6 +155,9 @@ the main branch migrates by the table under "From the SampleSet API".
 - The selection language in `kekule::select`: `select::parse` reads text such
   as `within 5 of resname LIG and not water`, and `evaluate` or
   `evaluate_structure` gives an `AtomSelection` (`docs/selection-language.md`).
+  The language is append-only: keywords, operators, and results keep their
+  meaning. A conformance corpus pins every keyword, operator, unit, and
+  class name in its role, and tests fail for one without a corpus line.
 - `SelectionResolver` resolves host `#...`, `$name`, and keyword terms and adds
   `select::ReferencePoints` from other structures to `within`;
   `evaluate_with` and `evaluate_structure_with` run `within` in parallel.
@@ -193,13 +198,18 @@ the main branch migrates by the table under "From the SampleSet API".
 - `MoleculeImager::image_onto` and `traj::periodic::image_onto` image each
   molecule of a frame nearest a reference structure.
 - `IndexedFileTrajectoryReader::to_frame_index` exports a `TrajectoryFrameIndex`
-  (with `times`, `steps`, `to_bytes`), and `open_indexed_trajectory_from_index`
-  opens a file without scanning it; a stale index fails with `IndexMismatch`.
+  (with `times`, `steps`, `to_bytes`), a cache of the scan:
+  `open_indexed_trajectory_from_index` opens a file from the index's bytes
+  without scanning it, and scans it instead when the index is damaged, of
+  another version, or of other content. The open report notes
+  `TrajectoryOpenNote::IndexImported` or `IndexVerified`.
 - `open_indexed_trajectory_with` and `open_indexed_trajectory_from_index_with`
   report and cancel the scan (`TrajectoryIoErrorKind::Cancelled`).
 - `TrajectoryFileFingerprint` (`of_path`, `matches_path`, `same_content`,
   `is_prefix_of_path`, `Display`/`FromStr`) identifies a file, and
-  `TrajectoryFrameIndex::prefix_fingerprint` its first frames.
+  `TrajectoryFrameIndex::prefix_fingerprint` its first frames. Its sampling
+  and its 56-byte encoding are frozen at version 1
+  (`docs/trajectory-fingerprint.md`), pinned by a fixture of fixed inputs.
 - Files still being written: `TrajectoryOpenOptions::with_growing`,
   `IndexedFileTrajectoryReader::refresh`, `TrajectoryIoErrorKind::Incomplete`;
   indexes open grown files, and `TrajectoryWriter::flush` leaves complete files.
@@ -372,6 +382,12 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `open_indexed_trajectory_from_index(_with)` and
+  `open_indexed_structure_set_from_index` take the index as `&[u8]` and never
+  fail for the index: one that does not fit the file is ignored.
+- **Breaking:** `FrameTableErrorKind::Unsupported` is only another version.
+  Unknown header records and columns of unknown types or units are
+  skipped, and `Reason::UnknownRecord` is gone.
 - **Breaking:** `StructureEditor::free_directions` takes the order of the new
   bond and counts domains as they would be with it, so a sulfide's sulfur has
   a free position for a double-bonded oxygen; an atom has none when the bond
@@ -754,7 +770,8 @@ the main branch migrates by the table under "From the SampleSet API".
   without positions and XYZ frames with extra columns their frames cover. A
   reader opened from an index notes them and counts them against
   `max_frames`. Options that reject them refuse the index. Indexes of version
-  1 or 2 fail with `InvalidIndex`.
+  1 or 2 fail `TrajectoryFrameIndex::from_bytes` with `InvalidIndex`, and
+  opening from them scans the file.
 - **Breaking:** DCD readers read every complete frame in the file, whatever
   frame count `NSET` the header declares, as VMD and MDAnalysis do. An
   indexed reader's open report notes another count

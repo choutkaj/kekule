@@ -257,32 +257,51 @@ struct Parser<'a> {
     options: &'a SelectParseOptions,
 }
 
+/// Every unit spelling a number may carry, and its canonical spelling.
+pub(crate) const UNITS: &[(&str, &str)] = &[
+    ("A", "A"),
+    ("Å", "A"),
+    ("angstrom", "A"),
+    ("nm", "nm"),
+    ("pm", "pm"),
+    ("bohr", "bohr"),
+    ("Da", "Da"),
+    ("e", "e"),
+    ("K", "K"),
+    ("ps", "ps"),
+    ("fs", "fs"),
+    ("kJ/mol", "kJ/mol"),
+    ("kcal/mol", "kcal/mol"),
+    ("deg", "deg"),
+    ("rad", "rad"),
+];
+
 /// A recognized unit spelling and its canonical spelling.
 fn unit(word: &str) -> Option<(Unit, &'static str)> {
-    Some(match word {
-        "A" | "Å" | "angstrom" => (units::ANGSTROM, "A"),
-        "nm" => (units::NANOMETER, "nm"),
-        "pm" => (
-            Unit::new(Dimension::LENGTH, 1.0e-12, Some("pm")).ok()?,
-            "pm",
-        ),
-        "bohr" => (units::BOHR, "bohr"),
-        "Da" => (units::DALTON, "Da"),
-        "e" => (units::ELEMENTARY_CHARGE, "e"),
-        "K" => (units::KELVIN, "K"),
-        "ps" => (units::PICOSECOND, "ps"),
-        "fs" => (units::FEMTOSECOND, "fs"),
-        "kJ/mol" => (units::KILOJOULE_PER_MOLE, "kJ/mol"),
-        "kcal/mol" => (units::KILOCALORIE_PER_MOLE, "kcal/mol"),
-        "deg" => (units::DEGREE, "deg"),
-        "rad" => (units::RADIAN, "rad"),
+    let &(_, canonical) = UNITS.iter().find(|&&(spelling, _)| spelling == word)?;
+    let unit = match canonical {
+        "A" => units::ANGSTROM,
+        "nm" => units::NANOMETER,
+        "pm" => Unit::new(Dimension::LENGTH, 1.0e-12, Some("pm")).ok()?,
+        "bohr" => units::BOHR,
+        "Da" => units::DALTON,
+        "e" => units::ELEMENTARY_CHARGE,
+        "K" => units::KELVIN,
+        "ps" => units::PICOSECOND,
+        "fs" => units::FEMTOSECOND,
+        "kJ/mol" => units::KILOJOULE_PER_MOLE,
+        "kcal/mol" => units::KILOCALORIE_PER_MOLE,
+        "deg" => units::DEGREE,
+        "rad" => units::RADIAN,
         _ => return None,
-    })
+    };
+    Some((unit, canonical))
 }
 
+/// A recognized distance unit spelling: a unit of length.
 fn distance_unit(word: &str) -> Option<DistanceUnit> {
-    Some(match word {
-        "A" | "Å" | "angstrom" => DistanceUnit::Angstrom,
+    Some(match unit(word)?.1 {
+        "A" => DistanceUnit::Angstrom,
         "nm" => DistanceUnit::Nanometer,
         "pm" => DistanceUnit::Picometer,
         "bohr" => DistanceUnit::Bohr,
@@ -1029,3 +1048,6 @@ fn push_flat(operands: &mut Vec<Node>, node: Node, or: bool) {
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

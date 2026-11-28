@@ -16,8 +16,7 @@ use kekule::traj::io::{
     create_trajectory_writer, detect_trajectory_format, open_indexed_trajectory,
     open_indexed_trajectory_from_index, open_indexed_trajectory_with, open_trajectory,
     FieldAvailability, FormatDetectionEvidence, RandomAccessCapability, TrajectoryFormatHint,
-    TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
-    TrajectoryWriteOptions,
+    TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
     FrameBuffer, FrameData, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
@@ -1226,9 +1225,7 @@ fn xyz_open_reports_count_the_frames_with_extra_columns() {
     // reject the columns refuse the index.
     let reopen = |options| {
         let bytes = reader.as_ref().unwrap().to_frame_index().to_bytes();
-        let index =
-            TrajectoryFrameIndex::from_bytes(&bytes, &TrajectoryIoLimits::default()).unwrap();
-        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), index, options)
+        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), &bytes, options)
     };
     let reopened = reopen(options).map(|reader| reader.open_report().notes().to_vec());
     let strict = reopen(TrajectoryOpenOptions::default()).err();

@@ -18,8 +18,8 @@ use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::io::{
     open_indexed_structure_set, open_indexed_trajectory, open_indexed_trajectory_from_index,
     open_indexed_trajectory_with, open_trajectory, CoordinateEncoding, ScalarPrecision,
-    TrajectoryFormatHint, TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenNote,
-    TrajectoryOpenOptions, ZeroBoxPolicy,
+    TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
+    ZeroBoxPolicy,
 };
 use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
@@ -1349,11 +1349,8 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
         .unwrap()
         .to_frame_index()
         .to_bytes();
-    let reopen = |options| {
-        let index =
-            TrajectoryFrameIndex::from_bytes(&index, &TrajectoryIoLimits::default()).unwrap();
-        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), index, options)
-    };
+    let reopen =
+        |options| open_indexed_trajectory_from_index(&path, Arc::clone(&topology), &index, options);
     // The reopened reader notes the skipped frame and reads the frame after it.
     let reopened = reopen(limited(3)).map(|mut reader| {
         let noted = reader
