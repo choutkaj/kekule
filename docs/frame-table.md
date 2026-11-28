@@ -73,14 +73,17 @@ The format grows by additions within version 1:
   than it defines is corrupt.
 - A writer adds a record or a field only when a reader that skips it still
   reads the table correctly. Anything else needs a new version.
-- Column types are additive too. Readers skip a `#column` record of a type
-  other than `int`, `real`, `text`, and `bool`, and its cell in every row.
+- Column types and units are additive too. Readers skip a `#column` record
+  of a type other than `int`, `real`, `text`, and `bool`, or of a `real`
+  column whose unit symbol they do not know, and its cell in every row.
   The table they return holds only the columns they know. The skipped
   column still counts in the line naming the columns and in each row's
   cells, and its name is still unique. The step column comes first.
+- Readers skip a `#state` record whose unit symbol they do not know, as an
+  unknown record. A known unit of another dimension is corrupt.
 
 `append_frame_table` does not continue a table whose header holds a record,
-field, or column type it skipped: it cannot tell whether that header equals
+field, column, or unit it skipped: it cannot tell whether that header equals
 the run's.
 
 Units are kekule's unit-constant symbols, such as `ps`, `kJ/mol`, `K`, `bar`,

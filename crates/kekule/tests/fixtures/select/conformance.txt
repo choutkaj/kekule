@@ -2,6 +2,7 @@
 # dense atom indices as inclusive ranges (`-` for none). Structures are the
 # perceived first models of tests/fixtures/mmcif/<structure>.cif, and SAM of
 # tests/fixtures/placement/ccd-ideal.sdf with the test's atom properties.
+# SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.
 # Expected sets come from per-atom reference predicates, not from the
 # evaluator. The corpus is append-only: a line never changes or goes, and
 # every keyword, operator, unit, and class name has a line.
@@ -101,3 +102,13 @@ SAM	property flag	2,4,6,8,12,14,16,18,22,24,26,28,32,34,36,38,42,44,46,48
 SAM	property flag false	1,3,7,9,11,13,17,19,21,23,27,29,31,33,37,39,41,43,47
 SAM	property id 30-60 100	3-6,10
 SAM	property id != 30 and property id <= 50	0-2,4-5
+SAM-labelled	isotope 13 15	0-1
+SAM-labelled	isotope > 2	0-1
+SAM-labelled	hydrogen and isotope 2	27
+SAM-labelled	not isotope 1-14	0,2-26,28-48
+SAM	property radius < 1.55 A	0-15
+SAM	property radius >= 2.05 Å	21-48
+SAM	property radius 1.05 angstrom to 2.05 angstrom	11-20
+SAM	property radius > 0.305 nm	31-48
+SAM	property radius <= 125 pm	0-12
+SAM	property radius < 3.05 bohr	0-16

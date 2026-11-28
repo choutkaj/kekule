@@ -215,5 +215,7 @@ change meaning. New ones may be added; a keyword is never removed. The corpus
 follows the same rule:
 
 - Its lines never change or go. Blessing (`KEKULE_BLESS=1`) only appends.
-- Every keyword, alias, comparison, unit, and class name has a line. A unit
-  test in `selection_language::syntax` fails for one without.
+- Every keyword and alias has a line where it acts as one, every unit a
+  line after `property` and, for lengths, after `within`, every class name a
+  line after `resclass` or `molclass`, and every comparison a line. Unit
+  tests in `selection_language::syntax` fail for one without.

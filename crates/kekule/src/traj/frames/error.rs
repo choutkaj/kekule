@@ -235,7 +235,7 @@ impl fmt::Display for FrameTableError {
                 formatter.write_str("The header of the frame table differs from the expected one.")
             }
             Reason::UnknownHeader => formatter.write_str(
-                "The header of the frame table holds records, fields, or column types this version of Kekule does not know.",
+                "The header of the frame table holds records, fields, column types, or units this version of Kekule does not know.",
             ),
             Reason::Pending => formatter.write_str("The frame table has no complete header yet."),
             Reason::Changed => {

@@ -270,6 +270,23 @@ impl Records {
         let key = |text: &str| PropertyKey::new(text).map_err(|_| invalid());
         // The fields after those of a known record; `None` for an unknown one.
         let rest: Option<&[&str]> = match fields.as_slice() {
+            // A column of a type or unit a newer writer added: its cells
+            // are skipped.
+            ["#column", name, kind, more @ ..] if !known_column(kind, more) => {
+                let name = key(name)?;
+                if self.names.is_empty() {
+                    return Err(invalid());
+                }
+                if self.names.iter().any(|(other, _)| other == name.as_str()) {
+                    return Err(repeated());
+                }
+                self.names.push((name.as_str().to_owned(), false));
+                None
+            }
+            // A state in a unit a newer writer added.
+            ["#state", "temperature" | "pressure", _, unit, ..] if named_unit(unit).is_none() => {
+                None
+            }
             ["#column", name, "real", symbol, rest @ ..] => {
                 let unit = named_unit(symbol).ok_or_else(invalid)?;
                 self.column(key(name)?, ColumnType::Real(unit), number)?;
@@ -283,18 +300,6 @@ impl Records {
                 };
                 self.column(key(name)?, kind, number)?;
                 Some(rest)
-            }
-            // A column of a type a newer writer added: its cells are skipped.
-            ["#column", name, kind, ..] if !matches!(*kind, "real" | "bool" | "int" | "text") => {
-                let name = key(name)?;
-                if self.names.is_empty() {
-                    return Err(invalid());
-                }
-                if self.names.iter().any(|(other, _)| other == name.as_str()) {
-                    return Err(repeated());
-                }
-                self.names.push((name.as_str().to_owned(), false));
-                None
             }
             ["#time", name, rest @ ..] => {
                 if self.time.replace(key(name)?).is_some() {
@@ -431,6 +436,19 @@ impl Records {
             sampling = sampling.with_potential_energy(column)?;
         }
         sampling.with_bias(std::mem::take(&mut self.bias)).map(Some)
+    }
+}
+
+/// Whether a `#column` record of `kind`, followed by the fields `more`,
+/// names a column type and unit this version knows. A `real` column
+/// without a unit is not valid, so it counts as known.
+fn known_column(kind: &str, more: &[&str]) -> bool {
+    match kind {
+        "bool" | "int" | "text" => true,
+        "real" => more
+            .first()
+            .is_none_or(|symbol| named_unit(symbol).is_some()),
+        _ => false,
     }
 }
 

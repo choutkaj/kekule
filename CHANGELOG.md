@@ -108,7 +108,7 @@ the main branch migrates by the table under "From the SampleSet API".
   integer columns by step and installs its sampling record (`JoinReport`),
   refusing a set with a different one (`StructureSetError::SamplingMismatch`).
   The `frame_table` fuzz target reads them. Readers skip header records,
-  trailing fields, and columns of types a newer version adds;
+  trailing fields, and columns of types or units a newer version adds;
   `append_frame_table` refuses such a header (`Mismatch`).
 - `FrameTableWriter::get_mut` lends the writer's output beside `get_ref`, and
   `FrameTableWriter<File>::sync` flushes and syncs a table file before a
@@ -142,7 +142,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `evaluate_structure` gives an `AtomSelection` (`docs/selection-language.md`).
   The language is append-only: keywords, operators, and results keep their
   meaning. A conformance corpus pins every keyword, operator, unit, and
-  class name, and a test fails for a keyword without a corpus line.
+  class name in its role, and tests fail for one without a corpus line.
 - `SelectionResolver` resolves host `#...`, `$name`, and keyword terms and adds
   `select::ReferencePoints` from other structures to `within`;
   `evaluate_with` and `evaluate_structure_with` run `within` in parallel.
@@ -371,8 +371,8 @@ the main branch migrates by the table under "From the SampleSet API".
   `open_indexed_structure_set_from_index` take the index as `&[u8]` and never
   fail for the index: one that does not fit the file is ignored.
 - **Breaking:** `FrameTableErrorKind::Unsupported` is only another version.
-  Unknown header records and columns of unknown types are skipped, and
-  `Reason::UnknownRecord` is gone.
+  Unknown header records and columns of unknown types or units are
+  skipped, and `Reason::UnknownRecord` is gone.
 - **Breaking:** `StructureEditor::free_directions` takes the order of the new
   bond and counts domains as they would be with it, so a sulfide's sulfur has
   a free position for a double-bonded oxygen; an atom has none when the bond

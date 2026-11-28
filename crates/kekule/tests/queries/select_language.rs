@@ -329,6 +329,10 @@ impl Atom<'_> {
         i64::from(self.view.atom().formal_charge())
     }
 
+    fn isotope(&self) -> Option<u16> {
+        self.view.atom().isotope().map(|number| number.get())
+    }
+
     fn label_name(&self) -> Option<&str> {
         self.view.atom_site()?.metadata().label_atom_id()
     }
@@ -492,6 +496,11 @@ mod sam {
         (!index.is_multiple_of(5)).then_some(index.is_multiple_of(2))
     }
 
+    /// In nanometres.
+    pub(super) fn radius(index: usize) -> f64 {
+        0.01 * index as f64
+    }
+
     pub(super) fn id(index: usize) -> i64 {
         10 * index as i64
     }
@@ -500,7 +509,22 @@ mod sam {
 /// SAM from the dictionary's ideal coordinates, perceived, with atom
 /// properties of every unit dimension the language names.
 fn sam_structure() -> Structure {
+    sam_with("")
+}
+
+/// SAM with 15N at its first atom, 13C at its second, and 2H at its
+/// 28th, its first hydrogen.
+fn labelled_sam() -> Structure {
+    sam_with("M  ISO  3   1  15   2  13  28   2\n")
+}
+
+/// SAM as [`sam_structure`] describes, with `records` added to its V2000
+/// property block.
+fn sam_with(records: &str) -> Structure {
     let text = std::fs::read_to_string(fixture("placement/ccd-ideal.sdf")).unwrap();
+    let start = text.find("\nSAM\n").unwrap() + 1;
+    let end = start + text[start..].find("M  END").unwrap();
+    let text = format!("{}{records}{}", &text[..end], &text[end..]);
     let document = kekule::sdf::parse_str(&text, Default::default()).unwrap();
     let record = document
         .records()
@@ -539,6 +563,7 @@ fn sam_structure() -> Structure {
             },
         ),
         ("mass", real(DALTON, sam::mass)),
+        ("radius", real(NANOMETER, sam::radius)),
         ("t", real(PICOSECOND, sam::time)),
         ("energy", real(KILOJOULE_PER_MOLE, sam::energy)),
         ("angle", real(DEGREE, sam::angle)),
@@ -931,6 +956,40 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
             let id = sam::id(atom.index());
             id != 30 && id <= 50
         }),
+        each("SAM-labelled", "isotope 13 15", |atom| {
+            matches!(atom.isotope(), Some(13 | 15))
+        }),
+        each("SAM-labelled", "isotope > 2", |atom| {
+            atom.isotope().is_some_and(|number| number > 2)
+        }),
+        each("SAM-labelled", "hydrogen and isotope 2", |atom| {
+            atom.element() == Element::H && atom.isotope() == Some(2)
+        }),
+        each("SAM-labelled", "not isotope 1-14", |atom| {
+            !atom
+                .isotope()
+                .is_some_and(|number| (1..=14).contains(&number))
+        }),
+        each("SAM", "property radius < 1.55 A", |atom| {
+            sam::radius(atom.index()) < 0.155
+        }),
+        each("SAM", "property radius >= 2.05 Å", |atom| {
+            sam::radius(atom.index()) >= 0.205
+        }),
+        each(
+            "SAM",
+            "property radius 1.05 angstrom to 2.05 angstrom",
+            |atom| (0.105..=0.205).contains(&sam::radius(atom.index())),
+        ),
+        each("SAM", "property radius > 0.305 nm", |atom| {
+            sam::radius(atom.index()) > 0.305
+        }),
+        each("SAM", "property radius <= 125 pm", |atom| {
+            sam::radius(atom.index()) <= 0.125
+        }),
+        each("SAM", "property radius < 3.05 bohr", |atom| {
+            sam::radius(atom.index()) < 3.05 * 0.052_917_721_090_3
+        }),
     ]
 }
 
@@ -966,6 +1025,7 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
         ("1EHZ", structure("mmcif/1EHZ.cif")),
         ("1K1H", structure("mmcif/1K1H.cif")),
         ("SAM", sam_structure()),
+        ("SAM-labelled", labelled_sam()),
     ]
     .into_iter()
     .collect::<BTreeMap<_, _>>();
@@ -974,6 +1034,7 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
          # dense atom indices as inclusive ranges (`-` for none). Structures are the\n\
          # perceived first models of tests/fixtures/mmcif/<structure>.cif, and SAM of\n\
          # tests/fixtures/placement/ccd-ideal.sdf with the test's atom properties.\n\
+         # SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.\n\
          # Expected sets come from per-atom reference predicates, not from the\n\
          # evaluator. The corpus is append-only: a line never changes or goes, and\n\
          # every keyword, operator, unit, and class name has a line.\n",

@@ -37,7 +37,7 @@ The input is, in order:
      4096 bytes from `floor(n * k / 17)`, computed exactly in integers;
      then `[n - 65536, n)`.
 
-   The edge ranges overlap interior ones when `n < 1183744`. Overlapping
+   The edge ranges overlap interior ones when `n < 1183728`. Overlapping
    bytes are hashed once for each range.
 
 A DCD file's frame counts are not content. When `n >= 8` and the file's
@@ -97,7 +97,8 @@ to; no host keeps an index as data.
 
 `open_indexed_trajectory_from_index` takes the cached bytes. It uses them
 when they fit the file and the open options. Otherwise it scans the file, as
-`open_indexed_trajectory` does, and never reports the cache as an error.
+`open_indexed_trajectory` does: opening never reports the cache as an
+error.
 An index does not fit when it has another version, its bytes are damaged,
 it belongs to another file, the bytes it covers changed, or it disagrees
 with the options, such as a DCD index built under another time policy. The
@@ -107,4 +108,8 @@ new index.
 
 A file that grew by appending still fits its index: the reader scans the
 appended frames alone. Every frame read through an index is verified, so a
-forged index can at most renumber whole, valid frames.
+forged index can at most renumber whole, valid frames. A read through an
+index fails with `IndexMismatch` when a frame does not lie where the index
+says. Then the index passed the fingerprint but not the frame, as a forged
+index or a file edited in place outside the sampled bytes does. The host
+opens the file again without the index and stores the new one.
