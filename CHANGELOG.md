@@ -107,9 +107,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `FrameTableErrorKind`. `StructureSet::join_frames` joins a table's real and
   integer columns by step and installs its sampling record (`JoinReport`),
   refusing a set with a different one (`StructureSetError::SamplingMismatch`).
-  The `frame_table` fuzz target reads them. Readers skip header records and
-  trailing fields a newer version adds; `append_frame_table` refuses such a
-  header (`Mismatch`).
+  The `frame_table` fuzz target reads them. Readers skip header records,
+  trailing fields, and columns of types a newer version adds;
+  `append_frame_table` refuses such a header (`Mismatch`).
 - `FrameTableWriter::get_mut` lends the writer's output beside `get_ref`, and
   `FrameTableWriter<File>::sync` flushes and syncs a table file before a
   checkpoint. `create_frame_table` and `append_frame_table` return a
@@ -371,7 +371,8 @@ the main branch migrates by the table under "From the SampleSet API".
   `open_indexed_structure_set_from_index` take the index as `&[u8]` and never
   fail for the index: one that does not fit the file is ignored.
 - **Breaking:** `FrameTableErrorKind::Unsupported` is only another version.
-  Unknown header records are skipped, and `Reason::UnknownRecord` is gone.
+  Unknown header records and columns of unknown types are skipped, and
+  `Reason::UnknownRecord` is gone.
 - **Breaking:** `StructureEditor::free_directions` takes the order of the new
   bond and counts domains as they would be with it, so a sulfide's sulfur has
   a free position for a double-bonded oxygen; an atom has none when the bond

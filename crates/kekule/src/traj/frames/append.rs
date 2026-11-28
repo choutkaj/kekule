@@ -71,7 +71,8 @@ impl FrameTableAppendReport {
 /// uninterrupted run would have written. A file whose header is not complete
 /// yet is started again with `header`. Otherwise its header must equal
 /// `header`: the same records with the same values, in any order, whatever
-/// its `##` comments, and no record or field this version does not know.
+/// its `##` comments, and no record, field, or column type this version
+/// does not know.
 ///
 /// The file is cut after the kept rows, and the cut is synced to the disk,
 /// before the writer is returned.
@@ -87,7 +88,8 @@ impl FrameTableAppendReport {
 ///
 /// [`FrameTableErrorKind::Io`] when the file cannot be read, cut, or
 /// written; [`FrameTableErrorKind::Mismatch`] when its header differs from
-/// `header` or holds records this version does not know; and the errors of [`read_frame_table`](super::read_frame_table)
+/// `header` or holds records, fields, or column types this version does not
+/// know; and the errors of [`read_frame_table`](super::read_frame_table)
 /// for a file whose header is not valid, or under [`KeepRows::All`] for a
 /// complete line that is not a valid row. The file is unchanged then.
 pub fn append_frame_table(
@@ -182,6 +184,7 @@ fn kept_through(
     let ParsedHeader {
         end: header_end,
         lines: header_lines,
+        kept,
         ..
     } = parse_header(bytes)?;
     let mut rows = Rows::new(header);
@@ -198,7 +201,7 @@ fn kept_through(
             .is_some_and(|row| row > step);
         if later
             || rows
-                .extend(header, line, header_lines + rows.steps.len() + 1)
+                .extend(header, &kept, line, header_lines + rows.steps.len() + 1)
                 .is_err()
         {
             lines = 1;

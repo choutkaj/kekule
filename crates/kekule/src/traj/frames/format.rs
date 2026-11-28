@@ -154,15 +154,21 @@ pub(super) struct ParsedHeader {
     pub(super) end: usize,
     /// The number of lines it spans.
     pub(super) lines: usize,
-    /// Whether the header holds records or fields this version does not
-    /// know, which the parse skipped.
+    /// Whether the header holds records, fields, or column types this
+    /// version does not know, which the parse skipped.
     pub(super) skipped: bool,
+    /// For each cell after a row's step, whether it is a column of
+    /// `header`; the others are of a type this version does not know.
+    pub(super) kept: Vec<bool>,
 }
 
 /// The fields a header's records state, before they are checked together.
 #[derive(Default)]
 struct Records {
     columns: Vec<ColumnSpec>,
+    /// The names of every column, the step's first, and whether each is
+    /// of a type this version knows.
+    names: Vec<(String, bool)>,
     time: Option<PropertyKey>,
     temperature: Option<f64>,
     pressure: Option<f64>,
@@ -171,8 +177,8 @@ struct Records {
     method: Option<String>,
     bias: Vec<PropertyKey>,
     sampled: bool,
-    /// Whether an unknown record or a known record's unknown trailing
-    /// fields were skipped.
+    /// Whether an unknown record, a known record's unknown trailing
+    /// fields, or a column of an unknown type were skipped.
     skipped: bool,
 }
 
@@ -182,8 +188,8 @@ struct Records {
 ///
 /// `Pending` when the line naming the columns is not complete,
 /// `Unsupported` for another version, and `Corrupt` for a complete line
-/// that is not valid. Unknown records and the unknown trailing fields of
-/// known records are skipped.
+/// that is not valid. Unknown records, the unknown trailing fields of
+/// known records, and columns of unknown types are skipped.
 pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError> {
     let pending = || FrameTableError::new(FrameTableErrorKind::Pending, Reason::Pending);
     let mut offset = 0;
@@ -223,8 +229,7 @@ pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError
             continue;
         }
         let header = records.header(number)?;
-        let expected = std::iter::once(STEP)
-            .chain(header.columns().iter().map(|column| column.key().as_str()));
+        let expected = records.names.iter().map(|(name, _)| name.as_str());
         if !expected.eq(line.split('\t')) {
             return Err(FrameTableError::corrupt(number, Reason::Names));
         }
@@ -233,6 +238,7 @@ pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError
             end: offset,
             lines: number,
             skipped: records.skipped,
+            kept: records.names[1..].iter().map(|&(_, kept)| kept).collect(),
         });
     }
 }
@@ -277,6 +283,18 @@ impl Records {
                 };
                 self.column(key(name)?, kind, number)?;
                 Some(rest)
+            }
+            // A column of a type a newer writer added: its cells are skipped.
+            ["#column", name, kind, ..] if !matches!(*kind, "real" | "bool" | "int" | "text") => {
+                let name = key(name)?;
+                if self.names.is_empty() {
+                    return Err(invalid());
+                }
+                if self.names.iter().any(|(other, _)| other == name.as_str()) {
+                    return Err(repeated());
+                }
+                self.names.push((name.as_str().to_owned(), false));
+                None
             }
             ["#time", name, rest @ ..] => {
                 if self.time.replace(key(name)?).is_some() {
@@ -353,6 +371,16 @@ impl Records {
         if self.columns.is_empty() && (key.as_str() != STEP || kind != ColumnType::Int) {
             return Err(FrameTableError::corrupt(number, Reason::Record));
         }
+        // A known column may not take a skipped one's name; names repeated
+        // among known columns fail as the header's.
+        if self
+            .names
+            .iter()
+            .any(|(other, known)| !known && other == key.as_str())
+        {
+            return Err(FrameTableError::corrupt(number, Reason::RepeatedRecord));
+        }
+        self.names.push((key.as_str().to_owned(), true));
         self.columns.push(ColumnSpec::new(key, kind));
         Ok(())
     }
@@ -443,11 +471,22 @@ impl Rows {
         }
     }
 
+    /// The cells of a row's fields after the step that are header columns'.
+    fn cells<'a>(kept: &'a [bool], fields: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
+        fields[1..]
+            .iter()
+            .zip(kept)
+            .filter_map(|(field, &kept)| kept.then_some(*field))
+    }
+
     /// Parses the complete lines of `bytes`, which start at line `first`,
-    /// and appends their rows; on error nothing is appended.
+    /// and appends their rows; on error nothing is appended. `kept` tells
+    /// for each cell after the step whether it is a column of `header`
+    /// ([`ParsedHeader::kept`]).
     pub(super) fn extend(
         &mut self,
         header: &FrameTableHeader,
+        kept: &[bool],
         bytes: &[u8],
         first: usize,
     ) -> Result<usize, FrameTableError> {
@@ -461,7 +500,7 @@ impl Rows {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             let line = std::str::from_utf8(line)
                 .map_err(|_| FrameTableError::corrupt(number, Reason::Encoding))?;
-            let step = staged.push(header, line, number)?;
+            let step = staged.push(header, kept, line, number)?;
             if last.is_some_and(|last| step <= last) {
                 return Err(FrameTableError::corrupt(number, Reason::RowOrder));
             }
@@ -496,11 +535,12 @@ impl Rows {
     fn push(
         &mut self,
         header: &FrameTableHeader,
+        kept: &[bool],
         line: &str,
         number: usize,
     ) -> Result<u64, FrameTableError> {
         let fields = line.split('\t').collect::<Vec<_>>();
-        let expected = header.columns().len() + 1;
+        let expected = kept.len() + 1;
         if fields.len() != expected {
             return Err(FrameTableError::corrupt(
                 number,
@@ -514,12 +554,12 @@ impl Rows {
             .parse::<u64>()
             .map_err(|_| FrameTableError::corrupt(number, Reason::Step))?;
         // Check every cell before appending any.
-        for (spec, field) in header.columns().iter().zip(&fields[1..]) {
+        for (spec, field) in header.columns().iter().zip(Self::cells(kept, &fields)) {
             let valid = match spec.kind() {
-                ColumnType::Bool => matches!(*field, "" | "true" | "false"),
+                ColumnType::Bool => matches!(field, "" | "true" | "false"),
                 ColumnType::Int => field.is_empty() || field.parse::<i64>().is_ok(),
                 ColumnType::Real(_) => field.is_empty() || parse_real(field).is_some(),
-                ColumnType::Text => *field == MISSING_TEXT || unescape(field).is_some(),
+                ColumnType::Text => field == MISSING_TEXT || unescape(field).is_some(),
             };
             if !valid {
                 return Err(FrameTableError::corrupt(
@@ -529,8 +569,7 @@ impl Rows {
             }
         }
         self.steps.push(step);
-        for (column, field) in self.columns.iter_mut().zip(&fields[1..]) {
-            let field = *field;
+        for (column, field) in self.columns.iter_mut().zip(Self::cells(kept, &fields)) {
             match column {
                 PropertyColumn::Bool(values) => {
                     values.push((!field.is_empty()).then(|| field == "true"));

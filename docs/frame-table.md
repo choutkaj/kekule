@@ -73,11 +73,15 @@ The format grows by additions within version 1:
   than it defines is corrupt.
 - A writer adds a record or a field only when a reader that skips it still
   reads the table correctly. Anything else needs a new version.
-- The column types are `int`, `real`, `text`, and `bool`. A column of
-  another type is corrupt, so a new type needs a new version.
+- Column types are additive too. Readers skip a `#column` record of a type
+  other than `int`, `real`, `text`, and `bool`, and its cell in every row.
+  The table they return holds only the columns they know. The skipped
+  column still counts in the line naming the columns and in each row's
+  cells, and its name is still unique. The step column comes first.
 
-`append_frame_table` does not continue a table whose header holds a record
-or field it skipped: it cannot tell whether that header equals the run's.
+`append_frame_table` does not continue a table whose header holds a record,
+field, or column type it skipped: it cannot tell whether that header equals
+the run's.
 
 Units are kekule's unit-constant symbols, such as `ps`, `kJ/mol`, `K`, `bar`,
 `nm^3`, and `1` for a pure number. Keys are kekule property keys. The line

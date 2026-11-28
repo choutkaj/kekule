@@ -359,17 +359,32 @@ fn other_versions_are_unsupported() {
 }
 
 /// A table of `header()` as a newer writer might write it: with records
-/// this version does not know and fields after those of known records.
+/// this version does not know, fields after those of known records, and
+/// columns of types it does not know, one after `stage` and one last.
 fn with_newer_records(text: &str) -> String {
+    // The cells of the unknown columns, after the cell at `stage` and last.
+    let cells = |line: &str, stage: &str, last: &str| {
+        let mut fields = line.split('\t').map(str::to_owned).collect::<Vec<_>>();
+        fields.insert(3, stage.to_owned());
+        fields.push(last.to_owned());
+        fields.join("\t")
+    };
     let lines = text
         .lines()
         .map(|line| match line.split('\t').next() {
             Some("#kekule-frames" | "#time" | "#bias") => format!("{line}\tnewer"),
-            Some("#column") if line.contains("\tstage\t") => format!("{line}\tnewer\tfields"),
+            Some("#column") if line.contains("\tstage\t") => {
+                format!("{line}\tnewer\tfields\n#column\tforce\tvector3\tkJ/mol/nm")
+            }
             Some("#column") if line.contains("\tbias.potential\t") => format!(
                 "{line}\tnewer\n#future\trecord\n#state\tchemical_potential\t1\tkJ/mol\n\
                  #sampling\treplicas\t4\n#"
             ),
+            Some("#column") if line.contains("\treplica\t") => {
+                format!("{line}\n#column\tspectrum\tcomplex")
+            }
+            Some("step") => cells(line, "force", "spectrum"),
+            Some(step) if step.parse::<u64>().is_ok() => cells(line, "1 -2 3", "not checked"),
             _ => line.to_owned(),
         })
         .collect::<Vec<_>>();
@@ -377,13 +392,14 @@ fn with_newer_records(text: &str) -> String {
 }
 
 #[test]
-fn readers_skip_unknown_records_and_trailing_fields() {
+fn readers_skip_unknown_records_fields_and_column_types() {
     let mut writer = FrameTableWriter::new(Vec::new(), header()).unwrap();
     write_rows(&mut writer, 0..6);
     let text = String::from_utf8(writer.into_inner().unwrap()).unwrap();
     let newer = with_newer_records(&text);
     assert_ne!(newer, text);
     assert!(newer.contains("#future\trecord\n"));
+    assert!(newer.contains("\tstage\tforce\t"));
     let read = read_frame_table_from(text.as_bytes()).unwrap();
     assert_eq!(read_frame_table_from(newer.as_bytes()).unwrap(), read);
 
@@ -402,14 +418,23 @@ fn readers_skip_unknown_records_and_trailing_fields() {
     let short = text.replacen("#time\ttime", "#time", 1);
     let error = read_frame_table_from(short.as_bytes()).unwrap_err();
     assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
-    // So is a column of a type this version does not know.
-    let typed = text.replacen("\tstage\ttext", "\tstage\tvector", 1);
-    let error = read_frame_table_from(typed.as_bytes()).unwrap_err();
+    // So is a row without the cells of a skipped column.
+    let line = newer
+        .lines()
+        .position(|line| line.starts_with("500\t"))
+        .unwrap();
+    let cut = newer.replacen("\tnot checked\n500\t", "\n500\t", 1);
+    let error = read_frame_table_from(cut.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+    assert_eq!(error.line(), Some(line));
+    // A skipped column's name is still a column name.
+    let repeated = newer.replacen("\tforce\tvector3", "\tstage\tvector3", 1);
+    let error = read_frame_table_from(repeated.as_bytes()).unwrap_err();
     assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
 }
 
 #[test]
-fn a_table_with_unknown_records_is_not_continued() {
+fn a_table_with_unknown_records_or_column_types_is_not_continued() {
     let directory = Directory::new();
     let path = directory.path("frames.tsv");
     let mut writer = create_frame_table(&path, header()).unwrap();
@@ -421,9 +446,25 @@ fn a_table_with_unknown_records_is_not_continued() {
     assert_eq!(error.kind(), FrameTableErrorKind::Mismatch);
     assert_eq!(
         error.to_string(),
-        "The header of the frame table holds records this version of Kekule does not know."
+        "The header of the frame table holds records, fields, or column types this version of Kekule does not know."
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+
+    // A column of an unknown type alone is enough.
+    let typed = newer
+        .replace("\tnewer\tfields", "")
+        .replace("\tnewer", "")
+        .replace(
+            "#future\trecord\n#state\tchemical_potential\t1\tkJ/mol\n#sampling\treplicas\t4\n#\n",
+            "",
+        );
+    assert!(!typed.contains("newer") && !typed.contains("#future"));
+    assert!(typed.contains("\tstage\tforce\t"));
+    let read = read_frame_table_from(typed.as_bytes()).unwrap();
+    assert_eq!(read.header(), &header());
+    fs::write(&path, &typed).unwrap();
+    let error = append_frame_table(&path, &header(), KeepRows::All).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Mismatch);
 }
 
 #[test]

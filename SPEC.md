@@ -636,7 +636,8 @@ equals one written straight through. A `FrameTableReader` reads the rows
 appended since its last read. It fails when the header or the last row it
 read changed or the file is shorter, and does not detect an edit in place
 of an earlier row. The format grows within its version: readers skip
-header records and trailing record fields they do not know. See
+header records, trailing record fields, and columns of types they do not
+know. See
 [the frame-table format](docs/frame-table.md).
 
 A trajectory represents one fixed-topology epoch. Changing chemistry or
