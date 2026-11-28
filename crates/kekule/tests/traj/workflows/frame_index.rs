@@ -99,8 +99,16 @@ fn reopen(
     topology: &Arc<Topology>,
     bytes: &[u8],
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
-    let index = TrajectoryFrameIndex::from_bytes(bytes, &TrajectoryIoLimits::default())?;
-    open_indexed_trajectory_from_index(path, Arc::clone(topology), index, Default::default())
+    open_indexed_trajectory_from_index(path, Arc::clone(topology), bytes, Default::default())
+}
+
+/// Whether the reader scanned the file rather than use the cached index.
+fn scanned(reader: &IndexedFileTrajectoryReader) -> bool {
+    reader
+        .open_report()
+        .notes()
+        .iter()
+        .any(|note| matches!(note, TrajectoryOpenNote::IndexVerified(_)))
 }
 
 /// The documented FNV-1a 64 checksum, so tests can forge valid encodings.
@@ -268,7 +276,7 @@ fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
 }
 
 #[test]
-fn an_index_never_opens_a_changed_or_different_file() {
+fn an_index_of_a_changed_or_different_file_is_ignored() {
     let directory = Directory::new();
     let xtc = directory.fixture("mdanalysis-2.9.0-twelve-atoms.xtc");
     let trr = directory.fixture("mdanalysis-2.9.0-three-atoms.trr");
@@ -278,16 +286,24 @@ fn an_index_never_opens_a_changed_or_different_file() {
         .unwrap()
         .to_frame_index()
         .to_bytes();
-    let mismatch = |path: &Path, topology: &Arc<Topology>| {
-        let error = reopen(path, topology, &bytes).unwrap_err();
-        assert_eq!(error.kind(), TrajectoryIoErrorKind::IndexMismatch);
-        assert_eq!(error.operation(), Some(TrajectoryIoOperation::Open));
-        error
+    // The file is scanned instead, with the scan's result.
+    let ignored = |path: &Path, topology: &Arc<Topology>| {
+        let fresh = open_indexed_trajectory(path, Arc::clone(topology), Default::default());
+        match (reopen(path, topology, &bytes), fresh) {
+            (Ok(mut reopened), Ok(mut fresh)) => {
+                assert!(scanned(&reopened));
+                assert_eq!(reopened.to_frame_index(), fresh.to_frame_index());
+                assert_eq!(frames(&mut reopened), frames(&mut fresh));
+            }
+            (Err(error), Err(fresh)) => assert_eq!(error.to_string(), fresh.to_string()),
+            (reopened, fresh) => panic!("{:?} and {:?}", reopened.err(), fresh.err()),
+        }
     };
 
     // Another format.
-    let error = mismatch(&trr, &trr_topology);
-    assert_eq!(error.format(), Some(TrajectoryFormat::Trr));
+    ignored(&trr, &trr_topology);
+    let reopened = reopen(&trr, &trr_topology, &bytes).unwrap();
+    assert_eq!(reopened.metadata().format(), TrajectoryFormat::Trr);
 
     // The same content rewritten in place keeps its size; restoring the
     // modification time leaves only the content hash to notice.
@@ -303,16 +319,44 @@ fn an_index_never_opens_a_changed_or_different_file() {
         .unwrap()
         .set_modified(modified)
         .unwrap();
-    mismatch(&xtc, &xtc_topology);
+    ignored(&xtc, &xtc_topology);
 
-    // Restoring the bytes makes the index valid again, whatever the
+    // Restoring the bytes makes the index fit again, whatever the
     // modification time: an index matches content.
     fs::write(&xtc, &original).unwrap();
-    reopen(&xtc, &xtc_topology, &bytes).unwrap();
+    assert!(!scanned(&reopen(&xtc, &xtc_topology, &bytes).unwrap()));
 
     // A file shorter than the indexed bytes is not the indexed file.
     fs::write(&xtc, &original[..original.len() - 1]).unwrap();
-    mismatch(&xtc, &xtc_topology);
+    ignored(&xtc, &xtc_topology);
+}
+
+#[test]
+fn damaged_or_absent_index_bytes_are_ignored() {
+    let directory = Directory::new();
+    for (name, topology) in fixtures() {
+        let path = directory.fixture(name);
+        let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+            .unwrap()
+            .to_frame_index();
+        let bytes = index.to_bytes();
+        let mut damaged = bytes.clone();
+        damaged[bytes.len() / 2] ^= 1;
+        let mut newer = bytes.clone();
+        newer[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        reencode(&mut newer);
+        for cache in [
+            Vec::new(),
+            b"not an index".to_vec(),
+            bytes[..bytes.len() - 1].to_vec(),
+            damaged,
+            newer,
+        ] {
+            let reopened = reopen(&path, &topology, &cache).unwrap();
+            assert!(scanned(&reopened), "{name}");
+            assert_eq!(reopened.to_frame_index(), index, "{name}");
+        }
+    }
 }
 
 #[test]
@@ -348,7 +392,7 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let result = open_indexed_trajectory_from_index_with(
             &path,
             Arc::clone(&topology),
-            index.clone(),
+            &index.to_bytes(),
             Default::default(),
             Run::new().with_progress(&record),
         );
@@ -401,7 +445,7 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let strict = open_indexed_trajectory_from_index(
             &path,
             Arc::clone(&topology),
-            extended.clone(),
+            &extended.to_bytes(),
             Default::default(),
         );
         match name.rsplit('.').next() {
@@ -416,7 +460,7 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let growing = open_indexed_trajectory_from_index(
             &path,
             Arc::clone(&topology),
-            extended,
+            &extended.to_bytes(),
             TrajectoryOpenOptions::default().with_growing(true),
         )
         .unwrap();
@@ -497,12 +541,14 @@ fn forged_offsets_fail_the_frames_they_misplace_and_no_other() {
         let index = built.to_frame_index();
         let starts = index.frame_offsets().to_vec();
 
-        // A first offset that is not the file's first frame fails to open.
+        // A first offset that is not the file's first frame does not fit:
+        // the file is scanned.
         for delta in [1_u64, 4] {
             let mut forged = starts.clone();
             forged[0] += delta;
-            let error = reopen(&path, &topology, &forge(&index, &forged)).unwrap_err();
-            assert_eq!(error.kind(), TrajectoryIoErrorKind::IndexMismatch, "{name}");
+            let mut reader = reopen(&path, &topology, &forge(&index, &forged)).unwrap();
+            assert!(scanned(&reader), "{name}");
+            assert_eq!(frames(&mut reader), expected, "{name}");
         }
 
         // A later offset moved off its frame boundary fails the frame before
@@ -530,13 +576,20 @@ fn forged_offsets_fail_the_frames_they_misplace_and_no_other() {
             }
         }
 
-        // Out-of-order offsets never decode.
+        // Out-of-order offsets never decode, so the file is scanned.
         let mut swapped = starts.clone();
         swapped.swap(0, 1);
+        let forged = forge(&index, &swapped);
         assert_eq!(
-            kind(reopen(&path, &topology, &forge(&index, &swapped))),
+            kind(TrajectoryFrameIndex::from_bytes(
+                &forged,
+                &TrajectoryIoLimits::default()
+            )),
             TrajectoryIoErrorKind::InvalidIndex
         );
+        let mut reader = reopen(&path, &topology, &forged).unwrap();
+        assert!(scanned(&reader), "{name}");
+        assert_eq!(frames(&mut reader), expected, "{name}");
     }
 }
 
@@ -561,7 +614,7 @@ fn a_dcd_index_missing_a_frame_fails_the_frame_it_misplaces() {
 }
 
 #[test]
-fn indexes_of_the_previous_version_are_refused() {
+fn indexes_of_the_previous_version_are_rebuilt() {
     let directory = Directory::new();
     for (name, topology) in fixtures() {
         let path = directory.fixture(name);
@@ -577,9 +630,13 @@ fn indexes_of_the_previous_version_are_refused() {
         previous[13] &= 1;
         previous.extend_from_slice(&[0; 8]);
         reencode(&mut previous);
-        let error = reopen(&path, &topology, &previous).unwrap_err();
+        let error = TrajectoryFrameIndex::from_bytes(&previous, &TrajectoryIoLimits::default())
+            .unwrap_err();
         assert_eq!(error.kind(), TrajectoryIoErrorKind::InvalidIndex, "{name}");
         assert!(error.to_string().contains("version 1"), "{name}");
+        let reopened = reopen(&path, &topology, &previous).unwrap();
+        assert!(scanned(&reopened), "{name}");
+        assert_eq!(reopened.to_frame_index(), index, "{name}");
     }
 }
 
@@ -639,26 +696,29 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
 
     // The same policy reopens it with the same frames.
     let mut reopened =
-        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), decoded.clone(), timed)
-            .unwrap();
+        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), &bytes, timed).unwrap();
+    assert!(!scanned(&reopened));
     assert_eq!(frames(&mut reopened), expected);
     assert_eq!(reopened.to_frame_index(), index);
 
-    // Another policy would give the frames other times than the index.
+    // Another policy would give the frames other times than the index, so
+    // the file is scanned under it.
     for policy in [
         DcdTimePolicy::Absent,
         DcdTimePolicy::HeaderDelta { unit: PICOSECOND },
     ] {
-        let error = open_indexed_trajectory_from_index(
+        let mut reopened = open_indexed_trajectory_from_index(
             &path,
             Arc::clone(&topology),
-            decoded.clone(),
+            &bytes,
             with_policy(policy),
         )
-        .unwrap_err();
-        assert_eq!(error.kind(), TrajectoryIoErrorKind::IndexMismatch);
-        assert_eq!(error.operation(), Some(TrajectoryIoOperation::Open));
-        assert!(error.frame().is_some());
+        .unwrap();
+        assert!(scanned(&reopened));
+        let mut fresh =
+            open_indexed_trajectory(&path, Arc::clone(&topology), with_policy(policy)).unwrap();
+        assert_eq!(frames(&mut reopened), frames(&mut fresh));
+        assert_ne!(reopened.to_frame_index(), index);
     }
 }
 
@@ -678,7 +738,7 @@ fn opening_from_an_index_respects_the_index_limits() {
     let error = open_indexed_trajectory_from_index(
         &path,
         topology,
-        index,
+        &index.to_bytes(),
         TrajectoryOpenOptions::default().with_limits(limits),
     )
     .unwrap_err();

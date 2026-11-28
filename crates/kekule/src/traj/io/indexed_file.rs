@@ -260,10 +260,11 @@ pub fn open_indexed_structure_set(
 }
 
 /// Opens a trajectory file as a [`StructureSet`] over its frames from a frame
-/// index the host kept, through [`open_indexed_trajectory_from_index`],
+/// index the host cached, through [`open_indexed_trajectory_from_index`],
 /// without scanning the frames it covers; as
 /// [`open_indexed_structure_set`] does otherwise. Frames appended to the file
-/// after the index are indexed too.
+/// after the index are indexed too, and a cache that does not fit the file
+/// is ignored: the file is scanned.
 ///
 /// # Errors
 ///
@@ -271,7 +272,7 @@ pub fn open_indexed_structure_set(
 pub fn open_indexed_structure_set_from_index(
     path: impl AsRef<Path>,
     topology: impl Into<Arc<Topology>>,
-    index: TrajectoryFrameIndex,
+    index: &[u8],
     options: TrajectoryOpenOptions,
 ) -> Result<StructureSet<IndexedFile>, TrajectoryIoError> {
     Ok(open_indexed_trajectory_from_index(path, topology, index, options)?.into_structure_set())

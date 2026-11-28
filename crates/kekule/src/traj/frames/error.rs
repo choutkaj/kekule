@@ -19,10 +19,10 @@ pub enum FrameTableErrorKind {
     /// A complete line of the file is not valid;
     /// [`FrameTableError::line`] is its number.
     Corrupt,
-    /// The file is a frame table of another version, or has a header record
-    /// this version does not know.
+    /// The file is a frame table of another version.
     Unsupported,
-    /// The file's header differs from the expected one
+    /// The file's header differs from the expected one, or holds records
+    /// this version does not know, so it cannot be compared
     /// ([`append_frame_table`](super::append_frame_table)).
     Mismatch,
     /// The file's header is not complete yet, as while its writer starts;
@@ -67,7 +67,6 @@ pub(super) enum Reason {
     ForeignRow,
     NotFrameTable,
     Version(String),
-    UnknownRecord,
     Record,
     RepeatedRecord,
     Header,
@@ -78,6 +77,7 @@ pub(super) enum Reason {
     Step,
     RowOrder,
     Mismatch,
+    UnknownHeader,
     Pending,
     Changed,
 }
@@ -127,8 +127,7 @@ impl FrameTableError {
         self.0.kind
     }
 
-    /// The number of the line at fault, counted from 1, for a corrupt line
-    /// or an unknown header record.
+    /// The number of the line at fault, counted from 1, for a corrupt line.
     pub fn line(&self) -> Option<usize> {
         self.0.line
     }
@@ -202,10 +201,6 @@ impl fmt::Display for FrameTableError {
                 "The frame table has version \"{version}\". Only version {} is read.",
                 super::header::FRAME_TABLE_VERSION
             ),
-            Reason::UnknownRecord => write!(
-                formatter,
-                "Line {line} of the frame table is an unknown header record."
-            ),
             Reason::Record => write!(
                 formatter,
                 "Line {line} of the frame table is not a valid header record."
@@ -239,6 +234,9 @@ impl fmt::Display for FrameTableError {
             Reason::Mismatch => {
                 formatter.write_str("The header of the frame table differs from the expected one.")
             }
+            Reason::UnknownHeader => formatter.write_str(
+                "The header of the frame table holds records, fields, column types, or units this version of Kekule does not know.",
+            ),
             Reason::Pending => formatter.write_str("The frame table has no complete header yet."),
             Reason::Changed => {
                 formatter.write_str("The frame table changed since it was last read.")

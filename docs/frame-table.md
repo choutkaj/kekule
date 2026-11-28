@@ -58,10 +58,33 @@ step	time	stage	potential_energy	bias.potential	bias.dihedral
 The `#state`, `#sampling`, and `#bias` records are the run's sampling record
 (`kekule::structure::Sampling`). A table with one has the temperature and
 `from_step`; the potential energy and bias records name real columns of
-energies. Any other record starting with `#` is unsupported, so a newer field
-is never silently ignored. Records after the magic may come in any order;
-`#column` and `#bias` records keep theirs. A first line that cannot become
+energies. Records after the magic may come in any order; `#column` and
+`#bias` records keep theirs. A first line that cannot become
 `#kekule-frames` and a tab is no frame table, even before its line feed.
+
+## Additions
+
+The format grows by additions within version 1:
+
+- A record is named by its first field, or for `#state` and `#sampling` by
+  its first two. Readers skip a record whose name they do not know.
+- A record's fields are append-only. Readers skip the fields after those
+  the record defines, the first line's included. A record with fewer fields
+  than it defines is corrupt.
+- A writer adds a record or a field only when a reader that skips it still
+  reads the table correctly. Anything else needs a new version.
+- Column types and units are additive too. Readers skip a `#column` record
+  of a type other than `int`, `real`, `text`, and `bool`, or of a `real`
+  column whose unit symbol they do not know, and its cell in every row.
+  The table they return holds only the columns they know. The skipped
+  column still counts in the line naming the columns and in each row's
+  cells, and its name is still unique. The step column comes first.
+- Readers skip a `#state` record whose unit symbol they do not know, as an
+  unknown record. A known unit of another dimension is corrupt.
+
+`append_frame_table` does not continue a table whose header holds a record,
+field, column, or unit it skipped: it cannot tell whether that header equals
+the run's.
 
 Units are kekule's unit-constant symbols, such as `ps`, `kJ/mol`, `K`, `bar`,
 `nm^3`, and `1` for a pure number. Keys are kekule property keys. The line
@@ -106,9 +129,9 @@ row read or shortens the file.
 `append_frame_table` continues a table after a restart:
 
 1. It parses the header and requires it to equal the run's: the same records
-   with the same parsed values, in any order, whatever the comments.
-   Otherwise the file is unchanged. A file without a complete header starts
-   again.
+   with the same parsed values, in any order, whatever the comments, and no
+   record or field it skipped. Otherwise the file is unchanged. A file
+   without a complete header starts again.
 2. It keeps the rows in order up to the first row after the checkpoint's
    step or the first line that is not a valid row, such as one a crash
    damaged, and cuts the rest and the pending tail. It syncs the cut to the

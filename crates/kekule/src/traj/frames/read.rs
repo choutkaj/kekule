@@ -88,17 +88,25 @@ pub(super) struct Parsed {
     pub(super) last_row: Option<usize>,
     /// The number of complete lines.
     pub(super) lines: usize,
+    /// Which cells after a row's step are the header's columns.
+    pub(super) kept: Vec<bool>,
 }
 
 /// Parses a whole frame table.
 pub(super) fn parse(bytes: &[u8]) -> Result<Parsed, FrameTableError> {
-    let ParsedHeader { header, end, lines } = parse_header(bytes)?;
+    let ParsedHeader {
+        header,
+        end,
+        lines,
+        kept,
+        ..
+    } = parse_header(bytes)?;
     let complete = bytes[end..]
         .iter()
         .rposition(|&byte| byte == b'\n')
         .map_or(end, |last| end + last + 1);
     let mut rows = Rows::new(&header);
-    rows.extend(&header, &bytes[end..complete], lines + 1)?;
+    rows.extend(&header, &kept, &bytes[end..complete], lines + 1)?;
     let row_count = rows.steps.len();
     let last_row = (row_count > 0).then(|| {
         bytes[end..complete - 1]
@@ -108,6 +116,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Parsed, FrameTableError> {
     });
     Ok(Parsed {
         lines: lines + row_count,
+        kept,
         table: FrameTable {
             header,
             rows,
@@ -125,9 +134,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Parsed, FrameTableError> {
 ///
 /// [`FrameTableErrorKind::Io`] when the file cannot be read,
 /// [`FrameTableErrorKind::Pending`] when its header is not complete,
-/// [`FrameTableErrorKind::Unsupported`] for another version or an unknown
-/// header record, and [`FrameTableErrorKind::Corrupt`] for a complete line
-/// that is not valid.
+/// [`FrameTableErrorKind::Unsupported`] for another version, and
+/// [`FrameTableErrorKind::Corrupt`] for a complete line that is not valid.
+/// Header records this version does not know, the fields a newer version
+/// added after a known record's, and columns of types it does not know are
+/// skipped: the table holds only the columns it knows.
 pub fn read_frame_table(path: impl AsRef<Path>) -> Result<FrameTable, FrameTableError> {
     let bytes = std::fs::read(path).map_err(FrameTableError::read)?;
     parse(&bytes).map(|parsed| parsed.table)
@@ -166,6 +177,8 @@ pub struct FrameTableReader {
     /// The end of the complete rows.
     end: u64,
     lines: usize,
+    /// Which cells after a row's step are the header's columns.
+    kept: Vec<bool>,
 }
 
 impl FrameTableReader {
@@ -187,6 +200,7 @@ impl FrameTableReader {
                 .map(|start| (start as u64, bytes[start..parsed.end].to_vec())),
             end: parsed.end as u64,
             lines: parsed.lines,
+            kept: parsed.kept,
             table: parsed.table,
         })
     }
@@ -229,10 +243,12 @@ impl FrameTableReader {
             .iter()
             .rposition(|&byte| byte == b'\n')
             .map_or(0, |last| last + 1);
-        let added =
-            self.table
-                .rows
-                .extend(&self.table.header, &appended[..complete], self.lines + 1)?;
+        let added = self.table.rows.extend(
+            &self.table.header,
+            &self.kept,
+            &appended[..complete],
+            self.lines + 1,
+        )?;
         if added > 0 {
             let last = appended[..complete - 1]
                 .iter()

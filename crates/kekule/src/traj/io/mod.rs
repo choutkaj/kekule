@@ -82,13 +82,14 @@
 //!
 //! [`open_indexed_trajectory_with`] runs the path-backed scan under a
 //! [`Run`](crate::parallel::Run) that follows and cancels it. Its offsets
-//! export as a
-//! portable, versioned [`TrajectoryFrameIndex`] bound to a
+//! export as a [`TrajectoryFrameIndex`] bound to a
 //! [`TrajectoryFileFingerprint`] of the bytes it covers, and
 //! [`open_indexed_trajectory_from_index`] reopens the file from it without
 //! scanning those bytes again. Such a reader still verifies every frame it
 //! decodes and checks that each random read ends where the index places the
-//! next frame.
+//! next frame. The index is a cache: one that does not fit the file is
+//! ignored, and the file is scanned. The fingerprint is frozen, so a host
+//! may keep it forever.
 //!
 //! # Growing files
 //!

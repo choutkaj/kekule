@@ -1,7 +1,11 @@
 # Selection-language conformance: structure, expression, and the expected
 # dense atom indices as inclusive ranges (`-` for none). Structures are the
-# perceived first models of tests/fixtures/mmcif/<structure>.cif. Expected
-# sets come from per-atom reference predicates, not from the evaluator.
+# perceived first models of tests/fixtures/mmcif/<structure>.cif, and SAM of
+# tests/fixtures/placement/ccd-ideal.sdf with the test's atom properties.
+# SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.
+# Expected sets come from per-atom reference predicates, not from the
+# evaluator. The corpus is append-only: a line never changes or goes, and
+# every keyword, operator, unit, and class name has a line.
 1AKE	all	0-3803
 1AKE	none	-
 1AKE	protein	0-3311
@@ -31,3 +35,80 @@
 1CRN	sidechain and resname THR	4-6,11-13,150-152,197-199,216-218,273-275
 1CRN	bychain resid 1	0-326
 1CRN	polar_hydrogen or hydrogen	-
+1AKE	elem O and chain A	3,11,22,30,38,46,54,58,63,70,74,79,83,92,96,98,103,107,112,117,121,126,137,145,153,157-158,162,171,179,183,187,195,202,206,211,219,221,225,227,232,236,239-240,244,252,260,271,276,281,288,297,299,303,307,309,313,317-318,322,330,334,343,347,352,357,366,369-370,374,382,390,393-394,398,403,407,416,424,431,433,438,441-442,446,450-451,455,463,470,478,483,491,498,507,511-512,516,527,535,540,544,549,553-554,558,561-562,566,572,583,586,591,595,606,614,622,625-626,630,634,645,652,663,665,670,678,685,689,694,699,702-703,707,712,720,729,733-734,738,743,747,755,758,763,770,773-774,778,786,790,797,805,809-810,814,825,828-829,833,840,847,850-851,855,859-860,864,872,880,887,890-891,895,906,914,921,925,936,947,954,964,969,976,978,982,986,997,1004,1012,1016,1026,1033,1042,1053,1056,1061,1068,1075,1084,1091,1095-1096,1100,1104,1113,1116-1117,1121,1124-1125,1129,1136,1138,1143,1147,1151-1152,1156,1160-1161,1165,1173,1175,1180,1182,1187,1198,1207,1210-1211,1215,1218-1219,1223,1227,1232,1236-1237,1241,1245-1246,1250,1252,1257,1264,1275,1284,1295,1303,1310,1314-1315,1319,1327,1331,1341,1345,1350,1358,1360,1365,1370,1377,1385,1393,1397,1405,1409,1417,1421,1423,1427,1436,1440-1441,1445,1450,1454-1455,1459,1464,1468,1471,1476,1478,1483,1492,1500,1504,1509,1518,1525,1528-1529,1533,1537,1539,1544,1553,1560,1567,1572,1576-1577,1581,1588,1599,1604,1607-1608,1612,1620,1624-1625,1629,1638,1646,1654-1655,3313-3315,3317-3319,3321-3323,3325-3327,3329-3331,3334,3336,3338,3350,3353,3355,3357,3426-3666
+1AKE	label_name OXT	1655,3311
+1AKE	label_resid 1-3 and label_chain A	0-26
+1AKE	label_chain C D	3312-3425
+1AKE	resid 10 to 12 and name "CA"	68,72,77,1724,1728,1733
+1AKE	resname 'AP5' and name C1F	3339,3396
+1AKE	occupancy < 1	1287-1291,3321,3323-3327,3329
+1AKE	occupancy >= 1 and resid 1	0-7,1656-1663
+1AKE	bfactor <= 10	870,1291,1320
+1AKE	index >= 3800 or index <= 2	0-2,3800-3803
+1AKE	instance 0 2	0-1655,3312-3368
+1AKE	definition 1	3312-3425
+1AKE	molclass protein small_molecule	0-3425
+1AKE	bymolecule (index 0)	0-1655
+1AKE	same molecule as resname AP5	3312-3425
+1AKE	same chain as (resname AP5 and chain A)	3312-3368
+1CRN	same residue as name SG	14-25,110-115,182-187,223-228,276-281
+1CRN	byres (bonded to name SG)	14-25,110-115,182-187,223-228,276-281
+1EHZ	nucleic	0-1651
+1EHZ	ion	1652-1660
+1EHZ	backbone	0-6,8-9,24-29,31-32,44-49,51-52,67-72,74-75,90-95,97-98,112-117,119-120,132-137,139-140,152-157,159-160,172-177,179-180,218-223,225-226,238-243,245-246,258-263,265-266,278-283,285-286,300-305,307-308,363-368,370-371,386-391,393-394,409-414,416-417,432-437,439-440,454-459,461-462,477-482,484-485,499-504,506-507,522-527,529-530,567-572,574-575,587-592,594-595,607-612,614-615,629-634,636-637,652-657,659-660,695-700,702-703,739-744,746-747,761-766,768-769,822-827,829-830,885-890,892-893,905-910,912-913,928-933,935-936,951-956,958-959,973-978,980-981,1020-1025,1027-1028,1040-1045,1047-1048,1081-1086,1088-1089,1101-1106,1108-1109,1124-1129,1131-1132,1144-1149,1151-1152,1208-1213,1215-1216,1228-1233,1235-1236,1274-1279,1281-1282,1294-1299,1301-1302,1314-1319,1321-1322,1334-1339,1341-1342,1356-1361,1363-1364,1376-1381,1383-1384,1398-1403,1405-1406,1421-1426,1428-1429,1443-1448,1450-1451,1465-1470,1472-1473,1485-1490,1492-1493,1505-1510,1512-1513,1525-1530,1532-1533,1548-1553,1555-1556,1568-1573,1575-1576,1590-1595,1597-1598,1610-1615,1617-1618,1630-1635,1637-1638
+1EHZ	name O5' "O3'" and resid 1-2	4,9,27,32
+1EHZ	nucleic and not resclass rna	194-217,323-362,542-566,674-694,715-738,783-821,844-884,996-1019,1060-1080,1167-1207,1251-1273
+1K1H	resclass dna carbohydrate	0-283
+1EHZ	resclass water ion other	194-217,323-362,542-566,674-694,715-738,783-821,844-884,996-1019,1060-1080,1167-1207,1251-1273,1652-1820
+1EHZ	molclass rna ion	0-1660
+1K1H	molclass dna carbohydrate other	0-255
+1K1H	backbone and resid 1-2	0-2,4-5,30-35,37-38
+1K1H	nucleic and not molclass rna	0-255
+SAM	all	0-48
+SAM	hydrogen	27-48
+SAM	polar_hydrogen	27-28,41,43,46-47
+SAM	aromatic	17-21,23-26
+SAM	ring	10-12,14,16-21,23-26
+SAM	ring and not aromatic	10-12,14,16
+SAM	smarts "[OX2H]"	13,15
+SAM	bonded to element S	6,8-9
+SAM	charge = -1	4
+SAM	charge == 1	7
+SAM	charge != 0	4,7
+SAM	charge > 0 or charge < 0	4,7
+SAM	charge -2--1	4
+SAM	charge -1 to 0 and element O	3-4,11,13,15
+SAM	isotope 13	-
+SAM	not isotope 1-300	0-48
+SAM	within 1.9 of element S	6-9
+SAM	within 1.9 A of element S	6-9
+SAM	within 1.9 Å of element S	6-9
+SAM	within 1.9 angstrom of element S	6-9
+SAM	within 0.19 nm of element S	6-9
+SAM	within 190 pm of element S	6-9
+SAM	within 3.6 bohr of element S	6-9
+SAM	property q < -0.5 e	4
+SAM	property q == 1	7
+SAM	property mass >= 20 Da	19-48
+SAM	property t < 2100 fs	0-8
+SAM	property t 1 ps to 2 ps	4-8
+SAM	property energy < 10.5 kcal/mol	0-10
+SAM	property energy > 50 kJ/mol	12-48
+SAM	property angle >= 1.5 rad	12-48
+SAM	property angle < 45.5 deg	0-6
+SAM	property temperature > 300.5 K	21-48
+SAM	property label N S	0,7,17,19,22-23,25
+SAM	property flag	2,4,6,8,12,14,16,18,22,24,26,28,32,34,36,38,42,44,46,48
+SAM	property flag false	1,3,7,9,11,13,17,19,21,23,27,29,31,33,37,39,41,43,47
+SAM	property id 30-60 100	3-6,10
+SAM	property id != 30 and property id <= 50	0-2,4-5
+SAM-labelled	isotope 13 15	0-1
+SAM-labelled	isotope > 2	0-1
+SAM-labelled	hydrogen and isotope 2	27
+SAM-labelled	not isotope 1-14	0,2-26,28-48
+SAM	property radius < 1.55 A	0-15
+SAM	property radius >= 2.05 Å	21-48
+SAM	property radius 1.05 angstrom to 2.05 angstrom	11-20
+SAM	property radius > 0.305 nm	31-48
+SAM	property radius <= 125 pm	0-12
+SAM	property radius < 3.05 bohr	0-16

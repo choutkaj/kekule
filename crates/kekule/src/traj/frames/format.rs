@@ -154,12 +154,21 @@ pub(super) struct ParsedHeader {
     pub(super) end: usize,
     /// The number of lines it spans.
     pub(super) lines: usize,
+    /// Whether the header holds records, fields, or column types this
+    /// version does not know, which the parse skipped.
+    pub(super) skipped: bool,
+    /// For each cell after a row's step, whether it is a column of
+    /// `header`; the others are of a type this version does not know.
+    pub(super) kept: Vec<bool>,
 }
 
 /// The fields a header's records state, before they are checked together.
 #[derive(Default)]
 struct Records {
     columns: Vec<ColumnSpec>,
+    /// The names of every column, the step's first, and whether each is
+    /// of a type this version knows.
+    names: Vec<(String, bool)>,
     time: Option<PropertyKey>,
     temperature: Option<f64>,
     pressure: Option<f64>,
@@ -168,6 +177,9 @@ struct Records {
     method: Option<String>,
     bias: Vec<PropertyKey>,
     sampled: bool,
+    /// Whether an unknown record, a known record's unknown trailing
+    /// fields, or a column of an unknown type were skipped.
+    skipped: bool,
 }
 
 /// Parses the header at the start of `bytes`.
@@ -175,8 +187,9 @@ struct Records {
 /// # Errors
 ///
 /// `Pending` when the line naming the columns is not complete,
-/// `Unsupported` for another version or an unknown record, and `Corrupt`
-/// for a complete line that is not valid.
+/// `Unsupported` for another version, and `Corrupt` for a complete line
+/// that is not valid. Unknown records, the unknown trailing fields of
+/// known records, and columns of unknown types are skipped.
 pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError> {
     let pending = || FrameTableError::new(FrameTableErrorKind::Pending, Reason::Pending);
     let mut offset = 0;
@@ -205,7 +218,7 @@ pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError
         offset += length + 1;
         number += 1;
         if number == 1 {
-            check_magic(line)?;
+            records.skipped |= check_magic(line)?;
             continue;
         }
         if line.starts_with("##") {
@@ -216,8 +229,7 @@ pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError
             continue;
         }
         let header = records.header(number)?;
-        let expected = std::iter::once(STEP)
-            .chain(header.columns().iter().map(|column| column.key().as_str()));
+        let expected = records.names.iter().map(|(name, _)| name.as_str());
         if !expected.eq(line.split('\t')) {
             return Err(FrameTableError::corrupt(number, Reason::Names));
         }
@@ -225,105 +237,156 @@ pub(super) fn parse_header(bytes: &[u8]) -> Result<ParsedHeader, FrameTableError
             header,
             end: offset,
             lines: number,
+            skipped: records.skipped,
+            kept: records.names[1..].iter().map(|&(_, kept)| kept).collect(),
         });
     }
 }
 
-fn check_magic(line: &str) -> Result<(), FrameTableError> {
+/// Checks the first line and returns whether it has fields after the
+/// version, which are skipped.
+fn check_magic(line: &str) -> Result<bool, FrameTableError> {
     let mut fields = line.split('\t');
     if fields.next() != Some(MAGIC) {
         return Err(FrameTableError::corrupt(1, Reason::NotFrameTable));
     }
-    match (fields.next(), fields.next()) {
-        (Some(version), None) if version == FRAME_TABLE_VERSION.to_string() => Ok(()),
-        (Some(version), None) => Err(FrameTableError::new(
+    match fields.next() {
+        Some(version) if version == FRAME_TABLE_VERSION.to_string() => Ok(fields.next().is_some()),
+        Some(version) => Err(FrameTableError::new(
             FrameTableErrorKind::Unsupported,
             Reason::Version(version.to_owned()),
         )),
-        _ => Err(FrameTableError::corrupt(1, Reason::NotFrameTable)),
+        None => Err(FrameTableError::corrupt(1, Reason::NotFrameTable)),
     }
 }
 
 impl Records {
-    /// Takes one header record, line `number`.
+    /// Takes one header record, line `number`. An unknown record, and the
+    /// fields after those a known record defines, are skipped.
     fn record(&mut self, line: &str, number: usize) -> Result<(), FrameTableError> {
         let fields = line.split('\t').collect::<Vec<_>>();
         let invalid = || FrameTableError::corrupt(number, Reason::Record);
         let repeated = || FrameTableError::corrupt(number, Reason::RepeatedRecord);
         let key = |text: &str| PropertyKey::new(text).map_err(|_| invalid());
-        match fields.as_slice() {
-            ["#column", name, kind, rest @ ..] => {
-                let kind = match (*kind, rest) {
-                    ("bool", []) => ColumnType::Bool,
-                    ("int", []) => ColumnType::Int,
-                    ("text", []) => ColumnType::Text,
-                    ("real", [symbol]) => ColumnType::Real(named_unit(symbol).ok_or_else(invalid)?),
-                    _ => return Err(invalid()),
-                };
-                // The first column record is the step column's.
-                if self.columns.is_empty() && (*name != STEP || kind != ColumnType::Int) {
+        // The fields after those of a known record; `None` for an unknown one.
+        let rest: Option<&[&str]> = match fields.as_slice() {
+            // A column of a type or unit a newer writer added: its cells
+            // are skipped.
+            ["#column", name, kind, more @ ..] if !known_column(kind, more) => {
+                let name = key(name)?;
+                if self.names.is_empty() {
                     return Err(invalid());
                 }
-                self.columns.push(ColumnSpec::new(key(name)?, kind));
+                if self.names.iter().any(|(other, _)| other == name.as_str()) {
+                    return Err(repeated());
+                }
+                self.names.push((name.as_str().to_owned(), false));
+                None
             }
-            ["#time", name] => {
+            // A state in a unit a newer writer added.
+            ["#state", "temperature" | "pressure", _, unit, ..] if named_unit(unit).is_none() => {
+                None
+            }
+            ["#column", name, "real", symbol, rest @ ..] => {
+                let unit = named_unit(symbol).ok_or_else(invalid)?;
+                self.column(key(name)?, ColumnType::Real(unit), number)?;
+                Some(rest)
+            }
+            ["#column", name, kind @ ("bool" | "int" | "text"), rest @ ..] => {
+                let kind = match *kind {
+                    "bool" => ColumnType::Bool,
+                    "int" => ColumnType::Int,
+                    _ => ColumnType::Text,
+                };
+                self.column(key(name)?, kind, number)?;
+                Some(rest)
+            }
+            ["#time", name, rest @ ..] => {
                 if self.time.replace(key(name)?).is_some() {
                     return Err(repeated());
                 }
+                Some(rest)
             }
-            ["#state", "temperature", value, unit] => {
+            ["#state", "temperature", value, unit, rest @ ..] => {
                 let value =
                     state_value(value, unit, CANONICAL_TEMPERATURE_UNIT).ok_or_else(invalid)?;
                 self.sampled = true;
                 if self.temperature.replace(value).is_some() {
                     return Err(repeated());
                 }
+                Some(rest)
             }
-            ["#state", "pressure", value, unit] => {
+            ["#state", "pressure", value, unit, rest @ ..] => {
                 let value =
                     state_value(value, unit, CANONICAL_PRESSURE_UNIT).ok_or_else(invalid)?;
                 self.sampled = true;
                 if self.pressure.replace(value).is_some() {
                     return Err(repeated());
                 }
+                Some(rest)
             }
-            ["#sampling", "from_step", value] => {
+            ["#sampling", "from_step", value, rest @ ..] => {
                 let value = value.parse().map_err(|_| invalid())?;
                 self.sampled = true;
                 if self.from_step.replace(value).is_some() {
                     return Err(repeated());
                 }
+                Some(rest)
             }
-            ["#sampling", "potential_energy", name] => {
+            ["#sampling", "potential_energy", name, rest @ ..] => {
                 self.sampled = true;
                 if self.potential_energy.replace(key(name)?).is_some() {
                     return Err(repeated());
                 }
+                Some(rest)
             }
-            ["#sampling", "method", value] => {
+            ["#sampling", "method", value, rest @ ..] => {
                 let value = unescape(value).ok_or_else(invalid)?;
                 self.sampled = true;
                 if self.method.replace(value).is_some() {
                     return Err(repeated());
                 }
+                Some(rest)
             }
-            ["#bias", name] => {
+            ["#bias", name, rest @ ..] => {
                 self.sampled = true;
                 self.bias.push(key(name)?);
+                Some(rest)
             }
             ["#column" | "#time" | "#bias", ..]
             | ["#state", "temperature" | "pressure", ..]
             | ["#sampling", "from_step" | "potential_energy" | "method", ..] => {
                 return Err(invalid())
             }
-            _ => {
-                return Err(FrameTableError::new(
-                    FrameTableErrorKind::Unsupported,
-                    Reason::UnknownRecord,
-                )
-                .at_line(number))
-            }
+            // A record a newer writer added.
+            _ => None,
+        };
+        self.skipped |= rest.is_none_or(|rest| !rest.is_empty());
+        Ok(())
+    }
+
+    /// Takes the column of a `#column` record, line `number`.
+    fn column(
+        &mut self,
+        key: PropertyKey,
+        kind: ColumnType,
+        number: usize,
+    ) -> Result<(), FrameTableError> {
+        // The first column record is the step column's.
+        if self.columns.is_empty() && (key.as_str() != STEP || kind != ColumnType::Int) {
+            return Err(FrameTableError::corrupt(number, Reason::Record));
         }
+        // A known column may not take a skipped one's name; names repeated
+        // among known columns fail as the header's.
+        if self
+            .names
+            .iter()
+            .any(|(other, known)| !known && other == key.as_str())
+        {
+            return Err(FrameTableError::corrupt(number, Reason::RepeatedRecord));
+        }
+        self.names.push((key.as_str().to_owned(), true));
+        self.columns.push(ColumnSpec::new(key, kind));
         Ok(())
     }
 
@@ -376,6 +439,19 @@ impl Records {
     }
 }
 
+/// Whether a `#column` record of `kind`, followed by the fields `more`,
+/// names a column type and unit this version knows. A `real` column
+/// without a unit is not valid, so it counts as known.
+fn known_column(kind: &str, more: &[&str]) -> bool {
+    match kind {
+        "bool" | "int" | "text" => true,
+        "real" => more
+            .first()
+            .is_none_or(|symbol| named_unit(symbol).is_some()),
+        _ => false,
+    }
+}
+
 /// A state value in `unit`'s named unit, converted to `canonical`.
 fn state_value(value: &str, unit: &str, canonical: Unit) -> Option<f64> {
     let unit = named_unit(unit).filter(|unit| unit.is_compatible(canonical))?;
@@ -413,11 +489,22 @@ impl Rows {
         }
     }
 
+    /// The cells of a row's fields after the step that are header columns'.
+    fn cells<'a>(kept: &'a [bool], fields: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
+        fields[1..]
+            .iter()
+            .zip(kept)
+            .filter_map(|(field, &kept)| kept.then_some(*field))
+    }
+
     /// Parses the complete lines of `bytes`, which start at line `first`,
-    /// and appends their rows; on error nothing is appended.
+    /// and appends their rows; on error nothing is appended. `kept` tells
+    /// for each cell after the step whether it is a column of `header`
+    /// ([`ParsedHeader::kept`]).
     pub(super) fn extend(
         &mut self,
         header: &FrameTableHeader,
+        kept: &[bool],
         bytes: &[u8],
         first: usize,
     ) -> Result<usize, FrameTableError> {
@@ -431,7 +518,7 @@ impl Rows {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             let line = std::str::from_utf8(line)
                 .map_err(|_| FrameTableError::corrupt(number, Reason::Encoding))?;
-            let step = staged.push(header, line, number)?;
+            let step = staged.push(header, kept, line, number)?;
             if last.is_some_and(|last| step <= last) {
                 return Err(FrameTableError::corrupt(number, Reason::RowOrder));
             }
@@ -466,11 +553,12 @@ impl Rows {
     fn push(
         &mut self,
         header: &FrameTableHeader,
+        kept: &[bool],
         line: &str,
         number: usize,
     ) -> Result<u64, FrameTableError> {
         let fields = line.split('\t').collect::<Vec<_>>();
-        let expected = header.columns().len() + 1;
+        let expected = kept.len() + 1;
         if fields.len() != expected {
             return Err(FrameTableError::corrupt(
                 number,
@@ -484,12 +572,12 @@ impl Rows {
             .parse::<u64>()
             .map_err(|_| FrameTableError::corrupt(number, Reason::Step))?;
         // Check every cell before appending any.
-        for (spec, field) in header.columns().iter().zip(&fields[1..]) {
+        for (spec, field) in header.columns().iter().zip(Self::cells(kept, &fields)) {
             let valid = match spec.kind() {
-                ColumnType::Bool => matches!(*field, "" | "true" | "false"),
+                ColumnType::Bool => matches!(field, "" | "true" | "false"),
                 ColumnType::Int => field.is_empty() || field.parse::<i64>().is_ok(),
                 ColumnType::Real(_) => field.is_empty() || parse_real(field).is_some(),
-                ColumnType::Text => *field == MISSING_TEXT || unescape(field).is_some(),
+                ColumnType::Text => field == MISSING_TEXT || unescape(field).is_some(),
             };
             if !valid {
                 return Err(FrameTableError::corrupt(
@@ -499,8 +587,7 @@ impl Rows {
             }
         }
         self.steps.push(step);
-        for (column, field) in self.columns.iter_mut().zip(&fields[1..]) {
-            let field = *field;
+        for (column, field) in self.columns.iter_mut().zip(Self::cells(kept, &fields)) {
             match column {
                 PropertyColumn::Bool(values) => {
                     values.push((!field.is_empty()).then(|| field == "true"));

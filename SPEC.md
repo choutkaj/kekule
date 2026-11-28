@@ -322,6 +322,12 @@ changing them, and reads coordinates only when evaluated on a structure, so
 the language through the `SelectionResolver` extension trait, whose answers
 must bind to the evaluated layout or be points.
 
+The language is append-only, because hosts store expressions. Existing
+keywords, operators, and results never change meaning. New keywords and
+operators may be added; a keyword is never removed. The conformance corpus
+pins every keyword, operator, unit, and class name with expected atoms on
+fixed structures, and its lines never change.
+
 See [molecular editing](crates/kekule/src/molecule/editor.rs),
 [system editing](crates/kekule/src/topology/editor.rs),
 [structure editing](crates/kekule/src/structure/structure_editor.rs),
@@ -629,7 +635,9 @@ the first line that is not a valid row, and syncs the cut; the file then
 equals one written straight through. A `FrameTableReader` reads the rows
 appended since its last read. It fails when the header or the last row it
 read changed or the file is shorter, and does not detect an edit in place
-of an earlier row. See
+of an earlier row. The format grows within its version: readers skip
+header records, trailing record fields, and columns of types or units
+they do not know. See
 [the frame-table format](docs/frame-table.md).
 
 A trajectory represents one fixed-topology epoch. Changing chemistry or
@@ -652,7 +660,12 @@ as typed `TrajectoryOpenNote`s.
 An indexed reader never returns a frame it has not verified. A file that only
 grew by appending is the same file with more frames, and refreshing verifies
 and indexes only the appended frames; a file whose existing bytes changed is
-not the same file. A final frame its writer has not finished is pending, not
+not the same file. A `TrajectoryFileFingerprint` identifies a file's content.
+It is frozen at version 1, its sampling, hash, and encoding included, because
+hosts store it. A `TrajectoryFrameIndex` is a cache: opening from one scans
+the file instead when the index does not fit, whatever the reason, and its
+layout version changes freely. See
+[the fingerprint and frame index](docs/trajectory-fingerprint.md). A final frame its writer has not finished is pending, not
 corrupt. `append_trajectory` continues a checkpointed run's file so that it
 equals a file written straight through.
 
