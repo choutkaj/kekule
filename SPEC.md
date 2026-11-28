@@ -1031,11 +1031,12 @@ Decoding restores owners through a crate-private restore path, never through
 editor or builder publication. The restore path checks structure only:
 references, counts, codes, permutations, finite values, connectedness, and
 what the in-memory types need so that no later use can panic. Chemistry
-policy, such as normalization, publication rules, and stereo plausibility
-beyond reference validity, belongs to editors and importers. The restore
+policy, such as normalization and publication rules, belongs to editors and
+importers; a change that tightens such a rule makes editors repair molecules
+restored from older files rather than fail on them. The restore
 checks are frozen and listed by a test, so the files a reader accepts never
 shrink. Stored perception is checked against the decoded graph; a section
-that fails is discarded with a note, never rejecting the file. A decoded
+that fails is discarded, never rejecting the file. A decoded
 topology keeps every semantic ID but is a new publication with a fresh layout
 identity. Its residues that store equal labels share one row of them, as do
 its sites. Decoding is bounded before allocation and never trusts the input.

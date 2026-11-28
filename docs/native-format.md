@@ -39,7 +39,7 @@ API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
 - **Perception is ancillary.** Each perception section is its own ancillary
   chunk with its model, policy, and revision. The reader installs stored
   perception after checking it against the decoded graph. A section that
-  fails the check is discarded with a note, never rejecting the file.
+  fails the check is discarded, never rejecting the file.
 - **Bounded.** Declared counts are checked against `NativeReadOptions`
   limits (reported as `LimitExceeded`) before anything is allocated, and
   storage grows only as input bytes arrive, so a short input cannot allocate
@@ -240,8 +240,7 @@ every known chunk, critical or ancillary, at its place in this order, and
 rejects a known chunk out of place. An unknown ancillary chunk may stand at
 any chunk boundary, from just after the header to just before the end, and
 is skipped: the reader cannot know where a newer writer placed it, and
-skipping it is safe wherever it stands. Each skipped chunk gives a note. An
-unknown critical chunk is rejected with `FormatErrorDetail::NativeChunk` of
+skipping it is safe wherever it stands. An unknown critical chunk is rejected with `FormatErrorDetail::NativeChunk` of
 kind `Unsupported`: "The input holds a "XXXX" chunk written by a newer
 Kekule. Update Kekule to read it."
 
@@ -678,10 +677,11 @@ through `MoleculeEditor` or `TopologyBuilder` publication. The restore path
 checks structure only: that references are in range, counts agree, codes are
 known, lists are permutations where they must be, values are finite where
 the type requires it, and whatever else the in-memory types need so that no
-later use can panic. It applies no chemistry policy: normalization,
-publication rules such as the oxohalogen form, and stereo plausibility beyond
-reference validity apply only in editors and importers. The restore path
-never canonicalizes or rewrites stored values. Any failure is a
+later use can panic. It applies no chemistry policy: normalization and
+publication rules such as the oxohalogen form apply only in editors and
+importers. It brings stored stereo into its canonical form, which never
+rejects; when that changes an element, stored perception is discarded, as
+publication discards it. It rewrites nothing else. Any failure is a
 `diagnostics::FormatError` with `Format::Native`, never a panic.
 
 The checks are frozen. A test lists every check the restore path makes;
@@ -690,13 +690,15 @@ files a reader accepts never shrinks.
 
 A restored molecule may hold chemistry today's editors reject, such as an
 unnormalized oxohalogen. It reads, writes, and perceives like any molecule.
-An editor started from it publishes only after the caller repairs what its
-policy rejects, and its validation names the problem.
+A change that tightens an editor or publication rule must, in the same
+change, make editors repair molecules restored from older files, by
+normalizing or pruning what the rule rejects. It must never make them fail
+to load or fail to publish.
 
 | Owner | Checks |
 | --- | --- |
 | Molecule | At least one atom. Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Bond endpoints are atoms of the molecule and differ, and at most one bond joins two atoms. Known bond orders. Mode-`1` adjacency lists a permutation of each atom's incident bonds. The graph is connected. |
-| Stereo | Every element's atoms, bond, and carrier atoms exist. At most one element per focus. Tetrahedral: four distinct carriers, each adjacent to the center or implicit, and every neighbor of the center among them. Double bond: the focus atoms are the bond's endpoints; each carrier is adjacent to its endpoint, is not the other endpoint, and is an atom or an implicit hydrogen; each endpoint has at most two substituents. Axis: both carriers are atoms, one adjacent to each axis end, and each end has at most two substituents. Groups are nonempty, list each member once, name existing elements, and agree with each element's group. |
+| Stereo | Every element's atoms, bond, and carrier atoms exist. At most one element per focus. Tetrahedral: four distinct carriers, each adjacent to the center or implicit, and every neighbor of the center among them; with a fixed hydrogen count, as many implicit-hydrogen carriers as the count. Double bond: the bond is double and its endpoints are the focus atoms; each carrier is adjacent to its endpoint, is not the other endpoint, and is an atom or an implicit hydrogen, and an implicit-hydrogen carrier's endpoint has no fixed count of zero; each endpoint has at most two substituents. Axis: both carriers are atoms, one adjacent to each axis end, and each end has at most two substituents. Groups are nonempty, list each member once, name existing elements, and agree with each element's group. |
 | Properties | Valid, strictly ascending keys. Known value and column types. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
 | Topology | At least one instance. Every instance names a stored definition, and every definition has an instance. A mode-`1` atom order is a permutation of the instances' atoms. Each residue belongs to exactly one chain and each site to exactly one residue. Every site names an existing atom, at most once. Known class codes. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
@@ -711,9 +713,8 @@ with ring membership, conjugation and resonance consistent with aromaticity,
 inferred hydrogens only on atoms whose count is inferred, and CIP descriptors
 of the kind of their element. A section that fails, holds an unknown code, or
 cannot be decoded is discarded, together with the sections that depend on it
-(conjugation and resonance on aromaticity), and the reader adds a note
-naming the molecule and the section. Limit and I/O failures still fail the
-read. These checks read only stored values, so a later model or revision
+(conjugation and resonance on aromaticity). Limit and I/O failures still
+fail the read. These checks read only stored values, so a later model or revision
 cannot make them fail; a discarded section is perceived again on demand.
 
 A restored definition counts as perceived by the default profile when its
@@ -722,9 +723,6 @@ profile's models and policies at their current revisions. Topology
 perception then shares it, as it shares definitions an edit left untouched.
 A definition with any other revision is perceived again whole, so a perceived
 topology never mixes revisions.
-
-`native::read` returns the object with its notes: skipped unknown ancillary
-chunks and discarded perception sections.
 
 ## Limits
 
