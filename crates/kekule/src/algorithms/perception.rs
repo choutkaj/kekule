@@ -9,8 +9,8 @@ use crate::algorithms::{
     ResonancePerceptionError,
 };
 use crate::diagnostics::Cancelled;
-use crate::molecule::{AromaticityModel, Molecule, ValenceModel};
-use crate::molecule::{ConjugationModel, ResonanceModel};
+use crate::molecule::{AromaticityModel, Molecule, Perception, RingBasisModel, RingSet};
+use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel, ValenceValidation};
 use crate::parallel::{Progress, Run};
 
 /// Failure from the default discrete chemical perception profile.
@@ -67,6 +67,39 @@ impl std::error::Error for PerceptionError {
 /// operation is transactional and never rewrites represented chemistry.
 pub(crate) fn perceive_molecule(molecule: &mut Molecule) -> Result<(), PerceptionError> {
     perceive_molecule_with(molecule, Run::default())
+}
+
+/// Whether installed valence is what the default profile perceives:
+/// RDKit-like and strict, at this Kekule's revision.
+pub(crate) fn has_default_valence(perception: &Perception) -> bool {
+    perception.valence().is_some_and(|valence| {
+        valence.model() == ValenceModel::RdkitLike
+            && valence.validation() == ValenceValidation::Strict
+            && valence.revision() == ValenceModel::RdkitLike.revision()
+    })
+}
+
+/// Whether installed aromaticity is what the default profile perceives:
+/// RDKit-like, at this Kekule's revision.
+pub(crate) fn has_default_aromaticity(perception: &Perception) -> bool {
+    perception.aromaticity().is_some_and(|aromaticity| {
+        aromaticity.model() == AromaticityModel::RdkitLike
+            && aromaticity.revision() == AromaticityModel::RdkitLike.revision()
+    })
+}
+
+/// The installed ring set when ring perception would select it again: a
+/// Figueras selection from a complete candidate search, at this Kekule's
+/// revision. A depth-first fallback depends on the search bounds, so it is
+/// not reused.
+pub(crate) fn default_ring_set(perception: &Perception) -> Option<&RingSet> {
+    perception
+        .rings()
+        .and_then(|rings| rings.basis())
+        .filter(|basis| {
+            basis.is_sssr_like() && basis.revision() == RingBasisModel::FiguerasSssrLike.revision()
+        })
+        .map(|basis| basis.ring_set())
 }
 
 /// The stages of [`perceive_molecule_with`]: valence, rings, aromaticity,

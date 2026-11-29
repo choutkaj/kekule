@@ -116,26 +116,24 @@ impl Molecule {
         Ok(())
     }
 
-    /// Replaces one atom's incident-bond traversal order, which publication
-    /// does not normalize, for exact reconstruction. Returns `false` and
-    /// changes nothing unless `order` is a permutation of the atom's current
-    /// incident bonds.
-    pub(crate) fn restore_adjacency_order(&mut self, atom: AtomId, order: Vec<BondId>) -> bool {
-        let Some(current) = self.graph.adjacency.get(atom.index()) else {
-            return false;
-        };
-        if current.len() != order.len() {
-            return false;
+    /// Installs the sections of stored perception that fit this molecule,
+    /// section by section in installation order, and discards the rest. A
+    /// section that depends on a discarded one fails its own check and is
+    /// discarded with it.
+    pub(crate) fn install_stored_perception(&mut self, mut state: Perception) {
+        if validate_perception(self, &state).is_ok() {
+            self.perception = state;
+            return;
         }
-        let mut sorted_current = current.clone();
-        let mut sorted_order = order.clone();
-        sorted_current.sort_unstable();
-        sorted_order.sort_unstable();
-        if sorted_current != sorted_order {
-            return false;
+        let mut kept = Perception::default();
+        for section in PerceptionSection::ALL {
+            let mut candidate = kept.clone();
+            candidate.take_section(&mut state, section);
+            if validate_perception(self, &candidate).is_ok() {
+                kept = candidate;
+            }
         }
-        self.graph.adjacency[atom.index()] = order;
-        true
+        self.perception = kept;
     }
 
     /// Counts explicit hydrogen atoms among this atom's graph neighbors.
@@ -189,6 +187,7 @@ impl Molecule {
     ) {
         self.perception.valence = Some(ValencePerception {
             model,
+            revision: model.revision(),
             validation,
             inferred_hydrogens,
         });
@@ -203,6 +202,7 @@ impl Molecule {
             .valence
             .get_or_insert_with(|| ValencePerception {
                 model: ValenceModel::RdkitLike,
+                revision: ValenceModel::RdkitLike.revision(),
                 validation: ValenceValidation::Permissive,
                 inferred_hydrogens: BTreeMap::new(),
             })
@@ -232,6 +232,7 @@ impl Molecule {
         self.perception.resonance = None;
         self.perception.aromaticity = Some(AromaticityPerception {
             model,
+            revision: model.revision(),
             atoms: BTreeSet::new(),
             bonds: BTreeSet::new(),
         });

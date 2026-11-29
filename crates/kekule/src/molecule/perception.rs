@@ -74,7 +74,35 @@ pub enum RingBasisModel {
     FiguerasSssrLike,
 }
 
+impl ValenceModel {
+    /// The revision of this model's output that this Kekule perceives. It
+    /// rises whenever the output changes for any input.
+    pub const fn revision(self) -> u16 {
+        match self {
+            Self::RdkitLike => 1,
+        }
+    }
+}
+
+impl RingBasisModel {
+    /// The revision of this model's output that this Kekule perceives. It
+    /// rises whenever the output changes for any input.
+    pub const fn revision(self) -> u16 {
+        match self {
+            Self::FiguerasSssrLike => 1,
+        }
+    }
+}
+
 impl AromaticityModel {
+    /// The revision of this model's output that this Kekule perceives. It
+    /// rises whenever the output changes for any input.
+    pub const fn revision(self) -> u16 {
+        match self {
+            Self::RdkitLike | Self::Mdl => 1,
+        }
+    }
+
     /// Whether the model applies the MDL candidate and electron-count rules.
     pub(crate) const fn is_mdl(self) -> bool {
         match self {
@@ -192,6 +220,7 @@ impl RingSet {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingBasisState {
     pub(super) model: RingBasisModel,
+    pub(super) revision: u16,
     pub(super) depth_first_fallback: bool,
     pub(super) rings: RingSet,
 }
@@ -201,6 +230,7 @@ pub struct RingBasisState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValencePerception {
     pub(super) model: ValenceModel,
+    pub(super) revision: u16,
     pub(super) validation: ValenceValidation,
     pub(super) inferred_hydrogens: BTreeMap<AtomId, u8>,
 }
@@ -216,6 +246,7 @@ pub struct RingPerception {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AromaticityPerception {
     pub(super) model: AromaticityModel,
+    pub(super) revision: u16,
     pub(super) atoms: BTreeSet<AtomId>,
     pub(super) bonds: BTreeSet<BondId>,
 }
@@ -224,9 +255,19 @@ pub struct AromaticityPerception {
 ///
 /// Presence of this section records that CIP derivation completed successfully,
 /// including when no descriptors were assigned.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipPerception {
+    pub(super) revision: u16,
     pub(super) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
+}
+
+impl Default for CipPerception {
+    fn default() -> Self {
+        Self {
+            revision: Self::REVISION,
+            cip_descriptors: BTreeMap::new(),
+        }
+    }
 }
 
 /// Reconstructible chemistry derived from a molecule's represented graph.
@@ -262,6 +303,13 @@ impl ValencePerception {
     /// The valence model that inferred these counts.
     pub const fn model(&self) -> ValenceModel {
         self.model
+    }
+
+    /// The revision of the model that inferred these counts. Perception
+    /// installs [`ValenceModel::revision`]; a native file keeps the revision
+    /// it stores.
+    pub const fn revision(&self) -> u16 {
+        self.revision
     }
 
     /// The validation policy the counts were inferred under: strict
@@ -313,6 +361,7 @@ impl RingBasisState {
     pub const fn new(model: RingBasisModel, rings: RingSet) -> Self {
         Self {
             model,
+            revision: model.revision(),
             depth_first_fallback: false,
             rings,
         }
@@ -323,6 +372,7 @@ impl RingBasisState {
     pub const fn with_depth_first_fallback(model: RingBasisModel, rings: RingSet) -> Self {
         Self {
             model,
+            revision: model.revision(),
             depth_first_fallback: true,
             rings,
         }
@@ -331,6 +381,13 @@ impl RingBasisState {
     /// The requested basis-selection model.
     pub const fn model(&self) -> RingBasisModel {
         self.model
+    }
+
+    /// The revision of the model that selected the rings. Perception
+    /// installs [`RingBasisModel::revision`]; a native file keeps the
+    /// revision it stores.
+    pub const fn revision(&self) -> u16 {
+        self.revision
     }
 
     /// Whether the candidate search was incomplete and the depth-first
@@ -360,6 +417,13 @@ impl AromaticityPerception {
         self.model
     }
 
+    /// The revision of the model that perceived this membership. Perception
+    /// installs [`AromaticityModel::revision`]; a native file keeps the
+    /// revision it stores.
+    pub const fn revision(&self) -> u16 {
+        self.revision
+    }
+
     /// Whether one atom is aromatic.
     pub fn atom_is_aromatic(&self, atom: AtomId) -> bool {
         self.atoms.contains(&atom)
@@ -382,6 +446,17 @@ impl AromaticityPerception {
 }
 
 impl CipPerception {
+    /// The revision of Kekule's CIP rules that this Kekule assigns. It rises
+    /// whenever the assigned descriptors change for any input.
+    pub const REVISION: u16 = 1;
+
+    /// The revision of the CIP rules that assigned these descriptors.
+    /// Perception installs [`Self::REVISION`]; a native file keeps the
+    /// revision it stores.
+    pub const fn revision(&self) -> u16 {
+        self.revision
+    }
+
     /// Iterates every installed CIP descriptor assignment.
     pub fn cip_descriptors(
         &self,
@@ -452,6 +527,80 @@ impl Perception {
         }
         warnings
     }
+
+    /// Sets the revision a stored `section` records. Ring membership has no
+    /// revision, so for [`PerceptionSection::Rings`] this sets the basis's;
+    /// an absent section is left absent.
+    pub(crate) fn set_revision(&mut self, section: PerceptionSection, revision: u16) {
+        match section {
+            PerceptionSection::Valence => {
+                if let Some(valence) = &mut self.valence {
+                    valence.revision = revision;
+                }
+            }
+            PerceptionSection::Rings => {
+                if let Some(basis) = self.rings.as_mut().and_then(|rings| rings.basis.as_mut()) {
+                    basis.revision = revision;
+                }
+            }
+            PerceptionSection::Aromaticity => {
+                if let Some(aromaticity) = &mut self.aromaticity {
+                    aromaticity.revision = revision;
+                }
+            }
+            PerceptionSection::Conjugation => {
+                if let Some(conjugation) = &mut self.conjugation {
+                    conjugation.revision = revision;
+                }
+            }
+            PerceptionSection::Resonance => {
+                if let Some(resonance) = &mut self.resonance {
+                    resonance.revision = revision;
+                }
+            }
+            PerceptionSection::Cip => {
+                if let Some(cip) = &mut self.cip {
+                    cip.revision = revision;
+                }
+            }
+        }
+    }
+
+    /// Moves `section` from `source` into this state, replacing its own.
+    pub(crate) fn take_section(&mut self, source: &mut Self, section: PerceptionSection) {
+        match section {
+            PerceptionSection::Valence => self.valence = source.valence.take(),
+            PerceptionSection::Rings => self.rings = source.rings.take(),
+            PerceptionSection::Aromaticity => self.aromaticity = source.aromaticity.take(),
+            PerceptionSection::Conjugation => self.conjugation = source.conjugation.take(),
+            PerceptionSection::Resonance => self.resonance = source.resonance.take(),
+            PerceptionSection::Cip => self.cip = source.cip.take(),
+        }
+    }
+}
+
+/// One section of [`Perception`], in the order perception installs them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PerceptionSection {
+    Valence,
+    Rings,
+    Aromaticity,
+    Conjugation,
+    Resonance,
+    Cip,
+}
+
+impl PerceptionSection {
+    /// Every section, in installation order: a section comes after those it
+    /// depends on.
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Valence,
+        Self::Rings,
+        Self::Aromaticity,
+        Self::Conjugation,
+        Self::Resonance,
+        Self::Cip,
+    ];
 }
 
 /// A limit of installed perception that leaves it valid but incomplete, as
@@ -507,6 +656,7 @@ impl PerceptionBuilder {
         }
         self.state.conjugation = Some(ConjugationPerception {
             model,
+            revision: model.revision(),
             atoms: atom_set,
             bonds: bond_set,
         });
@@ -561,6 +711,7 @@ impl PerceptionBuilder {
         }
         self.state.valence = Some(ValencePerception {
             model,
+            revision: model.revision(),
             validation,
             inferred_hydrogens,
         });
@@ -603,6 +754,7 @@ impl PerceptionBuilder {
         }
         self.state.aromaticity = Some(AromaticityPerception {
             model,
+            revision: model.revision(),
             atoms: atom_set,
             bonds: bond_set,
         });
@@ -634,6 +786,7 @@ impl PerceptionBuilder {
             }
         }
         self.state.cip = Some(CipPerception {
+            revision: CipPerception::REVISION,
             cip_descriptors: descriptors,
         });
         Ok(self)

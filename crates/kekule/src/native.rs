@@ -31,9 +31,10 @@
 //! [`native::write_to`](crate::native::write_to) streams to a [`std::io::Write`] and [`native::read`](crate::native::read) reads exactly one
 //! object from a [`std::io::Read`]; neither buffers the caller's I/O, so wrap
 //! unbuffered files in [`std::io::BufWriter`] or [`std::io::BufReader`].
-//! Decoding validates untrusted input through the owners' reconstruction rules
-//! under the resource limits of [`NativeReadOptions`] and fails with a
-//! [`FormatError`](crate::diagnostics::FormatError), never a panic. A decoded
+//! Decoding validates untrusted input with a fixed set of structural restore
+//! checks under the resource limits of [`NativeReadOptions`] and fails with a
+//! [`FormatError`](crate::diagnostics::FormatError), never a panic. A file
+//! that loads keeps loading when publication rules tighten. A decoded
 //! topology keeps every semantic ID but is a new publication with a fresh
 //! layout identity. The writer writes [`NATIVE_FORMAT_VERSION`], and the
 //! reader reads every version from [`NATIVE_FORMAT_OLDEST`] on. The byte

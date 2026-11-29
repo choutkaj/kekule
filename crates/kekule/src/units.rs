@@ -894,13 +894,25 @@ pub(crate) fn unit_with_symbol(
 ) -> Result<Unit, UnitError> {
     let unit = Unit::new(dimension, scale, None)?;
     Ok(symbol
-        .and_then(|symbol| {
-            NAMED_UNITS
-                .iter()
-                .find(|named| named.symbol == Some(symbol) && **named == unit)
-        })
-        .copied()
+        .and_then(|symbol| named_constant(unit, symbol))
         .unwrap_or(unit))
+}
+
+/// The symbol of the first unit constant equal to `unit`, which
+/// [`unit_with_symbol`] restores. Equal units have the same canonical symbol.
+pub(crate) fn canonical_symbol(unit: Unit) -> Option<&'static str> {
+    NAMED_UNITS
+        .iter()
+        .find(|named| **named == unit)
+        .and_then(|named| named.symbol)
+}
+
+/// The unit constant named `symbol` that equals `unit`.
+fn named_constant(unit: Unit, symbol: &str) -> Option<Unit> {
+    NAMED_UNITS
+        .iter()
+        .find(|named| named.symbol == Some(symbol) && **named == unit)
+        .copied()
 }
 
 /// Exact physical constants of the 2019 SI, as quantities.

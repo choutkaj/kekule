@@ -125,9 +125,17 @@ analyses belong in separate result objects; attaching selected values as
 properties is deliberate.
 
 `Perception` exposes only its sections, and each section owns its queries and
-records mandatory provenance: the model, plus the policy where results depend
-on it. Consumers reuse installed state only when its provenance matches what
-they would perceive themselves, rather than revalidating it. Perception that
+records mandatory provenance: the model, the model's revision, plus the
+policy where results depend on it. A revision numbers one model's outputs and
+rises whenever they change for any input. Consumers that perceive what is
+missing reuse an installed section only when its model, revision, and policy
+match what they would perceive themselves, rather than revalidating it.
+Stepwise perception (`perceive_aromaticity` reading valence,
+`perceive_conjugation`, `perceive_resonance`) and consumers that require
+installed perception, such as the SMILES writers and substructure matching,
+read the installed sections as they are, of any model or revision. Ring
+membership has no model or revision. Perceive again to bring stored sections
+to this Kekule's revisions. Perception that
 succeeds less completely than its model intends, such as a ring set of
 depth-first cycles, says so in `Perception::warnings`, derived from that
 provenance.
@@ -166,7 +174,10 @@ Perception runs once per reusable definition and publishes atomically: a
 definition whose installed default perception is unchanged since perception
 installed it is shared rather than perceived again, so perceiving after an edit
 costs the definitions the edit changed, which a run's executor perceives in
-parallel with the one-thread result. Perceiving a structure or structure set
+parallel with the one-thread result. A definition read from a native file
+never counts as perceived by the default profile: its stored perception is
+installed as stored, and topology perception perceives it again whole, so a
+perceived topology never mixes revisions. Perceiving a structure or structure set
 installs a new topology snapshot that keeps the source's layout identity, so
 selections, prepared potentials, and streaming bindings stay usable. Failure
 leaves all definitions and geometry state intact.
@@ -1024,27 +1035,55 @@ snapshots that keep it. Operations that address atoms and bonds by index accept
 any snapshot sharing their layout and never substitute an independently equal
 topology; operations that read perception bind the exact snapshot.
 
-Reconstruction validates graph connectedness first, then property references
-and dimensions, then installs checked perception. Disconnected persisted graphs
-must be partitioned or rejected. Export to scientific formats is not exact
-persistence and must not weaken these boundaries.
+Export to scientific formats is not exact persistence and must not weaken
+the owners' boundaries.
 
 Exact persistence is the `native` format module, the one owner of Kekule's
 binary encoding of molecules, topologies, structures, structure sets,
-ensembles, and distributions. It stores each owner's authoritative state and reconstructs it only
-through the owners' validating paths; stored perception is reinstalled or
-discarded. A decoded topology keeps every semantic ID but is a new publication
-with a fresh layout identity. Its residues that store equal labels share one
-row of them, as do its sites. Decoding is bounded before allocation and never
-trusts the input. Semantic IDs have a stable encoding so applications can
-persist references next to native files. The writer writes only the newest
-format version. A version freezes when a Kekule release ships it: until then,
-the newest version may change in place and its test files are regenerated;
-after that, every layout change increments it. Versions before the newest are
-frozen. The reader reads every version from `NATIVE_FORMAT_OLDEST` to the
-newest, and files of each readable version are tested.
-`NATIVE_FORMAT_OLDEST` rises only at a major
-release (before 1.0, a minor release), and the changelog names it. See the
+weights, clusterings, and interpretation reports. It stores each owner's
+authoritative state. A file is a header and tagged chunks: an unknown
+ancillary chunk is skipped, an unknown critical chunk is refused as written by
+a newer Kekule, and every chunk's fields are append-only. Perception sections
+are ancillary chunks with their provenance.
+
+Decoding restores owners through a crate-private restore path, never through
+editor or builder publication. The decoder checks codes, value ranges, finite
+values, and counts as it reads. The restore module then makes a fixed set of
+checks of how the parts relate: references, permutations, connectedness,
+stereo, and hierarchy, which the in-memory types need so that no later use
+can panic. Chemistry policy, such as normalization and publication rules,
+belongs to editors and importers; a change that tightens such a rule makes
+editors repair molecules restored from older files rather than fail on them.
+The restore checks are frozen: removing one is allowed, adding one is a
+format break, and a test rejects one case for each, so the files a reader
+accepts never shrink. Restoring brings stored stereo into its canonical form;
+when that changes an element, stored CIP descriptors are dropped. Stored
+perception is checked against the decoded graph; a section that fails is
+discarded, never rejecting the file. A decoded
+topology keeps every semantic ID but is a new publication with a fresh layout
+identity. Its residues that store equal labels share one row of them, as do
+its sites. Decoding is bounded before allocation and never trusts the input.
+
+The format has one version, which changes only for a break of the container.
+Additions (chunks, trailing fields, property types, issue kinds, codes) need
+no new version, and a break of one chunk gets a new tag with its own decoder
+for the old one. An older reader assumes the default of a trailing field it
+does not know, so a trailing field holds only data whose default it may
+safely assume; anything else needs a new critical chunk. Property values,
+property columns, and units are length-prefixed entries, so an older reader
+skips a value or column of a type it does not know.
+A version freezes when a downstream release that ships to users pins a Kekule
+revision that writes it, marked by a `RELEASED` file in its fixture folder.
+After the first freeze `NATIVE_FORMAT_OLDEST` never rises, and frozen
+fixtures are never regenerated.
+
+An identifier is a position in the stored owner. Decoding and encoding never
+change it; an edit does. A molecule edit's correspondence maps old atoms,
+bonds, stereo elements, and stereo groups to new ones, and a topology edit's
+maps atoms, bonds, residues, and chains only. Interpreting a source again may
+give other IDs. The `raw()` and
+`InstanceAtomId::to_bits` encodings are frozen, so applications can store
+references next to native files. See the
 [format specification](docs/native-format.md) and
 [topology reconstruction](crates/kekule/src/topology/reconstruct.rs).
 

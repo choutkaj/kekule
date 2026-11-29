@@ -164,9 +164,10 @@ impl std::error::Error for AromaticityError {
 
 /// Perceives aromatic atom and bond membership without changing localized bonds.
 ///
-/// Reuses installed rings and implicit hydrogen counts. Missing rings are
-/// perceived with [`AromaticityOptions::ring_options`]; an installed ring
-/// basis is reused, so those limits do not revalidate it. Missing hydrogen
+/// Reuses installed implicit hydrogen counts and an installed ring basis at
+/// its model's current revision; those limits do not revalidate the basis.
+/// Missing rings, and a basis of another revision, are perceived with
+/// [`AromaticityOptions::ring_options`]. Missing hydrogen
 /// counts use the default valence calculation without installing valence
 /// state. [`AromaticityOptions::max_total_work`] bounds the aromaticity
 /// assignment itself,
@@ -221,11 +222,11 @@ fn perceive_localized_aromaticity(
     let mut work = AromaticityWork::new(options.max_total_work);
     work.charge(mol.graph.atom_slot_count())?;
     work.charge(mol.graph.bond_slot_count())?;
-    if mol
+    if !mol
         .perception()
         .rings()
-        .and_then(RingPerception::ring_set)
-        .is_none()
+        .and_then(RingPerception::basis)
+        .is_some_and(|basis| basis.revision() == basis.model().revision())
     {
         let ring_options = options.ring_options.with_scope(RingPerceptionScope::Basis);
         perceive_rings(mol, ring_options).map_err(AromaticityError::RingPerception)?;

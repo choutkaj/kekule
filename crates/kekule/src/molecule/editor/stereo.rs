@@ -562,7 +562,7 @@ impl<L: SlotLiveness> Graph<L> {
         Ok(())
     }
 
-    pub(super) fn canonicalize_stereo_element(&self, element: &mut StereoElement) {
+    pub(crate) fn canonicalize_stereo_element(&self, element: &mut StereoElement) {
         match &mut element.kind {
             StereoElementKind::Tetrahedral(stereo) => {
                 if sort_stereo_carriers(&mut stereo.carriers) {

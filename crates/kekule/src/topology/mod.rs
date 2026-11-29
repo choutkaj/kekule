@@ -81,6 +81,9 @@ use crate::properties::{
 };
 pub use builder::{TopologyBuildError, TopologyBuilder};
 use dense_order::DenseOrder;
+
+/// The most atoms, and the most bonds, one topology holds.
+pub(crate) const TOPOLOGY_CAPACITY: usize = dense_order::ABSENT as usize;
 pub(crate) use editor::{
     AppendMapping, AttachedInInstance, ChainIds, DraftHydrogenError, FusionEndPlan, FusionPlan,
 };
@@ -95,7 +98,6 @@ pub(crate) use hierarchy::{
 use hierarchy_index::HierarchyIndex;
 pub(crate) use hierarchy_index::SiteNames;
 pub use perception::TopologyPerceptionError;
-pub(crate) use reconstruct::{RawDefinition, TopologyParts};
 pub(crate) use selection::{expand_mask, Expansion};
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionError};
 pub use transform::{TopologySubset, TopologySubsetCorrespondence, TopologySubsetError};
@@ -141,7 +143,7 @@ pub mod edit {
 }
 
 fixed_u32_id!(
-    /// Stable semantic identifier of one reusable [`MoleculeDefinition`] in a
+    /// Semantic identifier of one reusable [`MoleculeDefinition`] in a
     /// [`Topology`].
     ///
     /// Not a dense atom or bond index. Published definition IDs are contiguous
@@ -150,7 +152,7 @@ fixed_u32_id!(
     "definition"
 );
 fixed_u32_id!(
-    /// Stable semantic identifier of one molecule instance in a
+    /// Semantic identifier of one molecule instance in a
     /// [`Topology`].
     ///
     /// Not a dense atom or bond index. Published instance IDs are contiguous
@@ -270,9 +272,15 @@ impl<C: Copy> ClassAssignment<C> {
 
 /// The local atom of one explicit molecule instance.
 ///
-/// A stable semantic system atom ID: a definition-local [`AtomId`] qualified by
-/// the [`MoleculeInstanceId`] containing it. Not a dense index; see
+/// A semantic system atom ID: a definition-local [`AtomId`] qualified by the
+/// [`MoleculeInstanceId`] containing it. Not a dense index; see
 /// [`Topology::atom_index`].
+///
+/// Every ID of a topology is a position in it. Native decoding and encoding
+/// keep it. An edit may change it. The edit's
+/// [`EditCorrespondence`](edit::EditCorrespondence) maps atoms, bonds,
+/// residues, and chains to the published ones; other IDs have no map.
+/// Interpreting a source again may give other IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstanceAtomId {
     molecule: MoleculeInstanceId,
@@ -294,10 +302,9 @@ impl InstanceAtomId {
     pub const fn atom(self) -> AtomId {
         self.atom
     }
-    /// The stable encoding of this ID for persistence: the instance's raw
-    /// value in the high 32 bits and the local atom's raw value in the low 32
-    /// bits. [`Self::from_bits`] restores it, and the encoding does not change
-    /// between Kekule versions.
+    /// The encoding of this ID for persistence: the instance's raw value in
+    /// the high 32 bits and the local atom's raw value in the low 32 bits.
+    /// [`Self::from_bits`] restores it. The encoding is frozen.
     ///
     /// ```
     /// use kekule::molecule::AtomId;
@@ -328,9 +335,9 @@ impl fmt::Display for InstanceAtomId {
 
 /// The local bond of one explicit molecule instance.
 ///
-/// A stable semantic system bond ID: a definition-local [`BondId`] qualified by
-/// the [`MoleculeInstanceId`] containing it. Not a dense index; see
-/// [`Topology::bond_index`].
+/// A semantic system bond ID: a definition-local [`BondId`] qualified by the
+/// [`MoleculeInstanceId`] containing it. Not a dense index; see
+/// [`Topology::bond_index`]. It is a position, as [`InstanceAtomId`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstanceBondId {
     molecule: MoleculeInstanceId,
@@ -352,10 +359,9 @@ impl InstanceBondId {
     pub const fn bond(self) -> BondId {
         self.bond
     }
-    /// The stable encoding of this ID for persistence: the instance's raw
-    /// value in the high 32 bits and the local bond's raw value in the low 32
-    /// bits. [`Self::from_bits`] restores it, and the encoding does not change
-    /// between Kekule versions.
+    /// The encoding of this ID for persistence: the instance's raw value in
+    /// the high 32 bits and the local bond's raw value in the low 32 bits.
+    /// [`Self::from_bits`] restores it. The encoding is frozen.
     ///
     /// ```
     /// use kekule::molecule::BondId;

@@ -245,10 +245,20 @@ pub enum FormatErrorDetail {
     /// The input does not start with the native format's magic bytes; the
     /// kind is [`DiagnosticKind::Syntax`].
     NativeMagic,
-    /// The input is written in a native format version this reader does not
-    /// read; the kind is [`DiagnosticKind::Unsupported`]. A `found` above
-    /// `newest` comes from a newer Kekule; one below `oldest` is no longer
-    /// read ([`NATIVE_FORMAT_OLDEST`](crate::native::NATIVE_FORMAT_OLDEST)).
+    /// The input starts with the magic bytes of the pre-release native
+    /// format, which is no longer read; the kind is
+    /// [`DiagnosticKind::Unsupported`].
+    NativePreRelease,
+    /// The native input holds a critical chunk this reader does not know,
+    /// written by a newer Kekule; the kind is
+    /// [`DiagnosticKind::Unsupported`].
+    NativeChunk {
+        /// The chunk's four-letter tag.
+        tag: [u8; 4],
+    },
+    /// The input is in a native format version above the newest this reader
+    /// reads, so a newer Kekule wrote it; the kind is
+    /// [`DiagnosticKind::Unsupported`].
     NativeVersion {
         /// The version the input declares.
         found: u32,

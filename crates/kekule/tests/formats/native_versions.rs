@@ -1,124 +1,153 @@
-//! Native files of every readable format version.
+//! Native fixture files of every generation.
 //!
-//! `tests/fixtures/native/v<N>/` holds the files the version `N` writer
-//! wrote. Files of versions before the current one are frozen, never
-//! regenerated. The current writer encodes each decoded file to the bytes of
-//! the same file of the current version, so an older version's files read
-//! as the current ones do. A builder here gives the object of each file.
-//! Stable builders, built by hand, must keep giving the current files;
-//! builders that run perception or interpretation serve only to record
-//! files. New content in a kind an older version has is a new fixture entry
-//! with `since: N`, never an edit of its builder, whose older files are
-//! frozen.
+//! `tests/fixtures/native/<generation>/` holds the files of one fixture
+//! generation: `v1/`, then `v1-2/`, `v1-3/`, and so on. A builder here gives
+//! the object of each file. Builders built by hand must keep giving the
+//! newest files; builders that run perception or interpretation serve only
+//! to record files.
 //!
-//! The current version freezes when a release ships it. Until then, a
-//! layout change or a new or edited fixture of the current version rewrites
-//! every file of the current version and its fuzz seeds:
-//! `cargo test -p kekule --test formats native_versions::record -- --ignored`.
-//! A new version records its files the same way.
+//! A generation whose folder holds a `RELEASED` file is frozen: its files
+//! are never written again. Until a generation is released, a layout change
+//! or a new or edited fixture rewrites its files and their fuzz seeds:
+//! `cargo test -p kekule --test formats native_versions::record -- --ignored`,
+//! then `cargo test -p kekule --lib record_every_issue -- --ignored`. Once
+//! the newest generation is released, the same commands record the next one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kekule::clustering::Clustering;
+use kekule::diagnostics::{DiagnosticKind, FormatErrorDetail};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{AtomId, BondId, Molecule};
+use kekule::molecule::{
+    Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
+};
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
     StructureSetDescription, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb;
 use kekule::perception::aromaticity::AromaticityModel;
-use kekule::perception::rings::RingMembership;
+use kekule::perception::rings::{RingBasisModel, RingBasisState, RingMembership, RingSet};
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
 use kekule::smiles;
 use kekule::statistics::Weights;
+use kekule::stereo::{
+    AxisOrientation, AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
+    StereoGroup, StereoGroupKind,
+};
 use kekule::structure::{
     Forces, Geometry, GeometryIndex, Order, Positions, Sampling, Structure, StructureSet,
     ThermodynamicState, TimeAxis, Velocities,
 };
-use kekule::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyBuilder};
+use kekule::topology::{
+    AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
+};
 use kekule::units::{
-    Quantity, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
+    Quantity, Unit, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
     KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND,
     SQUARE_ANGSTROM,
 };
 
 use super::support::fixture;
 
-/// One fixture file: its name, the first version that has its content, the
-/// kind, whether it stores perception, and how its object is built.
+/// One fixture file: its name, the kind, whether it stores perception, how
+/// its bytes are built, and what reading them gives.
 struct Fixture {
     name: &'static str,
-    since: u32,
     kind: NativeKind,
     perception: bool,
     build: Build,
+    reads: Reads,
 }
 
-/// How a fixture's object is built.
+/// How a fixture's bytes are built.
 enum Build {
-    /// By hand: the builder keeps giving the current file.
+    /// By hand: the builder keeps giving the newest file.
     Stable(fn() -> Vec<u8>),
     /// By perception or interpretation, whose output may change: the builder
     /// only records new files.
     Recorded(fn() -> Vec<u8>),
+    /// By the unit test `record_every_issue`, from a report that only the
+    /// crate can build.
+    Unit,
+}
+
+/// What reading a fixture's file gives.
+enum Reads {
+    /// An object that encodes to the newest file of this fixture.
+    Itself,
+    /// An object that encodes to the newest file of the named fixture.
+    Same(&'static str),
+    /// An `Unsupported` error whose message contains the text.
+    Refused(&'static str),
+}
+
+const fn stable(name: &'static str, kind: NativeKind, build: fn() -> Vec<u8>) -> Fixture {
+    Fixture {
+        name,
+        kind,
+        perception: true,
+        build: Build::Stable(build),
+        reads: Reads::Itself,
+    }
+}
+
+const fn recorded(name: &'static str, kind: NativeKind, build: fn() -> Vec<u8>) -> Fixture {
+    Fixture {
+        name,
+        kind,
+        perception: true,
+        build: Build::Recorded(build),
+        reads: Reads::Itself,
+    }
 }
 
 const FIXTURES: &[Fixture] = &[
+    stable("molecule", NativeKind::Molecule, || {
+        write(&perceived_molecule(), true)
+    }),
     Fixture {
-        name: "molecule",
-        since: 10,
-        kind: NativeKind::Molecule,
-        perception: true,
-        build: Build::Stable(|| write(&perceived_molecule(), true)),
-    },
-    Fixture {
-        name: "molecule_plain",
-        since: 10,
-        kind: NativeKind::Molecule,
         perception: false,
-        build: Build::Stable(|| write(&plain_molecule(), false)),
+        ..stable("molecule_plain", NativeKind::Molecule, || {
+            write(&plain_molecule(), false)
+        })
     },
-    Fixture {
-        name: "molecule_perceived",
-        since: 10,
-        kind: NativeKind::Molecule,
-        perception: true,
-        build: Build::Recorded(|| write(&fully_perceived_molecule(), true)),
-    },
-    Fixture {
-        name: "topology",
-        since: 10,
-        kind: NativeKind::Topology,
-        perception: true,
-        build: Build::Stable(|| write(&topology(), true)),
-    },
-    Fixture {
-        name: "structure",
-        since: 10,
-        kind: NativeKind::Structure,
-        perception: true,
-        build: Build::Stable(|| write(&structure(), true)),
-    },
-    Fixture {
-        name: "interpreted_structure",
-        since: 10,
-        kind: NativeKind::StructureInterpretation,
-        perception: true,
-        build: Build::Recorded(|| {
+    recorded("molecule_perceived", NativeKind::Molecule, || {
+        write(&fully_perceived_molecule(), true)
+    }),
+    stable("molecule_codes", NativeKind::Molecule, || {
+        write(&coded_molecule(), true)
+    }),
+    stable("molecule_rewired", NativeKind::Molecule, || {
+        write(&rewired_molecule(), true)
+    }),
+    stable("molecule_long_string", NativeKind::Molecule, || {
+        write(&long_string_molecule(), true)
+    }),
+    stable("topology", NativeKind::Topology, || {
+        write(&topology(), true)
+    }),
+    stable("topology_classes", NativeKind::Topology, || {
+        write(&classified_topology(), true)
+    }),
+    stable("structure", NativeKind::Structure, || {
+        write(&structure(), true)
+    }),
+    recorded(
+        "interpreted_structure",
+        NativeKind::StructureInterpretation,
+        || {
             let interpretation = pdb_entry(false).interpret(Default::default()).unwrap();
             write(&interpretation, true)
-        }),
-    },
-    Fixture {
-        name: "interpreted_structure_assemblies",
-        since: 10,
-        kind: NativeKind::StructureInterpretation,
-        perception: true,
-        build: Build::Recorded(|| {
+        },
+    ),
+    recorded(
+        "interpreted_structure_assemblies",
+        NativeKind::StructureInterpretation,
+        || {
             let interpretation = pdb_assemblies_and_alternates()
                 .interpret(Default::default())
                 .unwrap();
@@ -126,89 +155,90 @@ const FIXTURES: &[Fixture] = &[
             assert!(!report.assemblies().is_empty());
             assert!(!report.alternate_locations().is_empty());
             write(&interpretation, true)
-        }),
-    },
+        },
+    ),
     Fixture {
-        name: "structure_set",
-        since: 10,
-        kind: NativeKind::StructureSet,
+        name: "interpreted_structure_every_issue",
+        kind: NativeKind::StructureInterpretation,
         perception: true,
-        build: Build::Stable(|| write(&structure_set(), true)),
+        build: Build::Unit,
+        reads: Reads::Itself,
     },
-    Fixture {
-        name: "structure_set_steps",
-        since: 10,
-        kind: NativeKind::StructureSet,
-        perception: true,
-        build: Build::Stable(|| write(&structure_set_steps(), true)),
-    },
-    Fixture {
-        name: "structure_set_columns",
-        since: 10,
-        kind: NativeKind::StructureSet,
-        perception: true,
-        build: Build::Stable(|| write(&structure_set_columns(), true)),
-    },
-    Fixture {
-        name: "structure_set_sampling",
-        since: 10,
-        kind: NativeKind::StructureSet,
-        perception: true,
-        build: Build::Stable(|| write(&structure_set_sampling(), true)),
-    },
-    Fixture {
-        name: "interpreted_structure_set",
-        since: 10,
-        kind: NativeKind::StructureSetInterpretation,
-        perception: true,
-        build: Build::Recorded(|| {
+    stable("structure_set", NativeKind::StructureSet, || {
+        write(&structure_set(), true)
+    }),
+    stable("structure_set_times", NativeKind::StructureSet, || {
+        write(&structure_set_times(), true)
+    }),
+    stable("structure_set_time_steps", NativeKind::StructureSet, || {
+        write(&structure_set_time_steps(), true)
+    }),
+    stable("structure_set_steps", NativeKind::StructureSet, || {
+        write(&structure_set_steps(), true)
+    }),
+    stable("structure_set_columns", NativeKind::StructureSet, || {
+        write(&structure_set_columns(), true)
+    }),
+    stable("structure_set_sampling", NativeKind::StructureSet, || {
+        write(&structure_set_sampling(), true)
+    }),
+    recorded(
+        "interpreted_structure_set",
+        NativeKind::StructureSetInterpretation,
+        || {
             let interpretation = pdb_entry(true)
                 .interpret_structure_set(Default::default())
                 .unwrap();
             write(&interpretation, true)
-        }),
+        },
+    ),
+    stable(
+        "structure_set_description",
+        NativeKind::StructureSet,
+        || write(&structure_set_description(), true),
+    ),
+    stable(
+        "structure_set_description_columns",
+        NativeKind::StructureSet,
+        || write(&structure_set_description_columns(), true),
+    ),
+    stable("weights", NativeKind::Weights, || {
+        write(&given_weights(), true)
+    }),
+    stable("weights_equal", NativeKind::Weights, || {
+        write(&Weights::equal(3), true)
+    }),
+    stable("weights_untempered", NativeKind::Weights, || {
+        write(&untempered_weights(), true)
+    }),
+    stable("weights_boltzmann", NativeKind::Weights, || {
+        write(&boltzmann_weights(), true)
+    }),
+    stable("weights_bias", NativeKind::Weights, || {
+        write(&bias_weights(), true)
+    }),
+    stable("clustering", NativeKind::Clustering, || {
+        write(&clustering(), true)
+    }),
+    Fixture {
+        reads: Reads::Same("molecule"),
+        ..stable("unknown_ancillary_chunks", NativeKind::Molecule, || {
+            with_unknown_chunks(*b"xtra")
+        })
     },
     Fixture {
-        name: "structure_set_description",
-        since: 10,
-        kind: NativeKind::StructureSet,
-        perception: true,
-        build: Build::Stable(|| write(&structure_set_description(), true)),
+        reads: Reads::Refused("The input holds a \"Xtra\" chunk written by a newer Kekule."),
+        ..stable("unknown_critical_chunk", NativeKind::Molecule, || {
+            with_unknown_chunks(*b"Xtra")
+        })
     },
     Fixture {
-        name: "structure_set_description_columns",
-        since: 10,
-        kind: NativeKind::StructureSet,
-        perception: true,
-        build: Build::Stable(|| write(&structure_set_description_columns(), true)),
+        reads: Reads::Same("molecule"),
+        ..stable("trailing_bytes", NativeKind::Molecule, with_trailing_bytes)
     },
     Fixture {
-        name: "weights",
-        since: 10,
-        kind: NativeKind::Weights,
-        perception: false,
-        build: Build::Stable(|| write(&given_weights(), false)),
-    },
-    Fixture {
-        name: "weights_boltzmann",
-        since: 10,
-        kind: NativeKind::Weights,
-        perception: false,
-        build: Build::Stable(|| write(&boltzmann_weights(), false)),
-    },
-    Fixture {
-        name: "weights_bias",
-        since: 10,
-        kind: NativeKind::Weights,
-        perception: false,
-        build: Build::Stable(|| write(&bias_weights(), false)),
-    },
-    Fixture {
-        name: "clustering",
-        since: 10,
-        kind: NativeKind::Clustering,
-        perception: false,
-        build: Build::Stable(|| write(&clustering(), false)),
+        reads: Reads::Refused("The input is in an early pre-release Kekule format"),
+        ..stable("pre_release", NativeKind::Molecule, pre_release)
     },
 ];
 
@@ -236,91 +266,154 @@ fn encode(object: &NativeObject, perception: bool) -> Vec<u8> {
     }
 }
 
-fn directory(version: u32) -> PathBuf {
-    fixture(&format!("native/v{version}"))
-}
+/// A fixture generation: the format version and the generation's number
+/// within it, from 1.
+type Generation = (u32, u32);
 
-fn path(version: u32, name: &str) -> PathBuf {
-    directory(version).join(format!("{name}.bin"))
-}
-
-fn read(version: u32, name: &str) -> Vec<u8> {
-    let path = path(version, name);
-    std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
-/// Decodes the file of `fixture` in `version`, checking its header.
-fn decode(version: u32, fixture: &Fixture) -> NativeObject {
-    let name = format!("v{version}/{}", fixture.name);
-    let bytes = read(version, fixture.name);
-    assert_eq!(bytes[8..12], version.to_le_bytes(), "{name}");
-    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
-    assert_eq!(decoded.kind(), fixture.kind, "{name}");
-    decoded
-}
-
-/// The files of `version`: every fixture whose content the version has.
-fn fixtures(version: u32) -> impl Iterator<Item = &'static Fixture> {
-    FIXTURES
-        .iter()
-        .filter(move |fixture| fixture.since <= version)
-}
-
-#[test]
-fn every_readable_version_has_its_files_and_no_other() {
-    for version in NATIVE_FORMAT_OLDEST..=NATIVE_FORMAT_VERSION {
-        for fixture in fixtures(version) {
-            let path = path(version, fixture.name);
-            assert!(path.is_file(), "{} is missing", path.display());
-        }
-        for entry in std::fs::read_dir(directory(version)).unwrap() {
-            let file = entry.unwrap().file_name().into_string().unwrap();
-            assert!(
-                fixtures(version).any(|fixture| file == format!("{}.bin", fixture.name)),
-                "v{version}/{file} is no fixture of version {version}"
-            );
-        }
+fn generation_name((version, number): Generation) -> String {
+    if number == 1 {
+        format!("v{version}")
+    } else {
+        format!("v{version}-{number}")
     }
 }
 
+fn parse_generation(name: &str) -> Option<Generation> {
+    let rest = name.strip_prefix('v')?;
+    let (version, number) = match rest.split_once('-') {
+        Some((version, number)) => (version, number.parse().ok().filter(|&number| number > 1)?),
+        None => (rest, 1),
+    };
+    Some((version.parse().ok()?, number))
+}
+
+fn root() -> PathBuf {
+    fixture("native")
+}
+
+/// Every generation, oldest first.
+fn generations() -> Vec<Generation> {
+    let mut generations = std::fs::read_dir(root())
+        .unwrap()
+        .map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            parse_generation(&name)
+                .unwrap_or_else(|| panic!("native/{name} is no fixture generation"))
+        })
+        .collect::<Vec<_>>();
+    generations.sort_unstable();
+    generations
+}
+
+fn newest() -> Generation {
+    *generations().last().expect("a fixture generation exists")
+}
+
+fn directory(generation: Generation) -> PathBuf {
+    root().join(generation_name(generation))
+}
+
+fn path(generation: Generation, name: &str) -> PathBuf {
+    directory(generation).join(format!("{name}.bin"))
+}
+
+fn read(generation: Generation, name: &str) -> Vec<u8> {
+    let path = path(generation, name);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn released(generation: Generation) -> bool {
+    directory(generation).join("RELEASED").is_file()
+}
+
+fn named(name: &str) -> &'static Fixture {
+    FIXTURES
+        .iter()
+        .find(|fixture| fixture.name == name)
+        .unwrap_or_else(|| panic!("{name} is no fixture"))
+}
+
+/// Decodes `bytes` of `fixture`, checking the header's version and kind.
+fn decode(bytes: &[u8], fixture: &Fixture, label: &str) -> NativeObject {
+    let decoded = native::read(bytes, NativeReadOptions::default())
+        .unwrap_or_else(|error| panic!("{label}: {error}"));
+    assert_eq!(decoded.kind(), fixture.kind, "{label}");
+    decoded
+}
+
 #[test]
-fn files_exist_only_for_readable_versions() {
-    for entry in std::fs::read_dir(fixture("native")).unwrap() {
-        let name = entry.unwrap().file_name().into_string().unwrap();
-        let version = name
-            .strip_prefix('v')
-            .and_then(|version| version.parse::<u32>().ok())
-            .unwrap_or_else(|| panic!("native/{name} is no version directory"));
+fn generations_are_of_readable_versions() {
+    for generation in generations() {
         assert!(
-            (NATIVE_FORMAT_OLDEST..=NATIVE_FORMAT_VERSION).contains(&version),
-            "native/{name} is outside the readable versions"
+            (NATIVE_FORMAT_OLDEST..=NATIVE_FORMAT_VERSION).contains(&generation.0),
+            "native/{} is outside the readable versions",
+            generation_name(generation)
         );
     }
 }
 
 #[test]
-fn files_of_every_readable_version_read_as_the_current_files() {
-    for version in NATIVE_FORMAT_OLDEST..=NATIVE_FORMAT_VERSION {
-        for fixture in fixtures(version) {
-            let encoded = encode(&decode(version, fixture), fixture.perception);
-            // At the current version, a layout change without recorded files
-            // fails here.
+fn the_newest_generation_has_every_fixture_and_no_other_file() {
+    let generation = newest();
+    assert_eq!(generation.0, NATIVE_FORMAT_VERSION);
+    for fixture in FIXTURES {
+        let path = path(generation, fixture.name);
+        assert!(path.is_file(), "{} is missing", path.display());
+    }
+    for entry in std::fs::read_dir(directory(generation)).unwrap() {
+        let file = entry.unwrap().file_name().into_string().unwrap();
+        assert!(
+            file == "RELEASED"
+                || FIXTURES
+                    .iter()
+                    .any(|fixture| file == format!("{}.bin", fixture.name)),
+            "{}/{file} is no fixture",
+            generation_name(generation)
+        );
+    }
+}
+
+#[test]
+fn files_of_every_generation_read_as_the_newest_files() {
+    let newest = newest();
+    for generation in generations() {
+        for entry in std::fs::read_dir(directory(generation)).unwrap() {
+            let file = entry.unwrap().file_name().into_string().unwrap();
+            let Some(name) = file.strip_suffix(".bin") else {
+                continue;
+            };
+            let label = format!("{}/{name}", generation_name(generation));
+            let fixture = named(name);
+            let bytes = read(generation, name);
+            let expected = match fixture.reads {
+                Reads::Itself => fixture,
+                Reads::Same(other) => named(other),
+                Reads::Refused(message) => {
+                    let error = native::read(bytes.as_slice(), NativeReadOptions::default())
+                        .expect_err(&label);
+                    assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{label}");
+                    assert!(error.to_string().contains(message), "{label}: {error}");
+                    continue;
+                }
+            };
+            let encoded = encode(&decode(&bytes, fixture, &label), fixture.perception);
             assert!(
-                encoded == read(NATIVE_FORMAT_VERSION, fixture.name),
-                "v{version}/{0} does not encode to v{NATIVE_FORMAT_VERSION}/{0}",
-                fixture.name
+                encoded == read(newest, expected.name),
+                "{label} does not encode to {}/{}",
+                generation_name(newest),
+                expected.name
             );
         }
     }
 }
 
 #[test]
-fn stable_builders_build_the_current_files() {
-    for fixture in fixtures(NATIVE_FORMAT_VERSION) {
+fn stable_builders_build_the_newest_files() {
+    let generation = newest();
+    for fixture in FIXTURES {
         if let Build::Stable(build) = fixture.build {
             assert!(
-                build() == read(NATIVE_FORMAT_VERSION, fixture.name),
+                build() == read(generation, fixture.name),
                 "the {} builder no longer builds its file (run native_versions::record)",
                 fixture.name
             );
@@ -328,33 +421,285 @@ fn stable_builders_build_the_current_files() {
     }
 }
 
-/// Writes every file of the current version, and the same files as seeds
-/// of the `native` fuzz target. A file whose content the previous version
-/// has is that version's file encoded by the current writer.
 #[test]
-#[ignore = "records the files of the current format version"]
-fn record() {
-    let version = NATIVE_FORMAT_VERSION;
-    let previous = version - 1;
-    let readable = NATIVE_FORMAT_OLDEST <= previous;
-    let seeds = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/native");
-    std::fs::create_dir_all(directory(version)).unwrap();
-    std::fs::create_dir_all(&seeds).unwrap();
-    for fixture in fixtures(version) {
-        let bytes = if readable && fixture.since <= previous {
-            encode(&decode(previous, fixture), fixture.perception)
-        } else {
-            match fixture.build {
-                Build::Stable(build) | Build::Recorded(build) => build(),
-            }
-        };
-        for path in [
-            path(version, fixture.name),
-            seeds.join(format!("v{version}_{}.bin", fixture.name)),
-        ] {
-            std::fs::write(&path, &bytes).unwrap();
+fn the_newest_generation_covers_every_object_kind() {
+    let kinds = FIXTURES
+        .iter()
+        .map(|fixture| fixture.kind)
+        .collect::<Vec<_>>();
+    for kind in [
+        NativeKind::Molecule,
+        NativeKind::Topology,
+        NativeKind::Structure,
+        NativeKind::StructureInterpretation,
+        NativeKind::StructureSet,
+        NativeKind::StructureSetInterpretation,
+        NativeKind::Weights,
+        NativeKind::Clustering,
+    ] {
+        assert!(kinds.contains(&kind), "no fixture of kind {kind}");
+    }
+}
+
+/// The newest files that the writer wrote, as they are.
+fn written_files() -> Vec<(&'static str, Vec<u8>)> {
+    let generation = newest();
+    FIXTURES
+        .iter()
+        .filter(|fixture| matches!(fixture.reads, Reads::Itself))
+        .map(|fixture| (fixture.name, read(generation, fixture.name)))
+        .collect()
+}
+
+#[test]
+fn the_newest_generation_holds_every_chunk() {
+    let tags = written_files()
+        .iter()
+        .flat_map(|(_, bytes)| chunks(bytes))
+        .map(|chunk| chunk.tag)
+        .collect::<Vec<_>>();
+    for tag in [
+        b"MOLE", b"pval", b"prng", b"paro", b"pcnj", b"pres", b"pcip", b"TOPO", b"GEOM", b"SSET",
+        b"GEXT", b"REPT", b"WGHT", b"CLST", b"KEND",
+    ] {
+        assert!(
+            tags.contains(tag),
+            "no fixture holds a \"{}\" chunk",
+            String::from_utf8_lossy(tag)
+        );
+    }
+}
+
+#[test]
+fn the_writer_fills_every_block_but_a_chunks_last() {
+    let mut split = false;
+    for (name, bytes) in written_files() {
+        for chunk in chunks(&bytes) {
+            let tag = String::from_utf8_lossy(&chunk.tag);
+            let Some((last, full)) = chunk.blocks.split_last() else {
+                continue;
+            };
+            assert!(
+                full.iter().all(|&length| length == BLOCK_BYTES),
+                "{name}: a \"{tag}\" block is short of {BLOCK_BYTES} bytes: {:?}",
+                chunk.blocks
+            );
+            assert!(*last <= BLOCK_BYTES, "{name}: \"{tag}\"");
+            split |= !full.is_empty();
         }
     }
+    assert!(split, "no fixture holds a chunk of several blocks");
+}
+
+/// The generation `record` writes: the newest, or after a release or a
+/// version change the next one.
+fn recording() -> Generation {
+    let generations = generations();
+    match generations.last().copied() {
+        None => (NATIVE_FORMAT_VERSION, 1),
+        Some((version, _)) if version < NATIVE_FORMAT_VERSION => (NATIVE_FORMAT_VERSION, 1),
+        Some(generation) if released(generation) => (generation.0, generation.1 + 1),
+        Some(generation) => generation,
+    }
+}
+
+/// Writes every file of the newest unreleased generation, and the same files
+/// as seeds of the `native` fuzz target. A recorded fixture that the
+/// previous generation holds is that file encoded by the current writer.
+#[test]
+#[ignore = "records the files of the newest fixture generation"]
+fn record() {
+    let generation = recording();
+    assert!(!released(generation), "a released generation is frozen");
+    let previous = generations().into_iter().rfind(|&other| other < generation);
+    let seeds = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/native");
+    std::fs::create_dir_all(directory(generation)).unwrap();
+    std::fs::create_dir_all(&seeds).unwrap();
+    for fixture in FIXTURES {
+        let bytes = match fixture.build {
+            Build::Unit => continue,
+            Build::Stable(build) => build(),
+            Build::Recorded(build) => match previous {
+                Some(previous) if path(previous, fixture.name).is_file() => {
+                    let bytes = read(previous, fixture.name);
+                    let label = format!("{}/{}", generation_name(previous), fixture.name);
+                    encode(&decode(&bytes, fixture, &label), fixture.perception)
+                }
+                _ => build(),
+            },
+        };
+        record_file(&seeds, generation, fixture.name, &bytes);
+    }
+}
+
+fn record_file(seeds: &Path, generation: Generation, name: &str, bytes: &[u8]) {
+    let seed = seeds.join(format!("{}_{name}.bin", generation_name(generation)));
+    for path in [path(generation, name), seed] {
+        std::fs::write(&path, bytes).unwrap();
+    }
+}
+
+// Hand-built files.
+
+/// CRC-32 (IEEE), the end marker's checksum.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// `bytes` with its checksum recomputed.
+fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
+    let end = bytes.len() - 4;
+    let crc = crc32(&bytes[..end]);
+    bytes[end..].copy_from_slice(&crc.to_le_bytes());
+    bytes
+}
+
+/// The largest block of a chunk.
+const BLOCK_BYTES: usize = 65_536;
+
+/// One chunk of a native file: its tag, its offset, and its blocks' lengths.
+/// The end marker has no blocks.
+struct Chunk {
+    tag: [u8; 4],
+    offset: usize,
+    blocks: Vec<usize>,
+}
+
+/// The chunks of a native file of the current header, its end marker last.
+fn chunks(bytes: &[u8]) -> Vec<Chunk> {
+    let length = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let mut chunks = Vec::new();
+    let mut at = 13;
+    loop {
+        let offset = at;
+        let tag: [u8; 4] = bytes[at..at + 4].try_into().unwrap();
+        at += 4;
+        let mut blocks = Vec::new();
+        if &tag == b"KEND" {
+            assert_eq!(at + 4, bytes.len(), "the checksum ends the file");
+            chunks.push(Chunk {
+                tag,
+                offset,
+                blocks,
+            });
+            return chunks;
+        }
+        loop {
+            let block = length(at);
+            at += 4;
+            if block == 0 {
+                break;
+            }
+            blocks.push(block);
+            at += block;
+        }
+        chunks.push(Chunk {
+            tag,
+            offset,
+            blocks,
+        });
+    }
+}
+
+/// The offset of the first chunk tagged `tag` in a native file.
+fn chunk(bytes: &[u8], tag: &[u8; 4]) -> usize {
+    chunks(bytes)
+        .iter()
+        .find(|chunk| &chunk.tag == tag)
+        .expect("the file holds the chunk")
+        .offset
+}
+
+/// One chunk tagged `tag` of two blocks.
+fn unknown_chunk(tag: [u8; 4]) -> Vec<u8> {
+    let mut chunk = tag.to_vec();
+    for block in [&b"a newer"[..], b" field"] {
+        chunk.extend_from_slice(&(block.len() as u32).to_le_bytes());
+        chunk.extend_from_slice(block);
+    }
+    chunk.extend_from_slice(&0u32.to_le_bytes());
+    chunk
+}
+
+/// The `molecule` file with a chunk tagged `tag` before its first chunk,
+/// between its chunks, and before its end marker.
+fn with_unknown_chunks(tag: [u8; 4]) -> Vec<u8> {
+    let bytes = write(&perceived_molecule(), true);
+    let unknown = unknown_chunk(tag);
+    let mut places = [13, chunk(&bytes, b"pval"), bytes.len() - 8];
+    places.sort_unstable();
+    let mut file = Vec::new();
+    let mut start = 0;
+    for place in places {
+        file.extend_from_slice(&bytes[start..place]);
+        file.extend_from_slice(&unknown);
+        start = place;
+    }
+    file.extend_from_slice(&bytes[start..]);
+    resealed(file)
+}
+
+/// The `molecule` file with bytes a newer Kekule might write after the
+/// fields of its `MOLE` chunk, in a block of their own.
+fn with_trailing_bytes() -> Vec<u8> {
+    let bytes = write(&perceived_molecule(), true);
+    // The `MOLE` chunk ends with a zero length before the `pval` chunk.
+    let end = chunk(&bytes, b"pval") - 4;
+    let mut file = bytes[..end].to_vec();
+    let trailing = b"trailing";
+    file.extend_from_slice(&(trailing.len() as u32).to_le_bytes());
+    file.extend_from_slice(trailing);
+    file.extend_from_slice(&bytes[end..]);
+    resealed(file)
+}
+
+/// The start of a file of the pre-release format, which a reader refuses
+/// by its magic.
+fn pre_release() -> Vec<u8> {
+    let mut file = vec![0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
+    file.extend_from_slice(&10u32.to_le_bytes());
+    file.extend_from_slice(&[1, 0, 0, 0]);
+    file.extend_from_slice(&write(&perceived_molecule(), true)[13..]);
+    file
+}
+
+#[test]
+fn hand_built_files_read_as_stated() {
+    let molecule = write(&perceived_molecule(), true);
+    let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default());
+    for tag in [*b"xtra", *b"xTRA", *b"xxxx"] {
+        let decoded = read(&with_unknown_chunks(tag)).unwrap();
+        assert!(encode(&decoded, true) == molecule);
+    }
+    let error = read(&with_unknown_chunks(*b"Xtra")).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Unsupported);
+    assert_eq!(
+        error.detail(),
+        Some(&FormatErrorDetail::NativeChunk { tag: *b"Xtra" })
+    );
+    assert_eq!(
+        error.to_string(),
+        "Cannot parse the native input at byte 17. The input holds a \"Xtra\" chunk written by \
+         a newer Kekule. Update Kekule to read it."
+    );
+    let error = read(&pre_release()).unwrap_err();
+    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativePreRelease));
+    assert_eq!(
+        error.to_string(),
+        "Cannot parse the native input at byte 8. The input is in an early pre-release Kekule \
+         format that is no longer read."
+    );
 }
 
 // The objects the files hold.
@@ -734,7 +1079,7 @@ fn boltzmann_weights() -> Weights {
     Weights::boltzmann(&set, &key("energy"), Quantity::new(310.0, KELVIN)).unwrap()
 }
 
-/// Four geometries of a biased run in the isothermal-isobaric ensemble,
+/// Four geometries of a biased run in the canonical ensemble,
 /// sampled from step 500 on, weighted by their boost.
 fn bias_weights() -> Weights {
     let geometries = [0.5, 1.0, 1.5, 2.0].map(|seed| Geometry::new(positions(seed)));
@@ -750,11 +1095,7 @@ fn bias_weights() -> Weights {
             },
         )
         .unwrap();
-    let state = ThermodynamicState::isothermal_isobaric(
-        Quantity::new(300.0, KELVIN),
-        Quantity::new(1.013_25, BAR),
-    )
-    .unwrap();
+    let state = ThermodynamicState::canonical(Quantity::new(300.0, KELVIN)).unwrap();
     let sampling = Sampling::new(state)
         .with_from_step(500)
         .with_bias([key("boost")])
@@ -842,4 +1183,338 @@ REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
     }
     text.push_str("END\n");
     pdb::parse_str(&text, Default::default()).unwrap()
+}
+
+/// A molecule with every code of represented chemistry: every bond order,
+/// stereo element kind, carrier, orientation, and group kind, a radical with
+/// and without a spin, charges, an isotope, fixed hydrogens, and an atom
+/// map. Every CIP descriptor and the valence, ring, and aromaticity models
+/// the other files lack are installed by hand.
+fn coded_molecule() -> Molecule {
+    let skeleton = smiles::to_molecules(
+        "F/C=C/C=C\\C[C@H](Cl)[C@@H](Br)[C@](F)(I)C[S@@](=O)C/C=C/C/C=C\\[13CH2:4]CCCCC#N",
+    )
+    .unwrap()
+    .remove(0);
+    let carbon = Element::from_symbol("C").unwrap();
+    let other_neighbor = |atom: AtomId, except: AtomId| {
+        skeleton
+            .neighbors(atom)
+            .unwrap()
+            .find(|&neighbor| neighbor != except)
+    };
+    // The tail's last four single bonds between carbons that both have a
+    // further neighbor become axes.
+    let axes = skeleton
+        .bonds()
+        .filter(|(_, bond)| bond.order() == BondOrder::Single)
+        .filter(|(_, bond)| {
+            [bond.a(), bond.b()]
+                .iter()
+                .all(|&atom| skeleton.atom(atom).unwrap().element() == carbon)
+        })
+        .filter_map(|(id, bond)| {
+            let left = other_neighbor(bond.a(), bond.b())?;
+            let right = other_neighbor(bond.b(), bond.a())?;
+            Some((id, [left, right]))
+        })
+        .collect::<Vec<_>>();
+    let axes = &axes[axes.len() - 4..];
+    let mut editor = skeleton.clone().into_editor();
+    let orientations = [
+        None,
+        Some(AxisOrientation::Clockwise),
+        Some(AxisOrientation::CounterClockwise),
+        Some(AxisOrientation::Clockwise),
+    ];
+    for (&(axis, [left, right]), orientation) in axes.iter().zip(orientations) {
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
+                axis,
+                carriers: [StereoCarrier::Atom(left), StereoCarrier::Atom(right)],
+                orientation,
+            })))
+            .unwrap();
+    }
+    // One tetrahedral center and one double bond lose their orientation.
+    let elements = editor
+        .stereo_elements()
+        .map(|(id, element)| (id, element.clone()))
+        .collect::<Vec<_>>();
+    let tetrahedral = elements
+        .iter()
+        .filter(|(_, element)| matches!(element.kind, StereoElementKind::Tetrahedral(_)))
+        .map(|(id, _)| *id)
+        .collect::<Vec<_>>();
+    let double = elements
+        .iter()
+        .filter(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)))
+        .map(|(id, _)| *id)
+        .collect::<Vec<_>>();
+    let axial = elements
+        .iter()
+        .filter(|(_, element)| matches!(element.kind, StereoElementKind::Axis(_)))
+        .map(|(id, _)| *id)
+        .collect::<Vec<_>>();
+    assert_eq!((tetrahedral.len(), double.len(), axial.len()), (4, 4, 4));
+    for id in [tetrahedral[2], double[3]] {
+        let mut element = editor.stereo_element(id).unwrap().clone();
+        match &mut element.kind {
+            StereoElementKind::Tetrahedral(stereo) => stereo.orientation = None,
+            StereoElementKind::DoubleBond(stereo) => stereo.orientation = None,
+            _ => unreachable!("a tetrahedral center or a double bond"),
+        }
+        editor.replace_stereo_element(id, element).unwrap();
+    }
+    for (kind, members) in [
+        (StereoGroupKind::Absolute, vec![tetrahedral[0]]),
+        (StereoGroupKind::Relative, vec![tetrahedral[1]]),
+        (StereoGroupKind::Racemic, vec![tetrahedral[3], double[0]]),
+        (StereoGroupKind::And, vec![double[1], axial[0]]),
+        (StereoGroupKind::Or, vec![axial[1]]),
+    ] {
+        editor
+            .add_stereo_group(StereoGroup { kind, members })
+            .unwrap();
+    }
+    // Zero, quadruple, and dative bonds, charges, and radicals.
+    let rhenium = || Atom::new(Element::from_symbol("Re").unwrap());
+    let last = AtomId::new(skeleton.atom_count() as u32 - 1);
+    let first_metal = editor.add_atom(rhenium().with_formal_charge(-1)).unwrap();
+    editor.add_bond(last, first_metal, BondOrder::Zero).unwrap();
+    let second_metal = editor.add_atom(rhenium()).unwrap();
+    editor
+        .add_bond(first_metal, second_metal, BondOrder::Quadruple)
+        .unwrap();
+    let donor = editor
+        .add_atom(
+            Atom::new(Element::from_symbol("N").unwrap())
+                .with_formal_charge(1)
+                .with_hydrogens(ImplicitHydrogens::Fixed(3)),
+        )
+        .unwrap();
+    editor
+        .add_bond(donor, second_metal, BondOrder::Dative)
+        .unwrap();
+    for radical in [AtomRadical::new(1, Some(2)), AtomRadical::new(2, None)] {
+        let atom = editor
+            .add_atom(
+                Atom::new(carbon)
+                    .with_radical(radical)
+                    .with_hydrogens(ImplicitHydrogens::Fixed(2)),
+            )
+            .unwrap();
+        editor
+            .add_bond(second_metal, atom, BondOrder::Single)
+            .unwrap();
+    }
+    let mut molecule = editor.finish().unwrap();
+    let codes = molecule
+        .stereo_elements()
+        .map(|(_, element)| match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => {
+                format!("{:?} {:?}", stereo.orientation, stereo.carriers)
+            }
+            StereoElementKind::DoubleBond(stereo) => format!("{:?}", stereo.orientation),
+            StereoElementKind::Axis(stereo) => format!("{:?}", stereo.orientation),
+            _ => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    for code in [
+        "Clockwise",
+        "CounterClockwise",
+        "Together",
+        "Opposite",
+        "ImplicitHydrogen",
+        "ImplicitLonePair",
+    ] {
+        assert!(
+            codes.contains(code),
+            "no stereo element has {code}: {codes}"
+        );
+    }
+
+    let descriptors = [
+        (tetrahedral[0], StereoDescriptor::R),
+        (tetrahedral[1], StereoDescriptor::S),
+        (tetrahedral[2], StereoDescriptor::LowerR),
+        (tetrahedral[3], StereoDescriptor::LowerS),
+        (double[0], StereoDescriptor::E),
+        (double[1], StereoDescriptor::Z),
+        (double[2], StereoDescriptor::SeqCis),
+        (double[3], StereoDescriptor::SeqTrans),
+        (axial[0], StereoDescriptor::M),
+        (axial[1], StereoDescriptor::P),
+        (axial[2], StereoDescriptor::LowerM),
+        (axial[3], StereoDescriptor::LowerP),
+    ];
+    let atoms = molecule.atom_count();
+    let bonds = molecule.bond_count();
+    let perception = Perception::builder()
+        .with_valence(
+            ValenceModel::RdkitLike,
+            ValenceValidation::Permissive,
+            (0..atoms as u32)
+                .map(|atom| (AtomId::new(atom), 0))
+                .collect(),
+        )
+        .unwrap()
+        .with_rings(
+            RingMembership::from_flags(vec![false; atoms], vec![false; bonds]),
+            Some(RingBasisState::with_depth_first_fallback(
+                RingBasisModel::FiguerasSssrLike,
+                RingSet::from_rings(Vec::new()),
+            )),
+        )
+        .with_aromaticity(AromaticityModel::Mdl, Vec::new(), Vec::new())
+        .unwrap()
+        .with_cip_descriptors(descriptors.to_vec())
+        .unwrap()
+        .build();
+    molecule.install_perception(perception).unwrap();
+    let mut properties = molecule.properties_mut();
+    properties
+        .owner_mut()
+        .insert(key("checked"), PropertyValue::Bool(false))
+        .unwrap();
+    properties
+        .atoms_mut()
+        .set_value(
+            key("rank"),
+            AtomId::new(2),
+            Some(PropertyValue::Int(i64::MIN)),
+        )
+        .unwrap();
+    molecule
+}
+
+/// Butane with its first bond moved to the third carbon, so that carbon's
+/// bonds are not in ascending order, and real properties in units without
+/// a symbol and with a symbol the reader does not restore.
+fn rewired_molecule() -> Molecule {
+    let mut editor = smiles::to_molecules("CCCC")
+        .unwrap()
+        .remove(0)
+        .into_editor();
+    editor
+        .set_bond_endpoints(BondId::new(0), AtomId::new(0), AtomId::new(2))
+        .unwrap();
+    let mut molecule = editor.finish().unwrap();
+    let neighbors = molecule
+        .neighbors(AtomId::new(2))
+        .unwrap()
+        .collect::<Vec<_>>();
+    assert_eq!(neighbors, [1, 3, 0].map(AtomId::new));
+    let dimension = ANGSTROM.dimension();
+    let unnamed = Unit::new(dimension, 2.0 * ANGSTROM.scale(), None).unwrap();
+    let foreign = Unit::new(dimension, 3.0 * ANGSTROM.scale(), Some("3A")).unwrap();
+    let mut properties = molecule.properties_mut();
+    properties
+        .owner_mut()
+        .insert(key("spacing"), PropertyValue::real(1.5, unnamed).unwrap())
+        .unwrap();
+    properties
+        .atoms_mut()
+        .set_value(
+            key("reach"),
+            AtomId::new(2),
+            Some(PropertyValue::real(0.5, foreign).unwrap()),
+        )
+        .unwrap();
+    molecule
+}
+
+/// Methane with a string property longer than a block.
+fn long_string_molecule() -> Molecule {
+    let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+    let text = "0123456789abcdef".repeat(4_200);
+    molecule
+        .properties_mut()
+        .owner_mut()
+        .insert(key("notes"), PropertyValue::String(text))
+        .unwrap();
+    molecule
+}
+
+/// A topology of nine one-atom molecules, eight with each molecule class set
+/// explicitly, and of a chain whose residues have each residue class, all
+/// but one set explicitly.
+fn classified_topology() -> Topology {
+    let mut builder = TopologyBuilder::new();
+    let classes = [
+        MoleculeClass::Protein,
+        MoleculeClass::Dna,
+        MoleculeClass::Rna,
+        MoleculeClass::Carbohydrate,
+        MoleculeClass::Water,
+        MoleculeClass::Ion,
+        MoleculeClass::SmallMolecule,
+        MoleculeClass::Other,
+    ];
+    for (index, symbol) in ["C", "N", "O", "S", "P", "F", "Cl", "Br", "I"]
+        .into_iter()
+        .enumerate()
+    {
+        let molecule = smiles::to_molecules(symbol).unwrap().remove(0);
+        builder.add_molecule(molecule).unwrap();
+        if let Some(&class) = classes.get(index) {
+            builder
+                .set_molecule_class(
+                    kekule::topology::MoleculeDefinitionId::new(index as u32),
+                    class,
+                )
+                .unwrap();
+        }
+    }
+    let hierarchy = builder.hierarchy_mut();
+    let chain = hierarchy.add_chain("A", None).unwrap();
+    let classes = [
+        Some(ResidueClass::AminoAcid),
+        Some(ResidueClass::DnaNucleotide),
+        Some(ResidueClass::RnaNucleotide),
+        Some(ResidueClass::Carbohydrate),
+        Some(ResidueClass::Water),
+        Some(ResidueClass::Ion),
+        Some(ResidueClass::Other),
+        None,
+    ];
+    for (number, class) in classes.into_iter().enumerate() {
+        let residue = hierarchy
+            .add_residue(chain, "UNK", Some(number as i32 + 1), None, None)
+            .unwrap();
+        if let Some(class) = class {
+            hierarchy.set_residue_class(residue, class).unwrap();
+        }
+    }
+    builder.build().unwrap()
+}
+
+/// Two water geometries in a time order with times only, and a sampling
+/// record in the canonical ensemble without named columns.
+fn structure_set_times() -> StructureSet {
+    let geometries = [0.25, 0.5].map(|seed| Geometry::new(positions(seed)));
+    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
+    let times = Quantity::new(vec![0.0, 1.0], PICOSECOND);
+    set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None).unwrap())))
+        .unwrap();
+    let state = ThermodynamicState::canonical(Quantity::new(300.0, KELVIN)).unwrap();
+    set.set_sampling(Some(Sampling::new(state))).unwrap();
+    set
+}
+
+/// Two water geometries in a time order with steps only.
+fn structure_set_time_steps() -> StructureSet {
+    let geometries = [0.25, 0.5].map(|seed| Geometry::new(positions(seed)));
+    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
+    set.set_order(Some(Order::Time(
+        TimeAxis::new(None, Some(vec![5, 10])).unwrap(),
+    )))
+    .unwrap();
+    set
+}
+
+/// Log weights of one of two geometries, without a temperature.
+fn untempered_weights() -> Weights {
+    Weights::given(vec![Some(0.5), None], None).unwrap()
 }

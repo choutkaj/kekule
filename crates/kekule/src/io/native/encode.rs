@@ -1,8 +1,12 @@
-//! Native encoder: one object to a `Write` sink through a bounded staging
-//! buffer.
+//! Native encoder: one object to a `Write` sink, chunk by chunk, through a
+//! bounded staging buffer.
 
 use std::io::Write;
 
+use super::chunks::{
+    Tag, BLOCK_BYTES, CLST, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PVAL, REPT, SSET,
+    TOPO, WGHT,
+};
 use super::crc::Crc32;
 use super::{
     NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
@@ -12,8 +16,9 @@ use crate::diagnostics::{counted, DiagnosticKind, Format, FormatError};
 use crate::io::StructureInterpretationReport;
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
-    AtomRadical, AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Molecule,
-    StereoCarrier, StereoDescriptor, StereoElementKind, StereoGroupKind, TetrahedralOrientation,
+    AtomRadical, AxisOrientation, BondOrder, CipPerception, DoubleBondOrientation,
+    ImplicitHydrogens, Molecule, StereoCarrier, StereoDescriptor, StereoElementKind,
+    StereoGroupKind, TetrahedralOrientation,
 };
 use crate::perception::{
     aromaticity::AromaticityModel, conjugation::ConjugationModel, resonance::ResonanceModel,
@@ -32,14 +37,19 @@ use super::StructureSetDescription;
 use crate::clustering::Clustering;
 use crate::statistics::{WeightSource, Weights};
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
-use crate::units::{BaseDimension, Unit};
+use crate::units::{canonical_symbol, BaseDimension, Unit};
 
 mod report;
 
-/// The staging buffer size: output reaches the sink in chunks of this size.
-const STAGE_BYTES: usize = 64 * 1024;
+/// The most bytes the staging buffer holds.
+const BUFFER_BYTES: usize = 128 * 1024;
 
-pub(super) const END_MARKER: u32 = 0x444E_454B;
+/// Closed output reaches the sink once this many bytes are staged at the end
+/// of a chunk, and whenever a block fills. Below it, staged bytes, a chunk's
+/// tag, block length, and terminator, and one full block fit in
+/// [`BUFFER_BYTES`].
+const STAGE_BYTES: usize = BUFFER_BYTES - BLOCK_BYTES - 12;
+
 pub(super) const ABSENT_STRING: u32 = u32::MAX;
 
 pub(crate) fn write_native_to<'a>(
@@ -71,9 +81,13 @@ pub(crate) fn write_native_to<'a>(
     }
     let mut encoder = Encoder {
         sink: writer,
-        buffer: Vec::with_capacity(STAGE_BYTES),
+        buffer: Vec::with_capacity(BUFFER_BYTES),
         crc: Crc32::new(),
         perception: options.perception(),
+        block: None,
+        entry: None,
+        spare_entry: Vec::new(),
+        written: 0,
     };
     encoder.header(source.kind())?;
     match source.content {
@@ -84,27 +98,26 @@ pub(crate) fn write_native_to<'a>(
             encoder.structure(structure)?;
             encoder.report(report)?;
         }
-        NativeContent::StructureSet(set) => encoder.structure_set(set)?,
+        NativeContent::StructureSet(set) => encoder.structure_set(set, false)?,
         NativeContent::InterpretedStructureSet(set, reports) => {
-            encoder.structure_set(set)?;
-            encoder.reports(reports)?;
+            encoder.structure_set(set, true)?;
+            for report in reports {
+                encoder.report(report)?;
+            }
         }
         NativeContent::StructureSetDescription(description) => {
             encoder.structure_set_head(SetHead::of_description(description))?;
-            encoder.u8(GEOMETRIES_EXTERNAL)?;
+            encoder.chunk(GEXT, |_| Ok(()))?;
         }
-        NativeContent::Weights(weights) => encoder.weights(weights)?,
-        NativeContent::Clustering(clustering) => encoder.clustering(clustering)?,
+        NativeContent::Weights(weights) => encoder.chunk(WGHT, |e| e.weights(weights))?,
+        NativeContent::Clustering(clustering) => {
+            encoder.chunk(CLST, |e| e.clustering(clustering))?;
+        }
     }
     encoder.finish()
 }
 
-/// The geometries section's tag for geometries stored in the record.
-pub(super) const GEOMETRIES_INLINE: u8 = 0;
-/// The geometries section's tag for geometries stored elsewhere.
-pub(super) const GEOMETRIES_EXTERNAL: u8 = 1;
-
-/// The sections of a structure set record that describe its set, before the
+/// What a structure set record states about its set besides the
 /// geometries.
 struct SetHead<'a> {
     topology: &'a Topology,
@@ -113,10 +126,12 @@ struct SetHead<'a> {
     order: Option<&'a Order>,
     columns: &'a PropertyTable<GeometryIndex>,
     sampling: Option<&'a Sampling>,
+    /// Whether one report per geometry follows the geometries.
+    reports: bool,
 }
 
 impl<'a> SetHead<'a> {
-    fn of_set(set: &'a StructureSet) -> Self {
+    fn of_set(set: &'a StructureSet, reports: bool) -> Self {
         Self {
             topology: set.topology(),
             properties: set.properties(),
@@ -124,6 +139,7 @@ impl<'a> SetHead<'a> {
             order: set.order(),
             columns: set.columns(),
             sampling: set.sampling(),
+            reports,
         }
     }
 
@@ -135,6 +151,7 @@ impl<'a> SetHead<'a> {
             order: description.order(),
             columns: description.columns(),
             sampling: description.sampling(),
+            reports: false,
         }
     }
 }
@@ -148,15 +165,35 @@ pub(crate) fn write_native<'a>(
     Ok(bytes)
 }
 
+/// The encoder's output passes through `buffer`, which holds closed bytes
+/// and, inside a chunk, the open block: its length field at `block`, then
+/// its payload. A block closes when it holds [`BLOCK_BYTES`] and more payload
+/// follows, so block boundaries depend on the payload alone.
 struct Encoder<'w, W: Write> {
     sink: &'w mut W,
     buffer: Vec<u8>,
     crc: Crc32,
     perception: bool,
+    /// The position in `buffer` of the open block's length field, inside a
+    /// chunk.
+    block: Option<usize>,
+    /// The payload of an open entry, written with its length when the entry
+    /// closes. Buffered entries do not nest; a sized entry needs no buffer.
+    entry: Option<Vec<u8>>,
+    /// Storage of a closed entry, reused by the next.
+    spare_entry: Vec<u8>,
+    /// Payload bytes written so far, to check sized entries.
+    written: usize,
 }
 
 fn unrepresentable(message: impl Into<String>) -> FormatError {
     FormatError::write(Format::Native, DiagnosticKind::Unsupported, message)
+}
+
+/// The payload length of a unit entry with `symbol`: seven exponents, the
+/// scale, and the symbol.
+fn unit_length(symbol: Option<&str>) -> usize {
+    4 * BASE_DIMENSIONS.len() + 8 + 4 + symbol.map_or(0, str::len)
 }
 
 /// The stored length of `value`, which must be below [`ABSENT_STRING`].
@@ -170,6 +207,8 @@ fn string_length(value: &str) -> Result<u32> {
 type Result<T = ()> = std::result::Result<T, FormatError>;
 
 impl<W: Write> Encoder<'_, W> {
+    // Framing.
+
     fn flush_stage(&mut self) -> Result {
         self.crc.update(&self.buffer);
         self.sink
@@ -179,28 +218,107 @@ impl<W: Write> Encoder<'_, W> {
         Ok(())
     }
 
+    /// Writes `bytes` to the open entry, to the open chunk's blocks, or, for
+    /// the header and end marker, as they are.
     fn bytes(&mut self, bytes: &[u8]) -> Result {
-        if self.buffer.len() + bytes.len() > STAGE_BYTES {
-            self.flush_stage()?;
+        self.written += bytes.len();
+        if let Some(entry) = &mut self.entry {
+            entry.extend_from_slice(bytes);
+            return Ok(());
         }
-        if bytes.len() >= STAGE_BYTES {
-            self.crc.update(bytes);
-            return self
-                .sink
-                .write_all(bytes)
-                .map_err(|error| FormatError::sink(Format::Native, error));
+        let Some(start) = self.block else {
+            self.buffer.extend_from_slice(bytes);
+            return Ok(());
+        };
+        let room = BLOCK_BYTES - (self.buffer.len() - start - 4);
+        if bytes.len() <= room {
+            self.buffer.extend_from_slice(bytes);
+            return Ok(());
         }
-        self.buffer.extend_from_slice(bytes);
+        let (head, mut rest) = bytes.split_at(room);
+        self.buffer.extend_from_slice(head);
+        while !rest.is_empty() {
+            self.next_block()?;
+            let (head, tail) = rest.split_at(rest.len().min(BLOCK_BYTES));
+            self.buffer.extend_from_slice(head);
+            rest = tail;
+        }
         Ok(())
     }
 
-    /// Writes one record of `N` bytes.
-    fn record<const N: usize>(&mut self, record: [u8; N]) -> Result {
-        if self.buffer.len() + N > STAGE_BYTES {
+    /// Closes the full open block, sends everything staged to the sink, and
+    /// opens the next block.
+    fn next_block(&mut self) -> Result {
+        let start = self.block.expect("a block is open");
+        self.buffer[start..start + 4].copy_from_slice(&(BLOCK_BYTES as u32).to_le_bytes());
+        self.flush_stage()?;
+        self.block = Some(0);
+        self.buffer.extend_from_slice(&[0; 4]);
+        Ok(())
+    }
+
+    /// Writes one chunk: its tag, the payload `write` writes in blocks, and
+    /// the terminator.
+    fn chunk(&mut self, tag: Tag, write: impl FnOnce(&mut Self) -> Result) -> Result {
+        debug_assert!(self.block.is_none(), "chunks do not nest");
+        self.buffer.extend_from_slice(&tag);
+        self.block = Some(self.buffer.len());
+        self.buffer.extend_from_slice(&[0; 4]);
+        write(self)?;
+        let start = self.block.take().expect("the chunk's block is open");
+        let used = self.buffer.len() - start - 4;
+        if used == 0 {
+            // Only an empty chunk leaves its first block empty.
+            self.buffer.truncate(start);
+        } else {
+            self.buffer[start..start + 4].copy_from_slice(&(used as u32).to_le_bytes());
+        }
+        self.buffer.extend_from_slice(&[0; 4]);
+        if self.buffer.len() >= STAGE_BYTES {
             self.flush_stage()?;
         }
-        self.buffer.extend_from_slice(&record);
         Ok(())
+    }
+
+    /// Writes one entry: the length of what `write` writes, then those
+    /// bytes.
+    fn entry(&mut self, write: impl FnOnce(&mut Self) -> Result) -> Result {
+        debug_assert!(self.entry.is_none(), "entries do not nest");
+        self.entry = Some(std::mem::take(&mut self.spare_entry));
+        let written = write(self);
+        let mut payload = self.entry.take().expect("the entry is open");
+        written?;
+        let length = u32::try_from(payload.len())
+            .map_err(|_| unrepresentable("An entry is too long for the native format."))?;
+        self.u32(length)?;
+        self.bytes(&payload)?;
+        payload.clear();
+        self.spare_entry = payload;
+        Ok(())
+    }
+
+    /// Writes an entry whose payload, which `write` writes, is `length`
+    /// bytes long. The payload is not buffered, so sized entries nest and may
+    /// be large.
+    fn sized(&mut self, length: usize, write: impl FnOnce(&mut Self) -> Result) -> Result {
+        let stated = u32::try_from(length)
+            .map_err(|_| unrepresentable("An entry is too long for the native format."))?;
+        self.u32(stated)?;
+        let start = self.written;
+        write(self)?;
+        debug_assert_eq!(
+            self.written - start,
+            length,
+            "a sized entry states its length"
+        );
+        Ok(())
+    }
+
+    // Primitives.
+
+    /// Writes one record of `N` bytes.
+    fn record<const N: usize>(&mut self, record: [u8; N]) -> Result {
+        self.bytes(&record)
     }
 
     /// Writes each record of `records` in order.
@@ -264,7 +382,7 @@ impl<W: Write> Encoder<'_, W> {
         }
     }
 
-    fn bits(&mut self, flags: impl ExactSizeIterator<Item = bool>) -> Result {
+    fn bits(&mut self, flags: impl Iterator<Item = bool>) -> Result {
         let mut byte = 0u8;
         let mut filled = 0;
         for flag in flags {
@@ -309,6 +427,7 @@ impl<W: Write> Encoder<'_, W> {
         self.records(lists().flatten().map(u32::to_le_bytes))
     }
 
+    /// A counted list of IDs.
     fn ids(&mut self, ids: impl ExactSizeIterator<Item = u32>) -> Result {
         self.count(ids.len())?;
         self.records(ids.map(u32::to_le_bytes))
@@ -317,13 +436,11 @@ impl<W: Write> Encoder<'_, W> {
     fn header(&mut self, kind: NativeKind) -> Result {
         self.bytes(&NATIVE_MAGIC)?;
         self.u32(NATIVE_FORMAT_VERSION)?;
-        self.u8(kind.code())?;
-        self.u8(u8::from(self.perception && kind.stores_perception()))?;
-        self.u16(0)
+        self.u8(kind.code())
     }
 
     fn finish(mut self) -> Result {
-        self.u32(END_MARKER)?;
+        self.bytes(&KEND)?;
         self.flush_stage()?;
         let crc = self.crc.finish();
         self.sink
@@ -333,29 +450,40 @@ impl<W: Write> Encoder<'_, W> {
 
     // Molecules.
 
+    /// A molecule's `MOLE` chunk and its perception chunks.
     fn molecule(&mut self, molecule: &Molecule) -> Result {
+        self.chunk(MOLE, |e| e.represented(molecule))?;
+        self.perception(molecule.perception())
+    }
+
+    fn represented(&mut self, molecule: &Molecule) -> Result {
+        let atoms = || molecule.atoms().map(|(_, atom)| atom);
         self.count(molecule.atom_count())?;
-        for (_, atom) in molecule.atoms() {
-            self.u8(atom.element().atomic_number())?;
-            self.u16(atom.isotope().map_or(0, |isotope| isotope.get()))?;
-            self.bytes(&atom.formal_charge().to_le_bytes())?;
-            let (electrons, spin) = atom.radical().map_or((0, 0), radical_codes);
-            self.u8(electrons)?;
-            self.u8(spin)?;
-            let (kind, count) = match atom.hydrogens() {
+        self.records(atoms().map(|atom| [atom.element().atomic_number()]))?;
+        self.records(atoms().map(|atom| {
+            atom.isotope()
+                .map_or(0, |isotope| isotope.get())
+                .to_le_bytes()
+        }))?;
+        self.records(atoms().map(|atom| atom.formal_charge().to_le_bytes()))?;
+        let radicals = || atoms().map(|atom| atom.radical().map_or((0, 0), radical_codes));
+        self.records(radicals().map(|(electrons, _)| [electrons]))?;
+        self.records(radicals().map(|(_, spin)| [spin]))?;
+        let hydrogens = || {
+            atoms().map(|atom| match atom.hydrogens() {
                 ImplicitHydrogens::Inferred => (0, 0),
                 ImplicitHydrogens::Fixed(count) => (1, count),
-            };
-            self.u8(kind)?;
-            self.u8(count)?;
-            self.u32(atom.atom_map().map_or(0, |map| map.get()))?;
-        }
+            })
+        };
+        self.records(hydrogens().map(|(kind, _)| [kind]))?;
+        self.records(hydrogens().map(|(_, count)| [count]))?;
+        self.records(atoms().map(|atom| atom.atom_map().map_or(0, |map| map.get()).to_le_bytes()))?;
+
+        let bonds = || molecule.bonds().map(|(_, bond)| bond);
         self.count(molecule.bond_count())?;
-        for (_, bond) in molecule.bonds() {
-            self.u32(bond.a().raw())?;
-            self.u32(bond.b().raw())?;
-            self.u8(bond_order_code(bond.order))?;
-        }
+        self.records(bonds().map(|bond| bond.a().raw().to_le_bytes()))?;
+        self.records(bonds().map(|bond| bond.b().raw().to_le_bytes()))?;
+        self.records(bonds().map(|bond| [bond_order_code(bond.order)]))?;
         let adjacency = &molecule.graph().adjacency;
         if adjacency
             .iter()
@@ -364,29 +492,27 @@ impl<W: Write> Encoder<'_, W> {
             self.u8(0)?;
         } else {
             self.u8(1)?;
-            for bonds in adjacency {
-                for bond in bonds {
-                    self.u32(bond.raw())?;
-                }
-            }
+            self.records(
+                adjacency
+                    .iter()
+                    .flatten()
+                    .map(|bond| bond.raw().to_le_bytes()),
+            )?;
         }
+
         self.count(molecule.stereo_elements().count())?;
         for (_, element) in molecule.stereo_elements() {
             self.stereo_element(&element.kind)?;
         }
-        self.count(molecule.stereo_groups().count())?;
-        for (_, group) in molecule.stereo_groups() {
-            self.u8(group_kind_code(group.kind))?;
-            self.ids(group.members.iter().map(|member| member.raw()))?;
-        }
+        let groups = || molecule.stereo_groups().map(|(_, group)| group);
+        self.count(groups().count())?;
+        self.records(groups().map(|group| [group_kind_code(group.kind)]))?;
+        self.lists(|| groups().map(|group| group.members.iter().map(|member| member.raw())))?;
+
         let properties = molecule.properties();
         self.owner(properties.owner())?;
         self.table(properties.atoms())?;
-        self.table(properties.bonds())?;
-        if self.perception {
-            self.perception(molecule.perception())?;
-        }
-        Ok(())
+        self.table(properties.bonds())
     }
 
     fn carrier(&mut self, carrier: StereoCarrier) -> Result {
@@ -404,218 +530,292 @@ impl<W: Write> Encoder<'_, W> {
         match kind {
             StereoElementKind::Tetrahedral(stereo) => {
                 self.u8(0)?;
-                self.u32(stereo.center.raw())?;
-                for carrier in stereo.carriers {
-                    self.carrier(carrier)?;
-                }
-                self.u8(match stereo.orientation {
-                    None => 0,
-                    Some(TetrahedralOrientation::Clockwise) => 1,
-                    Some(TetrahedralOrientation::CounterClockwise) => 2,
+                self.entry(|e| {
+                    e.u32(stereo.center.raw())?;
+                    for carrier in stereo.carriers {
+                        e.carrier(carrier)?;
+                    }
+                    e.u8(match stereo.orientation {
+                        None => 0,
+                        Some(TetrahedralOrientation::Clockwise) => 1,
+                        Some(TetrahedralOrientation::CounterClockwise) => 2,
+                    })
                 })
             }
             StereoElementKind::DoubleBond(stereo) => {
                 self.u8(1)?;
-                self.u32(stereo.bond.raw())?;
-                self.u32(stereo.left.raw())?;
-                self.u32(stereo.right.raw())?;
-                self.carrier(stereo.left_carrier)?;
-                self.carrier(stereo.right_carrier)?;
-                self.u8(match stereo.orientation {
-                    None => 0,
-                    Some(DoubleBondOrientation::Together) => 1,
-                    Some(DoubleBondOrientation::Opposite) => 2,
+                self.entry(|e| {
+                    e.u32(stereo.bond.raw())?;
+                    e.u32(stereo.left.raw())?;
+                    e.u32(stereo.right.raw())?;
+                    e.carrier(stereo.left_carrier)?;
+                    e.carrier(stereo.right_carrier)?;
+                    e.u8(match stereo.orientation {
+                        None => 0,
+                        Some(DoubleBondOrientation::Together) => 1,
+                        Some(DoubleBondOrientation::Opposite) => 2,
+                    })
                 })
             }
             StereoElementKind::Axis(stereo) => {
                 self.u8(2)?;
-                self.u32(stereo.axis.raw())?;
-                for carrier in stereo.carriers {
-                    self.carrier(carrier)?;
-                }
-                self.u8(match stereo.orientation {
-                    None => 0,
-                    Some(AxisOrientation::Clockwise) => 1,
-                    Some(AxisOrientation::CounterClockwise) => 2,
+                self.entry(|e| {
+                    e.u32(stereo.axis.raw())?;
+                    for carrier in stereo.carriers {
+                        e.carrier(carrier)?;
+                    }
+                    e.u8(match stereo.orientation {
+                        None => 0,
+                        Some(AxisOrientation::Clockwise) => 1,
+                        Some(AxisOrientation::CounterClockwise) => 2,
+                    })
                 })
             }
         }
     }
 
+    /// The perception chunks: every installed section, or with perception
+    /// off only valence.
     fn perception(&mut self, perception: &Perception) -> Result {
-        let sections = [
-            perception.valence().is_some(),
-            perception.rings().is_some(),
-            perception.aromaticity().is_some(),
-            perception.conjugation().is_some(),
-            perception.resonance().is_some(),
-            perception.cip().is_some(),
-        ];
-        self.u8(sections
-            .iter()
-            .enumerate()
-            .fold(0, |mask, (bit, present)| mask | (u8::from(*present) << bit)))?;
         if let Some(valence) = perception.valence() {
-            self.u8(match valence.model() {
-                ValenceModel::RdkitLike => 0,
+            self.chunk(PVAL, |e| {
+                e.u8(match valence.model() {
+                    ValenceModel::RdkitLike => 0,
+                })?;
+                e.u16(valence.revision())?;
+                e.u8(match valence.validation() {
+                    ValenceValidation::Strict => 0,
+                    ValenceValidation::Permissive => 1,
+                })?;
+                e.count(valence.inferred_hydrogens().len())?;
+                e.records(
+                    valence
+                        .inferred_hydrogens()
+                        .map(|(atom, _)| atom.raw().to_le_bytes()),
+                )?;
+                e.records(valence.inferred_hydrogens().map(|(_, count)| [count]))
             })?;
-            self.u8(match valence.validation() {
-                ValenceValidation::Strict => 0,
-                ValenceValidation::Permissive => 1,
-            })?;
-            self.count(valence.inferred_hydrogens().count())?;
-            for (atom, count) in valence.inferred_hydrogens() {
-                self.u32(atom.raw())?;
-                self.u8(count)?;
-            }
+        }
+        if !self.perception {
+            return Ok(());
         }
         if let Some(rings) = perception.rings() {
-            let membership = rings.membership();
-            self.bits(membership.atom_flags().iter().copied())?;
-            self.bits(membership.bond_flags().iter().copied())?;
-            match rings.basis() {
-                None => self.u8(0)?,
-                Some(basis) => {
-                    self.u8(1)?;
-                    self.u8(match basis.model() {
-                        RingBasisModel::FiguerasSssrLike => 0,
-                    })?;
-                    self.bool(basis.used_depth_first_fallback())?;
-                    let rings = basis.ring_set().rings();
-                    self.count(rings.len())?;
-                    for ring in rings {
-                        self.ids(ring.atoms.iter().map(|atom| atom.raw()))?;
-                        self.ids(ring.bonds.iter().map(|bond| bond.raw()))?;
+            self.chunk(PRNG, |e| {
+                let membership = rings.membership();
+                e.bits(membership.atom_flags().iter().copied())?;
+                e.bits(membership.bond_flags().iter().copied())?;
+                match rings.basis() {
+                    None => e.u8(0),
+                    Some(basis) => {
+                        e.u8(1)?;
+                        e.u8(match basis.model() {
+                            RingBasisModel::FiguerasSssrLike => 0,
+                        })?;
+                        e.u16(basis.revision())?;
+                        e.bool(basis.used_depth_first_fallback())?;
+                        let rings = basis.ring_set().rings();
+                        e.count(rings.len())?;
+                        e.lists(|| {
+                            rings
+                                .iter()
+                                .map(|ring| ring.atoms.iter().map(|atom| atom.raw()))
+                        })?;
+                        e.lists(|| {
+                            rings
+                                .iter()
+                                .map(|ring| ring.bonds.iter().map(|bond| bond.raw()))
+                        })
                     }
                 }
-            }
+            })?;
         }
         if let Some(aromaticity) = perception.aromaticity() {
-            self.u8(match aromaticity.model() {
-                AromaticityModel::RdkitLike => 0,
-                AromaticityModel::Mdl => 1,
+            self.chunk(PARO, |e| {
+                e.u8(match aromaticity.model() {
+                    AromaticityModel::RdkitLike => 0,
+                    AromaticityModel::Mdl => 1,
+                })?;
+                e.u16(aromaticity.revision())?;
+                e.ids(aromaticity.atoms().map(|atom| atom.raw()))?;
+                e.ids(aromaticity.bonds().map(|bond| bond.raw()))
             })?;
-            self.ids(aromaticity.atoms().map(|atom| atom.raw()))?;
-            self.ids(aromaticity.bonds().map(|bond| bond.raw()))?;
         }
         if let Some(conjugation) = perception.conjugation() {
-            self.u8(match conjugation.model() {
-                ConjugationModel::RdkitLike => 0,
+            self.chunk(PCNJ, |e| {
+                e.u8(match conjugation.model() {
+                    ConjugationModel::RdkitLike => 0,
+                })?;
+                e.u16(conjugation.revision())?;
+                e.ids(conjugation.atoms().map(|atom| atom.raw()))?;
+                e.ids(conjugation.bonds().map(|bond| bond.raw()))
             })?;
-            self.ids(conjugation.atoms().map(|atom| atom.raw()))?;
-            self.ids(conjugation.bonds().map(|bond| bond.raw()))?;
         }
         if let Some(resonance) = perception.resonance() {
-            self.u8(match resonance.model() {
-                ResonanceModel::ChargeMoves => 0,
+            self.chunk(PRES, |e| {
+                e.u8(match resonance.model() {
+                    ResonanceModel::ChargeMoves => 0,
+                })?;
+                e.u16(resonance.revision())?;
+                let groups = resonance.groups();
+                e.count(groups.len())?;
+                e.lists(|| {
+                    groups
+                        .iter()
+                        .map(|group| group.atoms.iter().map(|atom| atom.raw()))
+                })?;
+                e.lists(|| {
+                    groups
+                        .iter()
+                        .map(|group| group.bonds.iter().map(|bond| bond.raw()))
+                })
             })?;
-            self.count(resonance.groups().len())?;
-            for group in resonance.groups() {
-                self.ids(group.atoms.iter().map(|atom| atom.raw()))?;
-                self.ids(group.bonds.iter().map(|bond| bond.raw()))?;
-            }
         }
         if let Some(cip) = perception.cip() {
-            self.count(cip.cip_descriptors().count())?;
-            for (element, descriptor) in cip.cip_descriptors() {
-                self.u32(element.raw())?;
-                self.u8(descriptor_code(descriptor))?;
-            }
+            self.chunk(PCIP, |e| e.cip(cip))?;
         }
         Ok(())
+    }
+
+    fn cip(&mut self, cip: &CipPerception) -> Result {
+        self.u16(cip.revision())?;
+        self.count(cip.cip_descriptors().len())?;
+        self.records(
+            cip.cip_descriptors()
+                .map(|(element, _)| element.raw().to_le_bytes()),
+        )?;
+        self.records(
+            cip.cip_descriptors()
+                .map(|(_, descriptor)| [descriptor_code(descriptor)]),
+        )
     }
 
     // Properties.
 
+    /// A unit as an entry: its dimension, scale, and the symbol the reader
+    /// restores, if any.
     fn unit(&mut self, unit: Unit) -> Result {
-        let dimension = unit.dimension();
-        for base in BASE_DIMENSIONS {
-            self.i32(dimension.exponent(base))?;
-        }
-        self.f64(unit.scale())?;
-        self.opt_str(unit.symbol())
+        let symbol = canonical_symbol(unit);
+        self.sized(unit_length(symbol), |e| {
+            let dimension = unit.dimension();
+            for base in BASE_DIMENSIONS {
+                e.i32(dimension.exponent(base))?;
+            }
+            e.f64(unit.scale())?;
+            e.opt_str(symbol)
+        })
     }
 
+    /// Owner values: each a key, a type, and the value as an entry.
     fn owner(&mut self, owner: &OwnerProperties) -> Result {
         self.count(owner.len())?;
         for (key, value) in owner.iter() {
             self.str(key.as_str())?;
-            match value {
-                PropertyValue::Bool(value) => {
-                    self.u8(0)?;
-                    self.bool(*value)?;
-                }
-                PropertyValue::Int(value) => {
-                    self.u8(1)?;
-                    self.i64(*value)?;
-                }
+            let (code, length) = match value {
+                PropertyValue::Bool(_) => (0, 1),
+                PropertyValue::Int(_) => (1, 8),
+                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(canonical_symbol(*unit))),
+                PropertyValue::String(value) => (3, 4 + value.len()),
+            };
+            self.u8(code)?;
+            self.sized(length, |e| match value {
+                PropertyValue::Bool(value) => e.bool(*value),
+                PropertyValue::Int(value) => e.i64(*value),
                 PropertyValue::Real { value, unit } => {
-                    self.u8(2)?;
-                    self.f64(*value)?;
-                    self.unit(*unit)?;
+                    e.f64(*value)?;
+                    e.unit(*unit)
                 }
-                PropertyValue::String(value) => {
-                    self.u8(3)?;
-                    self.str(value)?;
-                }
-            }
+                PropertyValue::String(value) => e.str(value),
+            })?;
         }
         Ok(())
     }
 
+    /// A property table: its rows, then each column as a key, a type, and
+    /// the column as an entry.
     fn table<R: PropertyRow>(&mut self, table: &PropertyTable<R>) -> Result {
-        self.count(table.len())?;
+        let rows = table.len();
+        self.count(rows)?;
         self.count(table.iter().len())?;
+        let flags = rows.div_ceil(8);
         for (key, column) in table.iter() {
             self.str(key.as_str())?;
-            match column {
+            let (code, length) = match column {
+                PropertyColumn::Bool(values) => (0, flags + values.iter().flatten().count()),
+                PropertyColumn::Int(values) => (1, flags + 8 * values.iter().flatten().count()),
+                PropertyColumn::Real { unit, values } => (
+                    2,
+                    4 + unit_length(canonical_symbol(*unit))
+                        + flags
+                        + 8 * values.iter().flatten().count(),
+                ),
+                PropertyColumn::String(values) => (
+                    3,
+                    flags
+                        + values
+                            .iter()
+                            .flatten()
+                            .map(|value| 4 + value.len())
+                            .sum::<usize>(),
+                ),
+            };
+            self.u8(code)?;
+            self.sized(length, |e| match column {
                 PropertyColumn::Bool(values) => {
-                    self.u8(0)?;
-                    self.bits(values.iter().map(Option::is_some))?;
+                    e.bits(values.iter().map(Option::is_some))?;
                     for value in values.iter().flatten() {
-                        self.bool(*value)?;
+                        e.bool(*value)?;
                     }
+                    Ok(())
                 }
                 PropertyColumn::Int(values) => {
-                    self.u8(1)?;
-                    self.bits(values.iter().map(Option::is_some))?;
-                    for value in values.iter().flatten() {
-                        self.i64(*value)?;
-                    }
+                    e.bits(values.iter().map(Option::is_some))?;
+                    e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
                 }
                 PropertyColumn::Real { unit, values } => {
-                    self.u8(2)?;
-                    self.unit(*unit)?;
-                    self.bits(values.iter().map(Option::is_some))?;
-                    for value in values.iter().flatten() {
-                        self.f64(*value)?;
-                    }
+                    e.unit(*unit)?;
+                    e.bits(values.iter().map(Option::is_some))?;
+                    e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
                 }
                 PropertyColumn::String(values) => {
-                    self.u8(3)?;
-                    self.bits(values.iter().map(Option::is_some))?;
+                    e.bits(values.iter().map(Option::is_some))?;
                     for value in values.iter().flatten() {
-                        self.str(value)?;
+                        e.str(value)?;
                     }
+                    Ok(())
                 }
-            }
+            })?;
         }
         Ok(())
     }
 
     // Topology.
 
+    /// A topology's molecule definitions and its `TOPO` chunk.
     fn topology(&mut self, topology: &Topology) -> Result {
-        self.count(topology.definition_count())?;
         for definition in topology.definitions() {
             self.molecule(definition.molecule())?;
-            self.u8(molecule_class_code(definition.class()))?;
-            self.bool(topology.definition_class_is_explicit(definition.id()))?;
         }
+        self.chunk(TOPO, |e| e.topology_record(topology))
+    }
+
+    fn topology_record(&mut self, topology: &Topology) -> Result {
+        self.count(topology.definition_count())?;
+        self.records(
+            topology
+                .definitions()
+                .map(|definition| [molecule_class_code(definition.class())]),
+        )?;
+        self.bits(
+            topology
+                .definitions()
+                .map(|definition| topology.definition_class_is_explicit(definition.id())),
+        )?;
         self.count(topology.instance_count())?;
-        for instance in topology.instances() {
-            self.u32(instance.definition_id().raw())?;
-        }
+        self.records(
+            topology
+                .instances()
+                .map(|instance| instance.definition_id().raw().to_le_bytes()),
+        )?;
         let instance_order = topology
             .instances()
             .flat_map(|instance| {
@@ -630,10 +830,7 @@ impl<W: Write> Encoder<'_, W> {
             self.u8(0)?;
         } else {
             self.u8(1)?;
-            for atom in topology.atom_ids() {
-                self.u32(atom.instance().raw())?;
-                self.u32(atom.atom().raw())?;
-            }
+            self.records(topology.atom_ids().iter().map(|atom| instance_atom(*atom)))?;
         }
         let chains = || topology.chains();
         self.count(chains().len())?;
@@ -679,12 +876,7 @@ impl<W: Write> Encoder<'_, W> {
         })?;
         let atoms = hierarchy.site_atom_ids();
         self.count(atoms.len())?;
-        self.records(atoms.iter().map(|atom| {
-            let mut record = [0; 8];
-            record[..4].copy_from_slice(&atom.instance().raw().to_le_bytes());
-            record[4..].copy_from_slice(&atom.atom().raw().to_le_bytes());
-            record
-        }))?;
+        self.records(atoms.iter().map(|atom| instance_atom(*atom)))?;
         let rows = hierarchy.metadata_rows();
         let metadata = hierarchy
             .site_metadata_keys()
@@ -747,7 +939,7 @@ impl<W: Write> Encoder<'_, W> {
 
     fn structure(&mut self, structure: &Structure) -> Result {
         self.topology(structure.topology())?;
-        self.geometry(structure)
+        self.chunk(GEOM, |e| e.geometry(structure))
     }
 
     /// One geometry: its positions, cell, site values, properties,
@@ -776,20 +968,21 @@ impl<W: Write> Encoder<'_, W> {
 
     // Structure sets.
 
-    fn structure_set(&mut self, set: &StructureSet) -> Result {
-        self.structure_set_head(SetHead::of_set(set))?;
-        self.geometries(set.iter().map(GeometryView::payload))
-    }
-
-    fn reports(&mut self, reports: &[StructureInterpretationReport]) -> Result {
-        for report in reports {
-            self.report(report)?;
+    fn structure_set(&mut self, set: &StructureSet, reports: bool) -> Result {
+        self.structure_set_head(SetHead::of_set(set, reports))?;
+        for geometry in set.iter().map(GeometryView::payload) {
+            self.chunk(GEOM, |e| e.geometry(geometry))?;
         }
         Ok(())
     }
 
+    /// A structure set's topology and its `SSET` chunk.
     fn structure_set_head(&mut self, head: SetHead<'_>) -> Result {
         self.topology(head.topology)?;
+        self.chunk(SSET, |e| e.set_record(&head))
+    }
+
+    fn set_record(&mut self, head: &SetHead<'_>) -> Result {
         self.owner(head.properties)?;
         self.count(head.geometry_count)?;
         match head.order {
@@ -807,17 +1000,13 @@ impl<W: Write> Encoder<'_, W> {
                     None => self.u8(0)?,
                     Some(steps) => {
                         self.u8(1)?;
-                        for step in steps {
-                            self.u64(*step)?;
-                        }
+                        self.records(steps.iter().map(|step| step.to_le_bytes()))?;
                     }
                 }
             }
             Some(Order::Step(steps)) => {
                 self.u8(2)?;
-                for step in steps {
-                    self.u64(*step)?;
-                }
+                self.records(steps.iter().map(|step| step.to_le_bytes()))?;
             }
             Some(Order::Coordinate { unit, values }) => {
                 self.u8(3)?;
@@ -827,12 +1016,13 @@ impl<W: Write> Encoder<'_, W> {
         }
         self.table(head.columns)?;
         match head.sampling {
-            None => self.u8(0),
+            None => self.u8(0)?,
             Some(sampling) => {
                 self.u8(1)?;
-                self.sampling(sampling)
+                self.sampling(sampling)?;
             }
         }
+        self.bool(head.reports)
     }
 
     /// A set's sampling record: the state, the first step, and the named
@@ -872,10 +1062,14 @@ impl<W: Write> Encoder<'_, W> {
                 self.thermodynamic_state(state)?;
             }
         }
-        for log_weight in weights.log_weights() {
-            self.opt_f64(*log_weight)?;
-        }
-        Ok(())
+        let log_weights = weights.log_weights();
+        self.bits(log_weights.iter().map(Option::is_some))?;
+        self.records(
+            log_weights
+                .iter()
+                .flatten()
+                .map(|value| value.to_le_bytes()),
+        )
     }
 
     /// A clustering: the geometry count, the cluster count, an optional
@@ -883,14 +1077,10 @@ impl<W: Write> Encoder<'_, W> {
     fn clustering(&mut self, clustering: &Clustering) -> Result {
         self.count(clustering.len())?;
         self.count(clustering.cluster_count())?;
-        for cluster in clustering.assignments() {
-            match cluster {
-                None => self.u8(0)?,
-                Some(cluster) => {
-                    self.u8(1)?;
-                    self.count(*cluster)?;
-                }
-            }
+        let assignments = clustering.assignments();
+        self.bits(assignments.iter().map(Option::is_some))?;
+        for cluster in assignments.iter().flatten() {
+            self.count(*cluster)?;
         }
         for representative in clustering.representatives() {
             self.count(*representative)?;
@@ -904,20 +1094,8 @@ impl<W: Write> Encoder<'_, W> {
         self.opt_f64(state.pressure().map(|pressure| *pressure.value()))
     }
 
-    /// The inline geometries section: each geometry in set order.
-    fn geometries<'g>(&mut self, geometries: impl Iterator<Item = &'g Geometry>) -> Result {
-        self.u8(GEOMETRIES_INLINE)?;
-        for geometry in geometries {
-            self.geometry(geometry)?;
-        }
-        Ok(())
-    }
-
     fn f64s(&mut self, values: &[f64]) -> Result {
-        for value in values {
-            self.f64(*value)?;
-        }
-        Ok(())
+        self.records(values.iter().map(|value| value.to_le_bytes()))
     }
 
     fn opt_f64(&mut self, value: Option<f64>) -> Result {
@@ -928,6 +1106,11 @@ impl<W: Write> Encoder<'_, W> {
                 self.f64(value)
             }
         }
+    }
+
+    /// One structure interpretation report as its `REPT` chunk.
+    fn report(&mut self, report: &StructureInterpretationReport) -> Result {
+        self.chunk(REPT, |e| e.report_record(report))
     }
 }
 
@@ -947,6 +1130,14 @@ fn xyz(x: f64, y: f64, z: f64) -> [u8; 24] {
     record[..8].copy_from_slice(&x.to_le_bytes());
     record[8..16].copy_from_slice(&y.to_le_bytes());
     record[16..].copy_from_slice(&z.to_le_bytes());
+    record
+}
+
+/// An instance atom as its instance and local atom ID.
+fn instance_atom(atom: crate::topology::InstanceAtomId) -> [u8; 8] {
+    let mut record = [0; 8];
+    record[..4].copy_from_slice(&atom.instance().raw().to_le_bytes());
+    record[4..].copy_from_slice(&atom.atom().raw().to_le_bytes());
     record
 }
 

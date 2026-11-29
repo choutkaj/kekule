@@ -105,6 +105,7 @@ pub fn perceive_conjugation(
         .collect();
     mol.perception.conjugation = Some(ConjugationPerception {
         model,
+        revision: model.revision(),
         atoms,
         bonds,
     });

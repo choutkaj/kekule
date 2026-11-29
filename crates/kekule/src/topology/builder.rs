@@ -500,34 +500,10 @@ impl TopologyBuilder {
     /// - [`TopologyBuildError::Property`] when staged property rows do not fit the
     ///   published dimensions.
     pub fn build(self) -> Result<Topology, TopologyBuildError> {
-        self.publish(true)
+        self.publish()
     }
 
-    /// Publishes like [`Self::build`] but keeps the classes already set on
-    /// staged definitions and hierarchy residues instead of classifying, for
-    /// exact reconstruction of a stored topology.
-    pub(super) fn build_restored(self) -> Result<Topology, TopologyBuildError> {
-        self.publish(false)
-    }
-
-    pub(super) fn set_restored_molecule_class(
-        &mut self,
-        definition: MoleculeDefinitionId,
-        class: MoleculeClass,
-        explicit: bool,
-    ) -> Result<(), TopologyBuildError> {
-        let stored = self
-            .definitions
-            .get_mut(definition.index())
-            .ok_or(TopologyBuildError::InvalidMoleculeDefinitionId(definition))?;
-        stored.class = class;
-        if explicit {
-            self.molecule_class_overrides.insert(definition, class);
-        }
-        Ok(())
-    }
-
-    fn publish(mut self, classify: bool) -> Result<Topology, TopologyBuildError> {
+    fn publish(mut self) -> Result<Topology, TopologyBuildError> {
         if self.instances.is_empty() {
             return Err(TopologyBuildError::NoMoleculeInstances);
         }
@@ -566,36 +542,29 @@ impl TopologyBuilder {
             }
         }
 
-        let hierarchy = if classify {
-            self.invalidate_changed_hierarchy_classes();
-            let (mut hierarchy, lookup) = self.hierarchy.into_parts();
-            self.preserved_residue_classes
-                .extend(hierarchy.residue_ids().filter_map(|id| {
-                    hierarchy
-                        .explicit_residue_class(id)
-                        .map(|class| (id, class))
-                }));
-            super::classification::finalize(
-                &mut self.definitions,
-                &mut hierarchy,
-                super::classification::Classification {
-                    instances: &self.instances,
-                    site_of: &|atom| lookup.get(&atom).copied(),
-                    molecule_overrides: &self.molecule_class_overrides,
-                    preserved_molecule_classes: &self.preserved_molecule_classes,
-                    appended_instances_start: self
-                        .source_hierarchy
-                        .as_ref()
-                        .map(|_| self.source_instance_count),
-                    residues: super::classification::ResiduePlan::All(
-                        &self.preserved_residue_classes,
-                    ),
-                },
-            );
-            hierarchy
-        } else {
-            self.hierarchy.into_parts().0
-        };
+        self.invalidate_changed_hierarchy_classes();
+        let (mut hierarchy, lookup) = self.hierarchy.into_parts();
+        self.preserved_residue_classes
+            .extend(hierarchy.residue_ids().filter_map(|id| {
+                hierarchy
+                    .explicit_residue_class(id)
+                    .map(|class| (id, class))
+            }));
+        super::classification::finalize(
+            &mut self.definitions,
+            &mut hierarchy,
+            super::classification::Classification {
+                instances: &self.instances,
+                site_of: &|atom| lookup.get(&atom).copied(),
+                molecule_overrides: &self.molecule_class_overrides,
+                preserved_molecule_classes: &self.preserved_molecule_classes,
+                appended_instances_start: self
+                    .source_hierarchy
+                    .as_ref()
+                    .map(|_| self.source_instance_count),
+                residues: super::classification::ResiduePlan::All(&self.preserved_residue_classes),
+            },
+        );
 
         let dimensions = [
             self.instances.len(),

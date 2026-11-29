@@ -119,3 +119,20 @@ fn dalton_is_molar_mass_and_composes_coherently() {
         assert!((factor - 1.0).abs() <= 4.0 * f64::EPSILON);
     }
 }
+
+#[test]
+fn unit_constants_are_distinct_and_their_own_canonical_symbol() {
+    for (index, unit) in NAMED_UNITS.iter().enumerate() {
+        assert!(
+            NAMED_UNITS[..index].iter().all(|other| other != unit),
+            "{unit} equals an earlier unit constant"
+        );
+        assert_eq!(canonical_symbol(*unit), unit.symbol());
+    }
+    let unnamed = Unit::new(NANOMETER.dimension(), NANOMETER.scale(), None).unwrap();
+    assert_eq!(canonical_symbol(unnamed), Some("nm"));
+    let foreign = Unit::new(NANOMETER.dimension(), NANOMETER.scale(), Some("nmx")).unwrap();
+    assert_eq!(canonical_symbol(foreign), Some("nm"));
+    let other = Unit::new(NANOMETER.dimension(), 2.0 * NANOMETER.scale(), Some("2nm")).unwrap();
+    assert_eq!(canonical_symbol(other), None);
+}

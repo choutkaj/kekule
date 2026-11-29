@@ -15,8 +15,10 @@ pub fn write<'a>(
     crate::io::write_native(source, options)
 }
 
-/// Encodes one object into `writer`, staging output through a fixed
-/// 64 KiB buffer rather than holding the whole encoding.
+/// Encodes one object into `writer`, staging output through a buffer of
+/// at most 128 KiB, plus the entry being written for a stereo element,
+/// issue, alternate-location decision, polymer entity, or assembly, rather
+/// than holding the whole encoding.
 ///
 /// # Errors
 ///
@@ -24,7 +26,8 @@ pub fn write<'a>(
 /// [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io) when
 /// `writer` fails, or
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
-/// when a list or string is too long for its 32-bit length field.
+/// when a list or string is too long for its 32-bit length field, or an
+/// unrecognized issue holds fields that decode as its kind.
 pub fn write_to<'a>(
     writer: &mut impl std::io::Write,
     source: impl Into<NativeSource<'a>>,
@@ -42,15 +45,20 @@ pub fn write_to<'a>(
 /// [`Format::Native`](crate::diagnostics::Format::Native) with a
 /// [`byte_offset`](FormatError::byte_offset):
 /// [`DiagnosticKind::Syntax`](crate::diagnostics::DiagnosticKind::Syntax)
-/// for truncated input or wrong magic bytes,
+/// for truncated or damaged framing or wrong magic bytes,
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
-/// with [`FormatErrorDetail::NativeVersion`](crate::diagnostics::FormatErrorDetail::NativeVersion)
-/// for a format version outside
-/// [`NATIVE_FORMAT_OLDEST`](crate::native::NATIVE_FORMAT_OLDEST)`..=`[`NATIVE_FORMAT_VERSION`](crate::native::NATIVE_FORMAT_VERSION),
+/// for what only a newer Kekule wrote: a format version above
+/// [`NATIVE_FORMAT_VERSION`](crate::native::NATIVE_FORMAT_VERSION)
+/// ([`FormatErrorDetail::NativeVersion`](crate::diagnostics::FormatErrorDetail::NativeVersion)),
+/// an unknown critical chunk
+/// ([`FormatErrorDetail::NativeChunk`](crate::diagnostics::FormatErrorDetail::NativeChunk)),
+/// or an unknown object kind, and for the pre-release format
+/// ([`FormatErrorDetail::NativePreRelease`](crate::diagnostics::FormatErrorDetail::NativePreRelease)),
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
 /// when `options` is exceeded, and `InvalidValue`, `InvalidReference`,
 /// `Inconsistent`, or `Chemistry` when stored values do not reconstruct
-/// a valid owner or the checksum does not match.
+/// a valid owner or the checksum does not match. Stored perception that does
+/// not fit the decoded molecule is discarded, never failing the read.
 pub fn read(
     mut reader: impl std::io::Read,
     options: NativeReadOptions,

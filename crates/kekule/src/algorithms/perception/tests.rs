@@ -767,3 +767,65 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         Some(0)
     );
 }
+
+#[test]
+fn default_section_checks_reject_other_models_policies_and_revisions() {
+    use super::{default_ring_set, has_default_aromaticity, has_default_valence};
+    use crate::molecule::{PerceptionSection, RingBasisState};
+
+    let mut perceived = read_smiles("c1ccccc1O").expect("smiles should parse");
+    perceived.perceive().expect("phenol perception");
+    let perception = perceived.perception();
+    assert!(has_default_valence(perception));
+    assert!(has_default_aromaticity(perception));
+    assert!(default_ring_set(perception).is_some());
+
+    for section in [
+        PerceptionSection::Valence,
+        PerceptionSection::Rings,
+        PerceptionSection::Aromaticity,
+    ] {
+        for revision in [0, u16::MAX] {
+            let mut stored = perception.clone();
+            stored.set_revision(section, revision);
+            assert_eq!(
+                has_default_valence(&stored),
+                section != PerceptionSection::Valence
+            );
+            assert_eq!(
+                default_ring_set(&stored).is_some(),
+                section != PerceptionSection::Rings
+            );
+            assert_eq!(
+                has_default_aromaticity(&stored),
+                section != PerceptionSection::Aromaticity
+            );
+        }
+    }
+
+    let rings = perception.rings().expect("rings perceived");
+    let fallback = Perception::builder()
+        .with_rings(
+            rings.membership().clone(),
+            Some(RingBasisState::with_depth_first_fallback(
+                RingBasisModel::FiguerasSssrLike,
+                rings.ring_set().expect("ring set perceived").clone(),
+            )),
+        )
+        .build();
+    assert!(default_ring_set(&fallback).is_none());
+
+    let mut permissive = read_smiles("c1ccccc1O").expect("smiles should parse");
+    valence_api::perceive_valence(
+        &mut permissive,
+        ValenceModel::RdkitLike,
+        ValenceOptions::default().with_validation(ValenceValidation::Permissive),
+    )
+    .expect("permissive valence");
+    assert!(!has_default_valence(permissive.perception()));
+
+    let mut mdl = read_smiles("c1ccccc1O").expect("smiles should parse");
+    aromaticity_api::perceive_aromaticity(&mut mdl, AromaticityModel::Mdl, Default::default())
+        .expect("MDL aromaticity");
+    assert!(!has_default_aromaticity(mdl.perception()));
+}

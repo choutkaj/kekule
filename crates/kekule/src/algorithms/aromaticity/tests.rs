@@ -337,4 +337,35 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
     }
 }
 
+#[test]
+fn aromaticity_reperceives_a_ring_basis_of_another_revision() {
+    let mut molecule = crate::test_fixtures::read_smiles("c1ccc2ccccc2c1").expect("parses");
+    let options = RingPerceptionOptions::for_molecule(&molecule);
+    perceive_rings(&mut molecule, options).expect("rings perceive");
+    molecule
+        .perception
+        .set_revision(PerceptionSection::Rings, 0);
+
+    perceive_aromaticity(
+        &mut molecule,
+        AromaticityModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("aromaticity perceives");
+
+    let basis = molecule
+        .perception()
+        .rings()
+        .and_then(RingPerception::basis)
+        .expect("basis installed");
+    assert_eq!(
+        basis.revision(),
+        RingBasisModel::FiguerasSssrLike.revision()
+    );
+    assert_eq!(
+        molecule.perception().aromaticity().map(|a| a.atoms().len()),
+        Some(10)
+    );
+}
+
 mod fused;

@@ -18,6 +18,9 @@ use crate::molecule::AtomId;
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
 
+/// The last issue kind this Kekule knows.
+pub(super) const LAST_ISSUE_KIND: u16 = 52;
+
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
     pub(super) fn packed(&mut self, count: usize) -> Result<Vec<u64>> {
@@ -131,7 +134,12 @@ impl<R: Read> Decoder<'_, R> {
     /// values and one index per row; absent values are rejected when
     /// `required`.
     fn dictionary_column(&mut self, rows: usize, required: bool) -> Result<Dictionary> {
-        let count = self.count(rows, Resource::Values)?;
+        let count = self.u32()? as usize;
+        if count > rows {
+            return Err(self.invalid(format!(
+                "A string column of {rows} rows has {count} distinct values."
+            )));
+        }
         let table = self.strings(count, required)?;
         let indices = self.packed(rows)?;
         if let Some(index) = indices.iter().find(|&&index| index >= count as u64) {
@@ -226,24 +234,11 @@ impl<R: Read> Decoder<'_, R> {
             counts;
         let ignored_coordinate_models = self.str_list()?;
         let instances = self.instance_provenance()?;
-        let count = self.items()?;
-        let mut coordination = Vec::with_capacity(count.min(super::CHUNK_BYTES));
-        for _ in 0..count {
-            let atoms = [
-                InstanceAtomId::from_bits(self.u64()?),
-                InstanceAtomId::from_bits(self.u64()?),
-            ];
-            coordination.push(CoordinationProvenance {
-                atoms,
-                connection_id: self.opt_str()?,
-                connection_type: self.str()?,
-                source_line: self.opt_usize()?,
-            });
-        }
+        let coordination = self.coordination()?;
         let count = self.items()?;
         let mut alternate_locations = Vec::with_capacity(count.min(super::CHUNK_BYTES));
         for _ in 0..count {
-            alternate_locations.push(self.alternate_location()?);
+            alternate_locations.push(self.entry(Self::alternate_location)?);
         }
         let count = self.items()?;
         let mut issues = Vec::with_capacity(count.min(super::CHUNK_BYTES));
@@ -253,12 +248,12 @@ impl<R: Read> Decoder<'_, R> {
         let count = self.items()?;
         let mut polymer_entities = Vec::with_capacity(count.min(super::CHUNK_BYTES));
         for _ in 0..count {
-            polymer_entities.push(self.polymer_entity()?);
+            polymer_entities.push(self.entry(Self::polymer_entity)?);
         }
         let count = self.items()?;
         let mut assemblies = Vec::with_capacity(count.min(super::CHUNK_BYTES));
         for _ in 0..count {
-            assemblies.push(self.assembly()?);
+            assemblies.push(self.entry(Self::assembly)?);
         }
         Ok(StructureInterpretationReport {
             block_name,
@@ -278,6 +273,40 @@ impl<R: Read> Decoder<'_, R> {
             polymer_entities,
             assemblies,
         })
+    }
+
+    /// The coordination records, column by column.
+    fn coordination(&mut self) -> Result<Vec<CoordinationProvenance>> {
+        let count = self.items()?;
+        let first = self.u64_array(count)?;
+        let second = self.u64_array(count)?;
+        let connection_ids = self.strings(count, false)?;
+        let connection_types = self.strings(count, true)?;
+        let has_line = self.bits(count)?;
+        let lines = self.packed(has_line.iter().filter(|&&has| has).count())?;
+        let mut lines = lines.into_iter();
+        let mut records = Vec::with_capacity(count);
+        for (index, ((connection_id, connection_type), has_line)) in connection_ids
+            .into_iter()
+            .zip(connection_types)
+            .zip(has_line)
+            .enumerate()
+        {
+            let source_line = match has_line {
+                true => Some(self.to_usize(lines.next().unwrap_or_default())?),
+                false => None,
+            };
+            records.push(CoordinationProvenance {
+                atoms: [
+                    InstanceAtomId::from_bits(first[index]),
+                    InstanceAtomId::from_bits(second[index]),
+                ],
+                connection_id,
+                connection_type: connection_type.unwrap_or_default(),
+                source_line,
+            });
+        }
+        Ok(records)
     }
 
     fn assembly(&mut self) -> Result<Assembly> {
@@ -588,9 +617,24 @@ impl<R: Read> Decoder<'_, R> {
         })
     }
 
+    /// One issue: its kind, then its fields as an entry. An issue of a kind
+    /// this Kekule does not know, or whose fields do not decode as its kind,
+    /// keeps its fields as stored. The fields are bounded by the input only.
     fn issue(&mut self) -> Result<StructureInterpretIssue> {
+        let kind = self.u16()?;
+        let length = self.u32()? as usize;
+        let mut bytes = Vec::with_capacity(length.min(super::CHUNK_BYTES));
+        self.chunks(length, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(super::known_issue(kind, &bytes)
+            .unwrap_or(StructureInterpretIssue::Unrecognized { kind, bytes }))
+    }
+
+    pub(super) fn issue_fields(&mut self, kind: u16) -> Result<StructureInterpretIssue> {
         use StructureInterpretIssue as Issue;
-        Ok(match self.u8()? {
+        Ok(match kind {
             0 => Issue::EntityTypeInferred {
                 asym_id: self.str()?,
                 kind: self.entity_kind()?,
@@ -905,11 +949,7 @@ impl<R: Read> Decoder<'_, R> {
                 atom_name: self.str()?,
                 anchor_name: self.str()?,
             },
-            other => {
-                return Err(
-                    self.invalid(format!("The interpretation issue kind {other} is unknown."))
-                )
-            }
+            53.. => unreachable!("later kinds are read as unrecognized issues"),
         })
     }
 

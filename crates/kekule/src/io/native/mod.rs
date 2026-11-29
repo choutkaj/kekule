@@ -6,11 +6,13 @@
 //! The byte layout is specified in `docs/native-format.md`; the encoder and
 //! decoder here implement that specification and nothing else.
 
+mod chunks;
 mod crc;
 mod decode;
 mod description;
 mod encode;
 pub(crate) mod entry_points;
+mod restore;
 
 use std::fmt;
 
@@ -32,20 +34,20 @@ pub(crate) use encode::{write_native, write_native_to};
 ///
 /// The non-ASCII first byte and the CR LF, EOF, and LF bytes detect
 /// text-mode transfer damage, as in PNG.
-pub const NATIVE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
+pub const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The magic of the pre-release native format, which is no longer read.
+const PRE_RELEASE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The native format version this crate writes, and the newest it reads.
 ///
-/// It freezes when a Kekule release ships it. Until then it may change in
-/// place; after that, every layout change increments it. The reader reads every version from
-/// [`NATIVE_FORMAT_OLDEST`] to this one.
-pub const NATIVE_FORMAT_VERSION: u32 = 10;
+/// New data is a new chunk, field, or code and keeps the version; only a
+/// change of the container itself would raise it.
+pub const NATIVE_FORMAT_VERSION: u32 = 1;
 
-/// The oldest native format version this crate reads.
-///
-/// It rises only at a major release (before 1.0, a minor release), and the
-/// changelog names the new value.
-pub const NATIVE_FORMAT_OLDEST: u32 = 10;
+/// The oldest native format version this crate reads. Once a version is
+/// released, it never rises.
+pub const NATIVE_FORMAT_OLDEST: u32 = 1;
 
 /// The template order code of an aromatic or delocalized template bond in
 /// a `BondOrderDiffersFromTemplate` issue.
@@ -88,40 +90,35 @@ pub enum NativeKind {
 }
 
 impl NativeKind {
+    /// The header's object kind. A structure or structure set with reports
+    /// shares the code of one without; its `REPT` chunks tell them apart.
     pub(super) const fn code(self) -> u8 {
         match self {
             Self::Molecule => 1,
             Self::Topology => 2,
-            Self::Structure => 3,
-            Self::StructureInterpretation => 7,
-            Self::StructureSet => 9,
-            Self::StructureSetInterpretation => 10,
-            Self::Weights => 13,
-            Self::Clustering => 14,
+            Self::Structure | Self::StructureInterpretation => 3,
+            Self::StructureSet | Self::StructureSetInterpretation => 4,
+            Self::Weights => 5,
+            Self::Clustering => 6,
         }
     }
 
-    /// The kind of `code` in the current format version, or `None` for an
-    /// unknown code.
+    /// The kind of header code `code`, or `None` for an unknown code. A
+    /// structure or structure set code gives the kind without reports.
     pub(super) const fn from_code(code: u8) -> Option<Self> {
         Some(match code {
             1 => Self::Molecule,
             2 => Self::Topology,
             3 => Self::Structure,
-            7 => Self::StructureInterpretation,
-            9 => Self::StructureSet,
-            10 => Self::StructureSetInterpretation,
-            13 => Self::Weights,
-            14 => Self::Clustering,
+            4 => Self::StructureSet,
+            5 => Self::Weights,
+            6 => Self::Clustering,
             _ => return None,
         })
     }
 
-    /// Whether a record of this kind can store perception. Its header flag
-    /// is zero when it cannot.
-    pub(super) const fn stores_perception(self) -> bool {
-        !matches!(self, Self::Weights | Self::Clustering)
-    }
+    /// The largest header code a reader knows.
+    pub(super) const NEWEST_CODE: u8 = 6;
 
     /// The kind as a noun phrase, with an indefinite article where it takes
     /// one, such as "an interpreted structure" or "weights".
@@ -464,8 +461,8 @@ fn external_geometries(description: &StructureSetDescription) -> FormatError {
 
 /// Options of the native writer.
 ///
-/// The default stores installed perception, so a reader can reinstall it
-/// instead of perceiving again.
+/// The default stores every installed perception section, so a reader can
+/// reinstall it instead of perceiving again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeWriteOptions {
     perception: bool,
@@ -478,13 +475,16 @@ impl Default for NativeWriteOptions {
 }
 
 impl NativeWriteOptions {
-    /// Whether installed perception is stored with its provenance.
+    /// Whether every installed perception section is stored with its
+    /// provenance. Installed valence is stored either way, so the inferred
+    /// hydrogen counts a user saw survive a later change of the valence
+    /// model.
     pub const fn perception(&self) -> bool {
         self.perception
     }
 
-    /// Sets [`Self::perception`]. Omitting perception stores represented
-    /// chemistry only; readers then publish molecules without perception.
+    /// Sets [`Self::perception`]. Without perception a reader restores
+    /// represented chemistry and valence, and perceives the rest on demand.
     #[must_use]
     pub const fn with_perception(mut self, perception: bool) -> Self {
         self.perception = perception;
@@ -563,10 +563,11 @@ macro_rules! native_limit {
 }
 
 impl NativeReadOptions {
-    /// Whether stored perception is installed, after validation against the
-    /// decoded chemistry through
-    /// [`Molecule::install_perception`](crate::molecule::Molecule::install_perception),
-    /// rather than discarded.
+    /// Whether stored perception is installed rather than skipped. Each
+    /// stored section is checked against the decoded chemistry as
+    /// [`Molecule::install_perception`](crate::molecule::Molecule::install_perception)
+    /// checks it; a section that fails is discarded, never failing the
+    /// read.
     pub const fn perception(&self) -> bool {
         self.perception
     }
@@ -607,7 +608,8 @@ impl NativeReadOptions {
         with_max_items
     );
     native_limit!(
-        /// Maximum bytes of one stored string.
+        /// Maximum bytes of one stored string. It does not bound the fields
+        /// of an unrecognized issue; the input limit does.
         max_string_bytes,
         with_max_string_bytes
     );

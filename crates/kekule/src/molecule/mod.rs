@@ -64,8 +64,8 @@ pub use editor::{AtomMut, BondMut, MoleculeCorrespondence, MoleculeEditor};
 pub use element::{Element, ElementError};
 pub use element_reference::VanDerWaalsRadiusSource;
 pub use error::{MoleculeError, MoleculePublicationError};
-pub(crate) use graph::SlotCompaction;
 pub use graph::{Dense, DraftGraph, Graph, SlotLiveness, Sparse};
+pub(crate) use graph::{SlotCompaction, Slots};
 pub use ids::{AtomId, BondId};
 pub(crate) use ids::{StereoElementId, StereoGroupId};
 pub use owner::Molecule;
@@ -75,7 +75,7 @@ pub(crate) use perception::{
     AromaticityModel, AromaticityPerception, Ring, RingBasisModel, RingBasisState, RingMembership,
     RingPerception, RingSet, ValenceModel, ValencePerception, ValenceValidation,
 };
-pub(crate) use perception::{CipPerception, Perception, PerceptionInstallError};
+pub(crate) use perception::{CipPerception, Perception, PerceptionInstallError, PerceptionSection};
 use std::num::{NonZeroU16, NonZeroU32};
 pub(crate) use stereo::{has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo};
 pub(crate) use stereo::{
