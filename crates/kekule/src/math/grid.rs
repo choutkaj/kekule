@@ -417,7 +417,7 @@ impl<T: Copy> PointGrid<T> {
         match &self.space {
             Space::Open { low, scale, .. } => Ok(open_cell(*low, *scale, point)),
             Space::Periodic { lattice, bins } => {
-                let fractional = lattice.fractional_canonical(*point - Point3::origin())?;
+                let fractional = lattice.fractional_point_canonical(*point)?;
                 if fractional
                     .iter()
                     .any(|value| value.abs() >= 2.0_f64.powi(48))

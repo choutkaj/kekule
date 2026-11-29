@@ -494,7 +494,8 @@ impl From<HierarchyError> for SolvationError {
     }
 }
 
-/// Fills the existing cell with TIP3P water and optional monovalent ions.
+/// Fills the existing cell, where its origin places it, with TIP3P water and
+/// optional monovalent ions.
 ///
 /// Existing positions and cell remain unchanged. Only newly generated waters
 /// may be replaced by ions. Water oxygen sites are tested against solute atoms

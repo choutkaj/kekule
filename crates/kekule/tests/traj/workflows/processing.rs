@@ -237,25 +237,41 @@ fn whole(set: &StructureSet) -> StructureSet {
     whole
 }
 
-/// `set` with the centroid of `atoms` moved to the cell's center.
+/// `set` with the centroid of `atoms` moved to the cell's center; the cell
+/// stays.
 fn centered(set: &StructureSet, atoms: &AtomSelection) -> StructureSet {
     let mut centered = set.clone();
     for index in 0..centered.len() {
         let mut frame = centered.get_mut(index).unwrap();
-        let [a, b, c] = frame.cell().unwrap().vectors().into_value();
-        let target = (a + b + c) * 0.5;
+        let target = frame.cell().unwrap().center().into_value();
         let values = frame.positions().values();
         let points = values.value();
         let mut sum = Vector3::zero();
         for atom in atoms.indices() {
             sum += points[atom.index()] - Point3::origin();
         }
-        let shift = target - sum / atoms.indices().len() as f64;
-        let transform =
-            RigidTransform::new(Matrix3::identity(), Quantity::new(shift, NANOMETER)).unwrap();
-        frame.apply_rigid_transform(&transform).unwrap();
+        let shift = target - (Point3::origin() + sum / atoms.indices().len() as f64);
+        let moved: Vec<Point3> = points.iter().map(|point| *point + shift).collect();
+        frame
+            .set_positions(Quantity::new(moved, NANOMETER))
+            .unwrap();
     }
     centered
+}
+
+/// `set` with every geometry moved by `shift`, its cell included.
+fn shifted(set: &StructureSet, shift: Vector3) -> StructureSet {
+    let mut shifted = set.clone();
+    let transform =
+        RigidTransform::new(Matrix3::identity(), Quantity::new(shift, NANOMETER)).unwrap();
+    for index in 0..shifted.len() {
+        shifted
+            .get_mut(index)
+            .unwrap()
+            .apply_rigid_transform(&transform)
+            .unwrap();
+    }
+    shifted
 }
 
 /// `set` superposed onto its frame 0 through `atoms`.
@@ -492,8 +508,7 @@ fn every_step_together_equals_the_functions_in_order() {
 /// its cell from the cell's center.
 fn molecule_centers_from_cell_center(topology: &Topology, geometry: &Geometry) -> Vec<[f64; 3]> {
     let cell = geometry.cell().unwrap();
-    let [a, b, c] = cell.vectors().into_value();
-    let middle = (a + b + c) * 0.5;
+    let middle = cell.center().into_value() - Point3::origin();
     let lattice = Lattice::new(*cell).unwrap();
     let values = geometry.positions().values();
     let points = values.value();
@@ -536,6 +551,103 @@ fn wrapping_then_centering_on_the_anchors_keeps_every_molecule_in_the_cell() {
                 assert!(
                     center.iter().all(|value| value.abs() <= 0.5 + 1.0e-12),
                     "geometry {index}: {center:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fit_onto_another_geometry_keeps_every_molecule_in_its_cell() {
+    let set = source();
+    let topology = set.shared_topology();
+    let anchors = atoms(&set, &[0, 1, 2]);
+    let wrapped = ProcessingSteps::default()
+        .with_wrap(anchors.clone())
+        .with_center(anchors.clone());
+    let reference = Processed::new(&set, wrapped.clone())
+        .unwrap()
+        .read(0)
+        .unwrap();
+    let (sin, cos) = 0.4_f64.sin_cos();
+    let elsewhere = RigidTransform::new(
+        Matrix3::from_columns(
+            Vector3::new(cos, sin, 0.0),
+            Vector3::new(-sin, cos, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ),
+        Quantity::new(Vector3::new(4.0, -3.0, 2.5), NANOMETER),
+    )
+    .unwrap();
+    let target: Vec<Point3> = points(&reference)
+        .iter()
+        .map(|point| elsewhere.transform_point(*point))
+        .collect();
+    let steps = wrapped.with_fit(
+        anchors,
+        FitReference::Positions(Positions::new(Quantity::new(target, NANOMETER)).unwrap()),
+    );
+    let processed = Processed::new(&set, steps).unwrap();
+    for index in 0..set.len() {
+        let geometry = processed.read(index).unwrap();
+        let moved = geometry.cell().unwrap().origin().into_value() - Point3::origin();
+        assert!(moved.norm() > 1.0, "geometry {index}: the cell stayed");
+        for center in molecule_centers_from_cell_center(&topology, &geometry) {
+            assert!(
+                center.iter().all(|value| value.abs() <= 0.5 + 1.0e-9),
+                "geometry {index}: {center:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cell_away_from_the_coordinate_origin_processes_as_at_it_moved_along() {
+    // The second chain moved off the half-cell separations of [`source`],
+    // where the nearest image is a tie that rounding decides.
+    let mut set = source();
+    for index in 0..set.len() {
+        let mut frame = set.get_mut(index).unwrap();
+        let values = frame.positions().values();
+        let nudged: Vec<Point3> = values
+            .value()
+            .iter()
+            .enumerate()
+            .map(|(atom, point)| match atom {
+                3.. => *point + Vector3::new(0.013, 0.029, 0.017),
+                _ => *point,
+            })
+            .collect();
+        frame
+            .set_positions(Quantity::new(nudged, NANOMETER))
+            .unwrap();
+    }
+    let first = atoms(&set, &[0, 1, 2]);
+    let second = atoms(&set, &[3, 4, 5]);
+    let shift = Vector3::new(3.25, -1.5, 0.75);
+    let moved = shifted(&set, shift);
+    for steps in [
+        ProcessingSteps::default().with_whole(true),
+        ProcessingSteps::default().with_wrap(second.clone()),
+        ProcessingSteps::default().with_center(first.clone()),
+        ProcessingSteps::default()
+            .with_whole(true)
+            .with_wrap(second.clone())
+            .with_center(first.clone()),
+    ] {
+        let at_origin = Processed::new(&set, steps.clone()).unwrap();
+        let away = Processed::new(&moved, steps).unwrap();
+        for index in 0..set.len() {
+            let expected = at_origin.read(index).unwrap();
+            let read = away.read(index).unwrap();
+            assert_eq!(
+                read.cell().unwrap().origin().into_value(),
+                Point3::origin() + shift
+            );
+            for (point, expected) in points(&read).iter().zip(points(&expected)) {
+                assert!(
+                    (*point - (expected + shift)).norm() < 1.0e-12,
+                    "geometry {index}: {point:?}, {expected:?}"
                 );
             }
         }

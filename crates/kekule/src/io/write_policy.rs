@@ -280,6 +280,9 @@ impl StatePolicies {
     const fn of(self, field: GeometryField) -> UnrepresentablePolicy {
         match field {
             GeometryField::Cell => self.cell,
+            // Formats state a cell from the coordinate origin, and the atoms
+            // keep their positions, so the origin is reported, never refused.
+            GeometryField::CellOrigin => UnrepresentablePolicy::Omit,
             GeometryField::AtomProperties
             | GeometryField::BondProperties
             | GeometryField::Properties
@@ -292,7 +295,8 @@ impl StatePolicies {
 
     /// The state of the structure, geometry, or frame `view` that the format
     /// cannot carry, whatever the policies decide about it, in checking
-    /// order: its cell; its step or coordinate place; its time and MD step;
+    /// order: its cell, or the origin of a cell it carries; its step or
+    /// coordinate place; its time and MD step;
     /// its velocities and forces; its occupancies and B factors; and its
     /// per-atom, per-bond, and own properties, then its set's properties
     /// and columns.
@@ -300,8 +304,12 @@ impl StatePolicies {
         let carries = self.carries;
         let context = set_context(view);
         let mut fields = Vec::new();
-        if !carries.cell && view.cell().is_some() {
-            fields.push(GeometryField::Cell);
+        match view.cell() {
+            Some(_) if !carries.cell => fields.push(GeometryField::Cell),
+            Some(cell) if !cell.is_at_coordinate_origin() => {
+                fields.push(GeometryField::CellOrigin);
+            }
+            _ => {}
         }
         if !carries.place {
             fields.extend(context.and_then(place_field));

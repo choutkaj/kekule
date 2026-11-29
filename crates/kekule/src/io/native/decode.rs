@@ -411,6 +411,21 @@ impl<R: Read> Decoder<'_, R> {
         value
     }
 
+    /// Whether the open entry, or the open chunk outside an entry, has
+    /// payload left: a trailing field the writer may have left out.
+    fn more(&mut self) -> Result<bool> {
+        if let Some(left) = self.entry_left {
+            return Ok(left > 0);
+        }
+        if self.block_left > 0 {
+            return Ok(true);
+        }
+        if self.chunk_ended {
+            return Ok(false);
+        }
+        self.block_length()
+    }
+
     /// Reads `count` payload bytes and drops them.
     fn skip(&mut self, count: usize) -> Result<()> {
         self.chunks(count, |_| Ok(()))
@@ -1707,7 +1722,8 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     /// One geometry bound to `topology`: its positions, cell, site values,
-    /// properties, velocities, and forces.
+    /// properties, velocities, forces, and its cell's origin, the coordinate
+    /// origin when the field is absent.
     fn geometry(&mut self, topology: &Topology) -> Result<Geometry> {
         let (atoms, bonds) = (topology.atom_count(), topology.bond_count());
         let positions = self.positions(atoms)?;
@@ -1732,6 +1748,19 @@ impl<R: Read> Decoder<'_, R> {
             )
         } else {
             None
+        };
+        let cell = match cell {
+            Some(cell) if self.more()? => {
+                let origin = self.points(1)?[0];
+                Some(
+                    cell.with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT))
+                        .map_err(|error| {
+                            self.invalid("The stored cell origin is not valid.")
+                                .with_source(error)
+                        })?,
+                )
+            }
+            cell => cell,
         };
         let mut geometry = Geometry::new(positions);
         geometry

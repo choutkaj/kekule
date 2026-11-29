@@ -125,7 +125,7 @@
 //! topology, properties, and cell. Apply periodic preprocessing explicitly.
 //! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
 //! support rigid selection manipulation and keep the cell;
-//! [`GeometryMut::apply_rigid_transform`] moves the whole structure and rotates its cell.
+//! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
 //! No relaxation is performed.
 
 mod builder;

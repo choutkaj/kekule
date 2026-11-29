@@ -472,6 +472,29 @@ fn xtc_omits_and_reports_velocities_forces_and_properties() {
 }
 
 #[test]
+fn xtc_writes_a_placed_cell_from_the_coordinate_origin_and_reports_it() {
+    let boxed = |index: usize| {
+        let mut frame = bare_frame(index);
+        frame.set_step(Some(index as u64));
+        frame.set_time(time(index as f64)).unwrap();
+        frame.set_cell(Some(xtc_cell()));
+        frame
+    };
+    let plain = trajectory((0..2).map(boxed));
+    let placed = trajectory((0..2).map(|index| {
+        let mut frame = boxed(index);
+        let origin = Quantity::new(Point3::new(1.5, -0.5, 2.0), NANOMETER);
+        frame.set_cell(Some(xtc_cell().with_origin(origin).unwrap()));
+        frame
+    }));
+    let (expected, report) = xtc(XtcWriteOptions::default(), &plain);
+    assert!(report.is_empty());
+    let (bytes, report) = xtc(XtcWriteOptions::default(), &placed);
+    assert_eq!(bytes, expected);
+    assert_eq!(report.omissions(), [omitted(GeometryField::CellOrigin, 2)]);
+}
+
+#[test]
 fn trr_omits_properties_but_keeps_its_lambda() {
     let timed = |index: usize| {
         let mut frame = bare_frame(index);

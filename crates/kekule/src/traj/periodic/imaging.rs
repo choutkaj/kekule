@@ -502,7 +502,7 @@ impl MoleculePlan {
             .collect();
         let anchor_center = center(points, &anchor_atoms, frame)?;
         let fractional = lattice
-            .fractional_canonical(anchor_center - Point3::origin())
+            .fractional_point_canonical(anchor_center)
             .map_err(|error| cell_error(error, frame))?;
         let periodic = lattice.periodic_axes();
         let shift = lattice.cartesian_canonical(std::array::from_fn(|axis| {

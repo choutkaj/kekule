@@ -449,10 +449,11 @@ stored, explicit or inferred, without classifying again.
 
 ```text
 GEOM         := positions cell:opt cell occupancies b_factors geometry_properties
-                velocities:opt vectors forces:opt vectors
+                velocities:opt vectors forces:opt vectors [origin]
 positions    := (x:f64 y:f64 z:f64)[atom_count]
 vectors      := (x:f64 y:f64 z:f64)[atom_count]
 cell         := (x:f64 y:f64 z:f64)[3] periodic_axes:u8
+origin       := x:f64 y:f64 z:f64
 occupancies  := scalars
 b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
@@ -473,7 +474,12 @@ GEXT         := (empty)
 Values are in Kekule's canonical units: positions and cell vectors in nm,
 B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), energies in
 kJ/mol, temperatures in K, pressures in bar, and time in ps. Cell vectors are
-the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. Positions and
+the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. `origin` is a
+trailing field: the corner the cell vectors start from. It stands only when
+the geometry has a cell, and the writer leaves it out when every component
+is +0.0, before any later trailing field. Without it the cell starts at the
+coordinate origin. An older reader that drops it keeps the cell's lattice and
+the atoms' positions, and places the cell at the coordinate origin. Positions and
 vectors have exactly the topology's atom count, and geometry property tables
 have one row per topology atom and bond.
 

@@ -1512,6 +1512,35 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
 }
 
 #[test]
+fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
+    let at_origin = Structure::new(water_topology(), positions(0.25))
+        .unwrap()
+        .with_cell(cell());
+    let bytes = native::write(&at_origin, NativeWriteOptions::default()).unwrap();
+    for origin in [Point3::new(-1.5, 0.25, 3.0), Point3::new(0.0, 0.0, -1e-300)] {
+        let placed = cell()
+            .with_origin(Quantity::new(origin, NANOMETER))
+            .unwrap();
+        let moved = at_origin.clone().with_cell(placed);
+        let decoded = round_trip(&moved).into_structure().unwrap();
+        assert_same_structure(&decoded, &moved);
+        assert_eq!(decoded.cell().unwrap().origin().into_value(), origin);
+        let written = native::write(&moved, NativeWriteOptions::default()).unwrap();
+        assert_eq!(written.len(), bytes.len() + 24, "{origin:?}");
+    }
+    // A cell placed at the coordinate origin writes no origin.
+    let zero = cell()
+        .with_origin(Quantity::new(Point3::origin(), NANOMETER))
+        .unwrap();
+    let written = native::write(
+        &at_origin.clone().with_cell(zero),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    assert!(written == bytes);
+}
+
+#[test]
 fn structures_keep_velocities_and_forces_only_when_they_have_them() {
     let bare = Structure::new(water_topology(), positions(0.25)).unwrap();
     let decoded = round_trip(&bare).into_structure().unwrap();

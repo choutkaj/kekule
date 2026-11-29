@@ -39,7 +39,8 @@ named `molecule()` returns a `Molecule`.
 A **geometry** is where the atoms of one topology are, plus the per-atom state
 recorded at that arrangement: positions in dense atom order, an optional
 periodic cell, occupancies, B factors, velocities, forces, and geometry
-properties. A geometry carries no topology; it is *bound* to one when it has a
+properties. A cell spans its three vectors from its origin, the coordinate
+origin unless placed elsewhere. A geometry carries no topology; it is *bound* to one when it has a
 property row per atom and bond of that topology.
 
 A **structure** is a topology and one geometry of it. The topology stays
@@ -448,7 +449,8 @@ measurements do not silently apply periodic imaging. A spatial selection is
 one structure's result; reevaluating it across frames is explicit. Cartesian
 geometry edits change coordinates atomically while keeping the exact topology,
 cell, and properties. A rigid motion of a whole structure, geometry, or frame
-rotates its cell with its coordinates; selection edits keep the cell. Prepared
+moves its cell with its coordinates, origin included, so every atom keeps its
+fractional coordinates; selection edits keep the cell. Prepared
 distance, angle, and dihedral edits bind references and moving selections to a
 layout, never to cached coordinates, and perform no ring closure, relaxation,
 or periodic imaging. See
@@ -714,7 +716,11 @@ bits. See [lazy processing](crates/kekule/src/traj/processed.rs).
 Loaded and streaming transformations share kernels. Collection operations,
 including superposition and periodic preprocessing, change the collection in
 place and stage all affected state before publication; clone first to keep the
-source. Superposition rotates cells, velocities, and forces consistently.
+source. Superposition moves cells with the atoms and rotates velocities and
+forces. Periodic work measures from a cell's origin: fractional coordinates,
+the cell's center for centering and wrapping, and unwrapping. A periodic box
+added for solvation is centered on the solute, and solvation fills the cell
+where it stands.
 Periodic reconstruction uses asserted bonds and checks ring closure. Imaging
 acts on whole molecules, per frame and in any frame order. Unwrapping keeps
 temporal state, requires ordered and sufficiently close geometries, and
@@ -1006,7 +1012,9 @@ state, and atoms the structure leaves unbonded that a reader bonds from
 distance, a standard polymer link or a disulfide within bonding distance,
 have another, the chemistry policy. Each writer
 states what its format carries as one constant, and one shared check builds
-both the error and the report entries, in one order: cell; place on an order;
+both the error and the report entries, in one order: cell, or the origin of
+a cell the format carries, which formats state from the coordinate origin and
+writers always omit and report; place on an order;
 time and step; velocities and forces; occupancies and B factors; properties.
 Writers state
 what their reader cannot derive and no more, never invent assertions, and

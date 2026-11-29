@@ -387,7 +387,7 @@ impl TrajectoryUnwrapper {
             .enumerate()
         {
             let mut current = lattice
-                .fractional_canonical(point - Point3::origin())
+                .fractional_point_canonical(point)
                 .map_err(|error| cell_error(error, frame_index))?;
             let mut images = [0.0; 3];
             if let Some(previous) = &self.previous {

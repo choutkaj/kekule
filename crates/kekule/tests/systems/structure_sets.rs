@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kekule::diagnostics::{
     CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch,
 };
-use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
+use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
@@ -620,4 +620,79 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
         failed.get(0).unwrap().payload(),
         original.get(0).unwrap().payload()
     );
+}
+
+#[test]
+fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
+    let topology = Arc::new(
+        Topology::from_molecules(kekule::smiles::to_molecules("O.O.O.O.O.O").unwrap()).unwrap(),
+    );
+    let points = vec![
+        Point3::new(0.3, 0.4, 0.5),
+        Point3::new(1.7, -0.2, 2.1),
+        Point3::new(-0.6, 1.1, 0.9),
+        Point3::new(2.4, 2.0, -0.3),
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(1.2, 1.3, 1.4),
+    ];
+    let cell = PeriodicCell::new(
+        Quantity::new(
+            [
+                Vector3::new(2.0, 0.0, 0.0),
+                Vector3::new(0.4, 1.8, 0.0),
+                Vector3::new(-0.3, 0.5, 2.2),
+            ],
+            NANOMETER,
+        ),
+        [true; 3],
+    )
+    .unwrap()
+    .with_origin(Quantity::new(Point3::new(0.5, -1.0, 0.25), NANOMETER))
+    .unwrap();
+    let mut structure = Structure::new(
+        topology,
+        Positions::new(Quantity::new(points.clone(), NANOMETER)).unwrap(),
+    )
+    .unwrap()
+    .with_cell(cell);
+    let fractional = |structure: &Structure| {
+        let lattice = Lattice::new(*structure.cell().unwrap()).unwrap();
+        structure
+            .positions()
+            .values()
+            .value()
+            .iter()
+            .map(|point| {
+                lattice
+                    .fractional_point(Quantity::new(*point, NANOMETER))
+                    .unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = fractional(&structure);
+    let (sin, cos) = 0.7_f64.sin_cos();
+    let transform = RigidTransform::new(
+        Matrix3::from_columns(
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, cos, sin),
+            Vector3::new(0.0, -sin, cos),
+        ),
+        Quantity::new(Vector3::new(-3.0, 1.25, 4.5), NANOMETER),
+    )
+    .unwrap();
+    structure
+        .geometry_mut()
+        .apply_rigid_transform(&transform)
+        .unwrap();
+    let moved = *structure.cell().unwrap();
+    let origin = transform.transform_point(Point3::new(0.5, -1.0, 0.25));
+    assert!((moved.origin().into_value() - origin).norm() < 1e-12);
+    for (after, before) in fractional(&structure).iter().zip(&before) {
+        for axis in 0..3 {
+            assert!(
+                (after[axis] - before[axis]).abs() < 1e-12,
+                "{after:?}, {before:?}"
+            );
+        }
+    }
 }

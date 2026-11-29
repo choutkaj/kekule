@@ -687,6 +687,33 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
 }
 
 #[test]
+fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
+    let topology = smiles::to_topology("C").unwrap();
+    let cell = PeriodicCell::orthorhombic(
+        Quantity::new(Vector3::new(10.0, 20.0, 30.0), ANGSTROM),
+        [true; 3],
+    )
+    .unwrap();
+    let structure = |cell| {
+        Structure::new(Arc::clone(&topology), Positions::zeros(1))
+            .unwrap()
+            .with_cell(cell)
+    };
+    let origin = WriteOmission::GeometryState {
+        field: GeometryField::CellOrigin,
+        geometries: 1,
+    };
+    let (expected, report) = pdb::write(&structure(cell), Default::default()).unwrap();
+    assert!(!report.omissions().contains(&origin));
+    let placed = cell
+        .with_origin(Quantity::new(Point3::new(1.0, 2.0, 3.0), ANGSTROM))
+        .unwrap();
+    let (text, report) = pdb::write(&structure(placed), Default::default()).unwrap();
+    assert_eq!(text, expected);
+    assert!(report.omissions().contains(&origin), "{report:?}");
+}
+
+#[test]
 fn sink_failures_are_io_errors_after_validation() {
     struct Failing;
     impl std::io::Write for Failing {
