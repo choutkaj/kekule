@@ -10,7 +10,10 @@ fn the_newest_generation_has_files_of_every_kind() {
     let stored = std::fs::read_dir(&directory)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "bin"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "kekule")
+        })
         .map(|path| std::fs::read(path).unwrap()[12])
         .collect::<Vec<_>>();
     for kind in (0..=u8::MAX).filter_map(NativeKind::from_code) {

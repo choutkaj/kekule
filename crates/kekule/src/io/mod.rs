@@ -60,11 +60,12 @@ pub use molfile::{
     MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion, MolfileWriteOptions,
     MolfileWriteVersion,
 };
-pub(crate) use native::{read_native, write_native, write_native_to};
+pub(crate) use native::{inspect_native, read_native, write_native, write_native_to};
 pub use native::{
-    NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
-    StructureSetDescription, DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS,
-    DEFAULT_NATIVE_MAX_INPUT_BYTES, DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES,
+    NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeKind, NativeObject,
+    NativeReadOptions, NativeSource, NativeWriteOptions, StructureSetDescription,
+    DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES,
+    DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
 };
 pub use normalization::UnrepresentableStereoReason;

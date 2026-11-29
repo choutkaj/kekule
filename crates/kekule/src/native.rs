@@ -40,6 +40,12 @@
 //! reader reads every version from [`NATIVE_FORMAT_OLDEST`] on. The byte
 //! layout and versioning policy are specified in `docs/native-format.md`.
 //!
+//! A file in the native format ends in `.kekule`
+//! ([`NATIVE_FILE_EXTENSION`]). [`native::inspect`](crate::native::inspect)
+//! lists a file's header, chunks, and checksum without decoding its object,
+//! also for files this Kekule does not read; the `native_inspect` example
+//! prints it.
+//!
 //! ```
 //! use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
 //! use kekule::smiles;
@@ -53,10 +59,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::io::native::entry_points::{read, write, write_to};
+pub use crate::io::native::entry_points::{inspect, read, write, write_to};
 pub use crate::io::{
-    NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
-    StructureSetDescription, DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS,
-    DEFAULT_NATIVE_MAX_INPUT_BYTES, DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES,
+    NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeKind, NativeObject,
+    NativeReadOptions, NativeSource, NativeWriteOptions, StructureSetDescription,
+    DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES,
+    DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
 };

@@ -12,6 +12,7 @@ mod decode;
 mod description;
 mod encode;
 pub(crate) mod entry_points;
+mod inspect;
 mod restore;
 
 use std::fmt;
@@ -29,6 +30,12 @@ use crate::topology::Topology;
 pub(crate) use decode::read_native;
 pub use description::StructureSetDescription;
 pub(crate) use encode::{write_native, write_native_to};
+pub(crate) use inspect::inspect_native;
+pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
+
+/// The file name extension of a file in the native format, without its dot.
+/// Readers identify the format by [`NATIVE_MAGIC`], not by the name.
+pub const NATIVE_FILE_EXTENSION: &str = "kekule";
 
 /// The eight bytes every native input starts with.
 ///

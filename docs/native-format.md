@@ -13,6 +13,10 @@ interchange formats, not native persistence; see
 API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
 [`io/native`](../crates/kekule/src/io/native/mod.rs).
 
+A file in the native format has the extension `.kekule`
+(`NATIVE_FILE_EXTENSION`). Readers identify the format by its magic bytes,
+not by the file name.
+
 ## Design
 
 - **Exact.** A round trip preserves everything that defines molecular and
@@ -135,10 +139,10 @@ regenerated whenever the layout or a fixture changes:
 cargo test -p kekule --test formats native_versions::record -- --ignored
 ```
 
-The fixtures live in `crates/kekule/tests/fixtures/native/`. The newest
-generation holds files of every object kind, every chunk, every issue kind,
-every enumerated code, every optional branch and mode, every packed width,
-and a chunk of several blocks. Hand-built files add an
+The fixtures are `.kekule` files in `crates/kekule/tests/fixtures/native/`.
+The newest generation holds files of every object kind, every chunk, every
+issue kind, every enumerated code, every optional branch and mode, every
+packed width, and a chunk of several blocks. Hand-built files add an
 unknown ancillary chunk (skipped), an unknown critical chunk (refused), an
 unknown issue kind (kept as `Unrecognized` and written back unchanged),
 trailing bytes in a known chunk (ignored), and a file with the pre-release
@@ -695,6 +699,23 @@ These field encodings recur:
 | 50 | `DictionaryAtomsUnmatched` | `residue` `component_id:str` `atoms:list(str)` |
 | 51 | `HydrogenWithSeveralBonds` | `residue` `atom_name:str` `bonds:usize` |
 | 52 | `HydrogenBeyondTemplateBond` | `residue` `atom_name:str` `anchor_name:str` |
+
+## Inspecting
+
+`native::inspect` reads a file's container without decoding its object. It
+reports the header's version and kind code, one summary per chunk tag in the
+order the tags first appear, and how the input ends. A summary gives the
+tag's chunk count, payload bytes, and first offset, and whether the tag is
+critical and known. The input ends intact, with a checksum that does not
+match, or with damaged framing at an offset; the chunks before the damage are
+listed. Inspection describes inputs that `read` refuses: a newer version, an
+unknown kind, an unknown critical chunk, or a checksum that does not match.
+It refuses only input that is not in the format: other or pre-release magic
+bytes, or a header cut short. The `native_inspect` example prints it:
+
+```sh
+cargo run -p kekule --example native_inspect -- structure.kekule
+```
 
 ## Restoring
 

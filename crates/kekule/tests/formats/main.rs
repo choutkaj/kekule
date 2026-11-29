@@ -23,6 +23,7 @@ mod mmcif_write;
 mod molfile_stereo;
 mod molfile_valence;
 mod native;
+mod native_inspect;
 mod native_versions;
 mod pdb;
 mod pdb_conventions;
