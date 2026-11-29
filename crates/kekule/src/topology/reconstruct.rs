@@ -59,6 +59,10 @@ impl Topology {
         let (mut atoms, mut bonds) = (DenseOrder::default(), DenseOrder::default());
         for instance in &instances {
             let molecule = definitions[instance.definition.index()].molecule();
+            assert!(
+                atoms.can_extend(molecule.atom_count()) && bonds.can_extend(molecule.bond_count()),
+                "the decoder bounds a topology's atoms and bonds by its capacity"
+            );
             atoms.push_instance(
                 molecule.graph().atom_slot_count(),
                 molecule

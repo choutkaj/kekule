@@ -136,13 +136,20 @@ struct Decoder<'r, R: Read> {
 }
 
 /// The issue of kind `kind` that `fields` hold, if the kind is known and the
-/// fields decode as it. Fields left over are ignored, as an entry's are.
+/// fields decode as it. Fields left over are ignored, as an entry's are. The
+/// fields' length bounds them, so they decode without other limits.
 pub(super) fn known_issue(kind: u16, fields: &[u8]) -> Option<StructureInterpretIssue> {
     if kind > report::LAST_ISSUE_KIND {
         return None;
     }
+    let unbounded = NativeReadOptions::default()
+        .with_max_atoms(usize::MAX)
+        .and_then(|options| options.with_max_bonds(usize::MAX))
+        .and_then(|options| options.with_max_items(usize::MAX))
+        .and_then(|options| options.with_max_string_bytes(usize::MAX))
+        .expect("the limits are positive");
     let mut source = fields;
-    let mut decoder = Decoder::new(&mut source, NativeReadOptions::default());
+    let mut decoder = Decoder::new(&mut source, unbounded);
     decoder.entry_left = Some(fields.len());
     decoder.issue_fields(kind).ok()
 }
@@ -1452,11 +1459,15 @@ impl<R: Read> Decoder<'_, R> {
             };
             atom_total = atom_total.saturating_add(definition.molecule.atom_count());
             bond_total = bond_total.saturating_add(definition.molecule.bond_count());
-            if atom_total > max_atoms {
-                return Err(self.limit(Resource::Atoms, max_atoms, atom_total));
+            // A topology holds at most `TOPOLOGY_CAPACITY` atoms and bonds,
+            // whatever the caller's limits.
+            let atom_limit = max_atoms.min(crate::topology::TOPOLOGY_CAPACITY);
+            if atom_total > atom_limit {
+                return Err(self.limit(Resource::Atoms, atom_limit, atom_total));
             }
-            if bond_total > max_bonds {
-                return Err(self.limit(Resource::Bonds, max_bonds, bond_total));
+            let bond_limit = max_bonds.min(crate::topology::TOPOLOGY_CAPACITY);
+            if bond_total > bond_limit {
+                return Err(self.limit(Resource::Bonds, bond_limit, bond_total));
             }
             instances.push(MoleculeDefinitionId::new(raw));
         }

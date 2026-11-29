@@ -898,11 +898,13 @@ pub(crate) fn unit_with_symbol(
         .unwrap_or(unit))
 }
 
-/// The symbol of `unit` that [`unit_with_symbol`] restores: its own, when it
-/// names a unit constant equal to `unit`.
-pub(crate) fn restorable_symbol(unit: Unit) -> Option<&'static str> {
-    unit.symbol
-        .filter(|symbol| named_constant(unit, symbol).is_some())
+/// The symbol of the first unit constant equal to `unit`, which
+/// [`unit_with_symbol`] restores. Equal units have the same canonical symbol.
+pub(crate) fn canonical_symbol(unit: Unit) -> Option<&'static str> {
+    NAMED_UNITS
+        .iter()
+        .find(|named| **named == unit)
+        .and_then(|named| named.symbol)
 }
 
 /// The unit constant named `symbol` that equals `unit`.

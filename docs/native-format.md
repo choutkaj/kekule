@@ -82,7 +82,7 @@ These change the format without changing the version:
 - a new trailing field of a chunk or of a length-prefixed entry, with a
   stated default for files that lack it;
 - a new column of a columnar record, as a trailing field;
-- a new property value type, or a new field of `unit`;
+- a new property value type, or a new trailing field of `unit`;
 - a new issue kind;
 - a new object kind;
 - a new code of an enumerated field.
@@ -93,7 +93,8 @@ and decodes an unknown issue kind as
 `StructureInterpretIssue::Unrecognized`. It reports none of these. It rejects an unknown critical chunk
 ("written by a newer Kekule") and an unknown object kind. An unknown code of
 an enumerated field is rejected as an invalid value, so a new code makes the
-files that use it unreadable by older readers. A newer reader reads every
+files that use it unreadable by older readers. Inside an issue payload, an
+unknown code instead makes the issue `Unrecognized`. A newer reader reads every
 older file, and gives each absent trailing field its stated default.
 
 An older reader assumes the default of every trailing field it does not know.
@@ -103,8 +104,9 @@ meaning of fields an older reader does know needs a new critical chunk.
 
 Fields of a chunk or entry are append-only. A field is never removed,
 reordered, or reinterpreted, and a tag or code is never reused. Shared field
-encodings (`residue`, `unit`, `strings`, `packed`, …) are frozen; a change is
-a new encoding used by new fields.
+encodings (`residue`, `strings`, `packed`, …) are frozen; a change is a new
+encoding used by new fields. `unit` is an entry, so it grows by trailing
+fields like any entry, and its existing fields are frozen.
 
 ### Breaks
 
@@ -343,9 +345,10 @@ value and column is an entry of `length` bytes, and a reader skips one of a
 type it does not know. A stored column has at least one present cell. Unit
 exponents are in the order length, mass, time, temperature, amount, charge,
 angle; `scale` converts to SI. A unit is an entry too, so a new field of it
-is a trailing addition. The writer stores a symbol only when it names one of
-Kekule's unit constants of the same dimension and scale, and the reader
-restores exactly those, so equal units encode to equal bytes.
+is a trailing addition. The writer stores the symbol of the first of
+Kekule's unit constants equal to the unit, whatever symbol the unit carries,
+and the reader restores it. Equal units therefore encode to equal bytes, and
+a unit constant keeps its symbol.
 
 ```text
 molecule_properties  := owner table(atoms) table(bonds)
@@ -710,8 +713,10 @@ a `diagnostics::FormatError` with `Format::Native`, never a panic.
 
 The checks are frozen. Removing a check is allowed, and adding one is a
 format break, so the set of files a reader accepts never shrinks. A test
-rejects one case for each restore check below and accepts the case at each
-check's boundary.
+rejects one case for each restore check below. It accepts the boundary of
+each molecule, stereo, and group check, and for topologies an empty
+hierarchy, a chain without residues, a residue without sites, and a
+reordered atom order.
 
 A restored molecule may hold chemistry today's editors reject, such as an
 unnormalized oxohalogen. It reads, writes, and perceives like any molecule.
@@ -757,7 +762,15 @@ Restore checks:
 | | a mode-`1` atom order has another length than the instances' atoms |
 | | a mode-`1` atom order names an atom no instance holds |
 | | a mode-`1` atom order lists an atom twice |
-| | the chains, residues, and sites do not form a hierarchy: a list names a missing node, a residue or site is listed twice or by no parent, an atom is placed twice, or the hierarchy exceeds its capacity |
+| | the residue columns differ in length, or their site lists are not in order |
+| | the site columns differ in length, or name a missing metadata row |
+| | a chain lists a missing residue |
+| | a residue is listed twice |
+| | a residue lists a missing site |
+| | a site is listed twice |
+| | no chain lists a residue |
+| | no residue lists a site |
+| | two sites place the same atom |
 | | a site places an atom no instance holds |
 
 Decoder checks:
@@ -771,7 +784,7 @@ Decoder checks:
 | Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Reports, when the set states them, number one per geometry; a description states none. |
 | Weights | Finite log weights. A stated temperature finite and positive. |
 | Clustering | Every assigned cluster is stored; every representative is a geometry of its own cluster. |
-| Report | Known codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
+| Report | Known codes outside issue payloads; an issue whose payload does not decode, an unknown code in it included, is kept as `Unrecognized`. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
 Stored perception is checked against the decoded graph section by section,
 in chunk order: references in range, ring sets of simple cycles that agree
@@ -810,6 +823,11 @@ up to 24 bytes per row, and each row costs at least one input bit. A
 column's memory is therefore at most about 192 bytes per input byte, and
 its rows are capped by the atom, bond, geometry, and item limits of its
 table's scope. An issue payload is bounded by the input bytes only.
+
+A topology holds at most 2³² − 1 atoms, 2³² − 1 bonds, and 2³² − 1 chains,
+residues, and sites. A file beyond that capacity fails with a `Limit` error,
+whatever the caller's limits. Capacity is a resource bound, not a restore
+check.
 
 The writer does not apply read limits. They bound a reader's resources, a
 caller may raise them, and a file beyond the defaults is valid. A read that

@@ -37,7 +37,7 @@ use super::StructureSetDescription;
 use crate::clustering::Clustering;
 use crate::statistics::{WeightSource, Weights};
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
-use crate::units::{restorable_symbol, BaseDimension, Unit};
+use crate::units::{canonical_symbol, BaseDimension, Unit};
 
 mod report;
 
@@ -694,7 +694,7 @@ impl<W: Write> Encoder<'_, W> {
     /// A unit as an entry: its dimension, scale, and the symbol the reader
     /// restores, if any.
     fn unit(&mut self, unit: Unit) -> Result {
-        let symbol = restorable_symbol(unit);
+        let symbol = canonical_symbol(unit);
         self.sized(unit_length(symbol), |e| {
             let dimension = unit.dimension();
             for base in BASE_DIMENSIONS {
@@ -713,7 +713,7 @@ impl<W: Write> Encoder<'_, W> {
             let (code, length) = match value {
                 PropertyValue::Bool(_) => (0, 1),
                 PropertyValue::Int(_) => (1, 8),
-                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(restorable_symbol(*unit))),
+                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(canonical_symbol(*unit))),
                 PropertyValue::String(value) => (3, 4 + value.len()),
             };
             self.u8(code)?;
@@ -744,7 +744,7 @@ impl<W: Write> Encoder<'_, W> {
                 PropertyColumn::Int(values) => (1, flags + 8 * values.iter().flatten().count()),
                 PropertyColumn::Real { unit, values } => (
                     2,
-                    4 + unit_length(restorable_symbol(*unit))
+                    4 + unit_length(canonical_symbol(*unit))
                         + flags
                         + 8 * values.iter().flatten().count(),
                 ),

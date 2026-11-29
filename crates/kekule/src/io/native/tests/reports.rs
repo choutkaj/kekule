@@ -12,7 +12,9 @@ use crate::io::{
 };
 use crate::math::{Matrix3, Vector3};
 use crate::molecule::AtomId;
-use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
+use crate::native::{
+    self, NativeReadOptions, NativeSource, NativeWriteOptions, DEFAULT_NATIVE_MAX_STRING_BYTES,
+};
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
@@ -1004,6 +1006,26 @@ fn issues_whose_fields_do_not_decode_are_kept_as_stored() {
             .contains("An unrecognized issue of kind 5 holds fields that decode as that kind."),
         "{error}"
     );
+}
+
+#[test]
+fn known_issues_beyond_the_read_limits_keep_their_kind() {
+    let (structure, _) = parts();
+    let mut report = report(true);
+    let long = "x".repeat(DEFAULT_NATIVE_MAX_STRING_BYTES + 1);
+    report
+        .issues
+        .push(StructureInterpretIssue::ConnectionsIgnored {
+            connection_type: long,
+            count: 2,
+        });
+    let bytes = native::write(
+        NativeSource::interpreted_structure(&structure, &report),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let decoded = read(&bytes).unwrap().into_interpretation().unwrap();
+    assert_eq!(decoded.report(), &report);
 }
 
 #[test]

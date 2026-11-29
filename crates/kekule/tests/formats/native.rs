@@ -25,7 +25,7 @@ use kekule::topology::{
     AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
 };
 use kekule::units::{
-    Quantity, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
+    Quantity, Unit, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
     NANOMETER, PICOSECOND,
 };
 use kekule::{mmcif, pdb, smiles};
@@ -279,6 +279,79 @@ fn values_and_columns_of_unknown_types_are_skipped() {
         }
         assert_eq!(decoded.properties(), expected.properties(), "{name}");
     }
+}
+
+#[test]
+fn equal_units_encode_to_equal_bytes() {
+    let write = |unit| {
+        let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+        molecule
+            .properties_mut()
+            .owner_mut()
+            .insert(key("reach"), PropertyValue::real(1.5, unit).unwrap())
+            .unwrap();
+        native::write(&molecule, NativeWriteOptions::default()).unwrap()
+    };
+    let named = write(NANOMETER);
+    for symbol in [None, Some("nanometre")] {
+        let unit = Unit::new(NANOMETER.dimension(), NANOMETER.scale(), symbol).unwrap();
+        assert!(write(unit) == named, "{symbol:?}");
+    }
+    let decoded = read_molecule(&named);
+    let Some(PropertyValue::Real { unit, .. }) = decoded.properties().owner().get(&key("reach"))
+    else {
+        panic!("the value reads back");
+    };
+    assert_eq!(unit.symbol(), Some("nm"));
+}
+
+/// A topology of `copies` instances of one carbon chain of `atoms` atoms.
+fn chain_copies(atoms: usize, copies: u32) -> Vec<u8> {
+    let chain = smiles::to_molecules(&"C".repeat(atoms)).unwrap().remove(0);
+    let mut builder = TopologyBuilder::new();
+    let definition = builder.add_molecule_definition(chain).unwrap();
+    builder.add_instance(definition).unwrap();
+    builder.add_instance(definition).unwrap();
+    let topology = builder.build().unwrap();
+    let bytes = native::write(
+        &topology,
+        NativeWriteOptions::default().with_perception(false),
+    )
+    .unwrap();
+    // The topology chunk's block length, then its definition count, classes,
+    // and explicit flags, then the instance count and the instances.
+    let tag = offset(&bytes, b"TOPO");
+    let count = tag + 8 + 4 + 1 + 1;
+    assert_eq!(u32_at(&bytes, count - 6), 1, "one definition");
+    assert_eq!(u32_at(&bytes, count), 2);
+    let extra = copies as usize - 2;
+    let mut file = bytes[..count + 12].to_vec();
+    file.extend(std::iter::repeat_n(0, 4 * extra));
+    file.extend_from_slice(&bytes[count + 12..]);
+    file[count..count + 4].copy_from_slice(&copies.to_le_bytes());
+    let block = u32_at(&file, tag + 4) + 4 * extra as u32;
+    file[tag + 4..tag + 8].copy_from_slice(&block.to_le_bytes());
+    resealed(file)
+}
+
+#[test]
+fn topologies_past_their_capacity_fail_with_a_limit() {
+    // 100,000 atoms in 42,950 instances are more than 2³² - 1.
+    let bytes = chain_copies(100_000, 42_950);
+    let unbounded = NativeReadOptions::default()
+        .with_max_atoms(usize::MAX)
+        .unwrap()
+        .with_max_bonds(usize::MAX)
+        .unwrap();
+    let error = native::read(bytes.as_slice(), unbounded).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Limit, "{error}");
+    assert_eq!(
+        error
+            .limit_exceeded()
+            .map(|limit| (limit.resource(), limit.limit())),
+        Some((Resource::Atoms, u32::MAX as usize)),
+        "{error}"
+    );
 }
 
 #[test]

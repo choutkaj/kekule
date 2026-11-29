@@ -20,8 +20,8 @@ use crate::properties::{MoleculeProperties, TopologyProperties};
 use crate::test_fixtures::{chain_text, perceive, read_smiles};
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
-    MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
-    ResidueLabels, Topology,
+    MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass,
+    ResidueId, ResidueLabels, Topology,
 };
 
 /// The name of each check. The match is exhaustive, so a new check needs a
@@ -61,13 +61,25 @@ fn check(violation: &Violation) -> &'static str {
         Violation::AtomOrderLength { .. } => "atom order length",
         Violation::AtomOrderAtomMissing { .. } => "atom order atom missing",
         Violation::AtomOrderDuplicate { .. } => "atom order duplicate",
-        Violation::Hierarchy(_) => "hierarchy",
+        Violation::Hierarchy(error) => match error {
+            RawHierarchyError::ResidueColumns => "residue columns",
+            RawHierarchyError::AtomSiteColumns => "site columns",
+            RawHierarchyError::CapacityExceeded(_) => "hierarchy capacity",
+            RawHierarchyError::InvalidResidue(_) => "chain lists a missing residue",
+            RawHierarchyError::ResidueListedTwice(_) => "residue listed twice",
+            RawHierarchyError::InvalidAtomSite(_) => "residue lists a missing site",
+            RawHierarchyError::AtomSiteListedTwice(_) => "site listed twice",
+            RawHierarchyError::ResidueUnlisted(_) => "residue unlisted",
+            RawHierarchyError::AtomSiteUnlisted(_) => "site unlisted",
+            RawHierarchyError::DuplicateAtomPlacement(_) => "atom placed twice",
+        },
         Violation::SiteAtomMissing { .. } => "site atom missing",
     }
 }
 
-/// The number of checks, one per arm of [`check`].
-const CHECKS: usize = 35;
+/// The number of checks, one per arm of [`check`]. Hierarchy capacity is a
+/// resource limit, not a check: no test input of 2³² nodes is built.
+const CHECKS: usize = 43;
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
@@ -390,9 +402,37 @@ fn rejected_topologies() -> Vec<TopologyParts> {
         topology_parts(|parts| {
             parts.atom_order = Some(vec![atom_of(0, 0), atom_of(0, 0), atom_of(1, 0)]);
         }),
+        topology_parts(|parts| parts.residues.explicit.push(false)),
+        topology_parts(|parts| parts.sites.metadata_keys[0] = 1),
+        topology_parts(|parts| parts.chains[0].residues[0] = ResidueId::new(1)),
         topology_parts(|parts| parts.chains[0].residues.push(ResidueId::new(0))),
+        topology_parts(|parts| parts.residues.sites[0] = AtomSiteId::new(1)),
+        topology_parts(|parts| {
+            parts.residues.sites.push(AtomSiteId::new(0));
+            parts.residues.site_starts[1] = 2;
+        }),
+        topology_parts(|parts| {
+            let residues = &mut parts.residues;
+            residues.label_keys.push(0);
+            residues.classes.push(ResidueClass::Water);
+            residues.explicit.push(false);
+            residues.site_starts.push(1);
+        }),
+        topology_parts(|parts| {
+            parts.sites.atoms.push(atom_of(0, 0));
+            parts.sites.metadata_keys.push(0);
+        }),
+        topology_parts(|parts| two_sites(parts, atom_of(0, 1))),
         topology_parts(|parts| parts.sites.atoms[0] = atom_of(1, 4)),
     ]
+}
+
+/// The residue places a second site, of `atom`.
+fn two_sites(parts: &mut TopologyParts, atom: InstanceAtomId) {
+    parts.sites.atoms.push(atom);
+    parts.sites.metadata_keys.push(0);
+    parts.residues.sites.push(AtomSiteId::new(1));
+    parts.residues.site_starts[1] = 2;
 }
 
 #[test]
@@ -423,6 +463,47 @@ fn restore_accepts_each_boundary() {
     }
     let topology = restore::topology(topology_parts(|_| {})).unwrap();
     assert_eq!(topology.atom_ids().len(), 3);
+    // No hierarchy; a chain without residues; a residue without sites; two
+    // sites of different atoms in one residue.
+    let changes: [fn(&mut TopologyParts); 4] = [
+        |parts: &mut TopologyParts| {
+            parts.chains.clear();
+            parts.residues = RawResidues {
+                label_keys: Vec::new(),
+                labels: Vec::new(),
+                classes: Vec::new(),
+                explicit: Vec::new(),
+                site_starts: vec![0],
+                sites: Vec::new(),
+            };
+            parts.sites = RawAtomSites {
+                atoms: Vec::new(),
+                metadata_keys: Vec::new(),
+                metadata: Vec::new(),
+            };
+        },
+        |parts: &mut TopologyParts| {
+            parts.chains.push(RawChain {
+                label_id: "B".to_owned(),
+                author_id: None,
+                residues: Vec::new(),
+            });
+        },
+        |parts: &mut TopologyParts| {
+            let residues = &mut parts.residues;
+            residues.label_keys.push(0);
+            residues.classes.push(ResidueClass::Water);
+            residues.explicit.push(true);
+            residues.site_starts.push(1);
+            parts.chains[0].residues.push(ResidueId::new(1));
+        },
+        |parts: &mut TopologyParts| two_sites(parts, atom_of(0, 0)),
+    ];
+    for change in changes {
+        if let Err(violation) = restore::topology(topology_parts(change)) {
+            panic!("{violation}");
+        }
+    }
     let reordered = restore::topology(topology_parts(|parts| {
         parts.atom_order = Some(vec![atom_of(1, 0), atom_of(0, 0), atom_of(0, 1)]);
     }))
