@@ -711,6 +711,14 @@ fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
     let (text, report) = pdb::write(&structure(placed), Default::default()).unwrap();
     assert_eq!(text, expected);
     assert!(report.omissions().contains(&origin), "{report:?}");
+
+    // Geometries whose cells differ only in origin share one CRYST1.
+    let set = StructureSet::from_structures([structure(cell), structure(placed)]).unwrap();
+    let (text, report) = pdb::write(&set, Default::default()).unwrap();
+    assert_eq!(text.matches("CRYST1").count(), 1);
+    assert!(report.omissions().contains(&origin), "{report:?}");
+    let mmcif = mmcif::write([&set], Default::default());
+    assert!(mmcif.is_ok(), "{mmcif:?}");
 }
 
 #[test]

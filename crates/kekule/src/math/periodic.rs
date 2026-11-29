@@ -26,8 +26,10 @@ fn canonical(vector: Quantity<Vector3>) -> Result<Vector3, PeriodicCellError> {
 /// Prepared reciprocal basis and exact bounded nearest-image search.
 ///
 /// Displacements need no origin. A point's fractional coordinates
-/// ([`Self::fractional_point`]) are taken from the cell's origin. Supports rotated, skewed, left-handed, and partially periodic cells. Ties are
-/// deterministic. Cartesian inputs accept any length unit and outputs use the
+/// ([`Self::fractional_point`]) are taken from the cell's origin.
+///
+/// Supports rotated, skewed, left-handed, and partially periodic cells. Ties
+/// are deterministic. Cartesian inputs accept any length unit and outputs use the
 /// canonical length unit (nm); fractional coordinates and image indices are
 /// dimensionless. No approximate image fallback
 /// is used when the one-million-candidate bound is exceeded.

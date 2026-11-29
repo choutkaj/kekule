@@ -45,7 +45,7 @@ use super::{subset_rows, DenseArrayError, Geometry, GeometryError, GeometryMut, 
 /// let cell = PeriodicCell::orthorhombic(
 ///     Quantity::new(Vector3::new(1.0, 2.0, 3.0), NANOMETER), [true; 3])?;
 /// structure.geometry_mut().set_cell(Some(cell));
-/// // A quarter turn about z moves the positions and rotates the cell.
+/// // A quarter turn about z moves the positions and the cell.
 /// let turn = Matrix3::from_columns(
 ///     Vector3::new(0.0, 1.0, 0.0), Vector3::new(-1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
 /// let still = Quantity::new(Vector3::zero(), NANOMETER);

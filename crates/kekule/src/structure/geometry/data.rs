@@ -75,7 +75,7 @@ impl GeometryData {
         })
     }
 
-    /// Positions move; the cell, velocities, and forces rotate.
+    /// Positions and the cell move; velocities and forces rotate.
     pub(crate) fn transformed(&self, transform: RigidTransform) -> Result<Self, GeometryError> {
         let rotate = |vector| transform.transform_vector(vector);
         Ok(Self {

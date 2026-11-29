@@ -685,7 +685,8 @@ pub(crate) fn record_structure_set_properties(
 /// Records or rejects the state of `set` that a multi-model format cannot
 /// carry. Its readers give geometries without an order, so the geometries'
 /// places, velocities, and forces, and a time order without times or steps,
-/// are lost.
+/// are lost. Its cell records start at the coordinate origin, so the
+/// origins of the geometries' cells are recorded under every policy.
 ///
 /// With [`UnrepresentablePolicy::Fail`], returns the 1-based number of the
 /// first geometry with such state and the field, checked for each geometry in
@@ -697,6 +698,16 @@ pub(crate) fn record_multi_model_structure_set(
     omissions: &mut Omissions,
 ) -> Result<(), (usize, GeometryField)> {
     let views = set.iter().map(|geometry| geometry.as_structure_view());
+    omissions.record(WriteOmission::GeometryState {
+        field: GeometryField::CellOrigin,
+        geometries: views
+            .clone()
+            .filter(|view| {
+                view.cell()
+                    .is_some_and(|cell| !cell.is_at_coordinate_origin())
+            })
+            .count(),
+    });
     // The state of one geometry that is lost, in checking order.
     let lost = |view: StructureView<'_>| {
         let mut fields = Vec::new();
