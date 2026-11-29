@@ -41,17 +41,15 @@ impl NativeInspection {
         self.kind_code
     }
 
-    /// The kind of object the input holds, or `None` for a kind code this
-    /// Kekule does not know. A structure or structure set with `REPT`
-    /// chunks is an interpreted one.
-    pub fn kind(&self) -> Option<NativeKind> {
-        let kind = NativeKind::from_code(self.kind_code)?;
-        let reports = self.chunks.iter().any(|chunk| chunk.tag == *b"REPT");
-        Some(match kind {
-            NativeKind::Structure if reports => NativeKind::StructureInterpretation,
-            NativeKind::StructureSet if reports => NativeKind::StructureSetInterpretation,
-            kind => kind,
-        })
+    /// The kind the header states, or `None` for a kind code this Kekule
+    /// does not know. An interpreted structure or structure set shares the
+    /// code of one without reports, so this is never
+    /// [`NativeKind::StructureInterpretation`] or
+    /// [`NativeKind::StructureSetInterpretation`]: only decoding tells them
+    /// apart, since a structure set of no geometries states its reports in
+    /// a flag inside its `SSET` chunk.
+    pub const fn kind(&self) -> Option<NativeKind> {
+        NativeKind::from_code(self.kind_code)
     }
 
     /// One summary per chunk tag, in the order the tags first appear.

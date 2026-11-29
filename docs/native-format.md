@@ -708,7 +708,9 @@ order the tags first appear, and how the input ends. A summary gives the
 tag's chunk count, payload bytes, and first offset, and whether the tag is
 critical and known. The input ends intact, with a checksum that does not
 match, or with damaged framing at an offset; the chunks before the damage are
-listed. Inspection describes inputs that `read` refuses: a newer version, an
+listed. The kind is the header's, so an interpreted structure or structure
+set inspects as one without reports; only decoding tells them apart.
+Inspection describes inputs that `read` refuses: a newer version, an
 unknown kind, an unknown critical chunk, or a checksum that does not match.
 It refuses only input that is not in the format: other or pre-release magic
 bytes, or a header cut short. The `native_inspect` example prints it:

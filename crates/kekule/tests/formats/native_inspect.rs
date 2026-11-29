@@ -5,9 +5,11 @@ use std::path::PathBuf;
 
 use kekule::diagnostics::{DiagnosticKind, FormatErrorDetail};
 use kekule::native::{
-    self, NativeInspection, NativeInspectionEnd, NativeKind, NativeReadOptions,
-    NATIVE_FILE_EXTENSION, NATIVE_FORMAT_VERSION,
+    self, NativeInspection, NativeInspectionEnd, NativeKind, NativeReadOptions, NativeSource,
+    NativeWriteOptions, NATIVE_FILE_EXTENSION, NATIVE_FORMAT_VERSION,
 };
+use kekule::smiles;
+use kekule::structure::StructureSet;
 
 use super::native_versions::resealed;
 use super::support::fixture;
@@ -51,7 +53,12 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         let label = path.display();
         assert!(inspection.is_intact(), "{label}: {inspection}");
         assert_eq!(inspection.version(), NATIVE_FORMAT_VERSION, "{label}");
-        assert_eq!(inspection.kind(), Some(object.kind()), "{label}");
+        let stated = match object.kind() {
+            NativeKind::StructureInterpretation => NativeKind::Structure,
+            NativeKind::StructureSetInterpretation => NativeKind::StructureSet,
+            kind => kind,
+        };
+        assert_eq!(inspection.kind(), Some(stated), "{label}");
         assert_eq!(inspection.bytes(), bytes.len() as u64, "{label}");
         let unknown_expected = label.to_string().contains("unknown_ancillary");
         assert_eq!(
@@ -62,6 +69,22 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         inspected_files += 1;
     }
     assert!(inspected_files > 20, "{inspected_files} files inspected");
+}
+
+#[test]
+fn an_interpreted_set_of_no_geometries_is_a_structure_set_by_its_header() {
+    let topology = smiles::to_topology("O").unwrap();
+    let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
+    let written = native::write(
+        NativeSource::interpreted_structure_set(&set, &[]),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let read = native::read(written.as_slice(), NativeReadOptions::default()).unwrap();
+    assert_eq!(read.kind(), NativeKind::StructureSetInterpretation);
+    let inspection = inspected(&written);
+    assert_eq!(inspection.kind(), Some(NativeKind::StructureSet));
+    assert!(!tags(&inspection).contains(&"REPT".to_owned()));
 }
 
 #[test]
