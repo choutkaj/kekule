@@ -298,6 +298,9 @@ pub enum FormatErrorDetail {
 pub enum GeometryField {
     /// A geometry's or frame's periodic cell.
     Cell,
+    /// The origin of a geometry's or frame's periodic cell, the corner its
+    /// vectors start from, where it is not the coordinate origin.
+    CellOrigin,
     /// A structure set's time order without times or steps.
     Order,
     /// A geometry's or frame's time in a time order.
@@ -335,6 +338,7 @@ impl fmt::Display for GeometryField {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Cell => "periodic cell",
+            Self::CellOrigin => "cell origin",
             Self::Order => "geometry order",
             Self::Time => "time",
             Self::Step => "MD step",

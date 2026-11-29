@@ -243,8 +243,9 @@ impl SetGeometryMut<'_> {
         self.geometry.take_forces()
     }
 
-    /// Applies a rigid transform transactionally: positions move; the cell,
-    /// velocities, and forces rotate.
+    /// Applies a rigid transform transactionally: positions and the cell
+    /// move, so every atom keeps its fractional coordinates; velocities and
+    /// forces rotate.
     pub fn apply_rigid_transform(
         &mut self,
         transform: &RigidTransform,

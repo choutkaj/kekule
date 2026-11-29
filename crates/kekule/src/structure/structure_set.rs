@@ -748,7 +748,7 @@ impl StructureSet {
     }
 
     /// Applies one rigid transform per geometry transactionally: positions
-    /// move; cells, velocities, and forces rotate.
+    /// and cells move; velocities and forces rotate.
     pub(crate) fn transform_geometries(
         &mut self,
         transforms: &[RigidTransform],

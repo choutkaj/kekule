@@ -1159,9 +1159,14 @@ fn block_cell<'a>(
     cells: impl IntoIterator<Item = Option<&'a PeriodicCell>>,
     policy: UnrepresentablePolicy,
 ) -> Result<Option<[f64; 6]>, FormatError> {
+    // The format states no origin, so cells that differ only in origin are
+    // one cell; each geometry's origin is reported on its own.
+    let lattice = |cell: Option<&PeriodicCell>| {
+        cell.map(|cell| (cell.vectors().into_value(), cell.periodic_axes()))
+    };
     let mut cells = cells.into_iter();
     let first = cells.next().flatten();
-    let parameters = if cells.any(|cell| cell != first) {
+    let parameters = if cells.any(|cell| lattice(cell) != lattice(first)) {
         Err(CellReason::GeometryCellsDiffer)
     } else {
         match first.map(|cell| cell_values(*cell)).transpose() {

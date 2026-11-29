@@ -37,8 +37,10 @@ pub enum PeriodicBoxOptions {
 }
 /// Sets or replaces a fully periodic box without moving any atom or replacing topology.
 ///
-/// Padding uses a sphere centered at the Cartesian bounding-box midpoint. For
-/// diameter D and padding p, width is max(D + p, 2p). The padding is the minimum
+/// The box is centered on the solute's Cartesian bounding-box midpoint: its
+/// origin is placed there less half the sum of its vectors, an explicit
+/// [`PeriodicBoxOptions::Cell`]'s origin too. Padding uses a sphere centered
+/// at that midpoint. For diameter D and padding p, width is max(D + p, 2p). The padding is the minimum
 /// separation guaranteed between solute copies, not a margin on each box face.
 /// Wrapped solutes should be made whole before padding-based sizing. Explicit
 /// dimensions/vectors do not assert a solute clearance. Failure changes nothing.
@@ -55,6 +57,8 @@ pub fn add_periodic_box(
     structure: &mut Structure,
     options: &PeriodicBoxOptions,
 ) -> Result<(), SolvationError> {
+    let points = structure.positions().values();
+    let center = center(points.value())?;
     let cell = match options {
         PeriodicBoxOptions::Dimensions(lengths) => PeriodicCell::orthorhombic(*lengths, [true; 3])?,
         PeriodicBoxOptions::Cell(cell) => *cell,
@@ -63,8 +67,6 @@ pub fn add_periodic_box(
             if !padding.is_finite() || padding <= 0.0 {
                 return Err(SolvationError::InvalidPadding);
             }
-            let points = structure.positions().values();
-            let center = center(points.value())?;
             let radius = points
                 .value()
                 .iter()
@@ -95,6 +97,11 @@ pub fn add_periodic_box(
     if cell.periodic_axes() != [true; 3] {
         return Err(SolvationError::NotFullyPeriodic);
     }
+    let [a, b, c] = cell.vectors().into_value();
+    let cell = cell.with_origin(Quantity::new(
+        center - (a + b + c) * 0.5,
+        CANONICAL_LENGTH_UNIT,
+    ))?;
     Lattice::new(cell)?;
     structure.geometry_mut().set_cell(Some(cell));
     Ok(())

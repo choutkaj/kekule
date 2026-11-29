@@ -88,7 +88,7 @@ pub(super) fn solvate(
             .map(|atom| i64::from(atom.formal_charge))
             .sum()
     });
-    let origin = center(structure.positions().values().value())?;
+    let origin = cell.center_canonical();
     let solute: Vec<_> = structure
         .positions()
         .values()

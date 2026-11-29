@@ -234,6 +234,13 @@ the main branch migrates by the table under "From the SampleSet API".
   DCD frames on the header's step sequence.
 - `math::PeriodicCell::from_parameters` and `to_parameters` convert a cell to
   and from `CellParameters`, its lengths and angles.
+- A `PeriodicCell` has an origin, the corner its vectors start from
+  (`with_origin`, `origin`, `is_at_coordinate_origin`, `center`,
+  `transformed`; `PeriodicCellError::NonFiniteOrigin`), and
+  `Lattice::fractional_point` measures a point from it. The native format
+  stores it as a trailing `GEOM` field, absent for a cell at the coordinate
+  origin, so such files keep their bytes. Writers of other formats omit it
+  and report `GeometryField::CellOrigin`.
 - `create_trajectory_stream_writer` writes into any `Write + Seek` stream, and
   `TrajectoryStreamWriter::finish` finalizes and returns it.
 - `kekule::parallel` (`Executor`, `ScopedThreads`, `Run`, `Progress`) runs
@@ -390,6 +397,12 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** A rigid motion moves a cell's origin with the atoms, so a
+  processing fit, a superposition, or `apply_rigid_transform` keeps every
+  atom's fractional coordinates. Making whole, wrapping, centering, and
+  unwrapping measure from the origin. `add_periodic_box` centers every box,
+  an explicit cell's too, on the solute, and `solvate` fills the cell where
+  it stands.
 - **Breaking:** `open_indexed_trajectory_from_index(_with)` and
   `open_indexed_structure_set_from_index` take the index as `&[u8]` and never
   fail for the index: one that does not fit the file is ignored.

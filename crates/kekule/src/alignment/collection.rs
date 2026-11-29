@@ -537,7 +537,7 @@ impl StructureSet {
     /// [`AtomSelection`](crate::topology::AtomSelection) or
     /// [`SymmetricSelection`](super::SymmetricSelection) of this layout, or an
     /// [`AtomCorrespondence`](super::AtomCorrespondence) to an independent
-    /// reference. Positions move; cells, velocities, and forces rotate; all
+    /// reference. Positions and cells move; velocities and forces rotate; all
     /// other state, the order among it, is kept. The fit
     /// is transactional: on failure nothing changes. Coordinates are fitted as
     /// stored; no imaging or unwrapping is performed. Clone first to keep the

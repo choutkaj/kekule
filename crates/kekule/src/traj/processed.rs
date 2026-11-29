@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use crate::alignment::{self, AlignmentError, AlignmentOptions};
-use crate::math::{PeriodicCell, Point3, Vector3};
+use crate::math::{Point3, Vector3};
 use crate::properties::{OwnerProperties, PropertyTable};
 use crate::structure::{
     subset_rows, DenseArrayError, Geometry, GeometryError, GeometryIndex, GeometryView, Order,
@@ -34,8 +34,9 @@ use super::periodic::{MoleculeImager, PeriodicError};
 ///    so a trajectory whose frames have no box is read as stored;
 ///    [`Processed::skipped_periodic_steps`] tells such a geometry.
 /// 2. Center ([`Self::with_center`]): the geometry translated so that the
-///    centroid of the centered atoms lies at the center of its cell, half
-///    the sum of all three cell vectors, periodic or not. Centering on the
+///    centroid of the centered atoms lies at the center of its cell
+///    ([`PeriodicCell::center`](crate::math::PeriodicCell::center)), periodic
+///    or not. Centering on the
 ///    anchor atoms after wrapping moves them to where wrapping put them, so
 ///    the wrapped molecules stay in the cell. A geometry without a cell is
 ///    translated so that the centroid lies where it lies in geometry 0 of the
@@ -44,8 +45,8 @@ use super::periodic::{MoleculeImager, PeriodicError};
 /// 3. Fit ([`Self::with_fit`]): the geometry superposed onto a reference
 ///    through the fitted atoms, as
 ///    [`FrameSuperposer`](super::FrameSuperposer) does with
-///    default options; positions move, and the cell, velocities, and forces
-///    rotate.
+///    default options; positions and the cell move, so every atom keeps its
+///    place in the cell, and velocities and forces rotate.
 /// 4. Smooth ([`Self::with_smoothing`]): positions averaged over a window of
 ///    geometries centered on the geometry, fewer at the ends, each processed by
 ///    steps 1–3. A geometry of the window with a cell has each of its
@@ -595,7 +596,7 @@ impl<R: StructureSetRead> Processed<R> {
         }
         if let Some(center) = &self.steps.center {
             let target = match geometry.cell() {
-                Some(cell) => cell_center(cell),
+                Some(cell) => cell.center_canonical() - Point3::origin(),
                 None => self.rest(center)?,
             };
             let shift = target - centroid(geometry.positions().values().value(), center);
@@ -788,12 +789,6 @@ fn centroid(points: &[Point3], atoms: &AtomSelection) -> Vector3 {
         sum += points[index.index()] - Point3::origin();
     }
     sum / indices.len() as f64
-}
-
-/// The center of a cell, from the origin.
-fn cell_center(cell: &PeriodicCell) -> Vector3 {
-    let [a, b, c] = cell.vectors().into_value();
-    (a + b + c) * 0.5
 }
 
 /// Adds `points` to `sum`, atom by atom.

@@ -68,6 +68,8 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         )
         .unwrap();
         assert!((m.cell().unwrap().signed_volume().into_value() - 27.0 * ratio).abs() < 1e-12);
+        let middle = m.cell().unwrap().center().into_value();
+        assert!((middle - Point3::new(21.0, 30.0, 40.0)).norm() < 1e-12);
         assert_eq!(m.positions(), source.positions());
         assert!(Arc::ptr_eq(&m.shared_topology(), &source.shared_topology()));
         let geometry = Lattice::new(*m.cell().unwrap()).unwrap();
@@ -96,7 +98,10 @@ fn box_shapes_units_padding_and_snapshot_identity() {
     )
     .unwrap();
     solvation::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
-    assert_eq!(m.cell(), Some(&cell));
+    // An explicit cell keeps its vectors and is placed around the solute.
+    let placed = *m.cell().unwrap();
+    assert_eq!(placed.vectors().into_value(), cell.vectors().into_value());
+    assert!((placed.center().into_value() - Point3::new(21.0, 30.0, 40.0)).norm() < 1e-12);
     solvation::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(20.0, 30.0, 40.0), ANGSTROM)),

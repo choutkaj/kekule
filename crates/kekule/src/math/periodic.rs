@@ -1,5 +1,5 @@
 //! Exact lattice geometry. Cartesian inputs and outputs are length quantities.
-use super::{PeriodicCell, PeriodicCellError, Vector3};
+use super::{PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
@@ -25,8 +25,11 @@ fn canonical(vector: Quantity<Vector3>) -> Result<Vector3, PeriodicCellError> {
 
 /// Prepared reciprocal basis and exact bounded nearest-image search.
 ///
-/// Supports rotated, skewed, left-handed, and partially periodic cells. Ties are
-/// deterministic. Cartesian inputs accept any length unit and outputs use the
+/// Displacements need no origin. A point's fractional coordinates
+/// ([`Self::fractional_point`]) are taken from the cell's origin.
+///
+/// Supports rotated, skewed, left-handed, and partially periodic cells. Ties
+/// are deterministic. Cartesian inputs accept any length unit and outputs use the
 /// canonical length unit (nm); fractional coordinates and image indices are
 /// dimensionless. No approximate image fallback
 /// is used when the one-million-candidate bound is exceeded.
@@ -35,6 +38,7 @@ pub struct Lattice {
     basis: [Vector3; 3],
     reciprocal: [Vector3; 3],
     periodic: [bool; 3],
+    origin: Point3,
 }
 
 impl Lattice {
@@ -59,7 +63,19 @@ impl Lattice {
             basis: [a, b, c],
             reciprocal,
             periodic: cell.periodic_axes(),
+            origin: cell.origin().into_value(),
         })
+    }
+
+    /// Fractional coordinates of a point, from the cell's origin.
+    ///
+    /// # Errors
+    ///
+    /// [`PeriodicCellError::Unit`] when `point` is not a length, and
+    /// [`PeriodicCellError::NumericalFailure`] when a coordinate is not
+    /// finite.
+    pub fn fractional_point(&self, point: Quantity<Point3>) -> Result<[f64; 3], PeriodicCellError> {
+        self.fractional_point_canonical(point.value_in(CANONICAL_LENGTH_UNIT)?)
     }
 
     /// Fractional coordinates of a Cartesian vector.
@@ -135,6 +151,14 @@ impl Lattice {
             return Err(PeriodicCellError::NumericalFailure);
         }
         Ok(fractional)
+    }
+
+    /// [`Self::fractional_point`] of a point in nm.
+    pub(crate) fn fractional_point_canonical(
+        &self,
+        point: Point3,
+    ) -> Result<[f64; 3], PeriodicCellError> {
+        self.fractional_canonical(point - self.origin)
     }
 
     pub(crate) fn cartesian_canonical(&self, fractional: [f64; 3]) -> Vector3 {

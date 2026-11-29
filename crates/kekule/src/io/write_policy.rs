@@ -280,6 +280,9 @@ impl StatePolicies {
     const fn of(self, field: GeometryField) -> UnrepresentablePolicy {
         match field {
             GeometryField::Cell => self.cell,
+            // Formats state a cell from the coordinate origin, and the atoms
+            // keep their positions, so the origin is reported, never refused.
+            GeometryField::CellOrigin => UnrepresentablePolicy::Omit,
             GeometryField::AtomProperties
             | GeometryField::BondProperties
             | GeometryField::Properties
@@ -292,7 +295,8 @@ impl StatePolicies {
 
     /// The state of the structure, geometry, or frame `view` that the format
     /// cannot carry, whatever the policies decide about it, in checking
-    /// order: its cell; its step or coordinate place; its time and MD step;
+    /// order: its cell, or the origin of a cell it carries; its step or
+    /// coordinate place; its time and MD step;
     /// its velocities and forces; its occupancies and B factors; and its
     /// per-atom, per-bond, and own properties, then its set's properties
     /// and columns.
@@ -300,8 +304,12 @@ impl StatePolicies {
         let carries = self.carries;
         let context = set_context(view);
         let mut fields = Vec::new();
-        if !carries.cell && view.cell().is_some() {
-            fields.push(GeometryField::Cell);
+        match view.cell() {
+            Some(_) if !carries.cell => fields.push(GeometryField::Cell),
+            Some(cell) if !cell.is_at_coordinate_origin() => {
+                fields.push(GeometryField::CellOrigin);
+            }
+            _ => {}
         }
         if !carries.place {
             fields.extend(context.and_then(place_field));
@@ -677,7 +685,8 @@ pub(crate) fn record_structure_set_properties(
 /// Records or rejects the state of `set` that a multi-model format cannot
 /// carry. Its readers give geometries without an order, so the geometries'
 /// places, velocities, and forces, and a time order without times or steps,
-/// are lost.
+/// are lost. Its cell records start at the coordinate origin, so the
+/// origins of the geometries' cells are recorded under every policy.
 ///
 /// With [`UnrepresentablePolicy::Fail`], returns the 1-based number of the
 /// first geometry with such state and the field, checked for each geometry in
@@ -689,6 +698,16 @@ pub(crate) fn record_multi_model_structure_set(
     omissions: &mut Omissions,
 ) -> Result<(), (usize, GeometryField)> {
     let views = set.iter().map(|geometry| geometry.as_structure_view());
+    omissions.record(WriteOmission::GeometryState {
+        field: GeometryField::CellOrigin,
+        geometries: views
+            .clone()
+            .filter(|view| {
+                view.cell()
+                    .is_some_and(|cell| !cell.is_at_coordinate_origin())
+            })
+            .count(),
+    });
     // The state of one geometry that is lost, in checking order.
     let lost = |view: StructureView<'_>| {
         let mut fields = Vec::new();

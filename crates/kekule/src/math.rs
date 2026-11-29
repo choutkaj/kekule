@@ -307,10 +307,17 @@ impl ScaleValue for Matrix3 {
 }
 
 /// A validated periodic simulation cell in Kekule's canonical length unit.
+///
+/// The cell spans its three vectors from its origin, the coordinate origin
+/// unless [`Self::with_origin`] places it elsewhere. A rigid transform moves
+/// the origin with the atoms, so every atom keeps its fractional coordinates
+/// in the cell. Periodic work measures from the origin: the cell's center is
+/// [`Self::center`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PeriodicCell {
     vectors: Matrix3,
     periodic_axes: [bool; 3],
+    origin: Point3,
 }
 
 impl PeriodicCell {
@@ -376,12 +383,69 @@ impl PeriodicCell {
         Ok(Self {
             vectors: matrix,
             periodic_axes,
+            origin: Point3::origin(),
         })
+    }
+
+    /// The same cell spanned from `origin`.
+    ///
+    /// # Errors
+    ///
+    /// [`PeriodicCellError::Unit`] when `origin` is not a length, and
+    /// [`PeriodicCellError::NonFiniteOrigin`] when a component is not finite.
+    pub fn with_origin(self, origin: Quantity<Point3>) -> Result<Self, PeriodicCellError> {
+        let origin = origin.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+        if !origin.is_finite() {
+            return Err(PeriodicCellError::NonFiniteOrigin);
+        }
+        Ok(Self { origin, ..self })
     }
 
     /// The three cell vectors, in the canonical length unit (nm).
     pub fn vectors(self) -> Quantity<[Vector3; 3]> {
         Quantity::new(self.vectors.columns(), CANONICAL_LENGTH_UNIT)
+    }
+
+    /// The corner the cell vectors start from, in the canonical length unit
+    /// (nm): the coordinate origin unless [`Self::with_origin`] moved it.
+    pub fn origin(self) -> Quantity<Point3> {
+        Quantity::new(self.origin, CANONICAL_LENGTH_UNIT)
+    }
+
+    /// Whether the cell starts at the coordinate origin, as every format
+    /// without an origin states it.
+    pub fn is_at_coordinate_origin(self) -> bool {
+        self.origin == Point3::origin()
+    }
+
+    /// The cell's center, its origin plus half the sum of its vectors, in
+    /// the canonical length unit (nm).
+    pub fn center(self) -> Quantity<Point3> {
+        Quantity::new(self.center_canonical(), CANONICAL_LENGTH_UNIT)
+    }
+
+    /// [`Self::center`] in nm.
+    pub(crate) fn center_canonical(self) -> Point3 {
+        let [a, b, c] = self.vectors.columns();
+        self.origin + (a + b + c) * 0.5
+    }
+
+    /// The cell moved by `transform`: its vectors turned, its origin turned
+    /// and translated.
+    ///
+    /// # Errors
+    ///
+    /// [`PeriodicCellError::NonFiniteVector`] or
+    /// [`PeriodicCellError::NonFiniteOrigin`] when the moved cell is not
+    /// finite, and [`PeriodicCellError::DegenerateVectors`] when rounding
+    /// leaves it no volume.
+    pub fn transformed(self, transform: RigidTransform) -> Result<Self, PeriodicCellError> {
+        let vectors = self
+            .vectors()
+            .map(|vectors| vectors.map(|vector| transform.transform_vector(vector)));
+        let origin = transform.transform_point(self.origin);
+        Self::new(vectors, self.periodic_axes)?
+            .with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT))
     }
 
     /// Whether the cell repeats along each of its three vectors; at least one
@@ -638,6 +702,8 @@ pub enum PeriodicCellError {
     /// The cell is not in the orientation of [`PeriodicCell::from_parameters`],
     /// so its [`CellParameters`] would not place it relative to coordinates.
     NonstandardOrientation,
+    /// A component of the cell's origin is not finite.
+    NonFiniteOrigin,
 }
 
 impl fmt::Display for PeriodicCellError {
@@ -668,6 +734,7 @@ impl fmt::Display for PeriodicCellError {
             Self::NonstandardOrientation => {
                 formatter.write_str("Cell vector a is not along x, or b is not in the xy plane.")
             }
+            Self::NonFiniteOrigin => formatter.write_str("The cell origin is not finite."),
         }
     }
 }

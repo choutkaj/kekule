@@ -75,7 +75,7 @@ impl GeometryData {
         })
     }
 
-    /// Positions move; the cell, velocities, and forces rotate.
+    /// Positions and the cell move; velocities and forces rotate.
     pub(crate) fn transformed(&self, transform: RigidTransform) -> Result<Self, GeometryError> {
         let rotate = |vector| transform.transform_vector(vector);
         Ok(Self {
@@ -300,16 +300,12 @@ fn transform_positions(
     ))?)
 }
 
-/// Rotates cell vectors; a rigid transform's translation does not move a cell.
+/// Moves a cell with its atoms: its vectors turned, its origin turned and
+/// translated ([`PeriodicCell::transformed`]).
 pub(crate) fn transform_cell(
     cell: Option<PeriodicCell>,
     transform: RigidTransform,
 ) -> Result<Option<PeriodicCell>, GeometryError> {
-    cell.map(|cell| {
-        let vectors = cell
-            .vectors()
-            .map(|vectors| vectors.map(|vector| transform.transform_vector(vector)));
-        Ok(PeriodicCell::new(vectors, cell.periodic_axes())?)
-    })
-    .transpose()
+    cell.map(|cell| Ok(cell.transformed(transform)?))
+        .transpose()
 }
