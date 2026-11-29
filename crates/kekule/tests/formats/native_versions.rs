@@ -314,7 +314,7 @@ fn directory(generation: Generation) -> PathBuf {
 }
 
 fn path(generation: Generation, name: &str) -> PathBuf {
-    directory(generation).join(format!("{name}.bin"))
+    directory(generation).join(format!("{name}.kekule"))
 }
 
 fn read(generation: Generation, name: &str) -> Vec<u8> {
@@ -366,7 +366,7 @@ fn the_newest_generation_has_every_fixture_and_no_other_file() {
             file == "RELEASED"
                 || FIXTURES
                     .iter()
-                    .any(|fixture| file == format!("{}.bin", fixture.name)),
+                    .any(|fixture| file == format!("{}.kekule", fixture.name)),
             "{}/{file} is no fixture",
             generation_name(generation)
         );
@@ -379,7 +379,7 @@ fn files_of_every_generation_read_as_the_newest_files() {
     for generation in generations() {
         for entry in std::fs::read_dir(directory(generation)).unwrap() {
             let file = entry.unwrap().file_name().into_string().unwrap();
-            let Some(name) = file.strip_suffix(".bin") else {
+            let Some(name) = file.strip_suffix(".kekule") else {
                 continue;
             };
             let label = format!("{}/{name}", generation_name(generation));
@@ -533,7 +533,7 @@ fn record() {
 }
 
 fn record_file(seeds: &Path, generation: Generation, name: &str, bytes: &[u8]) {
-    let seed = seeds.join(format!("{}_{name}.bin", generation_name(generation)));
+    let seed = seeds.join(format!("{}_{name}.kekule", generation_name(generation)));
     for path in [path(generation, name), seed] {
         std::fs::write(&path, bytes).unwrap();
     }
@@ -558,7 +558,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 /// `bytes` with its checksum recomputed.
-fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
+pub(super) fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
     let end = bytes.len() - 4;
     let crc = crc32(&bytes[..end]);
     bytes[end..].copy_from_slice(&crc.to_le_bytes());

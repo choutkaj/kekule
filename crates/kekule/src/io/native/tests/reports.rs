@@ -1293,7 +1293,7 @@ const EVERY_ISSUE: &str = "interpreted_structure_every_issue";
 
 #[test]
 fn every_issue_kind_reads_from_its_file() {
-    let path = newest_generation().join(format!("{EVERY_ISSUE}.bin"));
+    let path = newest_generation().join(format!("{EVERY_ISSUE}.kekule"));
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let decoded = read(&bytes).unwrap().into_interpretation().unwrap();
     assert_eq!(decoded.report(), &every_issue_report());
@@ -1321,8 +1321,8 @@ fn record_every_issue() {
     let seeds =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/native");
     for path in [
-        directory.join(format!("{EVERY_ISSUE}.bin")),
-        seeds.join(format!("{generation}_{EVERY_ISSUE}.bin")),
+        directory.join(format!("{EVERY_ISSUE}.kekule")),
+        seeds.join(format!("{generation}_{EVERY_ISSUE}.kekule")),
     ] {
         std::fs::write(path, &bytes).unwrap();
     }

@@ -150,6 +150,11 @@ the main branch migrates by the table under "From the SampleSet API".
 - Native weights and clustering records (`NativeKind::Weights`, `Clustering`;
   `NativeObject::into_weights`, `into_clustering`) store a set's weights and
   clusters apart from the set, indexed by its geometries.
+- A native file has the extension `.kekule` (`native::NATIVE_FILE_EXTENSION`).
+  `native::inspect` lists a file's header, chunks, and checksum without
+  decoding its object, also for files `native::read` refuses
+  (`NativeInspection`, `NativeChunkSummary`, `NativeInspectionEnd`); the
+  `native_inspect` example prints it.
 - `InstanceAtomId::to_bits`/`from_bits` and `InstanceBondId::to_bits`/`from_bits`
   give a frozen `u64` encoding; every other identifier's `raw()` is frozen.
   An identifier is a position in its owner: decoding and encoding keep it,

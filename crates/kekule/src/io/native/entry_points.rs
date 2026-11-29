@@ -1,7 +1,9 @@
 //! The public native-format entry points that `crate::native` re-exports.
 
 use crate::diagnostics::FormatError;
-use crate::io::{NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions};
+use crate::io::{
+    NativeInspection, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
+};
 
 /// Encodes one object into a new byte vector.
 ///
@@ -64,4 +66,31 @@ pub fn read(
     options: NativeReadOptions,
 ) -> Result<NativeObject, FormatError> {
     crate::io::read_native(&mut reader, options)
+}
+
+/// Lists what `reader`'s container states without decoding its object: the
+/// header's version and kind, every chunk tag with its count and payload
+/// size, and whether the end marker and checksum follow. It reads exactly
+/// one object's bytes, or up to damaged framing.
+///
+/// It describes inputs [`read`] refuses: a newer version, an unknown kind,
+/// an unknown critical chunk, or a checksum that does not match. Damaged
+/// framing is [`NativeInspectionEnd::Damaged`](crate::native::NativeInspectionEnd::Damaged),
+/// with the chunks before it. It keeps one summary per distinct tag and
+/// applies no read limits.
+///
+/// # Errors
+///
+/// A [`FormatError`] of format
+/// [`Format::Native`](crate::diagnostics::Format::Native):
+/// [`DiagnosticKind::Syntax`](crate::diagnostics::DiagnosticKind::Syntax)
+/// when the input ends inside its header or does not start with the magic
+/// bytes ([`FormatErrorDetail::NativeMagic`](crate::diagnostics::FormatErrorDetail::NativeMagic)),
+/// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
+/// for the pre-release format
+/// ([`FormatErrorDetail::NativePreRelease`](crate::diagnostics::FormatErrorDetail::NativePreRelease)),
+/// and [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io) when
+/// `reader` fails.
+pub fn inspect(mut reader: impl std::io::Read) -> Result<NativeInspection, FormatError> {
+    crate::io::inspect_native(&mut reader)
 }
