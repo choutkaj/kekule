@@ -13,7 +13,9 @@ A residue's candidates are its template and the template's protonation
 variants. The bundled library derives the neutral histidine tautomers
 (`NE2-protonated`, `ND1-protonated`) and the carboxylic acids protonated on
 their other oxygen (`ASP` on `OD1` with `HD1`, `GLU` on `OE1` with `HE1`).
-The chosen variant's bond orders replace the template's.
+The chosen variant's bond orders replace the template's, except where the
+source states a bond as aromatic: localization orders those bonds from the
+chosen state's charges and hydrogens.
 
 Bonds to other residues take the place of hydrogens: a peptide bond replaces
 the amine's leaving `H2`, a disulfide cysteine's `HG`. Metal coordination to

@@ -298,9 +298,11 @@ pub(crate) fn canonicalize_molecule_for_publication(
 
 /// Localize source-aromatic bonds before an interpreter publishes a molecule.
 ///
-/// Interpreters stage each source-aromatic edge as a single bond and identify
-/// it here by ID. This keeps source syntax outside [`BondOrder`] while reusing
-/// the deterministic representation-localization rules.
+/// Interpreters identify each source-aromatic edge here by ID. Localization
+/// alone decides the order of these bonds: each counts as one unit of valence
+/// whatever order it holds, and ends single or double. This keeps source
+/// syntax outside [`BondOrder`] while reusing the deterministic
+/// representation-localization rules.
 pub(crate) fn localize_source_aromatic_bonds(
     molecule: &mut MoleculeEditor,
     aromatic_bonds: &BTreeSet<BondId>,
@@ -344,9 +346,14 @@ fn try_localize_aromatic_component_with_limit(
         let mut baseline_bond_valence = 0usize;
         let mut stated_multiple_bond = false;
         for (bond_id, bond) in molecule.incident_bonds(*atom_id).into_iter().flatten() {
-            baseline_bond_valence += represented_bond_valence(bond.order);
-            stated_multiple_bond |= !aromatic_bonds.contains(&bond_id)
-                && matches!(bond.order, BondOrder::Double | BondOrder::Triple);
+            let source_aromatic = aromatic_bonds.contains(&bond_id);
+            baseline_bond_valence += if source_aromatic {
+                1
+            } else {
+                represented_bond_valence(bond.order)
+            };
+            stated_multiple_bond |=
+                !source_aromatic && matches!(bond.order, BondOrder::Double | BondOrder::Triple);
         }
         let Some(target_valence) =
             aromatic_localization_target_valence(atom, baseline_bond_valence)
