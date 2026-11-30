@@ -2861,7 +2861,9 @@ impl<'r> Resolver<'r, '_> {
 
     /// Replaces template bond orders with those of the chosen state, a
     /// variant's and the resonance forms stated charges give, except the
-    /// orders records state between the `stated` atom pairs.
+    /// orders records state between the `stated` atom pairs and the bonds
+    /// a source states as aromatic, which localization orders from the
+    /// charges and hydrogens of the state.
     fn apply_state_bonds(
         &mut self,
         chosen: &protonation::Protonation<'_>,
@@ -2891,6 +2893,9 @@ impl<'r> Resolver<'r, '_> {
             else {
                 continue;
             };
+            if self.source_aromatic_bonds.contains(&existing) {
+                continue;
+            }
             let order = chosen
                 .bond_order(bond)
                 .unwrap_or_else(|| SourceBondOrder::of_template(bond).staged_order());

@@ -1039,6 +1039,12 @@ the main branch migrates by the table under "From the SampleSet API".
   At an atom with no valence for a further pi bond, such as the charged
   carbon of a phenyl cation or anion or a neutral boron, the stated bond is
   that pi bond and the atom takes no hydrogen.
+- A residue whose block's own bond table states ring bonds as `arom`, as
+  Maestro writes them, reads as its hydrogens give it when they select a
+  protonation variant: an ND1-protonated histidine named `HIS` keeps its
+  aromatic ring instead of a ring of single bonds with four implicit
+  hydrogens. Localization alone orders the bonds a source states as
+  aromatic, whatever order another step gave them.
 - An aromatic O, S, Se, or Te with a +1 charge and no hydrogen count takes
   no hydrogen, as pyridine nitrogen does, so V2000 pyrylium,
   thiopyrylium, and 1,3-dithiolium interpret.

@@ -2,6 +2,7 @@
 //! model has them, the usual pH 7 states where it has none, and every
 //! difference from the template or the source is reported.
 
+use kekule::components::{ComponentBondOrder, ComponentLibrary};
 use kekule::hydrogens::AddHydrogensOptions;
 use kekule::macromolecular::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretIssue as Issue,
@@ -2523,4 +2524,93 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
         .map(|atom| atom.id());
     let selection = AtomSelection::from_atoms(protein.shared_topology(), heavy_atoms).unwrap();
     assert_eq!(heavy_states(&protein.subset(&selection).unwrap()), expected);
+}
+
+/// Each atom of a read residue after perception as `(name, formal charge,
+/// implicit hydrogens, bond valence)`; the valence is the same in every
+/// Kekulé form of one molecule.
+fn perceived_atoms(result: &StructureInterpretation) -> Vec<(String, i8, Option<usize>, usize)> {
+    let mut structure = result.structure().clone();
+    structure.perceive().unwrap();
+    let topology = structure.topology();
+    result
+        .report()
+        .instances()
+        .iter()
+        .flat_map(|instance| instance.atoms())
+        .map(|provenance| {
+            let atom = topology.atom(provenance.atom()).unwrap();
+            let valence = atom
+                .bonds()
+                .map(|bond| match bond.bond().order() {
+                    BondOrder::Double => 2,
+                    BondOrder::Triple => 3,
+                    _ => 1,
+                })
+                .sum();
+            (
+                provenance.atom_name().to_owned(),
+                atom.atom().formal_charge(),
+                atom.implicit_hydrogens(),
+                valence,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn aromatic_bond_tables_read_every_protonation_state_as_explicit_orders_do() {
+    // Writers such as Maestro state ring bonds in the block's own table as
+    // `arom`. Each protonation state of a bundled residue with aromatic
+    // bonds, its template and every variant, reads from such a table as
+    // from a table of the template's orders: the hydrogens choose the
+    // state, and localization orders the ring.
+    let library = ComponentLibrary::bundled();
+    let mut states = 0;
+    for component in library.components() {
+        if component.variant().is_some() || library.variants(component.id()).len() == 0 {
+            continue;
+        }
+        let ideal = sites(component.id());
+        for state in std::iter::once(component).chain(library.variants(component.id())) {
+            if !state.bonds().iter().any(|bond| bond.aromatic()) {
+                continue;
+            }
+            let label = format!("{} {:?}", state.id(), state.variant());
+            let named = |name: &str| state.atoms().iter().any(|atom| atom.name() == name);
+            let state_sites = ideal
+                .iter()
+                .filter(|site| named(&site.name))
+                .cloned()
+                .collect::<Vec<_>>();
+            assert_eq!(state_sites.len(), state.atoms().len(), "{label}");
+            let table = |aromatic: bool| {
+                let mut table = String::from(
+                    "loop_\n_chem_comp_bond.comp_id\n_chem_comp_bond.atom_id_1\n\
+                     _chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\n",
+                );
+                for bond in state.bonds() {
+                    let order = match bond.order() {
+                        _ if aromatic && bond.aromatic() => "arom",
+                        ComponentBondOrder::Double => "doub",
+                        ComponentBondOrder::Triple => "trip",
+                        _ => "sing",
+                    };
+                    let [a, b] = bond.atoms().map(|index| state.atoms()[index].name());
+                    table.push_str(&format!("{} \"{a}\" \"{b}\" {order}\n", state.id()));
+                }
+                table
+            };
+            let explicit = perceived_atoms(&read(&state_sites, &table(false)));
+            let aromatic = perceived_atoms(&read(&state_sites, &table(true)));
+            assert!(
+                explicit.iter().all(|atom| atom.2 == Some(0)),
+                "{label}: {explicit:?}"
+            );
+            assert_eq!(aromatic, explicit, "{label}");
+            states += 1;
+        }
+    }
+    // HIS and its two neutral tautomers at least.
+    assert!(states >= 3, "{states}");
 }
