@@ -42,6 +42,9 @@
 //! not observe, comes with the mmCIF interpretation
 //! ([`StructureInterpretationReport::polymer_entities`](crate::macromolecular::StructureInterpretationReport::polymer_entities)).
 //!
+//! [`align`] lines two chain sequences up monomer by monomer
+//! ([`SequenceAlignment`]), scored by the chains' [`PolymerKind`].
+//!
 //! ```
 //! use kekule::sequence::{self, CodeOrigin, SequenceOptions};
 //!
@@ -57,6 +60,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
+
+mod alignment;
+
+pub use alignment::{align, SequenceAlignment, SequenceScoring};
 
 use crate::io::{dictionary_code, ComponentLibrary, ComponentLinking};
 use crate::topology::{
@@ -190,10 +197,24 @@ pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Opti
     in_polymer.then_some(code)
 }
 
+/// The kind of polymer a chain sequence is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PolymerKind {
+    /// A polypeptide: every monomer links into peptides, or is an amino acid.
+    Peptide,
+    /// A polynucleotide: every monomer links into DNA or RNA, or is a
+    /// nucleotide.
+    NucleicAcid,
+    /// A chain that holds monomers of both kinds.
+    Mixed,
+}
+
 /// The residues of one chain that have codes, in chain order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainSequence {
     chain: ChainId,
+    kind: PolymerKind,
     monomers: Vec<ChainMonomer>,
     sequence: String,
 }
@@ -202,6 +223,11 @@ impl ChainSequence {
     /// The chain.
     pub const fn chain(&self) -> ChainId {
         self.chain
+    }
+
+    /// Whether the chain is a peptide, a nucleic acid, or mixed.
+    pub const fn kind(&self) -> PolymerKind {
+        self.kind
     }
 
     /// The residues that have codes, in chain order.
@@ -220,6 +246,8 @@ impl ChainSequence {
 pub struct ChainMonomer {
     residue: ResidueId,
     code: ResidueCode,
+    /// [`PolymerKind::Peptide`] or [`PolymerKind::NucleicAcid`].
+    kind: PolymerKind,
 }
 
 impl ChainMonomer {
@@ -232,6 +260,16 @@ impl ChainMonomer {
     pub const fn code(&self) -> &ResidueCode {
         &self.code
     }
+
+    /// Whether its code is the unknown of its kind: `X` for a peptide, `N`
+    /// for a nucleotide.
+    fn is_unknown(&self) -> bool {
+        self.code.as_str()
+            == match self.kind {
+                PolymerKind::NucleicAcid => "N",
+                _ => "X",
+            }
+    }
 }
 
 /// The sequence of every chain with at least one monomer, in hierarchy order.
@@ -239,9 +277,10 @@ impl ChainMonomer {
 /// ([`residue_code`]).
 pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<ChainSequence> {
     let sources = CodeSources::new(None, options.components.as_deref());
-    let mut known = HashMap::<(&str, Option<&'static str>), Option<ResidueCode>>::new();
-    // The code and molecules of each residue whose component is a monomer's,
-    // and how many such residues each molecule holds.
+    let mut known =
+        HashMap::<(&str, Option<&'static str>), Option<(ResidueCode, PolymerKind)>>::new();
+    // The code, kind, and molecules of each residue whose component is a
+    // monomer's, and how many such residues each molecule holds.
     let mut candidates = Vec::with_capacity(topology.residues().len());
     let mut per_molecule = HashMap::<MoleculeInstanceId, usize>::new();
     for residue in topology.residues() {
@@ -249,9 +288,13 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
         let component = residue_component(residue);
         let code = known
             .entry((component, unknown))
-            .or_insert_with(|| sources.code(component, unknown))
+            .or_insert_with(|| {
+                let code = sources.code(component, unknown)?;
+                let kind = monomer_kind(sources.linking(component), unknown)?;
+                Some((code, kind))
+            })
             .clone();
-        candidates.push(code.map(|code| {
+        candidates.push(code.map(|(code, kind)| {
             let molecules = molecules(residue)
                 .into_iter()
                 .map(InstanceView::id)
@@ -259,7 +302,7 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
             for &molecule in &molecules {
                 *per_molecule.entry(molecule).or_default() += 1;
             }
-            (code, molecules)
+            (code, kind, molecules)
         }));
     }
     let mut sequences = Vec::new();
@@ -267,7 +310,7 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
         let mut monomers = Vec::new();
         let mut sequence = String::new();
         for residue in chain.residues() {
-            let Some((code, molecules)) = &candidates[residue.id().index()] else {
+            let Some((code, kind, molecules)) = &candidates[residue.id().index()] else {
                 continue;
             };
             let in_polymer = residue.label_seq_id().is_some()
@@ -278,12 +321,19 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
                 monomers.push(ChainMonomer {
                     residue: residue.id(),
                     code: code.clone(),
+                    kind: *kind,
                 });
             }
         }
-        if !monomers.is_empty() {
+        if let Some(first) = monomers.first() {
+            let kind = if monomers.iter().all(|monomer| monomer.kind == first.kind) {
+                first.kind
+            } else {
+                PolymerKind::Mixed
+            };
             sequences.push(ChainSequence {
                 chain: chain.id(),
+                kind,
                 monomers,
                 sequence,
             });
@@ -326,6 +376,21 @@ fn residue_component<'a>(residue: ResidueView<'a>) -> &'a str {
         .label_comp_id()
         .or(residue.author_comp_id())
         .unwrap_or_else(|| residue.name())
+}
+
+/// The kind of a monomer: its component's polymer linkage, else the kind
+/// whose unknown its residue class supplies.
+fn monomer_kind(
+    linking: Option<ComponentLinking>,
+    unknown: Option<&'static str>,
+) -> Option<PolymerKind> {
+    match (linking, unknown) {
+        (Some(ComponentLinking::Peptide), _) => Some(PolymerKind::Peptide),
+        (Some(ComponentLinking::Nucleotide), _) => Some(PolymerKind::NucleicAcid),
+        (_, Some("X")) => Some(PolymerKind::Peptide),
+        (_, Some("N")) => Some(PolymerKind::NucleicAcid),
+        _ => None,
+    }
 }
 
 const fn unknown_of_class(class: ResidueClass) -> Option<&'static str> {

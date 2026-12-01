@@ -29,3 +29,23 @@ sha256 = "95069c12563c2fee9b7793d3fbc3c3209bfff7eee5424a7277aa956287787bcc"
 license = "CC0 1.0 (wwPDB archive data)"
 preprocessing = "None; original downloaded bytes"
 purpose = "Independent-reference regression for metal coordination LINK records"
+
+[[fixture]]
+path = "1IEP-A.pdb"
+source = "RCSB PDB / wwPDB entry 1IEP"
+url = "https://files.rcsb.org/download/1IEP.pdb"
+retrieved = "2026-12-01"
+sha256 = "577386b4b8bc58a570facba0c8a843386842caef5ed7b60106c685d0f68d4218"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Excerpt: the SEQRES and ATOM records of chain A, verbatim, then TER and END; sha256 is of the downloaded file"
+purpose = "Sequence-guided superposition regression (mouse Abl kinase domain, numbered 225-498, onto chicken Src in 2OIQ); not a scientific benchmark"
+
+[[fixture]]
+path = "2OIQ-A.pdb"
+source = "RCSB PDB / wwPDB entry 2OIQ"
+url = "https://files.rcsb.org/download/2OIQ.pdb"
+retrieved = "2026-12-01"
+sha256 = "bf8b1fd1d88d4642aca3148a094d1a7924250c3f18bf8dcd467a5d2fcae9ddbd"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Excerpt: the SEQRES and ATOM records of chain A, verbatim, then TER and END; sha256 is of the downloaded file"
+purpose = "Sequence-guided superposition regression (chicken Src kinase domain, numbered 256-533, the reference for Abl in 1IEP); not a scientific benchmark"

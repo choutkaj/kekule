@@ -11,4 +11,5 @@ mod enhanced_stereo;
 mod hydrogens;
 mod identity;
 mod resonance;
+mod sequence_alignment;
 mod stereo_edits;

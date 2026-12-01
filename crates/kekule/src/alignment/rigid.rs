@@ -13,13 +13,13 @@ use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::{
     AlignedRmsdOptions, AmbiguousLabel, AtomCorrespondence, CorrespondenceSide,
-    LabelCorrespondence, SymmetricSelection,
+    LabelCorrespondence, SequenceCorrespondence, SymmetricSelection,
 };
 
 /// Moving/reference topology atom index pairs.
 pub(crate) type Pairs = Vec<(TopologyAtomIndex, TopologyAtomIndex)>;
 
-const MIN_FIT_ATOMS: usize = 3;
+pub(super) const MIN_FIT_ATOMS: usize = 3;
 
 /// Variance-relative rank threshold used for centered selected geometry.
 ///
@@ -59,6 +59,12 @@ impl<'a> From<&'a AtomCorrespondence> for FitAtoms<'a> {
 
 impl<'a> From<&'a LabelCorrespondence> for FitAtoms<'a> {
     fn from(correspondence: &'a LabelCorrespondence) -> Self {
+        Self::Correspondence(correspondence.correspondence())
+    }
+}
+
+impl<'a> From<&'a SequenceCorrespondence> for FitAtoms<'a> {
+    fn from(correspondence: &'a SequenceCorrespondence) -> Self {
         Self::Correspondence(correspondence.correspondence())
     }
 }
@@ -356,7 +362,7 @@ pub(crate) fn check_fit_count(pairs: usize) -> Result<(), AlignmentError> {
 
 /// Weighted RMSD over validated pairs, optionally after moving coordinates
 /// are transformed.
-fn measure_pairs(
+pub(super) fn measure_pairs(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
     pairs: &[(TopologyAtomIndex, TopologyAtomIndex)],
@@ -387,7 +393,7 @@ fn measure_pairs(
     Ok(mean_squared_residual.sqrt())
 }
 
-fn kabsch_pairs(
+pub(super) fn kabsch_pairs(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
     pairs: &[(TopologyAtomIndex, TopologyAtomIndex)],
@@ -577,6 +583,16 @@ pub enum AlignmentError {
         /// atom.
         labels: Vec<AmbiguousLabel>,
     },
+    /// No monomer of a polymer chain has a selected atom on a side, so its
+    /// sequence cannot be aligned ([`AtomCorrespondence::from_sequence`]).
+    /// The selection may hold only ligands, waters, or ions.
+    NoPolymerChain {
+        /// The side without a polymer chain.
+        side: CorrespondenceSide,
+    },
+    /// A pruning cutoff is not a positive, finite length
+    /// ([`PruningOptions::with_cutoff`](super::PruningOptions::with_cutoff)).
+    InvalidPruningCutoff,
     /// The selection admits more permutations ([`Resource::Permutations`]) or
     /// the symmetry search examined more candidate mappings
     /// ([`Resource::SearchStates`]) than [`SymmetryLimits`](super::SymmetryLimits) allows.
@@ -684,6 +700,12 @@ impl fmt::Display for AlignmentError {
                     write!(formatter, "; and {} more", labels.len() - 3)?;
                 }
                 formatter.write_str(".")
+            }
+            Self::NoPolymerChain { side } => {
+                write!(formatter, "The {side} selection has no polymer chain.")
+            }
+            Self::InvalidPruningCutoff => {
+                formatter.write_str("The pruning cutoff is not a positive length.")
             }
             Self::SymmetryLimitExceeded(limit) => write!(
                 formatter,

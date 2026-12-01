@@ -260,7 +260,18 @@ the main branch migrates by the table under "From the SampleSet API".
   atom groups, such as a pocket's residues against a ligand.
 - `AtomCorrespondence::from_labels` pairs atoms of two structures by chain,
   residue, insertion code, and atom name (`LabelScheme`, `LabelCorrespondence`,
-  `AlignmentError::AmbiguousLabels`).
+  `AlignmentError::AmbiguousLabels`);
+  `LabelCorrespondence::paired_residue_count` and `mismatched_residue_count`
+  count the paired residues and those whose names differ, so a caller can
+  refuse labels shared by different proteins.
+- `AtomCorrespondence::from_sequence` pairs atoms of two proteins numbered
+  differently: it aligns the sequences of one polymer chain on each side,
+  the best-scoring pair, and pairs atom names within aligned residues
+  (`SequenceCorrespondence`, `AlignmentError::NoPolymerChain`).
+- `alignment::fit_pruned` fits, leaves out the pairs beyond a cutoff (2 Å by
+  default), at most a tenth per round, and fits again until none is, as
+  ChimeraX's `matchmaker` does (`PruningOptions`, `PrunedAlignment`,
+  `AlignmentError::InvalidPruningCutoff`).
 - `EditCorrespondence::atoms`, `bonds`, `residues`, and `chains` return a
   `DenseCorrespondence` for remapping per-atom columns after an edit.
 - Builder geometry on `StructureEditor` (`structure::placement`):
@@ -301,7 +312,11 @@ the main branch migrates by the table under "From the SampleSet API".
   and fails on weights as the statistics do (`InteractionError::Statistics`).
 - One-letter codes in `kekule::sequence`: `residue_code`, `component_code`,
   `chain_sequences`, and `ResidueCode` (`CodeOrigin`, `parents`,
-  `is_modified`), for monomers of a polymer.
+  `is_modified`), for monomers of a polymer; `ChainSequence::kind` says
+  whether a chain is a peptide, a nucleic acid, or mixed (`PolymerKind`).
+- `sequence::align` aligns two chain sequences with affine gaps and free end
+  gaps, by BLOSUM62 for two peptides and by match and mismatch otherwise
+  (`SequenceAlignment`, `SequenceScoring`).
 - `StructureInterpretationReport::polymer_entities` lists mmCIF polymer
   entities (`PolymerEntity`); `Component::one_letter_code` and `parent_ids`
   read the dictionary.
