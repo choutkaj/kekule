@@ -10,16 +10,24 @@ mod ccd;
 mod charges;
 mod codes;
 mod force_field;
+mod interpret;
 
 pub(crate) use ccd::parent_ids;
 pub use charges::{DictionaryAtomCharge, DictionaryCharges};
 pub(crate) use codes::dictionary_code;
+pub use interpret::{
+    ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
+    ComponentInterpretation, ComponentInterpretationReport,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
+use crate::math::Point3;
 use crate::molecule::Element;
+use crate::stereo::StereoDescriptor;
+use crate::units::{Quantity, ANGSTROM};
 
 use super::MmcifDocument;
 
@@ -88,8 +96,32 @@ impl ComponentLinking {
     }
 }
 
+/// The coordinate sets of a dictionary entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ComponentCoordinates {
+    /// Idealized coordinates computed for the component
+    /// (`pdbx_model_Cartn_*_ideal`).
+    Ideal,
+    /// Coordinates of the component in one experimental structure
+    /// (`model_Cartn_*`), the entry that
+    /// [`Component::model_coordinates_source`] names.
+    Model,
+}
+
+impl ComponentCoordinates {
+    const fn index(self) -> usize {
+        match self {
+            Self::Ideal => 0,
+            Self::Model => 1,
+        }
+    }
+}
+
 /// One named atom of a component.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Atoms compare their positions bit for bit.
+#[derive(Debug, Clone)]
 pub struct ComponentAtom {
     pub(crate) name: String,
     pub(crate) alternate_name: Option<String>,
@@ -98,7 +130,30 @@ pub struct ComponentAtom {
     pub(crate) formal_charge: Option<i8>,
     pub(crate) aromatic: bool,
     pub(crate) leaving: bool,
+    pub(crate) stereo: Option<StereoDescriptor>,
+    /// Positions in angstroms, indexed by [`ComponentCoordinates::index`].
+    pub(crate) positions: [Option<Point3>; 2],
 }
+
+impl PartialEq for ComponentAtom {
+    fn eq(&self, other: &Self) -> bool {
+        let bits = |atom: &Self| {
+            atom.positions
+                .map(|point| point.map(|point| [point.x, point.y, point.z].map(f64::to_bits)))
+        };
+        self.name == other.name
+            && self.alternate_name == other.alternate_name
+            && self.element == other.element
+            && self.isotope == other.isotope
+            && self.formal_charge == other.formal_charge
+            && self.aromatic == other.aromatic
+            && self.leaving == other.leaving
+            && self.stereo == other.stereo
+            && bits(self) == bits(other)
+    }
+}
+
+impl Eq for ComponentAtom {}
 
 impl ComponentAtom {
     /// The atom name (`_chem_comp_atom.atom_id`), such as `CA`.
@@ -138,6 +193,19 @@ impl ComponentAtom {
         self.leaving
     }
 
+    /// The configuration the dictionary states for the atom
+    /// (`pdbx_stereo_config`): [`R`](StereoDescriptor::R) or
+    /// [`S`](StereoDescriptor::S), or `None` when it states none.
+    pub const fn stereo(&self) -> Option<StereoDescriptor> {
+        self.stereo
+    }
+
+    /// The atom's position in one coordinate set, or `None` when the
+    /// dictionary gives none or flags the set as missing.
+    pub fn position(&self, coordinates: ComponentCoordinates) -> Option<Quantity<Point3>> {
+        self.positions[coordinates.index()].map(|point| Quantity::new(point, ANGSTROM))
+    }
+
     fn is_named(&self, name: &str) -> bool {
         self.name == name || self.alternate_name.as_deref() == Some(name)
     }
@@ -172,6 +240,7 @@ pub struct ComponentBond {
     pub(crate) order: ComponentBondOrder,
     pub(crate) aromatic: bool,
     pub(crate) metal_coordination: bool,
+    pub(crate) stereo: Option<StereoDescriptor>,
 }
 
 impl ComponentBond {
@@ -195,6 +264,13 @@ impl ComponentBond {
     pub const fn metal_coordination(&self) -> bool {
         self.metal_coordination
     }
+
+    /// The configuration the dictionary states for the double bond
+    /// (`pdbx_stereo_config`): [`E`](StereoDescriptor::E) or
+    /// [`Z`](StereoDescriptor::Z), or `None` when it states none.
+    pub const fn stereo(&self) -> Option<StereoDescriptor> {
+        self.stereo
+    }
 }
 
 /// One component template: a dictionary entry, or a protonation variant
@@ -208,6 +284,7 @@ pub struct Component {
     pub(crate) one_letter_code: Option<String>,
     pub(crate) parents: Vec<String>,
     pub(crate) force_field: Option<String>,
+    pub(crate) model_coordinates_source: Option<String>,
     pub(crate) atoms: Vec<ComponentAtom>,
     pub(crate) bonds: Vec<ComponentBond>,
 }
@@ -272,6 +349,39 @@ impl Component {
         &self.bonds
     }
 
+    /// The code of the experimental entry the model coordinates come from
+    /// (`_chem_comp.pdbx_model_coordinates_db_code`), such as `3IA3`;
+    /// `None` when not stated.
+    pub fn model_coordinates_source(&self) -> Option<&str> {
+        self.model_coordinates_source.as_deref()
+    }
+
+    /// Whether every atom has a position in `coordinates`.
+    pub fn has_coordinates(&self, coordinates: ComponentCoordinates) -> bool {
+        !self.atoms.is_empty()
+            && self
+                .atoms
+                .iter()
+                .all(|atom| atom.positions[coordinates.index()].is_some())
+    }
+
+    /// Builds the component as a structure at the coordinates `options`
+    /// chooses; see [`ComponentInterpretation`].
+    ///
+    /// # Errors
+    ///
+    /// An interpretation [`FormatError`] of kind
+    /// [`InvalidValue`](DiagnosticKind::InvalidValue) when an atom lacks a
+    /// position in the chosen coordinates, and
+    /// [`Chemistry`](DiagnosticKind::Chemistry) when the atoms and bonds do
+    /// not form a valid molecule, as when aromatic bonds do not localize.
+    pub fn interpret(
+        &self,
+        options: ComponentInterpretOptions,
+    ) -> Result<ComponentInterpretation, FormatError> {
+        interpret::interpret_component(self, options)
+    }
+
     /// Whether `atoms`, by name and element, are distinct atoms of the
     /// component, except for hydrogens it does not name, such as the `H1`
     /// and `H3` of an N-terminal residue. Readers bond those to the nearest
@@ -311,7 +421,8 @@ impl Component {
             })
     }
 
-    /// Reads one dictionary entry from a CIF data block.
+    /// Reads one dictionary entry from a CIF data block, such as the one of a
+    /// downloaded `<ID>.cif`.
     ///
     /// # Errors
     ///
@@ -319,7 +430,9 @@ impl Component {
     /// [`Syntax`](DiagnosticKind::Syntax) when the block has no
     /// `_chem_comp_atom` category or a row lacks a required field,
     /// [`InvalidValue`](DiagnosticKind::InvalidValue) for an unknown element,
-    /// charge, or bond order, [`InvalidReference`](DiagnosticKind::InvalidReference)
+    /// charge, bond order, or stereo configuration, or a coordinate that is
+    /// not a number or lacks the others of its position,
+    /// [`InvalidReference`](DiagnosticKind::InvalidReference)
     /// for a bond naming an unknown atom, and
     /// [`Inconsistent`](DiagnosticKind::Inconsistent) for duplicate atoms or
     /// bonds, self bonds, or rows of another component.

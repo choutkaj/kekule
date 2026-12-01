@@ -66,7 +66,8 @@ pub(super) fn library() -> ComponentLibrary {
 
 /// The carboxylic acid protonated on its other oxygen: aspartic acid on
 /// `OD1`, with the hydrogen named `HD1`, and glutamic acid on `OE1` with
-/// `HE1`. The dictionary protonates `OD2` and `OE2`.
+/// `HE1`. The dictionary protonates `OD2` and `OE2`. The moved hydrogen has
+/// no coordinates: the dictionary's place it on the other oxygen.
 fn acid_on_other_oxygen(
     acid: &Component,
     carbon: &str,
@@ -84,6 +85,7 @@ fn acid_on_other_oxygen(
         .find(|bond| bond.atoms == [from, moved] || bond.atoms == [moved, from])
         .expect("template bond exists");
     bond.atoms = [to, moved];
+    variant.atoms[moved].positions = [None; 2];
     variant.set_bond_order(carbon, carbonyl, ComponentBondOrder::Single);
     variant.set_bond_order(carbon, hydroxyl, ComponentBondOrder::Double);
     variant.variant = Some(format!("{carbonyl}-protonated"));

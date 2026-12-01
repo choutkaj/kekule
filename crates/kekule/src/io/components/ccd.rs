@@ -3,18 +3,51 @@
 use std::collections::BTreeSet;
 
 use crate::diagnostics::{DiagnosticKind, SourceLocation};
+use crate::math::Point3;
+use crate::stereo::StereoDescriptor;
 
 use super::super::element_symbol::parse_structure_element_symbol;
 use super::super::mmcif::category::MmcifCategory;
 use super::super::{MmcifBlock, MmcifValue};
-use super::{component_error, Component, ComponentAtom, ComponentBond, ComponentBondOrder};
+use super::{
+    component_error, Component, ComponentAtom, ComponentBond, ComponentBondOrder,
+    ComponentCoordinates,
+};
 use crate::diagnostics::FormatError;
+
+/// The coordinate columns of each set, `x`, `y`, and `z`.
+const COORDINATE_TAGS: [(ComponentCoordinates, [&str; 3]); 2] = [
+    (
+        ComponentCoordinates::Ideal,
+        [
+            "_chem_comp_atom.pdbx_model_Cartn_x_ideal",
+            "_chem_comp_atom.pdbx_model_Cartn_y_ideal",
+            "_chem_comp_atom.pdbx_model_Cartn_z_ideal",
+        ],
+    ),
+    (
+        ComponentCoordinates::Model,
+        [
+            "_chem_comp_atom.model_Cartn_x",
+            "_chem_comp_atom.model_Cartn_y",
+            "_chem_comp_atom.model_Cartn_z",
+        ],
+    ),
+];
 
 pub(super) fn component_from_block(block: &MmcifBlock) -> Result<Component, FormatError> {
     let scalar = |tag: &str| block.item(tag).and_then(|value| value.optional_text());
     let id = scalar("_chem_comp.id").unwrap_or(block.name()).to_owned();
     let error = |kind, value: Option<MmcifValue<'_>>, message: String| {
         component_error(kind, value.map(|value| value.location()), message)
+    };
+
+    // A set the dictionary flags as missing is not read.
+    let flagged_missing = |set| {
+        flag(scalar(match set {
+            ComponentCoordinates::Ideal => "_chem_comp.pdbx_ideal_coordinates_missing_flag",
+            ComponentCoordinates::Model => "_chem_comp.pdbx_model_coordinates_missing_flag",
+        }))
     };
 
     let atoms_table = category(block, "_chem_comp_atom", &id)?.ok_or_else(|| {
@@ -69,6 +102,27 @@ pub(super) fn component_from_block(block: &MmcifBlock) -> Result<Component, Form
         let alternate_name = text("_chem_comp_atom.alt_atom_id")
             .filter(|alternate| *alternate != name)
             .map(str::to_owned);
+        let mut positions = [None; 2];
+        for (position, (set, tags)) in positions.iter_mut().zip(COORDINATE_TAGS) {
+            if !flagged_missing(set) {
+                *position = point(&id, name, tags.map(field))?;
+            }
+        }
+        let stereo = text("_chem_comp_atom.pdbx_stereo_config")
+            .map(|config| match config {
+                "R" => Ok(Some(StereoDescriptor::R)),
+                "S" => Ok(Some(StereoDescriptor::S)),
+                "N" => Ok(None),
+                _ => Err(error(
+                    DiagnosticKind::InvalidValue,
+                    field("_chem_comp_atom.pdbx_stereo_config"),
+                    format!(
+                        "Atom {name:?} of component {id:?} has unknown stereo configuration {config:?}."
+                    ),
+                )),
+            })
+            .transpose()?
+            .flatten();
         atoms.push(ComponentAtom {
             name: name.to_owned(),
             alternate_name,
@@ -77,6 +131,8 @@ pub(super) fn component_from_block(block: &MmcifBlock) -> Result<Component, Form
             formal_charge,
             aromatic: flag(text("_chem_comp_atom.pdbx_aromatic_flag")),
             leaving: flag(text("_chem_comp_atom.pdbx_leaving_atom_flag")),
+            stereo,
+            positions,
         });
     }
 
@@ -145,11 +201,28 @@ pub(super) fn component_from_block(block: &MmcifBlock) -> Result<Component, Form
                     ))
                 }
             };
+            let stereo = text("_chem_comp_bond.pdbx_stereo_config")
+                .map(|config| match config {
+                    "E" => Ok(Some(StereoDescriptor::E)),
+                    "Z" => Ok(Some(StereoDescriptor::Z)),
+                    "N" => Ok(None),
+                    _ => Err(error(
+                        DiagnosticKind::InvalidValue,
+                        field("_chem_comp_bond.pdbx_stereo_config"),
+                        format!(
+                            "The bond between atoms {:?} and {:?} of component {id:?} has unknown stereo configuration {config:?}.",
+                            atoms[a].name, atoms[b].name
+                        ),
+                    )),
+                })
+                .transpose()?
+                .flatten();
             bonds.push(ComponentBond {
                 atoms: endpoints,
                 order,
                 aromatic: flag(text("_chem_comp_bond.pdbx_aromatic_flag")),
                 metal_coordination: flag(text("_chem_comp_bond.pdbx_metal_coordination_flag")),
+                stereo,
             });
         }
     }
@@ -161,6 +234,8 @@ pub(super) fn component_from_block(block: &MmcifBlock) -> Result<Component, Form
         parents: scalar("_chem_comp.mon_nstd_parent_comp_id")
             .map(parent_ids)
             .unwrap_or_default(),
+        model_coordinates_source: scalar("_chem_comp.pdbx_model_coordinates_db_code")
+            .map(str::to_owned),
         id,
         variant: None,
         force_field: None,
@@ -203,6 +278,38 @@ pub(crate) fn parent_ids(list: &str) -> Vec<String> {
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// An atom's position from its `x`, `y`, and `z` values: `None` when all
+/// three are missing, an error when only some are or one is not a finite
+/// number.
+fn point(
+    id: &str,
+    name: &str,
+    values: [Option<MmcifValue<'_>>; 3],
+) -> Result<Option<Point3>, FormatError> {
+    let texts = values.map(|value| value.and_then(|value| value.optional_text()));
+    if texts.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let mut coordinates = [0.0; 3];
+    for ((coordinate, text), value) in coordinates.iter_mut().zip(texts).zip(values) {
+        let parsed = text.and_then(|text| text.parse::<f64>().ok());
+        *coordinate = parsed.filter(|parsed| parsed.is_finite()).ok_or_else(|| {
+            component_error(
+                DiagnosticKind::InvalidValue,
+                value.map(|value| value.location()),
+                match text {
+                    Some(text) => format!(
+                        "Atom {name:?} of component {id:?} has invalid coordinate {text:?}."
+                    ),
+                    None => format!("Atom {name:?} of component {id:?} lacks a coordinate."),
+                },
+            )
+        })?;
+    }
+    let [x, y, z] = coordinates;
+    Ok(Some(Point3::new(x, y, z)))
 }
 
 fn flag(value: Option<&str>) -> bool {

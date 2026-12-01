@@ -10,6 +10,7 @@ mod assembly_bonds;
 mod bond_sources;
 mod cancellation;
 mod canonical_smiles;
+mod component_structures;
 mod components;
 mod dictionary_charges;
 mod disulfides;

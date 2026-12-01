@@ -906,6 +906,7 @@ this pipeline, and `kekule::traj` streams its coordinates against a topology.
 | SDF record | Structure, title, fields, and reports; each record independent |
 | CIF data block | One structure, or compatible coordinate models as a structure set |
 | PDB entry | One structure, or compatible coordinate models as a structure set |
+| Chemical component entry | One structure of one residue at its ideal or model coordinates |
 | XYZ file | One frame as a structure, or frames of the same atoms and inferred bonds as a structure set |
 
 Sibling SDF records and mmCIF blocks never merge implicitly. Records a caller
@@ -987,9 +988,15 @@ formal charges of every dictionary component with a charged or unknown atom
 charge (`components::DictionaryCharges`). A residue of a component without a
 template takes them by atom name and element, where neither the source nor a
 bonded hydrogen states a charge, and is reported; a residue with atoms the
-entry does not name takes none. A residue whose atoms
-do not fit its template otherwise takes, when one names all its heavy atoms,
-the dictionary template under CHARMM atom names, as for isoleucine's `CD`,
+entry does not name takes none. A dictionary entry also reads as a
+structure of its own: one molecule in one residue named by the component,
+at its ideal coordinates, else its model coordinates, with every atom it
+lists and stereo from those coordinates. The configurations the entry
+states never replace that stereo: the report lists each difference, the
+coordinates used, atoms without ideal ones, and charges the entry's own
+hydrogens contradict, which follow the hydrogens as in a residue. A
+residue whose atoms do not fit its template otherwise takes, when one names
+all its heavy atoms, the dictionary template under CHARMM atom names, as for isoleucine's `CD`,
 with the dictionary's hydrogens and charges; else the AMBER, else the
 CHARMM, template of that name, as AMBER `CYX` names a cysteine in a
 disulfide. The report says so. Writers state the bonds a reader cannot
