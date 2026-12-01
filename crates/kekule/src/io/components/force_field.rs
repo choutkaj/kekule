@@ -323,12 +323,15 @@ impl Component {
             formal_charge: Some(0),
             aromatic: false,
             leaving: false,
+            stereo: None,
+            positions: [None; 2],
         });
         self.bonds.push(ComponentBond {
             atoms: [heavy, self.atoms.len() - 1],
             order: ComponentBondOrder::Single,
             aromatic: false,
             metal_coordination: false,
+            stereo: None,
         });
         self
     }

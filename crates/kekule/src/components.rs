@@ -13,6 +13,11 @@
 //! define them. [`DictionaryCharges`] holds the formal charges of the complete
 //! dictionary, which readers give residues of components without a template.
 //!
+//! [`Component::interpret`] builds one entry, such as a downloaded `<ID>.cif`,
+//! as a structure at its ideal or model coordinates, with stereo from them
+//! checked against the configurations the entry states (see
+//! [`ComponentInterpretation`]).
+//!
 //! ```
 //! use kekule::components::ComponentLibrary;
 //!
@@ -24,6 +29,8 @@
 //! ```
 
 pub use crate::io::{
-    Component, ComponentAtom, ComponentBond, ComponentBondOrder, ComponentLibrary,
-    ComponentLinking, DictionaryAtomCharge, DictionaryCharges,
+    Component, ComponentAtom, ComponentBond, ComponentBondOrder, ComponentCoordinatePreference,
+    ComponentCoordinates, ComponentInterpretIssue, ComponentInterpretOptions,
+    ComponentInterpretation, ComponentInterpretationReport, ComponentLibrary, ComponentLinking,
+    DictionaryAtomCharge, DictionaryCharges,
 };

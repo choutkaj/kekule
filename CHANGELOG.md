@@ -401,6 +401,25 @@ the main branch migrates by the table under "From the SampleSet API".
   enhanced stereo groups, element and group IDs, atom and bond IDs and order,
   the instance's class, and its instance properties are kept; the instance
   gets a definition of its own.
+- `Component::interpret` builds a Chemical Component Dictionary entry, such
+  as a downloaded `<ID>.cif`, as a structure: one molecule in one residue
+  named by the component, with the dictionary's atom names, every atom it
+  lists, bond orders, and metal coordination as dative bonds.
+  `ComponentInterpretOptions::with_coordinates` chooses its ideal or model
+  coordinates (`ComponentCoordinatePreference`), the ideal ones else the
+  model ones by default. Stereo comes from those coordinates and is checked
+  against the configurations the entry states; the
+  `ComponentInterpretationReport` names the coordinates used
+  (`ComponentCoordinates`) and its `ComponentInterpretIssue`s list atoms
+  without ideal coordinates, unknown charges, charges the entry's own
+  hydrogens contradict (heme's propionate oxygens), and each stereo
+  mismatch.
+- Components read the dictionary's ideal and model coordinates
+  (`ComponentAtom::position`, `Component::has_coordinates`, a set flagged
+  missing is not read), the model coordinates' source entry
+  (`Component::model_coordinates_source`), and stated configurations
+  (`ComponentAtom::stereo`, R or S, and `ComponentBond::stereo`, E or Z).
+  An unknown configuration or an invalid coordinate fails the read.
 
 ### Changed
 
