@@ -48,12 +48,14 @@
 //!   geometry state. [`StructureView::kind`] says whether a view borrows a structure
 //!   or a geometry of a set ([`StructureKind`]); a geometry's [`SetContext`]
 //!   reports its place, so that state is never silently dropped.
-//! - [`measure`]: checked distances, angles, dihedrals, bond dihedrals and
-//!   distance-based selections.
+//! - [`measure`]: checked distances, angles, dihedrals, bond dihedrals,
+//!   distance-based selections, and neighbor searches within a cutoff.
 //! - [`placement`]: builder geometry on a [`StructureEditor`] draft: hydrogens
 //!   completed at ideal positions or collapsed back into counts, an atom's
 //!   ideal shape and free directions, atoms attached to existing ones or
 //!   placed as new molecules, and names for the atoms placement adds.
+//! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
+//!   structure's atoms hold against what the builder would make.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
 //!   below), and rigid motions with [`GeometryMut::apply_rigid_transform`] and
 //!   [`Structure::transform_atoms`].
@@ -143,6 +145,7 @@ pub(crate) mod scalars;
 mod structure_editor;
 mod structure_set;
 mod thermodynamics;
+pub mod validation;
 mod view;
 
 pub use builder::{StructureBuildError, StructureBuilder, StructureBuilderTopologyMut};

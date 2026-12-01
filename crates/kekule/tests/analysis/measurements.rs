@@ -6,7 +6,7 @@ use kekule::{
         measure::{self, ConnectivityCheck},
         CoordinateError, Positions, Structure,
     },
-    topology::{AtomSelection, InstanceAtomId},
+    topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex},
     units::{Quantity, Unit, ANGSTROM, DEGREE, NANOMETER, PICOSECOND},
 };
 
@@ -882,4 +882,144 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             "{spread} {cutoff}"
         );
     }
+}
+
+/// A neighbor search finds what measuring every pair finds: seeded atoms,
+/// atoms on a 0.25 nm lattice, and atoms exactly at the cutoff, each pair
+/// once and in index order.
+#[test]
+fn neighbor_searches_match_every_pair() {
+    let count = 300;
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut unit = move || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let topology = smiles::to_topology(&vec!["C"; count].join(".")).unwrap();
+    for (spread, cutoff) in [(3.0, 0.0), (3.0, 0.25), (8.0, 1.0), (1e250, 0.5)] {
+        let mut points: Vec<Point3> = Vec::new();
+        for index in 0..count {
+            points.push(match index % 4 {
+                0 if index > 0 => {
+                    let previous = points[index - 1];
+                    Point3::new(previous.x, previous.y + cutoff, previous.z)
+                }
+                1 => Point3::new(
+                    (unit() * 12.0).floor() * 0.25,
+                    (unit() * 12.0).floor() * 0.25,
+                    (unit() * 12.0).floor() * 0.25,
+                ),
+                _ => Point3::new(unit() * spread, unit() * 3.0, unit() * 3.0),
+            });
+        }
+        let structure = Structure::new(
+            topology.clone(),
+            Positions::new(Quantity::new(&points[..], NANOMETER)).unwrap(),
+        )
+        .unwrap();
+        let in_reach = |a: usize, b: usize| (points[a] - points[b]).norm() <= cutoff;
+        let search = measure::NeighborSearch::new(
+            structure.as_structure_view(),
+            None,
+            Quantity::new(cutoff, NANOMETER),
+        )
+        .unwrap();
+        assert_eq!(search.atom_count(), count);
+        assert!((search.cutoff().value_in(NANOMETER).unwrap() - cutoff).abs() < 1e-15);
+        let expected = (0..count)
+            .flat_map(|a| (a + 1..count).map(move |b| (a, b)))
+            .filter(|&(a, b)| in_reach(a, b))
+            .collect::<Vec<_>>();
+        assert!(!expected.is_empty());
+        let pairs = search.pairs();
+        assert_eq!(
+            pairs
+                .iter()
+                .map(|(atoms, _)| (atoms[0].index(), atoms[1].index()))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for ([a, b], distance) in &pairs {
+            close(
+                distance.value_in(NANOMETER).unwrap(),
+                (points[a.index()] - points[b.index()]).norm(),
+            );
+        }
+        let probe = points[1];
+        let near = search.near(Quantity::new(probe, NANOMETER)).unwrap();
+        assert_eq!(
+            near.iter()
+                .map(|(atom, _)| atom.index())
+                .collect::<Vec<_>>(),
+            (0..count)
+                .filter(|&atom| in_reach(atom, 1))
+                .collect::<Vec<_>>()
+        );
+
+        // A selection indexes its atoms only.
+        let odd = AtomSelection::from_indices(
+            structure.shared_topology(),
+            (1..count as u32).step_by(2).map(TopologyAtomIndex::new),
+        )
+        .unwrap();
+        let search = measure::NeighborSearch::new(
+            structure.as_structure_view(),
+            Some(&odd),
+            Quantity::new(cutoff, NANOMETER),
+        )
+        .unwrap();
+        assert_eq!(
+            search
+                .pairs()
+                .iter()
+                .map(|(atoms, _)| (atoms[0].index(), atoms[1].index()))
+                .collect::<Vec<_>>(),
+            expected
+                .iter()
+                .copied()
+                .filter(|&(a, b)| a % 2 == 1 && b % 2 == 1)
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn neighbor_searches_check_their_cutoff_selection_and_points() {
+    let structure = structure(right_angle(), ANGSTROM);
+    let view = structure.as_structure_view();
+    for cutoff in [
+        Quantity::new(-1.0, ANGSTROM),
+        Quantity::new(f64::INFINITY, ANGSTROM),
+    ] {
+        assert_eq!(
+            measure::NeighborSearch::new(view, None, cutoff).unwrap_err(),
+            CoordinateError::InvalidCutoff
+        );
+    }
+    assert!(matches!(
+        measure::NeighborSearch::new(view, None, Quantity::new(1.0, PICOSECOND)),
+        Err(CoordinateError::Unit(_))
+    ));
+    let other = smiles::to_topology("C").unwrap();
+    assert_eq!(
+        measure::NeighborSearch::new(
+            view,
+            Some(&AtomSelection::all(other)),
+            Quantity::new(1.0, ANGSTROM)
+        )
+        .unwrap_err(),
+        CoordinateError::TopologyMismatch(TopologyMismatch::Selection)
+    );
+    let search = measure::NeighborSearch::new(view, None, Quantity::new(1.0, ANGSTROM)).unwrap();
+    let nowhere = Point3::new(f64::NAN, 0.0, 0.0);
+    assert!(search
+        .near(Quantity::new(nowhere, ANGSTROM))
+        .unwrap()
+        .is_empty());
+    assert!(matches!(
+        search.near(Quantity::new(Point3::origin(), PICOSECOND)),
+        Err(CoordinateError::Unit(_))
+    ));
 }

@@ -816,6 +816,12 @@ result. See
 [correspondence](crates/kekule/src/alignment/correspondence.rs), and
 [symmetry permutations](crates/kekule/src/alignment/symmetry.rs).
 
+Structure validation reads one structure, or the atoms of a selection, and
+returns a report of issues against the builder's rules: valences and charges
+of its table, ideal bond lengths, clashes, and the angles of perceived atom
+shapes. It needs and installs no perception, and its thresholds are a plain
+options value. See [validation](crates/kekule/src/structure/validation.rs).
+
 DSSP assignment reads one structure and returns a snapshot result. A `DsspPlan`
 prepares what it reads from the topology once and binds that layout, so the
 frames of a trajectory reuse it. See [DSSP](crates/kekule/src/dssp/mod.rs).
@@ -1130,7 +1136,7 @@ The public modules of `kekule`, by domain:
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
-| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`), `solvation` |
+| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `solvation` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
