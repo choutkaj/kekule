@@ -840,3 +840,83 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         waters - 1
     );
 }
+
+/// Glycines 2 and 3 of a sequence of three, label chain `C` and author
+/// chain `A` numbered from 113; with `shift`, glycine 3 lies that far
+/// along x from its bonding place.
+fn tagged_glycines(shift: f64) -> String {
+    let mut text = "data_tagged\nloop_\n_entity.id\n_entity.type\n1 polymer\n\
+                    loop_\n_entity_poly_seq.entity_id\n_entity_poly_seq.num\n\
+                    _entity_poly_seq.mon_id\n1 1 MET\n1 2 GLY\n1 3 GLY\n\
+                    loop_\n_atom_site.group_PDB\n_atom_site.type_symbol\n\
+                    _atom_site.label_atom_id\n_atom_site.label_comp_id\n\
+                    _atom_site.label_asym_id\n_atom_site.label_entity_id\n\
+                    _atom_site.label_seq_id\n_atom_site.auth_seq_id\n\
+                    _atom_site.auth_asym_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n\
+                    _atom_site.Cartn_z\n"
+        .to_owned();
+    for (sequence, x, name, element, y) in [
+        (2, 0.0, "N", "N", 0.0),
+        (2, 1.458, "CA", "C", 0.0),
+        (2, 2.009, "C", "C", 1.42),
+        (2, 1.249, "O", "O", 2.39),
+        (3, 3.332 + shift, "N", "N", 1.536),
+        (3, 3.988 + shift, "CA", "C", 2.839),
+        (3, 5.504 + shift, "C", "C", 2.693),
+        (3, 6.067 + shift, "O", "O", 1.597),
+        (3, 6.2 + shift, "OXT", "O", 3.7),
+    ] {
+        let author = 111 + sequence;
+        text.push_str(&format!(
+            "ATOM {element} {name} GLY C 1 {sequence} {author} A {x} {y} 0.0\n"
+        ));
+    }
+    text
+}
+
+fn polymer_link_messages(text: &str) -> Vec<String> {
+    mmcif::parse_str(text, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap()
+        .report()
+        .issues()
+        .iter()
+        .filter(|issue| {
+            matches!(
+                issue,
+                StructureInterpretIssue::PolymerLinkMissing { .. }
+                    | StructureInterpretIssue::PolymerNeighbourUnmodelled { .. }
+            )
+        })
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn an_unmodelled_neighbour_is_named_by_author_numbering() {
+    assert_eq!(
+        polymer_link_messages(&tagged_glycines(0.0)),
+        [
+            "Atom \"N\" of author residue \"113\" of chain \"A\" in model \"1\" (component \
+          \"GLY\") has no bond to its neighbour in the chain, which the sequence lists but \
+          the model lacks. It keeps the hydrogens it has when bonded."
+        ]
+    );
+}
+
+#[test]
+fn a_neighbour_too_far_away_is_a_missing_link() {
+    // Glycine 113 still follows an unmodelled residue; its C and the N of
+    // 114 lack the link the distance breaks.
+    let messages = polymer_link_messages(&tagged_glycines(5.0));
+    let count = |text: &str| {
+        messages
+            .iter()
+            .filter(|message| message.contains(text))
+            .count()
+    };
+    assert_eq!(count("which the sequence lists but the model lacks."), 1);
+    assert_eq!(count("which the model lacks or places too far away."), 2);
+    assert_eq!(messages.len(), 3, "{messages:?}");
+}

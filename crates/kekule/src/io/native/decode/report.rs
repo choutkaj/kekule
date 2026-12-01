@@ -1,5 +1,6 @@
 //! Decoding of structure interpretation reports.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 
 use super::super::AROMATIC_TEMPLATE_ORDER;
@@ -19,7 +20,7 @@ use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
 
 /// The last issue kind this Kekule knows.
-pub(super) const LAST_ISSUE_KIND: u16 = 52;
+pub(super) const LAST_ISSUE_KIND: u16 = 53;
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -254,6 +255,22 @@ impl<R: Read> Decoder<'_, R> {
         let mut assemblies = Vec::with_capacity(count.min(super::CHUNK_BYTES));
         for _ in 0..count {
             assemblies.push(self.entry(Self::assembly)?);
+        }
+        if self.more()? {
+            let names = self.author_names()?;
+            let residues = alternate_locations
+                .iter_mut()
+                .map(|decision| &mut decision.residue)
+                .chain(
+                    issues
+                        .iter_mut()
+                        .flat_map(StructureInterpretIssue::residues_mut),
+                );
+            for residue in residues {
+                if let Some((chain, number)) = names.get(residue) {
+                    residue.author_name = Some((chain.clone(), number.clone()));
+                }
+            }
         }
         Ok(StructureInterpretationReport {
             block_name,
@@ -547,7 +564,20 @@ impl<R: Read> Decoder<'_, R> {
             asym_id,
             position,
             insertion_code: self.opt_str()?,
+            author_name: None,
         })
+    }
+
+    /// The author names of the residues a report names, by residue.
+    fn author_names(&mut self) -> Result<BTreeMap<SourceResidueId, (String, String)>> {
+        let count = self.items()?;
+        let mut names = BTreeMap::new();
+        for _ in 0..count {
+            let (residue, chain, number) =
+                self.entry(|d| Ok((d.residue()?, d.str()?, d.str()?)))?;
+            names.insert(residue, (chain, number));
+        }
+        Ok(names)
     }
 
     fn alternate_location(&mut self) -> Result<AltLocDecision> {
@@ -949,7 +979,12 @@ impl<R: Read> Decoder<'_, R> {
                 atom_name: self.str()?,
                 anchor_name: self.str()?,
             },
-            53.. => unreachable!("later kinds are read as unrecognized issues"),
+            53 => Issue::PolymerNeighbourUnmodelled {
+                residue: self.residue()?,
+                component_id: self.str()?,
+                atom_name: self.str()?,
+            },
+            54.. => unreachable!("later kinds are read as unrecognized issues"),
         })
     }
 

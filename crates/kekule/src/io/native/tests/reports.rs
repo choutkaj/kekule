@@ -483,6 +483,11 @@ pub(super) fn report(foreign: bool) -> StructureInterpretationReport {
             component_id: "GLY".into(),
             atom_name: "N".into(),
         },
+        Issue::PolymerNeighbourUnmodelled {
+            residue: label(21).with_author_name("B", "113"),
+            component_id: "PRO".into(),
+            atom_name: "N".into(),
+        },
         Issue::SequenceNotPlaced {
             chain_id: "B".into(),
         },
@@ -1107,7 +1112,7 @@ fn interpreted_structure_sets_need_one_report_per_geometry() {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 53] = [
+const ISSUE_KINDS: [&str; 54] = [
     "EntityTypeInferred",
     "ElementsInferredFromAtomNames",
     "ElementsFromTemplates",
@@ -1151,6 +1156,7 @@ const ISSUE_KINDS: [&str; 53] = [
     "StatedChargeRejected",
     "StatedChargeResonance",
     "PolymerLinkMissing",
+    "PolymerNeighbourUnmodelled",
     "SequenceNotPlaced",
     "TemplateChargeUnknown",
     "TemplateMissing",
@@ -1213,6 +1219,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::StatedChargeRejected { .. } => "StatedChargeRejected",
         Issue::StatedChargeResonance { .. } => "StatedChargeResonance",
         Issue::PolymerLinkMissing { .. } => "PolymerLinkMissing",
+        Issue::PolymerNeighbourUnmodelled { .. } => "PolymerNeighbourUnmodelled",
         Issue::SequenceNotPlaced { .. } => "SequenceNotPlaced",
         Issue::TemplateChargeUnknown { .. } => "TemplateChargeUnknown",
         Issue::TemplateMissing { .. } => "TemplateMissing",

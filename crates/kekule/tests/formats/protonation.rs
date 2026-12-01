@@ -834,6 +834,24 @@ fn link_missing(asym: &str, sequence: i32, component: &str, atom: &str) -> Issue
     }
 }
 
+/// The report of a linking atom whose neighbour the sequence lists but the
+/// model lacks.
+fn unmodelled(asym: &str, sequence: i32, component: &str, atom: &str) -> Issue {
+    Issue::PolymerNeighbourUnmodelled {
+        residue: residue(asym, sequence),
+        component_id: component.to_owned(),
+        atom_name: atom.to_owned(),
+    }
+}
+
+/// Whether `issue` reports a linking atom without its link.
+fn open_link(issue: &Issue) -> bool {
+    matches!(
+        issue,
+        Issue::PolymerLinkMissing { .. } | Issue::PolymerNeighbourUnmodelled { .. }
+    )
+}
+
 /// An `_entity_poly_seq` loop for entity `1`.
 fn entity_sequence(monomers: &[&str]) -> String {
     let mut text =
@@ -867,14 +885,8 @@ fn a_residue_after_a_gap_is_an_open_amide() {
     assert_eq!(state_at(&result, "A", 1, "C"), (0, 0));
     assert_eq!(state_at(&result, "A", 3, "OXT"), (-1, 0));
     let found = issues(&result);
-    assert!(
-        found.contains(&link_missing("A", 1, "ALA", "C")),
-        "{found:?}"
-    );
-    assert!(
-        found.contains(&link_missing("A", 3, "ALA", "N")),
-        "{found:?}"
-    );
+    assert!(found.contains(&unmodelled("A", 1, "ALA", "C")), "{found:?}");
+    assert!(found.contains(&unmodelled("A", 3, "ALA", "N")), "{found:?}");
     assert!(
         !found
             .iter()
@@ -884,10 +896,7 @@ fn a_residue_after_a_gap_is_an_open_amide() {
     // Only a sequence says a polymer lacks residues: without one, residue
     // 3 starts a chain of its own.
     assert_eq!(state_at(&unsequenced, "A", 3, "N"), (1, 3));
-    assert!(!has_issue(&unsequenced, |issue| matches!(
-        issue,
-        Issue::PolymerLinkMissing { .. }
-    )));
+    assert!(!has_issue(&unsequenced, open_link));
 }
 
 /// Alanines 2 and 3 of an entity of four residues, without hydrogens or
@@ -920,14 +929,8 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
     assert_eq!(state_at(&result, "A", 2, "N"), (0, 1));
     assert_eq!(state_at(&result, "A", 3, "C"), (0, 0));
     let found = issues(&result);
-    assert!(
-        found.contains(&link_missing("A", 2, "ALA", "N")),
-        "{found:?}"
-    );
-    assert!(
-        found.contains(&link_missing("A", 3, "ALA", "C")),
-        "{found:?}"
-    );
+    assert!(found.contains(&unmodelled("A", 2, "ALA", "N")), "{found:?}");
+    assert!(found.contains(&unmodelled("A", 3, "ALA", "C")), "{found:?}");
     assert!(
         !found
             .iter()
@@ -951,7 +954,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, Issue::PolymerLinkMissing { .. }))
+        .filter(|issue| matches!(issue, Issue::PolymerNeighbourUnmodelled { .. }))
         .count();
     assert_eq!(links, 2);
     let (text, _) = kekule::pdb::write(&result, Default::default()).unwrap();
@@ -967,7 +970,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, Issue::PolymerLinkMissing { .. }))
+        .filter(|issue| matches!(issue, Issue::PolymerNeighbourUnmodelled { .. }))
         .count();
     assert_eq!(links, 2);
     assert_eq!(state_at(&reread, "A", 3, "C"), (0, 0));
@@ -1388,19 +1391,12 @@ fn explicit_terminal_atoms_end_a_chain_whatever_the_sequence_says() {
     assert_eq!(state_at(&result, "A", 2, "N"), (1, 3));
     assert_eq!(state_at(&result, "A", 3, "OXT"), (-1, 0));
     assert_eq!(state_at(&result, "A", 3, "C"), (0, 0));
-    assert!(
-        !has_issue(&result, |issue| matches!(
-            issue,
-            Issue::PolymerLinkMissing { .. }
-        )),
-        "{:?}",
-        issues(&result)
-    );
+    assert!(!has_issue(&result, open_link), "{:?}", issues(&result));
     // Without the terminal hydrogens and OXT, only the sequence speaks.
     let rows = without(heavy(glycine_pair()), &["OXT"]);
     let open = read_sequenced(&rows, &["MET", "GLY", "GLY", "ALA"]);
     assert_eq!(state_at(&open, "A", 2, "N"), (0, 1));
-    assert!(has_issue(&open, |issue| *issue == link_missing("A", 2, "GLY", "N")));
+    assert!(has_issue(&open, |issue| *issue == unmodelled("A", 2, "GLY", "N")));
 }
 
 /// PDB `ATOM` records of the sites in chain `chain`, numbered by their
@@ -1450,9 +1446,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
                 .unwrap();
             let found = result.report().issues().to_vec();
             assert!(
-                !found
-                    .iter()
-                    .any(|issue| matches!(issue, Issue::PolymerLinkMissing { .. })),
+                !found.iter().any(open_link),
                 "{with_hydrogens} {ter_after:?}: {found:?}"
             );
             // Each N is a terminal amine or ammonium, not an open amide.
@@ -1487,14 +1481,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
                 .unwrap()
                 .interpret(Default::default())
                 .unwrap();
-            assert!(
-                !reread
-                    .report()
-                    .issues()
-                    .iter()
-                    .any(|issue| matches!(issue, Issue::PolymerLinkMissing { .. })),
-                "{written}"
-            );
+            assert!(!reread.report().issues().iter().any(open_link), "{written}");
         }
     }
 }
@@ -1780,7 +1767,7 @@ fn a_sequence_with_a_substituted_residue_places_its_chain() {
     assert_eq!(pdb_state_at(&result, 4, "NZ"), (1, 3));
     assert!(has_issue(&result, |issue| matches!(
         issue,
-        Issue::PolymerLinkMissing { component_id, atom_name, .. }
+        Issue::PolymerNeighbourUnmodelled { component_id, atom_name, .. }
             if component_id == "LYS" && atom_name == "C"
     )));
 
@@ -1866,10 +1853,7 @@ fn a_break_inside_a_chain_without_a_sequence_is_a_gap() {
     // molecule of its own, a free amino acid with its ammonium.
     let ended = read_pdb(&pdb_text(&rows, 'A', &[1, 5]));
     assert_eq!(pdb_state_at(&ended, 5, "N"), (1, 3));
-    assert!(!has_issue(&ended, |issue| matches!(
-        issue,
-        Issue::PolymerLinkMissing { .. }
-    )));
+    assert!(!has_issue(&ended, open_link));
 
     // So does OXT before the break, whatever the residue after it shows.
     let rows = [
@@ -1879,10 +1863,7 @@ fn a_break_inside_a_chain_without_a_sequence_is_a_gap() {
     .concat();
     let ended = read_pdb(&pdb_text(&rows, 'A', &[5]));
     assert_eq!(pdb_state_at(&ended, 5, "N"), (1, 3));
-    assert!(!has_issue(&ended, |issue| matches!(
-        issue,
-        Issue::PolymerLinkMissing { .. }
-    )));
+    assert!(!has_issue(&ended, open_link));
 }
 
 #[test]
@@ -1942,6 +1923,11 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
             .into_iter()
             .filter_map(|issue| match issue {
                 Issue::PolymerLinkMissing {
+                    component_id,
+                    atom_name,
+                    ..
+                }
+                | Issue::PolymerNeighbourUnmodelled {
                     component_id,
                     atom_name,
                     ..
@@ -2091,7 +2077,7 @@ fn links_missing(result: &StructureInterpretation) -> Vec<Issue> {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, Issue::PolymerLinkMissing { .. }))
+        .filter(|issue| open_link(issue))
         .cloned()
         .collect()
 }
@@ -2109,7 +2095,7 @@ fn a_three_prime_gap_round_trips() {
 ",
         );
     let source = read_mmcif(&text);
-    let open = [link_missing("A", 75, "C", "O3'")];
+    let open = [unmodelled("A", 75, "C", "O3'")];
     assert_eq!(links_missing(&source), open);
     assert_eq!(state_at(&source, "A", 75, "O3'"), (0, 0));
     // mmCIF states the sequence, from which readers find the gap again.

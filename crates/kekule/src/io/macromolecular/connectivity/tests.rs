@@ -278,11 +278,13 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
     // C's galactose 5 Å off its link partner.
     let copy_c_gal_far = "HETATM 7 C C1 GAL C 2 . 21 8.4 5.0 0.0\n\
                               HETATM 8 O O5 GAL C 2 . 21 9.8 5.0 0.0\n";
-    let residue = |asym: &str, sequence: &str| SourceResidueId {
-        model_id: "1".to_owned(),
-        asym_id: asym.to_owned(),
-        position: SourceResiduePosition::Author(sequence.to_owned()),
-        insertion_code: None,
+    let residue = |asym: &str, sequence: &str| {
+        SourceResidueId::from_parts(
+            "1",
+            asym,
+            SourceResiduePosition::Author(sequence.to_owned()),
+            None,
+        )
     };
     for (rows, links, breaks) in [
         // Each copy is linked, not only the first one listed.
@@ -495,12 +497,7 @@ fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
 }
 
 fn residue(asym: &str, sequence: i32) -> SourceResidueId {
-    SourceResidueId {
-        model_id: "1".to_owned(),
-        asym_id: asym.to_owned(),
-        position: SourceResiduePosition::Label(sequence),
-        insertion_code: None,
-    }
+    SourceResidueId::from_parts("1", asym, SourceResiduePosition::Label(sequence), None)
 }
 
 fn template(component: &str, variant: Option<&str>) -> BondEvidence {

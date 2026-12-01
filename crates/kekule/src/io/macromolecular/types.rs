@@ -775,12 +775,25 @@ pub enum StructureInterpretIssue {
     },
     /// A polymer residue's linking atom, a peptide's `N` or `C` or a
     /// nucleotide's `P` or `O3'`, has no bond to its neighbour in the
-    /// chain: the model lacks that residue, as before the first modelled
-    /// residue of an entity that its sequence continues, or places it
-    /// beyond bonding distance. The atom keeps the hydrogens it has when
-    /// bonded, so an `N` after a gap is an amide with one hydrogen, not an
-    /// ammonium.
+    /// chain: the model lacks that residue or places it beyond bonding
+    /// distance. Readers report a residue the chain's sequence lists but
+    /// the model lacks as [`Self::PolymerNeighbourUnmodelled`]. The atom
+    /// keeps the hydrogens it has when bonded, so an `N` after a gap is an
+    /// amide with one hydrogen, not an ammonium.
     PolymerLinkMissing {
+        /// The residue.
+        residue: SourceResidueId,
+        /// Its component ID.
+        component_id: String,
+        /// The linking atom's name.
+        atom_name: String,
+    },
+    /// A polymer residue's linking atom has no neighbour in the chain to
+    /// bond to: the chain's sequence lists that residue, but the model has
+    /// no atoms for it, as for an expression tag or a disordered loop. The
+    /// atom keeps the hydrogens it has when bonded, as for
+    /// [`Self::PolymerLinkMissing`].
+    PolymerNeighbourUnmodelled {
         /// The residue.
         residue: SourceResidueId,
         /// Its component ID.
@@ -906,6 +919,85 @@ pub enum StructureInterpretIssue {
         /// The stored payload.
         bytes: Vec<u8>,
     },
+}
+
+/// The residues an issue names, in field order, by shared or unique
+/// reference: one match for both.
+macro_rules! issue_residues {
+    ($issue:expr, $($reference:tt)+) => {{
+        use StructureInterpretIssue as Issue;
+        match $issue {
+            Issue::MetalBondsUnstated { residue, .. }
+            | Issue::AlternateLocationOmitted { residue, .. }
+            | Issue::AlternateLocationIncomplete { residue, .. }
+            | Issue::AlternateLocationOccupancyMissing { residue, .. }
+            | Issue::AlternateLocationCombinationRejected { residue, .. }
+            | Issue::ForceFieldTemplate { residue, .. }
+            | Issue::ResidueBondsInferred { residue, .. }
+            | Issue::ResidueBondOrdersUnstated { residue, .. }
+            | Issue::ResidueFitsNoTemplate { residue, .. }
+            | Issue::StatedOrdersDisagreeWithHydrogens { residue, .. }
+            | Issue::BondNotInTemplate { residue, .. }
+            | Issue::BondOrderDiffersFromTemplate { residue, .. }
+            | Issue::HydrogenAttachedByDistance { residue, .. }
+            | Issue::HydrogenBeyondTemplateBond { residue, .. }
+            | Issue::HydrogenWithSeveralBonds { residue, .. }
+            | Issue::ChargesFromBonds { residue, .. }
+            | Issue::MetalValenceIncomplete { residue, .. }
+            | Issue::MetalDonors { residue, .. }
+            | Issue::ProtonationFromHydrogens { residue, .. }
+            | Issue::HydrogensMissing { residue, .. }
+            | Issue::ZeroOccupancyHydrogens { residue, .. }
+            | Issue::HydrogenReplacedByCoordination { residue, .. }
+            | Issue::StatedChargeKept { residue, .. }
+            | Issue::StatedChargeRejected { residue, .. }
+            | Issue::StatedChargeResonance { residue, .. }
+            | Issue::PolymerLinkMissing { residue, .. }
+            | Issue::PolymerNeighbourUnmodelled { residue, .. }
+            | Issue::TemplateChargeUnknown { residue, .. }
+            | Issue::TemplateMissing { residue, .. }
+            | Issue::ChargesFromDictionary { residue, .. }
+            | Issue::DictionaryAtomsUnmatched { residue, .. }
+            | Issue::AtomsMissing { residue, .. }
+            | Issue::TerminalAtomMissing { residue, .. }
+            | Issue::ResidueFragmented { residue, .. } => vec![residue],
+            Issue::ChainBreak { residue, next }
+            | Issue::PolymerLinkSkipped { residue, next }
+            | Issue::LinkingAtomMissing { residue, next } => vec![residue, next],
+            Issue::AlternateLocationOccupancyTie { residues, .. } => {
+                residues.$($reference)+().collect()
+            }
+            Issue::DisulfideInferred { residues, .. } => residues.$($reference)+().collect(),
+            Issue::EntityTypeInferred { .. }
+            | Issue::ElementsInferredFromAtomNames { .. }
+            | Issue::ElementsFromTemplates { .. }
+            | Issue::UnsignedCharges { .. }
+            | Issue::HexadecimalNumbers { .. }
+            | Issue::NumbersRestart { .. }
+            | Issue::ConnectionsIgnored { .. }
+            | Issue::ConnectionUnresolved { .. }
+            | Issue::ConnectionAmbiguous { .. }
+            | Issue::CoordinateModelIgnored { .. }
+            | Issue::ConnectivityCandidatesInferred { .. }
+            | Issue::ProtonationAssumed { .. }
+            | Issue::SequenceNotPlaced { .. }
+            | Issue::CellOmitted { .. }
+            | Issue::AssemblyOmitted { .. }
+            | Issue::Unrecognized { .. } => Vec::new(),
+        }
+    }};
+}
+
+impl StructureInterpretIssue {
+    /// The residues the issue names, in field order.
+    pub(crate) fn residues(&self) -> Vec<&SourceResidueId> {
+        issue_residues!(self, iter)
+    }
+
+    /// The residues the issue names, in field order, to edit.
+    pub(crate) fn residues_mut(&mut self) -> Vec<&mut SourceResidueId> {
+        issue_residues!(self, iter_mut)
+    }
 }
 
 /// Writes the issue as one or two sentences, such as `Residue 12 of chain
@@ -1259,6 +1351,16 @@ impl fmt::Display for StructureInterpretIssue {
                 formatter,
                 "Atom {atom_name:?} of {residue} (component {component_id:?}) has no bond to \
                  its neighbour in the chain, which the model lacks or places too far away. It \
+                 keeps the hydrogens it has when bonded."
+            ),
+            Self::PolymerNeighbourUnmodelled {
+                residue,
+                component_id,
+                atom_name,
+            } => write!(
+                formatter,
+                "Atom {atom_name:?} of {residue} (component {component_id:?}) has no bond to \
+                 its neighbour in the chain, which the sequence lists but the model lacks. It \
                  keeps the hydrogens it has when bonded."
             ),
             Self::SequenceNotPlaced { chain_id } => write!(

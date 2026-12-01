@@ -131,8 +131,10 @@ hydrogen on `N` (`H1`-`H3`, `HT1`-`HT3`, `HN1`-`HN3`), `OXT` or `HXT`, and
 `H5T`, `H3T`, or `HO5'`. Without them, an atom at a gap without hydrogens
 keeps the hydrogens it has when bonded: an `N` after a gap is an amide with
 one fixed hydrogen, not an ammonium. With hydrogens, its charge follows
-them. Each gap is reported (`PolymerLinkMissing`), and a `C` at a gap lacks
-no `OXT`.
+them. Each gap is reported, and a `C` at a gap lacks no `OXT`. A neighbour
+the sequence lists but the model lacks, as an expression tag or a disordered
+loop, is `PolymerNeighbourUnmodelled`; one the model places beyond bonding
+distance is `PolymerLinkMissing`.
 
 PDB readers match each chain's modelled residues to its `SEQRES` names,
 keyed by the chain letter. `TER` records and jumps in residue numbers split
