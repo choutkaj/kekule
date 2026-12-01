@@ -373,11 +373,14 @@ impl SourceResidueId {
     }
 
     pub(super) fn of(row: &AtomRow) -> Self {
-        let author_asym_id = row.label_asym_id.as_ref().and(row.auth_asym_id.as_deref());
         Self::new(
             &row.model_id,
             &row.asym_id,
-            author_asym_id,
+            Self::naming_chain(
+                row.label_asym_id.as_deref(),
+                row.label_seq_id,
+                row.auth_asym_id.as_deref(),
+            ),
             row.label_seq_id,
             row.auth_seq_id.as_deref(),
             row.insertion_code.as_deref(),
@@ -386,10 +389,21 @@ impl SourceResidueId {
         )
     }
 
+    /// The author chain that names a residue keyed in the label namespace:
+    /// by an mmCIF label chain, or by a label number, as a PDB residue that
+    /// `SEQRES` places. A residue keyed by its author fields needs none.
+    pub(in crate::io) fn naming_chain<'a>(
+        label_asym_id: Option<&str>,
+        label_sequence_id: Option<i32>,
+        author_asym_id: Option<&'a str>,
+    ) -> Option<&'a str> {
+        author_asym_id.filter(|_| label_asym_id.is_some() || label_sequence_id.is_some())
+    }
+
     /// The identity of a residue from its source fields. An occurrence counts
     /// repeats of an author number, or residues when no number is available.
-    /// `author_asym_id` is the author chain of a residue whose `asym_id` is
-    /// in the label namespace; with an author number, it names the residue.
+    /// `author_asym_id` is the [`Self::naming_chain`] of the residue; with
+    /// an author number, it names the residue.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::io) fn new(
         model_id: &str,

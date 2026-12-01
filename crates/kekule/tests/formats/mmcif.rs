@@ -906,6 +906,37 @@ fn an_unmodelled_neighbour_is_named_by_author_numbering() {
 }
 
 #[test]
+fn a_pdb_residue_that_seqres_places_is_named_by_its_number() {
+    let interpreted = mmcif::parse_str(&tagged_glycines(0.0), Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap();
+    let (text, _) = kekule::pdb::write(&interpreted, Default::default()).unwrap();
+    assert!(text.starts_with("SEQRES"), "{text}");
+    let reread = kekule::pdb::parse_str(&text, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap();
+    let messages = reread
+        .report()
+        .issues()
+        .iter()
+        .filter(|issue| {
+            matches!(
+                issue,
+                StructureInterpretIssue::PolymerNeighbourUnmodelled { .. }
+            )
+        })
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].starts_with("Atom \"N\" of author residue \"113\" of chain \"A\""),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn a_neighbour_too_far_away_is_a_missing_link() {
     // Glycine 113 still follows an unmodelled residue; its C and the N of
     // 114 lack the link the distance breaks.

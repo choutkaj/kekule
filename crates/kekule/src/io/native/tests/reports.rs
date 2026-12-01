@@ -772,6 +772,15 @@ fn every_report_field_round_trips() {
         again == bytes,
         "re-encoding a decoded report changed its bytes"
     );
+    // Equality ignores author names, so they are checked on their own.
+    let named = decoded
+        .report()
+        .issues()
+        .iter()
+        .flat_map(StructureInterpretIssue::residues)
+        .filter_map(SourceResidueId::author_name)
+        .collect::<Vec<_>>();
+    assert_eq!(named, [("B", "113")]);
 
     let reports = vec![report, self::report(true)];
     let bytes = native::write(
