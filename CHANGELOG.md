@@ -394,6 +394,13 @@ the main branch migrates by the table under "From the SampleSet API".
   users. Molfile issues name atoms and bonds by source line, and XYZ
   issues number atoms from 1 in file order. `ChargesSeparated` gains the
   acceptor's line, `acceptor_location`.
+- `TopologyEditor::replace_source_instance_stereo_elements` and
+  `StructureEditor::replace_source_instance_stereo_elements` replace listed
+  stereo elements of an intact source instance in place, validated as
+  `MoleculeEditor::replace_stereo_element` validates them. Other elements,
+  enhanced stereo groups, element and group IDs, atom and bond IDs and order,
+  the instance's class, and its instance properties are kept; the instance
+  gets a definition of its own.
 
 ### Changed
 

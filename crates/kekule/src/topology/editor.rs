@@ -1212,21 +1212,7 @@ impl TopologyEditor {
         instance: MoleculeInstanceId,
         elements: &[crate::stereo::StereoElement],
     ) -> Result<(), TopologyEditError> {
-        let source = self
-            .source
-            .as_ref()
-            .ok_or(TopologyEditError::InvalidSourceInstance(instance))?;
-        let molecule = source
-            .instance(instance)
-            .ok_or(TopologyEditError::InvalidSourceInstance(instance))?;
-        let atom = molecule.atoms().next().unwrap().id();
-        let handle = self.require_atom_handle(atom)?;
-        let group = self.atom_location(handle)?.group;
-        if self.group_changed(group)
-            || self.group_atom_count(group) != molecule.molecule().atom_count()
-        {
-            return Err(TopologyEditError::InvalidSourceInstance(instance));
-        }
+        let group = self.intact_source_group(instance)?;
         let mut draft = self.molecule(group).to_editor();
         let groups = draft.stereo_groups().map(|(id, _)| id).collect::<Vec<_>>();
         for id in groups {
@@ -1244,6 +1230,76 @@ impl TopologyEditor {
         self.mark_group_changed(group);
         self.changed();
         Ok(())
+    }
+
+    /// Replaces the listed stereo elements of one intact source instance in
+    /// place, in order. IDs and elements use that instance's molecule-local
+    /// IDs, and each replacement is validated as
+    /// [`MoleculeEditor::replace_stereo_element`] validates it, so it must
+    /// name the group its element belongs to. Every other element, every
+    /// enhanced stereo group, and every element and group ID are kept.
+    ///
+    /// The instance keeps its instance ID, atom and bond IDs, dense atom and
+    /// bond order, class, and instance properties. It is published with a
+    /// definition of its own, so the result does not have the source's
+    /// layout ([`Topology::same_layout`]): its definitions change, and
+    /// definition IDs may too. An empty list changes nothing.
+    ///
+    /// Call on a fresh editor before structural edits to this instance; this
+    /// replacement keeps local IDs, so it may be repeated, and other
+    /// instances may still be edited normally. Atomic on error.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidSourceInstance`] when the draft has no source,
+    /// `instance` is not a source instance, or it was already
+    /// edited; [`TopologyEditError::InvalidSourceAtom`] when its atoms were
+    /// deleted; [`TopologyEditError::Molecule`] when an ID names no element or
+    /// a replacement is invalid; [`TopologyEditError::Publication`] when the
+    /// resulting stereo is invalid.
+    pub fn replace_source_instance_stereo_elements(
+        &mut self,
+        instance: MoleculeInstanceId,
+        replacements: &[(crate::stereo::StereoElementId, crate::stereo::StereoElement)],
+    ) -> Result<(), TopologyEditError> {
+        let group = self.intact_source_group(instance)?;
+        if replacements.is_empty() {
+            return Ok(());
+        }
+        let mut draft = self.molecule(group).to_editor();
+        for (id, element) in replacements {
+            draft.replace_stereo_element(*id, element.clone())?;
+        }
+        draft.validate()?;
+        // Stereo leaves the graph, so the class and instance properties stay
+        // (the group is not marked changed).
+        self.group_mut(group).chemistry = GroupChemistry::Draft(Box::new(draft));
+        self.changed();
+        Ok(())
+    }
+
+    /// The group of a source instance no structural edit has changed yet,
+    /// whose molecule-local IDs are still the source's.
+    fn intact_source_group(
+        &self,
+        instance: MoleculeInstanceId,
+    ) -> Result<usize, TopologyEditError> {
+        let source = self
+            .source
+            .as_ref()
+            .ok_or(TopologyEditError::InvalidSourceInstance(instance))?;
+        let molecule = source
+            .instance(instance)
+            .ok_or(TopologyEditError::InvalidSourceInstance(instance))?;
+        let atom = molecule.atoms().next().unwrap().id();
+        let handle = self.require_atom_handle(atom)?;
+        let group = self.atom_location(handle)?.group;
+        if self.group_changed(group)
+            || self.group_atom_count(group) != molecule.molecule().atom_count()
+        {
+            return Err(TopologyEditError::InvalidSourceInstance(instance));
+        }
+        Ok(group)
     }
 
     fn component_class(
