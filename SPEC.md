@@ -241,10 +241,13 @@ chemistry or informative new context reclassifies the affected entities. See
 
 One-letter codes and sequences are derived, not hierarchy state. A residue's
 code follows from its component identity, and only a monomer of a polymer has
-one; a chain's sequence joins the codes of the monomers it holds. The sequence
+one; a chain's sequence joins the codes of the monomers it holds. The
+alignment of two chain sequences is a result object; the chains' polymer kind
+chooses its scoring. The sequence
 a file states for a polymer entity, including unobserved monomers, is format
 metadata owned by the interpretation report. See
 [sequences](crates/kekule/src/sequence.rs),
+[sequence alignment](crates/kekule/src/sequence/alignment.rs),
 [hierarchy](crates/kekule/src/topology/hierarchy.rs), and
 [qualified lookups](crates/kekule/src/topology/lookup.rs).
 
@@ -806,14 +809,21 @@ geometries or an independent view, and act on every geometry. RMSD reads a set
 of any storage through one loop over `StructureSetRead`; superposition changes
 a set in memory.
 Geometric correspondence explicitly pairs selected atoms from two exact
-snapshots, one to one, without claiming chemical equivalence; pairing by
-hierarchy labels reads one namespace and reports unpaired atoms.
+snapshots, one to one, without claiming chemical equivalence. Pairing by
+hierarchy labels reads one namespace, reports unpaired atoms, and counts
+paired residues whose names differ. Pairing by sequence aligns one polymer
+chain of each side, pairs atom names within aligned residues, and reports
+unpaired atoms with the alignment. A pruned fit leaves out pairs beyond a
+cutoff and fits again; it reports the pairs it kept and never changes the
+correspondence.
 Symmetry-corrected alignment keeps the smallest RMSD over the permutations of
 equivalent atoms, found by an exact, bounded automorphism search that never
 exchanges molecule instances; exceeding a bound is an error, never a truncated
 result. See
 [alignment](crates/kekule/src/alignment.rs),
-[correspondence](crates/kekule/src/alignment/correspondence.rs), and
+[correspondence](crates/kekule/src/alignment/correspondence.rs),
+[sequence pairing](crates/kekule/src/alignment/correspondence/sequence.rs),
+[pruned fits](crates/kekule/src/alignment/pruning.rs), and
 [symmetry permutations](crates/kekule/src/alignment/symmetry.rs).
 
 Structure validation reads one structure, or the atoms of a selection, and

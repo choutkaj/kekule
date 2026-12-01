@@ -8,8 +8,10 @@ use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
 use super::AlignmentError;
 
 mod labels;
+mod sequence;
 
 pub use labels::{AmbiguousLabel, AtomLabel, LabelCorrespondence, LabelScheme};
+pub use sequence::SequenceCorrespondence;
 
 /// Ordered, one-to-one atom pairs for comparing two topology layouts.
 ///
@@ -19,9 +21,10 @@ pub use labels::{AmbiguousLabel, AtomLabel, LabelCorrespondence, LabelScheme};
 /// or a mapping for transferring topology, hierarchy, or annotations.
 ///
 /// Pairs come from the caller ([`Self::from_pairs`]), from dense order when
-/// both sides share a layout ([`Self::from_same_layout`]), or from equal
+/// both sides share a layout ([`Self::from_same_layout`]), from equal
 /// hierarchy labels: chain, residue number, insertion code, and atom name
-/// ([`Self::from_labels`]).
+/// ([`Self::from_labels`]), or from aligned chain sequences and atom names
+/// ([`Self::from_sequence`]).
 ///
 /// No coordinates are copied. Reuse this value across structures or frames sharing
 /// its two topology allocations. After an operation publishes a new topology

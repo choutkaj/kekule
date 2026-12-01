@@ -3,14 +3,17 @@
 //! Atoms are paired by [`FitAtoms`]: an [`AtomSelection`] pairs each selected
 //! atom with itself (both sides share one topology layout), an
 //! [`AtomCorrespondence`] pairs atoms of independent topologies (given
-//! explicitly, by dense order, or by hierarchy labels with
-//! [`AtomCorrespondence::from_labels`]), and a
+//! explicitly, by dense order, by hierarchy labels with
+//! [`AtomCorrespondence::from_labels`], or by aligned chain sequences with
+//! [`AtomCorrespondence::from_sequence`]), and a
 //! [`SymmetricSelection`] pairs a selection under every permutation of
 //! symmetry-equivalent atoms, keeping the smallest RMSD. Every operation
 //! accepts any of them through `impl Into<FitAtoms>`.
 //!
 //! - [`fit`] fits one view onto another with the Kabsch algorithm and returns
 //!   the moving-to-reference transform and post-fit RMSD.
+//! - [`fit_pruned`] fits, leaves out the pairs beyond a cutoff, and fits
+//!   again until none is, as superposing two related proteins needs.
 //! - [`rmsd`] measures coordinates exactly as stored, without fitting.
 //! - [`aligned_rmsd`] fits on one set of pairs and measures another.
 //! - `superpose`, `rmsd`, and `aligned_rmsd` on a
@@ -82,6 +85,7 @@
 
 mod collection;
 mod correspondence;
+mod pruning;
 mod rigid;
 mod symmetry;
 
@@ -94,8 +98,9 @@ pub use collection::{
 };
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,
-    LabelScheme,
+    LabelScheme, SequenceCorrespondence,
 };
+pub use pruning::{fit_pruned, PrunedAlignment, PruningOptions};
 pub use rigid::{
     aligned_rmsd, fit, rmsd, AlignmentError, AlignmentGeometry, AlignmentOptions, FitAtoms,
     PeriodicPolicy, RigidAlignment, Weighting,

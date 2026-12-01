@@ -1,10 +1,10 @@
 //! Atom correspondence of two topologies by their hierarchy labels.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use super::{AlignmentError, AtomCorrespondence, CorrespondenceSide};
-use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, InstanceAtomId, ResidueView, Topology, TopologyAtomIndex};
 
 /// Which hierarchy identifiers label an atom when pairing by labels.
 ///
@@ -95,8 +95,8 @@ impl fmt::Display for AtomLabel {
 /// One label that names more than one selected atom on one side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AmbiguousLabel {
-    label: AtomLabel,
-    atoms: Vec<InstanceAtomId>,
+    pub(super) label: AtomLabel,
+    pub(super) atoms: Vec<InstanceAtomId>,
 }
 
 impl AmbiguousLabel {
@@ -136,6 +136,8 @@ pub struct LabelCorrespondence {
     correspondence: AtomCorrespondence,
     unpaired_moving: AtomSelection,
     unpaired_reference: AtomSelection,
+    paired_residues: usize,
+    mismatched_residues: usize,
 }
 
 impl LabelCorrespondence {
@@ -167,6 +169,20 @@ impl LabelCorrespondence {
     pub fn unpaired_reference(&self) -> &AtomSelection {
         &self.unpaired_reference
     }
+
+    /// How many pairs of residues the atom pairs join: distinct pairs of a
+    /// moving and a reference residue that at least one atom pair spans.
+    pub const fn paired_residue_count(&self) -> usize {
+        self.paired_residues
+    }
+
+    /// How many of the paired residues have different residue (component)
+    /// names, such as `ALA` paired with `GLY`. Many of them mean the labels
+    /// pair different proteins that share residue numbers; pair them by
+    /// sequence instead ([`AtomCorrespondence::from_sequence`]).
+    pub const fn mismatched_residue_count(&self) -> usize {
+        self.mismatched_residues
+    }
 }
 
 impl AtomCorrespondence {
@@ -185,7 +201,8 @@ impl AtomCorrespondence {
     /// selection does not name stay unpaired; [`LabelCorrespondence::unpaired`]
     /// reports them. Labels are not trimmed or case-folded, except that a
     /// blank insertion code counts as none. Calculations enforce their own
-    /// minimum number of pairs.
+    /// minimum number of pairs. [`LabelCorrespondence::mismatched_residue_count`]
+    /// counts the paired residues whose names differ.
     ///
     /// # Errors
     ///
@@ -263,6 +280,17 @@ impl AtomCorrespondence {
             AtomSelection::from_sorted_indices(selection.shared_topology(), indices)
                 .expect("a subsequence of a selection's sorted indices")
         };
+        let mut residue_pairs = HashSet::new();
+        let mut mismatched_residues = 0;
+        for &(moving_atom, reference_atom) in &pairs {
+            let moving_residue = labeled_residue(moving.topology(), moving_atom);
+            let reference_residue = labeled_residue(reference.topology(), reference_atom);
+            if residue_pairs.insert((moving_residue.id(), reference_residue.id()))
+                && moving_residue.name() != reference_residue.name()
+            {
+                mismatched_residues += 1;
+            }
+        }
         Ok(LabelCorrespondence {
             correspondence: AtomCorrespondence {
                 moving: moving.shared_topology(),
@@ -271,6 +299,8 @@ impl AtomCorrespondence {
             },
             unpaired_moving: unpaired(moving, unpaired_moving),
             unpaired_reference: unpaired(reference, unpaired_reference),
+            paired_residues: residue_pairs.len(),
+            mismatched_residues,
         })
     }
 }
@@ -333,6 +363,38 @@ impl<'a> Key<'a> {
             insertion_code: self.insertion.map(str::to_owned),
             atom_name: self.name.to_owned(),
         }
+    }
+}
+
+/// The residue of a labeled atom.
+fn labeled_residue(topology: &Topology, index: TopologyAtomIndex) -> ResidueView<'_> {
+    topology
+        .atom_site_at(index)
+        .expect("a labeled atom has a site")
+        .residue()
+}
+
+/// The author label of a named atom, for naming it in an error. A residue
+/// without an author sequence ID or a label sequence number reads 0.
+pub(super) fn author_label(topology: &Topology, index: TopologyAtomIndex) -> AtomLabel {
+    if let Some(key) = Key::of(topology, index, LabelScheme::Author) {
+        return key.to_label();
+    }
+    let site = topology
+        .atom_site_at(index)
+        .expect("a named atom has a site");
+    let residue = site.residue();
+    let chain = residue.chain();
+    let metadata = site.metadata();
+    AtomLabel {
+        chain: chain.author_id().unwrap_or(chain.label_id()).to_owned(),
+        residue_number: residue.label_seq_id().map_or(0, i64::from),
+        insertion_code: None,
+        atom_name: metadata
+            .auth_atom_id()
+            .or(metadata.label_atom_id())
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 

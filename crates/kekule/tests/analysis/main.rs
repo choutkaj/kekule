@@ -11,6 +11,8 @@ mod estimators;
 mod interactions;
 mod landscapes;
 mod measurements;
+mod pruning;
+mod sequence_correspondence;
 mod solvation;
 mod statistics;
 mod statistics_merge;
