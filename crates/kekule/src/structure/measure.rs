@@ -13,6 +13,9 @@
 //! never from coordinate proximity; geometric validity is checked separately.
 //! [`bond_dihedral`] selects a deterministic quartet for one bond; prepare a
 //! [`BondDihedral`] once to reuse its topology-bound references across frames.
+//! [`within`] selects atoms near others, and a [`NeighborSearch`] bins atoms
+//! once for many searches within a cutoff: the atoms near a point, or every
+//! close pair.
 //!
 //! ```
 //! use kekule::{math::Point3, smiles, units::{Quantity, NANOMETER}};
@@ -56,10 +59,12 @@
 
 mod bond_dihedrals;
 mod measurements;
+mod neighbors;
 
 pub use bond_dihedrals::{bond_dihedral, bond_dihedrals, BondDihedral, BondDihedralError};
 pub use measurements::{angle, dihedral, distance, within, ConnectivityCheck};
 pub(super) use measurements::{angle_points, dihedral_points, norm, normalized};
+pub use neighbors::NeighborSearch;
 
 #[cfg(doc)]
 use crate::structure::StructureView;

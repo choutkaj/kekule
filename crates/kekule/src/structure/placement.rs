@@ -16,7 +16,8 @@
 //!   [`SettledBondsReport`]).
 //! - [`StructureEditor::atom_domains`] perceives an atom's [`AtomDomains`] and
 //!   [`StructureEditor::free_directions`] gives where a new substituent bonded
-//!   with a given order goes.
+//!   with a given order goes; [`atom_domains`] perceives the domains of a
+//!   published topology's atom without a draft.
 //! - [`StructureEditor::attach_atom`] bonds a new atom to an existing one, in place
 //!   of an explicit hydrogen or at the free position nearest a direction
 //!   ([`AttachmentSite`]); [`StructureEditor::place_atom`] starts a new molecule
@@ -142,8 +143,10 @@ mod sites;
 mod valences;
 
 pub use crate::topology::editor::RemovedHydrogens;
-pub use domains::{ideal_bond_length, AtomDomains, AtomShape};
-pub(crate) use domains::{models_lone_pairs, perceive_domains, DomainInput};
+pub use domains::{atom_domains, ideal_bond_length, AtomDomains, AtomShape};
+pub(crate) use domains::{
+    implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainInput,
+};
 pub use fragments::{fragment, fragments, Fragment, FragmentKind};
 pub(crate) use fusion::{
     fusion_dropped, fusion_orders, single_heavy_neighbor, FusionEnd, FusionOrders,
