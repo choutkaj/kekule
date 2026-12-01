@@ -395,6 +395,21 @@ the main branch migrates by the table under "From the SampleSet API".
   issues number atoms from 1 in file order. `ChargesSeparated` gains the
   acceptor's line, `acceptor_location`.
 
+- `structure::validation::validate` reports what is wrong with a structure,
+  or with the atoms of a selection and their surroundings, as a
+  `ValidationReport` of typed `ValidationIssue`s: valences and charges outside
+  the builder table (atoms of polymers only above every valence), bond lengths
+  far from ideal, clashes, and angles far from the perceived shape's, worst
+  first within each kind. `ValidationOptions` sets the thresholds (60 % of van
+  der Waals radii, 75 % of covalent radii with a metal, 25 % of a bond's
+  ideal length, 25°). Crystal structures stay quiet.
+- `structure::placement::atom_domains` perceives a topology atom's
+  `AtomDomains` without a draft, reading only the atom and its neighbors;
+  `AtomDomains::domain_count` gives the domain count.
+- `structure::measure::NeighborSearch` bins a structure's atoms once for
+  searches within a cutoff: the atoms near a point and every close pair.
+- `Element::is_metal` classifies metals as Kekule reads coordination.
+
 ### Changed
 
 - **Breaking:** A rigid motion moves a cell's origin with the atoms, so a

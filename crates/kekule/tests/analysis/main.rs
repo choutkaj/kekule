@@ -1,5 +1,6 @@
-//! Measurement, superposition, clustering, weights and weighted statistics,
-//! energy surfaces, secondary structure, and solvation.
+//! Measurement, neighbor searches, validation, superposition, clustering,
+//! weights and weighted statistics, energy surfaces, secondary structure,
+//! and solvation.
 
 mod alignment;
 mod bond_dihedrals;
@@ -22,4 +23,5 @@ mod support;
 mod thermodynamic_states;
 #[path = "../traj/support/mod.rs"]
 mod traj_support;
+mod validation;
 mod weights;

@@ -45,6 +45,7 @@ impl StructureEditor {
             ),
         };
         Ok(AtomDomains {
+            domains,
             shape,
             neighbors,
             implicit_hydrogens: implicit,

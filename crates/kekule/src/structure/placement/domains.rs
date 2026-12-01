@@ -2,7 +2,9 @@
 //! counts that placement reads.
 
 use super::lengths;
-use crate::molecule::{BondOrder, Element};
+use crate::algorithms::rdkit_inferred_hydrogen_count;
+use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
+use crate::topology::AtomView;
 use crate::units::{Quantity, ANGSTROM};
 
 /// The ideal length of a bond of `order` between atoms of elements `a` and
@@ -72,6 +74,7 @@ impl AtomShape {
 /// An atom's perceived ideal geometry; see the [module](crate::structure::placement) for the rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtomDomains {
+    pub(crate) domains: usize,
     pub(crate) shape: Option<AtomShape>,
     pub(crate) neighbors: usize,
     pub(crate) implicit_hydrogens: usize,
@@ -79,8 +82,14 @@ pub struct AtomDomains {
 }
 
 impl AtomDomains {
+    /// The number of electron domains: neighbors, implicit hydrogens, and
+    /// the lone pairs that take sites.
+    pub const fn domain_count(&self) -> usize {
+        self.domains
+    }
     /// The arrangement of the atom's domains, or `None` for an atom with none
-    /// (an isolated atom without hydrogens or lone pairs).
+    /// (an isolated atom without hydrogens or lone pairs) or, from
+    /// [`atom_domains`], with more than six.
     pub const fn shape(&self) -> Option<AtomShape> {
         self.shape
     }
@@ -107,6 +116,88 @@ impl AtomDomains {
                 .domains()
                 .saturating_sub(self.neighbors + self.lone_pairs)
         })
+    }
+}
+
+/// The ideal geometry of a topology atom, by the rules
+/// [`StructureEditor::atom_domains`](crate::structure::StructureEditor::atom_domains)
+/// applies to a draft atom, without a draft: from its element, formal
+/// charge, radical electrons, bond orders, neighbors, and implicit
+/// hydrogens. An atom whose hydrogens are inferred counts those the valence
+/// model infers from its bonds, whether or not perception is installed.
+/// An atom of more than six domains has no [shape](AtomDomains::shape).
+///
+/// It reads the atom and its neighbors only, so it costs the same in a
+/// molecule of five atoms as in a protein.
+///
+/// ```
+/// use kekule::smiles;
+/// use kekule::structure::placement::{atom_domains, AtomShape};
+///
+/// // Acetamide: a tetrahedral methyl, a trigonal carbonyl carbon, and a
+/// // planar amide nitrogen.
+/// let topology = smiles::to_topology("CC(=O)N")?;
+/// let shapes = topology
+///     .atoms()
+///     .map(|atom| atom_domains(atom).shape())
+///     .collect::<Vec<_>>();
+/// assert_eq!(shapes[0], Some(AtomShape::Tetrahedral));
+/// assert_eq!(shapes[1], Some(AtomShape::TrigonalPlanar));
+/// assert_eq!(shapes[3], Some(AtomShape::TrigonalPlanar));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn atom_domains(atom: AtomView<'_>) -> AtomDomains {
+    let implicit = implicit_hydrogen_count(atom);
+    let mut neighbors = 0;
+    let mut bond_valence = implicit;
+    let mut coordinate_bonds = 0;
+    let mut multiple = false;
+    let mut conjugated = false;
+    let nitrogen = atom.element().atomic_number() == 7;
+    for bond in atom.bonds() {
+        let order = bond.bond().order();
+        let [a, b] = bond.atoms();
+        let other = if a.index() == atom.index() { b } else { a };
+        neighbors += 1;
+        bond_valence += usize::from(order.valence());
+        if matches!(order, BondOrder::Zero | BondOrder::Dative) {
+            coordinate_bonds += 1;
+        }
+        multiple |= order.valence() > 1;
+        if !conjugated && nitrogen && (5..=8).contains(&other.element().atomic_number()) {
+            conjugated = other.bonds().any(|bond| bond.bond().order().valence() > 1);
+        }
+    }
+    let (domains, lone_pairs) = perceive_domains(DomainInput {
+        element: atom.element(),
+        formal_charge: atom.formal_charge(),
+        radical_electrons: atom
+            .radical()
+            .map_or(0, |radical| usize::from(radical.electron_count())),
+        substituents: neighbors + implicit,
+        bond_valence,
+        coordinate_bonds,
+        conjugated_nitrogen: conjugated && !multiple && atom.formal_charge() == 0,
+    });
+    AtomDomains {
+        domains,
+        shape: AtomShape::from_domains(domains),
+        neighbors,
+        implicit_hydrogens: implicit,
+        lone_pairs,
+    }
+}
+
+/// The implicit hydrogens of a topology atom: its fixed count, or those the
+/// valence model infers from its bonds, as a draft counts them.
+pub(crate) fn implicit_hydrogen_count(atom: AtomView<'_>) -> usize {
+    match atom.hydrogens() {
+        ImplicitHydrogens::Fixed(count) => usize::from(count),
+        ImplicitHydrogens::Inferred => usize::from(rdkit_inferred_hydrogen_count(
+            atom.instance().molecule().graph(),
+            atom.id().atom(),
+            &atom,
+        )),
     }
 }
 

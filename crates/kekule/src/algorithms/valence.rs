@@ -460,14 +460,9 @@ fn hydrogens_at_valence(
     Ok(0)
 }
 
-/// Whether atoms of this element are metals: alkali, alkaline-earth,
-/// transition, post-transition, lanthanide, and actinide metals. Metalloids
-/// are not metals.
-pub(crate) fn is_metal(element: Element) -> bool {
-    matches!(
-        element.atomic_number(),
-        3 | 4 | 11..=13 | 19..=31 | 37..=50 | 55..=84 | 87..=116
-    )
+/// Whether atoms of this element are metals; see [`Element::is_metal`].
+pub(crate) const fn is_metal(element: Element) -> bool {
+    element.is_metal()
 }
 
 /// Whether atoms of this element are alkali or alkaline-earth metals.

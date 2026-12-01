@@ -405,6 +405,30 @@ impl Element {
         }
     }
 
+    /// Whether the element is a metal: an alkali or alkaline-earth metal
+    /// (Li, Be, Na, Mg, K to Ca, Rb, Sr, Cs, Ba, Fr, Ra), a transition metal,
+    /// a lanthanide or actinide, or a post-transition metal (Al, Ga, In, Sn,
+    /// Tl, Pb, Bi, Po, and the superheavy elements from Nh to Lv). Metalloids
+    /// (B, Si, Ge, As, Sb, Te, At) are not metals.
+    ///
+    /// Kekule reads coordination by this classification: a bond between a
+    /// metal and a non-metal may be dative, and metals keep their hydrogen
+    /// counts through edits.
+    ///
+    /// ```
+    /// use kekule::molecule::Element;
+    /// assert!(Element::FE.is_metal());
+    /// assert!(Element::NA.is_metal());
+    /// assert!(!Element::SI.is_metal());
+    /// assert!(!Element::C.is_metal());
+    /// ```
+    pub const fn is_metal(self) -> bool {
+        matches!(
+            self.atomic_number,
+            3 | 4 | 11..=13 | 19..=31 | 37..=50 | 55..=84 | 87..=116
+        )
+    }
+
     /// The IUPAC symbol, such as `"Cl"`.
     pub fn symbol(self) -> &'static str {
         ELEMENT_SYMBOLS

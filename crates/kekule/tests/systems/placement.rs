@@ -6,7 +6,8 @@ use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens}
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::smiles;
 use kekule::structure::placement::{
-    fragment, fragments, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind, PlacementError,
+    atom_domains, fragment, fragments, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind,
+    PlacementError,
 };
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
@@ -1488,4 +1489,57 @@ fn fragments_attached_into_a_residue_take_free_names() {
         let distinct = names.iter().collect::<BTreeSet<_>>();
         assert_eq!(distinct.len(), names.len(), "{host}: {names:?}");
     }
+}
+
+/// A topology atom's domains, perceived without a draft, are the domains a
+/// draft perceives, for proteins, ligands, metal sites, hypervalent atoms,
+/// charges, and radicals alike.
+#[test]
+fn topology_atoms_have_the_domains_of_draft_atoms() {
+    let mut structures = [
+        "CC(=O)Nc1ccccc1",
+        "[NH4+].[O-]C(=O)C",
+        "C[S+](C)C.CS(=O)C.OS(=O)(=O)O",
+        "FS(F)(F)(F)(F)F.FP(F)(F)(F)F",
+        "[CH2].[CH3].[NH]",
+        "F[Xe](F)(F)(F)(F)(F)(F)F",
+        "[Zn+2].N",
+    ]
+    .map(|smiles| {
+        let topology = smiles::to_topology(smiles).unwrap();
+        let positions = Positions::zeros(topology.atom_count());
+        Structure::new(topology, positions).unwrap()
+    })
+    .to_vec();
+    for entry in ["9UOH", "1IRO"] {
+        let path = format!(
+            "{}/tests/fixtures/mmcif/{entry}.cif",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        structures.push(
+            kekule::mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())
+                .unwrap()
+                .interpret(Default::default())
+                .unwrap()
+                .into_structure(),
+        );
+    }
+    let mut unsupported = 0;
+    for structure in structures {
+        let editor = structure.clone().into_editor();
+        for atom in structure.topology().atoms() {
+            let domains = atom_domains(atom);
+            let handle = editor.topology().atom_handle(atom.id()).unwrap();
+            match editor.atom_domains(handle) {
+                Ok(draft) => assert_eq!(domains, draft, "{atom:?}"),
+                Err(PlacementError::UnsupportedGeometry { domains: count, .. }) => {
+                    assert_eq!(domains.shape(), None);
+                    assert_eq!(domains.domain_count(), count);
+                    unsupported += 1;
+                }
+                Err(error) => panic!("{atom:?}: {error}"),
+            }
+        }
+    }
+    assert_eq!(unsupported, 1, "xenon's eight fluorides");
 }
