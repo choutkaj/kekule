@@ -452,6 +452,17 @@ the main branch migrates by the table under "From the SampleSet API".
 - `structure::measure::NeighborSearch` bins a structure's atoms once for
   searches within a cutoff: the atoms near a point and every close pair.
 - `Element::is_metal` classifies metals as Kekule reads coordination.
+- PDB and mmCIF readers report a linking atom whose neighbour the chain's
+  sequence lists but the model lacks, as for an expression tag or a
+  disordered loop, as `StructureInterpretIssue::PolymerNeighbourUnmodelled`.
+  `PolymerLinkMissing` stays for a neighbour placed beyond bonding distance.
+- A `SourceResidueId` keyed in the label namespace, an mmCIF residue or a
+  PDB residue that `SEQRES` places, carries the chain and number its authors
+  give it (`SourceResidueId::author_name`, `with_author_name`), and issues
+  name the residue by them:
+  `author residue "113" of chain "A"` in place of `residue 21`. Equality and
+  order ignore the name. Native files keep the names in a trailing field of
+  the report.
 
 ### Changed
 

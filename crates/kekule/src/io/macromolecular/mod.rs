@@ -381,6 +381,11 @@ fn omit_unobserved_hydrogens(
                         SourceResidueId::new(
                             model_id,
                             &row.asym_id,
+                            SourceResidueId::naming_chain(
+                                row.label_asym_id.as_deref(),
+                                row.label_seq_id,
+                                row.auth_asym_id.as_deref(),
+                            ),
                             row.label_seq_id,
                             row.auth_seq_id.as_deref(),
                             row.insertion_code.as_deref(),

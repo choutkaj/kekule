@@ -158,12 +158,48 @@ impl AltLocSelection {
 /// a PDB entry has only the author namespace. Position similarly prefers label
 /// sequence, then author sequence, then source occurrence. Insertion codes and
 /// source coordinate models remain significant.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+///
+/// A residue keyed in the label namespace also carries its author name, the
+/// chain and number its authors give it. Messages show that name; it is not
+/// part of the identity, so equality and order ignore it.
+#[derive(Debug, Clone)]
 pub struct SourceResidueId {
     pub(crate) model_id: String,
     pub(crate) asym_id: String,
     pub(crate) position: SourceResiduePosition,
     pub(crate) insertion_code: Option<String>,
+    pub(crate) author_name: Option<(String, String)>,
+}
+
+impl SourceResidueId {
+    fn identity(&self) -> (&str, &str, &SourceResiduePosition, Option<&str>) {
+        (
+            &self.model_id,
+            &self.asym_id,
+            &self.position,
+            self.insertion_code.as_deref(),
+        )
+    }
+}
+
+impl PartialEq for SourceResidueId {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity() == other.identity()
+    }
+}
+
+impl Eq for SourceResidueId {}
+
+impl PartialOrd for SourceResidueId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for SourceResidueId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.identity().cmp(&other.identity())
+    }
 }
 
 impl SourceResidueId {
@@ -180,7 +216,25 @@ impl SourceResidueId {
             asym_id: asym_id.into(),
             position,
             insertion_code,
+            author_name: None,
         }
+    }
+
+    /// The same residue with the chain and number its authors give it, as
+    /// `_atom_site.auth_asym_id` and `auth_seq_id` state them. Messages name
+    /// the residue by them; the identity stays.
+    #[must_use]
+    pub fn with_author_name(mut self, chain: impl Into<String>, number: impl Into<String>) -> Self {
+        self.author_name = Some((chain.into(), number.into()));
+        self
+    }
+
+    /// The chain and number the residue's authors give it, when its identity
+    /// is in the label namespace and the source states both.
+    pub fn author_name(&self) -> Option<(&str, &str)> {
+        self.author_name
+            .as_ref()
+            .map(|(chain, number)| (chain.as_str(), number.as_str()))
     }
 
     /// The ID of the residue's source coordinate model.
@@ -206,9 +260,34 @@ impl SourceResidueId {
 }
 
 /// Writes the residue as a noun phrase, such as `residue 12 insertion code
-/// "A" of chain "B" in model "1"`.
+/// "A" of chain "B" in model "1"`, or by its author name when it has one:
+/// `author residue "113" of chain "A" in model "1"`.
 impl std::fmt::Display for SourceResidueId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let chain = match &self.author_name {
+            Some((chain, number)) => {
+                write!(formatter, "author residue {number:?}")?;
+                chain
+            }
+            None => {
+                self.position_phrase(formatter)?;
+                &self.asym_id
+            }
+        };
+        if let Some(code) = &self.insertion_code {
+            write!(formatter, " insertion code {code:?}")?;
+        }
+        write!(
+            formatter,
+            " of chain {chain:?} in model {:?}",
+            self.model_id
+        )
+    }
+}
+
+impl SourceResidueId {
+    /// Writes the position: `residue 12`, `author residue "12"`.
+    fn position_phrase(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.position {
             SourceResiduePosition::Label(sequence) => write!(formatter, "residue {sequence}")?,
             SourceResiduePosition::Author(sequence) => {
@@ -228,14 +307,7 @@ impl std::fmt::Display for SourceResidueId {
                 index.saturating_add(1)
             )?,
         }
-        if let Some(code) = &self.insertion_code {
-            write!(formatter, " insertion code {code:?}")?;
-        }
-        write!(
-            formatter,
-            " of chain {:?} in model {:?}",
-            self.asym_id, self.model_id
-        )
+        Ok(())
     }
 }
 
@@ -304,6 +376,11 @@ impl SourceResidueId {
         Self::new(
             &row.model_id,
             &row.asym_id,
+            Self::naming_chain(
+                row.label_asym_id.as_deref(),
+                row.label_seq_id,
+                row.auth_asym_id.as_deref(),
+            ),
             row.label_seq_id,
             row.auth_seq_id.as_deref(),
             row.insertion_code.as_deref(),
@@ -312,11 +389,26 @@ impl SourceResidueId {
         )
     }
 
+    /// The author chain that names a residue keyed in the label namespace:
+    /// by an mmCIF label chain, or by a label number, as a PDB residue that
+    /// `SEQRES` places. A residue keyed by its author fields needs none.
+    pub(in crate::io) fn naming_chain<'a>(
+        label_asym_id: Option<&str>,
+        label_sequence_id: Option<i32>,
+        author_asym_id: Option<&'a str>,
+    ) -> Option<&'a str> {
+        author_asym_id.filter(|_| label_asym_id.is_some() || label_sequence_id.is_some())
+    }
+
     /// The identity of a residue from its source fields. An occurrence counts
     /// repeats of an author number, or residues when no number is available.
+    /// `author_asym_id` is the [`Self::naming_chain`] of the residue; with
+    /// an author number, it names the residue.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::io) fn new(
         model_id: &str,
         asym_id: &str,
+        author_asym_id: Option<&str>,
         label_sequence_id: Option<i32>,
         author_sequence_id: Option<&str>,
         insertion_code: Option<&str>,
@@ -340,6 +432,9 @@ impl SourceResidueId {
             asym_id: asym_id.to_owned(),
             position,
             insertion_code: insertion_code.map(str::to_owned),
+            author_name: author_asym_id
+                .zip(author_sequence_id)
+                .map(|(chain, number)| (chain.to_owned(), number.to_owned())),
         }
     }
 }

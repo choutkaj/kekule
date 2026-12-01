@@ -1,6 +1,6 @@
 //! Encoding of structure interpretation reports.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Write;
 
@@ -190,6 +190,32 @@ impl<W: Write> Encoder<'_, W> {
         self.count(report.assemblies.len())?;
         for assembly in &report.assemblies {
             self.entry(|e| e.assembly(assembly))?;
+        }
+        self.author_names(report)
+    }
+
+    /// The author names of the residues the report names, once each: a
+    /// trailing field, so readers without it name residues by their keys.
+    fn author_names(&mut self, report: &StructureInterpretationReport) -> Result {
+        let names = report
+            .alternate_locations
+            .iter()
+            .map(|decision| &decision.residue)
+            .chain(
+                report
+                    .issues
+                    .iter()
+                    .flat_map(StructureInterpretIssue::residues),
+            )
+            .filter_map(|residue| Some((residue, residue.author_name()?)))
+            .collect::<BTreeMap<_, _>>();
+        self.count(names.len())?;
+        for (residue, (chain, number)) in names {
+            self.entry(|e| {
+                e.residue(residue)?;
+                e.str(chain)?;
+                e.str(number)
+            })?;
         }
         Ok(())
     }
@@ -798,6 +824,11 @@ impl<W: Write> Encoder<'_, W> {
                 residue,
                 component_id,
                 atom_name,
+            }
+            | Issue::PolymerNeighbourUnmodelled {
+                residue,
+                component_id,
+                atom_name,
             } => {
                 self.residue(residue)?;
                 self.str(component_id)?;
@@ -1153,6 +1184,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> u16 {
         Issue::DictionaryAtomsUnmatched { .. } => 50,
         Issue::HydrogenWithSeveralBonds { .. } => 51,
         Issue::HydrogenBeyondTemplateBond { .. } => 52,
+        Issue::PolymerNeighbourUnmodelled { .. } => 53,
         Issue::Unrecognized { kind, .. } => *kind,
     }
 }

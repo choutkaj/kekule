@@ -271,6 +271,11 @@ impl BuiltMolecule {
                 atom_name: &atom.atom_name,
                 component_id: &atom.component_id,
                 asym_id: &atom.asym_id,
+                author_asym_id: super::altloc::SourceResidueId::naming_chain(
+                    atom.label_asym_id.as_deref(),
+                    atom.label_sequence_id,
+                    atom.auth_asym_id.as_deref(),
+                ),
                 entity_id: atom.entity_id.as_deref(),
                 label_sequence_id: atom.label_sequence_id,
                 polymer_position: atom.polymer_position,

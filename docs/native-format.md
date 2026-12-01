@@ -542,6 +542,8 @@ REPT        := block_name:str selected_model:opt str
                issues:list(issue)
                polymer_entities:list(entry(entity))
                assemblies:list(entry(assembly))
+               [author_names]
+author_names := list(entry(residue chain:str number:str))
 entry(T)    := length:u32 T
 instances   := n:count
                molecule:packed(n)
@@ -618,6 +620,11 @@ DNA/RNA hybrid, `5` peptide nucleic acid, `6` cyclic-pseudo-peptide, `7`
 polysaccharide(D), `8` polysaccharide(L), `9` another value. Sequence
 sources: `0` stated, `1` derived. Code origins: `0` component, `1` parent,
 `2` sequence, `3` unknown.
+
+`author_names` is a trailing field: the chain and number the authors give
+each residue the report names in the label namespace, once per residue. The
+reader gives each such residue its name; without the field, residues have
+none and messages name them by their keys.
 
 #### Issues
 
@@ -705,6 +712,7 @@ These field encodings recur:
 | 50 | `DictionaryAtomsUnmatched` | `residue` `component_id:str` `atoms:list(str)` |
 | 51 | `HydrogenWithSeveralBonds` | `residue` `atom_name:str` `bonds:usize` |
 | 52 | `HydrogenBeyondTemplateBond` | `residue` `atom_name:str` `anchor_name:str` |
+| 53 | `PolymerNeighbourUnmodelled` | `residue` `component_id:str` `atom_name:str` |
 
 ## Inspecting
 

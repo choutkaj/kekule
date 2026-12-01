@@ -35,6 +35,8 @@ pub(crate) struct StagedAtomProvenance<'a> {
     pub(crate) atom_name: &'a str,
     pub(crate) component_id: &'a str,
     pub(crate) asym_id: &'a str,
+    /// The author chain when `asym_id` is in the label namespace.
+    pub(crate) author_asym_id: Option<&'a str>,
     pub(crate) entity_id: Option<&'a str>,
     pub(crate) label_sequence_id: Option<i32>,
     /// The residue's position along its polymer chain; residues adjacent in
@@ -538,6 +540,7 @@ impl ConnectivityCatalog {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct ResidueKey {
     asym_id: String,
+    author_asym_id: Option<String>,
     entity_id: Option<String>,
     label_sequence_id: Option<i32>,
     author_sequence_id: Option<String>,
@@ -564,6 +567,7 @@ impl ResidueKey {
         raw::SourceResidueId::new(
             model_id,
             &self.asym_id,
+            self.author_asym_id.as_deref(),
             self.label_sequence_id,
             self.author_sequence_id.as_deref(),
             self.insertion_code.as_deref(),
@@ -571,6 +575,17 @@ impl ResidueKey {
             &self.component_id,
         )
     }
+}
+
+/// Where the polymer residues of a model end (see `polymer_ends`).
+struct PolymerEnds {
+    /// Whether each residue has residues before and after it.
+    ends: BTreeMap<ResidueKey, [bool; 2]>,
+    /// Whether the residue before and after each sequenced residue is one
+    /// its sequence lists but the model lacks.
+    unmodelled: BTreeMap<ResidueKey, [bool; 2]>,
+    /// The residues no sequence places.
+    unsequenced: BTreeSet<ResidueKey>,
 }
 
 #[derive(Debug, Clone)]
@@ -648,6 +663,7 @@ fn residue_atoms<'a>(
                 }
                 let key = ResidueKey {
                     asym_id: atom.asym_id.to_owned(),
+                    author_asym_id: atom.author_asym_id.map(str::to_owned),
                     entity_id: atom.entity_id.map(str::to_owned),
                     label_sequence_id: atom.label_sequence_id,
                     author_sequence_id: atom.author_sequence_id.map(str::to_owned),
@@ -1254,13 +1270,24 @@ impl<'r> Resolver<'r, '_> {
         raw::poll(self.cancellation)?;
         self.attach_stray_hydrogens(&residues, stray_hydrogens)?;
         self.decide_metal_bonds(&residues, &residue_of)?;
-        let (mut ends, unsequenced) = self.polymer_ends(&residues);
+        let PolymerEnds {
+            mut ends,
+            unmodelled,
+            unsequenced,
+        } = self.polymer_ends(&residues);
         self.end_breaks(&templated, &residues, &unsequenced, &mut ends)?;
         let mut assumed = BTreeMap::new();
         for residue in &templated {
             raw::poll(self.cancellation)?;
             let ends = ends.get(&residue.key).copied().unwrap_or_default();
-            self.assign_template_charges(residue, &residues[&residue.key], ends, &mut assumed)?;
+            let unmodelled = unmodelled.get(&residue.key).copied().unwrap_or_default();
+            self.assign_template_charges(
+                residue,
+                &residues[&residue.key],
+                ends,
+                unmodelled,
+                &mut assumed,
+            )?;
         }
         self.report_assumed_protonation(assumed);
         let templated = templated
@@ -1286,11 +1313,9 @@ impl<'r> Resolver<'r, '_> {
     /// the residues of one run between `TER` records and changes of chain
     /// or segment take consecutive positions. Entities whose polymer type
     /// has no standard linkage have none. Also returns the residues no
-    /// sequence places.
-    fn polymer_ends(
-        &self,
-        residues: &BTreeMap<ResidueKey, ResidueAtoms>,
-    ) -> (BTreeMap<ResidueKey, [bool; 2]>, BTreeSet<ResidueKey>) {
+    /// sequence places, and on which sides each sequenced residue's
+    /// neighbour is one its sequence lists but the model lacks.
+    fn polymer_ends(&self, residues: &BTreeMap<ResidueKey, ResidueAtoms>) -> PolymerEnds {
         let modelled = residues
             .keys()
             .filter_map(|key| {
@@ -1301,6 +1326,7 @@ impl<'r> Resolver<'r, '_> {
             })
             .collect::<BTreeSet<_>>();
         let mut ends = BTreeMap::new();
+        let mut unmodelled = BTreeMap::new();
         let mut unsequenced = BTreeSet::new();
         for key in residues.keys() {
             let Some(position) = key.polymer_position else {
@@ -1317,10 +1343,16 @@ impl<'r> Resolver<'r, '_> {
                 }
                 None => self.catalog.chain_lengths.get(&key.asym_id),
             };
+            let chain = (key.asym_id.as_str(), key.entity_id.as_deref());
             if let Some(&length) = length {
-                ends.insert(key.clone(), [position > 1, position < length]);
+                let sides = [position > 1, position < length];
+                ends.insert(key.clone(), sides);
+                let lacked = [
+                    sides[0] && !modelled.contains(&(chain, position - 1)),
+                    sides[1] && !modelled.contains(&(chain, position + 1)),
+                ];
+                unmodelled.insert(key.clone(), lacked);
             } else {
-                let chain = (key.asym_id.as_str(), key.entity_id.as_deref());
                 ends.insert(
                     key.clone(),
                     [
@@ -1331,7 +1363,11 @@ impl<'r> Resolver<'r, '_> {
                 unsequenced.insert(key.clone());
             }
         }
-        (ends, unsequenced)
+        PolymerEnds {
+            ends,
+            unmodelled,
+            unsequenced,
+        }
     }
 
     /// Ends both residues at each break between modelled residues that no
@@ -2501,14 +2537,16 @@ impl<'r> Resolver<'r, '_> {
     /// template charges, stated charges kept, moved to a resonance form, or
     /// rejected, links to residues the model lacks, and charges the
     /// hydrogens or coordination change. `ends` says whether the residue
-    /// has residues before and after it in its polymer chain, and
-    /// `assumed` counts the residues, by component, that take an assumed
-    /// state for want of hydrogens.
+    /// has residues before and after it in its polymer chain, `unmodelled`
+    /// whether those are residues its sequence lists but the model lacks,
+    /// and `assumed` counts the residues, by component, that take an
+    /// assumed state for want of hydrogens.
     fn assign_template_charges(
         &mut self,
         templated: &TemplatedResidue<'_>,
         residue: &ResidueAtoms,
         ends: [bool; 2],
+        unmodelled: [bool; 2],
         assumed: &mut BTreeMap<String, usize>,
     ) -> Result<(), FormatError> {
         let component = templated.component;
@@ -2684,16 +2722,29 @@ impl<'r> Resolver<'r, '_> {
                     atoms: unknown,
                 });
         }
+        let sides = link_sides(component.linking());
         for state in chosen.atoms.iter().filter(|state| state.gap) {
             let name = state.name.as_str();
-            {
-                self.issues
-                    .push(raw::StructureInterpretIssue::PolymerLinkMissing {
-                        residue: residue_id.clone(),
-                        component_id: component_id.clone(),
-                        atom_name: name.to_owned(),
-                    });
-            }
+            let residue = residue_id.clone();
+            let component_id = component_id.clone();
+            let atom_name = name.to_owned();
+            let lacked = sides
+                .iter()
+                .zip(unmodelled)
+                .any(|(names, lacked)| lacked && names.contains(&name));
+            self.issues.push(if lacked {
+                raw::StructureInterpretIssue::PolymerNeighbourUnmodelled {
+                    residue,
+                    component_id,
+                    atom_name,
+                }
+            } else {
+                raw::StructureInterpretIssue::PolymerLinkMissing {
+                    residue,
+                    component_id,
+                    atom_name,
+                }
+            });
         }
         self.report_missing_atoms(templated, &chosen);
         Ok(())
