@@ -161,7 +161,7 @@ impl AtomCorrespondence {
             selected_chains(reference, options, CorrespondenceSide::Reference)?;
         let mut best: Option<(usize, usize, SequenceAlignment)> = None;
         for (moving_index, moving_chain) in moving_chains.iter().enumerate() {
-            // A chain with the codes of an earlier one cannot score better.
+            // A chain that scores like an earlier one cannot score better.
             if repeats_earlier(&moving_chains, moving_index) {
                 continue;
             }
@@ -242,18 +242,12 @@ fn selected_chains(
     Ok(chains)
 }
 
-/// Whether the chain at `index` has the codes of an earlier chain.
+/// Whether the chain at `index` scores like an earlier chain against any
+/// other, as the copies of a homo-oligomer do.
 fn repeats_earlier(chains: &[ChainSequence], index: usize) -> bool {
-    let chain = &chains[index];
-    chains[..index].iter().any(|earlier| {
-        earlier.kind() == chain.kind()
-            && earlier.monomers().len() == chain.monomers().len()
-            && earlier
-                .monomers()
-                .iter()
-                .zip(chain.monomers())
-                .all(|(left, right)| left.code().as_str() == right.code().as_str())
-    })
+    chains[..index]
+        .iter()
+        .any(|earlier| sequence::scores_alike(earlier, &chains[index]))
 }
 
 /// The selected atoms of each monomer of `chain`, with their author atom

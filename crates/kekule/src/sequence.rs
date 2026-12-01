@@ -63,6 +63,7 @@ use std::sync::Arc;
 
 mod alignment;
 
+pub(crate) use alignment::scores_alike;
 pub use alignment::{align, SequenceAlignment, SequenceScoring};
 
 use crate::io::{dictionary_code, ComponentLibrary, ComponentLinking};

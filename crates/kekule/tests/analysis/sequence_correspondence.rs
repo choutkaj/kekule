@@ -147,6 +147,35 @@ fn the_best_scoring_pair_of_chains_is_used() {
 }
 
 #[test]
+fn chains_spelling_the_same_codes_are_both_scored() {
+    // Two mixed chains read NA: in chain A the N is the unknown nucleotide,
+    // in chain B asparagine. Against the peptide NA only chain B's N matches.
+    let moving = read_text(
+        "ATOM      1  P     N A   1       0.000   0.000   0.000  1.00  0.00           P
+ATOM      2  CA  ALA A   2       3.800   0.000   0.000  1.00  0.00           C
+ATOM      3  CA  ASN B   1       0.000  10.000   0.000  1.00  0.00           C
+ATOM      4  P    DA B   2       3.800  10.000   0.000  1.00  0.00           P
+END
+",
+    );
+    let reference = read_text(&traces(&[('C', 1, &["ASN", "ALA"])]));
+    let chains = kekule::sequence::chain_sequences(moving.topology(), &SequenceOptions::default());
+    assert_eq!(chains.len(), 2);
+    for chain in &chains {
+        assert_eq!(chain.sequence(), "NA");
+        assert_eq!(chain.kind(), kekule::sequence::PolymerKind::Mixed);
+    }
+    let paired = from_sequence(&all(&moving), &all(&reference)).unwrap();
+    let chain = paired.sequence(CorrespondenceSide::Moving).chain();
+    assert_eq!(
+        moving.topology().chain(chain).unwrap().author_id(),
+        Some("B")
+    );
+    assert_eq!(paired.alignment().scoring(), SequenceScoring::MatchMismatch);
+    assert_eq!(paired.alignment().score(), 2 + 2);
+}
+
+#[test]
 fn a_selection_without_a_polymer_chain_is_refused_by_side() {
     let protein = read_text(&traces(&[('A', 1, &["MET", "LYS", "TRP"])]));
     let water = read_text(

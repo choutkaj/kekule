@@ -165,8 +165,15 @@ fn tokens(sequence: &ChainSequence) -> Vec<Token<'_>> {
         .collect()
 }
 
+/// Whether [`align`] reads the same input from two chains: the same kind and,
+/// monomer by monomer, the same code and unknown status. Two such chains
+/// score identically against any third.
+pub(crate) fn scores_alike(first: &ChainSequence, second: &ChainSequence) -> bool {
+    first.kind() == second.kind() && tokens(first) == tokens(second)
+}
+
 /// One monomer as an alignment scores it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Token<'a> {
     /// Its code.
     pub(crate) code: &'a str,
