@@ -139,6 +139,19 @@ impl StructureEditor {
     ) -> Result<(), StructureEditError> {
         self.structural(|topology| topology.replace_source_instance_stereo(instance, elements))
     }
+    /// Replaces the listed stereo elements of an intact source instance in
+    /// place, keeping its other elements and enhanced stereo groups; see
+    /// [`TopologyEditor::replace_source_instance_stereo_elements`]. Positions
+    /// are kept.
+    pub fn replace_source_instance_stereo_elements(
+        &mut self,
+        instance: MoleculeInstanceId,
+        replacements: &[(crate::stereo::StereoElementId, crate::stereo::StereoElement)],
+    ) -> Result<(), StructureEditError> {
+        self.structural(|topology| {
+            topology.replace_source_instance_stereo_elements(instance, replacements)
+        })
+    }
 
     /// Adds an isolated atom at `position`, accepting any length unit.
     ///
