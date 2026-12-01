@@ -176,6 +176,25 @@ fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
 }
 
 #[test]
+fn variants_keep_only_the_coordinates_their_bonds_fit() {
+    let library = ComponentLibrary::bundled();
+    for (id, hydrogen) in [("ASP", "HD1"), ("GLU", "HE1")] {
+        let variant = library.variants(id).next().unwrap();
+        // The hydrogen moved to the other oxygen of the acid.
+        let (_, atom) = variant.atom(hydrogen).unwrap();
+        assert_eq!(atom.position(ComponentCoordinates::Ideal), None);
+        assert_eq!(atom.position(ComponentCoordinates::Model), None);
+        let error = variant.interpret(Default::default()).unwrap_err();
+        assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
+    }
+    // The histidine tautomers only lose a hydrogen.
+    for variant in library.variants("HIS") {
+        let interpretation = variant.interpret(Default::default()).unwrap();
+        assert_eq!(interpretation.report().issues(), []);
+    }
+}
+
+#[test]
 fn the_structure_is_one_residue_with_dictionary_names() {
     let component = component(&entry_text("ATP"));
     let interpretation = component.interpret(Default::default()).unwrap();

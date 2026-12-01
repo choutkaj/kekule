@@ -419,6 +419,8 @@ the main branch migrates by the table under "From the SampleSet API".
   missing is not read), the model coordinates' source entry
   (`Component::model_coordinates_source`), and stated configurations
   (`ComponentAtom::stereo`, R or S, and `ComponentBond::stereo`, E or Z).
+  The hydrogen the acid variants of `ASP` and `GLU` move has no
+  coordinates.
   An unknown configuration or an invalid coordinate fails the read.
 
 ### Changed
