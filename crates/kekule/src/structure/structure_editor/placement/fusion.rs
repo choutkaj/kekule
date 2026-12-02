@@ -1,4 +1,5 @@
 //! Fusing a ring fragment onto a bond of a structure draft.
+use super::stereo::contradicts;
 use super::{
     fragment_point, perpendicular_part, signed_angle, StructureEditor, CLEARANCE_REACH,
     CLEARANCE_TIE, CLEAR_CONTACT,
@@ -48,6 +49,8 @@ struct Candidate {
     crowding: f64,
     /// The replaced and the further removed hydrogens of each target atom.
     hydrogens: [(Option<EditAtomId>, Vec<EditAtomId>); 2],
+    /// A target atom whose stored configuration the placement contradicts.
+    contradicted: Option<EditAtomId>,
 }
 
 /// The fragment's side of one orientation: which of its atoms merges into
@@ -111,7 +114,10 @@ impl StructureEditor {
     /// the fusion bond are tried, and for a fragment without represented
     /// stereo also its mirror image through the plane of the fusion bond and
     /// the ring's center, which turns a chair the other way, so cyclohexane
-    /// on cyclohexane gives trans-decalin. With the same bond orders, the
+    /// on cyclohexane gives trans-decalin. At a bond atom that is a stored
+    /// stereocenter, only turns whose new ring bond realizes its
+    /// configuration count, so at a center drawn flat the ring takes the
+    /// side the configuration requires. With the same bond orders, the
     /// library's coordinates and the fusion bond's first fragment atom
     /// merging into the bond's first atom win ties. Every new atom joins the
     /// residue of the bond's first atom, or else of its second, under the
@@ -126,7 +132,9 @@ impl StructureEditor {
     /// double, [`PlacementError::SharedFusionBond`] for a bond already in two
     /// rings of up to eight atoms,
     /// [`PlacementError::FusionAtomWithoutHydrogen`],
-    /// [`PlacementError::TransFusionBond`], and
+    /// [`PlacementError::TransFusionBond`],
+    /// [`PlacementError::StereoPlacement`] when no turn realizes a bond
+    /// atom's stored configuration, and
     /// [`PlacementError::DegenerateGeometry`] when the bond's atoms coincide,
     /// with the geometry errors of [`Self::free_directions`].
     pub fn fuse_fragment(
@@ -263,6 +271,11 @@ impl StructureEditor {
 
         // Geometry.
         let points = ends.map(|atom| self.point(atom));
+        // Stored configurations the new ring bonds must realize.
+        let centers = [
+            self.center_to_realize(ends[0], |atom| self.point(atom))?,
+            self.center_to_realize(ends[1], |atom| self.point(atom))?,
+        ];
         let axis = unit(points[1] - points[0])
             .ok_or(PlacementError::DegenerateGeometry { atom: ends[0] })?;
         let middle = points[0] + (points[1] - points[0]) * 0.5;
@@ -275,6 +288,12 @@ impl StructureEditor {
             }
             if implicit[end] > 0 {
                 let free = self.free_directions(ends[end], BondOrder::Single)?;
+                // A center drawn flat offers the side its stereo requires.
+                let taken = crate::topology::CenterCarrier::ImplicitHydrogen;
+                let free = match self.realizing_directions(ends[end], free.clone(), taken) {
+                    Err(PlacementError::StereoPlacement { .. }) => free,
+                    found => found?,
+                };
                 sites[end].extend(free.into_iter().map(|direction| (direction, None)));
             }
         }
@@ -329,6 +348,29 @@ impl StructureEditor {
                     |hydrogen| (hydrogen_points[&hydrogen] - points[end]).dot(bond_direction),
                 );
             }
+            // A new ring bond that takes the place of a center's one hydrogen
+            // keeps its configuration.
+            let contradicted = (0..2)
+                .find(|&end| {
+                    let Some(stored) = &centers[end] else {
+                        return false;
+                    };
+                    if side.orders.gains[end] != 1 {
+                        return false;
+                    }
+                    let reached = place(&side.neighbors[end]);
+                    let replaced = hydrogens[end].0;
+                    let point = |atom: EditAtomId| {
+                        if Some(atom) == replaced {
+                            reached
+                        } else {
+                            self.point(atom)
+                        }
+                    };
+                    let hydrogen = replaced.is_none().then_some(reached);
+                    contradicts(stored, points[end], point, hydrogen)
+                })
+                .map(|end| ends[end]);
             let removed = hydrogens
                 .iter()
                 .flat_map(|(replaced, removed)| replaced.iter().chain(removed))
@@ -360,6 +402,7 @@ impl StructureEditor {
                 clearance,
                 crowding,
                 hydrogens,
+                contradicted,
             }
         };
 
@@ -392,6 +435,8 @@ impl StructureEditor {
             }
             aligned.extend(angles.into_iter().map(|angle| evaluate(index, angle)));
         }
+        let contradicted = aligned.iter().find_map(|candidate| candidate.contradicted);
+        aligned.retain(|candidate| candidate.contradicted.is_none());
         let chosen = match choose(&aligned) {
             Some(index) => aligned.swap_remove(index),
             None => {
@@ -399,8 +444,15 @@ impl StructureEditor {
                 let mut all = aligned;
                 for index in 0..orientations.len() {
                     all.extend(
-                        (0..24).map(|step| evaluate(index, f64::from(step).to_radians() * 15.0)),
+                        (0..24)
+                            .map(|step| evaluate(index, f64::from(step).to_radians() * 15.0))
+                            .filter(|candidate| candidate.contradicted.is_none()),
                     );
+                }
+                if all.is_empty() {
+                    return Err(PlacementError::StereoPlacement {
+                        atom: contradicted.unwrap_or(ends[0]),
+                    });
                 }
                 let index = choose(&all).unwrap_or_else(|| clearest(&all));
                 all.swap_remove(index)

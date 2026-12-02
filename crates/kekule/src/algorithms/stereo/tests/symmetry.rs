@@ -89,12 +89,35 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
 
 #[test]
 fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
-    // Deleting the propyl's end leaves an assertion at a center with two
-    // ethyls, which interpretation would have dropped.
+    // Deleting the propyl's end leaves a center with two ethyls, which
+    // interpretation and the edit's own check would drop. Stated again
+    // after the edit, its assertion stays until cleanup.
     let mut trimmed = read_smiles("F[C@](CC)(CCC)C[C@H](Cl)Br |&1:1,8|")
         .unwrap()
         .to_editor();
+    let groups: Vec<_> = trimmed.stereo_groups().map(|(id, _)| id).collect();
+    for group in groups {
+        trimmed.remove_stereo_group(group).unwrap();
+    }
+    let ids: Vec<_> = trimmed.stereo_element_ids().collect();
+    let stated: Vec<_> = ids
+        .into_iter()
+        .map(|id| trimmed.remove_stereo_element(id).unwrap())
+        .collect();
     trimmed.delete_atom(AtomId::new(6)).unwrap();
+    let members = stated
+        .into_iter()
+        .map(|mut element| {
+            element.group = None;
+            trimmed.add_stereo_element(element).unwrap()
+        })
+        .collect();
+    trimmed
+        .add_stereo_group(crate::molecule::StereoGroup {
+            kind: StereoGroupKind::And,
+            members,
+        })
+        .unwrap();
     let mut molecule = trimmed.finish().unwrap();
     molecule.perceive().unwrap();
     assert_eq!(

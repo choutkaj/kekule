@@ -5,6 +5,7 @@ use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::smiles;
+use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
 use kekule::structure::placement::{
     atom_domains, fragment, fragments, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind,
     PlacementError,
@@ -1542,4 +1543,104 @@ fn topology_atoms_have_the_domains_of_draft_atoms() {
         }
     }
     assert_eq!(unsupported, 1, "xenon's eight fluorides");
+}
+
+/// CHFClBr drawn flat in a Molfile, with a wedge (1) or a hash (6) on the
+/// bond to F: F stands in front of the page or behind it, so the hydrogen
+/// stands behind or in front. With `hydrogen`, the hydrogen is an explicit
+/// atom drawn in the plane too.
+pub(crate) fn flat_chfclbr(wedge: u8, hydrogen: bool) -> StructureEditor {
+    let (counts, hydrogen_atom, hydrogen_bond) = if hydrogen {
+        (
+            "  5  4",
+            "    0.9000    0.6000    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0\n",
+            "  1  5  1  0\n",
+        )
+    } else {
+        ("  4  3", "", "")
+    };
+    let text = format!(
+        "CHFClBr
+  kekule  01012600002D
+
+{counts}  0  0  0  0  0  0  0  0999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.0000    1.5000    0.0000 F   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.3000   -0.7500    0.0000 Cl  0  0  0  0  0  0  0  0  0  0  0  0
+    1.3000   -0.7500    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0
+{hydrogen_atom}  1  2  1  {wedge}
+  1  3  1  0
+  1  4  1  0
+{hydrogen_bond}M  END
+$$$$
+"
+    );
+    kekule::sdf::parse_str(&text, Default::default())
+        .unwrap()
+        .records()[0]
+        .interpret(Default::default())
+        .unwrap()
+        .into_structure()
+        .into_editor()
+}
+
+/// How many stored stereo elements of `structure`'s one molecule its
+/// coordinates contradict.
+pub(crate) fn coordinate_disagreements(structure: &Structure) -> usize {
+    let mut structure = structure.clone();
+    structure.perceive().unwrap();
+    let molecule = structure
+        .topology()
+        .instances()
+        .next()
+        .unwrap()
+        .definition()
+        .molecule()
+        .clone();
+    assert_eq!(molecule.stereo_elements().count(), 1);
+    infer_coordinate_stereo(
+        &molecule,
+        structure.positions(),
+        CoordinateStereoOptions::default(),
+    )
+    .unwrap()
+    .disagreements()
+    .len()
+}
+
+#[test]
+fn a_hydrogen_added_to_a_flat_center_stands_where_its_stereo_puts_it() {
+    for (wedge, side) in [(1, -1.0), (6, 1.0)] {
+        let mut editor = flat_chfclbr(wedge, false);
+        let center = editor.topology().atom_ids().next().unwrap();
+        let report = editor
+            .add_hydrogens([center], AddHydrogensOptions::default())
+            .unwrap();
+        let hydrogen = report.atoms()[0].hydrogens()[0];
+        let height = point(&editor, hydrogen).z - point(&editor, center).z;
+        assert!(height * side > 1.0, "wedge {wedge}: {height:.2} Å");
+        let structure = editor.finish().unwrap();
+        assert_eq!(coordinate_disagreements(&structure), 0, "wedge {wedge}");
+    }
+}
+
+#[test]
+fn an_atom_attached_to_a_flat_center_takes_the_side_its_stereo_requires() {
+    // The stored configuration outranks the requested direction.
+    for (wedge, side) in [(1, -1.0), (6, 1.0)] {
+        let mut editor = flat_chfclbr(wedge, false);
+        let center = editor.topology().atom_ids().next().unwrap();
+        let attached = editor
+            .attach_atom(
+                center,
+                Atom::new(element("C")),
+                BondOrder::Single,
+                AttachmentSite::Toward(Vector3::new(0.2, 0.0, 1.0)),
+            )
+            .unwrap();
+        let height = point(&editor, attached.atom()).z - point(&editor, center).z;
+        assert!(height * side > 1.0, "wedge {wedge}: {height:.2} Å");
+        let structure = editor.finish().unwrap();
+        assert_eq!(coordinate_disagreements(&structure), 0, "wedge {wedge}");
+    }
 }

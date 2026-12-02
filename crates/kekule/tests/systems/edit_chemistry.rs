@@ -7,7 +7,7 @@ use kekule::molecule::{
 use kekule::perception::valence::open_valences;
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;
-use kekule::topology::edit::{EditAtomId, EditBond, EditBondId, TopologyEditor};
+use kekule::topology::edit::{EditAtomId, EditBond, EditBondId, PrunedStereo, TopologyEditor};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};
 use std::sync::Arc;
@@ -722,4 +722,382 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(0));
     let molecule = edited.instances().next().unwrap().molecule();
     assert_eq!(molecule.stereo_elements().count(), 0);
+}
+
+#[test]
+fn an_alcohol_made_a_ketone_loses_its_center() {
+    // (R)-butan-2-ol with the center's hydrogen fixed, as a Molfile fixes
+    // every count: the C-O bond made double takes the hydrogen, and the
+    // carbonyl carbon is no center.
+    let mut editor = TopologyEditor::from_topology(topology("C[C@@H](O)CC"));
+    let center = handle(&editor, 1);
+    editor
+        .set_bond_order(bond_of(&editor, 1, 2), BondOrder::Double)
+        .unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo(),
+        [PrunedStereo::Tetrahedral { center }]
+    );
+    let ketone = published(editor);
+    assert_eq!(hydrogens(&ketone, 1), ImplicitHydrogens::Fixed(0));
+    let molecule = ketone.instances().next().unwrap().molecule().clone();
+    assert_eq!(molecule.stereo_elements().count(), 0);
+    let mut expected = molecules("CCC(C)=O").pop().unwrap();
+    expected.perceive().unwrap();
+    assert_eq!(canonical(&molecule), canonical(&expected));
+}
+
+#[test]
+fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
+    // The center of (R)-butan-2-ol made an amine nitrogen with no hydrogen
+    // left: an acyclic amine inverts, and nothing is left for the
+    // implicit-hydrogen carrier.
+    let mut editor = TopologyEditor::from_topology(topology("C[C@@H](O)CC"));
+    let center = handle(&editor, 1);
+    editor
+        .replace_atom(
+            center,
+            Atom::new(Element::from_symbol("N").unwrap())
+                .with_hydrogens(ImplicitHydrogens::Fixed(0)),
+        )
+        .unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo(),
+        [PrunedStereo::Tetrahedral { center }]
+    );
+    let amine = published(editor);
+    assert_eq!(
+        amine
+            .instances()
+            .next()
+            .unwrap()
+            .molecule()
+            .stereo_elements()
+            .count(),
+        0
+    );
+}
+
+/// `text` as a structure with explicit hydrogens, its heavy atoms at
+/// `points` (nm), as a 3D model shows them.
+fn explicit_structure(text: &str, points: &[[f64; 3]]) -> kekule::structure::Structure {
+    let topology = kekule::smiles::to_topology(text).unwrap();
+    let positions = kekule::structure::Positions::new(Quantity::new(
+        points
+            .iter()
+            .map(|&[x, y, z]| Point3::new(x, y, z))
+            .collect::<Vec<_>>(),
+        NANOMETER,
+    ))
+    .unwrap();
+    let mut editor = kekule::structure::Structure::new(topology, positions)
+        .unwrap()
+        .into_editor();
+    let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
+    editor
+        .add_hydrogens(atoms, kekule::hydrogens::AddHydrogensOptions::default())
+        .unwrap();
+    editor.finish().unwrap()
+}
+
+/// One published edit as SeekDelta makes it: `change`, then the changed
+/// bonds take their lengths and the changed atoms the hydrogens their
+/// element and charge take.
+fn published_step(
+    structure: &kekule::structure::Structure,
+    change: impl FnOnce(&mut StructureEditor, &[EditAtomId]) -> (Vec<EditBondId>, Vec<EditAtomId>),
+) -> kekule::structure::Structure {
+    let mut editor = structure.to_editor();
+    let handles = editor.topology().atom_ids().collect::<Vec<_>>();
+    let (bonds, atoms) = change(&mut editor, &handles);
+    editor.settle_bonds(bonds).unwrap();
+    editor.settle_atoms(atoms).unwrap();
+    editor.finish().unwrap()
+}
+
+/// The canonical SMILES of the only molecule of `structure`, hydrogens
+/// collapsed.
+fn collapsed(structure: &kekule::structure::Structure) -> String {
+    let mut molecule = structure
+        .topology()
+        .instances()
+        .next()
+        .unwrap()
+        .molecule()
+        .clone();
+    molecule.perceive().unwrap();
+    molecule.remove_hydrogens().unwrap();
+    molecule.perceive().unwrap();
+    canonical(&molecule)
+}
+
+#[test]
+fn a_sulfoxide_made_a_sulfonium_oxide_in_published_steps_keeps_its_stereo() {
+    // S at the origin, C, O and C around it with the lone pair along -z.
+    let source = explicit_structure(
+        "C[S@](=O)CC",
+        &[
+            [-0.15, 0.08, 0.05],
+            [0.0, 0.0, 0.0],
+            [0.0, -0.13, 0.08],
+            [0.15, 0.08, 0.05],
+            [0.28, 0.0, 0.1],
+        ],
+    );
+    let config = collapsed(&source);
+    let single = published_step(&source, |editor, atoms| {
+        let bond = editor
+            .topology()
+            .bond_between(atoms[1], atoms[2])
+            .unwrap()
+            .unwrap();
+        editor.set_bond_order(bond, BondOrder::Single).unwrap();
+        (vec![bond], vec![atoms[1], atoms[2]])
+    });
+    let charge = |structure: &kekule::structure::Structure, index: usize, charge: i8| {
+        published_step(structure, |editor, atoms| {
+            let old = editor.topology().atom(atoms[index]).unwrap().clone();
+            editor
+                .replace_atom(atoms[index], old.with_formal_charge(charge))
+                .unwrap();
+            (Vec::new(), vec![atoms[index]])
+        })
+    };
+    let cation = charge(&single, 1, 1);
+    let zwitterion = charge(&cation, 2, -1);
+    for (step, structure) in [
+        ("single", &single),
+        ("cation", &cation),
+        ("zwitterion", &zwitterion),
+    ] {
+        let molecule = structure.topology().instances().next().unwrap().molecule();
+        assert_eq!(molecule.stereo_elements().count(), 1, "{step}");
+    }
+    // The sulfonium oxide is the sulfoxide drawn with charges.
+    let mut expected = molecules("C[S@+]([O-])CC").pop().unwrap();
+    expected.perceive().unwrap();
+    assert_eq!(config, collapsed(&source));
+    assert_eq!(collapsed(&zwitterion), canonical(&expected));
+}
+
+#[test]
+fn a_sulfoxide_with_implicit_hydrogens_made_a_sulfonium_oxide_in_published_steps_keeps_its_stereo()
+{
+    // Hydrogens that are not atoms are not settled: a fixed count follows
+    // the bonds, and a charge sets it as it must.
+    let step = |topology: Arc<Topology>, edit: &dyn Fn(&mut TopologyEditor)| {
+        let mut editor = TopologyEditor::from_topology(topology);
+        edit(&mut editor);
+        let pruned = editor.take_pruned_stereo().len();
+        (Arc::new(published(editor)), pruned)
+    };
+    let charge = |index: usize, charge: i8, count: Option<u8>| {
+        move |editor: &mut TopologyEditor| {
+            let atom = handle(editor, index);
+            let mut new = editor
+                .atom(atom)
+                .unwrap()
+                .clone()
+                .with_formal_charge(charge);
+            if let Some(count) = count {
+                new = new.with_hydrogens(ImplicitHydrogens::Fixed(count));
+            }
+            editor.replace_atom(atom, new).unwrap();
+        }
+    };
+    // The single bond gives the sulfur a hydrogen in its lone pair's place.
+    let (single, pruned) = step(topology("C[S@](=O)CC"), &|editor| {
+        let bond = bond_of(editor, 1, 2);
+        editor.set_bond_order(bond, BondOrder::Single).unwrap();
+    });
+    assert_eq!(pruned, 0);
+    // A charge that keeps that hydrogen leaves a four-valent S+.
+    let (_, pruned) = step(Arc::clone(&single), &charge(1, 1, None));
+    assert_eq!(pruned, 1);
+    let (cation, pruned) = step(single, &charge(1, 1, Some(0)));
+    assert_eq!(pruned, 0);
+    let (zwitterion, pruned) = step(cation, &charge(2, -1, Some(0)));
+    assert_eq!(pruned, 0);
+    let mut expected = molecules("C[S@+]([O-])CC").pop().unwrap();
+    expected.perceive().unwrap();
+    let molecule = zwitterion.instances().next().unwrap().molecule();
+    assert_eq!(canonical(molecule), canonical(&expected));
+}
+
+#[test]
+fn a_quaternary_carbon_made_an_ammonium_in_one_command_keeps_its_stereo() {
+    let source = topology("C[C@](CC)(CCC)CCCC");
+    let center = 1;
+    let command = |atom: Atom| {
+        let mut editor = TopologyEditor::from_topology(Arc::clone(&source));
+        let handle = handle(&editor, center);
+        editor.replace_atom(handle, atom).unwrap();
+        let pruned = editor.take_pruned_stereo();
+        (editor.finish().unwrap(), pruned)
+    };
+    let nitrogen = Atom::new(Element::from_symbol("N").unwrap());
+    let (ammonium, pruned) = command(nitrogen.clone().with_formal_charge(1));
+    assert_eq!(pruned, []);
+    let mut expected = molecules("C[N@+](CC)(CCC)CCCC").pop().unwrap();
+    expected.perceive().unwrap();
+    let mut molecule = ammonium.instances().next().unwrap().molecule().clone();
+    molecule.perceive().unwrap();
+    assert_eq!(canonical(&molecule), canonical(&expected));
+    // A neutral nitrogen with four bonds is in no valence state nitrogen
+    // allows, so a command that publishes it drops the stereo.
+    let (neutral, pruned) = command(nitrogen);
+    assert_eq!(pruned.len(), 1);
+    let molecule = neutral.instances().next().unwrap().molecule();
+    assert_eq!(molecule.stereo_elements().count(), 0);
+}
+
+#[test]
+fn an_atom_attached_at_a_lone_pair_takes_its_place() {
+    // CC[N@]1CC1(C)C drawn flat and settled, then made an ammonium and given
+    // a neighbor toward its lone pair in one draft: the neighbor stands where
+    // the lone pair was, with retention. Published between the two, the
+    // three-valent N+ or the four-valent neutral N would lose the center.
+    let points = [
+        [-0.22, 0.127, 0.0],
+        [-0.147, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [0.127, 0.0735, 0.0],
+        [0.127, -0.0735, 0.0],
+        [0.2, -0.2, 0.0],
+        [0.27, -0.06, 0.0],
+    ];
+    for (text, symbol, charge, expected) in [
+        ("CC[N@]1CC1(C)C", "C", 0, "CC[N@@+]1(C)CC1(C)C"),
+        ("CC[N@@]1CC1(C)C", "C", 0, "CC[N@+]1(C)CC1(C)C"),
+        ("CC[N@]1CC1(C)C", "O", -1, "CC[N@@+]1([O-])CC1(C)C"),
+        ("CC[N@@]1CC1(C)C", "O", -1, "CC[N@+]1([O-])CC1(C)C"),
+    ] {
+        let topology = kekule::smiles::to_topology(text).unwrap();
+        let positions = kekule::structure::Positions::new(Quantity::new(
+            points
+                .iter()
+                .map(|&[x, y, z]| Point3::new(x, y, z))
+                .collect::<Vec<_>>(),
+            NANOMETER,
+        ))
+        .unwrap();
+        let source = kekule::structure::Structure::new(topology, positions).unwrap();
+        let settled = published_step(&source, |_, atoms| (Vec::new(), vec![atoms[2]]));
+        let attached = published_step(&settled, |editor, atoms| {
+            let old = editor.topology().atom(atoms[2]).unwrap().clone();
+            editor
+                .replace_atom(atoms[2], old.with_formal_charge(1))
+                .unwrap();
+            let point = |atom: EditAtomId| editor.position(atom).unwrap().into_value();
+            let center = point(atoms[2]);
+            let mut lone_pair = Vector3::zero();
+            for neighbor in editor.topology().neighbors(atoms[2]).unwrap() {
+                let away = point(neighbor) - center;
+                lone_pair -= away / away.norm();
+            }
+            let atom = Atom::new(Element::from_symbol(symbol).unwrap()).with_formal_charge(charge);
+            let attached = editor
+                .attach_atom(
+                    atoms[2],
+                    atom,
+                    BondOrder::Single,
+                    AttachmentSite::Toward(lone_pair),
+                )
+                .unwrap();
+            (vec![attached.bond()], Vec::new())
+        });
+        let mut expected = molecules(expected).pop().unwrap();
+        expected.perceive().unwrap();
+        assert_eq!(
+            collapsed(&attached),
+            canonical(&expected),
+            "{text} {symbol}"
+        );
+        assert_eq!(
+            crate::placement::coordinate_disagreements(&attached),
+            0,
+            "{text} {symbol}"
+        );
+    }
+}
+
+#[test]
+fn a_deleted_substituent_leaves_its_place_to_the_hydrogen_it_leaves() {
+    // The methyl of F[C@](C)(Cl)CC deleted: the hydrogen the center gains,
+    // by its fixed count or on perception, stands in its place.
+    let mut expected = molecules("F[C@H](Cl)CC").pop().unwrap();
+    expected.perceive().unwrap();
+    let fixed = topology("F[C@](C)(Cl)CC");
+    let inferred = {
+        let mut editor = TopologyEditor::from_topology(Arc::clone(&fixed));
+        let center = handle(&editor, 1);
+        let atom = editor
+            .atom(center)
+            .unwrap()
+            .clone()
+            .with_hydrogens(ImplicitHydrogens::Inferred);
+        editor.replace_atom(center, atom).unwrap();
+        Arc::new(published(editor))
+    };
+    for (name, source) in [("fixed", fixed), ("inferred", inferred)] {
+        let mut editor = TopologyEditor::from_topology(source);
+        editor.delete_atom(handle(&editor, 2)).unwrap();
+        assert_eq!(editor.take_pruned_stereo(), [], "{name}");
+        let edited = published(editor);
+        let molecule = edited.instances().next().unwrap().molecule();
+        assert_eq!(canonical(molecule), canonical(&expected), "{name}");
+    }
+}
+
+#[test]
+fn topology_edits_prune_a_center_their_symmetry_removes() {
+    // The deuterium of [2H]C[C@H](C)O deleted, or made protium: two methyls.
+    for replace in [false, true] {
+        let mut editor = TopologyEditor::from_topology(topology("[2H]C[C@H](C)O"));
+        let deuterium = handle(&editor, 0);
+        let center = handle(&editor, 2);
+        if replace {
+            editor
+                .replace_atom(
+                    deuterium,
+                    Atom::new(Element::from_symbol("H").unwrap())
+                        .with_hydrogens(ImplicitHydrogens::Fixed(0)),
+                )
+                .unwrap();
+        } else {
+            editor.delete_atom(deuterium).unwrap();
+        }
+        assert_eq!(
+            editor.take_pruned_stereo(),
+            [PrunedStereo::Tetrahedral { center }],
+            "replace {replace}"
+        );
+        let edited = editor.finish().unwrap();
+        let molecule = edited.instances().next().unwrap().molecule();
+        assert_eq!(molecule.stereo_elements().count(), 0, "replace {replace}");
+    }
+}
+
+#[test]
+fn remote_topology_edits_keep_bridgehead_nitrogen_stereo() {
+    // Troger's base: a methyl added to the far aryl methyl.
+    let source = topology("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3");
+    let count = source
+        .instances()
+        .next()
+        .unwrap()
+        .molecule()
+        .stereo_elements()
+        .count();
+    assert_eq!(count, 2);
+    let mut editor = TopologyEditor::from_topology(source);
+    let methyl = handle(&editor, 0);
+    let carbon = editor
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .unwrap();
+    editor.add_bond(methyl, carbon, BondOrder::Single).unwrap();
+    assert_eq!(editor.take_pruned_stereo(), []);
+    let edited = editor.finish().unwrap();
+    let molecule = edited.instances().next().unwrap().molecule();
+    assert_eq!(molecule.stereo_elements().count(), count);
 }

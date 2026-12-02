@@ -314,3 +314,611 @@ fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
         assert_eq!(editor.finish().unwrap(), source);
     }
 }
+
+/// Canonical isomeric SMILES of `molecule`, perceived.
+fn canonical(molecule: &Molecule) -> String {
+    let mut molecule = molecule.clone();
+    molecule.perceive().unwrap();
+    kekule::smiles::write(&molecule, kekule::smiles::SmilesWriteOptions::canonical()).unwrap()
+}
+
+/// The stored elements of `molecule` by focus, as `C1` for a center and
+/// `1=2` for a double bond.
+fn foci(molecule: &Molecule) -> Vec<String> {
+    molecule
+        .stereo_elements()
+        .map(|(_, element)| match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => format!(
+                "{}{}",
+                molecule.atom(stereo.center).unwrap().element().symbol(),
+                stereo.center.raw()
+            ),
+            StereoElementKind::DoubleBond(stereo) => {
+                format!("{}={}", stereo.left.raw(), stereo.right.raw())
+            }
+            _ => "axis".to_owned(),
+        })
+        .collect()
+}
+
+fn set_element(editor: &mut kekule::molecule::MoleculeEditor, atom: u32, symbol: &str) {
+    editor
+        .atom_mut(AtomId::new(atom))
+        .unwrap()
+        .set_element(Element::from_symbol(symbol).unwrap());
+}
+
+#[test]
+fn chemistry_edits_prune_stereo_whose_focus_they_remove() {
+    use kekule::molecule::ImplicitHydrogens::Fixed;
+    // (R)-butan-2-ol, C[C@@H](O)CC: atom 1 is the center, with a fixed
+    // hydrogen, and atom 2 the oxygen.
+    type Edit = fn(&mut kekule::molecule::MoleculeEditor);
+    let edits: [(&str, Edit, Option<&str>); 5] = [
+        // Butan-2-one: a carbonyl carbon is no center.
+        (
+            "C-O made double",
+            |editor| {
+                let bond = editor.bond_between(AtomId::new(1), AtomId::new(2)).unwrap();
+                editor.set_bond_order(bond, BondOrder::Double).unwrap();
+                editor
+                    .atom_mut(AtomId::new(1))
+                    .unwrap()
+                    .set_hydrogens(Fixed(0));
+            },
+            Some("CCC(C)=O"),
+        ),
+        // An acyclic hydroxylamine nitrogen has no hydrogen for the
+        // implicit-hydrogen carrier, and it inverts.
+        (
+            "center made N",
+            |editor| {
+                let mut atom = editor.atom_mut(AtomId::new(1)).unwrap();
+                atom.set_element(Element::from_symbol("N").unwrap());
+                atom.set_hydrogens(Fixed(0));
+            },
+            Some("CCN(C)O"),
+        ),
+        // Trigonal boron.
+        (
+            "center made B",
+            |editor| {
+                let mut atom = editor.atom_mut(AtomId::new(1)).unwrap();
+                atom.set_element(Element::from_symbol("B").unwrap());
+                atom.set_hydrogens(Fixed(0));
+            },
+            Some("CCB(C)O"),
+        ),
+        // A carbocation has no fourth ligand.
+        (
+            "center made a cation",
+            |editor| {
+                let mut atom = editor.atom_mut(AtomId::new(1)).unwrap();
+                atom.set_formal_charge(1);
+                atom.set_hydrogens(Fixed(0));
+            },
+            Some("CC[C+](C)O"),
+        ),
+        // Two methyls on the center.
+        (
+            "oxygen made carbon",
+            |editor| set_element(editor, 2, "C"),
+            Some("CC[CH](C)C"),
+        ),
+    ];
+    for (name, edit, expected) in edits {
+        let source = molecule("C[C@@H](O)CC");
+        let mut editor = source.to_editor();
+        edit(&mut editor);
+        editor
+            .validate()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            editor.take_pruned_stereo_elements(),
+            [StereoElementId::new(0)],
+            "{name}"
+        );
+        let edited = editor.finish().unwrap();
+        assert_eq!(edited.stereo_elements().count(), 0, "{name}");
+        if let Some(expected) = expected {
+            assert_eq!(canonical(&edited), canonical(&molecule(expected)), "{name}");
+        }
+    }
+}
+
+#[test]
+fn edits_that_leave_a_focus_outside_its_valences_prune_it_at_publication() {
+    // A pentavalent carbon, a neutral four-valent nitrogen, and a neutral
+    // three-valent carbon whose hydrogen became a lone pair are in no
+    // valence state their element and charge allow when the edits end.
+    type Edit = fn(&mut kekule::molecule::MoleculeEditor);
+    let edits: [(&str, Edit); 3] = [
+        ("C-O made double with the hydrogen kept", |editor| {
+            let bond = editor.bond_between(AtomId::new(1), AtomId::new(2)).unwrap();
+            editor.set_bond_order(bond, BondOrder::Double).unwrap();
+        }),
+        ("center made N with the hydrogen kept", |editor| {
+            set_element(editor, 1, "N")
+        }),
+        ("center hydrogens set to none", |editor| {
+            editor
+                .atom_mut(AtomId::new(1))
+                .unwrap()
+                .set_hydrogens(kekule::molecule::ImplicitHydrogens::Fixed(0));
+        }),
+    ];
+    let source = molecule("C[C@@H](O)CC");
+    for (name, edit) in edits {
+        let mut editor = source.to_editor();
+        edit(&mut editor);
+        assert_eq!(
+            editor.take_pruned_stereo_elements(),
+            [StereoElementId::new(0)],
+            "{name}"
+        );
+        let mut editor = source.to_editor();
+        edit(&mut editor);
+        assert_eq!(
+            editor.finish().unwrap().stereo_elements().count(),
+            0,
+            "{name}"
+        );
+        let mut editor = source.to_editor();
+        edit(&mut editor);
+        assert_eq!(
+            editor.try_finish().ok().unwrap().stereo_elements().count(),
+            0,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
+    let source = molecule("C[C@@H](O)CC");
+    let bond = source.bond_between(AtomId::new(1), AtomId::new(2)).unwrap();
+    let ketone = |editor: &mut kekule::molecule::MoleculeEditor| {
+        editor.set_bond_order(bond, BondOrder::Double).unwrap();
+        editor
+            .atom_mut(AtomId::new(1))
+            .unwrap()
+            .set_hydrogens(kekule::molecule::ImplicitHydrogens::Fixed(0));
+    };
+    let mut editor = source.to_editor();
+    ketone(&mut editor);
+    // Nothing is pruned until the draft is checked.
+    assert_eq!(editor.pruned_stereo_elements(), []);
+    let published = editor.finish().unwrap();
+    assert_eq!(published.stereo_elements().count(), 0);
+    assert_eq!(canonical(&published), "CCC(C)=O");
+
+    // try_finish hands back the pruned draft on failure.
+    let mut editor = source.to_editor();
+    ketone(&mut editor);
+    let carbon = editor
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .unwrap();
+    let mut draft = editor.try_finish().unwrap_err().into_draft();
+    assert_eq!(draft.pruned_stereo_elements(), [StereoElementId::new(0)]);
+    draft.delete_atom(carbon).unwrap();
+    assert_eq!(draft.finish().unwrap().stereo_elements().count(), 0);
+}
+
+#[test]
+fn chemistry_edits_keep_stereo_whose_focus_stays() {
+    for (text, atom, symbol, charge) in [
+        // A silicon center is still a center.
+        ("C[C@@H](O)CC", 1, "Si", 0),
+        // A carrier made another element keeps the center.
+        ("F[C@H](Cl)Br", 3, "I", 0),
+        // Bromine made a methyl: H, F, Cl, and CH3 differ.
+        ("F[C@H](Cl)Br", 3, "C", 0),
+        // An edit away from the center leaves it alone.
+        ("F[C@H](Cl)CCCO", 6, "N", 0),
+    ] {
+        let source = molecule(text);
+        let mut editor = source.to_editor();
+        {
+            let mut edited = editor.atom_mut(AtomId::new(atom)).unwrap();
+            edited.set_element(Element::from_symbol(symbol).unwrap());
+            edited.set_formal_charge(charge);
+        }
+        assert_eq!(editor.take_pruned_stereo_elements(), [], "{text}");
+        assert_eq!(
+            editor.finish().unwrap().stereo_elements().count(),
+            source.stereo_elements().count(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_carrier_edit_that_repeats_a_terminal_ligand_prunes_the_center() {
+    // CHFClBr with Cl made F is CHF2Br, which has no center.
+    let source = molecule("F[C@H](Cl)Br");
+    let mut editor = source.to_editor();
+    set_element(&mut editor, 2, "F");
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+    assert_eq!(canonical(&editor.finish().unwrap()), "FC(F)Br");
+}
+
+#[test]
+fn an_alkene_end_made_cumulated_loses_its_double_bond_stereo() {
+    // (E)-but-2-ene with C1-C2 made double is buta-1,2-diene, an allene
+    // whose stereo this model does not represent.
+    let source = molecule("C/C=C/C");
+    let mut editor = source.to_editor();
+    let bond = source.bond_between(AtomId::new(0), AtomId::new(1)).unwrap();
+    editor.set_bond_order(bond, BondOrder::Double).unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+    assert_eq!(canonical(&editor.finish().unwrap()), "C=C=CC");
+
+    // A methyl made an ethyl keeps the double bond stereo.
+    let mut editor = source.to_editor();
+    let carbon = editor
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .unwrap();
+    editor
+        .add_bond(AtomId::new(0), carbon, BondOrder::Single)
+        .unwrap();
+    assert_eq!(editor.take_pruned_stereo_elements(), []);
+    assert_eq!(
+        canonical(&editor.finish().unwrap()),
+        canonical(&molecule("CC/C=C/C"))
+    );
+}
+
+#[test]
+fn opening_an_aziridine_prunes_its_nitrogen_center() {
+    // An aziridine nitrogen does not invert; opened, it is an amine that does.
+    let source = molecule("C[N@]1CC1(C)C");
+    assert_eq!(foci(&source), ["N1"]);
+    let ring = source.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    let mut editor = source.to_editor();
+    editor.delete_bond(ring).unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+}
+
+#[test]
+fn implicit_hydrogen_carriers_must_match_inferred_counts() {
+    // The middle carbon of CC(=C)F infers no hydrogen, so a center that
+    // names an implicit hydrogen there is refused.
+    let mut editor = molecule("CC(=C)F").into_editor();
+    let center = AtomId::new(1);
+    let element = StereoElement::new(StereoElementKind::Tetrahedral(
+        kekule::stereo::TetrahedralStereo {
+            center,
+            carriers: [
+                StereoCarrier::Atom(AtomId::new(0)),
+                StereoCarrier::Atom(AtomId::new(2)),
+                StereoCarrier::Atom(AtomId::new(3)),
+                StereoCarrier::ImplicitHydrogen,
+            ],
+            orientation: Some(kekule::stereo::TetrahedralOrientation::Clockwise),
+        },
+    ));
+    assert_eq!(
+        editor.add_stereo_element(element),
+        Err(MoleculeError::InvalidStereoReference(
+            kekule::stereo::StereoViolation::ImplicitHydrogenCarrierMismatch {
+                element: StereoElementId::new(0),
+                atom: center,
+                implicit_hydrogens: 0,
+            }
+        ))
+    );
+}
+
+#[test]
+fn hydrogen_transforms_keep_stereo() {
+    for text in [
+        "F[C@H](Cl)Br",
+        "F[C@@H](Cl)Br",
+        "C/C=C/C",
+        "C/C=C\\C",
+        "N[C@@H](C)C(=O)O",
+    ] {
+        let source = molecule(text);
+        let mut explicit = source.clone();
+        explicit.perceive().unwrap();
+        explicit.add_hydrogens(Default::default()).unwrap();
+        assert_eq!(canonical(&explicit), canonical(&source), "{text}");
+        let mut implicit = explicit.clone();
+        implicit.perceive().unwrap();
+        implicit.remove_hydrogens().unwrap();
+        assert_eq!(canonical(&implicit), canonical(&source), "{text}");
+    }
+}
+
+/// The element at center atom `center` of `molecule`, if any.
+fn center_element(molecule: &Molecule, center: u32) -> Option<StereoElement> {
+    molecule
+        .stereo_elements()
+        .find(|(_, element)| {
+            matches!(&element.kind, StereoElementKind::Tetrahedral(stereo)
+                if stereo.center == AtomId::new(center))
+        })
+        .map(|(_, element)| element.clone())
+}
+
+fn add_methyl(editor: &mut kekule::molecule::MoleculeEditor, atom: u32) -> AtomId {
+    let carbon = editor
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .unwrap();
+    editor
+        .add_bond(AtomId::new(atom), carbon, BondOrder::Single)
+        .unwrap();
+    carbon
+}
+
+#[test]
+fn edits_never_prune_stereo_the_rules_refused_before() {
+    // An acyclic amine nitrogen is outside perception's lone-pair rules, so
+    // input drops it; stated through the editor, it is stored. A remote
+    // edit, of any kind, leaves it, as it leaves the bridgehead nitrogens of
+    // Troger's base.
+    let amine = {
+        let mut editor = molecule("CN(CC)CCC").to_editor();
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                kekule::stereo::TetrahedralStereo {
+                    center: AtomId::new(1),
+                    carriers: [
+                        StereoCarrier::Atom(AtomId::new(0)),
+                        StereoCarrier::ImplicitLonePair,
+                        StereoCarrier::Atom(AtomId::new(2)),
+                        StereoCarrier::Atom(AtomId::new(4)),
+                    ],
+                    orientation: Some(kekule::stereo::TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .unwrap();
+        editor.finish().unwrap()
+    };
+    for (text, source, remote) in [
+        (
+            "Troger's base",
+            molecule("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3"),
+            0,
+        ),
+        ("acyclic amine", amine, 5),
+    ] {
+        let count = source.stereo_elements().count();
+        assert!(count > 0, "{text}");
+        type Edit = fn(&mut kekule::molecule::MoleculeEditor, u32);
+        let edits: [(&str, Edit); 3] = [
+            ("methyl", |editor, atom| {
+                add_methyl(editor, atom);
+            }),
+            ("13C", |editor, atom| {
+                editor
+                    .atom_mut(AtomId::new(atom))
+                    .unwrap()
+                    .set_isotope(std::num::NonZeroU16::new(13));
+            }),
+            ("Si", |editor, atom| set_element(editor, atom, "Si")),
+        ];
+        for (name, edit) in edits {
+            let mut editor = source.to_editor();
+            edit(&mut editor, remote);
+            assert_eq!(editor.take_pruned_stereo_elements(), [], "{text}: {name}");
+            assert_eq!(
+                editor.finish().unwrap().stereo_elements().count(),
+                count,
+                "{text}: {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn edits_prune_a_center_their_symmetry_removes_however_far() {
+    type Edit = fn(&mut kekule::molecule::MoleculeEditor);
+    let cases: [(&str, &str, Edit); 5] = [
+        ("[2H]C[C@H](C)O", "D made protium", |editor| {
+            editor.atom_mut(AtomId::new(0)).unwrap().set_isotope(None);
+        }),
+        ("[2H]C[C@H](C)O", "D deleted", |editor| {
+            editor.delete_atom(AtomId::new(0)).unwrap();
+        }),
+        ("[2H]C[C@H](C)O", "D replaced by H", |editor| {
+            editor
+                .replace_atom(
+                    AtomId::new(0),
+                    Atom::new(Element::from_symbol("H").unwrap())
+                        .with_hydrogens(kekule::molecule::ImplicitHydrogens::Fixed(0)),
+                )
+                .unwrap();
+        }),
+        ("[2H]C/C(C)=C/C", "D made protium", |editor| {
+            editor.atom_mut(AtomId::new(0)).unwrap().set_isotope(None);
+        }),
+        ("FC[C@H](C)O", "F made H", |editor| {
+            editor
+                .replace_atom(
+                    AtomId::new(0),
+                    Atom::new(Element::from_symbol("H").unwrap())
+                        .with_hydrogens(kekule::molecule::ImplicitHydrogens::Fixed(0)),
+                )
+                .unwrap();
+        }),
+    ];
+    for (text, name, edit) in cases {
+        let source = molecule(text);
+        assert_eq!(source.stereo_elements().count(), 1, "{text}");
+        let mut editor = source.to_editor();
+        edit(&mut editor);
+        assert_eq!(
+            editor.take_pruned_stereo_elements(),
+            [StereoElementId::new(0)],
+            "{text}: {name}"
+        );
+        assert_eq!(
+            editor.finish().unwrap().stereo_elements().count(),
+            0,
+            "{text}: {name}"
+        );
+    }
+}
+
+#[test]
+fn a_new_bond_at_a_lone_pair_takes_its_place() {
+    // An aziridine nitrogen made an N-oxide, alkylated, and a phosphine
+    // oxidized go with retention: the new neighbor stands where the lone
+    // pair was.
+    for (text, center, symbol, charge, order) in [
+        ("C[N@]1CC1(C)C", 1, "O", 1, BondOrder::Single),
+        ("C[N@]1CC1(C)C", 1, "Si", 1, BondOrder::Single),
+        ("C[P@](CC)c1ccccc1", 1, "O", 0, BondOrder::Double),
+    ] {
+        let source = molecule(text);
+        let before = center_element(&source, center).unwrap();
+        let mut editor = source.to_editor();
+        let added = editor
+            .add_atom(Atom::new(Element::from_symbol(symbol).unwrap()))
+            .unwrap();
+        editor.add_bond(AtomId::new(center), added, order).unwrap();
+        editor
+            .atom_mut(AtomId::new(center))
+            .unwrap()
+            .set_formal_charge(charge);
+        assert_eq!(editor.take_pruned_stereo_elements(), [], "{text}");
+        let after = center_element(&editor.finish().unwrap(), center).unwrap();
+        let (StereoElementKind::Tetrahedral(before), StereoElementKind::Tetrahedral(after)) =
+            (&before.kind, &after.kind)
+        else {
+            panic!("{text}: tetrahedral elements");
+        };
+        let expected = before.carriers.map(|carrier| match carrier {
+            StereoCarrier::ImplicitLonePair => StereoCarrier::Atom(added),
+            other => other,
+        });
+        assert_eq!(after.carriers, expected, "{text}");
+        assert_eq!(after.orientation, before.orientation, "{text}");
+    }
+
+    // A sulfoxide oxidized to a sulfone has two identical oxygens.
+    let source = molecule("C[S@](=O)CC");
+    let mut editor = source.to_editor();
+    let oxygen = editor
+        .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+        .unwrap();
+    editor
+        .add_bond(AtomId::new(1), oxygen, BondOrder::Double)
+        .unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+}
+
+#[test]
+fn a_conversion_keeps_its_stereo_when_it_is_complete_at_the_check() {
+    // A sulfoxide made a sulfonium oxide in one draft: the S=O bond single,
+    // then the charges.
+    let source = molecule("C[S@](=O)CC");
+    let single = |editor: &mut kekule::molecule::MoleculeEditor| {
+        let bond = editor.bond_between(AtomId::new(1), AtomId::new(2)).unwrap();
+        editor.set_bond_order(bond, BondOrder::Single).unwrap();
+    };
+    let mut editor = source.to_editor();
+    single(&mut editor);
+    editor
+        .atom_mut(AtomId::new(1))
+        .unwrap()
+        .set_formal_charge(1);
+    editor
+        .atom_mut(AtomId::new(2))
+        .unwrap()
+        .set_formal_charge(-1);
+    assert_eq!(editor.take_pruned_stereo_elements(), []);
+    assert_eq!(canonical(&editor.finish().unwrap()), "CC[S@+](C)[O-]");
+    // Published after the bond alone, the sulfur is three-valent and neutral.
+    let mut editor = source.to_editor();
+    single(&mut editor);
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+
+    // A quaternary carbon made nitrogen, then an ammonium, in one draft.
+    let source = molecule("C[C@](CC)(CCC)CCCC");
+    let mut editor = source.to_editor();
+    set_element(&mut editor, 1, "N");
+    editor
+        .atom_mut(AtomId::new(1))
+        .unwrap()
+        .set_formal_charge(1);
+    assert_eq!(editor.take_pruned_stereo_elements(), []);
+    let stepped = editor.finish().unwrap();
+    let mut editor = source.to_editor();
+    editor
+        .replace_atom(
+            AtomId::new(1),
+            Atom::new(Element::from_symbol("N").unwrap()).with_formal_charge(1),
+        )
+        .unwrap();
+    let one_step = editor.finish().unwrap();
+    assert_eq!(one_step.stereo_elements().count(), 1);
+    assert_eq!(canonical(&stepped), canonical(&one_step));
+    // Published as a neutral nitrogen, it has four bonds.
+    let mut editor = source.to_editor();
+    set_element(&mut editor, 1, "N");
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+}
+
+#[test]
+fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
+    use kekule::molecule::ImplicitHydrogens::{Fixed, Inferred};
+    let expected = canonical(&molecule("F[C@H](Cl)CC"));
+    let fixed = molecule("F[C@](C)(Cl)CC");
+    let inferred = {
+        let mut editor = fixed.to_editor();
+        editor
+            .atom_mut(AtomId::new(1))
+            .unwrap()
+            .set_hydrogens(Inferred);
+        editor.finish().unwrap()
+    };
+    // An inferred count gains the hydrogen; a fixed one is set to it.
+    for (name, source, count) in [
+        ("inferred", &inferred, None),
+        ("fixed", &fixed, Some(Fixed(1))),
+    ] {
+        let mut editor = source.to_editor();
+        editor.delete_atom(AtomId::new(2)).unwrap();
+        if let Some(count) = count {
+            editor
+                .atom_mut(AtomId::new(1))
+                .unwrap()
+                .set_hydrogens(count);
+        }
+        assert_eq!(editor.take_pruned_stereo_elements(), [], "{name}");
+        assert_eq!(canonical(&editor.finish().unwrap()), expected, "{name}");
+    }
+    // A fixed count left at none holds no hydrogen for the place, and a
+    // second carrier deleted at the center leaves two hydrogens.
+    let mut editor = fixed.to_editor();
+    editor.delete_atom(AtomId::new(2)).unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+    let mut editor = inferred.to_editor();
+    editor.delete_atom(AtomId::new(2)).unwrap();
+    editor.delete_atom(AtomId::new(3)).unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+}

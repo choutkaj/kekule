@@ -15,13 +15,14 @@ use crate::structure::placement::{
 };
 use crate::structure::Positions;
 use crate::topology::edit::{EditAtomId, EditResidueId};
-use crate::topology::AtomSiteMetadata;
 use crate::topology::DraftHydrogenError;
+use crate::topology::{AtomSiteMetadata, CenterCarrier};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod fusion;
 mod settle;
+mod stereo;
 
 /// The residue a new molecule's atoms join.
 const NEW_RESIDUE: &str = "UNL";
@@ -127,8 +128,10 @@ impl StructureEditor {
     /// does for a molecule. Inferred counts come from the valence model on
     /// the draft's current graph, so a bond order or charge changed earlier in
     /// the same draft counts; no perception is needed. A fixed count becomes
-    /// zero. Represented stereo naming an implicit hydrogen names the new atom.
-    /// New hydrogens join their atom's residue under the next free names.
+    /// zero. Represented stereo naming an implicit hydrogen names the new atom,
+    /// which stands where the stored configuration puts it: at a center drawn
+    /// flat, on the side the configuration requires. New hydrogens join their
+    /// atom's residue under the next free names.
     ///
     /// # Errors
     ///
@@ -136,6 +139,7 @@ impl StructureEditor {
     /// handle, [`PlacementError::InvalidValence`] for an atom over its valence,
     /// [`PlacementError::NoFreePosition`] when its sites cannot hold its
     /// hydrogens, [`PlacementError::StereoHydrogen`],
+    /// [`PlacementError::StereoPlacement`],
     /// [`PlacementError::LimitExceeded`] beyond
     /// [`AddHydrogensOptions::max_added_hydrogens`], and the geometry errors
     /// of [`Self::free_directions`].
@@ -167,9 +171,16 @@ impl StructureEditor {
                 .map_err(|error| draft_error(error, atom))?;
             let mut points = Vec::with_capacity(count);
             if count > 0 {
-                let directions = self.free_directions(atom, BondOrder::Single)?;
+                let mut directions = self.free_directions(atom, BondOrder::Single)?;
                 if directions.len() < count {
                     return Err(PlacementError::NoFreePosition { atom });
+                }
+                if count == 1 {
+                    directions = self.realizing_directions(
+                        atom,
+                        directions,
+                        CenterCarrier::ImplicitHydrogen,
+                    )?;
                 }
                 let length = bond_length(self.element(atom), hydrogen, BondOrder::Single)?;
                 let center = self.point(atom);
@@ -267,7 +278,11 @@ impl StructureEditor {
     /// Bonds a new atom to `parent` with `order`, at the ideal length for
     /// their elements and that order, at `site`: in place of one of the
     /// parent's explicit hydrogens, which is deleted, or at the parent's free
-    /// position nearest a direction ([`Self::free_directions`] for `order`).
+    /// position nearest a direction ([`Self::free_directions`] for `order`);
+    /// a single bond that takes the implicit hydrogen of a stored
+    /// stereocenter goes to a position that realizes its configuration, so
+    /// at a center drawn flat it takes the side the configuration requires
+    /// whatever the direction.
     /// A multiple bond in place of a hydrogen takes as many hydrogens as its
     /// order has: implicit ones first, then the explicit hydrogens nearest
     /// the replaced one, so an oxygen double-bonded to methane gives
@@ -287,6 +302,7 @@ impl StructureEditor {
     /// handle, [`PlacementError::NotReplaceableHydrogen`],
     /// [`PlacementError::InvalidDirection`],
     /// [`PlacementError::NoFreePosition`],
+    /// [`PlacementError::StereoPlacement`],
     /// [`PlacementError::UnknownBondLength`], and the geometry errors of
     /// [`Self::free_directions`].
     pub fn attach_atom(
@@ -658,8 +674,18 @@ impl StructureEditor {
                 let toward = unit(toward)
                     .filter(|toward| toward.is_finite())
                     .ok_or(PlacementError::InvalidDirection)?;
-                let direction = self
-                    .free_directions(parent, order)?
+                let mut directions = self.free_directions(parent, order)?;
+                // A single bond takes the place of an implicit hydrogen, or
+                // else of a lone pair.
+                if order == BondOrder::Single && !directions.is_empty() {
+                    let taken = if self.topology.materializable_hydrogens(parent)?.0 > 0 {
+                        CenterCarrier::ImplicitHydrogen
+                    } else {
+                        CenterCarrier::ImplicitLonePair
+                    };
+                    directions = self.realizing_directions(parent, directions, taken)?;
+                }
+                let direction = directions
                     .into_iter()
                     .max_by(|a, b| a.dot(toward).total_cmp(&b.dot(toward)))
                     .ok_or(PlacementError::NoFreePosition { atom: parent })?;

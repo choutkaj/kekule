@@ -216,6 +216,16 @@ pub(crate) fn rdkit_inferred_hydrogen_count<L: SlotLiveness>(
     rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, false).unwrap_or(0)
 }
 
+/// The hydrogens strict valence perception infers on `atom` from the graph,
+/// or `None` when the atom breaks its rules.
+pub(crate) fn rdkit_strict_inferred_hydrogen_count<L: SlotLiveness>(
+    mol: &Graph<L>,
+    atom_id: AtomId,
+    atom: &Atom,
+) -> Option<u8> {
+    rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, true).ok()
+}
+
 /// The hydrogens the model infers on an atom like `atom`, with its
 /// hydrogens inferred, at represented valence `valence` (bond orders, not
 /// counting radical electrons); `bonded` says whether it has bonds of any

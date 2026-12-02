@@ -1453,13 +1453,14 @@ fn split_publication_preserves_surviving_stereo_and_prunes_changed_centers() {
             .sum::<usize>(),
         1
     );
-    let fluorine = editor
+    // Two carriers deleted leave the center two hydrogens.
+    let halogens = editor
         .topology()
         .atoms()
-        .find(|(_, a)| a.element().symbol() == "F")
-        .unwrap()
-        .0;
-    editor.delete_atom(fluorine).unwrap();
+        .filter(|(_, a)| ["F", "Cl"].contains(&a.element().symbol()))
+        .map(|(id, _)| id)
+        .collect::<Vec<_>>();
+    editor.delete_atoms(halogens).unwrap();
     let result = editor.finish().unwrap();
     assert_eq!(
         result

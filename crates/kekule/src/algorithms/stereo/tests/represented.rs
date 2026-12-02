@@ -2,9 +2,9 @@
 
 use crate::molecule::{
     AtomId, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
-    ImplicitHydrogens, MoleculeError, MoleculePublicationError, Perception, PerceptionInstallError,
-    StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
-    TetrahedralOrientation, TetrahedralStereo,
+    ImplicitHydrogens, MoleculeError, Perception, PerceptionInstallError, StereoCarrier,
+    StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, mark_all_fresh, oxygen,
@@ -101,6 +101,11 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
     tetrahedral
         .remove_stereo_element(hydrogen_element)
         .expect("remove hydrogen-carrier element");
+    // A lone-pair carrier stands where the center has no implicit hydrogen.
+    tetrahedral
+        .atom_mut(center)
+        .unwrap()
+        .set_hydrogens(ImplicitHydrogens::Fixed(0));
     atom_carriers.push(StereoCarrier::ImplicitLonePair);
     tetrahedral
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
@@ -451,7 +456,7 @@ fn stereo_validation_accepts_structural_axis_elements() {
 }
 
 #[test]
-fn implicit_hydrogen_carriers_must_match_fixed_hydrogen_declarations() {
+fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
     let mut editor = crate::molecule::MoleculeEditor::new();
     let center = editor
         .add_atom(carbon().with_hydrogens(ImplicitHydrogens::Fixed(1)))
@@ -476,8 +481,10 @@ fn implicit_hydrogen_carriers_must_match_fixed_hydrogen_declarations() {
         .expect("one implicit hydrogen carrier matches Fixed(1)");
     editor.validate().expect("consistent declaration");
 
-    // A fixed count the carriers disagree with fails validation and
-    // publication with the typed issue.
+    // A fixed count the carriers disagree with is a typed issue of the
+    // represented graph. The edit left the center without its hydrogen, so
+    // the draft's check puts a lone pair in its place, where a carbon with
+    // three bonds is in no valence state it allows: the check prunes it.
     editor
         .atom_mut(center)
         .unwrap()
@@ -485,37 +492,38 @@ fn implicit_hydrogen_carriers_must_match_fixed_hydrogen_declarations() {
     let mismatch = StereoViolation::ImplicitHydrogenCarrierMismatch {
         element: id,
         atom: center,
-        fixed_hydrogens: 0,
+        implicit_hydrogens: 0,
     };
-    assert_eq!(
-        editor.validate(),
-        Err(MoleculePublicationError::InvalidStereo(mismatch.clone()))
-    );
     assert_eq!(
         crate::molecule::validate_represented_stereo(editor.graph())
             .unwrap_err()
             .violations,
         [mismatch]
     );
+    editor.validate().expect("the check prunes the element");
+    assert_eq!(editor.take_pruned_stereo_elements(), [id]);
 
     // Explicit edits apply the same check; the draft names the element by
     // the ID it would receive after the removed slot.
-    editor.remove_stereo_element(id).expect("remove element");
     assert_eq!(
-        editor.add_stereo_element(element),
+        editor.add_stereo_element(element.clone()),
         Err(MoleculeError::InvalidStereoReference(
             StereoViolation::ImplicitHydrogenCarrierMismatch {
                 element: StereoElementId::new(1),
                 atom: center,
-                fixed_hydrogens: 0,
+                implicit_hydrogens: 0,
             }
         ))
     );
 
-    // Inferred counts are unknown until perception and are not checked.
+    // An inferred count is checked as well: the valence model gives the
+    // center its one hydrogen.
     editor
         .atom_mut(center)
         .unwrap()
         .set_hydrogens(ImplicitHydrogens::Inferred);
-    editor.validate().expect("inferred counts are not checked");
+    editor
+        .add_stereo_element(element)
+        .expect("one implicit hydrogen carrier matches the inferred hydrogen");
+    editor.validate().expect("consistent inferred count");
 }

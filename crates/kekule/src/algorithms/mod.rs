@@ -52,7 +52,8 @@ pub(crate) use stereo::{
     coordinates_are_planar, coordinates_contradict, double_bond_endpoint_carriers,
     double_bond_geometry_is_supported, double_bond_orientation_at, locally_eligible_double_bonds,
     nitrogen_exchanges_hydrogen, nitrogen_lone_pair_is_stereogenic, stereo_cleanup_plan,
-    tetrahedral_orientation_at, tetrahedral_orientation_from_points,
+    stereo_standing, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
+    traded_carrier, Standing,
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, infer_coordinate_stereo,
@@ -70,7 +71,8 @@ pub(crate) use valence::{
     incomplete_metal_valence, is_metal, is_metal_donor, is_s_block_metal, metal_bond_reading,
     onium_hydrogens, rdkit_bracket_radical_electrons, rdkit_charge_adjusted_default_valence,
     rdkit_default_valence, rdkit_hydrogens_at_valence, rdkit_inferred_hydrogen_count,
-    rdkit_reader_hydrogens, rdkit_valence_violation, ImpliedCharges, MetalBondReading,
+    rdkit_reader_hydrogens, rdkit_strict_inferred_hydrogen_count, rdkit_valence_violation,
+    ImpliedCharges, MetalBondReading,
 };
 pub use valence::{
     perceive_valence, represented_valence, ValenceError, ValenceOptions, ValenceViolation,

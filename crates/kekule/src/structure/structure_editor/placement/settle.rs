@@ -1,6 +1,7 @@
 //! Settling atoms and bonds of a structure draft after a chemistry edit:
 //! builder hydrogen counts at ideal positions, the angles between an atom's
 //! neighbors, and ideal bond lengths.
+use super::stereo::{configuration, contradicts, neighbor_plane, reflect};
 use super::{bond_length, draft_error, DomainChange, StructureEditor};
 use crate::algorithms::rdkit_hydrogens_at_valence;
 use crate::math::{Point3, Vector3};
@@ -12,6 +13,7 @@ use crate::structure::placement::{
     SiteQuery,
 };
 use crate::topology::edit::{EditAtomId, EditBondId};
+use crate::topology::StoredCenter;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// The tetrahedral angle in degrees, `acos(-1/3)`.
@@ -41,6 +43,8 @@ struct AtomPlan {
     lone_pairs: usize,
     /// The length of a bond from it to a hydrogen, in nm.
     length: f64,
+    /// Its stored configuration, which settling realizes.
+    center: Option<StoredCenter>,
 }
 
 /// How one atom's neighbors settled before its hydrogens are placed.
@@ -135,6 +139,9 @@ impl StructureEditor {
     ///   hydrogens then take the clearest there are. Three neighbors a ring
     ///   holds in a plane leave a hydrogen normal to it, and two leave two
     ///   hydrogens mirrored about it.
+    /// - At a stored stereocenter, neighbors drawn flat turn, and its
+    ///   hydrogen goes, the way the stored configuration requires; a
+    ///   configuration the atoms already contradict is left as it is.
     ///
     /// The hydrogens of an atom are explicit hydrogens singly bonded to it
     /// alone; a hydrogen that is another atom's is left to it. New hydrogens
@@ -153,8 +160,11 @@ impl StructureEditor {
     /// free sites than hydrogens or, with no ring holding its angles, a
     /// hydrogen would come nearer a neighbor than that,
     /// [`PlacementError::StereoHydrogen`] when its stereo names an
-    /// implicit hydrogen that does not become exactly one new atom, and
-    /// [`PlacementError::UnknownBondLength`].
+    /// implicit hydrogen that does not become exactly one new atom,
+    /// [`PlacementError::StereoPlacement`] when its hydrogens cannot realize
+    /// its stored configuration, and [`PlacementError::UnknownBondLength`].
+    /// Stereo that the settled counts leave without a stereo focus is pruned
+    /// and listed in [`TopologyEditor::pruned_stereo`](crate::topology::edit::TopologyEditor::pruned_stereo).
     pub fn settle_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = EditAtomId>,
@@ -236,6 +246,7 @@ impl StructureEditor {
                 .retain(|turned| self.topology.atom(*turned).is_some());
         }
         self.apply_moves(moves);
+        self.topology.trade_stereo_carriers();
         Ok(SettledAtomsReport { atoms: report })
     }
 
@@ -358,6 +369,7 @@ impl StructureEditor {
         self.topology
             .check_settled_stereo(atom, target.saturating_sub(hydrogens.len()))
             .map_err(|error| draft_error(error, atom))?;
+        let center = self.center_to_realize(atom, |other| self.point(other))?;
         Ok(AtomPlan {
             atom,
             others,
@@ -366,6 +378,7 @@ impl StructureEditor {
             shape,
             lone_pairs,
             length,
+            center,
         })
     }
 
@@ -448,6 +461,60 @@ impl StructureEditor {
                 ANGLE_TOLERANCE,
             )
         };
+        // Neighbors drawn flat turn either way; they turn the way the stored
+        // configuration requires, mirrored through a plane that holds the
+        // held neighbors.
+        let mut targets = targets;
+        if let Some(stored) = &plan.center {
+            let turned = |targets: &[Vector3]| {
+                let mut points = BTreeMap::new();
+                for (position, index) in order.iter().enumerate() {
+                    let neighbor = plan.others[*index];
+                    let now = at(self, moves, neighbor);
+                    let target = position.checked_sub(held).map(|alone| targets[alone]);
+                    let point = match target {
+                        Some(target) if angle_between(directions[position], target) > tolerance => {
+                            center + target * (now - center).norm()
+                        }
+                        _ => now,
+                    };
+                    points.insert(neighbor, point);
+                }
+                // A hydrogen takes the site the others leave, on the side
+                // of the center.
+                for hydrogen in &plan.hydrogens {
+                    points.insert(*hydrogen, center);
+                }
+                configuration(
+                    stored,
+                    center,
+                    |atom| {
+                        points
+                            .get(&atom)
+                            .copied()
+                            .unwrap_or_else(|| at(self, moves, atom))
+                    },
+                    None,
+                )
+            };
+            if turned(&targets).is_some_and(|found| found != stored.orientation) {
+                let mut plane = (0..held)
+                    .map(|position| center + directions[position])
+                    .collect::<Vec<_>>();
+                if held == 1 {
+                    plane.extend(targets.first().map(|target| center + *target));
+                }
+                if let Some(normal) = neighbor_plane(center, &plane) {
+                    let mirrored = targets
+                        .iter()
+                        .map(|target| reflect(*target, normal))
+                        .collect::<Vec<_>>();
+                    if turned(&mirrored) == Some(stored.orientation) {
+                        targets = mirrored;
+                    }
+                }
+            }
+        }
         for (side, (direction, target)) in alone.iter().zip(directions[held..].iter().zip(targets))
         {
             if angle_between(*direction, target) <= tolerance {
@@ -653,10 +720,52 @@ impl StructureEditor {
                 return Err(PlacementError::NoFreePosition { atom });
             }
         }
-        if let (_, Some(clearest)) = best {
-            result = self.assign_hydrogens(plan, center, &clearest, moves);
+        let used = match best {
+            (_, Some(clearest)) => {
+                result = self.assign_hydrogens(plan, center, &clearest, moves);
+                clearest
+            }
+            (_, None) => sites,
+        };
+        // Hydrogens beside neighbors drawn flat take the side the stored
+        // configuration requires.
+        if let Some(stored) = &plan.center {
+            if self.settled_contradicts(stored, center, moves, &result) {
+                let normal = neighbor_plane(center, &neighbors)
+                    .ok_or(PlacementError::StereoPlacement { atom })?;
+                let mirrored = used
+                    .iter()
+                    .map(|site| reflect(*site, normal))
+                    .collect::<Vec<_>>();
+                result = self.assign_hydrogens(plan, center, &mirrored, moves);
+                if self.settled_contradicts(stored, center, moves, &result) {
+                    return Err(PlacementError::StereoPlacement { atom });
+                }
+            }
         }
         Ok(result)
+    }
+
+    /// Whether the hydrogens of `result`, with the other atoms where `moves`
+    /// leaves them, contradict `stored` at `center`.
+    fn settled_contradicts(
+        &self,
+        stored: &StoredCenter,
+        center: Point3,
+        moves: &Moves,
+        result: &HydrogenPlan,
+    ) -> bool {
+        let kept = result.kept.iter().copied().collect::<BTreeMap<_, _>>();
+        contradicts(
+            stored,
+            center,
+            |atom| {
+                kept.get(&atom)
+                    .copied()
+                    .unwrap_or_else(|| at(self, moves, atom))
+            },
+            result.new.first().copied(),
+        )
     }
 
     /// The hydrogens of the atom of `plan` on `sites`, unit directions from

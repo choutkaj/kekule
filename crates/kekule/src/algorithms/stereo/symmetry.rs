@@ -177,22 +177,53 @@ impl AnalysisGraph {
         }
         let mut colors = compressed(&self.colors.iter().copied().zip(marks).collect::<Vec<_>>());
         loop {
-            let signatures: Vec<_> = self
-                .adjacency
-                .iter()
-                .enumerate()
-                .map(|(i, neighbors)| {
-                    let mut environment: Vec<_> = neighbors
-                        .iter()
-                        .map(|&(j, bond)| (bond, colors[j]))
-                        .collect();
-                    environment.sort_unstable();
-                    (colors[i], environment)
-                })
-                .collect();
-            let next = compressed(&signatures);
+            let next = self.refined_once(&colors);
             if next == colors {
                 return colors;
+            }
+            colors = next;
+        }
+    }
+
+    /// `colors` split by the colors of each vertex's neighbors, one bond
+    /// away: a partition as fine as `colors` or finer.
+    fn refined_once(&self, colors: &[usize]) -> Vec<usize> {
+        let signatures: Vec<_> = self
+            .adjacency
+            .iter()
+            .enumerate()
+            .map(|(i, neighbors)| {
+                let mut environment: Vec<_> = neighbors
+                    .iter()
+                    .map(|&(j, bond)| (bond, colors[j]))
+                    .collect();
+                environment.sort_unstable();
+                (colors[i], environment)
+            })
+            .collect();
+        compressed(&signatures)
+    }
+
+    /// The sites whose carriers the constitution alone may not tell apart.
+    /// Refinement only splits colors, and the colors of [`Self::refined`]
+    /// start from these and split them further, so carriers that some round
+    /// of refining the constitution tells apart are told apart there too,
+    /// and their site cannot be reversed. Refining stops as soon as every
+    /// site is told apart, which takes a few rounds where each center's
+    /// ligands differ near it, as along a peptide.
+    fn possibly_tied(&self, sites: &[Site]) -> Vec<bool> {
+        let mut tied = vec![true; sites.len()];
+        let mut colors = self.colors.clone();
+        loop {
+            for (site, tied) in sites.iter().zip(&mut tied) {
+                *tied = *tied && site.ties(&colors);
+            }
+            if !tied.contains(&true) {
+                return tied;
+            }
+            let next = self.refined_once(&colors);
+            if next == colors {
+                return tied;
             }
             colors = next;
         }
@@ -298,6 +329,18 @@ impl Site {
         }
     }
 
+    /// Whether two carriers on one side have the same color.
+    fn ties(&self, colors: &[usize]) -> bool {
+        self.carriers.iter().any(|carriers| {
+            let mut ranks: Vec<_> = carriers
+                .iter()
+                .map(|&i| if i == LONE_PAIR { LONE_PAIR } else { colors[i] })
+                .collect();
+            ranks.sort_unstable();
+            ranks.windows(2).any(|pair| pair[0] == pair[1])
+        })
+    }
+
     fn ready(&self, mapping: &[usize]) -> bool {
         self.focus
             .iter()
@@ -361,10 +404,11 @@ pub(super) fn filter(
     }
     let cages = cage_components(mol, &candidates);
     let mut active = vec![true; sites.len()];
+    let tied = graph.possibly_tied(&sites);
     let mut work = 0;
     loop {
         let mut removed = Vec::new();
-        for focus in (0..sites.len()).filter(|&i| active[i]) {
+        for focus in (0..sites.len()).filter(|&i| active[i] && tied[i]) {
             // The sites of a rigid cage invert only together, so the test of
             // one leaves the others free: the proof then covers the cage.
             let cage = cages[focus].map_or_else(Vec::new, |cage| {
@@ -378,15 +422,7 @@ pub(super) fn filter(
             }
             let active = &visible;
             let colors = graph.refined(&sites, active, focus);
-            let site = &sites[focus];
-            let can_reverse = site.carriers.iter().any(|carriers| {
-                let mut ranks: Vec<_> = carriers
-                    .iter()
-                    .map(|&i| if i == LONE_PAIR { LONE_PAIR } else { colors[i] })
-                    .collect();
-                ranks.sort_unstable();
-                ranks.windows(2).any(|pair| pair[0] == pair[1])
-            });
+            let can_reverse = sites[focus].ties(&colors);
             if can_reverse
                 && Search::new(&graph, &sites, active, focus, colors)
                     .reverses(&mut work, options.max_search_states())?

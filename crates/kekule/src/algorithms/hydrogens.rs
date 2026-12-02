@@ -415,7 +415,7 @@ pub(crate) fn add_hydrogens_to_molecule(
             });
         }
         if origin == AddedHydrogenOrigin::Fixed && count > 0 {
-            editor.require_atom_mut(parent)?.hydrogens = ImplicitHydrogens::Fixed(0);
+            editor.declare_transformed_hydrogens(parent, ImplicitHydrogens::Fixed(0))?;
         }
     }
 
@@ -936,7 +936,7 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
         let explicit_hydrogens = editor
             .explicit_hydrogens(*parent)
             .ok_or(MoleculeError::InvalidAtomId(*parent))?;
-        editor.require_atom_mut(*parent)?.hydrogens = hydrogens;
+        editor.declare_transformed_hydrogens(*parent, hydrogens)?;
         adjustments.push(HydrogenCountAdjustment {
             parent: *parent,
             removed_graph_hydrogens: by_parent[parent].len(),

@@ -15,7 +15,7 @@
 use super::{EditAtomId, TopologyEditError, TopologyEditor};
 use crate::algorithms::{allowed_valences, is_metal};
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The valence a bond of `order` gives each endpoint.
 pub(crate) fn bond_valence(order: BondOrder) -> usize {
@@ -164,17 +164,6 @@ pub(super) struct FixedCount {
     settled: Settled,
 }
 
-impl FixedCount {
-    /// The atoms `counts` leave with exactly one implicit hydrogen.
-    pub(super) fn with_one_hydrogen(counts: &[Self]) -> BTreeSet<EditAtomId> {
-        counts
-            .iter()
-            .filter(|count| count.settled.count == 1)
-            .map(|count| count.atom)
-            .collect()
-    }
-}
-
 impl TopologyEditor {
     /// The bond valence of `atom` in the draft.
     pub(super) fn bond_valence(&self, atom: EditAtomId) -> Result<usize, TopologyEditError> {
@@ -212,22 +201,27 @@ impl TopologyEditor {
     }
 
     /// Writes counts from [`Self::fixed_counts_after`] once the edit that
-    /// changed the bonds is applied.
+    /// changed the bonds is applied, and records the stereo the edit pruned.
     pub(super) fn set_fixed_counts(
         &mut self,
         counts: Vec<FixedCount>,
     ) -> Result<(), TopologyEditError> {
         for FixedCount { atom, settled } in counts {
             let loc = self.atom_location(atom)?;
-            let mut value = self.draft_mut(loc.group).require_atom_mut(loc.local)?;
-            value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
-            value.radical = settled.radical;
+            {
+                let mut value = self.draft_mut(loc.group).require_atom_mut(loc.local)?;
+                value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
+                value.radical = settled.radical;
+            }
             if settled.owed == 0 {
                 self.hydrogen_deficits.remove(&atom);
             } else {
                 self.hydrogen_deficits.insert(atom, settled.owed);
             }
         }
+        // A center whose count the edit changed holds its new implicit
+        // hydrogen, or a lone pair, where the other stood.
+        self.trade_stereo_carriers();
         Ok(())
     }
 

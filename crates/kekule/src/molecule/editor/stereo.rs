@@ -1,6 +1,7 @@
 //! Represented stereo: the one validator that explicit stereo edits,
 //! publication, and [`MoleculeEditor::validate`] share, canonical carrier
-//! storage, and the pruning that graph edits apply.
+//! storage, the pruning that graph edits apply, and the eligibility recheck
+//! after chemistry edits.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::Countable;
@@ -322,6 +323,291 @@ impl MoleculeEditor {
         self.remove_pruned_stereo(removed);
     }
 
+    /// Removes and records the stored stereo that chemistry edits since the
+    /// last check made non-stereogenic. Each element is judged in the draft
+    /// as it was before those edits and as it is now, by perception's local
+    /// candidate rules and the full symmetry analysis of
+    /// [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo); it goes
+    /// when the edits took its stereo focus away:
+    ///
+    /// - Its implicit-hydrogen carriers no longer match their atoms'
+    ///   implicit hydrogens, as a center left with no hydrogen for its
+    ///   implicit-hydrogen carrier.
+    /// - It was a stereo focus, or undecided, before, and is not now: a
+    ///   focus atom is in no valence state its element and charge allow, as
+    ///   a carbinol carbon whose C–O bond was made double keeping its
+    ///   hydrogen; the local candidate rules refuse it with its carriers, as
+    ///   a carbinol carbon made a carbonyl or an alkene end made the middle
+    ///   of an allene; or the full symmetry analysis proves it degenerate,
+    ///   as the center of hexan-3-ol made pentan-3-ol, however far from it
+    ///   the edit was.
+    ///
+    /// An element the rules refused before the edits stays, so an edit never
+    /// removes stereo for reasons that have nothing to do with it, and so
+    /// does one while the draft's valence cannot be perceived. Elements
+    /// added since the last check, and axes, are left to the checks of graph
+    /// edits. Edits between two checks are not judged one by one, so a
+    /// conversion that passes through a state outside the allowed valences,
+    /// as a sulfoxide whose S=O bond is made single before the charges that
+    /// make it a sulfonium, keeps its stereo when it is complete at the
+    /// check.
+    ///
+    /// [`Self::finish`], [`Self::try_finish`], and
+    /// [`Self::take_pruned_stereo_elements`] run it first, and
+    /// [`Self::validate`] checks the draft as it leaves it. Hydrogen
+    /// transforms, which change how hydrogens are represented and carry
+    /// stereo across themselves, trigger no check.
+    pub fn prune_ineligible_stereo(&mut self) {
+        let check = self.stereo_check();
+        self.baseline = None;
+        for (id, element) in check.traded {
+            self.set_stereo_element_unchecked(id, element);
+        }
+        if !check.removed.is_empty() {
+            self.remove_pruned_stereo(check.removed);
+        }
+    }
+
+    /// Whether chemistry edits scheduled a stereo check that
+    /// [`Self::prune_ineligible_stereo`] has not run yet.
+    pub(crate) fn has_pending_stereo_recheck(&self) -> bool {
+        self.baseline.is_some()
+    }
+
+    /// Whether [`Self::prune_ineligible_stereo`] would change stored stereo.
+    pub(super) fn stereo_check_changes(&self) -> bool {
+        let check = self.stereo_check();
+        !check.traded.is_empty() || !check.removed.is_empty()
+    }
+
+    /// What [`Self::prune_ineligible_stereo`] would change: the elements
+    /// whose center traded an implicit hydrogen and a lone pair, and the
+    /// elements it would remove.
+    fn stereo_check(&self) -> StereoCheck {
+        use crate::algorithms::Standing;
+        let mut check = StereoCheck::default();
+        let Some(baseline) = &self.baseline else {
+            return check;
+        };
+        let ids = self.graph.stereo_element_ids().collect::<Vec<_>>();
+        if ids.is_empty() {
+            return check;
+        }
+        let (mut molecule, compaction) = self.graph.to_molecule();
+        let dense = ids
+            .iter()
+            .map(|id| compaction.stereo_elements[id.index()].expect("a live element"))
+            .collect::<Vec<_>>();
+        // A center that gained or lost its implicit hydrogen holds it, or a
+        // lone pair, where the other stood.
+        let trades = self.carrier_trades();
+        if !trades.is_empty() {
+            let mut editor = molecule.to_editor();
+            for (id, element) in trades {
+                let local = compaction.stereo_elements[id.index()].expect("a live element");
+                let mut dense_element = molecule
+                    .stereo_element(local)
+                    .expect("a live element")
+                    .clone();
+                dense_element.kind = match (&dense_element.kind, &element.kind) {
+                    (
+                        StereoElementKind::Tetrahedral(dense),
+                        StereoElementKind::Tetrahedral(draft),
+                    ) => {
+                        let mut traded = dense.clone();
+                        for (held, draft) in traded.carriers.iter_mut().zip(draft.carriers) {
+                            if !matches!(draft, StereoCarrier::Atom(_)) {
+                                *held = draft;
+                            }
+                        }
+                        StereoElementKind::Tetrahedral(traded)
+                    }
+                    (kind, _) => kind.clone(),
+                };
+                if editor.replace_stereo_element(local, dense_element).is_ok() {
+                    check.traded.push((id, element));
+                }
+            }
+            // Only stereo changed, so the dense IDs stay.
+            molecule = editor.snapshot().0;
+        }
+        let after = crate::algorithms::stereo_standing(&molecule, &dense);
+        let lost = |standing| matches!(standing, Standing::Degenerate | Standing::OutsideValence);
+        let mut refused = Vec::new();
+        for (&id, standing) in ids.iter().zip(after) {
+            match standing {
+                Standing::Unrepresentable => check.removed.push(id),
+                standing if lost(standing) => refused.push(id),
+                _ => {}
+            }
+        }
+        // A refused element goes when it was not refused before.
+        let (before_molecule, before_compaction) = baseline.to_molecule();
+        let held = refused
+            .into_iter()
+            .filter_map(|id| {
+                let dense = before_compaction
+                    .stereo_elements
+                    .get(id.index())
+                    .copied()??;
+                Some((id, dense))
+            })
+            .collect::<Vec<_>>();
+        if !held.is_empty() {
+            let dense = held.iter().map(|(_, dense)| *dense).collect::<Vec<_>>();
+            let before = crate::algorithms::stereo_standing(&before_molecule, &dense);
+            check.removed.extend(
+                held.iter()
+                    .zip(before)
+                    .filter_map(|((id, _), before)| (!lost(before)).then_some(*id)),
+            );
+        }
+        check.removed.sort_unstable();
+        check.traded.retain(|(id, _)| !check.removed.contains(id));
+        check
+    }
+
+    /// Trades the implicit hydrogen and lone pair carriers of each center that
+    /// gained or lost its implicit hydrogen since the last check, as
+    /// [`Self::prune_ineligible_stereo`] does, so that steps that place
+    /// hydrogens meanwhile find them where the stereo puts them.
+    pub(crate) fn trade_stereo_carriers(&mut self) {
+        if self.baseline.is_none() {
+            return;
+        }
+        for (id, element) in self.carrier_trades() {
+            // A trade that leaves the element invalid waits for the check.
+            let _ = self.replace_stereo_element(id, element);
+        }
+    }
+
+    /// The elements whose center traded an implicit hydrogen and a lone
+    /// pair, as they hold them now
+    /// ([`traded_carrier`](crate::algorithms::traded_carrier)).
+    fn carrier_trades(&self) -> Vec<(StereoElementId, StereoElement)> {
+        self.graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
+                    return None;
+                };
+                let value = self.graph.atom(stereo.center)?;
+                let implicit = match value.hydrogens {
+                    ImplicitHydrogens::Fixed(count) => count,
+                    ImplicitHydrogens::Inferred => {
+                        crate::algorithms::rdkit_inferred_hydrogen_count(
+                            &self.graph,
+                            stereo.center,
+                            value,
+                        )
+                    }
+                };
+                let (had, holds) =
+                    crate::algorithms::traded_carrier(element, usize::from(implicit))?;
+                Some((id, traded(element, had, holds)))
+            })
+            .collect()
+    }
+
+    /// Before `atom` is deleted: at each neighbor it joins by a single bond,
+    /// the stereo that names it as a carrier, and names no implicit hydrogen
+    /// there yet, names the implicit hydrogen that takes its place instead,
+    /// as a substituent deleted from a center leaves a hydrogen in its
+    /// place. The check after the edits removes the element when the
+    /// neighbor holds no such hydrogen then, or when the hydrogen makes it
+    /// degenerate; a second carrier deleted at the same neighbor prunes it.
+    pub(super) fn hand_places_to_implicit_hydrogens(&mut self, atom: AtomId) {
+        let graph = &self.graph;
+        let single = |neighbor: AtomId| {
+            graph
+                .bond_between(atom, neighbor)
+                .and_then(|bond| graph.bond(bond))
+                .is_some_and(|bond| bond.order == BondOrder::Single)
+        };
+        let deleted = StereoCarrier::Atom(atom);
+        let replacements = graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                let mut element = element.clone();
+                let mut changed = false;
+                match &mut element.kind {
+                    StereoElementKind::Tetrahedral(stereo) => {
+                        if single(stereo.center)
+                            && !stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
+                        {
+                            for carrier in &mut stereo.carriers {
+                                if *carrier == deleted {
+                                    *carrier = StereoCarrier::ImplicitHydrogen;
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                    StereoElementKind::DoubleBond(stereo) => {
+                        for (end, carrier) in [
+                            (stereo.left, &mut stereo.left_carrier),
+                            (stereo.right, &mut stereo.right_carrier),
+                        ] {
+                            if *carrier == deleted && single(end) {
+                                *carrier = StereoCarrier::ImplicitHydrogen;
+                                changed = true;
+                            }
+                        }
+                    }
+                    StereoElementKind::Axis(_) => {}
+                }
+                changed.then_some((id, element))
+            })
+            .collect::<Vec<_>>();
+        for (id, element) in replacements {
+            self.set_stereo_element_unchecked(id, element);
+        }
+    }
+
+    /// Keeps the draft as it is before a chemistry edit, as the baseline the
+    /// next stereo check compares against, unless a baseline is kept already
+    /// or the draft holds no stereo. Returns whether it took one.
+    pub(super) fn take_stereo_baseline(&mut self) -> bool {
+        if self.baseline.is_some() || self.graph.stereo_elements().next().is_none() {
+            return false;
+        }
+        self.baseline = Some(Box::new(self.graph.clone()));
+        true
+    }
+
+    /// Whether `atom`, which was `before`, has another element, isotope,
+    /// charge, radical, or implicit-hydrogen count.
+    pub(super) fn atom_chemistry_changed(&self, atom: AtomId, before: &Atom) -> bool {
+        let Some(after) = self.graph.atom(atom) else {
+            return true;
+        };
+        let implicit = |value: &Atom| match value.hydrogens {
+            ImplicitHydrogens::Fixed(count) => count,
+            ImplicitHydrogens::Inferred => {
+                crate::algorithms::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+            }
+        };
+        before.element != after.element
+            || before.isotope != after.isotope
+            || before.formal_charge != after.formal_charge
+            || before.radical != after.radical
+            || (before.hydrogens != after.hydrogens && implicit(before) != implicit(after))
+    }
+
+    /// Sets the hydrogen declaration of `atom` for a hydrogen transform,
+    /// which changes how hydrogens are represented and carries the stereo of
+    /// their atoms across itself, so it schedules no stereo recheck.
+    pub(crate) fn declare_transformed_hydrogens(
+        &mut self,
+        atom: AtomId,
+        hydrogens: ImplicitHydrogens,
+    ) -> Result<(), MoleculeError> {
+        self.graph.require_atom(atom)?;
+        self.chemistry_changed();
+        self.graph.atom_mut(atom).expect("checked atom").hydrogens = hydrogens;
+        Ok(())
+    }
+
     fn remove_pruned_stereo(&mut self, removed: Vec<StereoElementId>) {
         for &id in &removed {
             if let Some(element) = self.graph.take_stereo_element(id) {
@@ -354,14 +640,12 @@ impl<L: SlotLiveness> Graph<L> {
                     .iter()
                     .filter(|carrier| **carrier == StereoCarrier::ImplicitHydrogen)
                     .count();
-                if let ImplicitHydrogens::Fixed(fixed_hydrogens) =
-                    self.require_atom(center)?.hydrogens()
-                {
-                    if usize::from(fixed_hydrogens) != carried {
+                if let Some(hydrogens) = self.carried_implicit_hydrogens(center)? {
+                    if usize::from(hydrogens) != carried {
                         return invalid(StereoViolation::ImplicitHydrogenCarrierMismatch {
                             element: id,
                             atom: center,
-                            fixed_hydrogens,
+                            implicit_hydrogens: hydrogens,
                         });
                     }
                 }
@@ -372,12 +656,12 @@ impl<L: SlotLiveness> Graph<L> {
                     (stereo.right, stereo.right_carrier),
                 ] {
                     if carrier == StereoCarrier::ImplicitHydrogen
-                        && self.require_atom(endpoint)?.hydrogens() == ImplicitHydrogens::Fixed(0)
+                        && self.carried_implicit_hydrogens(endpoint)? == Some(0)
                     {
                         return invalid(StereoViolation::ImplicitHydrogenCarrierMismatch {
                             element: id,
                             atom: endpoint,
-                            fixed_hydrogens: 0,
+                            implicit_hydrogens: 0,
                         });
                     }
                 }
@@ -385,6 +669,19 @@ impl<L: SlotLiveness> Graph<L> {
             StereoElementKind::Axis(_) => {}
         }
         Ok(())
+    }
+
+    /// The implicit hydrogens of `atom` that its implicit-hydrogen carriers
+    /// stand for: its fixed count, or the valence model's inference on the
+    /// graph; `None` when the graph is outside the model at the atom.
+    fn carried_implicit_hydrogens(&self, atom: AtomId) -> Result<Option<u8>, MoleculeError> {
+        let value = self.require_atom(atom)?;
+        Ok(match value.hydrogens() {
+            ImplicitHydrogens::Fixed(count) => Some(count),
+            ImplicitHydrogens::Inferred => {
+                crate::algorithms::rdkit_strict_inferred_hydrogen_count(self, atom, value)
+            }
+        })
     }
 
     /// Checks the references of `element`, which has or receives ID `id`,
@@ -912,4 +1209,22 @@ fn sorted_atom_pair(left: AtomId, right: AtomId) -> (AtomId, AtomId) {
     } else {
         (right, left)
     }
+}
+
+/// What a stereo check changes; see [`MoleculeEditor::prune_ineligible_stereo`].
+#[derive(Debug, Default)]
+struct StereoCheck {
+    traded: Vec<(StereoElementId, StereoElement)>,
+    removed: Vec<StereoElementId>,
+}
+
+/// `element` with its carrier `had` replaced by `holds`.
+fn traded(element: &StereoElement, had: StereoCarrier, holds: StereoCarrier) -> StereoElement {
+    let mut element = element.clone();
+    if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind {
+        if let Some(carrier) = stereo.carriers.iter_mut().find(|carrier| **carrier == had) {
+            *carrier = holds;
+        }
+    }
+    element
 }

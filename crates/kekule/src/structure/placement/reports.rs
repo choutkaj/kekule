@@ -354,6 +354,13 @@ pub enum PlacementError {
         /// The atom.
         atom: EditAtomId,
     },
+    /// No position for a new atom at the atom, or for its neighbors and
+    /// hydrogens as it settles, realizes the atom's stored tetrahedral
+    /// configuration where the placement decides it.
+    StereoPlacement {
+        /// The atom.
+        atom: EditAtomId,
+    },
     /// Collapsing would give the atom more implicit hydrogens than a count
     /// can hold.
     HydrogenCountOverflow {
@@ -450,6 +457,10 @@ impl fmt::Display for PlacementError {
             Self::StereoHydrogen { atom } => write!(
                 f,
                 "Cannot place the hydrogens of {atom}. Its stereo names an implicit hydrogen."
+            ),
+            Self::StereoPlacement { atom } => write!(
+                f,
+                "Cannot place the atoms of {atom} as its stereo requires."
             ),
             Self::HydrogenCountOverflow { atom, count } => write!(
                 f,

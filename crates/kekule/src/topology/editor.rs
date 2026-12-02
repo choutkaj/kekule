@@ -50,7 +50,7 @@ use crate::properties::{
 };
 pub(crate) use append::{AppendMapping, ChainIds};
 pub use error::TopologyEditError;
-use fixed_counts::{FixedCount, ValenceChanges};
+use fixed_counts::ValenceChanges;
 use hierarchy::{retargeted_site_ids, EditHierarchy};
 pub use hierarchy::{EditAtomSite, EditChain, EditResidue};
 pub use identity::{EditAtomId, EditAtomSiteId, EditBondId, EditChainId, EditResidueId};
@@ -61,6 +61,7 @@ pub use properties::{EditProperties, EditPropertiesMut, EditPropertyTable};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
+pub(crate) use stereo::{CenterCarrier, StoredCenter};
 
 #[derive(Debug, Clone)]
 enum GroupChemistry {
@@ -176,7 +177,7 @@ impl<'a> GroupGraph<'a> {
             Self::Published(molecule) => molecule.to_editor(),
             Self::Draft(editor) => {
                 let mut draft = editor.clone();
-                draft.take_pruned_stereo_elements();
+                draft.take_pruned_stereo();
                 draft
             }
         }
@@ -699,6 +700,7 @@ impl TopologyEditor {
         self.invalidate_component_classes([id]);
         self.invalidate_residue_for_atom(id);
         self.changed();
+        self.trade_stereo_carriers();
         Ok(previous)
     }
 
@@ -789,17 +791,8 @@ impl TopologyEditor {
             }
         }
         let counts = self.fixed_counts_after(&changes)?;
-        let one_hydrogen = FixedCount::with_one_hydrogen(&counts);
-        let mut handed = BTreeSet::new();
         let mut deleted = Vec::with_capacity(ids.len());
         for id in ids {
-            // A parent passes one stereo place to an implicit hydrogen; a
-            // second deleted carrier prunes its stereo.
-            if let Some(parent) =
-                self.hand_carriers_to_implicit_hydrogen(id, &handed, &one_hydrogen)?
-            {
-                handed.insert(parent);
-            }
             deleted.push((id, self.remove_atom(id)?));
         }
         self.set_fixed_counts(counts)?;
