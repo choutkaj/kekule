@@ -641,7 +641,10 @@ impl From<StereoValidationError> for CoordinateStereoError {
 ///
 /// Only foci without a stereo element are inferred: an asserted center,
 /// double bond, or axis keeps its element, including an explicitly unknown
-/// configuration, so the result can be materialized as is. Asserted
+/// configuration, so the result can be materialized as is. A configuration
+/// the others fix, as at the bridgeheads of a chiral
+/// bicyclo[2.2.2]octane-2,6-diol, is not inferred, as interpretation drops
+/// it. Asserted
 /// configurations the coordinates contradict are reported in
 /// [`CoordinateStereoResult::disagreements`] rather than overridden.
 ///
@@ -684,10 +687,43 @@ pub fn infer_coordinate_stereo(
         .filter(|(_, element)| coordinates_contradict(mol, &source, &element.kind))
         .map(|(id, _)| id)
         .collect();
+    let elements = infer_coordinate_stereo_elements(mol, &source, &axes, &candidates);
     Ok(CoordinateStereoResult {
-        elements: infer_coordinate_stereo_elements(mol, &source, &axes, &candidates),
+        elements: without_dependent_configurations(mol, elements, options.perception),
         disagreements,
     })
+}
+
+/// Drops the inferred configurations that the others fix, as interpretation
+/// drops such assertions: the bridgeheads of a chiral
+/// bicyclo[2.2.2]octane-2,6-diol follow its carbinols. So a molecule read from
+/// coordinates has the canonical SMILES of the molecule read from its
+/// SMILES. Keeps every inference when the analysis fails.
+fn without_dependent_configurations(
+    mol: &Molecule,
+    elements: Vec<StereoElement>,
+    options: StereoSearchOptions,
+) -> Vec<StereoElement> {
+    if elements.is_empty() {
+        return elements;
+    }
+    let mut staged = mol.to_editor();
+    let mut ids = Vec::with_capacity(elements.len());
+    for element in &elements {
+        match staged.add_stereo_element(element.clone()) {
+            Ok(id) => ids.push(id),
+            Err(_) => return elements,
+        }
+    }
+    let Ok(plan) = perception::stereo_cleanup_plan(&staged, options) else {
+        return elements;
+    };
+    elements
+        .into_iter()
+        .zip(ids)
+        .filter(|(_, id)| !plan.removed_elements().contains(id))
+        .map(|(element, _)| element)
+        .collect()
 }
 
 /// Materializes inferred coordinate stereo as represented chemistry.
@@ -888,7 +924,8 @@ fn infer_coordinate_tetrahedral(
         if has_tetrahedral_stereo(mol, center) {
             continue;
         }
-        let Some(orientation) = tetrahedral_orientation_at(coordinates, center, &carriers) else {
+        let Some(orientation) = tetrahedral_orientation_at(mol, coordinates, center, &carriers)
+        else {
             continue;
         };
         assigned.push(StereoElement::new(StereoElementKind::Tetrahedral(
@@ -1052,6 +1089,7 @@ pub(crate) fn coordinates_contradict(
         StereoElementKind::Tetrahedral(stereo) => stereo
             .orientation
             .zip(tetrahedral_orientation_at(
+                mol,
                 coordinates,
                 stereo.center,
                 &stereo.carriers,
@@ -1072,6 +1110,13 @@ pub(crate) fn coordinates_contradict(
 /// `None` when the geometry does not define one. Bond lengths and scale do
 /// not matter: the arrangement is read from unit bond directions.
 ///
+/// An explicit protium is read as an implicit hydrogen when three other
+/// carriers are atoms: hydrogens added to a flat drawing would otherwise
+/// decide a configuration the drawing does not state, and a center reads
+/// alike with and without explicit hydrogens. Only a center with fewer other
+/// atom carriers, such as a secondary phosphine, reads its protium.
+/// Deuterium and tritium are ligands like any other atom.
+///
 /// Four atom carriers give the configuration of their arrangement: the sign
 /// of the volume of the tetrahedron the four bond directions span. The
 /// center itself may lie outside that tetrahedron, as a bicyclo[1.1.0]butane
@@ -1081,11 +1126,12 @@ pub(crate) fn coordinates_contradict(
 /// [`MINIMUM_TETRAHEDRAL_VOLUME_FRACTION`] of a regular tetrahedron's
 /// volume.
 ///
-/// Three atom carriers and an implicit hydrogen or lone pair, which lies
-/// opposite them, give a configuration when the center lies at least
+/// Three atom carriers and a hydrogen or lone pair, which lies opposite
+/// them, give a configuration when the center lies at least
 /// [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the plane of the three: an ideal
 /// tetrahedral center lies 19.5° out of that plane, a flat one 0°.
-pub(crate) fn tetrahedral_orientation_at(
+pub(crate) fn tetrahedral_orientation_at<L: SlotLiveness>(
+    mol: &Graph<L>,
     coordinates: &dyn AtomPositionSource,
     center: AtomId,
     carriers: &[StereoCarrier],
@@ -1094,10 +1140,22 @@ pub(crate) fn tetrahedral_orientation_at(
     if carriers.len() != 4 {
         return None;
     }
+    let protium = |atom: AtomId| {
+        mol.atom(atom).is_some_and(|atom| {
+            atom.element.atomic_number() == 1 && atom.isotope.is_none_or(|mass| mass.get() == 1)
+        })
+    };
+    let ligands = carriers
+        .iter()
+        .filter(|carrier| matches!(carrier, StereoCarrier::Atom(atom) if !protium(*atom)))
+        .count();
     let mut points = [center_point; 4];
     let mut directions = Vec::with_capacity(4);
     for (index, carrier) in carriers.iter().enumerate() {
         if let StereoCarrier::Atom(atom) = carrier {
+            if ligands >= 3 && protium(*atom) {
+                continue;
+            }
             points[index] = coordinates.position_value(*atom)?;
             directions.push(normalized_direction(points[index] - center_point)?);
         }

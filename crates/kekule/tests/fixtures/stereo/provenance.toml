@@ -7,3 +7,11 @@ retrieved = "2026-12-02"
 preprocessing = "Each conformer as written by RDKit with explicit hydrogens (H) and without (heavy), plus three copies with Gaussian noise of standard deviation 0.03 Å per coordinate; columns are name, variant, hydrogen mode, RDKit SMILES with atoms in coordinate order, and semicolon-separated x,y,z in Å"
 reference = "The configurations the SMILES states; heavy-atom and explicit-hydrogen readings of one conformer agree"
 purpose = "Regressions for stereo read from 3D at strained centers; not a scientific benchmark"
+
+[[fixture]]
+path = "cage_families.tsv"
+source = "RDKit 2026.03.3 EnumerateStereoisomers (tryEmbedding, unique) of bicyclo[2.2.2]octane-2,5-diol, bicyclo[2.2.2]octane-2,6-diol and norbornane-2,6-diol, each embedded with ETKDGv3 (seed 7) and MMFF94-optimized"
+retrieved = "2026-12-02"
+preprocessing = "Each isomer kept only where RDKit reads its SMILES back from the optimized 3D; written with explicit hydrogens (H) and without (heavy); columns are family, isomer index, hydrogen mode, RDKit SMILES with atoms in coordinate order, and semicolon-separated x,y,z in Å"
+reference = "Every route (SMILES, coordinates, written SMILES read back) gives one canonical SMILES per isomer, and the isomers stay distinct"
+purpose = "Round-trip regressions for configurations that cage bridgeheads depend on; not a scientific benchmark"

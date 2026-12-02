@@ -1296,8 +1296,13 @@ fn install_v3000_atom_cfg(
             orientation = orientation.map(TetrahedralOrientation::inverted);
         }
         if orientation.is_some_and(|asserted| {
-            crate::algorithms::tetrahedral_orientation_at(geometry, center, &carriers)
-                .is_some_and(|observed| observed != asserted)
+            crate::algorithms::tetrahedral_orientation_at(
+                molecule.graph(),
+                geometry,
+                center,
+                &carriers,
+            )
+            .is_some_and(|observed| observed != asserted)
         }) {
             contradicted.push((center, *location));
             continue;

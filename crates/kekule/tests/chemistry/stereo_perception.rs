@@ -995,3 +995,107 @@ fn stereo_symmetry_does_not_enumerate_unconstrained_hydrogen_permutations() {
         assert_eq!(found.len(), 0, "{source}");
     }
 }
+
+/// Bromochlorofluoromethane drawn flat, with its hydrogen added out of the
+/// drawing's plane.
+fn flat_halomethane(lift: f64, hydrogen: V) -> (Molecule, Vec<V>) {
+    let molecule = smiles("[H]C(F)(Cl)Br");
+    let points = vec![
+        hydrogen,
+        [0.0, 0.0, lift],
+        [1.35, 0.0, 0.0],
+        [-0.88, 1.53, 0.0],
+        [-0.97, -1.68, 0.0],
+    ];
+    (molecule, points)
+}
+
+#[test]
+fn a_hydrogen_added_to_a_flat_drawing_decides_no_configuration() {
+    for lift in [0.0, 0.03, 0.1, -0.1] {
+        for hydrogen in [[0.0, 0.0, 1.09], [0.0, 0.0, -1.09], [0.4, 0.3, 1.0]] {
+            let (molecule, points) = flat_halomethane(lift, hydrogen);
+            let read = from_coordinates(&molecule, &points);
+            assert_eq!(read.stereo_elements().count(), 0, "{lift} {hydrogen:?}");
+        }
+    }
+    // A real tetrahedron reads, its hydrogen opposite the three halogens.
+    let (molecule, points) = flat_halomethane(0.35, [0.0, 0.0, 1.44]);
+    assert_eq!(
+        from_coordinates(&molecule, &points)
+            .stereo_elements()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_secondary_phosphine_reads_its_hydrogen() {
+    // P with methyl, phenyl, H and a lone pair: the two other ligands alone
+    // do not place it.
+    let molecule = smiles("CP([H])c1ccccc1");
+    let mut points = embed(&molecule, &[]);
+    let neighbors = [points[0], points[2], points[3]];
+    let centroid = scale(
+        add(add(neighbors[0], neighbors[1]), neighbors[2]),
+        1.0 / 3.0,
+    );
+    // Push P out of its ligands' plane.
+    let normal = unit(cross(
+        sub(neighbors[1], neighbors[0]),
+        sub(neighbors[2], neighbors[0]),
+    ));
+    points[1] = add(centroid, scale(normal, 0.5));
+    let up = labels(&from_coordinates(&molecule, &points));
+    points[1] = add(centroid, scale(normal, -0.5));
+    let down = labels(&from_coordinates(&molecule, &points));
+    assert_eq!(up.len(), 1);
+    assert_ne!(up, down);
+}
+
+const CAGE_FAMILIES: &str = include_str!("../fixtures/stereo/cage_families.tsv");
+
+/// Every stereoisomer of each cage family, read from its SMILES or from its
+/// coordinates, with or without hydrogens, and read back from the written
+/// SMILES, has one canonical SMILES, and no two isomers share one.
+#[test]
+fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
+    let canonical = |molecule: &Molecule| {
+        let mut heavy = molecule.clone();
+        heavy.remove_hydrogens().unwrap();
+        heavy.perceive().unwrap();
+        kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical()).unwrap()
+    };
+    let mut forms: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
+    for line in CAGE_FAMILIES.lines() {
+        let [name, isomer, _hydrogens, source, coordinates] =
+            line.split('\t').collect::<Vec<_>>()[..]
+        else {
+            panic!("{line}");
+        };
+        let molecule = smiles(source);
+        let points: Vec<V> = coordinates
+            .split(';')
+            .map(|point| {
+                let xyz: Vec<f64> = point.split(',').map(|x| x.parse().unwrap()).collect();
+                [xyz[0], xyz[1], xyz[2]]
+            })
+            .collect();
+        let from_3d = canonical(&from_coordinates(&without_stereo(&molecule), &points));
+        let routes = forms.entry((name, isomer)).or_default();
+        routes.push(canonical(&molecule));
+        routes.push(canonical(&smiles(&from_3d)));
+        routes.push(from_3d);
+    }
+    let mut distinct = std::collections::BTreeSet::new();
+    for ((name, isomer), routes) in &forms {
+        assert_eq!(routes.len(), 6, "{name} {isomer}");
+        assert!(
+            routes.iter().all(|form| form == &routes[0]),
+            "{name} {isomer}: {routes:?}"
+        );
+        distinct.insert(routes[0].clone());
+    }
+    assert_eq!(forms.len(), 14);
+    assert_eq!(distinct.len(), forms.len());
+}
