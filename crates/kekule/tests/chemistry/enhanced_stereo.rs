@@ -241,11 +241,14 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
         ("o1:1,&1:4", 3),
         ("a:1,o1:4", 3),
     ] {
+        // SMILES interpretation already drops the central assertion where
+        // the arms' relationship makes it redundant, and cleanup agrees.
         let source = molecule(&format!("[C@]([C@H](F)Cl)([C@@H](F)Cl)(Br)I |{fields}|"));
+        assert_eq!(source.stereo_elements().count(), count, "{fields}");
         let mut edit = source.to_editor();
         let report =
             kekule::stereo::cleanup::cleanup_stereo(&mut edit, Default::default()).unwrap();
-        assert_eq!(report.removed_elements().len(), 3 - count, "{fields}");
+        assert!(report.removed_elements().is_empty(), "{fields}");
         let cleaned = edit.finish().unwrap();
         assert_eq!(cleaned.stereo_elements().count(), count);
         assert_eq!(

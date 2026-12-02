@@ -744,6 +744,80 @@ fn achiral_cages_read_from_3d_write_the_smiles_of_the_plain_molecule() {
     }
 }
 
+/// RDKit MMFF geometries, and the same with 0.03 Å of noise, of centers in
+/// three- and four-membered rings and strained cages, each with explicit
+/// hydrogens and without: name, variant, `H` or `heavy`, SMILES in
+/// coordinate order, coordinates.
+const STRAINED_CENTERS: &str = include_str!("../fixtures/stereo/strained_centers.tsv");
+
+#[test]
+fn strained_centers_read_from_3d_with_and_without_hydrogens() {
+    let mut forms: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
+    for line in STRAINED_CENTERS.lines() {
+        let [name, variant, hydrogens, source, coordinates] =
+            line.split('\t').collect::<Vec<_>>()[..]
+        else {
+            panic!("{line}");
+        };
+        let molecule = smiles(source);
+        let points: Vec<V> = coordinates
+            .split(';')
+            .map(|point| {
+                let xyz: Vec<f64> = point.split(',').map(|x| x.parse().unwrap()).collect();
+                [xyz[0], xyz[1], xyz[2]]
+            })
+            .collect();
+        let read = from_coordinates(&without_stereo(&molecule), &points);
+        let expected = labels(&molecule);
+        assert!(!expected.is_empty(), "{name} {variant} {hydrogens}");
+        assert_eq!(labels(&read), expected, "{name} {variant} {hydrogens}");
+        let mut heavy = read.clone();
+        heavy.remove_hydrogens().unwrap();
+        heavy.perceive().unwrap();
+        forms.entry((name, variant)).or_default().push(
+            kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical()).unwrap(),
+        );
+    }
+    assert_eq!(forms.len(), 60);
+    for ((name, variant), forms) in forms {
+        assert_eq!(forms.len(), 2, "{name} {variant}");
+        assert_eq!(forms[0], forms[1], "{name} {variant}");
+    }
+}
+
+/// A bicyclo[1.1.0]butane bridgehead lies outside the tetrahedron of its
+/// four ligands, so each three of them, read with the fourth opposite, need
+/// not agree; their arrangement still has one configuration.
+#[test]
+fn an_inverted_bridgehead_keeps_its_configuration() {
+    let line = STRAINED_CENTERS
+        .lines()
+        .find(|line| line.starts_with("bicyclobutane\tmmff\theavy"))
+        .unwrap();
+    let fields: Vec<&str> = line.split('\t').collect();
+    let molecule = smiles(fields[3]);
+    let points: Vec<V> = fields[4]
+        .split(';')
+        .map(|point| {
+            let xyz: Vec<f64> = point.split(',').map(|x| x.parse().unwrap()).collect();
+            [xyz[0], xyz[1], xyz[2]]
+        })
+        .collect();
+    let expected = labels(&molecule);
+    assert_eq!(expected.len(), 3);
+    assert_eq!(
+        labels(&from_coordinates(&without_stereo(&molecule), &points)),
+        expected
+    );
+    let mirrored = labels(&from_coordinates(
+        &without_stereo(&molecule),
+        &mirror(&points),
+    ));
+    for (focus, label) in &expected {
+        assert_ne!(&mirrored[focus], label, "{focus}");
+    }
+}
+
 #[test]
 fn quinine_keeps_its_five_configurations_from_3d() {
     let (read, points) = sdf(include_str!(

@@ -15,6 +15,7 @@ use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
 use perception::prepared;
+pub(crate) use perception::stereo_cleanup_plan;
 pub use perception::{
     cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchError,
     StereoSearchOptions,
@@ -1068,17 +1069,22 @@ pub(crate) fn coordinates_contradict(
 }
 
 /// The configuration of four tetrahedral carriers in `coordinates`, or
-/// `None` when the geometry does not define one.
+/// `None` when the geometry does not define one. Bond lengths and scale do
+/// not matter: the arrangement is read from unit bond directions.
 ///
-/// The center must lie at least [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the
-/// plane of every three of its atom carriers, measured on unit bond
-/// directions so that bond lengths and scale do not matter: an ideal
-/// tetrahedral center lies 19.5° out of that plane, a flat one 0°. Four atom
-/// carriers must also agree, each three giving the configuration with the
-/// fourth opposite them, and must be closer to tetrahedral than to square
-/// planar: the geometry index τ4 = (360° − α − β) / 141°, from the two
-/// largest bond angles, is at least 0.5. An implicit hydrogen or lone pair
-/// lies opposite the atom carriers.
+/// Four atom carriers give the configuration of their arrangement: the sign
+/// of the volume of the tetrahedron the four bond directions span. The
+/// center itself may lie outside that tetrahedron, as a bicyclo[1.1.0]butane
+/// bridgehead does. The arrangement must be closer to tetrahedral than to
+/// square planar, the geometry index τ4 = (360° − α − β) / 141° from the two
+/// largest bond angles being at least 0.5, and must span at least
+/// [`MINIMUM_TETRAHEDRAL_VOLUME_FRACTION`] of a regular tetrahedron's
+/// volume.
+///
+/// Three atom carriers and an implicit hydrogen or lone pair, which lies
+/// opposite them, give a configuration when the center lies at least
+/// [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the plane of the three: an ideal
+/// tetrahedral center lies 19.5° out of that plane, a flat one 0°.
 pub(crate) fn tetrahedral_orientation_at(
     coordinates: &dyn AtomPositionSource,
     center: AtomId,
@@ -1089,45 +1095,52 @@ pub(crate) fn tetrahedral_orientation_at(
         return None;
     }
     let mut points = [center_point; 4];
-    let mut atom_carriers = Vec::with_capacity(4);
     let mut directions = Vec::with_capacity(4);
     for (index, carrier) in carriers.iter().enumerate() {
         if let StereoCarrier::Atom(atom) = carrier {
             points[index] = coordinates.position_value(*atom)?;
-            atom_carriers.push(index);
             directions.push(normalized_direction(points[index] - center_point)?);
         }
     }
-    if directions.len() < 3 || (directions.len() == 4 && square_planar_side(&directions)) {
-        return None;
+    match directions[..] {
+        [first, second, third, fourth] => {
+            if square_planar_side(&directions) {
+                return None;
+            }
+            let volume = (first - fourth).cross(second - fourth).dot(third - fourth);
+            // A regular tetrahedron of unit bond directions spans 16 / (3√3).
+            let regular = 16.0 / (3.0 * 3f64.sqrt());
+            if volume.abs() < MINIMUM_TETRAHEDRAL_VOLUME_FRACTION * regular {
+                return None;
+            }
+            Some(if volume > 0.0 {
+                TetrahedralOrientation::Clockwise
+            } else {
+                TetrahedralOrientation::CounterClockwise
+            })
+        }
+        [first, second, third] => {
+            if out_of_plane_sine(first, second, third)?
+                < STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin()
+            {
+                return None;
+            }
+            let [first, second, third, fourth] = points;
+            tetrahedral_orientation_from_points([center_point, first, second, third, fourth])
+        }
+        _ => None,
     }
-    let minimum = STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin();
-    // Three atom carriers are read once; with four, each three are read with
-    // the omitted one taken as opposite them, as an implicit carrier is.
-    let readings = if directions.len() == 3 { 1 } else { 4 };
-    let mut orientation = None;
-    for omitted in 0..readings {
-        let triple: Vec<Vector3> = (0..directions.len())
-            .filter(|&k| readings == 1 || k != omitted)
-            .map(|k| directions[k])
-            .collect();
-        if out_of_plane_sine(triple[0], triple[1], triple[2])? < minimum {
-            return None;
-        }
-        let mut reading = points;
-        if readings == 4 {
-            reading[atom_carriers[omitted]] = center_point;
-        }
-        let [first, second, third, fourth] = reading;
-        let observed =
-            tetrahedral_orientation_from_points([center_point, first, second, third, fourth])?;
-        if orientation.is_some_and(|previous| previous != observed) {
-            return None;
-        }
-        orientation = Some(observed);
-    }
-    orientation
 }
+
+/// The smallest fraction of a regular tetrahedron's volume that four unit
+/// bond directions must span to define a configuration. Coplanar directions
+/// span none. Real centers span about 0.5 at the bridgeheads of
+/// bicyclo[1.1.0]butane, which lie outside their ligands' tetrahedron, 0.6
+/// and more in three- and four-membered rings, and 0.8 and more elsewhere,
+/// with force-field coordinates under 0.06 Å of noise taking off at most
+/// 0.15. A quarter keeps every such center and rejects arrangements whose
+/// four ligands crowd into one cone.
+pub(crate) const MINIMUM_TETRAHEDRAL_VOLUME_FRACTION: f64 = 0.25;
 
 /// The sine of the angle by which the origin lies out of the plane through
 /// the tips of three unit vectors, `None` when the tips are on one line.
@@ -1158,8 +1171,8 @@ fn square_planar_side(directions: &[Vector3]) -> bool {
 /// every pair of substituents across the bond agrees on, each pair read by
 /// [`double_bond_orientation_from_points`]. A substituent other than the
 /// endpoint's carrier, like an implicit hydrogen, is on its opposite side.
-fn double_bond_orientation_at(
-    mol: &Molecule,
+pub(crate) fn double_bond_orientation_at<L: SlotLiveness>(
+    mol: &Graph<L>,
     coordinates: &dyn AtomPositionSource,
     stereo: &DoubleBondStereo,
 ) -> Option<DoubleBondOrientation> {
@@ -1186,8 +1199,8 @@ fn double_bond_orientation_at(
 /// `read` takes `[left, right, left substituent, right substituent]`; a
 /// substituent other than its endpoint's carrier reverses its reading.
 /// `None` when a pair gives none or two pairs disagree.
-fn agreed_reading(
-    mol: &Molecule,
+fn agreed_reading<L: SlotLiveness>(
+    mol: &Graph<L>,
     coordinates: &dyn AtomPositionSource,
     (left, left_carrier): (AtomId, StereoCarrier),
     (right, right_carrier): (AtomId, StereoCarrier),
@@ -1393,7 +1406,7 @@ pub(crate) fn coordinates_are_planar(points: &[Point3]) -> bool {
 const COORDINATE_EPSILON: f64 = 1.0e-8;
 
 /// The smallest angle by which coordinates define a configuration: how far
-/// a tetrahedral center lies out of the plane of three of its neighbors, a
+/// a center with three atom neighbors lies out of their plane, a
 /// double bond's dihedral angle from 90°, an axis's from 0° and 180°, and a
 /// substituent from the line of its bond or axis. Coordinates closer to
 /// these degeneracies, as noise around a flat or twisted geometry is, give
@@ -1426,21 +1439,6 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     let (molecule, compaction) = mol.to_molecule();
     prepared(&molecule)
         .is_ok_and(|mol| nitrogen::lone_pair_is_stereogenic(&mol, compaction.atom(center)))
-}
-
-/// Whether a nitrogen's lone pair carries no configuration because the
-/// nitrogen inverts under the model of [`nitrogen_lone_pair_is_stereogenic`].
-/// Charged and radical nitrogen, which the model leaves unclassified, and a
-/// graph that cannot be perceived keep their assertions.
-pub(crate) fn nitrogen_lone_pair_inverts<L: SlotLiveness>(mol: &Graph<L>, center: AtomId) -> bool {
-    if mol
-        .atom(center)
-        .is_none_or(|atom| atom.element.symbol() != "N")
-    {
-        return false;
-    }
-    let (molecule, compaction) = mol.to_molecule();
-    prepared(&molecule).is_ok_and(|mol| nitrogen::lone_pair_inverts(&mol, compaction.atom(center)))
 }
 
 /// Whether a tetrahedral nitrogen center loses its configuration by

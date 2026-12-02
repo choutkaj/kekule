@@ -9,9 +9,9 @@ use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, SourceLocation, UnsupportedContent,
 };
 use crate::io::{
-    canonicalize_molecule_for_publication, has_specified_double_bond_stereo,
-    localize_source_aromatic_bonds, remove_unkept_source_stereo, NormalizationError,
-    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
+    canonicalize_molecule_for_publication, localize_source_aromatic_bonds,
+    remove_nonstereogenic_source_stereo, NormalizationError, NormalizationWarning,
+    SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::molecule::{
     Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
@@ -145,24 +145,29 @@ impl SmilesInterpretationReport {
         &self.created_stereo_elements
     }
 
-    /// Atoms, in atom order, whose `@` or `@@` asserts a configuration the
-    /// atom does not keep: a nitrogen that inverts, as in an open-chain amine
-    /// (`C[N@](CC)CCC`), or that exchanges its hydrogen, as a protonated
-    /// amine (`C[N@H+](CC)CCC`) does, outside a three-membered ring or a
-    /// bridgehead. The molecule omits the configuration, as Molfile
-    /// interpretation drops a wedge at such a nitrogen and coordinates give
-    /// it none; the mark stays in the [`SmilesDocument`].
+    /// Atoms, in atom order, whose `@` or `@@` asserts a configuration at an
+    /// atom that is no stereocenter: a nitrogen that inverts, as in an
+    /// open-chain amine (`C[N@](CC)CCC`), or exchanges its hydrogen, as a
+    /// protonated amine (`C[N@H+](CC)CCC`) does; a phosphate phosphorus
+    /// (`CO[P@](=O)(O)OC`); a bridgehead of an achiral cage, as of norbornane
+    /// (`C1C[C@@H]2CC[C@H]1C2`); or an atom with two equivalent ligands. The
+    /// rules are those of
+    /// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates).
+    /// The molecule omits the configuration, as Molfile interpretation drops
+    /// such a wedge and coordinates give it none; the mark stays in the
+    /// [`SmilesDocument`].
     pub fn omitted_tetrahedral_stereo(&self) -> &[AtomId] {
         &self.omitted_tetrahedral_stereo
     }
 
     /// Double bonds, in bond order, whose directional marks assert an E/Z
     /// configuration the bond cannot have: the bond is aromatic, or an
-    /// endpoint bears two identical terminal ligands, as the methyls of
-    /// `C/C(C)=C/C` do. No conformation's coordinates state such a
-    /// configuration, so the molecule omits it, as Molfile interpretation
-    /// omits one its coordinates give; the marks stay in the
-    /// [`SmilesDocument`].
+    /// endpoint bears two equivalent substituents, as the methyls of
+    /// `C/C(C)=C/C` or the ring branches of ethylidenecyclohexane
+    /// (`C/C=C1/CCCCC1`) do. No
+    /// conformation's coordinates state such a configuration, so the
+    /// molecule omits it, as Molfile interpretation omits one its coordinates
+    /// give; the marks stay in the [`SmilesDocument`].
     pub fn omitted_double_bond_stereo(&self) -> &[BondId] {
         &self.omitted_double_bond_stereo
     }
@@ -615,7 +620,7 @@ fn interpret_smiles_program_component(
         }
     }
 
-    let omitted_tetrahedral_stereo = add_smiles_tetrahedral_elements(
+    add_smiles_tetrahedral_elements(
         &mut editor,
         &source_to_atom,
         &component.tetrahedral,
@@ -648,11 +653,20 @@ fn interpret_smiles_program_component(
         unpaired_directional_bonds.len(),
         publication_report.warnings.len()
     );
-    let omitted_double_bond_stereo = omit_nonstereogenic_double_bond_stereo(
+    super::cx::install_stereo_groups(&mut editor, &source_to_atom, &component.groups)?;
+    let (mut omitted_tetrahedral_stereo, mut omitted_double_bond_stereo) = (Vec::new(), Vec::new());
+    for element in remove_nonstereogenic_source_stereo(
         &mut editor,
         &mut publication_report.created_stereo_elements,
-    );
-    super::cx::install_stereo_groups(&mut editor, &source_to_atom, &component.groups)?;
+    ) {
+        match element.kind {
+            StereoElementKind::Tetrahedral(stereo) => {
+                omitted_tetrahedral_stereo.push(stereo.center)
+            }
+            StereoElementKind::DoubleBond(stereo) => omitted_double_bond_stereo.push(stereo.bond),
+            _ => {}
+        }
+    }
     let (molecule, ids) = editor.finish_with_correspondence().map_err(|error| {
         interpret_error(
             DiagnosticKind::Chemistry,
@@ -714,24 +728,6 @@ fn interpret_smiles_program_component(
             unpaired_directional_bonds,
         },
     ))
-}
-
-/// Removes the E/Z that directional marks assert at double bonds that cannot
-/// have it, by the test Molfile interpretation and writing apply to
-/// coordinates ([`remove_unkept_source_stereo`]), and returns those bonds. A
-/// graph that cannot be perceived keeps every assertion, as Molfile keeps
-/// those of a graph outside the valence model.
-fn omit_nonstereogenic_double_bond_stereo(
-    editor: &mut MoleculeEditor,
-    created: &mut Vec<StereoElementId>,
-) -> Vec<BondId> {
-    if !has_specified_double_bond_stereo(editor) {
-        return Vec::new();
-    }
-    match crate::algorithms::locally_eligible_double_bonds(&editor.snapshot_keeping_ids()) {
-        Ok(e_z_double_bonds) => remove_unkept_source_stereo(editor, &e_z_double_bonds, created),
-        Err(_) => Vec::new(),
-    }
 }
 
 fn canonicalization_error_offset(
@@ -887,8 +883,7 @@ fn add_smiles_tetrahedral_elements(
     centers: &[PendingTetrahedral],
     carriers_by_center: &BTreeMap<usize, Vec<PendingStereoCarrier>>,
     offset: usize,
-) -> Result<Vec<AtomId>, FormatError> {
-    let mut omitted = Vec::new();
+) -> Result<(), FormatError> {
     for pending in centers {
         let Some(&center) = source_to_atom.get(&pending.center) else {
             continue;
@@ -913,14 +908,6 @@ fn add_smiles_tetrahedral_elements(
                 )
                 .with_source(error)
             })?;
-        let graph = editor.graph();
-        if carriers.contains(&StereoCarrier::ImplicitLonePair)
-            && crate::algorithms::nitrogen_lone_pair_inverts(graph, center)
-            || crate::algorithms::nitrogen_exchanges_hydrogen(graph, center, &carriers)
-        {
-            omitted.push(center);
-            continue;
-        }
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
                 TetrahedralStereo {
@@ -941,7 +928,7 @@ fn add_smiles_tetrahedral_elements(
                 .with_source(error)
             })?;
     }
-    Ok(omitted)
+    Ok(())
 }
 
 fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(

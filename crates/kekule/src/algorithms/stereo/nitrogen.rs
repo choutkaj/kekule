@@ -25,12 +25,6 @@ pub(super) fn lone_pair_is_stereogenic(mol: &Molecule, center: AtomId) -> bool {
     classified(mol, center) && inversion_is_blocked(mol, center)
 }
 
-/// Whether a nitrogen the model classifies inverts, so its lone pair carries
-/// no configuration. Charged and radical nitrogen stays outside the model.
-pub(super) fn lone_pair_inverts(mol: &Molecule, center: AtomId) -> bool {
-    classified(mol, center) && !inversion_is_blocked(mol, center)
-}
-
 /// A protonated amine (`R3NH+`, any hydrogen isotope) loses its configuration
 /// by deprotonation, inversion and reprotonation, so it keeps one only where
 /// the neutral amine's inversion is blocked.

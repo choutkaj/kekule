@@ -89,7 +89,13 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
 
 #[test]
 fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
-    let mut molecule = read_smiles("F[C@](CC)(CC)C[C@H](Cl)Br |&1:1,7|").unwrap();
+    // Deleting the propyl's end leaves an assertion at a center with two
+    // ethyls, which interpretation would have dropped.
+    let mut trimmed = read_smiles("F[C@](CC)(CCC)C[C@H](Cl)Br |&1:1,8|")
+        .unwrap()
+        .to_editor();
+    trimmed.delete_atom(AtomId::new(6)).unwrap();
+    let mut molecule = trimmed.finish().unwrap();
     molecule.perceive().unwrap();
     assert_eq!(
         molecule.stereo_elements().count(),

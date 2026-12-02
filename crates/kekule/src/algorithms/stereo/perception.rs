@@ -161,8 +161,8 @@ pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
 ///
 /// Terminal O, S, Se or Te ligands of a P, As, Sb, S, Se or Te center that
 /// differ only by a single or double bond, charge 0 or -1, and at most one
-/// hydrogen are one ligand, as proton transfer and resonance interchange
-/// them: phosphates, phosphonates, phosphinic and sulfinic acids and their
+/// hydrogen or metal are one ligand, as proton transfer, resonance and ionic
+/// metal bonds interchange them: phosphates, phosphonates, phosphinic and sulfinic acids and their
 /// anions have no stereocenter there, while phosphorothioates, isotope
 /// labels, sulfoxides and sulfinate esters keep theirs.
 ///
@@ -256,6 +256,25 @@ pub fn cleanup_stereo(
     editor: &mut MoleculeEditor,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoSearchError> {
+    let report = stereo_cleanup_plan(editor, options)?;
+    if !report.removed_elements.is_empty() {
+        let mut staged = editor.clone();
+        for &id in &report.removed_elements {
+            staged
+                .remove_stereo_element(id)
+                .expect("collected live stereo element");
+        }
+        *editor = staged;
+    }
+    Ok(report)
+}
+
+/// The assertions [`cleanup_stereo`] removes from `editor` and those it
+/// leaves unclassified, without changing the editor.
+pub(crate) fn stereo_cleanup_plan(
+    editor: &MoleculeEditor,
+    options: StereoSearchOptions,
+) -> Result<StereoCleanupReport, StereoSearchError> {
     let (snapshot, compaction) = editor.snapshot();
     let candidates = detect_stereo_candidates(&snapshot, options)?;
     let perceived = prepared(&snapshot)?;
@@ -286,16 +305,6 @@ pub fn cleanup_stereo(
             (!eligible).then_some(id)
         })
         .collect();
-    drop(perceived);
-    if !removed_elements.is_empty() {
-        let mut staged = editor.clone();
-        for &id in &removed_elements {
-            staged
-                .remove_stereo_element(id)
-                .expect("collected live stereo element");
-        }
-        *editor = staged;
-    }
     Ok(StereoCleanupReport {
         removed_elements,
         unclassified_elements,

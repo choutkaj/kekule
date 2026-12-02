@@ -2105,24 +2105,24 @@ fn smiles_aromatic_arsenic_round_trip() {
 }
 
 #[test]
-fn smiles_canonicalization_retains_supplied_nonstereogenic_assertions() {
-    // Only symmetry analysis shows these are not stereogenic: the ethyls and
-    // methyls are equivalent, and coordinates can state either configuration.
+fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
+    // The ethyls and the methyls are equivalent.
     for source in ["C/C=C(/CC)CC", "C[C@H](C)CC"] {
-        let mut molecule = read_smiles(source).unwrap();
-        perceive(&mut molecule).unwrap();
-        assert_eq!(molecule.stereo_elements().count(), 1, "{source}");
-        assert!(assigned_descriptors(&mut molecule).is_empty(), "{source}");
-        for options in [
-            smiles_api::SmilesWriteOptions::isomeric(),
-            smiles_api::SmilesWriteOptions::canonical(),
-        ] {
-            let written = smiles_api::write(&molecule, options).unwrap();
-            let mut restored = read_smiles(&written).unwrap();
-            perceive(&mut restored).unwrap();
-            assert_eq!(restored.stereo_elements().count(), 1, "{written}");
-            assert!(assigned_descriptors(&mut restored).is_empty(), "{written}");
-        }
+        let (molecule, report) = smiles_api::parse_str(source, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap()
+            .into_parts()
+            .unwrap();
+        assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
+        assert_eq!(
+            report.omitted_tetrahedral_stereo().len() + report.omitted_double_bond_stereo().len(),
+            1,
+            "{source}"
+        );
+        let written =
+            smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::isomeric()).unwrap();
+        assert!(!written.contains(['@', '/', '\\']), "{written}");
     }
 }
 

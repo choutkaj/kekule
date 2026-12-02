@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{
     atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint, compute_ring_membership,
-    coordinates_are_planar, double_bond_geometry_is_supported, double_bond_orientation_from_points,
-    tetrahedral_orientation_from_points, RingMembership, StereoValidationError,
+    coordinates_are_planar, double_bond_geometry_is_supported, tetrahedral_orientation_from_points,
+    RingMembership, StereoValidationError,
 };
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
@@ -184,6 +184,52 @@ pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph
     molecule.stereo_elements().any(|(_, element)| {
         matches!(&element.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
     })
+}
+
+/// Removes from `editor` and `created` every specified tetrahedral or
+/// double-bond configuration a source asserts where the molecule has no
+/// stereocenter or stereogenic double bond, by the rules of
+/// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates):
+/// a phosphate phosphorus, an inverting nitrogen, a norbornane bridgehead, a
+/// double bond with two equivalent substituents at one end. Such a
+/// configuration describes nothing, and keeping it would give one molecule
+/// several descriptors and canonical SMILES. Unknown configurations, axes
+/// and centers outside the stereo model stay, and so does every assertion
+/// of a graph the analysis cannot classify. Returns the removed elements in
+/// element order.
+pub(crate) fn remove_nonstereogenic_source_stereo(
+    editor: &mut MoleculeEditor,
+    created: &mut Vec<crate::stereo::StereoElementId>,
+) -> Vec<StereoElement> {
+    let specified = |element: &StereoElement| match &element.kind {
+        StereoElementKind::Tetrahedral(stereo) => stereo.orientation.is_some(),
+        StereoElementKind::DoubleBond(stereo) => stereo.orientation.is_some(),
+        _ => false,
+    };
+    if !editor
+        .stereo_elements()
+        .any(|(_, element)| specified(element))
+    {
+        return Vec::new();
+    }
+    let Ok(plan) = crate::algorithms::stereo_cleanup_plan(editor, Default::default()) else {
+        return Vec::new();
+    };
+    let mut removed = Vec::new();
+    for &id in plan.removed_elements() {
+        let element = editor
+            .stereo_element(id)
+            .expect("planned elements are live")
+            .clone();
+        if specified(&element) {
+            editor
+                .remove_stereo_element(id)
+                .expect("planned elements are live");
+            created.retain(|created| *created != id);
+            removed.push(element);
+        }
+    }
+    removed
 }
 
 /// Project canonical stereo elements into format-local Molfile bond marks.
@@ -1326,17 +1372,21 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
             })
             .collect::<Vec<_>>();
         let orientation = if unknown_marks.is_empty() {
-            let Some(points) = geometry.and_then(|geometry| {
-                Some([
-                    geometry.position_value(left)?,
-                    geometry.position_value(right)?,
-                    geometry.position_value(left_carrier)?,
-                    geometry.position_value(right_carrier)?,
-                ])
+            // Every pair of substituents across the bond must agree.
+            let Some(orientation) = geometry.and_then(|geometry| {
+                crate::algorithms::double_bond_orientation_at(
+                    molecule,
+                    geometry,
+                    &DoubleBondStereo {
+                        bond: mark.bond,
+                        left,
+                        right,
+                        left_carrier: StereoCarrier::Atom(left_carrier),
+                        right_carrier: StereoCarrier::Atom(right_carrier),
+                        orientation: None,
+                    },
+                )
             }) else {
-                continue;
-            };
-            let Some(orientation) = double_bond_orientation_from_points(points) else {
                 continue;
             };
             Some(orientation)

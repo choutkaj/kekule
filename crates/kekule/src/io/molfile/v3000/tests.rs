@@ -1245,11 +1245,6 @@ fn malformed_mol_v3000_fails_with_structured_kinds_and_lines() {
             (FailureStage::Parse, DiagnosticKind::InvalidReference, Some(11)),
         ),
         (
-            "unsupported atom stereo",
-            "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0 CFG=1\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
-            (FailureStage::Interpret, DiagnosticKind::Chemistry, Some(8)),
-        ),
-        (
             "unsupported bond type",
             "Bad\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0\nM  V30 2 C 1 0 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 8 1 2\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
             (FailureStage::Parse, DiagnosticKind::Unsupported, Some(12)),

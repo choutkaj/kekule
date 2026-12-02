@@ -43,14 +43,18 @@ impl AnalysisGraph {
             )));
         }
         // Terminal chalcogens that proton transfer and resonance interchange
-        // (a phosphate's `=O`, `-OH`, `-O⁻`) are one kind of vertex with one
-        // kind of bond, and their hydrogens are detached.
+        // (a phosphate's `=O`, `-OH`, `-O⁻`, `-O-Mg`) are one kind of vertex
+        // with one kind of bond, and their hydrogens and metals are detached.
+        let detached = |atom: AtomId| {
+            let element = mol.atom(atom).expect("live atom").element;
+            element.symbol() == "H" || element.is_metal()
+        };
         let mut interchangeable = vec![None; mol.graph.atom_slot_count()];
         for id in mol.atom_ids() {
             let mut heavy = mol
                 .neighbors(id)
                 .expect("live atom")
-                .filter(|&neighbor| mol.atom(neighbor).expect("live atom").element.symbol() != "H");
+                .filter(|&neighbor| !detached(neighbor));
             if let (Some(center), None) = (heavy.next(), heavy.next()) {
                 interchangeable[id.index()] = interchangeable_chalcogen(mol, center, id);
             }
@@ -74,9 +78,7 @@ impl AnalysisGraph {
             let (a, b) = (atoms[bond.a().index()], atoms[bond.b().index()]);
             let ends = [bond.a(), bond.b()].map(|atom| interchangeable[atom.index()].is_some());
             if ends.contains(&true) {
-                let hydrogen = [bond.a(), bond.b()]
-                    .map(|atom| mol.atom(atom).expect("live atom").element.symbol() == "H");
-                if !hydrogen.contains(&true) {
+                if ![bond.a(), bond.b()].iter().any(|&atom| detached(atom)) {
                     adjacency[a].push((b, 8));
                     adjacency[b].push((a, 8));
                 }

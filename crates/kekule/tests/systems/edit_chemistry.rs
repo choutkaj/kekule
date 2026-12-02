@@ -193,15 +193,15 @@ fn deleting_a_hydrogen_carrier_keeps_double_bond_stereo() {
 
 #[test]
 fn closing_a_ring_at_a_center_puts_the_new_neighbor_where_its_hydrogen_was() {
-    let source = topology("F[C@@H](Cl)CCC");
+    let source = topology("F[C@@H](Cl)C(C)CC");
     let mut editor = TopologyEditor::from_topology(source);
-    let (center, end) = (handle(&editor, 1), handle(&editor, 5));
+    let (center, end) = (handle(&editor, 1), handle(&editor, 6));
     editor.add_bond(center, end, BondOrder::Single).unwrap();
     let edited = editor.finish().unwrap();
     let mut ring = edited.instances().next().unwrap().molecule().clone();
     assert_eq!(ring.stereo_elements().count(), 1);
     ring.perceive().unwrap();
-    let mut expected = molecules("F[C@@]1(Cl)CCC1").pop().unwrap();
+    let mut expected = molecules("F[C@@]1(Cl)C(C)CC1").pop().unwrap();
     expected.perceive().unwrap();
     assert_eq!(canonical(&ring), canonical(&expected));
 }

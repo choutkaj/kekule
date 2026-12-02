@@ -612,3 +612,166 @@ fn a_wedge_at_a_protonated_amine_is_dropped_and_reported() {
         }]
     );
 }
+
+#[test]
+fn a_wedge_at_a_center_with_two_equivalent_ligands_is_dropped_and_reported() {
+    // Dimethyl(ethyl)phosphine oxide: its methyls are one ligand.
+    let atoms = [
+        ("P", 0.0, 0.0),
+        ("C", 0.0, 1.0),
+        ("C", 0.87, -0.5),
+        ("O", -0.87, -0.5),
+        ("C", 0.0, -1.0),
+        ("C", 0.87, -1.5),
+    ];
+    let bonds = [
+        (1, 2, 1, 1),
+        (1, 3, 1, 0),
+        (1, 4, 2, 0),
+        (1, 5, 1, 0),
+        (5, 6, 1, 0),
+    ];
+    let interpretation = interpret(&v2000(&atoms, &bonds, true));
+    assert_eq!(
+        interpretation
+            .molecules()
+            .next()
+            .unwrap()
+            .stereo_elements()
+            .count(),
+        0
+    );
+    let report = &interpretation.reports()[0];
+    let mapping = report.bond_mappings()[0];
+    assert_eq!(
+        report.issues(),
+        [MolfileInterpretIssue::StrayWedge {
+            bond: mapping.bond(),
+            location: mapping.location(),
+        }]
+    );
+}
+
+/// N-methyl-N-ethyl-2-phenylethylamine as RDKit writes it from 3D, with an
+/// atom parity and a hash at its nitrogen, protonated or not.
+fn amine_with_parity(protonated: bool) -> String {
+    format!(
+        "\n     RDKit          3D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000
+M  V30 BEGIN CTAB
+M  V30 COUNTS 12 12 0 0 0
+M  V30 BEGIN ATOM
+M  V30 1 C -2.871470 1.836613 0.556030 0
+M  V30 2 C -2.803581 0.477321 -0.064249 0
+M  V30 3 N -1.928204 -0.418900 0.697586 0 CFG=1{}
+M  V30 4 C -2.282188 -1.769913 0.414814 0
+M  V30 5 C -0.577674 -0.041360 0.478588 0
+M  V30 6 C 0.341977 -1.084319 -0.049855 0
+M  V30 7 C 1.693192 -0.433690 -0.189391 0
+M  V30 8 C 2.550682 -0.488268 0.893231 0
+M  V30 9 C 3.802186 0.103578 0.790911 0
+M  V30 10 C 4.181400 0.735743 -0.374634 0
+M  V30 11 C 3.316938 0.792085 -1.469352 0
+M  V30 12 C 2.077731 0.199813 -1.352400 0
+M  V30 END ATOM
+M  V30 BEGIN BOND
+M  V30 1 1 1 2
+M  V30 2 1 2 3
+M  V30 3 1 3 4 CFG=3
+M  V30 4 1 3 5
+M  V30 5 1 5 6
+M  V30 6 1 6 7
+M  V30 7 2 7 8
+M  V30 8 1 8 9
+M  V30 9 2 9 10
+M  V30 10 1 10 11
+M  V30 11 2 11 12
+M  V30 12 1 12 7
+M  V30 END BOND
+M  V30 END CTAB
+M  END
+",
+        if protonated { " CHG=1" } else { "" }
+    )
+}
+
+#[test]
+fn a_parity_at_an_amine_nitrogen_is_dropped_and_reported() {
+    // A protonated amine exchanges its hydrogen and a neutral one inverts,
+    // so neither the parity nor the hash marks a stereocenter.
+    for protonated in [true, false] {
+        let interpretation = interpret(&amine_with_parity(protonated));
+        let molecule = interpretation.molecules().next().unwrap();
+        assert_eq!(molecule.stereo_elements().count(), 0, "{protonated}");
+        let report = &interpretation.reports()[0];
+        let nitrogen = report.atom_mappings()[2];
+        let hash = report.bond_mappings()[2];
+        let issues = report.issues();
+        assert!(
+            issues.contains(&MolfileInterpretIssue::StrayParity {
+                atom: nitrogen.atom(),
+                location: nitrogen.location(),
+            }),
+            "{issues:?}"
+        );
+        assert!(
+            issues.contains(&MolfileInterpretIssue::StrayWedge {
+                bond: hash.bond(),
+                location: hash.location(),
+            }),
+            "{issues:?}"
+        );
+        assert!(issues
+            .iter()
+            .find(|issue| matches!(issue, MolfileInterpretIssue::StrayParity { .. }))
+            .unwrap()
+            .to_string()
+            .contains("marks no stereocenter"));
+    }
+}
+
+#[test]
+fn a_parity_at_a_phosphate_is_dropped_and_reported() {
+    // Ethyl methyl phosphate drawn flat, with a parity at its phosphorus.
+    let text = "phosphate\nkekule\n\n  0  0  0     0  0            999 V3000
+M  V30 BEGIN CTAB
+M  V30 COUNTS 7 6 0 0 1
+M  V30 BEGIN ATOM
+M  V30 1 C -2.5 0 0 0
+M  V30 2 O -1.25 0 0 0
+M  V30 3 P 0 0 0 0 CFG=1
+M  V30 4 O 0 1.25 0 0
+M  V30 5 O 0 -1.25 0 0
+M  V30 6 O 1.25 0 0 0
+M  V30 7 C 2.5 0 0 0
+M  V30 END ATOM
+M  V30 BEGIN BOND
+M  V30 1 1 1 2
+M  V30 2 1 2 3
+M  V30 3 2 3 4
+M  V30 4 1 3 5
+M  V30 5 1 3 6
+M  V30 6 1 6 7
+M  V30 END BOND
+M  V30 END CTAB
+M  END
+";
+    let interpretation = interpret(text);
+    assert_eq!(
+        interpretation
+            .molecules()
+            .next()
+            .unwrap()
+            .stereo_elements()
+            .count(),
+        0
+    );
+    let report = &interpretation.reports()[0];
+    let phosphorus = report.atom_mappings()[2];
+    assert_eq!(
+        report.issues(),
+        [MolfileInterpretIssue::StrayParity {
+            atom: phosphorus.atom(),
+            location: phosphorus.location(),
+        }]
+    );
+}

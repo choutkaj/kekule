@@ -1316,23 +1316,32 @@ the main branch migrates by the table under "From the SampleSet API".
 - Stereo perception no longer finds configurations a molecule cannot have
   ([stereo support](docs/stereo-support.md)):
   - The phosphorus of a phosphate, phosphonate or phosphinic acid and the
-    sulfur of a sulfinic acid, and their anions, are no stereocenters: their
-    terminal oxygens interchange. Phosphorothioates, sulfoxides and
+    sulfur of a sulfinic acid, their anions and metal salts, are no
+    stereocenters: their terminal oxygens interchange. Phosphorothioates, sulfoxides and
     sulfinate esters keep theirs. **Breaking:** dictionary components report
     their stated phosphate configurations as `StereoMismatch`.
   - A protonated amine (`R3NH+`) is a stereocenter only where its neutral
-    amine is. SMILES `@` and Molfile wedges at a nitrogen that inverts or
-    exchanges its hydrogen are dropped and reported
-    (`SmilesInterpretationReport::omitted_tetrahedral_stereo`,
-    `MolfileInterpretIssue::StrayWedge`).
+    amine is.
+  - SMILES `@`, Molfile wedges and V3000 `CFG` parities at an atom that is
+    no stereocenter, and SMILES E/Z marks at a double bond that is not
+    stereogenic, are dropped and reported
+    (`SmilesInterpretationReport::omitted_tetrahedral_stereo` and
+    `omitted_double_bond_stereo`, `MolfileInterpretIssue::StrayWedge` and
+    the new `StrayParity`), so one molecule has one canonical SMILES. A
+    `CFG` parity at an amine nitrogen no longer fails the record.
   - A bridgehead nitrogen is a stereocenter whatever its neighbors, so the
     nitrogens of Tröger's base keep their configurations from 3D.
   - Bridgeheads of achiral cages, such as quinuclidine, DABCO, norbornane,
     adamantane and cubane, are no stereocenters.
-  - Coordinates give no configuration to a center within 5° of planar or
-    closer to square planar than tetrahedral, to a double bond twisted
-    within 5° of 90°, or to an axis within 5° of planar, and every
-    substituent pair must agree. An asserted configuration then stands.
+  - A center with four atom neighbors takes the configuration of their
+    arrangement from 3D, so centers in small rings and inverted bridgeheads
+    read alike with and without explicit hydrogens. Coordinates give no
+    configuration to an arrangement spanning less than a quarter of a
+    regular tetrahedron or closer to square planar than tetrahedral, to a
+    center with three atom neighbors within 5° of their plane, to a double
+    bond twisted within 5° of 90°, or to an axis within 5° of planar, and
+    every substituent pair must agree, in Molfile drawings too. An asserted
+    configuration then stands.
   - Opt-in axis inference finds no axis at an end with two equivalent
     substituents, so biphenyl has none.
 - CIP ranking of ligands in mancude rings follows IUPAC P-92.1.4.4 for

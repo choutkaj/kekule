@@ -606,6 +606,16 @@ pub enum MolfileInterpretIssue {
         /// The source line of the bond.
         location: SourceLocation,
     },
+    /// A V3000 atom `CFG` parity marks no stereocenter, as one at a
+    /// phosphate phosphorus, an amine nitrogen, a norbornane bridgehead, or
+    /// an atom with two equivalent ligands does. The parity is dropped; the
+    /// source document keeps it.
+    StrayParity {
+        /// The atom with the parity.
+        atom: AtomId,
+        /// The source line of the atom.
+        location: SourceLocation,
+    },
     /// A wedge, hash, or wavy bond marks stereo at an atom that kekule
     /// cannot represent, such as an octahedral metal center or a phosphine
     /// bound to a metal by a coordination bond. The mark is dropped, so the
@@ -723,6 +733,10 @@ impl fmt::Display for MolfileInterpretIssue {
                 formatter,
                 "The stereo mark on the bond at {location} marks no stereocenter or axis. It \
                  is not read."
+            ),
+            Self::StrayParity { location, .. } => write!(
+                formatter,
+                "The parity of the atom at {location} marks no stereocenter. It is not read."
             ),
             Self::UnrepresentableStereo {
                 reason, location, ..
@@ -935,6 +949,7 @@ pub(crate) fn interpret_molfile_document(
             .copied();
         let mut editor = raw.editor;
         let mut contradicted_parities = Vec::new();
+        let mut stray_parities = Vec::new();
         let mut publication_report = canonicalize_molecule_for_publication(
             &mut editor,
             Some(&raw.geometry),
@@ -971,6 +986,7 @@ pub(crate) fn interpret_molfile_document(
                 &atom_cfg,
                 &raw.geometry,
                 &mut contradicted_parities,
+                &mut stray_parities,
             )?);
         // Coordinates specify the configurations of a conformation, so only a
         // drawing's wedges and parities depend on the chiral flag.
@@ -998,6 +1014,40 @@ pub(crate) fn interpret_molfile_document(
             );
         }
         install_molfile_stereo_groups(&mut editor, &raw.atom_map, document.stereo_groups())?;
+        // A wedge or parity at an atom that is no stereocenter asserts
+        // nothing. A drawn double bond is no assertion, so its removal is not
+        // reported.
+        for element in crate::io::remove_nonstereogenic_source_stereo(
+            &mut editor,
+            &mut publication_report.created_stereo_elements,
+        ) {
+            let StereoElementKind::Tetrahedral(stereo) = element.kind else {
+                continue;
+            };
+            let wedges = raw
+                .source_stereo
+                .iter()
+                .filter(|mark| {
+                    mark.from == stereo.center
+                        && matches!(
+                            mark.kind,
+                            crate::io::SourceStereoBondMarkKind::WedgeUp
+                                | crate::io::SourceStereoBondMarkKind::WedgeDown
+                                | crate::io::SourceStereoBondMarkKind::WedgeEither
+                        )
+                })
+                .map(|mark| NormalizationWarning::StrayWedge { bond: mark.bond })
+                .collect::<Vec<_>>();
+            if wedges.is_empty() {
+                stray_parities.extend(
+                    atom_cfg
+                        .iter()
+                        .filter(|(source, _, _)| raw.atom_map.get(source) == Some(&stereo.center))
+                        .map(|(_, _, location)| (stereo.center, *location)),
+                );
+            }
+            publication_report.warnings.extend(wedges);
+        }
         let (molecule, ids) = editor.finish_with_correspondence().map_err(|error| {
             interpret_error(
                 DiagnosticKind::Chemistry,
@@ -1128,6 +1178,12 @@ pub(crate) fn interpret_molfile_document(
                 location,
             }
         }));
+        warnings.extend(stray_parities.into_iter().map(|(atom, location)| {
+            MolfileInterpretIssue::StrayParity {
+                atom: ids.atom(atom).expect("warned atoms survive publication"),
+                location,
+            }
+        }));
         warnings.extend(raw.atom_map.iter().flat_map(|(staged, atom)| {
             implicit_charges
                 .get(staged)
@@ -1188,13 +1244,16 @@ pub(crate) fn interpret_molfile_document(
 
 /// Installs V3000 atom parities. A specified parity that contradicts the
 /// atom's 3D coordinates is skipped and recorded in `contradicted`, leaving the
-/// center to coordinate inference; flat drawings never contradict a parity.
+/// center to coordinate inference; flat drawings never contradict a parity. A
+/// parity at an atom without tetrahedral carriers is skipped and recorded in
+/// `stray`.
 fn install_v3000_atom_cfg(
     molecule: &mut MoleculeEditor,
     atom_map: &BTreeMap<AtomId, AtomId>,
     declarations: &[(AtomId, MolfileAtomParity, SourceLocation)],
     geometry: &dyn crate::io::AtomPositionSource,
     contradicted: &mut Vec<(AtomId, SourceLocation)>,
+    stray: &mut Vec<(AtomId, SourceLocation)>,
 ) -> Result<Vec<StereoElementId>, FormatError> {
     let mut created = Vec::new();
     for (source, parity, location) in declarations {
@@ -1204,13 +1263,12 @@ fn install_v3000_atom_cfg(
         let error = |kind, message: String| interpret_error_at(kind, *location, message);
         // Component remapping preserves atom-block order. CTfile parity uses
         // that order, except hydrogen (explicit or omitted) is numbered last.
-        let carriers =
-            crate::io::source_tetrahedral_carriers(molecule, center).ok_or_else(|| {
-                error(
-                    DiagnosticKind::Chemistry,
-                    "The atom's V3000 CFG needs four tetrahedral neighbors.".into(),
-                )
-            })?;
+        // A parity at an atom without tetrahedral carriers, as at an
+        // inverting or protonated amine nitrogen, marks no stereocenter.
+        let Some(carriers) = crate::io::source_tetrahedral_carriers(molecule, center) else {
+            stray.push((center, *location));
+            continue;
+        };
         let mut orientation = match parity {
             MolfileAtomParity::Odd => Some(TetrahedralOrientation::CounterClockwise),
             MolfileAtomParity::Even => Some(TetrahedralOrientation::Clockwise),
