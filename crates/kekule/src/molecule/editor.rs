@@ -454,12 +454,17 @@ impl MoleculeEditor {
         Ok(id)
     }
 
-    /// Deletes an atom and its bonds, removing every stereo element that
-    /// references the atom and those its deleted bonds invalidate. See
-    /// [`Self::pruned_stereo_elements`].
+    /// Deletes an atom and its bonds. At a neighbor it joins by a single
+    /// bond, a stereo element that names it as a carrier, and no implicit
+    /// hydrogen there yet, names the implicit hydrogen it leaves instead, so
+    /// `F[C@](C)(Cl)CC` without its methyl is `F[C@H](Cl)CC`; the check after
+    /// the edits removes it when the neighbor holds no such hydrogen then.
+    /// Every other element that references the atom, and those its deleted
+    /// bonds invalidate, are removed. See [`Self::pruned_stereo_elements`].
     pub fn delete_atom(&mut self, atom: AtomId) -> Result<Atom, MoleculeError> {
         self.graph.require_atom(atom)?;
         self.take_stereo_baseline();
+        self.hand_places_to_implicit_hydrogens(atom);
         let incident = self.graph.adjacency[atom.index()].clone();
         for bond in incident {
             self.delete_bond(bond)?;
@@ -537,6 +542,42 @@ impl MoleculeEditor {
             self.set_stereo_element_unchecked(id, element);
         }
         self.prune_invalid_stereo_at([a, b], bond);
+        Ok(bond)
+    }
+
+    /// Bonds `parent` to a new neighbor `atom` with a single bond that takes
+    /// a place in the parent's stereo: that of `replaced`, an explicit
+    /// hydrogen the caller deletes next, or else of an implicit hydrogen, or
+    /// else of a lone pair. The stereo is written without validation, since
+    /// the replaced hydrogen is still bonded; the check after the edits
+    /// judges the result.
+    pub(crate) fn add_single_bond_in_place(
+        &mut self,
+        parent: AtomId,
+        atom: AtomId,
+        replaced: Option<AtomId>,
+    ) -> Result<BondId, MoleculeError> {
+        self.graph.require_atom(parent)?;
+        self.graph.require_atom(atom)?;
+        let replacements = match replaced {
+            Some(hydrogen) => {
+                self.carrier_replacements(parent, StereoCarrier::Atom(hydrogen), atom)
+            }
+            None => {
+                let replacements =
+                    self.carrier_replacements(parent, StereoCarrier::ImplicitHydrogen, atom);
+                if replacements.is_empty() {
+                    self.carrier_replacements(parent, StereoCarrier::ImplicitLonePair, atom)
+                } else {
+                    replacements
+                }
+            }
+        };
+        self.take_stereo_baseline();
+        let bond = self.add_bond_unpruned(parent, atom, BondOrder::Single)?;
+        for (id, element) in replacements {
+            self.set_stereo_element_unchecked(id, element);
+        }
         Ok(bond)
     }
 

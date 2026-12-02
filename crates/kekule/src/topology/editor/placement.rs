@@ -764,8 +764,8 @@ impl TopologyEditor {
 
 /// Bonds `parent` to `atom` in `draft`. A single bond takes the place of
 /// `replaced`, an explicit hydrogen of the parent about to be deleted, or
-/// else of an implicit hydrogen in the parent's represented stereo; another
-/// order prunes the stereo it invalidates.
+/// else of an implicit hydrogen, or else of a lone pair, in the parent's
+/// represented stereo; another order prunes the stereo it invalidates.
 fn bond_in_place_of_hydrogen(
     draft: &mut crate::molecule::MoleculeEditor,
     parent: AtomId,
@@ -776,40 +776,5 @@ fn bond_in_place_of_hydrogen(
     if order != BondOrder::Single {
         return draft.add_bond(parent, atom, order);
     }
-    // The new atom takes over a hydrogen's stereo role below, so insert
-    // without pruning.
-    let bond = draft.add_bond_unpruned(parent, atom, order)?;
-    let from = replaced.map_or(StereoCarrier::ImplicitHydrogen, StereoCarrier::Atom);
-    let replacements = draft
-        .stereo_elements()
-        .filter_map(|(id, element)| {
-            let mut element = element.clone();
-            let mut changed = false;
-            let mut swap = |owner: AtomId, carrier: &mut StereoCarrier| {
-                if owner == parent && *carrier == from && !changed {
-                    *carrier = StereoCarrier::Atom(atom);
-                    changed = true;
-                }
-            };
-            match &mut element.kind {
-                StereoElementKind::Tetrahedral(stereo) => {
-                    let center = stereo.center;
-                    stereo.carriers.iter_mut().for_each(|c| swap(center, c));
-                }
-                StereoElementKind::DoubleBond(stereo) => {
-                    swap(stereo.left, &mut stereo.left_carrier);
-                    swap(stereo.right, &mut stereo.right_carrier);
-                }
-                StereoElementKind::Axis(_) => {}
-            }
-            changed.then_some((id, element))
-        })
-        .collect::<Vec<_>>();
-    // The replaced hydrogen is still bonded until it is deleted, so the new
-    // carrier is written without validation, as hydrogen collapse does;
-    // publication validates the result.
-    for (id, element) in replacements {
-        draft.set_stereo_element_unchecked(id, element);
-    }
-    Ok(bond)
+    draft.add_single_bond_in_place(parent, atom, replaced)
 }

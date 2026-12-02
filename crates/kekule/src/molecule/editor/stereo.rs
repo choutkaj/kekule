@@ -333,20 +333,24 @@ impl MoleculeEditor {
     /// - Its implicit-hydrogen carriers no longer match their atoms'
     ///   implicit hydrogens, as a center left with no hydrogen for its
     ///   implicit-hydrogen carrier.
-    /// - It was a stereo focus, or undecided, before, and is not now: the
-    ///   local candidate rules refuse it with its carriers, as a carbinol
-    ///   carbon made a carbonyl or an alkene end made the middle of an
-    ///   allene, or the full symmetry analysis proves it degenerate, as the
-    ///   center of hexan-3-ol made pentan-3-ol, however far from it the
-    ///   edit was.
+    /// - It was a stereo focus, or undecided, before, and is not now: a
+    ///   focus atom is in no valence state its element and charge allow, as
+    ///   a carbinol carbon whose C–O bond was made double keeping its
+    ///   hydrogen; the local candidate rules refuse it with its carriers, as
+    ///   a carbinol carbon made a carbonyl or an alkene end made the middle
+    ///   of an allene; or the full symmetry analysis proves it degenerate,
+    ///   as the center of hexan-3-ol made pentan-3-ol, however far from it
+    ///   the edit was.
     ///
     /// An element the rules refused before the edits stays, so an edit never
     /// removes stereo for reasons that have nothing to do with it, and so
-    /// does one an edit leaves undecided: while the draft's valence cannot be
-    /// perceived, or its focus atom is in no valence state its element and
-    /// charge allow, as a sulfoxide whose S=O bond was made single before the
-    /// charges that make it a sulfonium. Elements added since the last check,
-    /// and axes, are left to the checks of graph edits.
+    /// does one while the draft's valence cannot be perceived. Elements
+    /// added since the last check, and axes, are left to the checks of graph
+    /// edits. Edits between two checks are not judged one by one, so a
+    /// conversion that passes through a state outside the allowed valences,
+    /// as a sulfoxide whose S=O bond is made single before the charges that
+    /// make it a sulfonium, keeps its stereo when it is complete at the
+    /// check.
     ///
     /// [`Self::finish`], [`Self::try_finish`], and
     /// [`Self::take_pruned_stereo_elements`] run it first, and
@@ -428,17 +432,18 @@ impl MoleculeEditor {
             molecule = editor.snapshot().0;
         }
         let after = crate::algorithms::stereo_standing(&molecule, &dense);
-        let mut degenerate = Vec::new();
+        let lost = |standing| matches!(standing, Standing::Degenerate | Standing::OutsideValence);
+        let mut refused = Vec::new();
         for (&id, standing) in ids.iter().zip(after) {
             match standing {
                 Standing::Unrepresentable => check.removed.push(id),
-                Standing::Degenerate => degenerate.push(id),
-                Standing::Stereogenic | Standing::Undecided => {}
+                standing if lost(standing) => refused.push(id),
+                _ => {}
             }
         }
-        // A degenerate element goes when it was not degenerate before.
+        // A refused element goes when it was not refused before.
         let (before_molecule, before_compaction) = baseline.to_molecule();
-        let held = degenerate
+        let held = refused
             .into_iter()
             .filter_map(|id| {
                 let dense = before_compaction
@@ -452,9 +457,9 @@ impl MoleculeEditor {
             let dense = held.iter().map(|(_, dense)| *dense).collect::<Vec<_>>();
             let before = crate::algorithms::stereo_standing(&before_molecule, &dense);
             check.removed.extend(
-                held.iter().zip(before).filter_map(|((id, _), before)| {
-                    (before != Standing::Degenerate).then_some(*id)
-                }),
+                held.iter()
+                    .zip(before)
+                    .filter_map(|((id, _), before)| (!lost(before)).then_some(*id)),
             );
         }
         check.removed.sort_unstable();
@@ -502,6 +507,61 @@ impl MoleculeEditor {
                 Some((id, traded(element, had, holds)))
             })
             .collect()
+    }
+
+    /// Before `atom` is deleted: at each neighbor it joins by a single bond,
+    /// the stereo that names it as a carrier, and names no implicit hydrogen
+    /// there yet, names the implicit hydrogen that takes its place instead,
+    /// as a substituent deleted from a center leaves a hydrogen in its
+    /// place. The check after the edits removes the element when the
+    /// neighbor holds no such hydrogen then, or when the hydrogen makes it
+    /// degenerate; a second carrier deleted at the same neighbor prunes it.
+    pub(super) fn hand_places_to_implicit_hydrogens(&mut self, atom: AtomId) {
+        let graph = &self.graph;
+        let single = |neighbor: AtomId| {
+            graph
+                .bond_between(atom, neighbor)
+                .and_then(|bond| graph.bond(bond))
+                .is_some_and(|bond| bond.order == BondOrder::Single)
+        };
+        let deleted = StereoCarrier::Atom(atom);
+        let replacements = graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                let mut element = element.clone();
+                let mut changed = false;
+                match &mut element.kind {
+                    StereoElementKind::Tetrahedral(stereo) => {
+                        if single(stereo.center)
+                            && !stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
+                        {
+                            for carrier in &mut stereo.carriers {
+                                if *carrier == deleted {
+                                    *carrier = StereoCarrier::ImplicitHydrogen;
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                    StereoElementKind::DoubleBond(stereo) => {
+                        for (end, carrier) in [
+                            (stereo.left, &mut stereo.left_carrier),
+                            (stereo.right, &mut stereo.right_carrier),
+                        ] {
+                            if *carrier == deleted && single(end) {
+                                *carrier = StereoCarrier::ImplicitHydrogen;
+                                changed = true;
+                            }
+                        }
+                    }
+                    StereoElementKind::Axis(_) => {}
+                }
+                changed.then_some((id, element))
+            })
+            .collect::<Vec<_>>();
+        for (id, element) in replacements {
+            self.set_stereo_element_unchecked(id, element);
+        }
     }
 
     /// Keeps the draft as it is before a chemistry edit, as the baseline the

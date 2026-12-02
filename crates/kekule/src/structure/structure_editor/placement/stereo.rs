@@ -34,9 +34,10 @@ impl StructureEditor {
     }
 
     /// Of `directions`, unit directions from `atom`, those along which a new
-    /// atom that takes the place of its implicit hydrogen realizes its
-    /// stored configuration ([`Self::center_to_realize`]), in their order;
-    /// all of them when there is none to realize. When none does and the
+    /// atom that takes the place of its `taken` carrier, an implicit hydrogen
+    /// or a lone pair, realizes its stored configuration
+    /// ([`Self::center_to_realize`]), in their order; all of them when there
+    /// is none to realize or it has no such carrier. When none does and the
     /// atom's neighbors lie in one plane with it, as a center drawn flat,
     /// the directions mirrored through that plane are tried.
     ///
@@ -47,11 +48,12 @@ impl StructureEditor {
         &self,
         atom: EditAtomId,
         directions: Vec<Vector3>,
+        taken: CenterCarrier,
     ) -> Result<Vec<Vector3>, PlacementError> {
         let point = |other: EditAtomId| self.point(other);
         let Some(stored) = self
             .center_to_realize(atom, point)?
-            .filter(names_implicit_hydrogen)
+            .filter(|stored| stored.carriers.contains(&taken))
         else {
             return Ok(directions);
         };
@@ -61,7 +63,7 @@ impl StructureEditor {
                 .iter()
                 .copied()
                 .filter(|direction| {
-                    configuration(&stored, center, point, Some(center + *direction))
+                    configuration(&stored, center, point, Some((taken, center + *direction)))
                         == Some(stored.orientation)
                 })
                 .collect::<Vec<_>>()
@@ -91,21 +93,21 @@ impl StructureEditor {
     }
 }
 
-/// The configuration of `stored` around `center`, its atoms at `point`, and
-/// the atom that takes its implicit hydrogen's place at `hydrogen`; `None`
-/// when the points leave it undecided. An implicit hydrogen without a point
-/// and a lone pair stand at the center, which has the sign of a ligand
-/// opposite the others.
+/// The configuration of `stored` around `center`, its atoms at `point`,
+/// and with `placed`, the atom that takes the place of its implicit
+/// hydrogen or lone pair at a point; `None` when the points leave it
+/// undecided. An implicit hydrogen or lone pair without a point stands at
+/// the center, which has the sign of a ligand opposite the others.
 pub(super) fn configuration(
     stored: &StoredCenter,
     center: Point3,
     point: impl Fn(EditAtomId) -> Point3,
-    hydrogen: Option<Point3>,
+    placed: Option<(CenterCarrier, Point3)>,
 ) -> Option<TetrahedralOrientation> {
-    let [a, b, c, d] = stored.carriers.map(|carrier| match carrier {
-        CenterCarrier::Atom(atom) => point(atom),
-        CenterCarrier::ImplicitHydrogen => hydrogen.unwrap_or(center),
-        CenterCarrier::ImplicitLonePair => center,
+    let [a, b, c, d] = stored.carriers.map(|carrier| match (carrier, placed) {
+        (CenterCarrier::Atom(atom), _) => point(atom),
+        (carrier, Some((taken, at))) if carrier == taken => at,
+        _ => center,
     });
     tetrahedral_orientation_from_points([center, a, b, c, d])
 }
@@ -118,12 +120,8 @@ pub(super) fn contradicts(
     point: impl Fn(EditAtomId) -> Point3,
     hydrogen: Option<Point3>,
 ) -> bool {
-    configuration(stored, center, point, hydrogen).is_some_and(|found| found != stored.orientation)
-}
-
-/// Whether `stored` names an implicit hydrogen.
-pub(super) fn names_implicit_hydrogen(stored: &StoredCenter) -> bool {
-    stored.carriers.contains(&CenterCarrier::ImplicitHydrogen)
+    let placed = hydrogen.map(|at| (CenterCarrier::ImplicitHydrogen, at));
+    configuration(stored, center, point, placed).is_some_and(|found| found != stored.orientation)
 }
 
 /// The unit normal of the plane through `center` that holds every point of

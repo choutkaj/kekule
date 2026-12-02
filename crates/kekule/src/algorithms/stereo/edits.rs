@@ -22,9 +22,12 @@ pub(crate) enum Standing {
     /// Its implicit-hydrogen carriers do not match the hydrogens of their
     /// atoms, so the molecule cannot hold it.
     Unrepresentable,
-    /// The molecule is in a state that says nothing yet, as in the middle of
-    /// a conversion: its valence cannot be perceived, or a focus atom is in
-    /// no valence state its element and charge allow.
+    /// A focus atom is in no valence state its element and charge allow, as
+    /// in the middle of a conversion.
+    OutsideValence,
+    /// The valence of the molecule cannot be perceived, though the focus
+    /// atoms are within their allowed valences, so its chemistry says
+    /// nothing yet.
     Undecided,
 }
 
@@ -33,8 +36,9 @@ pub(crate) enum Standing {
 ///
 /// An element is [`Standing::Unrepresentable`] when its implicit-hydrogen
 /// carriers do not match their atoms' implicit hydrogens, else
-/// [`Standing::Undecided`] when the valence of `mol` cannot be perceived or a
-/// focus atom is outside its allowed valences. Otherwise it is
+/// [`Standing::OutsideValence`] when a focus atom is outside its allowed
+/// valences, else [`Standing::Undecided`] when the valence of `mol` cannot be
+/// perceived. Otherwise it is
 /// [`Standing::Degenerate`] when the local candidate rules no longer admit it
 /// with its own carriers: a tetrahedral element needs its center's local
 /// carriers ([`tetrahedral_carriers`]: ligand directions, at most one
@@ -60,9 +64,16 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
         })
         .collect::<Vec<_>>();
     let Ok(perceived) = prepared(mol) else {
-        for value in &mut standing {
+        // Valence that cannot be perceived decides nothing, unless a focus
+        // atom is the one outside its allowed valences.
+        for (value, &id) in standing.iter_mut().zip(elements) {
             if *value == Standing::Stereogenic {
-                *value = Standing::Undecided;
+                let element = mol.stereo_element(id).expect("a live element");
+                *value = if foci_within_valence(mol, element) {
+                    Standing::Undecided
+                } else {
+                    Standing::OutsideValence
+                };
             }
         }
         return standing;
@@ -75,7 +86,7 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
         }
         let element = perceived.stereo_element(id).expect("a live element");
         standing[index] = if !foci_within_valence(perceived, element) {
-            Standing::Undecided
+            Standing::OutsideValence
         } else if !locally_eligible(perceived, element) {
             Standing::Degenerate
         } else {

@@ -289,7 +289,8 @@ impl StructureEditor {
             if implicit[end] > 0 {
                 let free = self.free_directions(ends[end], BondOrder::Single)?;
                 // A center drawn flat offers the side its stereo requires.
-                let free = match self.realizing_directions(ends[end], free.clone()) {
+                let taken = crate::topology::CenterCarrier::ImplicitHydrogen;
+                let free = match self.realizing_directions(ends[end], free.clone(), taken) {
                     Err(PlacementError::StereoPlacement { .. }) => free,
                     found => found?,
                 };

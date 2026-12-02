@@ -15,8 +15,8 @@ use crate::structure::placement::{
 };
 use crate::structure::Positions;
 use crate::topology::edit::{EditAtomId, EditResidueId};
-use crate::topology::AtomSiteMetadata;
 use crate::topology::DraftHydrogenError;
+use crate::topology::{AtomSiteMetadata, CenterCarrier};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -176,7 +176,11 @@ impl StructureEditor {
                     return Err(PlacementError::NoFreePosition { atom });
                 }
                 if count == 1 {
-                    directions = self.realizing_directions(atom, directions)?;
+                    directions = self.realizing_directions(
+                        atom,
+                        directions,
+                        CenterCarrier::ImplicitHydrogen,
+                    )?;
                 }
                 let length = bond_length(self.element(atom), hydrogen, BondOrder::Single)?;
                 let center = self.point(atom);
@@ -671,12 +675,15 @@ impl StructureEditor {
                     .filter(|toward| toward.is_finite())
                     .ok_or(PlacementError::InvalidDirection)?;
                 let mut directions = self.free_directions(parent, order)?;
-                // A single bond takes the place of an implicit hydrogen.
-                if order == BondOrder::Single
-                    && !directions.is_empty()
-                    && self.topology.materializable_hydrogens(parent)?.0 > 0
-                {
-                    directions = self.realizing_directions(parent, directions)?;
+                // A single bond takes the place of an implicit hydrogen, or
+                // else of a lone pair.
+                if order == BondOrder::Single && !directions.is_empty() {
+                    let taken = if self.topology.materializable_hydrogens(parent)?.0 > 0 {
+                        CenterCarrier::ImplicitHydrogen
+                    } else {
+                        CenterCarrier::ImplicitLonePair
+                    };
+                    directions = self.realizing_directions(parent, directions, taken)?;
                 }
                 let direction = directions
                     .into_iter()
