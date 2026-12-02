@@ -1315,7 +1315,8 @@ the main branch migrates by the table under "From the SampleSet API".
   depends on the drawn Kekulé structure or charge position. An exocyclic
   double bond, such as a lactam or ring ketone C=O, no longer makes its ring
   atom mancude: its duplicate is the real oxygen, which reverses wrong
-  labels next to rings such as 2H-azepin-2-one.
+  labels next to rings such as 2H-azepin-2-one. `CipPerception::REVISION`
+  rises to 2.
 
 ### From the SampleSet API
 
