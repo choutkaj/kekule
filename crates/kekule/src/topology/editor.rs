@@ -1271,6 +1271,68 @@ impl TopologyEditor {
         Ok(())
     }
 
+    /// Replaces the stereo of one intact source instance with `molecule`'s:
+    /// its stereo elements and its enhanced stereo groups, with their
+    /// members. `molecule` must have the instance molecule's atoms and bonds,
+    /// in the same order and with the same IDs: typically that molecule after
+    /// a stereo-only edit such as
+    /// [`state_coordinate_stereo`](crate::stereo::coordinates::state_coordinate_stereo)
+    /// or [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo).
+    ///
+    /// The instance keeps what
+    /// [`replace_source_instance_stereo_elements`](Self::replace_source_instance_stereo_elements)
+    /// keeps, except stereo element and group IDs, which follow `molecule`'s
+    /// order. Call on a fresh editor before structural edits to this
+    /// instance; it may be repeated, and other instances may still be edited
+    /// normally. Atomic on error.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidSourceInstance`] when the draft has no
+    /// source, `instance` is not a source instance, it was already edited, or
+    /// `molecule`'s atoms or bonds differ from it;
+    /// [`TopologyEditError::InvalidSourceAtom`] when its atoms were deleted;
+    /// [`TopologyEditError::Molecule`] or [`TopologyEditError::Publication`]
+    /// when the stereo is invalid.
+    pub fn replace_source_instance_stereo_from(
+        &mut self,
+        instance: MoleculeInstanceId,
+        molecule: &Molecule,
+    ) -> Result<(), TopologyEditError> {
+        let group = self.intact_source_group(instance)?;
+        let mut draft = self.molecule(group).to_editor();
+        if !draft.graph().atoms().eq(molecule.atoms())
+            || !draft.graph().bonds().eq(molecule.bonds())
+        {
+            return Err(TopologyEditError::InvalidSourceInstance(instance));
+        }
+        let groups = draft.stereo_groups().map(|(id, _)| id).collect::<Vec<_>>();
+        for id in groups {
+            draft.remove_stereo_group(id)?;
+        }
+        let ids = draft.stereo_element_ids().collect::<Vec<_>>();
+        for id in ids {
+            draft.remove_stereo_element(id)?;
+        }
+        let mut added = std::collections::BTreeMap::new();
+        for (id, element) in molecule.stereo_elements() {
+            let element = crate::stereo::StereoElement::new(element.kind.clone());
+            added.insert(id, draft.add_stereo_element(element)?);
+        }
+        for (_, stereo_group) in molecule.stereo_groups() {
+            draft.add_stereo_group(crate::stereo::StereoGroup {
+                kind: stereo_group.kind,
+                members: stereo_group.members.iter().map(|id| added[id]).collect(),
+            })?;
+        }
+        draft.validate()?;
+        // Stereo leaves the graph, so the class and instance properties stay
+        // (the group is not marked changed).
+        self.group_mut(group).chemistry = GroupChemistry::Draft(Box::new(draft));
+        self.changed();
+        Ok(())
+    }
+
     /// The group of a source instance no structural edit has changed yet,
     /// whose molecule-local IDs are still the source's.
     fn intact_source_group(

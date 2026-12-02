@@ -133,6 +133,14 @@ stored center — adding its hydrogen, attaching in its hydrogen's or lone
 pair's place, fusing a ring, settling — realizes
 the stored configuration where the placement decides it, as at a center drawn
 flat; a configuration the coordinates already contradict stays as found.
+`cleanup_stereo` removes, and reports, the stored assertions the full
+symmetry analysis proves non-stereogenic, such as the center of 3-pentanol
+stated through an editor, and a group keeps its other members.
+`state_coordinate_stereo` restates stored stereo as coordinates show it and
+keeps every assertion and group: an ungrouped or absolute element they
+contradict is inverted, a relative group's members invert together or the
+group is reported, and each focus left unasserted that they define gains an
+absolute element.
 Enhanced stereo groups
 belong to a connected molecule: splitting a correlated group across components
 is rejected at publication, while absolute memberships may split. Formats that

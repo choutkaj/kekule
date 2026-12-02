@@ -409,6 +409,19 @@ the main branch migrates by the table under "From the SampleSet API".
   users. Molfile issues name atoms and bonds by source line, and XYZ
   issues number atoms from 1 in file order. `ChargesSeparated` gains the
   acceptor's line, `acceptor_location`.
+- `stereo::coordinates::state_coordinate_stereo` restates a molecule's
+  stored stereo as coordinates show it, keeping every assertion and enhanced
+  stereo group: an ungrouped or absolute element they contradict is
+  inverted, a relative group's members invert together, and each focus left
+  unasserted that they define gains an ungrouped element.
+  `CoordinateStereoStatement` lists the inverted and created elements and the
+  relative groups whose relationship the coordinates contradict, which stay
+  as stored.
+- `TopologyEditor::replace_source_instance_stereo_from` and
+  `StructureEditor::replace_source_instance_stereo_from` give an intact
+  source instance the stereo elements and enhanced stereo groups of its
+  molecule after a stereo-only edit, such as `state_coordinate_stereo` or
+  `cleanup_stereo`; the molecule's atoms and bonds must be the instance's.
 - `TopologyEditor::replace_source_instance_stereo_elements` and
   `StructureEditor::replace_source_instance_stereo_elements` replace listed
   stereo elements of an intact source instance in place, validated as

@@ -1882,3 +1882,114 @@ fn owner_only_topology_edits_publish_a_new_topology() {
     );
     assert_eq!(source.properties().owner().get(&key("note")), None);
 }
+
+#[test]
+fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
+    use kekule::stereo::coordinates::{infer_coordinate_stereo, state_coordinate_stereo};
+    let molecule = grouped_stereo_molecule();
+    let points = (0..molecule.atom_count())
+        .map(|index| {
+            let t = index as f64;
+            Point3::new(
+                1.5 * t + (1.3 * t).sin(),
+                1.7 * (2.1 * t).cos(),
+                1.9 * (0.9 * t + 0.4).sin(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let positions = Positions::new(Quantity::new(points, ANGSTROM)).unwrap();
+    let mut builder = Structure::builder();
+    builder.add_molecule(molecule.clone(), &positions).unwrap();
+    builder.add_molecule(molecule, &positions).unwrap();
+    let original = builder.build().unwrap();
+    let instances = original
+        .topology()
+        .instances()
+        .map(|m| m.id())
+        .collect::<Vec<_>>();
+
+    let mut draft = original
+        .topology()
+        .instance(instances[0])
+        .unwrap()
+        .molecule()
+        .to_editor();
+    let statement = state_coordinate_stereo(&mut draft, &positions, Default::default()).unwrap();
+    let stated = draft.finish().unwrap();
+    let mut editor = original.to_editor();
+    editor
+        .replace_source_instance_stereo_from(instances[0], &stated)
+        .unwrap();
+    // The instance keeps its local IDs, so it takes the stereo again.
+    editor
+        .replace_source_instance_stereo_from(instances[0], &stated)
+        .unwrap();
+    let result = editor.finish().unwrap();
+
+    let restated = result.topology().instance(instances[0]).unwrap().molecule();
+    assert_eq!(
+        stereo_of(result.topology(), instances[0]),
+        stated
+            .stereo_elements()
+            .map(|(id, element)| (id, element.clone()))
+            .collect::<Vec<_>>()
+    );
+    let groups = groups_of(result.topology(), instances[0]);
+    assert_eq!(
+        groups,
+        stated
+            .stereo_groups()
+            .map(|(id, group)| (id, group.clone()))
+            .collect::<Vec<_>>()
+    );
+    let [(_, group)] = &groups[..] else {
+        panic!("expected the AND group, got {groups:?}");
+    };
+    assert_eq!(group.kind, StereoGroupKind::And);
+    assert_eq!(group.members.len(), 2);
+    // Only a reported group's members may disagree with the coordinates.
+    for &id in infer_coordinate_stereo(restated, &positions, Default::default())
+        .unwrap()
+        .disagreements()
+    {
+        assert!(restated.stereo_element(id).unwrap().group().is_some());
+        assert!(!statement.contradicted_groups().is_empty());
+    }
+    assert_eq!(
+        stereo_of(result.topology(), instances[1]),
+        stereo_of(original.topology(), instances[1])
+    );
+    assert_eq!(result.positions(), original.positions());
+    assert_eq!(result.topology().atom_ids(), original.topology().atom_ids());
+    assert_eq!(result.topology().bond_ids(), original.topology().bond_ids());
+}
+
+#[test]
+fn stereo_restatement_refuses_another_molecule() {
+    let molecule = grouped_stereo_molecule();
+    let source = Topology::from_molecule(molecule.clone()).unwrap();
+    let instance = source.instances().next().unwrap().id();
+    let mut other = molecule.to_editor();
+    let atom = other
+        .atom(kekule::molecule::AtomId::new(0))
+        .unwrap()
+        .clone()
+        .with_isotope(NonZeroU16::new(13));
+    other
+        .replace_atom(kekule::molecule::AtomId::new(0), atom)
+        .unwrap();
+    let other = other.finish().unwrap();
+
+    let mut editor = source.to_editor();
+    assert_eq!(
+        editor.replace_source_instance_stereo_from(instance, &other),
+        Err(TopologyEditError::InvalidSourceInstance(instance))
+    );
+    editor
+        .replace_source_instance_stereo_from(instance, &molecule)
+        .unwrap();
+    assert_eq!(
+        stereo_of(&editor.finish().unwrap(), instance),
+        stereo_of(&source, instance)
+    );
+}

@@ -54,12 +54,14 @@ pub mod cip {
     pub use crate::molecule::perception::CipPerception;
 }
 
-/// Read-only stereo inference from coordinates and its explicit
-/// materialization into represented stereo.
+/// Read-only stereo inference from coordinates, its explicit
+/// materialization into represented stereo, and represented stereo restated
+/// as the coordinates show it.
 pub mod coordinates {
     pub use crate::algorithms::{
-        infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoError,
-        CoordinateStereoMaterializationReport, CoordinateStereoOptions, CoordinateStereoResult,
+        infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
+        CoordinateStereoError, CoordinateStereoMaterializationReport, CoordinateStereoOptions,
+        CoordinateStereoResult, CoordinateStereoStatement,
     };
 }
 

@@ -12,6 +12,7 @@ mod edits;
 mod eligibility;
 mod nitrogen;
 mod perception;
+mod stated;
 mod symmetry;
 use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
@@ -22,6 +23,7 @@ pub use perception::{
     cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchError,
     StereoSearchOptions,
 };
+pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
 
 struct MoleculePositions<'a> {
     atom_to_dense: Vec<Option<usize>>,

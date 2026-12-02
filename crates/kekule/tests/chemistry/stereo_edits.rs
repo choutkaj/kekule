@@ -640,6 +640,101 @@ fn hydrogen_transforms_keep_stereo() {
     }
 }
 
+/// The molecule of `text` with atom `deleted` deleted and its stereo and
+/// groups stated again after the edit, so the edit's own check leaves them
+/// for cleanup, as input would not.
+fn restated_after_deletion(text: &str, deleted: u32) -> Molecule {
+    let mut editor = molecule(text).to_editor();
+    let group_ids: Vec<_> = editor.stereo_groups().map(|(id, _)| id).collect();
+    let groups: Vec<_> = group_ids
+        .into_iter()
+        .map(|id| editor.remove_stereo_group(id).unwrap())
+        .collect();
+    let ids: Vec<_> = editor.stereo_element_ids().collect();
+    let elements: Vec<_> = ids
+        .into_iter()
+        .map(|id| (id, editor.remove_stereo_element(id).unwrap()))
+        .collect();
+    editor.delete_atom(AtomId::new(deleted)).unwrap();
+    let mut renamed = std::collections::BTreeMap::new();
+    for (old, element) in elements {
+        let element = StereoElement::new(element.kind);
+        renamed.insert(old, editor.add_stereo_element(element).unwrap());
+    }
+    for mut group in groups {
+        group.members = group.members.iter().map(|member| renamed[member]).collect();
+        editor.add_stereo_group(group).unwrap();
+    }
+    editor.finish().unwrap()
+}
+
+#[test]
+fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
+    // Hexan-3-ol loses its terminal carbon and becomes 3-pentanol: the
+    // center stays locally eligible, but its two ethyls are equivalent. The
+    // edit's own check prunes it, and cleanup removes the same center stated
+    // again after the edit.
+    let mut editor = molecule("CCC[C@H](O)CC").to_editor();
+    editor.delete_atom(AtomId::new(0)).unwrap();
+    let asserted = editor.stereo_element_ids().collect::<Vec<_>>();
+    assert_eq!(asserted.len(), 1, "graph edits keep the center");
+    assert_eq!(editor.take_pruned_stereo_elements(), asserted);
+
+    let mut editor = restated_after_deletion("CCC[C@H](O)CC", 0).to_editor();
+    let asserted = editor.stereo_element_ids().collect::<Vec<_>>();
+    assert_eq!(asserted.len(), 1);
+    let report = kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+
+    assert_eq!(report.removed_elements(), asserted);
+    assert_eq!(report.unclassified_elements(), []);
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+}
+
+#[test]
+fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
+    for (tag, kind) in [
+        ("&1", StereoGroupKind::And),
+        ("o1", StereoGroupKind::Or),
+        ("a", StereoGroupKind::Absolute),
+    ] {
+        // Atom 3 carries two ethyls once the propyl's end goes; atom 1 stays
+        // a stereocenter.
+        let source = restated_after_deletion(&format!("C[C@H](O)[C@@H](CC)CCC |{tag}:1,3|"), 8);
+        assert_eq!(source.stereo_elements().count(), 2, "{tag}");
+        let kept = source
+            .stereo_elements()
+            .find(|(_, element)| {
+                matches!(&element.kind, StereoElementKind::Tetrahedral(stereo)
+                    if stereo.center == AtomId::new(1))
+            })
+            .map(|(_, element)| element.kind.clone())
+            .unwrap();
+        let mut editor = source.to_editor();
+
+        let report =
+            kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+
+        assert_eq!(report.removed_elements().len(), 1, "{tag}");
+        let cleaned = editor.finish().unwrap();
+        let elements = cleaned.stereo_elements().collect::<Vec<_>>();
+        let [(id, element)] = elements[..] else {
+            panic!("{tag}: expected one element, got {elements:?}");
+        };
+        assert_eq!(element.kind, kept, "{tag}");
+        let groups = cleaned
+            .stereo_groups()
+            .map(|(_, group)| group.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            groups,
+            [StereoGroup {
+                kind,
+                members: vec![id]
+            }],
+            "{tag}"
+        );
+    }
+}
 /// The element at center atom `center` of `molecule`, if any.
 fn center_element(molecule: &Molecule, center: u32) -> Option<StereoElement> {
     molecule

@@ -29,6 +29,8 @@ stereogenic. CIP assignment does not invent an unasserted configuration.
 | V3000 enhanced atropisomer groups | Axis endpoint `ATOMS` convention, with unambiguous membership; tetrahedral and axial members may share a group |
 | Hydrogen collapse | Carrier remapping preserves valid stereo assertions, IDs, and groups |
 | Chemistry edits | Once the edits are complete, stored stereo that the local candidate rules or the full symmetry analysis admitted before them and refuse after them is pruned and reported, however far away the edit was: a carbonyl carbon, an alkene end made cumulated, the center of `[2H]C[C@H](C)O` with its deuterium gone; the edit itself stands. A focus the edits leave in no valence state its element and charge allow loses its stereo too, as a carbinol carbon whose C–O bond was made double keeping its hydrogen; the edits between two checks are not judged one by one, so a sulfoxide made a sulfonium oxide in one draft keeps it. Stereo the rules refused before stays (an acyclic amine nitrogen), as does stereo while the valence cannot be perceived; a new bond at a lone pair takes its place, attached by placement too, a deleted substituent hands its place to the implicit hydrogen it leaves (`F[C@](C)(Cl)CC` without its methyl is `F[C@H](Cl)CC`), and a center that gains or loses its implicit hydrogen trades it with a lone pair |
+| Symmetry cleanup | `cleanup_stereo` removes and reports tetrahedral and double-bond assertions the full symmetry analysis proves non-stereogenic, such as a redundant assertion stated through an editor; a relative group is compared as one relationship, and a group keeps its other members |
+| Stereo restated from coordinates | `state_coordinate_stereo` keeps every assertion and group: an ungrouped or absolute element the coordinates contradict is inverted; a relative group's members invert together when the coordinates contradict all its configured members, and the group is reported, unchanged, when they contradict some and agree with others; each focus left unasserted that the coordinates define gains an ungrouped element; unknown configurations and flat geometry change nothing |
 | Placement at a stored center | Adding hydrogens, attaching in a hydrogen's or lone pair's place, fusing rings, and settling realize the stored configuration where the placement decides it, as at a center drawn flat; coordinates that already contradict it stay as found |
 
 V2000 cannot preserve enhanced groups and rejects them. Automatic Molfile version
@@ -46,7 +48,8 @@ Canonical output preserves supported stereo and isotopes, is invariant under
 atom numbering, and normalizes simultaneous inversion within a non-absolute
 group. Interpretation drops configurations at atoms and double bonds that
 are not stereogenic (see Stray source marks above); writers emit the stereo
-the molecule holds.
+the molecule holds. `cleanup_stereo` removes redundant assertions stated
+otherwise, as through an editor.
 Ordinary SMILES writing rejects stereo assertions.
 Directional bonds must reconstruct exactly the asserted alkene configurations;
 unrepresentable partial assignments fail rather than inventing stereo.
