@@ -576,3 +576,39 @@ fn redundant_wedges_preserve_consistent_and_unknown_configurations() {
     assert_eq!(report.issues().len(), 1);
     assert!(molecule.stereo_elements().next().is_none());
 }
+
+#[test]
+fn a_wedge_at_a_protonated_amine_is_dropped_and_reported() {
+    // Methylethylpropylammonium: its hydrogen exchanges, so the nitrogen
+    // keeps no configuration.
+    let atoms = [
+        ("N", 0.0, 0.0),
+        ("C", 0.0, 1.0),
+        ("C", 0.87, -0.5),
+        ("C", 1.74, 0.0),
+        ("C", -0.87, -0.5),
+        ("C", -1.74, 0.0),
+        ("C", -2.61, -0.5),
+    ];
+    let bonds = [
+        (1, 2, 1, 1),
+        (1, 3, 1, 0),
+        (3, 4, 1, 0),
+        (1, 5, 1, 0),
+        (5, 6, 1, 0),
+        (6, 7, 1, 0),
+    ];
+    let text = v2000(&atoms, &bonds, true).replace("M  END", "M  CHG  1   1   1\nM  END");
+    let interpretation = interpret(&text);
+    let molecule = interpretation.molecules().next().unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 0);
+    let report = &interpretation.reports()[0];
+    let mapping = report.bond_mappings()[0];
+    assert_eq!(
+        report.issues(),
+        [MolfileInterpretIssue::StrayWedge {
+            bond: mapping.bond(),
+            location: mapping.location(),
+        }]
+    );
+}

@@ -13,3 +13,4 @@ mod identity;
 mod resonance;
 mod sequence_alignment;
 mod stereo_edits;
+mod stereo_perception;

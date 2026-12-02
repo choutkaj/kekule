@@ -619,7 +619,9 @@ pub(crate) fn source_tetrahedral_carriers<L: SlotLiveness>(
     if declared_hydrogens == 1 {
         carriers.push(StereoCarrier::ImplicitHydrogen);
     }
-    Some(carriers)
+    // A protonated amine's configuration does not survive hydrogen exchange.
+    (!crate::algorithms::nitrogen_exchanges_hydrogen(molecule, center, &carriers))
+        .then_some(carriers)
 }
 
 fn stable_tetrahedral_lone_pair_center(symbol: &str) -> bool {

@@ -116,6 +116,13 @@ pub(super) fn has_repeated_terminal_ligands(
 }
 
 fn terminal_ligand(mol: &Molecule, center: AtomId, carrier: AtomId) -> Option<TerminalLigand> {
+    if let Some(atom) = interchangeable_chalcogen(mol, center, carrier) {
+        return Some(TerminalLigand {
+            atom,
+            bond: BondOrder::Single,
+            hydrogens: Vec::new(),
+        });
+    }
     let atom = mol.atom(carrier)?;
     let count = mol.implicit_hydrogens(carrier)?;
     let mut hydrogens: Vec<_> = (0..count).map(|_| AtomIdentity::hydrogen()).collect();
@@ -147,5 +154,50 @@ fn terminal_ligand(mol: &Molecule, center: AtomId, carrier: AtomId) -> Option<Te
         atom: AtomIdentity::of(atom),
         bond: attachment?,
         hydrogens,
+    })
+}
+
+/// The identity of a terminal chalcogen (O, S, Se, Te) on a phosphorus-group
+/// or chalcogen center, when it differs from its siblings only by what
+/// proton transfer and resonance move: `=O`, `-OH` and `-O⁻` of a phosphate
+/// or a sulfinate are one ligand. A single or double bond, charge 0 or -1 and
+/// at most one hydrogen (of any isotope) are ignored; the element, the
+/// isotope and a radical are kept, so a phosphorothioate's O and S, or an
+/// ¹⁸O label, still differ.
+pub(super) fn interchangeable_chalcogen(
+    mol: &Molecule,
+    center: AtomId,
+    ligand: AtomId,
+) -> Option<AtomIdentity> {
+    let atom = mol.atom(ligand)?;
+    if !matches!(atom.element.symbol(), "O" | "S" | "Se" | "Te")
+        || !matches!(atom.formal_charge, 0 | -1)
+        || !matches!(
+            mol.atom(center)?.element.symbol(),
+            "P" | "As" | "Sb" | "S" | "Se" | "Te"
+        )
+    {
+        return None;
+    }
+    let mut hydrogens = usize::from(atom_hydrogen_count(mol, ligand));
+    for (_, bond) in mol.incident_bonds(ligand)? {
+        let neighbor = bond.other_atom(ligand);
+        if neighbor == center {
+            if !matches!(bond.order, BondOrder::Single | BondOrder::Double) {
+                return None;
+            }
+            continue;
+        }
+        if bond.order != BondOrder::Single
+            || mol.atom(neighbor)?.element.symbol() != "H"
+            || mol.neighbors(neighbor)?.count() != 1
+        {
+            return None;
+        }
+        hydrogens += 1;
+    }
+    (hydrogens <= 1).then(|| AtomIdentity {
+        charge: 0,
+        ..AtomIdentity::of(atom)
     })
 }

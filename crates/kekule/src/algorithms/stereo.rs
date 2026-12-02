@@ -672,6 +672,11 @@ pub fn infer_coordinate_stereo(
     let mol = perceived.as_ref();
     let candidates = detect_stereo_candidates(mol, options.perception)
         .map_err(CoordinateStereoError::Perception)?;
+    let axes = if options.infer_axes {
+        stereogenic_axes(mol, options.perception).map_err(CoordinateStereoError::Perception)?
+    } else {
+        Vec::new()
+    };
     let source = MoleculePositions::new(mol, positions);
     let disagreements = mol
         .stereo_elements()
@@ -679,7 +684,7 @@ pub fn infer_coordinate_stereo(
         .map(|(id, _)| id)
         .collect();
     Ok(CoordinateStereoResult {
-        elements: infer_coordinate_stereo_elements(mol, &source, options.infer_axes, &candidates),
+        elements: infer_coordinate_stereo_elements(mol, &source, &axes, &candidates),
         disagreements,
     })
 }
@@ -736,7 +741,9 @@ fn tetrahedral_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
         let Some(atom_carriers) = tetrahedral_carriers(mol, center) else {
             continue;
         };
-        if has_repeated_terminal_ligands(mol, center, &atom_carriers) {
+        if has_repeated_terminal_ligands(mol, center, &atom_carriers)
+            || nitrogen::exchanges_hydrogen(mol, center, &atom_carriers)
+        {
             continue;
         }
         candidates.push(StereoCandidate::Tetrahedral {
@@ -857,15 +864,13 @@ pub(crate) fn atom_axis_carriers<L: SlotLiveness>(
 fn infer_coordinate_stereo_elements(
     mol: &Molecule,
     coordinates: &dyn AtomPositionSource,
-    infer_axes: bool,
+    axes: &[StereoCandidate],
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
     let mut assigned = Vec::new();
     assigned.extend(infer_coordinate_tetrahedral(mol, coordinates, candidates));
     assigned.extend(infer_coordinate_double_bonds(mol, coordinates, candidates));
-    if infer_axes {
-        assigned.extend(infer_coordinate_axes(mol, coordinates));
-    }
+    assigned.extend(infer_coordinate_axes(mol, coordinates, axes));
     assigned
 }
 
@@ -924,24 +929,18 @@ fn infer_coordinate_double_bonds(
         let Some(right_carrier) = first_atom_carrier(&right_carriers) else {
             continue;
         };
-        let Some(points) =
-            double_bond_points(coordinates, left, right, left_carrier, right_carrier)
-        else {
-            continue;
+        let mut stereo = DoubleBondStereo {
+            bond,
+            left,
+            right,
+            left_carrier: StereoCarrier::Atom(left_carrier),
+            right_carrier: StereoCarrier::Atom(right_carrier),
+            orientation: None,
         };
-        let Some(orientation) = double_bond_orientation_from_points(points) else {
-            continue;
-        };
-        assigned.push(StereoElement::new(StereoElementKind::DoubleBond(
-            DoubleBondStereo {
-                bond,
-                left,
-                right,
-                left_carrier: StereoCarrier::Atom(left_carrier),
-                right_carrier: StereoCarrier::Atom(right_carrier),
-                orientation: Some(orientation),
-            },
-        )));
+        stereo.orientation = double_bond_orientation_at(mol, coordinates, &stereo);
+        if stereo.orientation.is_some() {
+            assigned.push(StereoElement::new(StereoElementKind::DoubleBond(stereo)));
+        }
     }
     assigned
 }
@@ -949,8 +948,52 @@ fn infer_coordinate_double_bonds(
 fn infer_coordinate_axes(
     mol: &Molecule,
     coordinates: &dyn AtomPositionSource,
+    axes: &[StereoCandidate],
 ) -> Vec<StereoElement> {
     let mut assigned = Vec::new();
+    for candidate in axes {
+        let StereoCandidate::DoubleBond {
+            bond: axis,
+            left_carriers,
+            right_carriers,
+            ..
+        } = candidate
+        else {
+            continue;
+        };
+        let (Some(left_reference), Some(right_reference)) = (
+            first_atom_carrier(left_carriers),
+            first_atom_carrier(right_carriers),
+        ) else {
+            continue;
+        };
+        let Some(orientation) = mol.bond(*axis).and_then(|bond| {
+            axis_orientation_in(mol, coordinates, bond, left_reference, right_reference)
+        }) else {
+            continue;
+        };
+        assigned.push(StereoElement::new(StereoElementKind::Axis(AxisStereo {
+            axis: *axis,
+            carriers: [
+                StereoCarrier::Atom(left_reference),
+                StereoCarrier::Atom(right_reference),
+            ],
+            orientation: Some(orientation),
+        })));
+    }
+    assigned
+}
+
+/// The unasserted single bonds between two atropisomeric sp2 endpoints with
+/// two substituents each whose axis is stereogenic, in bond order, shaped as
+/// double-bond candidates. An end whose two substituents are equivalent, as
+/// the ortho carbons of an unsubstituted phenyl are, makes no axis: the
+/// symmetry analysis of the other candidates decides it.
+fn stereogenic_axes(
+    mol: &Molecule,
+    options: StereoSearchOptions,
+) -> Result<Vec<StereoCandidate>, StereoSearchError> {
+    let mut axes = Vec::new();
     for (axis, bond) in mol.bonds() {
         if bond.order != BondOrder::Single || has_axis_stereo(mol, axis) {
             continue;
@@ -961,35 +1004,39 @@ fn infer_coordinate_axes(
         {
             continue;
         }
-        let Some(left_carriers) = atom_axis_carriers(mol, left, axis) else {
-            continue;
-        };
-        let Some(right_carriers) = atom_axis_carriers(mol, right, axis) else {
+        let (Some(left_carriers), Some(right_carriers)) = (
+            atom_axis_carriers(mol, left, axis),
+            atom_axis_carriers(mol, right, axis),
+        ) else {
             continue;
         };
         if left_carriers.len() != 2 || right_carriers.len() != 2 {
             continue;
         }
-        let left_reference = left_carriers[0];
-        let right_reference = right_carriers[0];
-        let Some(orientation) = axis_orientation_from_3d_coordinates(
-            coordinates,
-            bond,
-            left_reference,
-            right_reference,
-        ) else {
-            continue;
-        };
-        assigned.push(StereoElement::new(StereoElementKind::Axis(AxisStereo {
-            axis,
-            carriers: [
-                StereoCarrier::Atom(left_reference),
-                StereoCarrier::Atom(right_reference),
-            ],
-            orientation: Some(orientation),
-        })));
+        axes.push(StereoCandidate::DoubleBond {
+            bond: axis,
+            left,
+            right,
+            left_carriers: left_carriers.into_iter().map(StereoCarrier::Atom).collect(),
+            right_carriers: right_carriers
+                .into_iter()
+                .map(StereoCarrier::Atom)
+                .collect(),
+        });
     }
-    assigned
+    if axes.is_empty() {
+        return Ok(axes);
+    }
+    let mut sites = tetrahedral_candidates(mol);
+    sites.extend(double_bond_candidates(mol));
+    sites.extend(axes);
+    Ok(symmetry::filter(mol, sites, options)?
+        .into_iter()
+        .filter(|candidate| {
+            matches!(candidate, StereoCandidate::DoubleBond { bond, .. }
+                if mol.bond(*bond).is_some_and(|bond| bond.order == BondOrder::Single))
+        })
+        .collect())
 }
 
 /// Whether the coordinates give an asserted configuration's own carriers the
@@ -1020,65 +1067,167 @@ pub(crate) fn coordinates_contradict(
     }
 }
 
-/// The configuration of four tetrahedral carriers in `coordinates`.
+/// The configuration of four tetrahedral carriers in `coordinates`, or
+/// `None` when the geometry does not define one.
+///
+/// The center must lie at least [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the
+/// plane of every three of its atom carriers, measured on unit bond
+/// directions so that bond lengths and scale do not matter: an ideal
+/// tetrahedral center lies 19.5° out of that plane, a flat one 0°. Four atom
+/// carriers must also agree, each three giving the configuration with the
+/// fourth opposite them, and must be closer to tetrahedral than to square
+/// planar: the geometry index τ4 = (360° − α − β) / 141°, from the two
+/// largest bond angles, is at least 0.5. An implicit hydrogen or lone pair
+/// lies opposite the atom carriers.
 pub(crate) fn tetrahedral_orientation_at(
     coordinates: &dyn AtomPositionSource,
     center: AtomId,
     carriers: &[StereoCarrier],
 ) -> Option<TetrahedralOrientation> {
     let center_point = coordinates.position_value(center)?;
-    // For three explicit ligands, using the center as the fourth point
-    // has the same determinant sign as a virtual ligand opposite their
-    // vector sum. No hydrogen coordinate needs to be guessed or stored.
-    let point = |carrier: &StereoCarrier| match carrier {
-        StereoCarrier::Atom(atom) => coordinates.position_value(*atom),
-        StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => Some(center_point),
-    };
-    let [first, second, third, fourth] = carriers else {
+    if carriers.len() != 4 {
         return None;
-    };
-    tetrahedral_orientation_from_points([
-        center_point,
-        point(first)?,
-        point(second)?,
-        point(third)?,
-        point(fourth)?,
-    ])
+    }
+    let mut points = [center_point; 4];
+    let mut atom_carriers = Vec::with_capacity(4);
+    let mut directions = Vec::with_capacity(4);
+    for (index, carrier) in carriers.iter().enumerate() {
+        if let StereoCarrier::Atom(atom) = carrier {
+            points[index] = coordinates.position_value(*atom)?;
+            atom_carriers.push(index);
+            directions.push(normalized_direction(points[index] - center_point)?);
+        }
+    }
+    if directions.len() < 3 || (directions.len() == 4 && square_planar_side(&directions)) {
+        return None;
+    }
+    let minimum = STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin();
+    // Three atom carriers are read once; with four, each three are read with
+    // the omitted one taken as opposite them, as an implicit carrier is.
+    let readings = if directions.len() == 3 { 1 } else { 4 };
+    let mut orientation = None;
+    for omitted in 0..readings {
+        let triple: Vec<Vector3> = (0..directions.len())
+            .filter(|&k| readings == 1 || k != omitted)
+            .map(|k| directions[k])
+            .collect();
+        if out_of_plane_sine(triple[0], triple[1], triple[2])? < minimum {
+            return None;
+        }
+        let mut reading = points;
+        if readings == 4 {
+            reading[atom_carriers[omitted]] = center_point;
+        }
+        let [first, second, third, fourth] = reading;
+        let observed =
+            tetrahedral_orientation_from_points([center_point, first, second, third, fourth])?;
+        if orientation.is_some_and(|previous| previous != observed) {
+            return None;
+        }
+        orientation = Some(observed);
+    }
+    orientation
 }
 
-/// The configuration of a double bond's carriers in `coordinates`. An
-/// implicit-hydrogen carrier is located through the endpoint's one explicit
-/// substituent, which lies on the opposite side.
+/// The sine of the angle by which the origin lies out of the plane through
+/// the tips of three unit vectors, `None` when the tips are on one line.
+fn out_of_plane_sine(a: Vector3, b: Vector3, c: Vector3) -> Option<f64> {
+    let normal = (b - a).cross(c - a);
+    let area = normal.norm();
+    (area > COORDINATE_EPSILON).then(|| a.dot(normal).abs() / area)
+}
+
+/// Whether four bond directions are closer to square planar than to
+/// tetrahedral: τ4 below 0.5 (Yang, Powell and Houser, Dalton Trans. 2007,
+/// 955).
+fn square_planar_side(directions: &[Vector3]) -> bool {
+    let mut angles: Vec<f64> = directions
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| {
+            directions[i + 1..]
+                .iter()
+                .map(move |b| a.dot(*b).clamp(-1.0, 1.0).acos().to_degrees())
+        })
+        .collect();
+    angles.sort_by(|a, b| b.total_cmp(a));
+    (360.0 - angles[0] - angles[1]) / 141.0 < 0.5
+}
+
+/// The configuration of a double bond's carriers in `coordinates`: the one
+/// every pair of substituents across the bond agrees on, each pair read by
+/// [`double_bond_orientation_from_points`]. A substituent other than the
+/// endpoint's carrier, like an implicit hydrogen, is on its opposite side.
 fn double_bond_orientation_at(
     mol: &Molecule,
     coordinates: &dyn AtomPositionSource,
     stereo: &DoubleBondStereo,
 ) -> Option<DoubleBondOrientation> {
-    let reference = |endpoint: AtomId, other: AtomId, carrier: StereoCarrier| match carrier {
-        StereoCarrier::Atom(atom) => Some((atom, false)),
-        StereoCarrier::ImplicitHydrogen => {
-            let mut substituents = mol
-                .neighbors(endpoint)?
-                .filter(|neighbor| *neighbor != other);
-            let substituent = substituents.next()?;
-            substituents.next().is_none().then_some((substituent, true))
-        }
-        StereoCarrier::ImplicitLonePair => None,
-    };
-    let (left, left_inverted) = reference(stereo.left, stereo.right, stereo.left_carrier)?;
-    let (right, right_inverted) = reference(stereo.right, stereo.left, stereo.right_carrier)?;
-    let orientation = double_bond_orientation_from_points(double_bond_points(
+    agreed_reading(
+        mol,
         coordinates,
-        stereo.left,
-        stereo.right,
-        left,
-        right,
-    )?)?;
-    Some(if left_inverted != right_inverted {
-        orientation.inverted()
-    } else {
-        orientation
+        (stereo.left, stereo.left_carrier),
+        (stereo.right, stereo.right_carrier),
+        |points| {
+            double_bond_orientation_from_points(points)
+                .map(|orientation| orientation == DoubleBondOrientation::Together)
+        },
+    )
+    .map(|together| {
+        if together {
+            DoubleBondOrientation::Together
+        } else {
+            DoubleBondOrientation::Opposite
+        }
     })
+}
+
+/// The reading every pair of substituents of `left` and `right` agrees on.
+/// `read` takes `[left, right, left substituent, right substituent]`; a
+/// substituent other than its endpoint's carrier reverses its reading.
+/// `None` when a pair gives none or two pairs disagree.
+fn agreed_reading(
+    mol: &Molecule,
+    coordinates: &dyn AtomPositionSource,
+    (left, left_carrier): (AtomId, StereoCarrier),
+    (right, right_carrier): (AtomId, StereoCarrier),
+    read: impl Fn([Point3; 4]) -> Option<bool>,
+) -> Option<bool> {
+    let substituents = |endpoint: AtomId, other: AtomId, carrier: StereoCarrier| {
+        let mut atoms: Vec<AtomId> = mol
+            .incident_bonds(endpoint)?
+            .filter(|(_, bond)| bond.order == BondOrder::Single)
+            .map(|(_, bond)| bond.other_atom(endpoint))
+            .filter(|&atom| atom != other)
+            .collect();
+        match carrier {
+            StereoCarrier::Atom(atom) if !atoms.contains(&atom) => atoms.push(atom),
+            StereoCarrier::ImplicitLonePair => return None,
+            _ => {}
+        }
+        (1..=2).contains(&atoms.len()).then_some(atoms)
+    };
+    let left_atoms = substituents(left, right, left_carrier)?;
+    let right_atoms = substituents(right, left, right_carrier)?;
+    let left_point = coordinates.position_value(left)?;
+    let right_point = coordinates.position_value(right)?;
+    let mut agreed = None;
+    for &left_atom in &left_atoms {
+        for &right_atom in &right_atoms {
+            let observed = read([
+                left_point,
+                right_point,
+                coordinates.position_value(left_atom)?,
+                coordinates.position_value(right_atom)?,
+            ])? ^ (StereoCarrier::Atom(left_atom) != left_carrier)
+                ^ (StereoCarrier::Atom(right_atom) != right_carrier);
+            if agreed.is_some_and(|previous| previous != observed) {
+                return None;
+            }
+            agreed = Some(observed);
+        }
+    }
+    agreed
 }
 
 /// The configuration of an axis's two atom carriers in `coordinates`. The
@@ -1100,7 +1249,49 @@ fn axis_orientation_at(
     } else {
         (second, first)
     };
-    axis_orientation_from_3d_coordinates(coordinates, bond, left_reference, right_reference)
+    axis_orientation_in(mol, coordinates, bond, left_reference, right_reference)
+}
+
+/// The handedness of an axis with these references that every pair of
+/// substituents across it agrees on, as for a double bond.
+fn axis_orientation_in(
+    mol: &Molecule,
+    coordinates: &dyn AtomPositionSource,
+    axis_bond: &Bond,
+    left_reference: AtomId,
+    right_reference: AtomId,
+) -> Option<AxisOrientation> {
+    let (left, right) = axis_bond.endpoints();
+    let substituents = |endpoint: AtomId, other: AtomId| -> Option<Vec<AtomId>> {
+        let atoms: Vec<_> = mol
+            .neighbors(endpoint)?
+            .filter(|&atom| atom != other)
+            .collect();
+        (1..=2).contains(&atoms.len()).then_some(atoms)
+    };
+    let left_atoms = substituents(left, right)?;
+    let right_atoms = substituents(right, left)?;
+    let mut agreed = None;
+    for &left_atom in &left_atoms {
+        for &right_atom in &right_atoms {
+            let observed = axis_orientation_from_3d_coordinates(
+                coordinates,
+                axis_bond,
+                left_atom,
+                right_atom,
+            )?;
+            let observed = if (left_atom != left_reference) != (right_atom != right_reference) {
+                observed.inverted()
+            } else {
+                observed
+            };
+            if agreed.is_some_and(|previous| previous != observed) {
+                return None;
+            }
+            agreed = Some(observed);
+        }
+    }
+    agreed
 }
 
 fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomId> {
@@ -1108,21 +1299,6 @@ fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomId> {
         StereoCarrier::Atom(atom) => Some(*atom),
         StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => None,
     })
-}
-
-fn double_bond_points(
-    coordinates: &dyn AtomPositionSource,
-    left: AtomId,
-    right: AtomId,
-    left_carrier: AtomId,
-    right_carrier: AtomId,
-) -> Option<[Point3; 4]> {
-    Some([
-        coordinates.position_value(left)?,
-        coordinates.position_value(right)?,
-        coordinates.position_value(left_carrier)?,
-        coordinates.position_value(right_carrier)?,
-    ])
 }
 
 pub(crate) fn tetrahedral_orientation_from_points(
@@ -1142,23 +1318,45 @@ pub(crate) fn tetrahedral_orientation_from_points(
     })
 }
 
+/// Whether two double-bond substituents are on one side (`Together`) or
+/// opposite sides, read as `[left, right, left substituent, right
+/// substituent]`. `None` when a substituent lies within
+/// [`STEREO_ANGLE_TOLERANCE_DEGREES`] of the bond's line, or the dihedral
+/// angle between them is within that tolerance of 90°.
 pub(crate) fn double_bond_orientation_from_points(
     points: [Point3; 4],
 ) -> Option<DoubleBondOrientation> {
-    let axis = normalized_direction(points[1] - points[0])?;
-    let left_vector = normalized_direction(points[2] - points[0])?;
-    let right_vector = normalized_direction(points[3] - points[1])?;
-    let sidedness = axis.cross(left_vector).dot(axis.cross(right_vector));
-    if sidedness.abs() <= COORDINATE_EPSILON {
+    let cosine = dihedral_cosine_and_sine(points)?.0;
+    if cosine.abs() < STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin() {
         return None;
     }
-    Some(if sidedness > 0.0 {
+    Some(if cosine > 0.0 {
         DoubleBondOrientation::Together
     } else {
         DoubleBondOrientation::Opposite
     })
 }
 
+/// The cosine and sine of the dihedral angle of `[left, right, left
+/// substituent, right substituent]` about the left-to-right line, `None`
+/// when a substituent lies within [`STEREO_ANGLE_TOLERANCE_DEGREES`] of that
+/// line.
+fn dihedral_cosine_and_sine(points: [Point3; 4]) -> Option<(f64, f64)> {
+    let axis = normalized_direction(points[1] - points[0])?;
+    let left = axis.cross(normalized_direction(points[2] - points[0])?);
+    let right = axis.cross(normalized_direction(points[3] - points[1])?);
+    let minimum = STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin();
+    let (left_norm, right_norm) = (left.norm(), right.norm());
+    if left_norm < minimum || right_norm < minimum {
+        return None;
+    }
+    let scale = left_norm * right_norm;
+    Some((left.dot(right) / scale, axis.dot(left.cross(right)) / scale))
+}
+
+/// The handedness of the two references about the axis, `None` when a
+/// reference lies within [`STEREO_ANGLE_TOLERANCE_DEGREES`] of the axis line
+/// or the dihedral angle is within that tolerance of 0° or 180°.
 fn axis_orientation_from_3d_coordinates(
     coordinates: &dyn AtomPositionSource,
     axis_bond: &Bond,
@@ -1166,18 +1364,17 @@ fn axis_orientation_from_3d_coordinates(
     right_reference: AtomId,
 ) -> Option<AxisOrientation> {
     let (left, right) = axis_bond.endpoints();
-    let left_point = coordinates.position_value(left)?;
-    let right_point = coordinates.position_value(right)?;
-    let left_reference_point = coordinates.position_value(left_reference)?;
-    let right_reference_point = coordinates.position_value(right_reference)?;
-    let axis = normalized_direction(right_point - left_point)?;
-    let left_vector = normalized_direction(left_reference_point - left_point)?;
-    let right_vector = normalized_direction(right_reference_point - right_point)?;
-    let handedness = axis.dot(left_vector.cross(right_vector));
-    if handedness.abs() <= COORDINATE_EPSILON {
+    let sine = dihedral_cosine_and_sine([
+        coordinates.position_value(left)?,
+        coordinates.position_value(right)?,
+        coordinates.position_value(left_reference)?,
+        coordinates.position_value(right_reference)?,
+    ])?
+    .1;
+    if sine.abs() < STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin() {
         return None;
     }
-    Some(if handedness > 0.0 {
+    Some(if sine > 0.0 {
         AxisOrientation::Clockwise
     } else {
         AxisOrientation::CounterClockwise
@@ -1194,6 +1391,14 @@ pub(crate) fn coordinates_are_planar(points: &[Point3]) -> bool {
 }
 
 const COORDINATE_EPSILON: f64 = 1.0e-8;
+
+/// The smallest angle by which coordinates define a configuration: how far
+/// a tetrahedral center lies out of the plane of three of its neighbors, a
+/// double bond's dihedral angle from 90°, an axis's from 0° and 180°, and a
+/// substituent from the line of its bond or axis. Coordinates closer to
+/// these degeneracies, as noise around a flat or twisted geometry is, give
+/// no configuration, and an asserted one stands.
+pub(crate) const STEREO_ANGLE_TOLERANCE_DEGREES: f64 = 5.0;
 
 // Test angular degeneracy instead of comparing a dimensional volume with a
 // fixed threshold. The orientation must not depend on coordinate scale.
@@ -1221,6 +1426,49 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     let (molecule, compaction) = mol.to_molecule();
     prepared(&molecule)
         .is_ok_and(|mol| nitrogen::lone_pair_is_stereogenic(&mol, compaction.atom(center)))
+}
+
+/// Whether a nitrogen's lone pair carries no configuration because the
+/// nitrogen inverts under the model of [`nitrogen_lone_pair_is_stereogenic`].
+/// Charged and radical nitrogen, which the model leaves unclassified, and a
+/// graph that cannot be perceived keep their assertions.
+pub(crate) fn nitrogen_lone_pair_inverts<L: SlotLiveness>(mol: &Graph<L>, center: AtomId) -> bool {
+    if mol
+        .atom(center)
+        .is_none_or(|atom| atom.element.symbol() != "N")
+    {
+        return false;
+    }
+    let (molecule, compaction) = mol.to_molecule();
+    prepared(&molecule).is_ok_and(|mol| nitrogen::lone_pair_inverts(&mol, compaction.atom(center)))
+}
+
+/// Whether a tetrahedral nitrogen center loses its configuration by
+/// hydrogen exchange: a protonated amine (`R3NH+`) whose neutral amine
+/// inverts, under the model of [`nitrogen_lone_pair_is_stereogenic`]. Source
+/// annotations then assert no configuration there, as coordinate inference
+/// finds none. A graph that cannot be perceived keeps its assertion.
+pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
+    mol: &Graph<L>,
+    center: AtomId,
+    carriers: &[StereoCarrier],
+) -> bool {
+    if mol
+        .atom(center)
+        .is_none_or(|atom| atom.element.symbol() != "N" || atom.formal_charge != 1)
+    {
+        return false;
+    }
+    let (molecule, compaction) = mol.to_molecule();
+    let carriers: Vec<_> = carriers
+        .iter()
+        .map(|carrier| match carrier {
+            StereoCarrier::Atom(atom) => StereoCarrier::Atom(compaction.atom(*atom)),
+            other => *other,
+        })
+        .collect();
+    prepared(&molecule)
+        .is_ok_and(|mol| nitrogen::exchanges_hydrogen(&mol, compaction.atom(center), &carriers))
 }
 
 pub(crate) fn atom_hydrogen_count(mol: &Molecule, atom: AtomId) -> u8 {

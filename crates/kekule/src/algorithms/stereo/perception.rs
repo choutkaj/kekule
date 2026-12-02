@@ -148,16 +148,35 @@ pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
 /// is computed on a temporary copy. Graph hydrogens and known
 /// non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
 ///
-/// Neutral, closed-shell three-coordinate nitrogen requires three single-bond
-/// ligand directions, no conjugated attachment, and either a three-membered
-/// ring or the RDKit-like bridgehead criterion on the selected ring set. This
-/// models inversion eligibility, not kinetic stability. A hydrogen ligand is
-/// treated identically whether declared, inferred, or represented as an atom.
-/// Three-coordinate charged/radical nitrogen remains outside the lone-pair model.
+/// Neutral, closed-shell three-coordinate nitrogen requires three single-bond,
+/// non-aromatic ligand directions and either the RDKit-like bridgehead
+/// criterion on the selected ring set, whatever its neighbors (Tröger's base,
+/// 2-quinuclidone), or a three-membered ring without a conjugated
+/// attachment. This models inversion eligibility, not kinetic stability. A
+/// protonated nitrogen with a hydrogen ligand (`R3NH+`) exchanges it and
+/// inverts, so it is a candidate only where its neutral amine would be. A
+/// hydrogen ligand is treated identically whether declared, inferred, or
+/// represented as an atom. Three-coordinate charged/radical nitrogen remains
+/// outside the lone-pair model.
+///
+/// Terminal O, S, Se or Te ligands of a P, As, Sb, S, Se or Te center that
+/// differ only by a single or double bond, charge 0 or -1, and at most one
+/// hydrogen are one ligand, as proton transfer and resonance interchange
+/// them: phosphates, phosphonates, phosphinic and sulfinic acids and their
+/// anions have no stereocenter there, while phosphorothioates, isotope
+/// labels, sulfoxides and sulfinate esters keep theirs.
 ///
 /// A site is excluded only after proving an orientation-reversing automorphism
 /// that preserves other stereo constraints. Unspecified sites are held fixed,
 /// including their local orientation, so dependent ring stereo is retained.
+/// Bridgeheads of a small cage are the exception: two bridgeheads joined by
+/// three bridges, every two of which close a ring of at most eight atoms, or
+/// by a bond and two paths closing rings of at most four atoms, invert only
+/// together, so testing one leaves the other free, and a proof removes the
+/// whole cage. The bridgeheads of quinuclidine, DABCO, norbornane,
+/// bicyclo[2.2.2]octane, adamantane and cubane are therefore no candidates;
+/// bridgeheads that only a symmetry exchanging them relates (tropane) keep
+/// their candidates.
 /// Removed sites cease to constrain subsequent rounds. Specified absolute
 /// centers can be exchanged only with matching configuration; this distinguishes
 /// homomorphic and enantiomorphic ligands. Enhanced groups may be exchanged only

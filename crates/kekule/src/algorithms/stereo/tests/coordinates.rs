@@ -19,10 +19,10 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
     let (mol, center, carriers, _) = tetrahedral_marked_graph();
     let positions = test_positions(vec![
         Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 0.0, 0.0),
-        Point3::new(0.0, 1.0, 0.0),
-        Point3::new(0.0, 0.0, 1.0),
-        Point3::new(0.0, 0.0, -1.0),
+        Point3::new(1.0, 1.0, 1.0),
+        Point3::new(1.0, -1.0, -1.0),
+        Point3::new(-1.0, 1.0, -1.0),
+        Point3::new(-1.0, -1.0, 1.0),
     ]);
     let mut mol = mol.into_unchecked();
     mark_all_fresh(&mut mol);
@@ -89,10 +89,10 @@ fn coordinate_stereo_resolves_tombstoned_atom_ids_to_dense_positions() {
 
     let positions = test_positions(vec![
         Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 0.0, 0.0),
-        Point3::new(0.0, 1.0, 0.0),
-        Point3::new(0.0, 0.0, 1.0),
-        Point3::new(0.0, 0.0, -1.0),
+        Point3::new(1.0, 1.0, 1.0),
+        Point3::new(1.0, -1.0, -1.0),
+        Point3::new(-1.0, 1.0, -1.0),
+        Point3::new(-1.0, -1.0, 1.0),
     ]);
     let report = stereo_api::coordinates::materialize_coordinate_stereo(
         &mut molecule,
@@ -226,10 +226,10 @@ fn coordinate_stereo_does_not_duplicate_existing_represented_stereo() {
     let (mut mol, center, carriers, _) = tetrahedral_marked_graph();
     let positions = test_positions(vec![
         Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 0.0, 0.0),
-        Point3::new(0.0, 1.0, 0.0),
-        Point3::new(0.0, 0.0, 1.0),
-        Point3::new(0.0, 0.0, -1.0),
+        Point3::new(1.0, 1.0, 1.0),
+        Point3::new(1.0, -1.0, -1.0),
+        Point3::new(-1.0, 1.0, -1.0),
+        Point3::new(-1.0, -1.0, 1.0),
     ]);
     mol.add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
         TetrahedralStereo {
@@ -560,10 +560,10 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
     let (tetrahedral, _, _, _) = tetrahedral_marked_graph();
     let tetrahedral_positions = test_positions(vec![
         Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 0.0, 0.0),
-        Point3::new(0.0, 1.0, 0.0),
-        Point3::new(0.0, 0.0, 1.0),
-        Point3::new(0.0, 0.0, -1.0),
+        Point3::new(1.0, 1.0, 1.0),
+        Point3::new(1.0, -1.0, -1.0),
+        Point3::new(-1.0, 1.0, -1.0),
+        Point3::new(-1.0, -1.0, 1.0),
     ]);
     let mut double_bond = crate::molecule::MoleculeEditor::new();
     let left = double_bond.add_atom(carbon()).unwrap();

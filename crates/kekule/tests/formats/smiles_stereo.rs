@@ -353,3 +353,52 @@ fn small_ring_directional_marks_have_no_partner() {
         .expect("created stereo element");
     assert!(matches!(element.kind, StereoElementKind::DoubleBond(_)));
 }
+
+#[test]
+fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
+    // Each source pairs with whether its nitrogen keeps the configuration:
+    // an open-chain amine inverts and a protonated one exchanges its
+    // hydrogen; an aziridine, a bridgehead, a quaternary ammonium and an
+    // N-oxide keep theirs.
+    for (source, kept) in [
+        ("C[N@](CC)CCC", false),
+        ("C[N@@](CC)CCC", false),
+        ("C[N@H+](CC)CCC", false),
+        ("C[N@@+]([H])(CC)CCC", false),
+        ("CC[N@H]C(C)C", false),
+        ("C[N@]1CC1C", true),
+        ("C[N@H+]1CC1(C)C", true),
+        ("CC1=CC2=C(C=C1)[N@]1CC3=C(C=CC(C)=C3)[N@](C2)C1", true),
+        ("C[N@+](CC)(CCC)Cc1ccccc1", true),
+        ("C[N@+]([O-])(CC)CCC", true),
+    ] {
+        let document = smiles::parse_str(source, Default::default()).unwrap();
+        let interpretation = document
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let component = &interpretation.components()[0];
+        let molecule = component.molecule();
+        let nitrogens = molecule
+            .atom_ids()
+            .filter(|&atom| molecule.atom(atom).unwrap().element().symbol() == "N")
+            .collect::<Vec<_>>();
+        let elements = molecule.stereo_elements().count();
+        if kept {
+            assert_eq!(elements, nitrogens.len(), "{source}");
+            assert!(
+                component.report().omitted_tetrahedral_stereo().is_empty(),
+                "{source}"
+            );
+        } else {
+            assert_eq!(elements, 0, "{source}");
+            assert_eq!(
+                component.report().omitted_tetrahedral_stereo(),
+                nitrogens,
+                "{source}"
+            );
+            // The written SMILES has no mark at the nitrogen.
+            let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric()).unwrap();
+            assert!(!written.contains('@'), "{source}: {written}");
+        }
+    }
+}

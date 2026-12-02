@@ -1307,6 +1307,28 @@ the main branch migrates by the table under "From the SampleSet API".
 - Appending structures one after another to a `StructureEditor` no longer
   takes time quadratic in the draft's size: an append whose property columns
   cannot clash with the draft's runs in place, without a copy.
+- Stereo perception no longer finds configurations a molecule cannot have
+  ([stereo support](docs/stereo-support.md)):
+  - The phosphorus of a phosphate, phosphonate or phosphinic acid and the
+    sulfur of a sulfinic acid, and their anions, are no stereocenters: their
+    terminal oxygens interchange. Phosphorothioates, sulfoxides and
+    sulfinate esters keep theirs. **Breaking:** dictionary components report
+    their stated phosphate configurations as `StereoMismatch`.
+  - A protonated amine (`R3NH+`) is a stereocenter only where its neutral
+    amine is. SMILES `@` and Molfile wedges at a nitrogen that inverts or
+    exchanges its hydrogen are dropped and reported
+    (`SmilesInterpretationReport::omitted_tetrahedral_stereo`,
+    `MolfileInterpretIssue::StrayWedge`).
+  - A bridgehead nitrogen is a stereocenter whatever its neighbors, so the
+    nitrogens of Tröger's base keep their configurations from 3D.
+  - Bridgeheads of achiral cages, such as quinuclidine, DABCO, norbornane,
+    adamantane and cubane, are no stereocenters.
+  - Coordinates give no configuration to a center within 5° of planar or
+    closer to square planar than tetrahedral, to a double bond twisted
+    within 5° of 90°, or to an axis within 5° of planar, and every
+    substituent pair must agree. An asserted configuration then stands.
+  - Opt-in axis inference finds no axis at an end with two equivalent
+    substituents, so biphenyl has none.
 
 ### From the SampleSet API
 

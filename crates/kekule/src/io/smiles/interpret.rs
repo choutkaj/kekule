@@ -124,6 +124,7 @@ pub struct SmilesInterpretationReport {
     atom_mappings: Vec<SmilesAtomMapping>,
     bond_mappings: Vec<SmilesBondMapping>,
     created_stereo_elements: Vec<StereoElementId>,
+    omitted_tetrahedral_stereo: Vec<AtomId>,
     omitted_double_bond_stereo: Vec<BondId>,
     unpaired_directional_bonds: Vec<BondId>,
 }
@@ -142,6 +143,17 @@ impl SmilesInterpretationReport {
     /// Canonical stereo elements decoded from directional source bond syntax.
     pub fn created_stereo_elements(&self) -> &[StereoElementId] {
         &self.created_stereo_elements
+    }
+
+    /// Atoms, in atom order, whose `@` or `@@` asserts a configuration the
+    /// atom does not keep: a nitrogen that inverts, as in an open-chain amine
+    /// (`C[N@](CC)CCC`), or that exchanges its hydrogen, as a protonated
+    /// amine (`C[N@H+](CC)CCC`) does, outside a three-membered ring or a
+    /// bridgehead. The molecule omits the configuration, as Molfile
+    /// interpretation drops a wedge at such a nitrogen and coordinates give
+    /// it none; the mark stays in the [`SmilesDocument`].
+    pub fn omitted_tetrahedral_stereo(&self) -> &[AtomId] {
+        &self.omitted_tetrahedral_stereo
     }
 
     /// Double bonds, in bond order, whose directional marks assert an E/Z
@@ -603,7 +615,7 @@ fn interpret_smiles_program_component(
         }
     }
 
-    add_smiles_tetrahedral_elements(
+    let omitted_tetrahedral_stereo = add_smiles_tetrahedral_elements(
         &mut editor,
         &source_to_atom,
         &component.tetrahedral,
@@ -675,6 +687,14 @@ fn interpret_smiles_program_component(
         })
         .collect::<Vec<_>>();
     omitted_double_bond_stereo.sort_unstable();
+    let mut omitted_tetrahedral_stereo = omitted_tetrahedral_stereo
+        .into_iter()
+        .map(|atom| {
+            ids.atom(atom)
+                .expect("interpreted atoms survive publication")
+        })
+        .collect::<Vec<_>>();
+    omitted_tetrahedral_stereo.sort_unstable();
     let mut unpaired_directional_bonds = unpaired_directional_bonds
         .into_iter()
         .map(|bond| {
@@ -689,6 +709,7 @@ fn interpret_smiles_program_component(
             atom_mappings,
             bond_mappings,
             created_stereo_elements,
+            omitted_tetrahedral_stereo,
             omitted_double_bond_stereo,
             unpaired_directional_bonds,
         },
@@ -866,7 +887,8 @@ fn add_smiles_tetrahedral_elements(
     centers: &[PendingTetrahedral],
     carriers_by_center: &BTreeMap<usize, Vec<PendingStereoCarrier>>,
     offset: usize,
-) -> Result<(), FormatError> {
+) -> Result<Vec<AtomId>, FormatError> {
+    let mut omitted = Vec::new();
     for pending in centers {
         let Some(&center) = source_to_atom.get(&pending.center) else {
             continue;
@@ -891,6 +913,14 @@ fn add_smiles_tetrahedral_elements(
                 )
                 .with_source(error)
             })?;
+        let graph = editor.graph();
+        if carriers.contains(&StereoCarrier::ImplicitLonePair)
+            && crate::algorithms::nitrogen_lone_pair_inverts(graph, center)
+            || crate::algorithms::nitrogen_exchanges_hydrogen(graph, center, &carriers)
+        {
+            omitted.push(center);
+            continue;
+        }
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
                 TetrahedralStereo {
@@ -911,7 +941,7 @@ fn add_smiles_tetrahedral_elements(
                 .with_source(error)
             })?;
     }
-    Ok(())
+    Ok(omitted)
 }
 
 fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
