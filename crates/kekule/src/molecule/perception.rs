@@ -448,7 +448,7 @@ impl AromaticityPerception {
 impl CipPerception {
     /// The revision of Kekule's CIP rules that this Kekule assigns. It rises
     /// whenever the assigned descriptors change for any input.
-    pub const REVISION: u16 = 1;
+    pub const REVISION: u16 = 2;
 
     /// The revision of the CIP rules that assigned these descriptors.
     /// Perception installs [`Self::REVISION`]; a native file keeps the

@@ -116,6 +116,12 @@ pub(crate) enum SourceStereoNormalizationIssue {
         bond: BondId,
         kind: SourceStereoBondMarkKind,
     },
+    /// Directional marks at both ends of a cumulene with an odd number of
+    /// double bonds assert its cis/trans configuration.
+    CumuleneStereo {
+        first: AtomId,
+        last: AtomId,
+    },
     InvalidStereo(StereoViolation),
     CouldNotCreateStereoElement(MoleculeError),
 }
@@ -158,6 +164,10 @@ impl fmt::Display for SourceStereoNormalizationIssue {
             Self::UnsupportedSourceBondMark { bond, kind } => {
                 write!(f, "The {} on {bond} is not supported.", mark_name(*kind))
             }
+            Self::CumuleneStereo { first, last } => write!(
+                f,
+                "Cis/trans stereo of the cumulene from {first} to {last} is not supported."
+            ),
             Self::InvalidStereo(issue) => write!(f, "{issue}"),
             Self::CouldNotCreateStereoElement(_) => f.write_str("Cannot create the stereo element."),
         }
@@ -239,6 +249,7 @@ impl SourceStereoNormalizationError {
             SourceStereoNormalizationIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => {
                 Some(*endpoint)
             }
+            SourceStereoNormalizationIssue::CumuleneStereo { first, .. } => Some(*first),
             SourceStereoNormalizationIssue::InvalidStereo(
                 StereoViolation::MissingStereoAtom { atom, .. }
                 | StereoViolation::InvalidTetrahedralCarrierCount { center: atom, .. }

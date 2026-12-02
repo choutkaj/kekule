@@ -960,6 +960,12 @@ the main branch migrates by the table under "From the SampleSet API".
 - Changing the C-O bond of an alcohol read with fixed hydrogen counts to
   double is no longer refused at publication; the center goes and is
   reported.
+- A Molfile written with 3D coordinates marks each stereocenter with the
+  wedge or hash that gives its configuration in the xy projection too, so an
+  editor that drops z no longer shows the enantiomer.
+- SMILES directional marks at both ends of a butatriene or longer cumulene
+  with an odd number of double bonds (`C/C=C=C=C/C`) fail the input instead
+  of being dropped: kekule does not represent cumulene cis/trans.
 - PDB and mmCIF interpretation no longer changes a residue's chemistry
   silently; every case is reported ([protonation](docs/protonation.md)):
   - Residues without hydrogens take an assumed state (`ProtonationAssumed`,
@@ -1329,6 +1335,16 @@ the main branch migrates by the table under "From the SampleSet API".
 - Appending structures one after another to a `StructureEditor` no longer
   takes time quadratic in the draft's size: an append whose property columns
   cannot clash with the draft's runs in place, without a copy.
+- CIP ranking of ligands in mancude rings follows IUPAC P-92.1.4.4 for
+  every ring: a duplicate atom takes the averaged atomic number even when
+  the average is a whole number (pyrylium C2: 7), thiopyrylium and its Se
+  and Te analogues and tropylium are delocalized rings, and the charged atom
+  of a ring ion has one duplicate like its neighbours. A label no longer
+  depends on the drawn Kekulé structure or charge position. An exocyclic
+  double bond, such as a lactam or ring ketone C=O, no longer makes its ring
+  atom mancude: its duplicate is the real oxygen, which reverses wrong
+  labels next to rings such as 2H-azepin-2-one. `CipPerception::REVISION`
+  rises to 2.
 
 ### From the SampleSet API
 

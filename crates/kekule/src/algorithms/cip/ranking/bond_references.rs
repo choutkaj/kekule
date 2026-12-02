@@ -59,9 +59,9 @@ pub(crate) fn bond_reference_atoms(
             ));
         }
     }
-    let fractions = cip_atomic_number_fractions(mol);
-    let a = reference(mol, b, &left, options, &fractions)?;
-    let d = reference(mol, c, &right, options, &fractions)?;
+    let mancude_atoms = cip_mancude_atoms(mol);
+    let a = reference(mol, b, &left, options, &mancude_atoms)?;
+    let d = reference(mol, c, &right, options, &mancude_atoms)?;
     // A closed three-atom walk is not a four-atom bond dihedral. Do not select
     // a lower-priority reference merely to produce a value.
     Ok((a != d).then_some([a, b, c, d]))
@@ -72,7 +72,7 @@ fn reference(
     root: AtomId,
     candidates: &[AtomId],
     options: CipAssignmentOptions,
-    fractions: &[AtomicNumberFraction],
+    mancude_atoms: &[Option<MancudeAtom>],
 ) -> RankingResult<AtomId> {
     if candidates.len() == 1 {
         return Ok(candidates[0]);
@@ -82,7 +82,7 @@ fn reference(
         mol,
         descriptor_context: &descriptors,
         options,
-        atomic_number_fractions: fractions,
+        mancude_atoms,
         // Retain multiple-bond duplicates at the root of ordinary bond ligands.
         atropisomer_mode: true,
     };
@@ -92,9 +92,16 @@ fn reference(
             .stereo_elements()
             .any(|(_, stereo)| stereo.is_specified())
     {
-        let graph = build_auxiliary_graph(mol, root, options, fractions, true)?;
+        let graph = build_auxiliary_graph(mol, root, options, mancude_atoms, true)?;
         let mut descriptors = DescriptorContext::default();
-        precompute_auxiliary_descriptors(mol, &mut descriptors, &graph, options, fractions, true);
+        precompute_auxiliary_descriptors(
+            mol,
+            &mut descriptors,
+            &graph,
+            options,
+            mancude_atoms,
+            true,
+        );
         // Descriptor assignment can deliberately leave an occurrence unlabelled.
         // Such incomplete stereochemical ranking must not become an ID tie.
         if collect_auxiliary_occurrences_from_molecule(mol, &descriptors, &graph)
@@ -154,7 +161,7 @@ fn signatures(
             let mut children = Vec::new();
             node.extend(
                 context.mol,
-                context.atomic_number_fractions,
+                context.mancude_atoms,
                 context.atropisomer_mode,
                 &mut children,
             );
