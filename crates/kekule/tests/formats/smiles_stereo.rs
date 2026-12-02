@@ -307,6 +307,57 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
 }
 
 #[test]
+fn cumulene_cis_trans_marks_are_rejected() {
+    // A butatriene or longer odd cumulene has cis/trans isomers. Marks at both
+    // ends assert one, and no represented geometry can keep it.
+    for source in [
+        "C/C=C=C=C/C",
+        r"C/C=C=C=C\C",
+        r"Br\C=C=C=C\Cl",
+        "C/C=C=C=C=C=C/C",
+        // The mark after the cumulene is shared with the next alkene.
+        "C/C=C=C=C/C=C/C",
+    ] {
+        let error = smiles::parse_str(source, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .err()
+            .unwrap_or_else(|| panic!("{source} keeps no cumulene stereo"));
+        let mut messages = vec![error.to_string()];
+        let mut cause = std::error::Error::source(&error);
+        while let Some(error) = cause {
+            messages.push(error.to_string());
+            cause = error.source();
+        }
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.contains("Cis/trans stereo of the cumulene")),
+            "{source}: {messages:?}"
+        );
+    }
+    // One marked end asserts nothing, and an allene's marks give no
+    // cis/trans: both are dropped and reported.
+    for (source, unpaired) in [("C/C=C=C=CC", 1), ("C/C=C=C/C", 2)] {
+        let interpretation = smiles::parse_str(source, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let component = &interpretation.components()[0];
+        assert_eq!(
+            component.molecule().stereo_elements().count(),
+            0,
+            "{source}"
+        );
+        assert_eq!(
+            component.report().unpaired_directional_bonds().len(),
+            unpaired,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn ring_double_bond_eligibility_depends_on_size_not_carbon_endpoints() {
     for (input, expected) in [
         ("C1=NCCCCC1", 0),

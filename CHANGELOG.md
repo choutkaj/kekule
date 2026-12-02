@@ -938,6 +938,12 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- A Molfile written with 3D coordinates marks each stereocenter with the
+  wedge or hash that gives its configuration in the xy projection too, so an
+  editor that drops z no longer shows the enantiomer.
+- SMILES directional marks at both ends of a butatriene or longer cumulene
+  with an odd number of double bonds (`C/C=C=C=C/C`) fail the input instead
+  of being dropped: kekule does not represent cumulene cis/trans.
 - PDB and mmCIF interpretation no longer changes a residue's chemistry
   silently; every case is reported ([protonation](docs/protonation.md)):
   - Residues without hydrogens take an assumed state (`ProtonationAssumed`,

@@ -105,6 +105,7 @@ pub(crate) fn normalize_source_stereo(
         &mut issues,
         &mut warnings,
     );
+    report_cumulene_directional_marks(molecule, source_marks, &mut issues);
     if !issues.is_empty() {
         return Err(SourceStereoNormalizationError { issues });
     }
@@ -205,9 +206,33 @@ pub(crate) fn project_molfile_stereo_bond_marks(
     let mut staged = molecule.to_editor();
     // Source decoding only appends stereo elements. Reuse the graph draft,
     // clearing stereo before each independent projection attempt.
-    let decode = |staged: &mut MoleculeEditor, marks: &[SourceStereoBondMark]| {
+    let decode_with = |staged: &mut MoleculeEditor,
+                       geometry: Option<&dyn AtomPositionSource>,
+                       marks: &[SourceStereoBondMark]| {
         staged.graph_mut().clear_stereo();
         normalize_source_stereo(staged, geometry, marks)
+    };
+    let decode = |staged: &mut MoleculeEditor, marks: &[SourceStereoBondMark]| {
+        decode_with(staged, geometry, marks)
+    };
+    // A reader that drops z sees a 3D file as a drawing: the xy projection
+    // and its wedges must give the same configuration as the coordinates.
+    let drawing = geometry.map(XyProjection);
+    let drawing = drawing
+        .as_ref()
+        .map(|drawing| drawing as &dyn AtomPositionSource);
+    let decodes_to = |staged: &mut MoleculeEditor,
+                      geometry: Option<&dyn AtomPositionSource>,
+                      marks: &[SourceStereoBondMark],
+                      target: &StereoElement| {
+        let Ok(report) = decode_with(staged, geometry, marks) else {
+            return false;
+        };
+        report.warnings.is_empty()
+            && report.created_stereo_elements.len() == 1
+            && staged
+                .stereo_element(report.created_stereo_elements[0])
+                .is_some_and(|decoded| decoded.kind == target.kind)
     };
     if geometry.is_some() {
         let marks = molfile_double_bond_geometry_marks(&staged, &[]);
@@ -252,7 +277,12 @@ pub(crate) fn project_molfile_stereo_bond_marks(
             )));
         }
         let candidates = molfile_projection_candidates(molecule, target)?;
+        // Prefer a mark that also reads right as a drawing; else, when the
+        // projection cannot carry the configuration, one that points the
+        // way its atom lies in z; else any mark the coordinates confirm.
         let mut selected = None;
+        let mut toward_z = None;
+        let mut confirmed = None;
         for (bond, projection) in candidates {
             if projected.contains_key(&bond) {
                 continue;
@@ -262,20 +292,23 @@ pub(crate) fn project_molfile_stereo_bond_marks(
                 from: projection.from,
                 kind: projection.kind,
             }];
-            let Ok(report) = decode(&mut staged, &source_marks) else {
-                continue;
-            };
-            if !report.warnings.is_empty() || report.created_stereo_elements.len() != 1 {
+            if !decodes_to(&mut staged, geometry, &source_marks, target) {
                 continue;
             }
-            let Some(decoded) = staged.stereo_element(report.created_stereo_elements[0]) else {
-                continue;
-            };
-            if decoded.kind == target.kind {
+            if decodes_to(&mut staged, drawing, &source_marks, target) {
                 selected = Some((bond, projection));
                 break;
             }
+            if toward_z.is_none()
+                && geometry.is_some_and(|geometry| {
+                    wedge_points_along_z(molecule, geometry, bond, &projection)
+                })
+            {
+                toward_z = Some((bond, projection));
+            }
+            confirmed.get_or_insert((bond, projection));
         }
+        let selected = selected.or(toward_z).or(confirmed);
         let Some((bond, projection)) = selected else {
             if geometry.is_some_and(|geometry| {
                 crate::algorithms::coordinates_contradict(molecule, geometry, &target.kind)
@@ -332,6 +365,44 @@ pub(crate) fn project_molfile_stereo_bond_marks(
         return Err(MOLFILE_WRITE.unsupported("Molfile bond marks cannot keep all stereo of the molecule together."));
     }
     Ok(projected)
+}
+
+/// Coordinates seen as a drawing: the xy projection, z dropped.
+struct XyProjection<'a>(&'a dyn AtomPositionSource);
+
+impl AtomPositionSource for XyProjection<'_> {
+    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+        self.0
+            .position_value(atom)
+            .map(|point| Point3::new(point.x, point.y, 0.0))
+    }
+}
+
+/// Whether a wedge (toward the viewer) or hash (away) agrees with the z
+/// of the marked bond's far atom relative to the mark's narrow end.
+fn wedge_points_along_z(
+    molecule: &Molecule,
+    geometry: &dyn AtomPositionSource,
+    bond: BondId,
+    projection: &MolfileStereoBondProjection,
+) -> bool {
+    let Some(far) = molecule
+        .bond(bond)
+        .map(|bond| bond.other_atom(projection.from))
+    else {
+        return false;
+    };
+    let (Some(narrow), Some(far)) = (
+        geometry.position_value(projection.from),
+        geometry.position_value(far),
+    ) else {
+        return false;
+    };
+    match projection.kind {
+        SourceStereoBondMarkKind::WedgeUp => far.z > narrow.z,
+        SourceStereoBondMarkKind::WedgeDown => far.z < narrow.z,
+        _ => false,
+    }
 }
 
 pub(crate) fn molfile_double_bond_geometry_marks<L: SlotLiveness>(
@@ -1425,6 +1496,87 @@ fn report_unassembled_source_marks<L: SlotLiveness>(
             }
         }
     }
+}
+
+/// Directional marks at both ends of a cumulene with an odd number of
+/// cumulated double bonds (a butatriene or longer) assert its cis/trans
+/// configuration, which no represented geometry holds: an issue each.
+fn report_cumulene_directional_marks<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    source_marks: &[SourceStereoBondMark],
+    issues: &mut Vec<SourceStereoNormalizationIssue>,
+) {
+    let has_directional_mark = |atom: AtomId| {
+        molecule
+            .incident_bonds(atom)
+            .into_iter()
+            .flatten()
+            .any(|(bond_id, bond)| {
+                bond.order == BondOrder::Single
+                    && source_marks.iter().any(|mark| {
+                        mark.bond == bond_id
+                            && matches!(
+                                mark.kind,
+                                SourceStereoBondMarkKind::DirectionalUp
+                                    | SourceStereoBondMarkKind::DirectionalDown
+                            )
+                    })
+            })
+    };
+    for (first, _) in molecule.atoms() {
+        let Some((last, double_bonds)) = cumulene_from(molecule, first) else {
+            continue;
+        };
+        if first < last
+            && double_bonds % 2 == 1
+            && has_directional_mark(first)
+            && has_directional_mark(last)
+        {
+            issues.push(SourceStereoNormalizationIssue::CumuleneStereo { first, last });
+        }
+    }
+}
+
+/// The far end of the cumulene that `end` starts and its number of double
+/// bonds, when `end` has one double bond to an atom with two.
+fn cumulene_from<L: SlotLiveness>(molecule: &Graph<L>, end: AtomId) -> Option<(AtomId, usize)> {
+    let double_partners = |atom: AtomId| {
+        molecule
+            .incident_bonds(atom)
+            .into_iter()
+            .flatten()
+            .filter(|(_, bond)| bond.order == BondOrder::Double)
+            .map(move |(_, bond)| bond.other_atom(atom))
+            .collect::<Vec<_>>()
+    };
+    let [mut current] = double_partners(end)[..] else {
+        return None;
+    };
+    let mut previous = end;
+    let mut double_bonds = 1;
+    loop {
+        let partners = double_partners(current);
+        let degree = molecule
+            .incident_bonds(current)
+            .into_iter()
+            .flatten()
+            .count();
+        if partners.len() != 2 || degree != 2 {
+            break;
+        }
+        let next = if partners[0] == previous {
+            partners[1]
+        } else {
+            partners[0]
+        };
+        if next == end {
+            return None;
+        }
+        previous = current;
+        current = next;
+        double_bonds += 1;
+    }
+    (double_bonds >= 2 && double_partners(current).len() == 1).then_some((current, double_bonds))
 }
 
 /// Why the stereo an unassembled wedge marks cannot be represented, or
