@@ -26,6 +26,8 @@ stereogenic. CIP assignment does not invent an unasserted configuration.
 | V3000 enhanced atropisomer groups | Axis endpoint `ATOMS` convention, with unambiguous membership; tetrahedral and axial members may share a group |
 | Hydrogen collapse | Carrier remapping preserves valid stereo assertions, IDs, and groups |
 | Chemistry edits | An element, isotope, charge, radical, hydrogen-count, bond-order, or heavy-atom bond edit prunes and reports stored stereo whose focus the local candidate rules no longer admit with its carriers: a carbonyl carbon, a center left without the hydrogen its carrier names, an alkene end made cumulated; the edit itself stands |
+| Symmetry cleanup | `cleanup_stereo` removes and reports tetrahedral and double-bond assertions the full symmetry analysis proves non-stereogenic, such as a center an edit gave two equivalent ligands; a relative group is compared as one relationship, and a group keeps its other members |
+| Stereo restated from coordinates | `state_coordinate_stereo` keeps every assertion and group: an ungrouped or absolute element the coordinates contradict is inverted; a relative group's members invert together when the coordinates contradict all its configured members, and the group is reported, unchanged, when they contradict some and agree with others; each focus left unasserted that the coordinates define gains an ungrouped element; unknown configurations and flat geometry change nothing |
 | Placement at a stored center | Adding hydrogens, attaching in a hydrogen's place, fusing rings, and settling realize the stored configuration where the placement decides it, as at a center drawn flat; coordinates that already contradict it stay as found |
 
 V2000 cannot preserve enhanced groups and rejects them. Automatic Molfile version
@@ -41,7 +43,8 @@ quantitative Racemic groups, and multiple independent Relative groups. A global
 `r` flag shields unrelated specified centers with explicit absolute membership.
 Canonical output preserves supported stereo and isotopes, is invariant under
 atom numbering, and normalizes simultaneous inversion within a non-absolute
-group. It does not remove chemically redundant source stereo assertions.
+group. It does not remove chemically redundant source stereo assertions;
+`cleanup_stereo` does.
 Ordinary SMILES writing rejects stereo assertions.
 Directional bonds must reconstruct exactly the asserted alkene configurations;
 unrepresentable partial assignments fail rather than inventing stereo.

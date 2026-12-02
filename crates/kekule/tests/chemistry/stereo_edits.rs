@@ -621,3 +621,65 @@ fn hydrogen_transforms_keep_stereo() {
         assert_eq!(canonical(&implicit), canonical(&source), "{text}");
     }
 }
+
+#[test]
+fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
+    // Hexan-3-ol loses its terminal carbon and becomes 3-pentanol: the center
+    // stays locally eligible, so the edit keeps it, but its two ethyls are
+    // equivalent.
+    let source = molecule("CCC[C@H](O)CC");
+    let mut editor = source.to_editor();
+    editor.delete_atom(AtomId::new(0)).unwrap();
+    let asserted = editor.stereo_element_ids().collect::<Vec<_>>();
+    assert_eq!(asserted.len(), 1, "local eligibility keeps the center");
+
+    let report = kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+
+    assert_eq!(report.removed_elements(), asserted);
+    assert_eq!(report.unclassified_elements(), []);
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+}
+
+#[test]
+fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
+    for (tag, kind) in [
+        ("&1", StereoGroupKind::And),
+        ("o1", StereoGroupKind::Or),
+        ("a", StereoGroupKind::Absolute),
+    ] {
+        // Atom 3 carries two ethyls; atom 1 stays a stereocenter.
+        let source = molecule(&format!("C[C@H](O)[C@@H](CC)CC |{tag}:1,3|"));
+        let kept = source
+            .stereo_elements()
+            .find(|(_, element)| {
+                matches!(&element.kind, StereoElementKind::Tetrahedral(stereo)
+                    if stereo.center == AtomId::new(1))
+            })
+            .map(|(_, element)| element.kind.clone())
+            .unwrap();
+        let mut editor = source.to_editor();
+
+        let report =
+            kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+
+        assert_eq!(report.removed_elements().len(), 1, "{tag}");
+        let cleaned = editor.finish().unwrap();
+        let elements = cleaned.stereo_elements().collect::<Vec<_>>();
+        let [(id, element)] = elements[..] else {
+            panic!("{tag}: expected one element, got {elements:?}");
+        };
+        assert_eq!(element.kind, kept, "{tag}");
+        let groups = cleaned
+            .stereo_groups()
+            .map(|(_, group)| group.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            groups,
+            [StereoGroup {
+                kind,
+                members: vec![id]
+            }],
+            "{tag}"
+        );
+    }
+}

@@ -153,6 +153,20 @@ impl StructureEditor {
         })
     }
 
+    /// Replaces the stereo of an intact source instance with `molecule`'s
+    /// stereo elements and enhanced stereo groups; see
+    /// [`TopologyEditor::replace_source_instance_stereo_from`]. Positions are
+    /// kept.
+    pub fn replace_source_instance_stereo_from(
+        &mut self,
+        instance: MoleculeInstanceId,
+        molecule: &crate::molecule::Molecule,
+    ) -> Result<(), StructureEditError> {
+        self.structural(|topology| {
+            topology.replace_source_instance_stereo_from(instance, molecule)
+        })
+    }
+
     /// Adds an isolated atom at `position`, accepting any length unit.
     ///
     /// Bond it to an existing atom or publish it as a new molecule instance; see

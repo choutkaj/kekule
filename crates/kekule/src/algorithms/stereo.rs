@@ -12,11 +12,13 @@ mod edits;
 mod eligibility;
 mod nitrogen;
 mod perception;
+mod stated;
 mod symmetry;
 use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
 use perception::prepared;
+pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
 pub use perception::{
     cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchError,
     StereoSearchOptions,

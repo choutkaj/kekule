@@ -812,6 +812,11 @@ impl SlotCompaction {
         StereoElementId::from_index(live_slots(&self.stereo_elements)[published.index()])
     }
 
+    /// The draft ID of published stereo group `published`.
+    pub(crate) fn draft_stereo_group(&self, published: StereoGroupId) -> StereoGroupId {
+        StereoGroupId::from_index(live_slots(&self.stereo_groups)[published.index()])
+    }
+
     /// Rewrites `element`'s atom and bond references from published IDs back
     /// to draft IDs.
     pub(crate) fn restore_draft_references(&self, element: &mut StereoElement) {

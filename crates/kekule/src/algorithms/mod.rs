@@ -56,8 +56,9 @@ pub(crate) use stereo::{
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, infer_coordinate_stereo,
-    materialize_coordinate_stereo, CoordinateStereoError, CoordinateStereoMaterializationReport,
-    CoordinateStereoOptions, CoordinateStereoResult, StereoCandidate, StereoCleanupReport,
+    materialize_coordinate_stereo, state_coordinate_stereo, CoordinateStereoError,
+    CoordinateStereoMaterializationReport, CoordinateStereoOptions, CoordinateStereoResult,
+    CoordinateStereoStatement, StereoCandidate, StereoCleanupReport,
     StereoSearchError, StereoSearchOptions, StereoValidationError, StereoViolation,
 };
 pub use substructure::{
