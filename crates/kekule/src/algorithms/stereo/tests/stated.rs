@@ -14,20 +14,35 @@ use crate::test_fixtures::{read_smiles, test_positions};
 /// Three stereocenters (atoms 1, 3 and 6) with no stereo stored.
 const BARE: &str = "CC(F)C(Cl)CC(Br)C";
 
-/// Positions in general position, so every center has a handedness.
-fn scattered(atom_count: usize) -> Positions {
+/// Scattered positions for `atom_count` atoms, one of a family numbered by
+/// `seed`.
+fn scattered_family(atom_count: usize, seed: usize) -> Positions {
+    let phase = 0.4 + 0.37 * seed as f64;
     test_positions(
         (0..atom_count)
             .map(|index| {
                 let t = index as f64;
                 Point3::new(
-                    1.5 * t + (1.3 * t).sin(),
-                    1.7 * (2.1 * t).cos(),
-                    1.9 * (0.9 * t + 0.4).sin(),
+                    1.5 * t + (1.3 * t + phase).sin(),
+                    1.7 * (2.1 * t + phase).cos(),
+                    1.9 * (0.9 * t + phase).sin(),
                 )
             })
             .collect(),
     )
+}
+
+/// The first scattered positions in which every center of `molecule` has a
+/// handedness the coordinates read.
+fn scattered(molecule: &Molecule) -> Positions {
+    (0..64)
+        .map(|seed| scattered_family(molecule.atom_count(), seed))
+        .find(|positions| {
+            infer_coordinate_stereo(molecule, positions, Default::default()).is_ok_and(|inferred| {
+                inferred.disagreements.is_empty() && inferred.elements.len() == 3
+            })
+        })
+        .expect("a scattered placement reads every center")
 }
 
 /// The configurations the coordinates give the molecule's centers, by
@@ -126,7 +141,7 @@ fn groups_of(editor: &MoleculeEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
 #[test]
 fn a_relative_group_whose_members_the_coordinates_all_contradict_inverts_together() {
     let bare = read_smiles(BARE).unwrap();
-    let positions = scattered(bare.atom_count());
+    let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     for group in [
         StereoGroupKind::And,
@@ -151,7 +166,7 @@ fn a_relative_group_whose_members_the_coordinates_all_contradict_inverts_togethe
 #[test]
 fn a_relative_group_the_coordinates_show_as_another_diastereomer_is_reported_and_kept() {
     let bare = read_smiles(BARE).unwrap();
-    let positions = scattered(bare.atom_count());
+    let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     // Center 1 contradicts the coordinates, center 3 agrees; center 6 is
     // unasserted.
@@ -177,7 +192,7 @@ fn a_relative_group_the_coordinates_show_as_another_diastereomer_is_reported_and
 #[test]
 fn absolute_and_ungrouped_elements_follow_the_coordinates_one_by_one() {
     let bare = read_smiles(BARE).unwrap();
-    let positions = scattered(bare.atom_count());
+    let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     // In an absolute group, center 1 contradicts and center 3 agrees; the
     // ungrouped center 6 contradicts.
@@ -199,7 +214,7 @@ fn absolute_and_ungrouped_elements_follow_the_coordinates_one_by_one() {
 #[test]
 fn unknown_configurations_stay_unknown_and_do_not_decide_a_group() {
     let bare = read_smiles(BARE).unwrap();
-    let positions = scattered(bare.atom_count());
+    let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     // The group's only configured member contradicts the coordinates.
     let stored = [flipped(&truth[0]), unknown(&truth[1]), unknown(&truth[2])];
@@ -220,7 +235,7 @@ fn unknown_configurations_stay_unknown_and_do_not_decide_a_group() {
 #[test]
 fn flat_coordinates_leave_stored_stereo_as_it_is() {
     let bare = read_smiles(BARE).unwrap();
-    let positions = scattered(bare.atom_count());
+    let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     let stored = truth.iter().map(flipped).collect::<Vec<_>>();
     let (mut editor, _) = asserted(&stored, 2, StereoGroupKind::And);
@@ -246,7 +261,7 @@ fn flat_coordinates_leave_stored_stereo_as_it_is() {
 #[test]
 fn stating_is_transactional_on_mismatched_positions() {
     let bare = read_smiles(BARE).unwrap();
-    let positions = scattered(bare.atom_count());
+    let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     let stored = truth.iter().map(flipped).collect::<Vec<_>>();
     let (mut editor, _) = asserted(&stored, 2, StereoGroupKind::And);
@@ -254,7 +269,7 @@ fn stating_is_transactional_on_mismatched_positions() {
 
     let error = state_coordinate_stereo(
         &mut editor,
-        &scattered(bare.atom_count() - 1),
+        &scattered_family(bare.atom_count() - 1, 0),
         Default::default(),
     )
     .unwrap_err();

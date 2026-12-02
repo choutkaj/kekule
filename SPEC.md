@@ -96,7 +96,8 @@ chemistry includes element, isotope, charge, radical, hydrogen declaration, and
 atom map; annotations use properties instead of extending every atom or bond
 with a map. Bonds carry localized orders. Aromaticity is perceived state, not a
 bond order. Source aromatic and stereo syntax is normalized during
-interpretation.
+interpretation, which drops and reports a configuration asserted at an atom or
+double bond that is not stereogenic.
 
 Represented stereo must refer to valid focuses and adjacent carriers, with the
 required focus bond order and consistent assertions and groups, and
@@ -134,7 +135,7 @@ the stored configuration where the placement decides it, as at a center drawn
 flat; a configuration the coordinates already contradict stays as found.
 `cleanup_stereo` removes, and reports, the stored assertions the full
 symmetry analysis proves non-stereogenic, such as the center of 3-pentanol
-read from a source, and a group keeps its other members.
+stated through an editor, and a group keeps its other members.
 `state_coordinate_stereo` restates stored stereo as coordinates show it and
 keeps every assertion and group: an ungrouped or absolute element they
 contradict is inverted, a relative group's members invert together or the

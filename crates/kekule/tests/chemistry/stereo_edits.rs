@@ -640,20 +640,49 @@ fn hydrogen_transforms_keep_stereo() {
     }
 }
 
+/// The molecule of `text` with atom `deleted` deleted and its stereo and
+/// groups stated again after the edit, so the edit's own check leaves them
+/// for cleanup, as input would not.
+fn restated_after_deletion(text: &str, deleted: u32) -> Molecule {
+    let mut editor = molecule(text).to_editor();
+    let group_ids: Vec<_> = editor.stereo_groups().map(|(id, _)| id).collect();
+    let groups: Vec<_> = group_ids
+        .into_iter()
+        .map(|id| editor.remove_stereo_group(id).unwrap())
+        .collect();
+    let ids: Vec<_> = editor.stereo_element_ids().collect();
+    let elements: Vec<_> = ids
+        .into_iter()
+        .map(|id| (id, editor.remove_stereo_element(id).unwrap()))
+        .collect();
+    editor.delete_atom(AtomId::new(deleted)).unwrap();
+    let mut renamed = std::collections::BTreeMap::new();
+    for (old, element) in elements {
+        let element = StereoElement::new(element.kind);
+        renamed.insert(old, editor.add_stereo_element(element).unwrap());
+    }
+    for mut group in groups {
+        group.members = group.members.iter().map(|member| renamed[member]).collect();
+        editor.add_stereo_group(group).unwrap();
+    }
+    editor.finish().unwrap()
+}
+
 #[test]
 fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
     // Hexan-3-ol loses its terminal carbon and becomes 3-pentanol: the
     // center stays locally eligible, but its two ethyls are equivalent. The
-    // edit's own check prunes it, and cleanup removes the same center stored
-    // without an edit.
+    // edit's own check prunes it, and cleanup removes the same center stated
+    // again after the edit.
     let mut editor = molecule("CCC[C@H](O)CC").to_editor();
     editor.delete_atom(AtomId::new(0)).unwrap();
     let asserted = editor.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(asserted.len(), 1, "graph edits keep the center");
     assert_eq!(editor.take_pruned_stereo_elements(), asserted);
 
-    let mut editor = molecule("CC[C@H](O)CC").to_editor();
+    let mut editor = restated_after_deletion("CCC[C@H](O)CC", 0).to_editor();
     let asserted = editor.stereo_element_ids().collect::<Vec<_>>();
+    assert_eq!(asserted.len(), 1);
     let report = kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
 
     assert_eq!(report.removed_elements(), asserted);
@@ -668,8 +697,10 @@ fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
         ("o1", StereoGroupKind::Or),
         ("a", StereoGroupKind::Absolute),
     ] {
-        // Atom 3 carries two ethyls; atom 1 stays a stereocenter.
-        let source = molecule(&format!("C[C@H](O)[C@@H](CC)CC |{tag}:1,3|"));
+        // Atom 3 carries two ethyls once the propyl's end goes; atom 1 stays
+        // a stereocenter.
+        let source = restated_after_deletion(&format!("C[C@H](O)[C@@H](CC)CCC |{tag}:1,3|"), 8);
+        assert_eq!(source.stereo_elements().count(), 2, "{tag}");
         let kept = source
             .stereo_elements()
             .find(|(_, element)| {
@@ -727,14 +758,36 @@ fn add_methyl(editor: &mut kekule::molecule::MoleculeEditor, atom: u32) -> AtomI
 
 #[test]
 fn edits_never_prune_stereo_the_rules_refused_before() {
-    // Troger's base nitrogens and an acyclic amine nitrogen are outside
-    // perception's lone-pair rules, but stored. A remote edit, of any kind,
-    // leaves them.
-    for (text, remote) in [
-        ("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3", 0),
-        ("C[N@](CC)CCC", 5),
+    // An acyclic amine nitrogen is outside perception's lone-pair rules, so
+    // input drops it; stated through the editor, it is stored. A remote
+    // edit, of any kind, leaves it, as it leaves the bridgehead nitrogens of
+    // Troger's base.
+    let amine = {
+        let mut editor = molecule("CN(CC)CCC").to_editor();
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                kekule::stereo::TetrahedralStereo {
+                    center: AtomId::new(1),
+                    carriers: [
+                        StereoCarrier::Atom(AtomId::new(0)),
+                        StereoCarrier::ImplicitLonePair,
+                        StereoCarrier::Atom(AtomId::new(2)),
+                        StereoCarrier::Atom(AtomId::new(4)),
+                    ],
+                    orientation: Some(kekule::stereo::TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .unwrap();
+        editor.finish().unwrap()
+    };
+    for (text, source, remote) in [
+        (
+            "Troger's base",
+            molecule("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3"),
+            0,
+        ),
+        ("acyclic amine", amine, 5),
     ] {
-        let source = molecule(text);
         let count = source.stereo_elements().count();
         assert!(count > 0, "{text}");
         type Edit = fn(&mut kekule::molecule::MoleculeEditor, u32);
