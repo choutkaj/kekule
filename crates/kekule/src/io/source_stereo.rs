@@ -1500,7 +1500,9 @@ fn report_unassembled_source_marks<L: SlotLiveness>(
 
 /// Directional marks at both ends of a cumulene with an odd number of
 /// cumulated double bonds (a butatriene or longer) assert its cis/trans
-/// configuration, which no represented geometry holds: an issue each.
+/// configuration, which no represented geometry holds: an issue each. An
+/// end with two identical terminal substituents has no cis/trans; its marks
+/// stay unpaired.
 fn report_cumulene_directional_marks<L: SlotLiveness>(
     molecule: &Graph<L>,
     source_marks: &[SourceStereoBondMark],
@@ -1531,10 +1533,41 @@ fn report_cumulene_directional_marks<L: SlotLiveness>(
             && double_bonds % 2 == 1
             && has_directional_mark(first)
             && has_directional_mark(last)
+            && !has_identical_terminal_substituents(molecule, first)
+            && !has_identical_terminal_substituents(molecule, last)
         {
             issues.push(SourceStereoNormalizationIssue::CumuleneStereo { first, last });
         }
     }
+}
+
+/// Whether a cumulene end bears two identical terminal substituents, such as
+/// the methyls of `C/C(C)=C=C=C/C`. Atom maps are annotations, not chemistry.
+fn has_identical_terminal_substituents<L: SlotLiveness>(molecule: &Graph<L>, end: AtomId) -> bool {
+    let substituents = molecule
+        .incident_bonds(end)
+        .into_iter()
+        .flatten()
+        .filter(|(_, bond)| bond.order == BondOrder::Single)
+        .map(|(_, bond)| bond.other_atom(end))
+        .collect::<Vec<_>>();
+    let [first, second] = substituents[..] else {
+        return false;
+    };
+    let terminal = |atom: AtomId| {
+        molecule
+            .neighbors(atom)
+            .is_some_and(|neighbors| neighbors.count() == 1)
+    };
+    let unmapped = |atom: AtomId| {
+        molecule.atom(atom).map(|atom| Atom {
+            atom_map: None,
+            ..atom.clone()
+        })
+    };
+    terminal(first)
+        && terminal(second)
+        && unmapped(first).is_some_and(|atom| Some(atom) == unmapped(second))
 }
 
 /// The far end of the cumulene that `end` starts and its number of double

@@ -336,9 +336,10 @@ fn cumulene_cis_trans_marks_are_rejected() {
             "{source}: {messages:?}"
         );
     }
-    // One marked end asserts nothing, and an allene's marks give no
-    // cis/trans: both are dropped and reported.
-    for (source, unpaired) in [("C/C=C=C=CC", 1), ("C/C=C=C/C", 2)] {
+    // One marked end asserts nothing, an end with two identical terminal
+    // ligands has no cis/trans, and an allene's marks give none: all are
+    // dropped and reported.
+    for (source, unpaired) in [("C/C=C=C=CC", 1), ("C/C(C)=C=C=C/C", 2), ("C/C=C=C/C", 2)] {
         let interpretation = smiles::parse_str(source, Default::default())
             .unwrap()
             .interpret(Default::default())
