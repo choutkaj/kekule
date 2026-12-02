@@ -246,8 +246,7 @@ impl StructureEditor {
                 .retain(|turned| self.topology.atom(*turned).is_some());
         }
         self.apply_moves(moves);
-        // Stereo that the settled counts leave without a stereo focus goes.
-        self.topology.settle_stereo();
+        self.topology.trade_stereo_carriers();
         Ok(SettledAtomsReport { atoms: report })
     }
 

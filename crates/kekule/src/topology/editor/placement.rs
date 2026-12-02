@@ -341,7 +341,8 @@ impl TopologyEditor {
     }
 
     /// Gives `atom` the explicit hydrogens settling planned: deletes the
-    /// hydrogens in `removed`, pruning stereo that names them, adds `added`
+    /// hydrogens in `removed`, pruning stereo that names them unless one
+    /// goes and none comes, when a lone pair takes its place, adds `added`
     /// new ones bonded to it, which take the place of implicit hydrogens in
     /// its stereo, and leaves it no implicit hydrogen: its count stays
     /// inferred when inference gives none and is fixed at zero otherwise,
@@ -353,6 +354,9 @@ impl TopologyEditor {
         removed: &[EditAtomId],
         added: usize,
     ) -> Result<Vec<EditAtomId>, TopologyEditError> {
+        if let ([hydrogen], 0) = (removed, added) {
+            self.hand_carrier_to_lone_pair(atom, *hydrogen)?;
+        }
         for &hydrogen in removed {
             self.remove_atom(hydrogen)?;
         }

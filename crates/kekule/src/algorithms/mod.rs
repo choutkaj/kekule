@@ -51,8 +51,8 @@ pub(crate) use stereo::{
     atom_axis_carriers, atom_hydrogen_count, atom_is_atropisomeric_sp2_endpoint,
     coordinates_are_planar, coordinates_contradict, double_bond_endpoint_carriers,
     double_bond_geometry_is_supported, double_bond_orientation_from_points,
-    ineligible_stereo_elements, locally_eligible_double_bonds, nitrogen_lone_pair_is_stereogenic,
-    tetrahedral_orientation_at, tetrahedral_orientation_from_points,
+    locally_eligible_double_bonds, nitrogen_lone_pair_is_stereogenic, stereo_standing,
+    tetrahedral_orientation_at, tetrahedral_orientation_from_points, traded_carrier, Standing,
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, infer_coordinate_stereo,

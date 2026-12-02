@@ -7,7 +7,7 @@ use std::fmt;
 
 mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
-pub(crate) use edits::ineligible_stereo_elements;
+pub(crate) use edits::{stereo_standing, traded_carrier, Standing};
 mod edits;
 mod eligibility;
 mod nitrogen;

@@ -193,15 +193,16 @@ fn deleting_a_hydrogen_carrier_keeps_double_bond_stereo() {
 
 #[test]
 fn closing_a_ring_at_a_center_puts_the_new_neighbor_where_its_hydrogen_was() {
-    let source = topology("F[C@@H](Cl)CCC");
+    // The hydroxy carbon keeps the ring's two sides apart.
+    let source = topology("F[C@@H](Cl)C(O)CC");
     let mut editor = TopologyEditor::from_topology(source);
-    let (center, end) = (handle(&editor, 1), handle(&editor, 5));
+    let (center, end) = (handle(&editor, 1), handle(&editor, 6));
     editor.add_bond(center, end, BondOrder::Single).unwrap();
     let edited = editor.finish().unwrap();
     let mut ring = edited.instances().next().unwrap().molecule().clone();
     assert_eq!(ring.stereo_elements().count(), 1);
     ring.perceive().unwrap();
-    let mut expected = molecules("F[C@@]1(Cl)CCC1").pop().unwrap();
+    let mut expected = molecules("F[C@@]1(Cl)C(O)CC1").pop().unwrap();
     expected.perceive().unwrap();
     assert_eq!(canonical(&ring), canonical(&expected));
 }
@@ -776,4 +777,194 @@ fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
             .count(),
         0
     );
+}
+
+/// `text` as a structure with explicit hydrogens, its heavy atoms at
+/// `points` (nm), as a 3D model shows them.
+fn explicit_structure(text: &str, points: &[[f64; 3]]) -> kekule::structure::Structure {
+    let topology = kekule::smiles::to_topology(text).unwrap();
+    let positions = kekule::structure::Positions::new(Quantity::new(
+        points
+            .iter()
+            .map(|&[x, y, z]| Point3::new(x, y, z))
+            .collect::<Vec<_>>(),
+        NANOMETER,
+    ))
+    .unwrap();
+    let mut editor = kekule::structure::Structure::new(topology, positions)
+        .unwrap()
+        .into_editor();
+    let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
+    editor
+        .add_hydrogens(atoms, kekule::hydrogens::AddHydrogensOptions::default())
+        .unwrap();
+    editor.finish().unwrap()
+}
+
+/// One published edit as SeekDelta makes it: `change`, then the changed
+/// bonds take their lengths and the changed atoms the hydrogens their
+/// element and charge take.
+fn published_step(
+    structure: &kekule::structure::Structure,
+    change: impl FnOnce(&mut StructureEditor, &[EditAtomId]) -> (Vec<EditBondId>, Vec<EditAtomId>),
+) -> kekule::structure::Structure {
+    let mut editor = structure.to_editor();
+    let handles = editor.topology().atom_ids().collect::<Vec<_>>();
+    let (bonds, atoms) = change(&mut editor, &handles);
+    editor.settle_bonds(bonds).unwrap();
+    editor.settle_atoms(atoms).unwrap();
+    editor.finish().unwrap()
+}
+
+/// The canonical SMILES of the only molecule of `structure`, hydrogens
+/// collapsed.
+fn collapsed(structure: &kekule::structure::Structure) -> String {
+    let mut molecule = structure
+        .topology()
+        .instances()
+        .next()
+        .unwrap()
+        .molecule()
+        .clone();
+    molecule.perceive().unwrap();
+    molecule.remove_hydrogens().unwrap();
+    molecule.perceive().unwrap();
+    canonical(&molecule)
+}
+
+#[test]
+fn a_sulfoxide_made_a_sulfonium_oxide_in_published_steps_keeps_its_stereo() {
+    // S at the origin, C, O and C around it with the lone pair along -z.
+    let source = explicit_structure(
+        "C[S@](=O)CC",
+        &[
+            [-0.15, 0.08, 0.05],
+            [0.0, 0.0, 0.0],
+            [0.0, -0.13, 0.08],
+            [0.15, 0.08, 0.05],
+            [0.28, 0.0, 0.1],
+        ],
+    );
+    let config = collapsed(&source);
+    let single = published_step(&source, |editor, atoms| {
+        let bond = editor
+            .topology()
+            .bond_between(atoms[1], atoms[2])
+            .unwrap()
+            .unwrap();
+        editor.set_bond_order(bond, BondOrder::Single).unwrap();
+        (vec![bond], vec![atoms[1], atoms[2]])
+    });
+    let charge = |structure: &kekule::structure::Structure, index: usize, charge: i8| {
+        published_step(structure, |editor, atoms| {
+            let old = editor.topology().atom(atoms[index]).unwrap().clone();
+            editor
+                .replace_atom(atoms[index], old.with_formal_charge(charge))
+                .unwrap();
+            (Vec::new(), vec![atoms[index]])
+        })
+    };
+    let cation = charge(&single, 1, 1);
+    let zwitterion = charge(&cation, 2, -1);
+    for (step, structure) in [
+        ("single", &single),
+        ("cation", &cation),
+        ("zwitterion", &zwitterion),
+    ] {
+        let molecule = structure.topology().instances().next().unwrap().molecule();
+        assert_eq!(molecule.stereo_elements().count(), 1, "{step}");
+    }
+    // The sulfonium oxide is the sulfoxide drawn with charges.
+    let mut expected = molecules("C[S@+]([O-])CC").pop().unwrap();
+    expected.perceive().unwrap();
+    assert_eq!(config, collapsed(&source));
+    assert_eq!(collapsed(&zwitterion), canonical(&expected));
+}
+
+#[test]
+fn a_quaternary_carbon_made_an_ammonium_in_published_steps_keeps_its_stereo() {
+    let source = topology("C[C@](CC)(CCC)CCCC");
+    let center = 1;
+    let step = |topology: Arc<Topology>, atom: Atom| {
+        let mut editor = TopologyEditor::from_topology(topology);
+        let handle = handle(&editor, center);
+        editor.replace_atom(handle, atom).unwrap();
+        assert_eq!(editor.take_pruned_stereo(), []);
+        Arc::new(editor.finish().unwrap())
+    };
+    let neutral = step(
+        Arc::clone(&source),
+        Atom::new(Element::from_symbol("N").unwrap()),
+    );
+    let stepped = step(
+        neutral,
+        Atom::new(Element::from_symbol("N").unwrap()).with_formal_charge(1),
+    );
+    let one_step = step(
+        source,
+        Atom::new(Element::from_symbol("N").unwrap()).with_formal_charge(1),
+    );
+    let molecule = |topology: &Topology| {
+        let mut molecule = topology.instances().next().unwrap().molecule().clone();
+        molecule.perceive().unwrap();
+        molecule
+    };
+    assert_eq!(molecule(&stepped).stereo_elements().count(), 1);
+    assert_eq!(
+        canonical(&molecule(&stepped)),
+        canonical(&molecule(&one_step))
+    );
+}
+
+#[test]
+fn topology_edits_prune_a_center_their_symmetry_removes() {
+    // The deuterium of [2H]C[C@H](C)O deleted, or made protium: two methyls.
+    for replace in [false, true] {
+        let mut editor = TopologyEditor::from_topology(topology("[2H]C[C@H](C)O"));
+        let deuterium = handle(&editor, 0);
+        let center = handle(&editor, 2);
+        if replace {
+            editor
+                .replace_atom(
+                    deuterium,
+                    Atom::new(Element::from_symbol("H").unwrap())
+                        .with_hydrogens(ImplicitHydrogens::Fixed(0)),
+                )
+                .unwrap();
+        } else {
+            editor.delete_atom(deuterium).unwrap();
+        }
+        assert_eq!(
+            editor.take_pruned_stereo(),
+            [PrunedStereo::Tetrahedral { center }],
+            "replace {replace}"
+        );
+        let edited = editor.finish().unwrap();
+        let molecule = edited.instances().next().unwrap().molecule();
+        assert_eq!(molecule.stereo_elements().count(), 0, "replace {replace}");
+    }
+}
+
+#[test]
+fn remote_topology_edits_keep_stereo_the_rules_refused_before() {
+    // Troger's base: a methyl added to the far aryl methyl.
+    let source = topology("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3");
+    let count = source
+        .instances()
+        .next()
+        .unwrap()
+        .molecule()
+        .stereo_elements()
+        .count();
+    assert_eq!(count, 2);
+    let mut editor = TopologyEditor::from_topology(source);
+    let methyl = handle(&editor, 0);
+    let carbon = editor
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .unwrap();
+    editor.add_bond(methyl, carbon, BondOrder::Single).unwrap();
+    assert_eq!(editor.take_pruned_stereo(), []);
+    let edited = editor.finish().unwrap();
+    let molecule = edited.instances().next().unwrap().molecule();
+    assert_eq!(molecule.stereo_elements().count(), count);
 }

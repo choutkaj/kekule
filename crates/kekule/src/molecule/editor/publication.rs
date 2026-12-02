@@ -98,7 +98,7 @@ impl Draft for MoleculeEditor {
     }
 
     fn check(&self) -> Result<(), MoleculePublicationError> {
-        if !self.ineligible_stereo().is_empty() {
+        if self.stereo_check_changes() {
             let mut pruned = self.clone();
             pruned.prune_ineligible_stereo();
             return pruned.check();

@@ -1,55 +1,154 @@
 //! Whether stored stereo still describes a stereo focus after an edit changed
 //! the chemistry around it: the local candidate rules of perception, applied
-//! to the assertion's own carriers.
-use super::eligibility::{has_repeated_terminal_ligands, tetrahedral_carriers};
-use super::perception::prepared;
+//! to the assertion's own carriers, and the full symmetry analysis.
+use super::eligibility::{
+    has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
+};
+use super::perception::{prepared, StereoSearchOptions};
+use super::StereoCandidate;
 use super::{double_bond_endpoint_carriers, double_bond_geometry_is_supported};
 use crate::molecule::*;
 
-/// The elements of `elements` that the local candidate rules no longer admit
-/// in `mol`, a dense copy of an edited draft.
+/// What the chemistry of a molecule makes of one stored stereo element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// Its focus is a stereo focus with its carriers, or lies outside the
+    /// models that could say otherwise.
+    Stereogenic,
+    /// Its focus is not a stereo focus: the local candidate rules refuse it
+    /// with its carriers, or the full symmetry analysis proves it
+    /// degenerate.
+    Degenerate,
+    /// Its implicit-hydrogen carriers do not match the hydrogens of their
+    /// atoms, so the molecule cannot hold it.
+    Unrepresentable,
+    /// The molecule is in a state that says nothing yet, as in the middle of
+    /// a conversion: its valence cannot be perceived, or a focus atom is in
+    /// no valence state its element and charge allow.
+    Undecided,
+}
+
+/// The standing of each element of `elements` in `mol`, a dense copy of a
+/// draft, in the same order.
 ///
-/// A tetrahedral element stays when its center's local carriers
-/// ([`tetrahedral_carriers`]: ligand directions, at most one implicit
-/// hydrogen, a lone pair where the center's element and environment make one
-/// stereogenic) are exactly its carriers and no two of them are the same
-/// terminal ligand. A center outside the tetrahedral model, with a bond
-/// neither single nor double, stays when its implicit hydrogens match its
-/// implicit-hydrogen carriers. A double-bond element stays when its bond is a
+/// An element is [`Standing::Unrepresentable`] when its implicit-hydrogen
+/// carriers do not match their atoms' implicit hydrogens, else
+/// [`Standing::Undecided`] when the valence of `mol` cannot be perceived or a
+/// focus atom is outside its allowed valences. Otherwise it is
+/// [`Standing::Degenerate`] when the local candidate rules no longer admit it
+/// with its own carriers: a tetrahedral element needs its center's local
+/// carriers ([`tetrahedral_carriers`]: ligand directions, at most one
+/// implicit hydrogen, a lone pair where the center's element and
+/// environment make one stereogenic) to be exactly its carriers, no two of
+/// them the same terminal ligand, or, at a center outside the tetrahedral
+/// model with a bond neither single nor double, implicit hydrogens that
+/// match its carriers; a double-bond element needs its bond to be a
 /// candidate before symmetry analysis (supported geometry, not aromatic, one
 /// or two carriers at each endpoint, no repeated terminal ligand) and each
-/// endpoint's carrier is one of that endpoint's carriers. Axes are left to
-/// the reference checks of graph edits.
-///
-/// Without the default perception, as for a draft over its valence, an
-/// element goes when its center or an endpoint is itself over its valence,
-/// as a carbinol carbon whose C-O bond became double with its hydrogen kept,
-/// or when its implicit-hydrogen carriers do not match the counts the valence
-/// model gives the graph.
-pub(crate) fn ineligible_stereo_elements(
-    mol: &Molecule,
-    elements: &[StereoElementId],
-) -> Vec<StereoElementId> {
-    let Ok(perceived) = prepared(mol) else {
-        return elements
-            .iter()
-            .copied()
-            .filter(|&id| {
-                mol.stereo_element(id).is_some_and(|element| {
-                    !foci_within_valence(mol, element) || !implicit_carriers_match(mol, element)
-                })
-            })
-            .collect();
-    };
-    let mol = perceived.as_ref();
-    elements
+/// endpoint's carrier among that endpoint's carriers. It is degenerate too
+/// when the full symmetry analysis ([`super::detect_stereo_candidates`])
+/// finds its focus degenerate. Axes, centers outside the tetrahedral model,
+/// and elements whose analysis exceeds its default bounds are
+/// [`Standing::Stereogenic`].
+pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> Vec<Standing> {
+    let mut standing = elements
         .iter()
-        .copied()
-        .filter(|&id| {
-            mol.stereo_element(id)
-                .is_some_and(|element| !locally_eligible(mol, element))
+        .map(|&id| match mol.stereo_element(id) {
+            Some(element) if !implicit_carriers_match(mol, element) => Standing::Unrepresentable,
+            Some(_) => Standing::Stereogenic,
+            None => Standing::Undecided,
         })
-        .collect()
+        .collect::<Vec<_>>();
+    let Ok(perceived) = prepared(mol) else {
+        for value in &mut standing {
+            if *value == Standing::Stereogenic {
+                *value = Standing::Undecided;
+            }
+        }
+        return standing;
+    };
+    let perceived = perceived.as_ref();
+    let mut analyzed = Vec::new();
+    for (index, &id) in elements.iter().enumerate() {
+        if standing[index] != Standing::Stereogenic {
+            continue;
+        }
+        let element = perceived.stereo_element(id).expect("a live element");
+        standing[index] = if !foci_within_valence(perceived, element) {
+            Standing::Undecided
+        } else if !locally_eligible(perceived, element) {
+            Standing::Degenerate
+        } else {
+            if symmetry_classifies(perceived, element) {
+                analyzed.push(index);
+            }
+            Standing::Stereogenic
+        };
+    }
+    if analyzed.is_empty() {
+        return standing;
+    }
+    // The symmetry analysis needs valid stereo, so it runs without the
+    // elements the molecule cannot hold.
+    let unrepresentable = elements
+        .iter()
+        .zip(&standing)
+        .filter_map(|(&id, value)| (*value == Standing::Unrepresentable).then_some(id))
+        .collect::<Vec<_>>();
+    let held;
+    let analyzed_mol = if unrepresentable.is_empty() {
+        perceived
+    } else {
+        let mut editor = perceived.to_editor();
+        for &id in &unrepresentable {
+            editor
+                .remove_stereo_element(id)
+                .expect("a live stereo element");
+        }
+        // Only stereo goes, so atom and bond IDs stay.
+        held = editor.snapshot().0;
+        &held
+    };
+    let Ok(candidates) =
+        super::detect_stereo_candidates(analyzed_mol, StereoSearchOptions::default())
+    else {
+        return standing;
+    };
+    for index in analyzed {
+        let element = perceived
+            .stereo_element(elements[index])
+            .expect("a live element");
+        let found = candidates
+            .iter()
+            .any(|candidate| match (&element.kind, candidate) {
+                (
+                    StereoElementKind::Tetrahedral(stereo),
+                    StereoCandidate::Tetrahedral { center, .. },
+                ) => *center == stereo.center,
+                (
+                    StereoElementKind::DoubleBond(stereo),
+                    StereoCandidate::DoubleBond { bond, .. },
+                ) => *bond == stereo.bond,
+                _ => false,
+            });
+        if !found {
+            standing[index] = Standing::Degenerate;
+        }
+    }
+    standing
+}
+
+/// Whether the symmetry analysis classifies `element`: a tetrahedral element
+/// inside its model, or a double-bond element.
+fn symmetry_classifies(mol: &Molecule, element: &StereoElement) -> bool {
+    match &element.kind {
+        StereoElementKind::Tetrahedral(stereo) => {
+            !unclassified_tetrahedral_geometry(mol, stereo.center)
+                && tetrahedral_carriers(mol, stereo.center).is_some()
+        }
+        StereoElementKind::DoubleBond(_) => true,
+        StereoElementKind::Axis(_) => false,
+    }
 }
 
 fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
@@ -91,13 +190,23 @@ fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
     }
 }
 
-/// Whether the center or both endpoints of `element` are within the valence
-/// model's rules, hydrogens included.
+/// Whether the center and both endpoints of `element` are in a valence
+/// state their element and charge allow, hydrogens included, or carry
+/// radical electrons.
 fn foci_within_valence(mol: &Molecule, element: &StereoElement) -> bool {
     let within = |atom: AtomId| {
-        mol.atom(atom).is_some_and(|value| {
-            crate::algorithms::rdkit_strict_inferred_hydrogen_count(mol, atom, value).is_some()
-        })
+        let Some(value) = mol.atom(atom) else {
+            return false;
+        };
+        let Some(allowed) = crate::algorithms::allowed_valences(value) else {
+            return true;
+        };
+        let valence = crate::algorithms::explicit_valence(mol, atom)
+            + implicit_hydrogens(mol, atom).unwrap_or(0);
+        value.radical.is_some()
+            || allowed
+                .iter()
+                .any(|&allowed| usize::from(allowed) == valence)
     };
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => within(stereo.center),
@@ -141,6 +250,41 @@ fn implicit_carriers_match(mol: &Molecule, element: &StereoElement) -> bool {
                 || implicit_hydrogens(mol, endpoint) == Some(1)
         }),
         StereoElementKind::Axis(_) => true,
+    }
+}
+
+/// The carrier `element`'s center traded, as `(had, holds)`, when it has
+/// `implicit_hydrogens` implicit hydrogens now: an implicit
+/// hydrogen it gained where it had a lone pair carrier stands there, as a
+/// new bond at a lone pair does, and a lone pair stands where the implicit
+/// hydrogen it lost was. `None` when its implicit-hydrogen carriers match or
+/// no such trade makes them match.
+pub(crate) fn traded_carrier(
+    element: &StereoElement,
+    implicit_hydrogens: usize,
+) -> Option<(StereoCarrier, StereoCarrier)> {
+    let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
+        return None;
+    };
+    let count = |carrier: StereoCarrier| {
+        stereo
+            .carriers
+            .iter()
+            .filter(|held| **held == carrier)
+            .count()
+    };
+    let hydrogens = count(StereoCarrier::ImplicitHydrogen);
+    let lone_pairs = count(StereoCarrier::ImplicitLonePair);
+    match (implicit_hydrogens, hydrogens, lone_pairs) {
+        (1, 0, 1) => Some((
+            StereoCarrier::ImplicitLonePair,
+            StereoCarrier::ImplicitHydrogen,
+        )),
+        (0, 1, 0) => Some((
+            StereoCarrier::ImplicitHydrogen,
+            StereoCarrier::ImplicitLonePair,
+        )),
+        _ => None,
     }
 }
 

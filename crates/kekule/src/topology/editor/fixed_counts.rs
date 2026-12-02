@@ -230,9 +230,9 @@ impl TopologyEditor {
                 self.hydrogen_deficits.insert(atom, settled.owed);
             }
         }
-        // The counts complete the edit, so the stereo it left without a
-        // focus is pruned now.
-        self.settle_stereo();
+        // A center whose count the edit changed holds its new implicit
+        // hydrogen, or a lone pair, where the other stood.
+        self.trade_stereo_carriers();
         Ok(())
     }
 

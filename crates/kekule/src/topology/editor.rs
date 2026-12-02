@@ -700,7 +700,7 @@ impl TopologyEditor {
         self.invalidate_component_classes([id]);
         self.invalidate_residue_for_atom(id);
         self.changed();
-        self.settle_stereo();
+        self.trade_stereo_carriers();
         Ok(previous)
     }
 

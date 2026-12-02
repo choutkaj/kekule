@@ -6,8 +6,8 @@
 //! keeping annotations on surviving atoms and bonds; property edits leave
 //! perception intact. Graph edits prune the represented stereo they
 //! invalidate and record it ([`MoleculeEditor::pruned_stereo_elements`]);
-//! stereo that chemistry edits leave without a stereo focus is pruned when
-//! the draft is checked ([`MoleculeEditor::prune_ineligible_stereo`]).
+//! stereo that chemistry edits made non-stereogenic is pruned when the draft
+//! is checked ([`MoleculeEditor::prune_ineligible_stereo`]).
 //! Publication validates the draft and renumbers it densely.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -77,24 +77,9 @@ pub struct MoleculeEditor {
     pruned_stereo: Vec<StereoElementId>,
     /// The removed elements of [`Self::pruned_stereo`], in the same order.
     pruned_values: Vec<StereoElement>,
-    /// What chemistry edits changed around stored stereo since its last
-    /// eligibility check.
-    recheck: StereoRecheck,
-}
-
-/// The atoms whose chemistry changed while the draft held stereo, and
-/// whether a bond between heavy atoms came or went, which can change rings
-/// anywhere in the molecule.
-#[derive(Debug, Clone, Default, PartialEq)]
-struct StereoRecheck {
-    atoms: BTreeSet<AtomId>,
-    all: bool,
-}
-
-impl StereoRecheck {
-    fn is_empty(&self) -> bool {
-        self.atoms.is_empty() && !self.all
-    }
+    /// The graph before the first chemistry edit since stored stereo was last
+    /// checked, when it held stereo: what the check compares against.
+    baseline: Option<Box<DraftGraph>>,
 }
 
 impl Deref for MoleculeEditor {
@@ -113,7 +98,7 @@ impl Default for MoleculeEditor {
             properties: MoleculeProperties::new(0, 0),
             pruned_stereo: Vec::new(),
             pruned_values: Vec::new(),
-            recheck: StereoRecheck::default(),
+            baseline: None,
         }
     }
 }
@@ -133,7 +118,7 @@ impl Molecule {
             properties: self.properties,
             pruned_stereo: Vec::new(),
             pruned_values: Vec::new(),
-            recheck: StereoRecheck::default(),
+            baseline: None,
         }
     }
 }
@@ -147,13 +132,15 @@ impl Molecule {
 /// at once, even when the value is unchanged; borrowing or reading the guard
 /// clears nothing. Use [`MoleculeEditor::replace_atom`] to keep cached state
 /// for an identical replacement. A changed element, isotope, charge, radical
-/// or implicit-hydrogen count rechecks the stereo around the atom when the
-/// draft is checked ([`MoleculeEditor::prune_ineligible_stereo`]).
+/// or implicit-hydrogen count rechecks stored stereo when the draft is
+/// checked ([`MoleculeEditor::prune_ineligible_stereo`]).
 pub struct AtomMut<'a> {
     editor: &'a mut MoleculeEditor,
     id: AtomId,
     /// The atom before the first mutable borrow.
     before: Option<Atom>,
+    /// Whether the first mutable borrow took the stereo baseline.
+    took_baseline: bool,
 }
 
 impl fmt::Debug for AtomMut<'_> {
@@ -181,6 +168,7 @@ impl DerefMut for AtomMut<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         if self.before.is_none() {
             self.before = self.editor.graph.atom(self.id).cloned();
+            self.took_baseline = self.editor.take_stereo_baseline();
         }
         self.editor.chemistry_changed();
         self.editor
@@ -193,7 +181,9 @@ impl DerefMut for AtomMut<'_> {
 impl Drop for AtomMut<'_> {
     fn drop(&mut self) {
         if let Some(before) = self.before.take() {
-            self.editor.note_atom_edit(self.id, &before);
+            if self.took_baseline && !self.editor.atom_chemistry_changed(self.id, &before) {
+                self.editor.baseline = None;
+            }
         }
     }
 }
@@ -265,14 +255,15 @@ impl BondMut<'_> {
     /// Changes represented order without exposing mutable bond endpoints.
     /// Use [`MoleculeEditor::set_bond_endpoints`] to maintain adjacency when rewiring.
     /// A changed order removes stereo assertions focused on this bond, including
-    /// their relation-group memberships, and records them as pruned; stereo at
-    /// its atoms and their neighbors is rechecked when the draft is checked
+    /// their relation-group memberships, and records them as pruned; other
+    /// stored stereo is rechecked when the draft is checked
     /// ([`MoleculeEditor::prune_ineligible_stereo`]). Assigning the current
     /// order is a no-op.
     pub fn set_order(&mut self, order: BondOrder) {
         if self.order == order {
             return;
         }
+        self.editor.take_stereo_baseline();
         self.editor.chemistry_changed();
         let bond = self
             .editor
@@ -280,9 +271,7 @@ impl BondMut<'_> {
             .bond_mut(self.id)
             .expect("validated bond must remain live while borrowed");
         bond.order = order;
-        let (a, b) = bond.endpoints();
         self.editor.prune_stereo_for_bond(self.id);
-        self.editor.note_atoms_edited([a, b]);
     }
 }
 
@@ -390,6 +379,7 @@ impl MoleculeEditor {
             editor: self,
             id: atom,
             before: None,
+            took_baseline: false,
         })
     }
 
@@ -469,6 +459,7 @@ impl MoleculeEditor {
     /// [`Self::pruned_stereo_elements`].
     pub fn delete_atom(&mut self, atom: AtomId) -> Result<Atom, MoleculeError> {
         self.graph.require_atom(atom)?;
+        self.take_stereo_baseline();
         let incident = self.graph.adjacency[atom.index()].clone();
         for bond in incident {
             self.delete_bond(bond)?;
@@ -483,21 +474,20 @@ impl MoleculeEditor {
         Ok(removed)
     }
 
-    /// Adds a bond. Stereo elements it invalidates are removed, such as a
-    /// tetrahedral center that gains a neighbor its carriers do not list, or
-    /// a double-bond endpoint that gains a third substituent; elements away
-    /// from the bond's endpoints are untouched. See
-    /// [`Self::pruned_stereo_elements`].
+    /// Adds a bond. At an endpoint whose stereo has a lone pair carrier, the
+    /// new neighbor takes the lone pair's place, as an amine alkylated or a
+    /// phosphine oxidized keeps its configuration. Other stereo elements it
+    /// invalidates are removed, such as a tetrahedral center that gains a
+    /// neighbor its carriers do not list, or a double-bond endpoint that
+    /// gains a third substituent; elements away from the bond's endpoints
+    /// are untouched. See [`Self::pruned_stereo_elements`].
     pub fn add_bond(
         &mut self,
         a: AtomId,
         b: AtomId,
         order: BondOrder,
     ) -> Result<BondId, MoleculeError> {
-        let bond = self.add_bond_unpruned(a, b, order)?;
-        self.prune_invalid_stereo_at([a, b], bond);
-        self.note_bond_edited(a, b);
-        Ok(bond)
+        self.add_bond_replacing(a, b, order, false)
     }
 
     /// [`Self::add_bond`] where a single bond to an endpoint with exactly one
@@ -510,47 +500,75 @@ impl MoleculeEditor {
         b: AtomId,
         order: BondOrder,
     ) -> Result<BondId, MoleculeError> {
+        self.add_bond_replacing(a, b, order, true)
+    }
+
+    /// Adds a bond whose new neighbor takes the place of an endpoint's lone
+    /// pair carrier, or, with `hydrogens`, of the only implicit hydrogen of
+    /// an endpoint a single bond joins when that is a carrier; then prunes
+    /// the stereo it invalidates.
+    fn add_bond_replacing(
+        &mut self,
+        a: AtomId,
+        b: AtomId,
+        order: BondOrder,
+        hydrogens: bool,
+    ) -> Result<BondId, MoleculeError> {
+        self.graph.require_atom(a)?;
+        self.graph.require_atom(b)?;
         let mut replacements = Vec::new();
-        if order == BondOrder::Single {
+        if a != b && self.graph.bond_between(a, b).is_none() {
             for (atom, other) in [(a, b), (b, a)] {
-                replacements.extend(self.implicit_carrier_replacements(atom, other)?);
+                let mut replaced = Vec::new();
+                if hydrogens && order == BondOrder::Single && self.one_implicit_hydrogen(atom) {
+                    replaced =
+                        self.carrier_replacements(atom, StereoCarrier::ImplicitHydrogen, other);
+                }
+                if replaced.is_empty() {
+                    replaced =
+                        self.carrier_replacements(atom, StereoCarrier::ImplicitLonePair, other);
+                }
+                replacements.extend(replaced);
             }
         }
+        self.take_stereo_baseline();
         let bond = self.add_bond_unpruned(a, b, order)?;
         for (id, element) in replacements {
             self.set_stereo_element_unchecked(id, element);
         }
         self.prune_invalid_stereo_at([a, b], bond);
-        self.note_bond_edited(a, b);
         Ok(bond)
     }
 
-    /// The stereo elements of `atom` with its implicit-hydrogen carrier
-    /// replaced by `other`, when `atom` has exactly one implicit hydrogen.
-    fn implicit_carrier_replacements(
+    /// Whether `atom` has exactly one implicit hydrogen.
+    fn one_implicit_hydrogen(&self, atom: AtomId) -> bool {
+        self.graph.atom(atom).is_some_and(|value| {
+            let implicit = match value.hydrogens {
+                ImplicitHydrogens::Fixed(count) => count,
+                ImplicitHydrogens::Inferred => {
+                    crate::algorithms::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+                }
+            };
+            implicit == 1
+        })
+    }
+
+    /// The stereo elements of `atom` with its `carrier`, an implicit hydrogen
+    /// or lone pair, replaced by `other`.
+    fn carrier_replacements(
         &self,
         atom: AtomId,
+        carrier: StereoCarrier,
         other: AtomId,
-    ) -> Result<Vec<(StereoElementId, StereoElement)>, MoleculeError> {
-        let value = self.graph.require_atom(atom)?;
-        let implicit = match value.hydrogens {
-            ImplicitHydrogens::Fixed(count) => count,
-            ImplicitHydrogens::Inferred => {
-                crate::algorithms::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
-            }
-        };
-        if implicit != 1 {
-            return Ok(Vec::new());
-        }
-        Ok(self
-            .graph
+    ) -> Vec<(StereoElementId, StereoElement)> {
+        self.graph
             .stereo_elements()
             .filter_map(|(id, element)| {
                 let mut element = element.clone();
                 let mut changed = false;
-                let mut swap = |owner: AtomId, carrier: &mut StereoCarrier| {
-                    if owner == atom && *carrier == StereoCarrier::ImplicitHydrogen && !changed {
-                        *carrier = StereoCarrier::Atom(other);
+                let mut swap = |owner: AtomId, held: &mut StereoCarrier| {
+                    if owner == atom && *held == carrier && !changed {
+                        *held = StereoCarrier::Atom(other);
                         changed = true;
                     }
                 };
@@ -567,7 +585,7 @@ impl MoleculeEditor {
                 }
                 changed.then_some((id, element))
             })
-            .collect())
+            .collect()
     }
 
     /// [`Self::add_bond`] leaving existing stereo as it is, for transforms
@@ -601,6 +619,8 @@ impl MoleculeEditor {
     /// to the focus, and every other element is untouched. See
     /// [`Self::pruned_stereo_elements`].
     pub fn delete_bond(&mut self, bond: BondId) -> Result<Bond, MoleculeError> {
+        self.graph.require_bond(bond)?;
+        self.take_stereo_baseline();
         let removed = self
             .graph
             .take_bond(bond)
@@ -609,7 +629,6 @@ impl MoleculeEditor {
         // itself a stereo focus. Ring opening can leave both atoms alive and
         // connected through another path, so live IDs alone are insufficient.
         self.prune_invalid_stereo_at([removed.a, removed.b], bond);
-        self.note_bond_edited(removed.a, removed.b);
         self.properties.bonds_mut().clear_index(bond.index());
         self.chemistry_changed();
         Ok(removed)
@@ -643,8 +662,8 @@ impl MoleculeEditor {
     }
 
     /// Replaces represented atom state while retaining its ID and properties.
-    /// A chemical change rechecks the stereo around the atom, as an
-    /// [`AtomMut`] edit does.
+    /// A chemical change rechecks stored stereo, as an [`AtomMut`] edit
+    /// does.
     pub fn replace_atom(&mut self, id: AtomId, atom: Atom) -> Result<Atom, MoleculeError> {
         if self.graph.require_atom(id)? == &atom {
             return Ok(atom);
@@ -679,6 +698,7 @@ impl MoleculeEditor {
             self.require_bond_mut(id)?.set_order(replacement.order);
             return Ok(previous);
         }
+        self.take_stereo_baseline();
         self.graph.rewire_bond(id, replacement);
         let invalid = self
             .graph
@@ -696,9 +716,6 @@ impl MoleculeEditor {
             self.pruned_values.push(removed);
         }
         self.pruned_stereo.extend(invalid);
-        for (x, y) in [(previous.a(), previous.b()), (a, b)] {
-            self.note_bond_edited(x, y);
-        }
         self.chemistry_changed();
         Ok(previous)
     }
