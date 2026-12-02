@@ -663,14 +663,36 @@ fn add_methyl(editor: &mut kekule::molecule::MoleculeEditor, atom: u32) -> AtomI
 
 #[test]
 fn edits_never_prune_stereo_the_rules_refused_before() {
-    // Troger's base nitrogens and an acyclic amine nitrogen are outside
-    // perception's lone-pair rules, but stored. A remote edit, of any kind,
-    // leaves them.
-    for (text, remote) in [
-        ("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3", 0),
-        ("C[N@](CC)CCC", 5),
+    // An acyclic amine nitrogen is outside perception's lone-pair rules, so
+    // input drops it; stated through the editor, it is stored. A remote
+    // edit, of any kind, leaves it, as it leaves the bridgehead nitrogens of
+    // Troger's base.
+    let amine = {
+        let mut editor = molecule("CN(CC)CCC").to_editor();
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                kekule::stereo::TetrahedralStereo {
+                    center: AtomId::new(1),
+                    carriers: [
+                        StereoCarrier::Atom(AtomId::new(0)),
+                        StereoCarrier::ImplicitLonePair,
+                        StereoCarrier::Atom(AtomId::new(2)),
+                        StereoCarrier::Atom(AtomId::new(4)),
+                    ],
+                    orientation: Some(kekule::stereo::TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .unwrap();
+        editor.finish().unwrap()
+    };
+    for (text, source, remote) in [
+        (
+            "Troger's base",
+            molecule("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3"),
+            0,
+        ),
+        ("acyclic amine", amine, 5),
     ] {
-        let source = molecule(text);
         let count = source.stereo_elements().count();
         assert!(count > 0, "{text}");
         type Edit = fn(&mut kekule::molecule::MoleculeEditor, u32);

@@ -1,5 +1,6 @@
-//! Closed-shell nitrogen inversion eligibility under the RDKit-like convention.
-//! This is a discrete stereo model, not a prediction of an inversion barrier.
+//! Closed-shell nitrogen inversion eligibility under the RDKit-like convention,
+//! and hydrogen exchange at protonated amines. This is a discrete stereo
+//! model, not a prediction of an inversion barrier.
 use super::*;
 use crate::algorithms::aromaticity::{count_rdkit_like_atom_pi_electrons, rdkit_outer_electrons};
 use crate::algorithms::valence::rdkit_default_valence;
@@ -21,26 +22,64 @@ pub(super) fn classified(mol: &Molecule, center: AtomId) -> bool {
 }
 
 pub(super) fn lone_pair_is_stereogenic(mol: &Molecule, center: AtomId) -> bool {
-    if !classified(mol, center)
-        || mol
-            .incident_bonds(center)
-            .expect("live center")
-            .any(|(id, bond)| {
-                bond.order != BondOrder::Single
-                    || mol
-                        .perception()
-                        .aromaticity()
-                        .map(|aromaticity| aromaticity.bond_is_aromatic(id))
-                        == Some(true)
-                    || conjugated_neighbor(mol, center, bond.other_atom(center))
-            })
+    classified(mol, center) && inversion_is_blocked(mol, center)
+}
+
+/// A protonated amine (`R3NH+`, any hydrogen isotope) loses its configuration
+/// by deprotonation, inversion and reprotonation, so it keeps one only where
+/// the neutral amine's inversion is blocked.
+pub(super) fn exchanges_hydrogen(
+    mol: &Molecule,
+    center: AtomId,
+    carriers: &[StereoCarrier],
+) -> bool {
+    let atom = mol.atom(center).expect("live stereo center");
+    atom.element.symbol() == "N"
+        && atom.formal_charge == 1
+        && atom.radical.is_none()
+        && carriers.iter().any(|carrier| match carrier {
+            StereoCarrier::ImplicitHydrogen => true,
+            StereoCarrier::Atom(id) => mol
+                .atom(*id)
+                .is_some_and(|ligand| ligand.element.symbol() == "H"),
+            StereoCarrier::ImplicitLonePair => false,
+        })
+        && !inversion_is_blocked(mol, center)
+}
+
+/// Whether the cage or ring around a nitrogen with single, non-aromatic bonds
+/// keeps it pyramidal. A bridgehead cannot flatten whatever its neighbors, as
+/// in Tröger's base or 2-quinuclidone; a conjugated neighbor lowers the
+/// barrier of a three-membered ring enough to let it invert.
+fn inversion_is_blocked(mol: &Molecule, center: AtomId) -> bool {
+    if mol
+        .incident_bonds(center)
+        .expect("live center")
+        .any(|(id, bond)| {
+            bond.order != BondOrder::Single
+                || mol
+                    .perception()
+                    .aromaticity()
+                    .map(|aromaticity| aromaticity.bond_is_aromatic(id))
+                    == Some(true)
+        })
+    {
+        return false;
+    }
+    if bridgehead(mol, center) {
+        return true;
+    }
+    if mol
+        .neighbors(center)
+        .expect("live center")
+        .any(|neighbor| conjugated_neighbor(mol, center, neighbor))
     {
         return false;
     }
     // A three-membered ring can be identified directly, independently of any
     // selected ring basis. Hydrogen storage does not change ligand geometry.
     let neighbors: Vec<_> = mol.neighbors(center).expect("live center").collect();
-    if neighbors.iter().enumerate().any(|(i, &a)| {
+    neighbors.iter().enumerate().any(|(i, &a)| {
         neighbors[i + 1..].iter().any(|&b| {
             mol.bond_between(a, b).is_some_and(|id| {
                 !matches!(
@@ -49,10 +88,7 @@ pub(super) fn lone_pair_is_stereogenic(mol: &Molecule, center: AtomId) -> bool {
                 )
             })
         })
-    }) {
-        return true;
-    }
-    bridgehead(mol, center)
+    })
 }
 
 fn degree(mol: &Molecule, atom: AtomId) -> usize {

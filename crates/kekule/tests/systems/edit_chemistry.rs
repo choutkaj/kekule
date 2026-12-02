@@ -193,8 +193,7 @@ fn deleting_a_hydrogen_carrier_keeps_double_bond_stereo() {
 
 #[test]
 fn closing_a_ring_at_a_center_puts_the_new_neighbor_where_its_hydrogen_was() {
-    // The hydroxy carbon keeps the ring's two sides apart.
-    let source = topology("F[C@@H](Cl)C(O)CC");
+    let source = topology("F[C@@H](Cl)C(C)CC");
     let mut editor = TopologyEditor::from_topology(source);
     let (center, end) = (handle(&editor, 1), handle(&editor, 6));
     editor.add_bond(center, end, BondOrder::Single).unwrap();
@@ -202,7 +201,7 @@ fn closing_a_ring_at_a_center_puts_the_new_neighbor_where_its_hydrogen_was() {
     let mut ring = edited.instances().next().unwrap().molecule().clone();
     assert_eq!(ring.stereo_elements().count(), 1);
     ring.perceive().unwrap();
-    let mut expected = molecules("F[C@@]1(Cl)C(O)CC1").pop().unwrap();
+    let mut expected = molecules("F[C@@]1(Cl)C(C)CC1").pop().unwrap();
     expected.perceive().unwrap();
     assert_eq!(canonical(&ring), canonical(&expected));
 }
@@ -1080,7 +1079,7 @@ fn topology_edits_prune_a_center_their_symmetry_removes() {
 }
 
 #[test]
-fn remote_topology_edits_keep_stereo_the_rules_refused_before() {
+fn remote_topology_edits_keep_bridgehead_nitrogen_stereo() {
     // Troger's base: a methyl added to the far aryl methyl.
     let source = topology("CC1=CC2=C(C=C1)[N@]3CC4=C(C=CC(=C4)C)[N@@](C2)C3");
     let count = source
