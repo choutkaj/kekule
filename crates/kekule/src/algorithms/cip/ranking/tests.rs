@@ -158,7 +158,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
         let StereoElementKind::Tetrahedral(stereo) = &stereo.kind else {
             panic!("tetrahedral");
         };
-        let fractions = cip_atomic_number_fractions(&molecule);
+        let fractions = cip_mancude_atoms(&molecule);
         let graph = build_auxiliary_graph(
             &molecule,
             molecule.atom_ids().last().expect("original root"),
@@ -181,7 +181,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
             mol: &molecule,
             descriptor_context: &descriptors,
             options: CipAssignmentOptions::default(),
-            atomic_number_fractions: &fractions,
+            mancude_atoms: &fractions,
             atropisomer_mode: false,
         };
         let complete = auxiliary_tetrahedral_signatures(&context, &graph, root, stereo)
@@ -215,7 +215,7 @@ fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
         .into_molecules()
         .remove(0);
     molecule.perceive().expect("perceive");
-    let fractions = cip_atomic_number_fractions(&molecule);
+    let fractions = cip_mancude_atoms(&molecule);
     let graph = build_auxiliary_graph(
         &molecule,
         molecule.atom_ids().next().expect("root atom"),
@@ -304,13 +304,13 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
             [aryl, benzyl, bridge, StereoCarrier::ImplicitLonePair]
         );
         assert_eq!(stereo.orientation, Some(TetrahedralOrientation::Clockwise));
-        let fractions = cip_atomic_number_fractions(&molecule);
+        let fractions = cip_mancude_atoms(&molecule);
         let descriptors = DescriptorContext::new(element);
         let context = LigandBuildContext {
             mol: &molecule,
             descriptor_context: &descriptors,
             options: CipAssignmentOptions::default(),
-            atomic_number_fractions: &fractions,
+            mancude_atoms: &fractions,
             atropisomer_mode: false,
         };
         let signatures = stereo
@@ -486,41 +486,6 @@ fn isotope_comparison_preserves_recursive_constitutional_branch_order() {
         children: vec![branch(13, 8), branch(12, 7)],
     });
     assert_eq!(left.compare(&right), Ordering::Less);
-}
-
-#[test]
-fn negatively_charged_mancude_part_has_one_complete_fraction() {
-    // Cyclopentadienyl: four pi-bond duplicates, each carbon Z = 6,
-    // are shared by all five positions, giving Z = 24/5 everywhere.
-    for charged_position in 0..5 {
-        let mut mol = MoleculeEditor::new();
-        let atoms = (0..5)
-            .map(|position| {
-                let mut atom = Atom::new(Element::from_symbol("C").expect("carbon"));
-                if position == charged_position {
-                    atom.formal_charge = -1;
-                }
-                mol.add_atom(atom).expect("atom")
-            })
-            .collect::<Vec<_>>();
-        for offset in 0..5 {
-            let left = (charged_position + offset) % 5;
-            let right = (left + 1) % 5;
-            let order = if offset == 1 || offset == 3 {
-                BondOrder::Double
-            } else {
-                BondOrder::Single
-            };
-            mol.add_bond(atoms[left], atoms[right], order)
-                .expect("ring bond");
-        }
-        let mut mol = mol.into_unchecked();
-        for atom in &atoms {
-            mol.set_inferred_hydrogens(*atom, 1);
-        }
-        let fractions = cip_atomic_number_fractions(&mol);
-        assert_eq!(fractions, vec![AtomicNumberFraction::new(24, 5); 5]);
-    }
 }
 
 #[test]
@@ -1014,18 +979,14 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
         mol.set_inferred_hydrogens(atom, if index == 3 { 0 } else { 1 });
     }
 
-    let fractions = cip_atomic_number_fractions(&mol);
+    let fractions = cip_mancude_atoms(&mol);
+    let duplicate =
+        |index: usize| fractions[atoms[index].index()].map(|atom| atom.duplicate_atomic_number);
 
-    assert_eq!(
-        fractions[atoms[2].index()],
-        AtomicNumberFraction::new(13, 2)
-    );
-    assert_eq!(fractions[atoms[3].index()], AtomicNumberFraction::new(6, 1));
-    assert_eq!(
-        fractions[atoms[4].index()],
-        AtomicNumberFraction::new(13, 2)
-    );
-    assert_eq!(fractions[atoms[0].index()], AtomicNumberFraction::new(6, 1));
+    assert_eq!(duplicate(2), Some(AtomicNumberFraction::new(13, 2)));
+    assert_eq!(duplicate(3), Some(AtomicNumberFraction::new(6, 1)));
+    assert_eq!(duplicate(4), Some(AtomicNumberFraction::new(13, 2)));
+    assert_eq!(duplicate(0), Some(AtomicNumberFraction::new(6, 1)));
 
     let node = LigandNode::Atom {
         atom: atoms[2],
@@ -1069,7 +1030,7 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
         mol: &mol,
         descriptor_context: &descriptor_context,
         options: CipAssignmentOptions::default(),
-        atomic_number_fractions: &fractions,
+        mancude_atoms: &fractions,
         atropisomer_mode: false,
     };
 
@@ -1109,7 +1070,7 @@ fn higher_order_bond_expansion_creates_terminal_duplicate_nodes() {
     };
     let mut next = Vec::new();
     let mol = mol.into_unchecked();
-    let fractions = cip_atomic_number_fractions(&mol);
+    let fractions = cip_mancude_atoms(&mol);
     node.extend(&mol, &fractions, false, &mut next);
 
     assert_eq!(next.len(), 2);
@@ -1145,7 +1106,7 @@ fn atropisomer_digraph_retains_multiple_bond_duplicates_at_original_root() {
         .unwrap();
     let molecule = molecule.into_unchecked();
     for atropisomer_mode in [false, true] {
-        let fractions = cip_atomic_number_fractions(&molecule);
+        let fractions = cip_mancude_atoms(&molecule);
         for (atom, previous, path) in [
             (root, None, vec![root]),
             (neighbor, Some(root), vec![root, neighbor]),
@@ -1207,7 +1168,7 @@ fn axial_auxiliary_labels_are_derived_from_the_local_digraph() {
             .unwrap();
         let primary = StereoElementId::new(element.raw() + 1);
         let molecule = molecule.into_unchecked();
-        let fractions = cip_atomic_number_fractions(&molecule);
+        let fractions = cip_mancude_atoms(&molecule);
         let options = CipAssignmentOptions::default();
         let graph = build_auxiliary_graph(&molecule, root, options, &fractions, false).unwrap();
         let mut descriptors = DescriptorContext::new(primary);
@@ -1231,8 +1192,11 @@ fn axial_auxiliary_labels_are_derived_from_the_local_digraph() {
 }
 
 #[test]
-fn negative_fractional_atoms_create_duplicate_nodes() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+fn charged_mancude_atom_has_one_duplicate() {
+    // Cyclopentadienide with the charge at C3. Every ring atom shares one
+    // pi-bond duplicate of Z = 24/5, the charged one too, whichever way the
+    // digraph enters it.
+    let mut mol = MoleculeEditor::new();
     let atoms = (0..5)
         .map(|index| {
             let mut atom = Atom::new(Element::from_symbol("C").expect("carbon"));
@@ -1256,27 +1220,34 @@ fn negative_fractional_atoms_create_duplicate_nodes() {
     for atom in &atoms {
         mol.set_inferred_hydrogens(*atom, 1);
     }
+    let fractions = cip_mancude_atoms(&mol);
 
-    let mut fractions = vec![AtomicNumberFraction::element(6); mol.atom_slot_count()];
-    fractions[atoms[2].index()] = AtomicNumberFraction::new(13, 2);
-
-    let node = LigandNode::Atom {
-        atom: atoms[2],
-        previous: Some(atoms[1]),
-        path: vec![atoms[1], atoms[2]],
-        duplicate: None,
-        terminal: false,
-    };
-    let mut next = Vec::new();
-    node.extend(&mol, &fractions, false, &mut next);
-
-    assert!(next.iter().any(|child| matches!(
-        child,
-        LigandNode::Atom {
-            atom,
-            duplicate: Some(DuplicateNode::Bond { .. }),
-            terminal: true,
-            ..
-        } if *atom == atoms[3]
-    )));
+    for (atom, entered_from) in [(2, 1), (2, 3), (0, 4), (1, 2)] {
+        let node = LigandNode::Atom {
+            atom: atoms[atom],
+            previous: Some(atoms[entered_from]),
+            path: vec![atoms[entered_from], atoms[atom]],
+            duplicate: None,
+            terminal: false,
+        };
+        let mut next = Vec::new();
+        node.extend(&mol, &fractions, false, &mut next);
+        let duplicates = next
+            .iter()
+            .filter_map(|child| match child {
+                LigandNode::Atom {
+                    duplicate: Some(DuplicateNode::Bond { atomic_number }),
+                    terminal: true,
+                    ..
+                } => Some(*atomic_number),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            duplicates,
+            vec![Some(AtomicNumberFraction::new(24, 5))],
+            "atom {atom} entered from {entered_from}"
+        );
+        assert_eq!(next.len(), 3, "H, ring neighbour, duplicate");
+    }
 }

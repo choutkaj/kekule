@@ -496,34 +496,28 @@ fn carrier_signatures(
     allow_auxiliary_descriptors: bool,
     atropisomer_mode: bool,
 ) -> CipResult<Vec<(StereoCarrier, LigandSignature)>> {
-    let atomic_number_fractions = cip_atomic_number_fractions(mol);
+    let mancude_atoms = cip_mancude_atoms(mol);
     if allow_auxiliary_descriptors
         && mol
             .stereo_elements()
             .any(|(id, stereo)| id != element && stereo.is_specified())
     {
         let mut descriptor_context = DescriptorContext::new(element);
-        let aux_graph = build_auxiliary_graph(
-            mol,
-            root,
-            options,
-            &atomic_number_fractions,
-            atropisomer_mode,
-        )
-        .map_err(|issue| issue.for_element(element))?;
+        let aux_graph = build_auxiliary_graph(mol, root, options, &mancude_atoms, atropisomer_mode)
+            .map_err(|issue| issue.for_element(element))?;
         precompute_auxiliary_descriptors(
             mol,
             &mut descriptor_context,
             &aux_graph,
             options,
-            &atomic_number_fractions,
+            &mancude_atoms,
             atropisomer_mode,
         );
         let build_context = LigandBuildContext {
             mol,
             descriptor_context: &descriptor_context,
             options,
-            atomic_number_fractions: &atomic_number_fractions,
+            mancude_atoms: &mancude_atoms,
             atropisomer_mode,
         };
         let signatures = build_carrier_signatures(&build_context, root, carriers)
@@ -535,7 +529,7 @@ fn carrier_signatures(
         mol,
         descriptor_context: &descriptor_context,
         options,
-        atomic_number_fractions: &atomic_number_fractions,
+        mancude_atoms: &mancude_atoms,
         atropisomer_mode,
     };
     expansion::carrier_signatures(
@@ -547,12 +541,7 @@ fn carrier_signatures(
         |node| {
             let priority = node.priority(&build_context);
             let mut children = Vec::new();
-            node.extend(
-                mol,
-                &atomic_number_fractions,
-                atropisomer_mode,
-                &mut children,
-            );
+            node.extend(mol, &mancude_atoms, atropisomer_mode, &mut children);
             (priority, children)
         },
     )
