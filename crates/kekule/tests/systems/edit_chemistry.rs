@@ -7,7 +7,7 @@ use kekule::molecule::{
 use kekule::perception::valence::open_valences;
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;
-use kekule::topology::edit::{EditAtomId, EditBond, EditBondId, TopologyEditor};
+use kekule::topology::edit::{EditAtomId, EditBond, EditBondId, PrunedStereo, TopologyEditor};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};
 use std::sync::Arc;
@@ -722,4 +722,58 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(0));
     let molecule = edited.instances().next().unwrap().molecule();
     assert_eq!(molecule.stereo_elements().count(), 0);
+}
+
+#[test]
+fn an_alcohol_made_a_ketone_loses_its_center() {
+    // (R)-butan-2-ol with the center's hydrogen fixed, as a Molfile fixes
+    // every count: the C-O bond made double takes the hydrogen, and the
+    // carbonyl carbon is no center.
+    let mut editor = TopologyEditor::from_topology(topology("C[C@@H](O)CC"));
+    let center = handle(&editor, 1);
+    editor
+        .set_bond_order(bond_of(&editor, 1, 2), BondOrder::Double)
+        .unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo(),
+        [PrunedStereo::Tetrahedral { center }]
+    );
+    let ketone = published(editor);
+    assert_eq!(hydrogens(&ketone, 1), ImplicitHydrogens::Fixed(0));
+    let molecule = ketone.instances().next().unwrap().molecule().clone();
+    assert_eq!(molecule.stereo_elements().count(), 0);
+    let mut expected = molecules("CCC(C)=O").pop().unwrap();
+    expected.perceive().unwrap();
+    assert_eq!(canonical(&molecule), canonical(&expected));
+}
+
+#[test]
+fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
+    // The center of (R)-butan-2-ol made an amine nitrogen with no hydrogen
+    // left: an acyclic amine inverts, and nothing is left for the
+    // implicit-hydrogen carrier.
+    let mut editor = TopologyEditor::from_topology(topology("C[C@@H](O)CC"));
+    let center = handle(&editor, 1);
+    editor
+        .replace_atom(
+            center,
+            Atom::new(Element::from_symbol("N").unwrap())
+                .with_hydrogens(ImplicitHydrogens::Fixed(0)),
+        )
+        .unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo(),
+        [PrunedStereo::Tetrahedral { center }]
+    );
+    let amine = published(editor);
+    assert_eq!(
+        amine
+            .instances()
+            .next()
+            .unwrap()
+            .molecule()
+            .stereo_elements()
+            .count(),
+        0
+    );
 }

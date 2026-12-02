@@ -230,7 +230,7 @@ impl TopologyEditor {
             locals.push((atom, bond));
         }
         if origin == AddedHydrogenOrigin::Fixed {
-            draft.require_atom_mut(loc.local)?.hydrogens = ImplicitHydrogens::Fixed(0);
+            draft.declare_transformed_hydrogens(loc.local, ImplicitHydrogens::Fixed(0))?;
         }
         let added = BTreeMap::from([(loc.local, locals.iter().map(|(atom, _)| *atom).collect())]);
         materialize_stereo_hydrogen_carriers(draft, &added)?;

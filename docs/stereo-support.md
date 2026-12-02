@@ -25,6 +25,8 @@ stereogenic. CIP assignment does not invent an unasserted configuration.
 | V3000 atom CFG input | Tetrahedral parity 1/2 and unknown 3; CTfile carrier order puts hydrogen last, including explicit hydrogen rows |
 | V3000 enhanced atropisomer groups | Axis endpoint `ATOMS` convention, with unambiguous membership; tetrahedral and axial members may share a group |
 | Hydrogen collapse | Carrier remapping preserves valid stereo assertions, IDs, and groups |
+| Chemistry edits | An element, isotope, charge, radical, hydrogen-count, bond-order, or heavy-atom bond edit prunes and reports stored stereo whose focus the local candidate rules no longer admit with its carriers: a carbonyl carbon, a center left without the hydrogen its carrier names, an alkene end made cumulated; the edit itself stands |
+| Placement at a stored center | Adding hydrogens, attaching in a hydrogen's place, fusing rings, and settling realize the stored configuration where the placement decides it, as at a center drawn flat; coordinates that already contradict it stay as found |
 
 V2000 cannot preserve enhanced groups and rejects them. Automatic Molfile version
 selection promotes group-bearing structures to V3000. V3000 collections cannot

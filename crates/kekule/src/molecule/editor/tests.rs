@@ -142,7 +142,10 @@ fn publication_rejects_nonadjacent_stereo_carriers_from_internal_graph_code() {
 fn canonical_bond_order_rewriting_prunes_obsolete_stereo_focus() {
     let mut editor = MoleculeEditor::new();
     let chlorine = editor.add_atom(atom("Cl")).unwrap();
-    let oxo = editor.add_atom(atom("O")).unwrap();
+    // The oxo oxygen's fixed hydrogen lets the stereo name an implicit one.
+    let oxo = editor
+        .add_atom(atom("O").with_hydrogens(ImplicitHydrogens::Fixed(1)))
+        .unwrap();
     let hydroxyl = editor.add_atom(atom("O")).unwrap();
     let bond = editor.add_bond(chlorine, oxo, BondOrder::Double).unwrap();
     editor

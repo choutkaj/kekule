@@ -5,7 +5,9 @@
 //! Structural edits invalidate perception and clear owner properties while
 //! keeping annotations on surviving atoms and bonds; property edits leave
 //! perception intact. Graph edits prune the represented stereo they
-//! invalidate and record it ([`MoleculeEditor::pruned_stereo_elements`]).
+//! invalidate and record it ([`MoleculeEditor::pruned_stereo_elements`]);
+//! stereo that chemistry edits leave without a stereo focus is pruned when
+//! the draft is checked ([`MoleculeEditor::prune_ineligible_stereo`]).
 //! Publication validates the draft and renumbers it densely.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -75,6 +77,24 @@ pub struct MoleculeEditor {
     pruned_stereo: Vec<StereoElementId>,
     /// The removed elements of [`Self::pruned_stereo`], in the same order.
     pruned_values: Vec<StereoElement>,
+    /// What chemistry edits changed around stored stereo since its last
+    /// eligibility check.
+    recheck: StereoRecheck,
+}
+
+/// The atoms whose chemistry changed while the draft held stereo, and
+/// whether a bond between heavy atoms came or went, which can change rings
+/// anywhere in the molecule.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct StereoRecheck {
+    atoms: BTreeSet<AtomId>,
+    all: bool,
+}
+
+impl StereoRecheck {
+    fn is_empty(&self) -> bool {
+        self.atoms.is_empty() && !self.all
+    }
 }
 
 impl Deref for MoleculeEditor {
@@ -93,6 +113,7 @@ impl Default for MoleculeEditor {
             properties: MoleculeProperties::new(0, 0),
             pruned_stereo: Vec::new(),
             pruned_values: Vec::new(),
+            recheck: StereoRecheck::default(),
         }
     }
 }
@@ -112,6 +133,7 @@ impl Molecule {
             properties: self.properties,
             pruned_stereo: Vec::new(),
             pruned_values: Vec::new(),
+            recheck: StereoRecheck::default(),
         }
     }
 }
@@ -124,10 +146,14 @@ impl Molecule {
 /// each `DerefMut` borrow clears installed perception and owner properties
 /// at once, even when the value is unchanged; borrowing or reading the guard
 /// clears nothing. Use [`MoleculeEditor::replace_atom`] to keep cached state
-/// for an identical replacement.
+/// for an identical replacement. A changed element, isotope, charge, radical
+/// or implicit-hydrogen count rechecks the stereo around the atom when the
+/// draft is checked ([`MoleculeEditor::prune_ineligible_stereo`]).
 pub struct AtomMut<'a> {
     editor: &'a mut MoleculeEditor,
     id: AtomId,
+    /// The atom before the first mutable borrow.
+    before: Option<Atom>,
 }
 
 impl fmt::Debug for AtomMut<'_> {
@@ -153,11 +179,22 @@ impl Deref for AtomMut<'_> {
 
 impl DerefMut for AtomMut<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        if self.before.is_none() {
+            self.before = self.editor.graph.atom(self.id).cloned();
+        }
         self.editor.chemistry_changed();
         self.editor
             .graph
             .atom_mut(self.id)
             .expect("validated atom must remain live while borrowed")
+    }
+}
+
+impl Drop for AtomMut<'_> {
+    fn drop(&mut self) {
+        if let Some(before) = self.before.take() {
+            self.editor.note_atom_edit(self.id, &before);
+        }
     }
 }
 
@@ -228,19 +265,24 @@ impl BondMut<'_> {
     /// Changes represented order without exposing mutable bond endpoints.
     /// Use [`MoleculeEditor::set_bond_endpoints`] to maintain adjacency when rewiring.
     /// A changed order removes stereo assertions focused on this bond, including
-    /// their relation-group memberships, and records them as pruned. Assigning
-    /// the current order is a no-op.
+    /// their relation-group memberships, and records them as pruned; stereo at
+    /// its atoms and their neighbors is rechecked when the draft is checked
+    /// ([`MoleculeEditor::prune_ineligible_stereo`]). Assigning the current
+    /// order is a no-op.
     pub fn set_order(&mut self, order: BondOrder) {
         if self.order == order {
             return;
         }
         self.editor.chemistry_changed();
-        self.editor
+        let bond = self
+            .editor
             .graph
             .bond_mut(self.id)
-            .expect("validated bond must remain live while borrowed")
-            .order = order;
+            .expect("validated bond must remain live while borrowed");
+        bond.order = order;
+        let (a, b) = bond.endpoints();
         self.editor.prune_stereo_for_bond(self.id);
+        self.editor.note_atoms_edited([a, b]);
     }
 }
 
@@ -347,6 +389,7 @@ impl MoleculeEditor {
         Some(AtomMut {
             editor: self,
             id: atom,
+            before: None,
         })
     }
 
@@ -453,6 +496,7 @@ impl MoleculeEditor {
     ) -> Result<BondId, MoleculeError> {
         let bond = self.add_bond_unpruned(a, b, order)?;
         self.prune_invalid_stereo_at([a, b], bond);
+        self.note_bond_edited(a, b);
         Ok(bond)
     }
 
@@ -477,6 +521,7 @@ impl MoleculeEditor {
             self.set_stereo_element_unchecked(id, element);
         }
         self.prune_invalid_stereo_at([a, b], bond);
+        self.note_bond_edited(a, b);
         Ok(bond)
     }
 
@@ -564,6 +609,7 @@ impl MoleculeEditor {
         // itself a stereo focus. Ring opening can leave both atoms alive and
         // connected through another path, so live IDs alone are insufficient.
         self.prune_invalid_stereo_at([removed.a, removed.b], bond);
+        self.note_bond_edited(removed.a, removed.b);
         self.properties.bonds_mut().clear_index(bond.index());
         self.chemistry_changed();
         Ok(removed)
@@ -572,16 +618,19 @@ impl MoleculeEditor {
     /// Stereo elements that structural edits of this draft removed because
     /// they no longer described valid stereo, in removal order: those pruned
     /// by adding, deleting, or rewiring bonds, by changing a bond order, by
-    /// deleting atoms, and by oxohalogen normalization. Explicit
+    /// deleting atoms, by oxohalogen normalization, and by
+    /// [`Self::prune_ineligible_stereo`]. Explicit
     /// [`Self::remove_stereo_element`] calls are not listed. IDs are draft
     /// IDs, which are never reused within a draft.
     pub fn pruned_stereo_elements(&self) -> &[StereoElementId] {
         &self.pruned_stereo
     }
 
-    /// Returns [`Self::pruned_stereo_elements`] and clears the record, so a
-    /// caller can check one edit at a time.
+    /// Runs [`Self::prune_ineligible_stereo`], then returns
+    /// [`Self::pruned_stereo_elements`] and clears the record, so a caller can
+    /// check one edit at a time.
     pub fn take_pruned_stereo_elements(&mut self) -> Vec<StereoElementId> {
+        self.prune_ineligible_stereo();
         self.pruned_values.clear();
         std::mem::take(&mut self.pruned_stereo)
     }
@@ -594,6 +643,8 @@ impl MoleculeEditor {
     }
 
     /// Replaces represented atom state while retaining its ID and properties.
+    /// A chemical change rechecks the stereo around the atom, as an
+    /// [`AtomMut`] edit does.
     pub fn replace_atom(&mut self, id: AtomId, atom: Atom) -> Result<Atom, MoleculeError> {
         if self.graph.require_atom(id)? == &atom {
             return Ok(atom);
@@ -645,6 +696,9 @@ impl MoleculeEditor {
             self.pruned_values.push(removed);
         }
         self.pruned_stereo.extend(invalid);
+        for (x, y) in [(previous.a(), previous.b()), (a, b)] {
+            self.note_bond_edited(x, y);
+        }
         self.chemistry_changed();
         Ok(previous)
     }

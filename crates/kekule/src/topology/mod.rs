@@ -85,7 +85,8 @@ use dense_order::DenseOrder;
 /// The most atoms, and the most bonds, one topology holds.
 pub(crate) const TOPOLOGY_CAPACITY: usize = dense_order::ABSENT as usize;
 pub(crate) use editor::{
-    AppendMapping, AttachedInInstance, ChainIds, DraftHydrogenError, FusionEndPlan, FusionPlan,
+    AppendMapping, AttachedInInstance, CenterCarrier, ChainIds, DraftHydrogenError, FusionEndPlan,
+    FusionPlan, StoredCenter,
 };
 pub use entity_views::{AtomView, BondView};
 pub use hierarchy::{

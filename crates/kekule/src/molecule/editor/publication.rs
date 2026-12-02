@@ -23,7 +23,8 @@ pub(super) enum GraphValidationError {
 }
 
 impl MoleculeEditor {
-    /// Publishes represented chemistry with dense IDs.
+    /// Publishes represented chemistry with dense IDs, after
+    /// [`Self::prune_ineligible_stereo`].
     ///
     /// Live atoms, bonds, stereo elements, and stereo groups are renumbered
     /// `0..n` in their draft order, so deleted draft slots never survive
@@ -72,13 +73,15 @@ impl MoleculeEditor {
         })
     }
 
-    /// The error [`Self::finish`] would return, leaving the draft unchanged.
+    /// The error [`Self::finish`] would return, leaving the draft unchanged:
+    /// the draft is checked as [`Self::prune_ineligible_stereo`] would leave
+    /// it.
     pub fn validate(&self) -> Result<(), MoleculePublicationError> {
         self.check()
     }
 
-    /// Publishes, or returns the original editor for repair through
-    /// [`DraftError::into_draft`].
+    /// Publishes after [`Self::prune_ineligible_stereo`], or returns the
+    /// editor, so pruned, for repair through [`DraftError::into_draft`].
     pub fn try_finish(self) -> Result<Molecule, DraftError<Self, MoleculePublicationError>> {
         self.attempt()
     }
@@ -95,6 +98,11 @@ impl Draft for MoleculeEditor {
     }
 
     fn check(&self) -> Result<(), MoleculePublicationError> {
+        if !self.ineligible_stereo().is_empty() {
+            let mut pruned = self.clone();
+            pruned.prune_ineligible_stereo();
+            return pruned.check();
+        }
         if self.graph.atom_count() == 0 {
             return Err(MoleculePublicationError::EmptyGraph);
         }
@@ -116,7 +124,8 @@ impl Draft for MoleculeEditor {
         Ok(())
     }
 
-    fn attempt(self) -> Result<Molecule, DraftError<Self, MoleculePublicationError>> {
+    fn attempt(mut self) -> Result<Molecule, DraftError<Self, MoleculePublicationError>> {
+        self.prune_ineligible_stereo();
         match self.check() {
             Ok(()) => Ok(self.publish_validated().0),
             Err(error) => Err(DraftError::new(error, self)),
@@ -176,7 +185,8 @@ impl MoleculeEditor {
         halogens
     }
 
-    fn publish(self) -> Result<(Molecule, SlotCompaction), MoleculePublicationError> {
+    fn publish(mut self) -> Result<(Molecule, SlotCompaction), MoleculePublicationError> {
+        self.prune_ineligible_stereo();
         self.validate()?;
         Ok(self.publish_validated())
     }

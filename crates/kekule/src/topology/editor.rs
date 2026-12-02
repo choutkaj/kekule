@@ -61,6 +61,7 @@ pub use properties::{EditProperties, EditPropertiesMut, EditPropertyTable};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
+pub(crate) use stereo::{CenterCarrier, StoredCenter};
 
 #[derive(Debug, Clone)]
 enum GroupChemistry {
@@ -176,7 +177,7 @@ impl<'a> GroupGraph<'a> {
             Self::Published(molecule) => molecule.to_editor(),
             Self::Draft(editor) => {
                 let mut draft = editor.clone();
-                draft.take_pruned_stereo_elements();
+                draft.take_pruned_stereo();
                 draft
             }
         }
@@ -699,6 +700,7 @@ impl TopologyEditor {
         self.invalidate_component_classes([id]);
         self.invalidate_residue_for_atom(id);
         self.changed();
+        self.settle_stereo();
         Ok(previous)
     }
 

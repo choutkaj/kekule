@@ -947,3 +947,51 @@ fn benzene_on_the_nh_bond_of_imidazole_gives_imidazopyridine() {
     assert_sensible_geometry(&structure, "imidazo[1,2-a]pyridine");
     assert!(heavy_atoms_off_plane(&structure) < 0.05);
 }
+
+#[test]
+fn a_ring_fused_at_a_flat_center_takes_the_side_its_stereo_requires() {
+    // F[C@H](Cl)C(C)C drawn flat: the ring bond that takes the center's
+    // hydrogen stands where that hydrogen stands.
+    let points = [
+        Point3::new(-0.0675, 0.117, 0.0),
+        Point3::origin(),
+        Point3::new(-0.0885, -0.153, 0.0),
+        Point3::new(0.153, 0.0, 0.0),
+        Point3::new(0.2295, 0.1325, 0.0),
+        Point3::new(0.2295, -0.1325, 0.0),
+    ];
+    let mut heights = Vec::new();
+    for (text, expected) in [
+        ("F[C@H](Cl)C(C)C", "F[C@]1(Cl)C(C)(C)CCCC1"),
+        ("F[C@@H](Cl)C(C)C", "F[C@@]1(Cl)C(C)(C)CCCC1"),
+    ] {
+        let mut editor = drafted(text, &points);
+        let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+        let bond = editor
+            .topology()
+            .bonds()
+            .find(|(_, bond)| [bond.a(), bond.b()] == [ids[1], ids[3]])
+            .unwrap()
+            .0;
+        let fused = editor
+            .fuse_fragment(bond, fragment("cyclohexane").unwrap())
+            .unwrap();
+        let ring = editor
+            .topology()
+            .neighbors(ids[1])
+            .unwrap()
+            .find(|atom| fused.atoms().iter().any(|(_, new)| new == atom))
+            .unwrap();
+        let height = point(&editor, ring).z - point(&editor, ids[1]).z;
+        assert!(height.abs() > 0.5, "{text}: {height:.2} Å");
+        heights.push(height.signum());
+        let structure = editor.finish().unwrap();
+        assert_eq!(canonical(&structure), canonical_of(expected), "{text}");
+        assert_eq!(
+            crate::placement::coordinate_disagreements(&structure),
+            0,
+            "{text}"
+        );
+    }
+    assert_ne!(heights[0], heights[1]);
+}

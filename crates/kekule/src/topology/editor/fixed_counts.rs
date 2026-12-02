@@ -212,22 +212,27 @@ impl TopologyEditor {
     }
 
     /// Writes counts from [`Self::fixed_counts_after`] once the edit that
-    /// changed the bonds is applied.
+    /// changed the bonds is applied, and records the stereo the edit pruned.
     pub(super) fn set_fixed_counts(
         &mut self,
         counts: Vec<FixedCount>,
     ) -> Result<(), TopologyEditError> {
         for FixedCount { atom, settled } in counts {
             let loc = self.atom_location(atom)?;
-            let mut value = self.draft_mut(loc.group).require_atom_mut(loc.local)?;
-            value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
-            value.radical = settled.radical;
+            {
+                let mut value = self.draft_mut(loc.group).require_atom_mut(loc.local)?;
+                value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
+                value.radical = settled.radical;
+            }
             if settled.owed == 0 {
                 self.hydrogen_deficits.remove(&atom);
             } else {
                 self.hydrogen_deficits.insert(atom, settled.owed);
             }
         }
+        // The counts complete the edit, so the stereo it left without a
+        // focus is pruned now.
+        self.settle_stereo();
         Ok(())
     }
 

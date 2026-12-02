@@ -9,6 +9,7 @@ fn candidate(deviation: f64, clearance: f64, crowding: f64) -> Candidate {
         clearance,
         crowding,
         hydrogens: Default::default(),
+        contradicted: None,
     }
 }
 

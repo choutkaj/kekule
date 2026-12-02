@@ -1262,3 +1262,39 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
         editor.finish().unwrap();
     }
 }
+
+/// The signed volume, in Å³, of the first three neighbors of `center` about
+/// it, in handle order: its sign is the handedness they settle to.
+fn handedness(editor: &StructureEditor, center: EditAtomId) -> f64 {
+    let neighbors = editor
+        .topology()
+        .neighbors(center)
+        .unwrap()
+        .map(|atom| point(editor, atom) - point(editor, center))
+        .collect::<Vec<_>>();
+    neighbors[0].dot(neighbors[1].cross(neighbors[2]))
+}
+
+#[test]
+fn settling_a_flat_center_realizes_its_stored_stereo() {
+    // CHFClBr drawn flat: settling turns its neighbors and places its
+    // hydrogen, implicit or drawn in the plane, as the wedge says.
+    for hydrogen in [false, true] {
+        let mut sides = Vec::new();
+        for wedge in [1, 6] {
+            let mut editor = crate::placement::flat_chfclbr(wedge, hydrogen);
+            let center = editor.topology().atom_ids().next().unwrap();
+            editor.settle_atoms([center]).unwrap();
+            let volume = handedness(&editor, center);
+            assert!(volume.abs() > 0.5, "wedge {wedge}: {volume:.2} Å³");
+            sides.push(volume.signum());
+            let structure = editor.finish().unwrap();
+            assert_eq!(
+                crate::placement::coordinate_disagreements(&structure),
+                0,
+                "wedge {wedge}, explicit hydrogen {hydrogen}"
+            );
+        }
+        assert_ne!(sides[0], sides[1], "explicit hydrogen {hydrogen}");
+    }
+}

@@ -466,6 +466,19 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** A chemistry edit in a `MoleculeEditor`, `TopologyEditor`, or
+  `StructureEditor` (an atom's element, isotope, charge, radical, or hydrogen
+  count, a bond order, or a bond between heavy atoms) prunes and reports the
+  stored stereo whose focus perception's local candidate rules no longer
+  admit with its own carriers, before the draft is checked or published
+  (`MoleculeEditor::prune_ineligible_stereo`). A carbinol carbon made a
+  carbonyl loses its center, a center made nitrogen with no hydrogen left
+  loses it, and an alkene end made cumulated loses its E/Z. Hydrogen
+  transforms recheck nothing.
+- **Breaking:** Implicit-hydrogen stereo carriers must match the valence
+  model's inferred count as well as a fixed one;
+  `StereoViolation::ImplicitHydrogenCarrierMismatch` names the count
+  `implicit_hydrogens`.
 - **Breaking:** A rigid motion moves a cell's origin with the atoms, so a
   processing fit, a superposition, or `apply_rigid_transform` keeps every
   atom's fractional coordinates. Making whole, wrapping, centering, and
@@ -938,6 +951,15 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- Adding a hydrogen, attaching an atom or fragment in a hydrogen's place,
+  fusing a ring, and settling at a stored stereocenter realize its
+  configuration where the placement decides it: the hydrogen of a center
+  drawn flat with a wedge stands on the side the wedge says, not on a fixed
+  side. `PlacementError::StereoPlacement` names a center no placement can
+  realize.
+- Changing the C-O bond of an alcohol read with fixed hydrogen counts to
+  double is no longer refused at publication; the center goes and is
+  reported.
 - PDB and mmCIF interpretation no longer changes a residue's chemistry
   silently; every case is reported ([protonation](docs/protonation.md)):
   - Residues without hydrogens take an assumed state (`ProtonationAssumed`,

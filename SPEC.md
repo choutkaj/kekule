@@ -99,8 +99,9 @@ bond order. Source aromatic and stereo syntax is normalized during
 interpretation.
 
 Represented stereo must refer to valid focuses and adjacent carriers, with the
-required focus bond order and consistent assertions and groups, and an
-implicit-hydrogen carrier must agree with a fixed hydrogen declaration. One
+required focus bond order and consistent assertions and groups, and
+implicit-hydrogen carriers must agree with the atom's implicit hydrogens: its
+fixed count, or the valence model's inference. One
 validator checks these conditions for explicit stereo edits, publication, and
 `MoleculeEditor::validate`, before canonicalization; graph-edit pruning checks
 references alone, since hydrogen transforms change a carrier and its
@@ -109,7 +110,17 @@ focus order, adding a bond to a focus, deleting a carrier bond — prunes the
 affected stereo and group memberships locally, and the editor reports every
 pruned element. A carrier that can follow a topology edit does: deleting an
 atom's only hydrogen hands its place to an implicit one, and a single bond that
-takes an atom's only implicit hydrogen takes its place. Enhanced stereo groups
+takes an atom's only implicit hydrogen takes its place. A chemistry edit —
+an atom's element, isotope, charge, radical, or hydrogen count, a bond order,
+or a bond between heavy atoms — rechecks the stereo it touches before the draft
+is checked or published: an element whose focus perception's local candidate
+rules no longer admit with its own carriers is pruned and reported, so a
+carbinol carbon made a carbonyl loses its center and the edit stands. Hydrogen
+transforms recheck nothing. Placing atoms at a stored center — adding its
+hydrogen, attaching in its hydrogen's place, fusing a ring, settling — realizes
+the stored configuration where the placement decides it, as at a center drawn
+flat; a configuration the coordinates already contradict stays as found.
+Enhanced stereo groups
 belong to a connected molecule: splitting a correlated group across components
 is rejected at publication, while absolute memberships may split. Formats that
 cannot encode a relationship fail explicitly.

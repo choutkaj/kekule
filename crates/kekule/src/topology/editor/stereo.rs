@@ -4,7 +4,9 @@
 use super::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor};
 use crate::algorithms::collapse_stereo_hydrogen_carrier;
 use crate::molecule::BondOrder;
-use crate::stereo::{DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementKind};
+use crate::stereo::{
+    DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation,
+};
 use std::collections::BTreeSet;
 
 /// A represented stereo element an edit removed because it no longer
@@ -30,11 +32,29 @@ pub enum PrunedStereo {
     },
 }
 
+/// A tetrahedral stereo carrier named by handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CenterCarrier {
+    Atom(EditAtomId),
+    ImplicitHydrogen,
+    ImplicitLonePair,
+}
+
+/// The specified tetrahedral stereo stored at a center, by handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StoredCenter {
+    pub(crate) carriers: [CenterCarrier; 4],
+    pub(crate) orientation: TetrahedralOrientation,
+}
+
 impl TopologyEditor {
     /// The stereo elements edits removed since the draft started or
     /// [`Self::take_pruned_stereo`] last cleared the record, in removal
     /// order: those that adding, deleting, or rewiring bonds, changing an
-    /// order, or deleting atoms left invalid. A carrier that can follow an
+    /// order, deleting atoms, or changing an atom left invalid or without a
+    /// stereo focus
+    /// ([`MoleculeEditor::prune_ineligible_stereo`](crate::molecule::MoleculeEditor::prune_ineligible_stereo)).
+    /// A carrier that can follow an
     /// edit does, and its element is not listed: deleting an explicit
     /// hydrogen that is its atom's only hydrogen hands its place to an
     /// implicit one, and a single bond that takes an atom's only implicit
@@ -82,6 +102,57 @@ impl TopologyEditor {
             return Ok(Some(opposite != flipped));
         }
         Ok(None)
+    }
+
+    /// The specified tetrahedral stereo stored at `atom`, its carriers named
+    /// by handle; `None` when it has none or its configuration is unknown.
+    pub(crate) fn stored_center(
+        &self,
+        atom: EditAtomId,
+    ) -> Result<Option<StoredCenter>, TopologyEditError> {
+        let loc = self.atom_location(atom)?;
+        for (_, element) in self.molecule(loc.group).stereo_elements() {
+            let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
+                continue;
+            };
+            if stereo.center != loc.local {
+                continue;
+            }
+            let Some(orientation) = stereo.orientation else {
+                return Ok(None);
+            };
+            return Ok(Some(StoredCenter {
+                carriers: stereo.carriers.map(|carrier| match carrier {
+                    StereoCarrier::Atom(local) => {
+                        CenterCarrier::Atom(self.group_atom(loc.group, local))
+                    }
+                    StereoCarrier::ImplicitHydrogen => CenterCarrier::ImplicitHydrogen,
+                    StereoCarrier::ImplicitLonePair => CenterCarrier::ImplicitLonePair,
+                }),
+                orientation,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// Prunes the stereo that chemistry edits left without a stereo focus in
+    /// every draft ([`MoleculeEditor::prune_ineligible_stereo`]) and records
+    /// it. Edits run it last, once hydrogen counts follow them.
+    ///
+    /// [`MoleculeEditor::prune_ineligible_stereo`]: crate::molecule::MoleculeEditor::prune_ineligible_stereo
+    pub(crate) fn settle_stereo(&mut self) {
+        for group in 0..self.groups.len() {
+            let super::GroupSlot::Live(stored) = &mut self.groups[group] else {
+                continue;
+            };
+            let super::GroupChemistry::Draft(draft) = &mut stored.chemistry else {
+                continue;
+            };
+            if draft.has_pending_stereo_recheck() {
+                draft.prune_ineligible_stereo();
+                self.record_pruned(group);
+            }
+        }
     }
 
     /// Records the elements the draft of `group` pruned, while the group still

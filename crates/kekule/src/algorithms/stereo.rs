@@ -7,6 +7,8 @@ use std::fmt;
 
 mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
+pub(crate) use edits::ineligible_stereo_elements;
+mod edits;
 mod eligibility;
 mod nitrogen;
 mod perception;
@@ -269,8 +271,9 @@ pub enum StereoViolation {
         element: StereoElementId,
         /// The center or endpoint.
         atom: AtomId,
-        /// The atom's fixed implicit hydrogen count.
-        fixed_hydrogens: u8,
+        /// The atom's implicit hydrogen count: fixed, or inferred from the
+        /// graph.
+        implicit_hydrogens: u8,
     },
     /// A double-bond carrier is neither an atom nor an implicit hydrogen.
     UnsupportedDoubleBondCarrier {
@@ -475,10 +478,10 @@ impl fmt::Display for StereoViolation {
             Self::ImplicitHydrogenCarrierMismatch {
                 element,
                 atom,
-                fixed_hydrogens,
+                implicit_hydrogens,
             } => write!(
                 f,
-                "The implicit hydrogen carriers of {element} on {atom} do not match its {fixed_hydrogens} fixed implicit hydrogens."
+                "The implicit hydrogen carriers of {element} on {atom} do not match its {implicit_hydrogens} implicit hydrogens."
             ),
             Self::UnsupportedDoubleBondCarrier {
                 element,
