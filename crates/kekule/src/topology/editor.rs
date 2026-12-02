@@ -700,7 +700,7 @@ impl TopologyEditor {
         self.invalidate_component_classes([id]);
         self.invalidate_residue_for_atom(id);
         self.changed();
-        self.settle_stereo();
+        self.trade_stereo_carriers();
         Ok(previous)
     }
 
@@ -1310,7 +1310,8 @@ impl TopologyEditor {
     ) -> Result<(), TopologyEditError> {
         let group = self.intact_source_group(instance)?;
         let mut draft = self.molecule(group).to_editor();
-        if !draft.graph().atoms().eq(molecule.atoms()) || !draft.graph().bonds().eq(molecule.bonds())
+        if !draft.graph().atoms().eq(molecule.atoms())
+            || !draft.graph().bonds().eq(molecule.bonds())
         {
             return Err(TopologyEditError::InvalidSourceInstance(instance));
         }

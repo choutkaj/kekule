@@ -110,19 +110,27 @@ focus order, adding a bond to a focus, deleting a carrier bond — prunes the
 affected stereo and group memberships locally, and the editor reports every
 pruned element. A carrier that can follow a topology edit does: deleting an
 atom's only hydrogen hands its place to an implicit one, and a single bond that
-takes an atom's only implicit hydrogen takes its place. A chemistry edit —
-an atom's element, isotope, charge, radical, or hydrogen count, a bond order,
-or a bond between heavy atoms — rechecks the stereo it touches before the draft
-is checked or published: an element whose focus perception's local candidate
-rules no longer admit with its own carriers is pruned and reported, so a
-carbinol carbon made a carbonyl loses its center and the edit stands. Hydrogen
-transforms recheck nothing. Placing atoms at a stored center — adding its
+takes an atom's only implicit hydrogen takes its place, as a bond at an atom
+whose stereo has a lone pair takes the lone pair's. A chemistry edit — an
+atom's element, isotope, charge, radical, or hydrogen count, a bond order, a
+bond, or an atom deleted — rechecks stored stereo when the edits are
+complete, before the draft is checked or published: an element that the
+local candidate rules or the full symmetry analysis admitted before the edits
+and refuse after them is pruned and reported, however far from it the edit
+was, so a carbinol carbon made a carbonyl loses its center, as does the
+center of hexan-3-ol made pentan-3-ol, and the edit stands. An element they
+refused before stays, and so does one in a state that says nothing yet:
+valence that cannot be perceived, or a focus atom in no valence state its
+element and charge allow, as a sulfoxide whose S=O bond was made single
+before the charges of a sulfonium. A center that gains or loses its implicit
+hydrogen trades it with a lone pair carrier. Hydrogen transforms recheck
+nothing. Placing atoms at a stored center — adding its
 hydrogen, attaching in its hydrogen's place, fusing a ring, settling — realizes
 the stored configuration where the placement decides it, as at a center drawn
 flat; a configuration the coordinates already contradict stays as found.
-Edits apply local rules only. `cleanup_stereo` removes, and reports, the
-assertions the full symmetry analysis proves non-stereogenic, such as the
-center of 3-pentanol, and a group keeps its other members.
+`cleanup_stereo` removes, and reports, the stored assertions the full
+symmetry analysis proves non-stereogenic, such as the center of 3-pentanol
+read from a source, and a group keeps its other members.
 `state_coordinate_stereo` restates stored stereo as coordinates show it and
 keeps every assertion and group: an ungrouped or absolute element they
 contradict is inverted, a relative group's members invert together or the

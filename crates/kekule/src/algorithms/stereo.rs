@@ -7,7 +7,7 @@ use std::fmt;
 
 mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
-pub(crate) use edits::ineligible_stereo_elements;
+pub(crate) use edits::{stereo_standing, traded_carrier, Standing};
 mod edits;
 mod eligibility;
 mod nitrogen;
@@ -18,11 +18,11 @@ use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
 use perception::prepared;
-pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
 pub use perception::{
     cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchError,
     StereoSearchOptions,
 };
+pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
 
 struct MoleculePositions<'a> {
     atom_to_dense: Vec<Option<usize>>,

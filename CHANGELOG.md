@@ -479,15 +479,27 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
-- **Breaking:** A chemistry edit in a `MoleculeEditor`, `TopologyEditor`, or
+- **Breaking:** Chemistry edits in a `MoleculeEditor`, `TopologyEditor`, or
   `StructureEditor` (an atom's element, isotope, charge, radical, or hydrogen
-  count, a bond order, or a bond between heavy atoms) prunes and reports the
-  stored stereo whose focus perception's local candidate rules no longer
-  admit with its own carriers, before the draft is checked or published
-  (`MoleculeEditor::prune_ineligible_stereo`). A carbinol carbon made a
-  carbonyl loses its center, a center made nitrogen with no hydrogen left
-  loses it, and an alkene end made cumulated loses its E/Z. Hydrogen
-  transforms recheck nothing.
+  count, a bond order, a bond, or a deleted atom) prune and report the stored
+  stereo that perception's local candidate rules or the full symmetry
+  analysis admitted before them and refuse after them, however far from it
+  the edit was, once the edits are complete: when the draft is checked or
+  published (`MoleculeEditor::prune_ineligible_stereo`) or the pruned stereo
+  is taken (`take_pruned_stereo_elements`, `TopologyEditor::take_pruned_stereo`).
+  A carbinol carbon made a carbonyl loses its center, an alkene end made
+  cumulated loses its E/Z, and `[2H]C[C@H](C)O` loses its center with its
+  deuterium. Stereo the rules refused before the edits stays, and so does
+  stereo in a state that says nothing yet (valence that cannot be perceived,
+  a focus atom in no valence state its element and charge allow), so a
+  sulfoxide made a sulfonium oxide one published step at a time keeps its
+  center. A center that gains or loses its implicit hydrogen trades it with
+  a lone pair carrier. Hydrogen transforms recheck nothing.
+- **Breaking:** A bond added at an atom whose stereo has a lone pair carrier
+  takes the lone pair's place (`MoleculeEditor::add_bond` and the topology
+  and structure editors), so an aziridine made an N-oxide or a phosphine
+  oxidized keeps its configuration; a sulfoxide oxidized to a sulfone loses
+  its center to symmetry.
 - **Breaking:** Implicit-hydrogen stereo carriers must match the valence
   model's inferred count as well as a fixed one;
   `StereoViolation::ImplicitHydrogenCarrierMismatch` names the count
@@ -964,6 +976,10 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- Stereo candidate detection and `cleanup_stereo` skip the per-center
+  symmetry refinement for centers whose ligands the constitution already
+  tells apart: on a 300-residue alanine peptide with explicit hydrogens they
+  take milliseconds, not a minute.
 - Adding a hydrogen, attaching an atom or fragment in a hydrogen's place,
   fusing a ring, and settling at a stored stereocenter realize its
   configuration where the placement decides it: the hydrogen of a center
@@ -973,6 +989,12 @@ the main branch migrates by the table under "From the SampleSet API".
 - Changing the C-O bond of an alcohol read with fixed hydrogen counts to
   double is no longer refused at publication; the center goes and is
   reported.
+- A Molfile written with 3D coordinates marks each stereocenter with the
+  wedge or hash that gives its configuration in the xy projection too, so an
+  editor that drops z no longer shows the enantiomer.
+- SMILES directional marks at both ends of a butatriene or longer cumulene
+  with an odd number of double bonds (`C/C=C=C=C/C`) fail the input instead
+  of being dropped: kekule does not represent cumulene cis/trans.
 - PDB and mmCIF interpretation no longer changes a residue's chemistry
   silently; every case is reported ([protonation](docs/protonation.md)):
   - Residues without hydrogens take an assumed state (`ProtonationAssumed`,
@@ -1342,6 +1364,16 @@ the main branch migrates by the table under "From the SampleSet API".
 - Appending structures one after another to a `StructureEditor` no longer
   takes time quadratic in the draft's size: an append whose property columns
   cannot clash with the draft's runs in place, without a copy.
+- CIP ranking of ligands in mancude rings follows IUPAC P-92.1.4.4 for
+  every ring: a duplicate atom takes the averaged atomic number even when
+  the average is a whole number (pyrylium C2: 7), thiopyrylium and its Se
+  and Te analogues and tropylium are delocalized rings, and the charged atom
+  of a ring ion has one duplicate like its neighbours. A label no longer
+  depends on the drawn Kekulé structure or charge position. An exocyclic
+  double bond, such as a lactam or ring ketone C=O, no longer makes its ring
+  atom mancude: its duplicate is the real oxygen, which reverses wrong
+  labels next to rings such as 2H-azepin-2-one. `CipPerception::REVISION`
+  rises to 2.
 
 ### From the SampleSet API
 

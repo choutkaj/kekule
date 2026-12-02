@@ -167,6 +167,108 @@ fn molfile_rejects_asserted_stereo_its_coordinates_contradict() {
 }
 
 #[test]
+fn molfile_3d_wedges_read_right_as_a_drawing() {
+    // An editor that opens a 3D file as a drawing drops z and keeps the
+    // marks, so each written wedge must give the coordinates' configuration
+    // in the xy projection too. Alanine: CA, N, C, CB, O, O.
+    let alanine = |mirror: bool| {
+        let m = if mirror { -1.0 } else { 1.0 };
+        let scaled = |s: f64, [x, y, z]: [f64; 3]| [m * s * x, s * y, s * z];
+        let n = scaled(0.849, [1.0, 1.0, 1.0]);
+        let c = scaled(0.878, [1.0, -1.0, -1.0]);
+        let cb = scaled(0.883, [-1.0, 1.0, -1.0]);
+        [
+            ("C", [0.0, 0.0, 0.0]),
+            ("N", n),
+            ("C", c),
+            ("C", cb),
+            ("O", [c[0] + m, c[1] - 0.6, c[2]]),
+            ("O", [c[0], c[1] - 0.6, c[2] - 1.0]),
+        ]
+    };
+    let rotated = |[x, y, z]: [f64; 3], ax: f64, ay: f64| {
+        let (y, z) = (y * ax.cos() - z * ax.sin(), y * ax.sin() + z * ax.cos());
+        [x * ay.cos() + z * ay.sin(), y, -x * ay.sin() + z * ay.cos()]
+    };
+    let canonical =
+        |topology: &Topology| smiles::write(topology, SmilesWriteOptions::canonical()).unwrap();
+    let read = |text: &str| {
+        molfile::parse_str(text, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{error}\n{text}"))
+            .into_structure()
+    };
+    for mirror in [false, true] {
+        for (ax, ay) in [(0.0, 0.0), (0.4, 0.7), (2.0, 0.3), (-1.0, 2.5), (1.3, -0.9)] {
+            let mut text =
+                "alanine\n  kekule            3D\n\n  6  5  0  0  0  0            999 V2000\n"
+                    .to_owned();
+            for (symbol, point) in alanine(mirror) {
+                let [x, y, z] = rotated(point, ax, ay);
+                text.push_str(&format!(
+                    "{x:>10.4}{y:>10.4}{z:>10.4} {symbol:<3} 0  0  0  0  0  0\n"
+                ));
+            }
+            for (from, to, order) in [(1, 2, 1), (1, 3, 1), (1, 4, 1), (3, 5, 2), (3, 6, 1)] {
+                text.push_str(&format!("{from:>3}{to:>3}{order:>3}  0\n"));
+            }
+            text.push_str("M  END\n");
+            let source = read(&text);
+            let expected = canonical(source.topology());
+            assert!(expected.contains('@'), "{expected}");
+            for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
+                let written = molfile::write(
+                    &source,
+                    MolfileWriteOptions::default().with_version(version),
+                )
+                .unwrap()
+                .0;
+                let drawing = flattened(&written);
+                assert_eq!(
+                    canonical(read(&drawing).topology()),
+                    expected,
+                    "{version:?}, mirror {mirror}, rotation ({ax}, {ay})\n{drawing}"
+                );
+            }
+        }
+    }
+}
+
+/// A written Molfile with every z set to zero.
+fn flattened(text: &str) -> String {
+    let mut lines = text.lines().map(str::to_owned).collect::<Vec<_>>();
+    if lines[3].trim_end().ends_with("V2000") {
+        let atoms: usize = lines[3][..3].trim().parse().unwrap();
+        for line in &mut lines[4..4 + atoms] {
+            line.replace_range(20..30, &format!("{:>10.4}", 0.0));
+        }
+    } else {
+        let start = lines
+            .iter()
+            .position(|line| line == "M  V30 BEGIN ATOM")
+            .unwrap();
+        for line in &mut lines[start + 1..] {
+            if line == "M  V30 END ATOM" {
+                break;
+            }
+            let mut fields = line.split(' ').map(str::to_owned).collect::<Vec<_>>();
+            // "M", "", "V30", index, symbol, x, y, z, ...
+            let z = fields
+                .iter()
+                .enumerate()
+                .filter(|(_, field)| !field.is_empty())
+                .nth(6)
+                .unwrap()
+                .0;
+            fields[z] = "0".to_owned();
+            *line = fields.join(" ");
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+#[test]
 fn molfile_v3000_continues_records_past_80_columns() {
     // CTfile lines hold at most 80 characters; a longer V3000 record ends
     // each line but its last with `-` and breaks after a space, because

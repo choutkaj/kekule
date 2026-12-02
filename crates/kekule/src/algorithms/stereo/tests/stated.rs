@@ -190,7 +190,10 @@ fn absolute_and_ungrouped_elements_follow_the_coordinates_one_by_one() {
     assert_eq!(statement.contradicted_groups(), []);
     assert_eq!(statement.created_elements(), []);
     assert_eq!(kinds_of(&editor), truth);
-    assert_eq!(groups_of(&editor), [(StereoGroupKind::Absolute, vec![1, 3])]);
+    assert_eq!(
+        groups_of(&editor),
+        [(StereoGroupKind::Absolute, vec![1, 3])]
+    );
 }
 
 #[test]

@@ -2,11 +2,9 @@ use crate::diagnostics::{LimitExceeded, Resource, UnknownHydrogenCount};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use crate::algorithms::RingMembership;
 use crate::molecule::validate_represented_stereo;
 use crate::molecule::*;
 
-use super::super::rings::compute_ring_membership;
 use super::super::{atom_hydrogen_count, double_bond_endpoint_carriers};
 use super::{
     CipAssignment, CipAssignmentError, CipAssignmentFailure, CipAssignmentOptions,
@@ -19,6 +17,9 @@ mod comparison;
 pub(crate) use bond_references::bond_reference_atoms;
 mod expansion;
 mod isotope_masses;
+mod mancude;
+
+use mancude::{cip_mancude_atoms, MancudeAtom};
 
 use assignment::{
     assign_cip_element, axis_descriptor_from_ranked, axis_endpoint_carriers,
@@ -491,7 +492,7 @@ struct LigandBuildContext<'a> {
     mol: &'a Molecule,
     descriptor_context: &'a DescriptorContext,
     options: CipAssignmentOptions,
-    atomic_number_fractions: &'a [AtomicNumberFraction],
+    mancude_atoms: &'a [Option<MancudeAtom>],
     atropisomer_mode: bool,
 }
 
@@ -842,7 +843,7 @@ fn build_auxiliary_graph(
     mol: &Molecule,
     root: AtomId,
     options: CipAssignmentOptions,
-    atomic_number_fractions: &[AtomicNumberFraction],
+    mancude_atoms: &[Option<MancudeAtom>],
     atropisomer_mode: bool,
 ) -> RankingResult<AuxiliaryGraph> {
     let root = LigandNode::Atom {
@@ -857,7 +858,7 @@ fn build_auxiliary_graph(
     let context = AuxiliaryGraphBuildContext {
         mol,
         options,
-        atomic_number_fractions,
+        mancude_atoms,
         atropisomer_mode,
     };
     add_auxiliary_graph_node(&context, &mut graph, root, None, 0, &mut visited_nodes)?;
@@ -867,7 +868,7 @@ fn build_auxiliary_graph(
 struct AuxiliaryGraphBuildContext<'a> {
     mol: &'a Molecule,
     options: CipAssignmentOptions,
-    atomic_number_fractions: &'a [AtomicNumberFraction],
+    mancude_atoms: &'a [Option<MancudeAtom>],
     atropisomer_mode: bool,
 }
 
@@ -898,7 +899,7 @@ fn add_auxiliary_graph_node(
     let mut child_nodes = Vec::new();
     node.extend(
         context.mol,
-        context.atomic_number_fractions,
+        context.mancude_atoms,
         context.atropisomer_mode,
         &mut child_nodes,
     );
@@ -945,7 +946,7 @@ fn ligand_tree(
     let mut child_nodes = Vec::new();
     node.extend(
         context.mol,
-        context.atomic_number_fractions,
+        context.mancude_atoms,
         context.atropisomer_mode,
         &mut child_nodes,
     );
@@ -993,7 +994,7 @@ enum LigandNode {
 impl LigandNode {
     fn priority(&self, context: &LigandBuildContext<'_>) -> NodePriority {
         NodePriority {
-            atomic_number: self.atomic_number(context.mol, context.atomic_number_fractions),
+            atomic_number: self.atomic_number(context.mol),
             rule1b: self.rule1b_priority(),
             rule2_mass: self.rule2_mass(context.mol),
             descriptor: self.descriptor(context),
@@ -1001,11 +1002,7 @@ impl LigandNode {
         }
     }
 
-    fn atomic_number(
-        &self,
-        mol: &Molecule,
-        _atomic_number_fractions: &[AtomicNumberFraction],
-    ) -> AtomicNumberFraction {
+    fn atomic_number(&self, mol: &Molecule) -> AtomicNumberFraction {
         match self {
             Self::Atom {
                 duplicate:
@@ -1078,7 +1075,7 @@ impl LigandNode {
     fn extend(
         &self,
         mol: &Molecule,
-        atomic_number_fractions: &[AtomicNumberFraction],
+        mancude_atoms: &[Option<MancudeAtom>],
         atropisomer_mode: bool,
         next: &mut Vec<LigandNode>,
     ) {
@@ -1095,21 +1092,20 @@ impl LigandNode {
         if *terminal {
             return;
         }
-        let Some(payload) = mol.atom(*atom) else {
+        if mol.atom(*atom).is_none() {
             return;
-        };
+        }
         for _ in 0..atom_hydrogen_count(mol, *atom) {
             next.push(LigandNode::Hydrogen);
         }
         let Some(incident) = mol.incident_bonds(*atom) else {
             return;
         };
+        let mancude = mancude_atoms.get(atom.index()).copied().flatten();
+        let bond_duplicate_atomic_number = mancude.map(|mancude| mancude.duplicate_atomic_number);
+        let adds_bond_duplicates = previous.is_some() || atropisomer_mode;
         for (_, bond) in incident {
             let neighbor = bond.other_atom(*atom);
-            let duplicate_count =
-                bond_duplicate_count_for_atom(payload, *atom, bond, atomic_number_fractions);
-            let bond_duplicate_atomic_number =
-                bond_duplicate_atomic_number(*atom, atomic_number_fractions);
             if Some(neighbor) == *previous {
                 if path.first().copied() != Some(neighbor) || atropisomer_mode {
                     for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order)) {
@@ -1145,12 +1141,10 @@ impl LigandNode {
                     terminal: false,
                 });
             }
-            let duplicate_count = if previous.is_none() && !atropisomer_mode {
-                0
-            } else {
-                duplicate_count
-            };
-            for _ in 0..duplicate_count {
+            if !adds_bond_duplicates {
+                continue;
+            }
+            for _ in 0..bond_order_duplicate_count(cip_bond_order(bond.order)) {
                 next.push(LigandNode::Atom {
                     atom: neighbor,
                     previous: Some(*atom),
@@ -1162,267 +1156,27 @@ impl LigandNode {
                 });
             }
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MancudeAtomType {
-    Cv4D3,
-    Nv3D2,
-    Nv4D3Plus,
-    Nv2D2Minus,
-    Cv3D3Minus,
-    Ov3D2Plus,
-    Other,
-}
-
-fn cip_atomic_number_fractions(mol: &Molecule) -> Vec<AtomicNumberFraction> {
-    let mut fractions = vec![AtomicNumberFraction::ZERO; mol.graph.atom_slot_count()];
-    for (atom_id, atom) in mol.atoms() {
-        fractions[atom_id.index()] = AtomicNumberFraction::element(atom.element.atomic_number());
-    }
-
-    let ring_membership = mol
-        .perception()
-        .rings()
-        .map(|rings| rings.membership())
-        .cloned()
-        .unwrap_or_else(|| compute_ring_membership(mol));
-    let mut types = seed_mancude_atom_types(mol, &ring_membership);
-    if !types.iter().any(|atom_type| {
-        matches!(
-            atom_type,
-            MancudeAtomType::Nv3D2
-                | MancudeAtomType::Nv4D3Plus
-                | MancudeAtomType::Nv2D2Minus
-                | MancudeAtomType::Cv3D3Minus
-                | MancudeAtomType::Ov3D2Plus
-        )
-    }) {
-        return fractions;
-    }
-
-    relax_mancude_atom_types(mol, &ring_membership, &mut types);
-    let parts = mancude_parts(mol, &types, &ring_membership);
-    apply_mancude_neighbor_averages(mol, &types, &parts, &mut fractions);
-    fractions
-}
-
-fn seed_mancude_atom_types(
-    mol: &Molecule,
-    ring_membership: &RingMembership,
-) -> Vec<MancudeAtomType> {
-    let mut types = vec![MancudeAtomType::Other; mol.graph.atom_slot_count()];
-    for (atom_id, atom) in mol.atoms() {
-        let mut bond_types = u32::from(atom_hydrogen_count(mol, atom_id));
-        let mut in_ring = false;
-        if let Some(incident) = mol.incident_bonds(atom_id) {
-            for (bond_id, bond) in incident {
-                bond_types += match cip_bond_order(bond.order) {
-                    1 => 0x0000_0001,
-                    2 => 0x0000_0100,
-                    _ => 0x0100_0000,
-                };
-                if ring_membership.bond_in_ring(bond_id) {
-                    in_ring = true;
-                }
-            }
-        }
-        if !in_ring {
-            continue;
-        }
-        types[atom_id.index()] =
-            match (atom.element.atomic_number(), atom.formal_charge, bond_types) {
-                (6 | 14 | 32, 0, 0x0102) => MancudeAtomType::Cv4D3,
-                (6 | 14 | 32, -1, 0x0003) => MancudeAtomType::Cv3D3Minus,
-                (7 | 15 | 33, 0, 0x0101) => MancudeAtomType::Nv3D2,
-                (7 | 15 | 33, -1, 0x0002) => MancudeAtomType::Nv2D2Minus,
-                (7 | 15 | 33, 1, 0x0102) => MancudeAtomType::Nv4D3Plus,
-                (8, 1, 0x0101) => MancudeAtomType::Ov3D2Plus,
-                _ => MancudeAtomType::Other,
-            };
-    }
-    types
-}
-
-fn relax_mancude_atom_types(
-    mol: &Molecule,
-    ring_membership: &RingMembership,
-    types: &mut [MancudeAtomType],
-) {
-    let mut counts = vec![0usize; mol.graph.atom_slot_count()];
-    let mut queue = Vec::new();
-    for (atom_id, _) in mol.atoms() {
-        if types[atom_id.index()] == MancudeAtomType::Other {
-            continue;
-        }
-        for (bond_id, bond) in mol.incident_bonds(atom_id).into_iter().flatten() {
-            if ring_membership.bond_in_ring(bond_id)
-                && types[bond.other_atom(atom_id).index()] != MancudeAtomType::Other
-            {
-                counts[atom_id.index()] += 1;
-            }
-        }
-        if counts[atom_id.index()] <= 1 {
-            queue.push(atom_id);
-        }
-    }
-
-    let mut position = 0usize;
-    while position < queue.len() {
-        let atom_id = queue[position];
-        position += 1;
-        if types[atom_id.index()] == MancudeAtomType::Other {
-            continue;
-        }
-        types[atom_id.index()] = MancudeAtomType::Other;
-        for (bond_id, bond) in mol.incident_bonds(atom_id).into_iter().flatten() {
-            let neighbor = bond.other_atom(atom_id);
-            if !ring_membership.bond_in_ring(bond_id)
-                || types[neighbor.index()] == MancudeAtomType::Other
-            {
-                continue;
-            }
-            counts[neighbor.index()] = counts[neighbor.index()].saturating_sub(1);
-            if counts[neighbor.index()] == 1 {
-                queue.push(neighbor);
-            }
-        }
-    }
-}
-
-fn mancude_parts(
-    mol: &Molecule,
-    types: &[MancudeAtomType],
-    ring_membership: &RingMembership,
-) -> Vec<usize> {
-    let mut parts = vec![0usize; mol.graph.atom_slot_count()];
-    let mut part = 0usize;
-    for (atom_id, _) in mol.atoms() {
-        if parts[atom_id.index()] != 0 || types[atom_id.index()] == MancudeAtomType::Other {
-            continue;
-        }
-        part += 1;
-        parts[atom_id.index()] = part;
-        let mut stack = vec![atom_id];
-        while let Some(current) = stack.pop() {
-            if let Some(incident) = mol.incident_bonds(current) {
-                for (bond_id, bond) in incident {
-                    if !ring_membership.bond_in_ring(bond_id) {
-                        continue;
-                    }
-                    let neighbor = bond.other_atom(current);
-                    if parts[neighbor.index()] == 0
-                        && types[neighbor.index()] != MancudeAtomType::Other
-                    {
-                        parts[neighbor.index()] = part;
-                        stack.push(neighbor);
-                    }
-                }
-            }
-        }
-    }
-    parts
-}
-
-fn apply_mancude_neighbor_averages(
-    mol: &Molecule,
-    types: &[MancudeAtomType],
-    parts: &[usize],
-    fractions: &mut [AtomicNumberFraction],
-) {
-    let mut resonance_parts = Vec::<usize>::new();
-    for (atom_id, _) in mol.atoms() {
-        let part = parts[atom_id.index()];
-        if part == 0 {
-            continue;
-        }
-        if matches!(
-            types[atom_id.index()],
-            MancudeAtomType::Cv3D3Minus | MancudeAtomType::Nv2D2Minus
-        ) && !resonance_parts.contains(&part)
+        // The charged atom of a delocalized ring ion has no double bond in the
+        // drawn structure but shares the ring's pi bonds like every other ring
+        // atom: one duplicate, whichever bond it is drawn on.
+        if let Some(MancudeAtom {
+            duplicate_atomic_number,
+            charged_duplicate_of: Some(neighbor),
+        }) = mancude
         {
-            resonance_parts.push(part);
-        }
-
-        let mut numerator = 0u32;
-        let mut denominator = 0u32;
-        for neighbor in atom_neighbors(mol, atom_id) {
-            if parts[neighbor.index()] == part {
-                if let Some(atom) = mol.atom(neighbor) {
-                    numerator += u32::from(atom.element.atomic_number());
-                    denominator += 1;
-                }
-            }
-        }
-        fractions[atom_id.index()] = AtomicNumberFraction::new(numerator, denominator);
-    }
-
-    for part in resonance_parts {
-        let mut numerator = 0u32;
-        let mut denominator = 0u32;
-        for (atom_id, _) in mol.atoms() {
-            if parts.get(atom_id.index()).copied() != Some(part) {
-                continue;
-            }
-            denominator += 1;
-            if let Some(incident) = mol.incident_bonds(atom_id) {
-                for (_, bond) in incident {
-                    let neighbor = bond.other_atom(atom_id);
-                    if parts[neighbor.index()] == part {
-                        let bond_order = cip_bond_order(bond.order);
-                        if bond_order > 1 {
-                            if let Some(neighbor_atom) = mol.atom(neighbor) {
-                                numerator += u32::from(bond_order.saturating_sub(1))
-                                    * u32::from(neighbor_atom.element.atomic_number());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let average = AtomicNumberFraction::new(numerator, denominator);
-        for (atom_id, _) in mol.atoms() {
-            if parts[atom_id.index()] == part {
-                fractions[atom_id.index()] = average;
+            if adds_bond_duplicates {
+                next.push(LigandNode::Atom {
+                    atom: neighbor,
+                    previous: Some(*atom),
+                    path: Vec::new(),
+                    duplicate: Some(DuplicateNode::Bond {
+                        atomic_number: Some(duplicate_atomic_number),
+                    }),
+                    terminal: true,
+                });
             }
         }
     }
-}
-
-fn atom_neighbors(mol: &Molecule, atom_id: AtomId) -> Vec<AtomId> {
-    mol.incident_bonds(atom_id)
-        .into_iter()
-        .flatten()
-        .map(|(_, bond)| bond.other_atom(atom_id))
-        .collect()
-}
-
-fn bond_duplicate_count_for_atom(
-    atom: &Atom,
-    atom_id: AtomId,
-    bond: &Bond,
-    atomic_number_fractions: &[AtomicNumberFraction],
-) -> usize {
-    let negative_fractional_atom = atom.formal_charge < 0
-        && atomic_number_fractions
-            .get(atom_id.index())
-            .is_some_and(|fraction| fraction.denominator > 1);
-    if negative_fractional_atom {
-        1
-    } else {
-        bond_order_duplicate_count(cip_bond_order(bond.order))
-    }
-}
-
-fn bond_duplicate_atomic_number(
-    atom: AtomId,
-    atomic_number_fractions: &[AtomicNumberFraction],
-) -> Option<AtomicNumberFraction> {
-    atomic_number_fractions
-        .get(atom.index())
-        .copied()
-        .filter(|fraction| fraction.denominator > 1)
 }
 
 fn cip_bond_order(order: BondOrder) -> u8 {
@@ -1568,7 +1322,7 @@ fn precompute_auxiliary_descriptors(
     descriptor_context: &mut DescriptorContext,
     graph: &AuxiliaryGraph,
     options: CipAssignmentOptions,
-    atomic_number_fractions: &[AtomicNumberFraction],
+    mancude_atoms: &[Option<MancudeAtom>],
     atropisomer_mode: bool,
 ) {
     let mut occurrences =
@@ -1599,7 +1353,7 @@ fn precompute_auxiliary_descriptors(
                 graph,
                 occurrence,
                 options,
-                atomic_number_fractions,
+                mancude_atoms,
                 atropisomer_mode,
             );
             if let Some(descriptor) = descriptor {
@@ -1619,7 +1373,7 @@ fn auxiliary_descriptor_for_occurrence(
     graph: &AuxiliaryGraph,
     occurrence: &AuxOccurrence,
     options: CipAssignmentOptions,
-    atomic_number_fractions: &[AtomicNumberFraction],
+    mancude_atoms: &[Option<MancudeAtom>],
     atropisomer_mode: bool,
 ) -> Option<StereoDescriptor> {
     let element = mol.stereo_element(occurrence.key.element)?;
@@ -1627,7 +1381,7 @@ fn auxiliary_descriptor_for_occurrence(
         mol,
         descriptor_context,
         options: options.with_max_depth(graph.nodes.len()),
-        atomic_number_fractions,
+        mancude_atoms,
         atropisomer_mode,
     };
     let StereoElementKind::Tetrahedral(stereo) = &element.kind else {

@@ -162,9 +162,7 @@ impl StructureEditor {
         instance: MoleculeInstanceId,
         molecule: &crate::molecule::Molecule,
     ) -> Result<(), StructureEditError> {
-        self.structural(|topology| {
-            topology.replace_source_instance_stereo_from(instance, molecule)
-        })
+        self.structural(|topology| topology.replace_source_instance_stereo_from(instance, molecule))
     }
 
     /// Adds an isolated atom at `position`, accepting any length unit.
