@@ -595,10 +595,10 @@ fn perceive_does_not_infer_or_materialize_coordinate_stereo() {
     let (graph, _center, _carriers, _) = tetrahedral_marked_graph();
     let positions = test_positions(vec![
         Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 0.0, 0.0),
-        Point3::new(0.0, 1.0, 0.0),
-        Point3::new(0.0, 0.0, 1.0),
-        Point3::new(0.0, 0.0, -1.0),
+        Point3::new(1.0, 1.0, 1.0),
+        Point3::new(1.0, -1.0, -1.0),
+        Point3::new(-1.0, 1.0, -1.0),
+        Point3::new(-1.0, -1.0, 1.0),
     ]);
     let mut molecule = graph.finish().expect("coordinate fixture publishes");
 

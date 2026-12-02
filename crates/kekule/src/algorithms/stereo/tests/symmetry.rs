@@ -6,137 +6,6 @@ use crate::test_fixtures::read_smiles;
 use crate::{stereo as stereo_api, stereo::cleanup::StereoCandidate};
 
 #[test]
-fn nitrogen_stereo_requires_constrained_unconjugated_pyramidal_geometry() {
-    for (source, expected) in [
-        ("CN(C)CC", 0),
-        ("CN1CC1C", 1),
-        ("N1CC1C", 1),
-        ("CN1CCC1C", 0),
-        ("CN1C(=O)C1C", 0),
-        ("O=CN1CC1C", 0),
-        ("C=CN1CC1C", 0),
-        ("N#CN1CC1C", 0),
-        ("c1ccccc1N2CC2C", 0),
-        ("O=PN1CC1C", 1),
-        ("O=SN1CC1C", 1),
-        ("CC12CCN(CC1)C2", 1),
-        ("C1CN2CCC1CC2", 1),
-        ("C1C2CC3CC1N2C3", 0),
-        ("C1CC2CCCN2C1", 0),
-        ("C[N+](CC)(CCC)CCCC", 1),
-    ] {
-        let mut molecule = read_smiles(source).unwrap();
-        for expanded in [false, true] {
-            if expanded {
-                molecule.perceive().unwrap();
-                molecule.add_hydrogens(Default::default()).unwrap();
-            }
-            let before = molecule.clone();
-            let count =
-                stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
-                    .unwrap()
-                    .iter()
-                    .filter(|candidate| {
-                        matches!(candidate,
-                    StereoCandidate::Tetrahedral { center, .. }
-                    if molecule.atom(*center).unwrap().element.symbol() == "N")
-                    })
-                    .count();
-            assert_eq!(count, expected, "{source}, expanded={expanded}");
-            assert_eq!(molecule, before);
-        }
-    }
-}
-
-#[test]
-fn nitrogen_cleanup_distinguishes_inverting_centers_from_unclassified_radicals() {
-    for (source, removed, unclassified) in [
-        ("C[N@](CC)CCC", 1, 0),
-        ("C[N@]1CC1C", 0, 0),
-        ("O=C[N@]1CC1C", 1, 0),
-        ("C[N@+]1CC1C", 0, 1),
-    ] {
-        let molecule = read_smiles(source).unwrap();
-        let mut editor = molecule.to_editor();
-        let report = stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
-        assert_eq!(report.removed_elements.len(), removed, "{source}");
-        assert_eq!(report.unclassified_elements.len(), unclassified, "{source}");
-        assert_eq!(molecule.stereo_elements().count(), 1);
-        assert_eq!(
-            editor.finish().unwrap().stereo_elements().count(),
-            1 - removed
-        );
-    }
-}
-
-#[test]
-fn stereo_symmetry_resolves_branches_rings_and_configuration_dependencies() {
-    for (source, tetrahedra, double_bonds) in [
-        ("C(CC)(CC)(F)Cl", 0, 0),
-        ("C([CH2:1][CH3:2])([CH2:3][CH3:4])(F)Cl", 0, 0),
-        ("C(CC)(CO)(F)Cl", 1, 0),
-        ("P(=O)(OCC)(OCC)N", 0, 0),
-        ("O=P1(C)CCNCC1", 0, 0),
-        ("CC1CCC(C)CC1", 2, 0),
-        ("C1CN2CCC1CC2", 2, 0),
-        ("CC1CCCCC1", 0, 0),
-        ("C([C@H](F)Cl)([C@H](F)Cl)(Br)I", 2, 0),
-        ("C([C@H](F)Cl)([C@@H](F)Cl)(Br)I", 3, 0),
-        ("C(C(F)Cl)(C(F)Cl)(Br)I", 3, 0),
-        ("C(C(CC)(CC)F)(C(CC)(CC)F)(Br)I", 0, 0),
-        ("FC=C([C@H](F)Cl)[C@H](F)Cl", 2, 0),
-        ("FC=C([C@H](F)Cl)[C@@H](F)Cl", 2, 1),
-        ("CC/C(CC)=C(/F)Cl", 0, 0),
-        ("CC1CCC(=C(F)F)CC1", 0, 0),
-    ] {
-        let mut molecule = read_smiles(source).unwrap();
-        for expanded in [false, true] {
-            if expanded {
-                molecule.perceive().unwrap();
-                molecule.add_hydrogens(Default::default()).unwrap();
-            }
-            let before = molecule.clone();
-            let candidates =
-                stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
-                    .unwrap();
-            assert_eq!(molecule, before, "read-only analysis: {source}");
-            assert_eq!(
-                candidates
-                    .iter()
-                    .filter(|s| matches!(s, StereoCandidate::Tetrahedral { .. }))
-                    .count(),
-                tetrahedra,
-                "{source}, expanded={expanded}"
-            );
-            assert_eq!(
-                candidates
-                    .iter()
-                    .filter(|s| matches!(s, StereoCandidate::DoubleBond { .. }))
-                    .count(),
-                double_bonds,
-                "{source}, expanded={expanded}"
-            );
-        }
-    }
-}
-
-#[test]
-fn stereo_symmetry_does_not_enumerate_unconstrained_hydrogen_permutations() {
-    for tail in ["CCC", "CCCCCC", "CCCCCCCCC"] {
-        let source = format!("{tail}[N+]12CC[N+](CC1)(CC2){tail}");
-        let molecule = read_smiles(&source).unwrap();
-        let candidates = stereo_api::cleanup::detect_stereo_candidates(
-            &molecule,
-            stereo_api::StereoSearchOptions::default()
-                .with_max_search_states(20_000)
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(candidates.len(), 2, "{source}");
-    }
-}
-
-#[test]
 fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
     use std::collections::{BTreeMap, BTreeSet};
     for source in [
@@ -220,7 +89,13 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
 
 #[test]
 fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
-    let mut molecule = read_smiles("F[C@](CC)(CC)C[C@H](Cl)Br |&1:1,7|").unwrap();
+    // Deleting the propyl's end leaves an assertion at a center with two
+    // ethyls, which interpretation would have dropped.
+    let mut trimmed = read_smiles("F[C@](CC)(CCC)C[C@H](Cl)Br |&1:1,8|")
+        .unwrap()
+        .to_editor();
+    trimmed.delete_atom(AtomId::new(6)).unwrap();
+    let mut molecule = trimmed.finish().unwrap();
     molecule.perceive().unwrap();
     assert_eq!(
         molecule.stereo_elements().count(),

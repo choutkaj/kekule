@@ -55,10 +55,6 @@ pub(crate) const EXPECTED_REJECTIONS: &[(&str, &str)] = &[
         "rdkit-structures/data/chebi_57262.v3k.2.mol",
         "R-group query atom",
     ),
-    (
-        "rdkit-structures/data/atropisomers/BMS-986142_atropBad2.mol",
-        "V3000 atom configuration with fewer than four tetrahedral carriers",
-    ),
 ];
 
 /// A corpus sample that exposes a known, unfixed defect in one invariant.

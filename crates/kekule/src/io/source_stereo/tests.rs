@@ -181,9 +181,9 @@ fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() 
 #[test]
 fn smiles_ring_direction_preserves_the_textual_origin_endpoint() {
     let marked_when_opened =
-        read_smiles(r"F/C=C/1CCCCC1").expect("opening ring direction should interpret");
+        read_smiles(r"F/C=C/1CC(C)CCC1").expect("opening ring direction should interpret");
     let marked_when_closed =
-        read_smiles(r"F/C=C1CCCCC\1").expect("closing ring direction should interpret");
+        read_smiles(r"F/C=C1CC(C)CCC\1").expect("closing ring direction should interpret");
     let opened_stereo = marked_when_opened
         .stereo_elements()
         .map(|(_, element)| element.clone())

@@ -11,7 +11,8 @@ use crate::test_fixtures::{
     rdkit_jdq443_atrop1_molblock, rdkit_macrocycle8_ortho_hash_molblock,
     rdkit_macrocycle8_ortho_wedge_molblock, rdkit_rp6306_atrop3_molblock,
     rdkit_rp6306_atrop4_molblock, rdkit_rp6306_atrop_molblock, rdkit_zm374979_atrop1_molblock,
-    rdkit_zm374979_atrop2_molblock, read_molfile, read_smiles, read_smiles_component,
+    rdkit_zm374979_atrop2_molblock, read_molfile, read_smiles, read_smiles_asserting,
+    read_smiles_component,
 };
 use crate::{
     stereo as stereo_api,
@@ -400,8 +401,16 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
 
 #[test]
 fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
-    for smiles in ["N[C@@H]([13CH2]CCC)CCCCO", "F[C@](Cl)(CCCC)CCCC"] {
-        let mut molecule = read_smiles(smiles).expect("depth regression");
+    // The second center, `F[C@](Cl)(CCCC)CCCC`, has two butyls, so
+    // interpretation would drop its `@`.
+    let butyls = read_smiles_asserting(
+        "FC(Cl)(CCCC)CCCC",
+        1,
+        [0, 2, 3, 7].map(|atom| StereoCarrier::Atom(AtomId::new(atom))),
+        TetrahedralOrientation::CounterClockwise,
+    );
+    let isotopes = read_smiles("N[C@@H]([13CH2]CCC)CCCCO").expect("depth regression");
+    for mut molecule in [isotopes, butyls] {
         perceive(&mut molecule).expect("perceive");
         assign_cip(&mut molecule);
         let previous = molecule.perception().clone();
@@ -1458,15 +1467,10 @@ fn cip_matches_rdkit_for_enamine_absolute_center_in_coupled_bicycle() {
 
     assign_cip(&mut molecule);
 
+    // RDKit also labels the bridgeheads 19 R and 22 R. The center fixes
+    // them, so they are no stereocenters and interpretation drops their marks.
     let descriptors = tetrahedral_descriptor_map(&molecule);
-    assert_eq!(
-        descriptors,
-        vec![
-            (15, StereoDescriptor::S),
-            (19, StereoDescriptor::R),
-            (22, StereoDescriptor::R)
-        ]
-    );
+    assert_eq!(descriptors, vec![(15, StereoDescriptor::S)]);
 }
 
 #[test]
@@ -1887,11 +1891,22 @@ fn cip_requires_known_implicit_hydrogen_counts() {
     // Both rows are 2-propanol, whose methyl ligands make the centre
     // nonstereogenic. Fixed counts need no perception; inferred counts do,
     // and ranking them as zero hydrogens would label the centre R.
+    // Interpretation would drop the `@@`, so the tests assert it.
     for (source, unknown) in [
         ("C[C@@H](O)[CH3]", vec![0, 2]),
         ("[CH3][C@@H]([OH])[CH3]", vec![]),
     ] {
-        let mut molecule = read_smiles(source).expect("SMILES parses");
+        let mut molecule = read_smiles_asserting(
+            &source.replace("@@", ""),
+            1,
+            [
+                StereoCarrier::Atom(AtomId::new(0)),
+                StereoCarrier::ImplicitHydrogen,
+                StereoCarrier::Atom(AtomId::new(2)),
+                StereoCarrier::Atom(AtomId::new(3)),
+            ],
+            TetrahedralOrientation::Clockwise,
+        );
         let element = StereoElementId::new(0);
         if !unknown.is_empty() {
             assert_eq!(

@@ -93,6 +93,28 @@ pub(crate) fn read_smiles(input: &str) -> Result<Molecule, Box<dyn std::error::E
     Ok(document.interpret(Default::default())?.into_molecule()?)
 }
 
+/// Reads `input` and asserts `orientation` at the atom `center` over
+/// `carriers`. Interpretation drops a configuration at an atom that is no
+/// stereocenter; tests of such assertions build it here.
+pub(crate) fn read_smiles_asserting(
+    input: &str,
+    center: u32,
+    carriers: [crate::molecule::StereoCarrier; 4],
+    orientation: crate::molecule::TetrahedralOrientation,
+) -> Molecule {
+    let mut editor = read_smiles(input).expect("test SMILES reads").to_editor();
+    editor
+        .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+            crate::molecule::TetrahedralStereo {
+                center: AtomId::new(center),
+                carriers,
+                orientation: Some(orientation),
+            },
+        )))
+        .expect("test assertion is valid");
+    editor.finish().expect("test molecule publishes")
+}
+
 pub(crate) fn read_smiles_components(
     input: &str,
 ) -> Result<Vec<Molecule>, Box<dyn std::error::Error>> {

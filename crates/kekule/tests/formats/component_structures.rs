@@ -94,18 +94,52 @@ fn stated(component: &Component) -> BTreeMap<Vec<String>, StereoDescriptor> {
     centers.chain(bonds).collect()
 }
 
+/// The configurations the entry states at atoms other than phosphorus, and
+/// the mismatches its phosphorus configurations give: the terminal oxygens of
+/// a phosphate interchange by proton transfer and resonance, so its
+/// phosphorus is no stereocenter, whatever the dictionary states.
+fn stated_without_phosphorus(
+    component: &Component,
+) -> (
+    BTreeMap<Vec<String>, StereoDescriptor>,
+    Vec<ComponentInterpretIssue>,
+) {
+    let phosphorus = |name: &str| {
+        component
+            .atom(name)
+            .is_some_and(|(_, atom)| atom.element().symbol() == "P")
+    };
+    let (mut mismatches, kept): (Vec<_>, Vec<_>) = stated(component)
+        .into_iter()
+        .partition(|(key, _)| key.len() == 1 && phosphorus(&key[0]));
+    // The report names them in the entry's atom order.
+    mismatches.sort_by_key(|(key, _)| component.atom(&key[0]).map(|(index, _)| index));
+    let mismatches = mismatches
+        .into_iter()
+        .map(
+            |(atom_names, stated)| ComponentInterpretIssue::StereoMismatch {
+                atom_names,
+                stated: Some(stated),
+                perceived: None,
+            },
+        )
+        .collect();
+    (kept.into_iter().collect(), mismatches)
+}
+
 #[test]
 fn ideal_coordinates_give_the_stated_stereo() {
-    // Alanine's and threonine's centers, the ribose and phosphates of ATP,
-    // both riboses and the phosphates of NAD, the amino acid, ribose, and
-    // sulfonium of SAM, and chlorophyll a's centers and its E double bond.
-    for (id, count) in [
-        ("ALA", 1),
-        ("THR", 2),
-        ("ATP", 6),
-        ("NAD", 9),
-        ("SAM", 6),
-        ("CLA", 6),
+    // Alanine's and threonine's centers, the ribose of ATP, both riboses of
+    // NAD, the amino acid, ribose, and sulfonium of SAM, and chlorophyll a's
+    // centers and its E double bond. The dictionary also states the
+    // phosphorus configurations of ATP and NAD.
+    for (id, count, phosphorus) in [
+        ("ALA", 1, 0),
+        ("THR", 2, 0),
+        ("ATP", 4, 2),
+        ("NAD", 8, 1),
+        ("SAM", 6, 0),
+        ("CLA", 6, 0),
     ] {
         let component = component(&entry_text(id));
         let interpretation = component.interpret(Default::default()).unwrap();
@@ -114,9 +148,17 @@ fn ideal_coordinates_give_the_stated_stereo() {
             ComponentCoordinates::Ideal,
             "{id}"
         );
-        assert_eq!(interpretation.report().issues(), [], "{id}");
-        let stated = stated(&component);
-        assert_eq!(stated.len(), count, "{id}");
+        let (stated, mut mismatches) = stated_without_phosphorus(&component);
+        assert_eq!(
+            (stated.len(), mismatches.len()),
+            (count, phosphorus),
+            "{id}"
+        );
+        let mut issues = interpretation.report().issues().to_vec();
+        let order = |issue: &ComponentInterpretIssue| format!("{issue:?}");
+        issues.sort_by_key(order);
+        mismatches.sort_by_key(order);
+        assert_eq!(issues, mismatches, "{id}");
         assert_eq!(descriptors(&interpretation), stated, "{id}");
     }
 }
@@ -161,16 +203,41 @@ fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
         }
     }
     use StereoDescriptor::{R, S};
-    // The dictionary states the phosphorus configurations of ATP's
-    // phosphates but not of GDP's and GTP's, and one at the iron-bound
-    // nitrogen of heme c.
+    // The dictionary states configurations at phosphate phosphorus atoms,
+    // whose terminal oxygens interchange, so they are no stereocenters, and
+    // one at the iron-bound nitrogen of heme c.
+    fn phosphate(
+        id: &'static str,
+        atom: &str,
+        stated: StereoDescriptor,
+    ) -> (
+        &'static str,
+        String,
+        Option<StereoDescriptor>,
+        Option<StereoDescriptor>,
+    ) {
+        (id, atom.to_owned(), Some(stated), None)
+    }
     assert_eq!(
         mismatches,
         [
-            ("GDP", "PA".to_owned(), None, Some(S)),
-            ("GTP", "PB".to_owned(), None, Some(R)),
-            ("GTP", "PA".to_owned(), None, Some(S)),
+            phosphate("ACO", "P1A", S),
+            phosphate("ACO", "P2A", S),
+            phosphate("ADP", "PA", S),
+            phosphate("ATP", "PB", R),
+            phosphate("ATP", "PA", R),
+            phosphate("COA", "P1A", S),
+            phosphate("COA", "P2A", S),
+            phosphate("FAD", "PA", R),
+            phosphate("FAD", "P", R),
             ("HEC", "NA".to_owned(), Some(R), None),
+            phosphate("NAD", "PA", S),
+            phosphate("NAI", "PA", S),
+            phosphate("NAI", "PN", S),
+            phosphate("NAP", "PA", R),
+            phosphate("NDP", "PA", S),
+            phosphate("NDP", "PN", S),
+            phosphate("TPP", "PA", S),
         ]
     );
 }
@@ -238,13 +305,17 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
         .interpret(options(ComponentCoordinatePreference::Model))
         .unwrap();
     assert_eq!(model.report().coordinates(), ComponentCoordinates::Model);
-    assert_eq!(model.report().issues(), []);
+    let (stated_elsewhere, phosphorus) = stated_without_phosphorus(&atp);
+    assert_eq!(model.report().issues().len(), phosphorus.len());
+    assert!(phosphorus
+        .iter()
+        .all(|issue| model.report().issues().contains(issue)));
     let first = model.topology().atom_sites().next().unwrap().atom().id();
     assert_close(
         model.structure().position(first),
         atp.atoms()[0].position(ComponentCoordinates::Model),
     );
-    assert_eq!(descriptors(&model), stated(&atp));
+    assert_eq!(descriptors(&model), stated_elsewhere);
 
     // An entry flagged as lacking ideal coordinates.
     let flag = "_chem_comp.pdbx_ideal_coordinates_missing_flag  N";
@@ -265,10 +336,9 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
         .iter()
         .map(|atom| atom.name().to_owned())
         .collect::<Vec<_>>();
-    assert_eq!(
-        interpretation.report().issues(),
-        [ComponentInterpretIssue::ModelCoordinatesUsed { atom_names: names }]
-    );
+    let mut expected = vec![ComponentInterpretIssue::ModelCoordinatesUsed { atom_names: names }];
+    expected.extend(phosphorus.iter().cloned());
+    assert_eq!(interpretation.report().issues(), expected);
     let error = flagged
         .interpret(options(ComponentCoordinatePreference::Ideal))
         .unwrap_err();
@@ -279,12 +349,11 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     assert!(text.contains(ideal));
     let partial = component(&text.replace(ideal, "?       ?        ?    "));
     let interpretation = partial.interpret(Default::default()).unwrap();
-    assert_eq!(
-        interpretation.report().issues(),
-        [ComponentInterpretIssue::ModelCoordinatesUsed {
-            atom_names: vec!["C1'".to_owned()]
-        }]
-    );
+    let mut expected = vec![ComponentInterpretIssue::ModelCoordinatesUsed {
+        atom_names: vec!["C1'".to_owned()],
+    }];
+    expected.extend(phosphorus);
+    assert_eq!(interpretation.report().issues(), expected);
     let error = partial
         .interpret(options(ComponentCoordinatePreference::Ideal))
         .unwrap_err();

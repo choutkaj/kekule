@@ -96,7 +96,8 @@ chemistry includes element, isotope, charge, radical, hydrogen declaration, and
 atom map; annotations use properties instead of extending every atom or bond
 with a map. Bonds carry localized orders. Aromaticity is perceived state, not a
 bond order. Source aromatic and stereo syntax is normalized during
-interpretation.
+interpretation, which drops and reports a configuration asserted at an atom or
+double bond that is not stereogenic.
 
 Represented stereo must refer to valid focuses and adjacent carriers, with the
 required focus bond order and consistent assertions and groups, and an

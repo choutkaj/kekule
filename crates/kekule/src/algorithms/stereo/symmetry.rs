@@ -2,7 +2,7 @@
 //!
 //! Refinement only rules out mappings; equal colors are never a symmetry proof.
 //! Hydrogen expansion is detached and preserves the owner's IDs and declarations.
-use super::eligibility::AtomIdentity;
+use super::eligibility::{interchangeable_chalcogen, AtomIdentity};
 use super::*;
 use crate::diagnostics::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,12 +42,31 @@ impl AnalysisGraph {
                 size,
             )));
         }
+        // Terminal chalcogens that proton transfer and resonance interchange
+        // (a phosphate's `=O`, `-OH`, `-O⁻`, `-O-Mg`) are one kind of vertex
+        // with one kind of bond, and their hydrogens and metals are detached.
+        let detached = |atom: AtomId| {
+            let element = mol.atom(atom).expect("live atom").element;
+            element.symbol() == "H" || element.is_metal()
+        };
+        let mut interchangeable = vec![None; mol.graph.atom_slot_count()];
+        for id in mol.atom_ids() {
+            let mut heavy = mol
+                .neighbors(id)
+                .expect("live atom")
+                .filter(|&neighbor| !detached(neighbor));
+            if let (Some(center), None) = (heavy.next(), heavy.next()) {
+                interchangeable[id.index()] = interchangeable_chalcogen(mol, center, id);
+            }
+        }
         let mut atoms = vec![UNMAPPED; mol.graph.atom_slot_count()];
         let mut signatures = Vec::with_capacity(size);
         for (id, atom) in mol.atoms() {
             atoms[id.index()] = signatures.len();
             signatures.push((
-                AtomIdentity::of(atom),
+                interchangeable[id.index()]
+                    .clone()
+                    .unwrap_or_else(|| AtomIdentity::of(atom)),
                 mol.perception()
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(id))
@@ -57,6 +76,14 @@ impl AnalysisGraph {
         let mut adjacency = vec![Vec::new(); size];
         for (id, bond) in mol.bonds() {
             let (a, b) = (atoms[bond.a().index()], atoms[bond.b().index()]);
+            let ends = [bond.a(), bond.b()].map(|atom| interchangeable[atom.index()].is_some());
+            if ends.contains(&true) {
+                if ![bond.a(), bond.b()].iter().any(|&atom| detached(atom)) {
+                    adjacency[a].push((b, 8));
+                    adjacency[b].push((a, 8));
+                }
+                continue;
+            }
             let order = if matches!(bond.order, BondOrder::Single | BondOrder::Double)
                 && mol
                     .perception()
@@ -84,6 +111,9 @@ impl AnalysisGraph {
                 let hydrogen = signatures.len();
                 hydrogens[id.index()].get_or_insert(hydrogen);
                 signatures.push((AtomIdentity::hydrogen(), false));
+                if interchangeable[id.index()].is_some() {
+                    continue;
+                }
                 adjacency[atoms[id.index()]].push((hydrogen, 1));
                 adjacency[hydrogen].push((atoms[id.index()], 1));
             }
@@ -329,12 +359,25 @@ pub(super) fn filter(
             }
         }
     }
+    let cages = cage_components(mol, &candidates);
     let mut active = vec![true; sites.len()];
     let mut work = 0;
     loop {
         let mut removed = Vec::new();
         for focus in (0..sites.len()).filter(|&i| active[i]) {
-            let colors = graph.refined(&sites, &active, focus);
+            // The sites of a rigid cage invert only together, so the test of
+            // one leaves the others free: the proof then covers the cage.
+            let cage = cages[focus].map_or_else(Vec::new, |cage| {
+                (0..sites.len())
+                    .filter(|&i| i != focus && active[i] && cages[i] == Some(cage))
+                    .collect()
+            });
+            let mut visible = active.clone();
+            for &i in &cage {
+                visible[i] = false;
+            }
+            let active = &visible;
+            let colors = graph.refined(&sites, active, focus);
             let site = &sites[focus];
             let can_reverse = site.carriers.iter().any(|carriers| {
                 let mut ranks: Vec<_> = carriers
@@ -345,10 +388,11 @@ pub(super) fn filter(
                 ranks.windows(2).any(|pair| pair[0] == pair[1])
             });
             if can_reverse
-                && Search::new(&graph, &sites, &active, focus, colors)
+                && Search::new(&graph, &sites, active, focus, colors)
                     .reverses(&mut work, options.max_search_states())?
             {
                 removed.push(focus);
+                removed.extend(cage);
             }
         }
         if removed.is_empty() {
@@ -363,6 +407,108 @@ pub(super) fn filter(
         .zip(active)
         .filter_map(|(candidate, active)| active.then_some(candidate))
         .collect())
+}
+
+/// Groups the tetrahedral candidates whose configurations a small cage ties
+/// together: two bridgeheads joined by three bridges, every two of which
+/// close a ring of at most eight atoms, cannot turn one bridgehead inside
+/// the cage (in/out isomerism needs larger rings), and two atoms joined by a
+/// bond and two paths that close rings of at most four atoms cannot fuse
+/// trans. Such a pair inverts only jointly; the relation is closed
+/// transitively, so all bridgeheads of an adamantane or a cubane form one
+/// cage. `None` for a candidate in no cage.
+fn cage_components(mol: &Molecule, candidates: &[StereoCandidate]) -> Vec<Option<usize>> {
+    let membership = mol
+        .perception()
+        .rings()
+        .map(|rings| rings.membership())
+        .expect("prepared ring membership");
+    let bridgeheads: Vec<_> = candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(i, candidate)| match candidate {
+            StereoCandidate::Tetrahedral { center, .. }
+                if mol
+                    .incident_bonds(*center)
+                    .expect("live center")
+                    .filter(|(id, _)| membership.bond_in_ring(*id))
+                    .count()
+                    >= 3 =>
+            {
+                Some((i, *center))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut component: Vec<_> = (0..candidates.len()).collect();
+    fn root(component: &mut [usize], mut i: usize) -> usize {
+        while component[i] != i {
+            component[i] = component[component[i]];
+            i = component[i];
+        }
+        i
+    }
+    let mut caged = vec![false; candidates.len()];
+    for (k, &(i, a)) in bridgeheads.iter().enumerate() {
+        for &(j, b) in &bridgeheads[k + 1..] {
+            if cage_pair(mol, a, b) {
+                caged[i] = true;
+                caged[j] = true;
+                let (ri, rj) = (root(&mut component, i), root(&mut component, j));
+                component[ri] = rj;
+            }
+        }
+    }
+    (0..candidates.len())
+        .map(|i| caged[i].then(|| root(&mut component, i)))
+        .collect()
+}
+
+/// Whether `a` and `b` are the bridgeheads of a cage whose rings forbid
+/// inverting one of them alone; see [`cage_components`].
+fn cage_pair(mol: &Molecule, a: AtomId, b: AtomId) -> bool {
+    const LARGEST_RING: usize = 8;
+    const LARGEST_FUSED_RING: usize = 4;
+    let bonded = mol.bond_between(a, b).is_some();
+    let longest = if bonded {
+        LARGEST_FUSED_RING - 2
+    } else {
+        LARGEST_RING - 3
+    };
+    // Interior atoms of the simple paths from `a` to `b`.
+    let mut paths: Vec<Vec<AtomId>> = Vec::new();
+    let mut stack: Vec<(AtomId, Vec<AtomId>)> = vec![(a, Vec::new())];
+    while let Some((atom, interior)) = stack.pop() {
+        for (_, bond) in mol.incident_bonds(atom).expect("live atom") {
+            if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
+                continue;
+            }
+            let next = bond.other_atom(atom);
+            if next == b {
+                if !interior.is_empty() {
+                    paths.push(interior.clone());
+                }
+            } else if next != a && !interior.contains(&next) && interior.len() < longest {
+                let mut extended = interior.clone();
+                extended.push(next);
+                stack.push((next, extended));
+            }
+        }
+    }
+    let disjoint = |p: &[AtomId], q: &[AtomId]| p.iter().all(|atom| !q.contains(atom));
+    if bonded {
+        return paths
+            .iter()
+            .enumerate()
+            .any(|(i, p)| paths[i + 1..].iter().any(|q| disjoint(p, q)));
+    }
+    let fits = |p: &[AtomId], q: &[AtomId]| p.len() + q.len() + 2 <= LARGEST_RING && disjoint(p, q);
+    paths.iter().enumerate().any(|(i, p)| {
+        paths[i + 1..]
+            .iter()
+            .enumerate()
+            .any(|(j, q)| fits(p, q) && paths[i + j + 2..].iter().any(|r| fits(p, r) && fits(q, r)))
+    })
 }
 
 struct Search<'a> {

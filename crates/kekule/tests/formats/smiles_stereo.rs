@@ -405,3 +405,162 @@ fn small_ring_directional_marks_have_no_partner() {
         .expect("created stereo element");
     assert!(matches!(element.kind, StereoElementKind::DoubleBond(_)));
 }
+
+#[test]
+fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
+    // Each source pairs with whether its nitrogen keeps the configuration:
+    // an open-chain amine inverts and a protonated one exchanges its
+    // hydrogen; an aziridine, a bridgehead, a quaternary ammonium and an
+    // N-oxide keep theirs.
+    for (source, kept) in [
+        ("C[N@](CC)CCC", false),
+        ("C[N@@](CC)CCC", false),
+        ("C[N@H+](CC)CCC", false),
+        ("C[N@@+]([H])(CC)CCC", false),
+        ("CC[N@H]C(C)C", false),
+        ("C[N@]1CC1C", true),
+        ("C[N@H+]1CC1(C)C", true),
+        ("CC1=CC2=C(C=C1)[N@]1CC3=C(C=CC(C)=C3)[N@](C2)C1", true),
+        ("C[N@+](CC)(CCC)Cc1ccccc1", true),
+        ("C[N@+]([O-])(CC)CCC", true),
+    ] {
+        let document = smiles::parse_str(source, Default::default()).unwrap();
+        let interpretation = document
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let component = &interpretation.components()[0];
+        let molecule = component.molecule();
+        let nitrogens = molecule
+            .atom_ids()
+            .filter(|&atom| molecule.atom(atom).unwrap().element().symbol() == "N")
+            .collect::<Vec<_>>();
+        let elements = molecule.stereo_elements().count();
+        if kept {
+            assert_eq!(elements, nitrogens.len(), "{source}");
+            assert!(
+                component.report().omitted_tetrahedral_stereo().is_empty(),
+                "{source}"
+            );
+        } else {
+            assert_eq!(elements, 0, "{source}");
+            assert_eq!(
+                component.report().omitted_tetrahedral_stereo(),
+                nitrogens,
+                "{source}"
+            );
+            // The written SMILES has no mark at the nitrogen.
+            let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric()).unwrap();
+            assert!(!written.contains('@'), "{source}: {written}");
+        }
+    }
+}
+
+#[test]
+fn configurations_at_atoms_that_are_no_stereocenters_are_dropped_and_reported() {
+    // Each source pairs with the marks it loses and the configurations it
+    // keeps: phosphinic, sulfinic, arsinic and seleninic acids, a cyclic
+    // phosphate, the bridgeheads of norbornane and amantadine, the nitrogen
+    // of 3-quinuclidinol, the bridgeheads of a chiral
+    // bicyclo[2.2.2]octane-2,6-diol, which its two carbinols fix, and a
+    // double bond with two equivalent ring branches; sofosbuvir's
+    // phosphoramidate, esomeprazole's sulfoxide, a phosphorothioate, the
+    // bridgeheads of norbornan-2-ol and the pseudoasymmetric bridgeheads of
+    // a meso diol keep theirs.
+    for (source, omitted, double_bonds, kept) in [
+        ("C[P@@](=O)(O)c1ccccc1", 1, 0, 0),
+        ("C[S@](=O)O", 1, 0, 0),
+        ("C[As@@](=O)(O)c1ccccc1", 1, 0, 0),
+        ("C[Se@](=O)O", 1, 0, 0),
+        ("CC[P@](=O)(O[Mg])OC", 1, 0, 0),
+        (
+            "O[P@]1(=O)OC[C@H]2O[C@@H](n3cnc4c(N)ncnc43)[C@H](O)[C@@H]2O1",
+            1,
+            0,
+            4,
+        ),
+        ("C1C[C@@H]2CC[C@H]1C2", 2, 0, 0),
+        ("NC12C[C@H]3C[C@@H](C[C@H](C3)C1)C2", 3, 0, 0),
+        ("O[C@@H]1C[N@@]2CCC1CC2", 1, 0, 1),
+        ("O[C@H]1C[C@H]2CC[C@@H]1[C@@H](O)C2", 2, 0, 2),
+        ("C/C=C1/CCCCC1", 0, 1, 0),
+        (
+            "CC(C)OC(=O)[C@H](C)N[P@](=O)(OC[C@@H]1[C@H]([C@@](C)([C@@H](O1)n1ccc(=O)[nH]c1=O)F)O)Oc1ccccc1",
+            0,
+            0,
+            6,
+        ),
+        ("COc1ccc2[nH]c(nc2c1)[S@@](=O)Cc1ncc(C)c(OC)c1C", 0, 0, 1),
+        ("CO[P@@](=S)(O)OCC", 0, 0, 1),
+        ("O[C@@H]1C[C@H]2CC[C@@H]1C2", 0, 0, 3),
+        ("O[C@H]1C[C@H]2CC[C@@H]1[C@H](O)C2", 0, 0, 4),
+    ] {
+        let document = smiles::parse_str(source, Default::default()).unwrap();
+        let interpretation = document
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let component = &interpretation.components()[0];
+        let report = component.report();
+        assert_eq!(
+            (
+                report.omitted_tetrahedral_stereo().len(),
+                report.omitted_double_bond_stereo().len(),
+                component.molecule().stereo_elements().count()
+            ),
+            (omitted, double_bonds, kept),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn one_molecule_has_one_canonical_smiles_whatever_its_phosphate_marks() {
+    // ATP as dictionaries write it, with configurations at its phosphates,
+    // and without.
+    let canonical = |source: &str| {
+        let mut molecule = molecule(source);
+        molecule.perceive().unwrap();
+        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
+    };
+    let plain =
+        canonical("Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O");
+    for marked in [
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](CO[P@@](=O)(O)O[P@@](=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](CO[P@](=O)(O)O[P@](=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+    ] {
+        assert_eq!(canonical(marked), plain, "{marked}");
+    }
+}
+
+#[test]
+fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
+    // The (S,S) bicyclo[2.2.2]octane-2,6-diol is one molecule however its
+    // bridgeheads are marked; its enantiomer is another.
+    let canonical = |source: &str| {
+        let mut molecule = molecule(source);
+        molecule.perceive().unwrap();
+        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
+    };
+    let chiral = canonical("O[C@H]1CC2CCC1[C@@H](O)C2");
+    for marks in ["@", "@@"] {
+        for other in ["@", "@@"] {
+            let source = format!("O[C@H]1C[C{marks}H]2CC[C{other}H]1[C@@H](O)C2");
+            assert_eq!(canonical(&source), chiral, "{source}");
+        }
+    }
+    assert_ne!(canonical("O[C@@H]1CC2CCC1[C@H](O)C2"), chiral);
+}
+
+#[test]
+fn enhanced_groups_lose_the_centers_that_are_no_stereocenters() {
+    let document = smiles::parse_str(
+        "C1C[C@@H]2CC[C@H]1C2.C[C@H](N)C(=O)O |&1:2,5,&2:8|",
+        Default::default(),
+    )
+    .unwrap();
+    let interpretation = document.interpret(Default::default()).unwrap();
+    let components = interpretation.components();
+    assert_eq!(components[0].molecule().stereo_elements().count(), 0);
+    assert_eq!(components[0].molecule().stereo_groups().count(), 0);
+    assert_eq!(components[1].molecule().stereo_elements().count(), 1);
+    assert_eq!(components[1].molecule().stereo_groups().count(), 1);
+}

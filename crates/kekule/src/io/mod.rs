@@ -103,8 +103,9 @@ pub use smiles::{
 };
 pub(crate) use source_stereo::{
     has_specified_double_bond_stereo, molfile_double_bond_geometry_marks, normalize_source_stereo,
-    project_molfile_stereo_bond_marks, remove_unkept_source_stereo, source_tetrahedral_carriers,
-    SourceStereoBondMark, SourceStereoBondMarkKind,
+    project_molfile_stereo_bond_marks, remove_nonstereogenic_source_stereo,
+    remove_unkept_source_stereo, source_tetrahedral_carriers, SourceStereoBondMark,
+    SourceStereoBondMarkKind,
 };
 pub use write_policy::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub(crate) use xyz::{parse_xyz_reader, parse_xyz_str};
