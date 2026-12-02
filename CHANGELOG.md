@@ -1307,6 +1307,15 @@ the main branch migrates by the table under "From the SampleSet API".
 - Appending structures one after another to a `StructureEditor` no longer
   takes time quadratic in the draft's size: an append whose property columns
   cannot clash with the draft's runs in place, without a copy.
+- CIP ranking of ligands in mancude rings follows IUPAC P-92.1.4.4 for
+  every ring: a duplicate atom takes the averaged atomic number even when
+  the average is a whole number (pyrylium C2: 7), thiopyrylium and its Se
+  and Te analogues and tropylium are delocalized rings, and the charged atom
+  of a ring ion has one duplicate like its neighbours. A label no longer
+  depends on the drawn Kekulé structure or charge position. An exocyclic
+  double bond, such as a lactam or ring ketone C=O, no longer makes its ring
+  atom mancude: its duplicate is the real oxygen, which reverses wrong
+  labels next to rings such as 2H-azepin-2-one.
 
 ### From the SampleSet API
 

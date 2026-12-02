@@ -10,6 +10,7 @@ stereogenic. CIP assignment does not invent an unasserted configuration.
 | Represented geometry | Tetrahedral centers, single double bonds, and atropisomeric axes on a single bond |
 | Molfile wedge input | Wedge, hash, and wavy marks on single and aromatic bonds; a mark on an aromatic bond means the same whichever Kekulé structure localization picks |
 | CIP assignment | Complete supported assertions using ordered sequence rules and local rooted-digraph auxiliary descriptors; R/S, r/s, E/Z, sequential cis/trans, M/P, and m/p as appropriate |
+| CIP in mancude rings | A duplicate atom in a fully conjugated ring takes the mean atomic number of its possible double-bond partners (IUPAC P-92.1.4.4), so a label does not depend on the drawn Kekulé structure or on where a delocalized ring charge is drawn (pyridinium, pyrylium and its S/Se/Te analogues, tropylium, cyclopentadienide); an exocyclic double bond, such as a ring C=O, is outside the ring's conjugation and its duplicate is the real atom |
 | Unknown configuration | Preserved as unknown; no specified CIP descriptor is inferred from it |
 | Enhanced groups | Molecule-local Absolute, OR, AND, Relative, and Racemic membership; relative membership does not become an absolute configuration |
 | Isomeric and canonical SMILES | Tetrahedral and ordinary double-bond stereo, isotope labels, disconnected component projections, and supported tetrahedral groups through CXSMILES |
