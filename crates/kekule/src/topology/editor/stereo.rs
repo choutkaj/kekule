@@ -2,12 +2,9 @@
 //! hydrogen or a bond that takes an implicit hydrogen's place, and the
 //! elements edits remove, reported by handle.
 use super::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor};
-use crate::algorithms::collapse_stereo_hydrogen_carrier;
-use crate::molecule::BondOrder;
 use crate::stereo::{
     DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation,
 };
-use std::collections::BTreeSet;
 
 /// A represented stereo element an edit removed because it no longer
 /// describes valid stereo, named by the handles of what it was about.
@@ -52,18 +49,19 @@ impl TopologyEditor {
     /// [`Self::take_pruned_stereo`] last cleared the record, in removal
     /// order: those that adding, deleting, or rewiring bonds, changing an
     /// order, or deleting atoms left invalid. A carrier that can follow an
-    /// edit does, and its element is not listed: deleting an explicit
-    /// hydrogen that is its atom's only hydrogen hands its place to an
-    /// implicit one, a single bond that takes an atom's only implicit
-    /// hydrogen takes its place too, and a bond to an atom whose stereo has a
-    /// lone pair takes the lone pair's place.
+    /// edit does, and its element is not listed: a deleted substituent hands
+    /// its place to the implicit hydrogen its single bond leaves, a single
+    /// bond that takes an atom's only implicit hydrogen takes its place too,
+    /// and a bond to an atom whose stereo has a lone pair takes the lone
+    /// pair's place.
     ///
-    /// The stereo that chemistry edits made non-stereogenic is checked once
-    /// the edits are complete, by [`Self::take_pruned_stereo`] and at
+    /// The stereo that chemistry edits made non-stereogenic, or left at a
+    /// focus in no valence state its element and charge allow, is checked
+    /// once the edits are complete, by [`Self::take_pruned_stereo`] and at
     /// publication
     /// ([`MoleculeEditor::prune_ineligible_stereo`](crate::molecule::MoleculeEditor::prune_ineligible_stereo)),
-    /// so steps through a state that says nothing, such as an S=O bond made
-    /// single before the charges of a sulfonium, keep it.
+    /// so steps between two checks through such a state, such as an S=O
+    /// bond made single before the charges of a sulfonium, keep it.
     pub fn pruned_stereo(&self) -> &[PrunedStereo] {
         &self.pruned_stereo
     }
@@ -251,65 +249,5 @@ impl TopologyEditor {
             draft.set_stereo_element_unchecked(id, element);
         }
         Ok(())
-    }
-
-    /// Before `hydrogen` is deleted: when the atom it is singly bonded to has
-    /// no implicit hydrogen, is not in `handed`, and gains one, the stereo
-    /// carriers naming it at that atom become the implicit hydrogen the
-    /// deletion leaves, as hydrogen collapse makes them, and returns the
-    /// atom. An inferred count gains one on perception; a fixed count gains
-    /// one when the deletion settles it in `one_hydrogen`.
-    pub(super) fn hand_carriers_to_implicit_hydrogen(
-        &mut self,
-        hydrogen: EditAtomId,
-        handed: &BTreeSet<EditAtomId>,
-        one_hydrogen: &BTreeSet<EditAtomId>,
-    ) -> Result<Option<EditAtomId>, TopologyEditError> {
-        // An implicit hydrogen is protium, so only a protium carrier can
-        // pass its place to one.
-        let atom = self.require_atom(hydrogen)?;
-        if atom.element.atomic_number() != 1 || atom.isotope.is_some_and(|mass| mass.get() != 1) {
-            return Ok(None);
-        }
-        let bonds = self.incident_bonds(hydrogen)?.collect::<Vec<_>>();
-        let [bond] = bonds.as_slice() else {
-            return Ok(None);
-        };
-        let bond = self.require_bond(*bond)?;
-        if bond.order != BondOrder::Single {
-            return Ok(None);
-        }
-        let parent = if bond.a == hydrogen { bond.b } else { bond.a };
-        let (implicit, _) = self.materializable_hydrogens(parent)?;
-        let fixed = !self.require_atom(parent)?.hydrogens.is_inferred();
-        if implicit != 0 || handed.contains(&parent) || (fixed && !one_hydrogen.contains(&parent)) {
-            return Ok(None);
-        }
-        let loc = self.atom_location(hydrogen)?;
-        let parent_local = self.atom_location(parent)?.local;
-        let elements = self
-            .molecule(loc.group)
-            .stereo_elements()
-            .filter(|(_, element)| match &element.kind {
-                StereoElementKind::Tetrahedral(stereo) => {
-                    stereo.center == parent_local
-                        && stereo.carriers.contains(&StereoCarrier::Atom(loc.local))
-                }
-                StereoElementKind::DoubleBond(stereo) => {
-                    (stereo.left == parent_local
-                        && stereo.left_carrier == StereoCarrier::Atom(loc.local))
-                        || (stereo.right == parent_local
-                            && stereo.right_carrier == StereoCarrier::Atom(loc.local))
-                }
-                StereoElementKind::Axis(_) => false,
-            })
-            .map(|(id, _)| id)
-            .collect::<Vec<_>>();
-        if elements.is_empty() {
-            return Ok(None);
-        }
-        collapse_stereo_hydrogen_carrier(self.draft_mut(loc.group), loc.local, &elements)
-            .expect("the elements are live");
-        Ok(Some(parent))
     }
 }

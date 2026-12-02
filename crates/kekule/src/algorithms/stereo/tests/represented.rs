@@ -483,7 +483,8 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
 
     // A fixed count the carriers disagree with is a typed issue of the
     // represented graph. The edit left the center without its hydrogen, so
-    // the draft's checks put a lone pair in its place.
+    // the draft's check puts a lone pair in its place, where a carbon with
+    // three bonds is in no valence state it allows: the check prunes it.
     editor
         .atom_mut(center)
         .unwrap()
@@ -499,14 +500,8 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
             .violations,
         [mismatch]
     );
-    editor.validate().expect("the check trades the carrier");
-    assert_eq!(editor.take_pruned_stereo_elements(), []);
-    let StereoElementKind::Tetrahedral(traded) = &editor.stereo_element(id).unwrap().kind else {
-        panic!("a tetrahedral element");
-    };
-    assert!(traded.carriers.contains(&StereoCarrier::ImplicitLonePair));
-    assert!(!traded.carriers.contains(&StereoCarrier::ImplicitHydrogen));
-    editor.remove_stereo_element(id).unwrap();
+    editor.validate().expect("the check prunes the element");
+    assert_eq!(editor.take_pruned_stereo_elements(), [id]);
 
     // Explicit edits apply the same check; the draft names the element by
     // the ID it would receive after the removed slot.

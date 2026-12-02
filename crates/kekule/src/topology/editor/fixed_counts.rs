@@ -15,7 +15,7 @@
 use super::{EditAtomId, TopologyEditError, TopologyEditor};
 use crate::algorithms::{allowed_valences, is_metal};
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The valence a bond of `order` gives each endpoint.
 pub(crate) fn bond_valence(order: BondOrder) -> usize {
@@ -162,17 +162,6 @@ impl ValenceChanges {
 pub(super) struct FixedCount {
     atom: EditAtomId,
     settled: Settled,
-}
-
-impl FixedCount {
-    /// The atoms `counts` leave with exactly one implicit hydrogen.
-    pub(super) fn with_one_hydrogen(counts: &[Self]) -> BTreeSet<EditAtomId> {
-        counts
-            .iter()
-            .filter(|count| count.settled.count == 1)
-            .map(|count| count.atom)
-            .collect()
-    }
 }
 
 impl TopologyEditor {

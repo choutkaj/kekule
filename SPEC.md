@@ -108,24 +108,28 @@ references alone, since hydrogen transforms change a carrier and its
 declaration in separate steps. An edit that invalidates stereo — changing a
 focus order, adding a bond to a focus, deleting a carrier bond — prunes the
 affected stereo and group memberships locally, and the editor reports every
-pruned element. A carrier that can follow a topology edit does: deleting an
-atom's only hydrogen hands its place to an implicit one, and a single bond that
-takes an atom's only implicit hydrogen takes its place, as a bond at an atom
-whose stereo has a lone pair takes the lone pair's. A chemistry edit — an
+pruned element. A carrier that can follow an edit does: a deleted
+substituent hands its place to the implicit hydrogen its single bond leaves,
+so `F[C@](C)(Cl)CC` without its methyl is `F[C@H](Cl)CC`, and a single bond
+that takes an atom's only implicit hydrogen takes its place, as a bond at an
+atom whose stereo has a lone pair takes the lone pair's. A chemistry edit — an
 atom's element, isotope, charge, radical, or hydrogen count, a bond order, a
 bond, or an atom deleted — rechecks stored stereo when the edits are
 complete, before the draft is checked or published: an element that the
 local candidate rules or the full symmetry analysis admitted before the edits
 and refuse after them is pruned and reported, however far from it the edit
 was, so a carbinol carbon made a carbonyl loses its center, as does the
-center of hexan-3-ol made pentan-3-ol, and the edit stands. An element they
-refused before stays, and so does one in a state that says nothing yet:
-valence that cannot be perceived, or a focus atom in no valence state its
-element and charge allow, as a sulfoxide whose S=O bond was made single
-before the charges of a sulfonium. A center that gains or loses its implicit
-hydrogen trades it with a lone pair carrier. Hydrogen transforms recheck
-nothing. Placing atoms at a stored center — adding its
-hydrogen, attaching in its hydrogen's place, fusing a ring, settling — realizes
+center of hexan-3-ol made pentan-3-ol, and the edit stands. So is an element
+whose focus atom the edits leave in no valence state its element and charge
+allow, as a carbinol carbon whose C–O bond was made double keeping its
+hydrogen. An element they refused before stays, and so does one while the
+valence cannot be perceived. The edits between two checks are not judged
+one by one, so a sulfoxide made a sulfonium oxide in one draft keeps its
+center, while a draft published in a state outside them, as a quaternary
+carbon made a neutral nitrogen, loses it. A center that gains or loses its implicit hydrogen trades it with
+a lone pair carrier. Hydrogen transforms recheck nothing. Placing atoms at a
+stored center — adding its hydrogen, attaching in its hydrogen's or lone
+pair's place, fusing a ring, settling — realizes
 the stored configuration where the placement decides it, as at a center drawn
 flat; a configuration the coordinates already contradict stays as found.
 Enhanced stereo groups

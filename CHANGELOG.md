@@ -476,17 +476,27 @@ the main branch migrates by the table under "From the SampleSet API".
   is taken (`take_pruned_stereo_elements`, `TopologyEditor::take_pruned_stereo`).
   A carbinol carbon made a carbonyl loses its center, an alkene end made
   cumulated loses its E/Z, and `[2H]C[C@H](C)O` loses its center with its
-  deuterium. Stereo the rules refused before the edits stays, and so does
-  stereo in a state that says nothing yet (valence that cannot be perceived,
-  a focus atom in no valence state its element and charge allow), so a
-  sulfoxide made a sulfonium oxide one published step at a time keeps its
-  center. A center that gains or loses its implicit hydrogen trades it with
+  deuterium. So does stereo whose focus atom the edits leave in no valence
+  state its element and charge allow, as a carbinol carbon whose C–O bond
+  was made double keeping its hydrogen, or a quaternary carbon made a
+  neutral nitrogen. Stereo the rules refused before the edits stays, and so
+  does stereo while the valence cannot be perceived. The edits between two
+  checks are not judged one by one, so a sulfoxide made a sulfonium oxide
+  in one draft keeps its center. A center that gains or loses its implicit hydrogen trades it with
   a lone pair carrier. Hydrogen transforms recheck nothing.
 - **Breaking:** A bond added at an atom whose stereo has a lone pair carrier
   takes the lone pair's place (`MoleculeEditor::add_bond` and the topology
   and structure editors), so an aziridine made an N-oxide or a phosphine
   oxidized keeps its configuration; a sulfoxide oxidized to a sulfone loses
-  its center to symmetry.
+  its center to symmetry. `StructureEditor::attach_atom` with a single bond
+  places the new atom on the lone pair's side and hands it the lone pair's
+  place too.
+- **Breaking:** A deleted substituent hands its stereo place to the implicit
+  hydrogen its single bond leaves, in a `MoleculeEditor` as in the topology
+  and structure editors, and whatever the substituent: `F[C@](C)(Cl)CC`
+  without its methyl is `F[C@H](Cl)CC`. The check after the edits prunes
+  the element when the atom holds no such hydrogen then, or when the
+  hydrogen makes its focus degenerate.
 - **Breaking:** Implicit-hydrogen stereo carriers must match the valence
   model's inferred count as well as a fixed one;
   `StereoViolation::ImplicitHydrogenCarrierMismatch` names the count
