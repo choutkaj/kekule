@@ -127,6 +127,9 @@ const FIXTURES: &[Fixture] = &[
     stable("molecule_long_string", NativeKind::Molecule, || {
         write(&long_string_molecule(), true)
     }),
+    stable("molecule_cumulenes", NativeKind::Molecule, || {
+        write(&cumulene_molecule(), true)
+    }),
     stable("topology", NativeKind::Topology, || {
         write(&topology(), true)
     }),
@@ -1422,6 +1425,29 @@ fn rewired_molecule() -> Molecule {
             Some(PropertyValue::real(0.5, foreign).unwrap()),
         )
         .unwrap();
+    molecule
+}
+
+/// Two allenes, one with an unknown configuration, and a hexatriene's
+/// cis/trans on its middle bond.
+fn cumulene_molecule() -> Molecule {
+    let molecule = smiles::to_molecules("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C")
+        .unwrap()
+        .remove(0);
+    let mut editor = molecule.into_editor();
+    let (id, mut element) = editor
+        .stereo_elements()
+        .filter(|(_, element)| matches!(element.kind, StereoElementKind::Allene(_)))
+        .map(|(id, element)| (id, element.clone()))
+        .next_back()
+        .unwrap();
+    let StereoElementKind::Allene(stereo) = &mut element.kind else {
+        unreachable!("an allene");
+    };
+    stereo.orientation = None;
+    editor.replace_stereo_element(id, element).unwrap();
+    let molecule = editor.finish().unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 3);
     molecule
 }
 

@@ -183,15 +183,14 @@ impl TopologyEditor {
                     .iter()
                     .filter(|carrier| matches!(carrier, StereoCarrier::ImplicitHydrogen))
                     .count(),
-                StereoElementKind::DoubleBond(stereo) => {
-                    usize::from(
-                        stereo.left == loc.local
-                            && stereo.left_carrier == StereoCarrier::ImplicitHydrogen,
-                    ) + usize::from(
-                        stereo.right == loc.local
-                            && stereo.right_carrier == StereoCarrier::ImplicitHydrogen,
-                    )
-                }
+                kind @ (StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_)) => kind
+                    .end_carriers()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(end, carrier)| {
+                        *end == loc.local && *carrier == StereoCarrier::ImplicitHydrogen
+                    })
+                    .count(),
                 StereoElementKind::Axis(stereo)
                     if count > 0 && stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen) =>
                 {
@@ -326,12 +325,13 @@ impl TopologyEditor {
                     stereo.center == loc.local
                         && stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
                 }
-                StereoElementKind::DoubleBond(stereo) => {
-                    (stereo.left == loc.local
-                        && stereo.left_carrier == StereoCarrier::ImplicitHydrogen)
-                        || (stereo.right == loc.local
-                            && stereo.right_carrier == StereoCarrier::ImplicitHydrogen)
-                }
+                kind @ (StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_)) => kind
+                    .end_carriers()
+                    .into_iter()
+                    .flatten()
+                    .any(|(end, carrier)| {
+                        end == loc.local && carrier == StereoCarrier::ImplicitHydrogen
+                    }),
                 StereoElementKind::Axis(_) => false,
             });
         if names_implicit {

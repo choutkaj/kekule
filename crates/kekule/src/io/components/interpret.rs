@@ -536,8 +536,13 @@ fn stereo_mismatches(
         let descriptor = cip.and_then(|cip| cip.cip_descriptor(id));
         let key = match &element.kind {
             StereoElementKind::Tetrahedral(stereo) => vec![stereo.center.index()],
+            // An odd cumulene by its middle bond; a dictionary states no
+            // axial descriptor, so allenes are not compared.
             StereoElementKind::DoubleBond(stereo) => {
-                let (a, b) = (stereo.left.index(), stereo.right.index());
+                let Some(bond) = molecule.bond(stereo.bond) else {
+                    continue;
+                };
+                let (a, b) = (bond.a().index(), bond.b().index());
                 vec![a.min(b), a.max(b)]
             }
             _ => continue,

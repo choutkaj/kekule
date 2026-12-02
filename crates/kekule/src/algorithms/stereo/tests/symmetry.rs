@@ -61,6 +61,13 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
                         s.left_carrier = carrier(s.left_carrier);
                         s.right_carrier = carrier(s.right_carrier);
                     }
+                    StereoElementKind::Allene(s) => {
+                        s.center = atoms[&s.center];
+                        s.left = atoms[&s.left];
+                        s.right = atoms[&s.right];
+                        s.left_carrier = carrier(s.left_carrier);
+                        s.right_carrier = carrier(s.right_carrier);
+                    }
                     StereoElementKind::Axis(_) => unreachable!(),
                 }
                 editor.add_stereo_element(element).unwrap();
@@ -71,6 +78,7 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
                 .map(|candidate| match candidate {
                     StereoCandidate::Tetrahedral { center, .. } => (0, atoms[center].raw()),
                     StereoCandidate::DoubleBond { bond, .. } => (1, bonds[bond].raw()),
+                    StereoCandidate::Allene { center, .. } => (2, atoms[center].raw()),
                 })
                 .collect();
             let actual: BTreeSet<_> =
@@ -80,6 +88,7 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
                     .map(|candidate| match candidate {
                         StereoCandidate::Tetrahedral { center, .. } => (0, center.raw()),
                         StereoCandidate::DoubleBond { bond, .. } => (1, bond.raw()),
+                        StereoCandidate::Allene { center, .. } => (2, center.raw()),
                     })
                     .collect();
             assert_eq!(actual, expected, "{source}, shift={shift}");

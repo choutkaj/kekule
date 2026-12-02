@@ -123,9 +123,13 @@ where
     };
     let mut remapped = Vec::new();
     for (source_element, element) in source_molecule.stereo_elements() {
-        if let Some(remapped_element) =
-            remap_subset_stereo(element, &local_atoms, &local_bonds, &capped_hydrogen)
-        {
+        if let Some(remapped_element) = remap_subset_stereo(
+            source_molecule,
+            element,
+            &local_atoms,
+            &local_bonds,
+            &capped_hydrogen,
+        ) {
             remapped.push((source_element, remapped_element));
         }
     }
@@ -228,8 +232,10 @@ fn cut_valence<L: SlotLiveness>(
 // Retain an assertion only when all its represented references survive in the
 // same component, matching atom/bond deletion's stereo-pruning semantics: a
 // cut hydrogen carrier survives as the implicit hydrogen `capped_hydrogen`
-// says replaces it.
+// says replaces it. A cumulene keeps its stereo only when its whole chain
+// does.
 fn remap_subset_stereo(
+    molecule: &Graph<impl SlotLiveness>,
     element: &StereoElement,
     atoms: &LocalIds<AtomId>,
     bonds: &LocalIds<BondId>,
@@ -239,7 +245,24 @@ fn remap_subset_stereo(
         StereoElementKind::Tetrahedral(stereo) => local_of(atoms, stereo.center.index())?.0,
         StereoElementKind::DoubleBond(stereo) => local_of(bonds, stereo.bond.index())?.0,
         StereoElementKind::Axis(stereo) => local_of(bonds, stereo.axis.index())?.0,
+        StereoElementKind::Allene(stereo) => local_of(atoms, stereo.center.index())?.0,
     };
+    let chain_bond = match &element.kind {
+        StereoElementKind::DoubleBond(stereo) => Some(stereo.bond),
+        StereoElementKind::Allene(stereo) => molecule
+            .incident_bonds(stereo.center)
+            .and_then(|mut bonds| bonds.next())
+            .map(|(bond, _)| bond),
+        _ => None,
+    };
+    if let Some(chain) = chain_bond.and_then(|bond| molecule.cumulated_chain(bond)) {
+        for pair in chain.windows(2) {
+            let bond = molecule.bond_between(pair[0], pair[1])?;
+            if local_of(bonds, bond.index())?.0 != component {
+                return None;
+            }
+        }
+    }
     let atom = |source: AtomId| {
         local_of(atoms, source.index())
             .and_then(|(owner, target)| (owner == component).then_some(target))
@@ -279,6 +302,13 @@ fn remap_subset_stereo(
                     other => other,
                 };
             }
+        }
+        StereoElementKind::Allene(stereo) => {
+            stereo.center = atom(stereo.center)?;
+            stereo.left_carrier = carrier(stereo.left, stereo.left_carrier)?;
+            stereo.right_carrier = carrier(stereo.right, stereo.right_carrier)?;
+            stereo.left = atom(stereo.left)?;
+            stereo.right = atom(stereo.right)?;
         }
     }
     Some((component, StereoElement::new(kind)))

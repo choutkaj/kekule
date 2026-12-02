@@ -27,8 +27,8 @@ impl CoordinateStereoStatement {
     }
 
     /// The elements added, ungrouped and so absolute, for the centers,
-    /// double bonds and (when enabled) axes the molecule left unasserted and
-    /// the coordinates define, in creation order.
+    /// double bonds, cumulenes and (when enabled) axes the molecule left
+    /// unasserted and the coordinates define, in creation order.
     pub fn created_elements(&self) -> &[StereoElementId] {
         &self.created_elements
     }
@@ -157,6 +157,9 @@ fn inverted_kind(kind: &StereoElementKind) -> Option<StereoElementKind> {
             stereo.orientation = Some(stereo.orientation?.inverted());
         }
         StereoElementKind::Axis(stereo) => {
+            stereo.orientation = Some(stereo.orientation?.inverted());
+        }
+        StereoElementKind::Allene(stereo) => {
             stereo.orientation = Some(stereo.orientation?.inverted());
         }
     }

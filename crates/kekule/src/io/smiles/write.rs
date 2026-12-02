@@ -235,6 +235,16 @@ fn validate_isomeric_smiles_stereo(mol: &Molecule) -> Result<(), FormatError> {
                     stereo.right_carrier,
                 )?;
             }
+            StereoElementKind::Allene(stereo) => {
+                for carrier in [stereo.left_carrier, stereo.right_carrier] {
+                    if carrier == StereoCarrier::ImplicitLonePair {
+                        return Err(SMILES_WRITE.unsupported(format!(
+                            "SMILES cannot state the allene stereo at {}. A carrier is a lone pair.",
+                            stereo.center
+                        )));
+                    }
+                }
+            }
             StereoElementKind::Axis(_) => {
                 return Err(SMILES_WRITE.unsupported("SMILES cannot state axial stereochemistry."));
             }
@@ -378,6 +388,7 @@ pub(super) fn smiles_ring_closures(
 #[derive(Debug, Clone)]
 pub(super) struct SmilesStereoWriteContext {
     tetrahedral: BTreeMap<AtomId, TetrahedralSmilesState>,
+    allenes: BTreeMap<AtomId, AlleneStereo>,
     directional: BTreeMap<BondId, DirectionalSmilesConstraint>,
     group_references: BTreeSet<AtomId>,
 }
@@ -411,6 +422,7 @@ struct DirectionalBondConstraints {
 impl SmilesStereoWriteContext {
     pub(super) fn new(mol: &Molecule, rank: impl Fn(AtomId) -> usize) -> Result<Self, FormatError> {
         let mut tetrahedral = BTreeMap::new();
+        let mut allenes = BTreeMap::new();
         let mut double_bonds = Vec::new();
         for (_, element) in mol.stereo_elements() {
             match &element.kind {
@@ -440,12 +452,22 @@ impl SmilesStereoWriteContext {
                 StereoElementKind::DoubleBond(stereo) => {
                     double_bonds.push(stereo.clone());
                 }
+                StereoElementKind::Allene(stereo) => {
+                    if stereo.orientation.is_none() {
+                        return Err(SMILES_WRITE.unsupported(format!(
+                            "SMILES cannot state the unknown allene stereo at {}.",
+                            stereo.center
+                        )));
+                    }
+                    allenes.insert(stereo.center, stereo.clone());
+                }
                 StereoElementKind::Axis(_) => {}
             }
         }
         let directional = choose_directional_bonds(mol, double_bonds, &rank)?;
         Ok(Self {
             tetrahedral,
+            allenes,
             directional,
             group_references: mol
                 .stereo_groups()
@@ -458,6 +480,7 @@ impl SmilesStereoWriteContext {
                         .iter()
                         .filter_map(|id| match &mol.stereo_element(*id)?.kind {
                             StereoElementKind::Tetrahedral(value) => Some(value.center),
+                            StereoElementKind::Allene(value) => Some(value.center),
                             _ => None,
                         })
                         .min_by_key(|atom| rank(*atom))
@@ -926,6 +949,113 @@ fn tetrahedral_chirality_for_smiles_order(
     }
 }
 
+/// The `@` or `@@` of each allene's middle atom in one component's emission.
+/// Following OpenSMILES, the neighbors of the end written first come in the
+/// order its own `@` would list them, then those of the other end, each
+/// without its chain neighbor; `@` is the clockwise axis orientation of the
+/// first neighbor of each end.
+fn allene_chiralities(
+    mol: &Molecule,
+    root: AtomId,
+    plan: &SmilesWritePlan,
+    allenes: &BTreeMap<AtomId, AlleneStereo>,
+    ordered_children: impl Fn(
+        AtomId,
+        Option<AtomId>,
+    ) -> Result<
+        (Vec<(BondId, SmilesBondOrder, AtomId)>, Option<usize>),
+        FormatError,
+    >,
+) -> Result<BTreeMap<AtomId, TetrahedralOrientation>, FormatError> {
+    if allenes.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut position = BTreeMap::new();
+    let mut neighbors = BTreeMap::new();
+    let mut pending = vec![(root, None)];
+    while let Some((atom, parent)) = pending.pop() {
+        position.insert(atom, position.len());
+        let (children, main) = ordered_children(atom, parent)?;
+        let mut emitted = Vec::new();
+        emitted.extend(parent.map(StereoCarrier::Atom));
+        // Where hydrogens stand, written or inferred by a reader; an end
+        // keeps the slot only when it has one substituent atom besides.
+        emitted.push(StereoCarrier::ImplicitHydrogen);
+        if let Some(closures) = plan.closures.get(&atom) {
+            emitted.extend(
+                closures
+                    .iter()
+                    .map(|closure| StereoCarrier::Atom(closure.other)),
+            );
+        }
+        emitted.extend(
+            children
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| Some(*index) != main)
+                .map(|(_, (_, _, child))| StereoCarrier::Atom(*child)),
+        );
+        if let Some(index) = main {
+            emitted.push(StereoCarrier::Atom(children[index].2));
+            pending.push((children[index].2, Some(atom)));
+        }
+        for (index, (_, _, child)) in children.iter().enumerate().rev() {
+            if Some(index) != main {
+                pending.push((*child, Some(atom)));
+            }
+        }
+        neighbors.insert(atom, emitted);
+    }
+    let mut chiralities = BTreeMap::new();
+    for (&center, stereo) in allenes {
+        if !position.contains_key(&center) {
+            continue;
+        }
+        let unwritable = || {
+            SMILES_WRITE.unsupported(format!(
+                "SMILES cannot state the allene stereo at {center}."
+            ))
+        };
+        let mut ends =
+            mol.allene_stereo_ends(stereo)
+                .ok_or_else(unwritable)?
+                .map(|(end, inner)| {
+                    let carrier = if end == stereo.left {
+                        stereo.left_carrier
+                    } else {
+                        stereo.right_carrier
+                    };
+                    let mut listed = neighbors.get(&end).cloned().unwrap_or_default();
+                    listed.retain(|neighbor| *neighbor != StereoCarrier::Atom(inner));
+                    if listed.len() > 2 {
+                        listed.retain(|neighbor| *neighbor != StereoCarrier::ImplicitHydrogen);
+                    }
+                    (position.get(&end).copied(), carrier, listed)
+                });
+        ends.sort_by_key(|(position, _, _)| *position);
+        if ends.iter().any(|(position, carrier, listed)| {
+            position.is_none() || listed.len() != 2 || !listed.contains(carrier)
+        }) {
+            return Err(unwritable());
+        }
+        let inverted = (ends[0].1 != ends[0].2[0]) != (ends[1].1 != ends[1].2[0]);
+        let orientation = stereo.orientation.ok_or_else(unwritable)?;
+        let orientation = if inverted {
+            orientation.inverted()
+        } else {
+            orientation
+        };
+        chiralities.insert(
+            center,
+            match orientation {
+                AxisOrientation::Clockwise => TetrahedralOrientation::Clockwise,
+                AxisOrientation::CounterClockwise => TetrahedralOrientation::CounterClockwise,
+            },
+        );
+    }
+    Ok(chiralities)
+}
+
 fn carrier_permutation_is_odd(from: &[StereoCarrier], to: &[StereoCarrier]) -> Option<bool> {
     if from.len() != to.len() {
         return None;
@@ -987,6 +1117,28 @@ pub(super) fn write_smiles_component(
         let main = order_children(atom, &mut children);
         Ok((children, main))
     };
+    let allenes = match stereo {
+        Some(context) => {
+            allene_chiralities(mol, atom_id, plan, &context.allenes, ordered_children)?
+        }
+        None => BTreeMap::new(),
+    };
+    let chirality_at = |atom: AtomId,
+                        parent: Option<AtomId>,
+                        closures: Option<&[SmilesRingClosure]>,
+                        children: &[(BondId, SmilesBondOrder, AtomId)],
+                        main: Option<usize>| {
+        stereo
+            .and_then(|context| context.atom_chirality(atom, parent, closures, children, main))
+            .or_else(|| {
+                allenes.get(&atom).map(|&orientation| {
+                    Ok(ChiralAtomWriteState {
+                        orientation,
+                        force_hydrogen: false,
+                    })
+                })
+            })
+    };
     let mut group_inversions = BTreeMap::new();
     let grouped_centers: BTreeMap<_, _> = mol
         .stereo_elements()
@@ -1000,10 +1152,10 @@ pub(super) fn write_smiles_component(
             {
                 return None;
             }
-            if let StereoElementKind::Tetrahedral(s) = &e.kind {
-                Some((s.center, group))
-            } else {
-                None
+            match &e.kind {
+                StereoElementKind::Tetrahedral(s) => Some((s.center, group)),
+                StereoElementKind::Allene(s) => Some((s.center, group)),
+                _ => None,
             }
         })
         .collect();
@@ -1015,7 +1167,7 @@ pub(super) fn write_smiles_component(
             while let Some((atom, parent)) = pending.pop() {
                 let (children, main) = ordered_children(atom, parent)?;
                 if context.group_references.contains(&atom) {
-                    if let Some(state) = context.atom_chirality(
+                    if let Some(state) = chirality_at(
                         atom,
                         parent,
                         plan.closures.get(&atom).map(Vec::as_slice),
@@ -1071,11 +1223,9 @@ pub(super) fn write_smiles_component(
                 let closures = plan.closures.get(&atom).map(Vec::as_slice);
                 let (children, main_child_index) = ordered_children(atom, parent)?;
                 atom_order.push(atom);
-                let mut chirality = stereo
-                    .and_then(|context| {
-                        context.atom_chirality(atom, parent, closures, &children, main_child_index)
-                    })
-                    .transpose()?;
+                let mut chirality =
+                    chirality_at(atom, parent, closures, &children, main_child_index)
+                        .transpose()?;
                 if canonical {
                     if let (Some(group), Some(state)) = (grouped_centers.get(&atom), &mut chirality)
                     {

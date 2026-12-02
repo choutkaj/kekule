@@ -34,9 +34,9 @@ pub use crate::algorithms::{
 };
 pub use crate::molecule::ids::{StereoElementId, StereoGroupId};
 pub use crate::molecule::stereo::{
-    AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
-    StereoDescriptor, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind,
-    TetrahedralOrientation, TetrahedralStereo,
+    AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
+    StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroup,
+    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 
 /// CIP descriptor assignment and its installed perception state.

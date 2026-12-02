@@ -299,6 +299,27 @@ fn stereo_matches(query: &Molecule, entry: &Molecule, map: &BTreeMap<AtomId, Ato
                             _ => false,
                         }
                     }
+                    // Swapping the ends keeps an allene's handedness; a
+                    // reference on the other substituent of one end
+                    // inverts it.
+                    (StereoElementKind::Allene(a), StereoElementKind::Allene(b))
+                        if map[&a.center] == b.center =>
+                    {
+                        let (left, right) = if map[&a.left] == b.left && map[&a.right] == b.right {
+                            (b.left_carrier, b.right_carrier)
+                        } else if map[&a.left] == b.right && map[&a.right] == b.left {
+                            (b.right_carrier, b.left_carrier)
+                        } else {
+                            return false;
+                        };
+                        let odd =
+                            (carrier(a.left_carrier) != left) ^ (carrier(a.right_carrier) != right);
+                        match (a.orientation, b.orientation) {
+                            (Some(x), Some(y)) => (x == y) != odd,
+                            (None, None) => true,
+                            _ => false,
+                        }
+                    }
                     _ => false,
                 });
         if !matched {

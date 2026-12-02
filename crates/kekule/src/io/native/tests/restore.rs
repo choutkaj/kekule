@@ -2,7 +2,8 @@
 //! [`Violation`], and accepted cases at each boundary.
 //!
 //! The checks are frozen. Removing a check is allowed, and adding one is a
-//! format break: files that loaded before would fail to load.
+//! format break: files that loaded before would fail to load. A check of a
+//! new element kind is the exception, since no earlier file holds one.
 
 use std::collections::BTreeSet;
 
@@ -10,9 +11,10 @@ use super::reports::{find, read, resealed};
 use crate::diagnostics::DiagnosticKind;
 use crate::io::native::restore::{self, DefinitionParts, MoleculeParts, TopologyParts, Violation};
 use crate::molecule::{
-    Atom, AtomId, AxisStereo, Bond, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo,
-    Element, ImplicitHydrogens, MoleculeEditor, StereoCarrier, StereoElementId, StereoElementKind,
-    StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    AlleneStereo, Atom, AtomId, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
+    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
+    StereoCarrier, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::native::{self, NativeWriteOptions};
 use crate::perception::Perception;
@@ -43,6 +45,7 @@ fn check(violation: &Violation) -> &'static str {
         Violation::HydrogenCarriers { .. } => "hydrogen carriers",
         Violation::NotDouble { .. } => "not double",
         Violation::FocusNotBondEnds { .. } => "focus not bond ends",
+        Violation::NotAlleneCenter { .. } => "not allene center",
         Violation::LonePairCarrier { .. } => "lone pair carrier",
         Violation::CarrierIsFocus { .. } => "carrier is focus",
         Violation::CarrierNotOnEndpoint { .. } => "carrier not on endpoint",
@@ -79,7 +82,7 @@ fn check(violation: &Violation) -> &'static str {
 
 /// The number of checks, one per arm of [`check`]. Hierarchy capacity is a
 /// resource limit, not a check: no test input of 2³² nodes is built.
-const CHECKS: usize = 43;
+const CHECKS: usize = 44;
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
@@ -272,6 +275,18 @@ fn rejected_molecules() -> Vec<MoleculeParts> {
             vec![StereoElementKind::DoubleBond(DoubleBondStereo {
                 left: AtomId::new(0),
                 ..double_bond(on(1), on(3))
+            })],
+        ),
+        // The middle atom of an alkene is no allene center.
+        with_stereo(
+            alkene(),
+            vec![StereoElementKind::Allene(AlleneStereo {
+                center: AtomId::new(1),
+                left: AtomId::new(0),
+                right: AtomId::new(2),
+                left_carrier: on(1),
+                right_carrier: on(3),
+                orientation: Some(AxisOrientation::Clockwise),
             })],
         ),
         with_stereo(alkene(), vec![double(LONE_PAIR, on(3))]),

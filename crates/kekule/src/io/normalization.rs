@@ -50,6 +50,9 @@ pub(crate) enum NormalizationWarning {
     /// Axis wedge marks assert incompatible configurations. Connectivity and
     /// unrelated stereo are retained, but no axis configuration is invented.
     ConflictingAtropisomericWedgeMarks { axis: BondId, mark_count: usize },
+    /// Wedge marks at the ends of the allene centered at `center` have
+    /// degenerate geometry or conflict. No configuration is invented.
+    AmbiguousAlleneWedgeMarks { center: AtomId, mark_count: usize },
     /// A wedge, hash, or wavy mark on this bond marks no stereo center or
     /// axis, as one drawn from a methyl, methylene, or trigonal atom does.
     /// The mark is dropped.
@@ -116,12 +119,6 @@ pub(crate) enum SourceStereoNormalizationIssue {
         bond: BondId,
         kind: SourceStereoBondMarkKind,
     },
-    /// Directional marks at both ends of a cumulene with an odd number of
-    /// double bonds assert its cis/trans configuration.
-    CumuleneStereo {
-        first: AtomId,
-        last: AtomId,
-    },
     InvalidStereo(StereoViolation),
     CouldNotCreateStereoElement(MoleculeError),
 }
@@ -164,10 +161,6 @@ impl fmt::Display for SourceStereoNormalizationIssue {
             Self::UnsupportedSourceBondMark { bond, kind } => {
                 write!(f, "The {} on {bond} is not supported.", mark_name(*kind))
             }
-            Self::CumuleneStereo { first, last } => write!(
-                f,
-                "Cis/trans stereo of the cumulene from {first} to {last} is not supported."
-            ),
             Self::InvalidStereo(issue) => write!(f, "{issue}"),
             Self::CouldNotCreateStereoElement(_) => f.write_str("Cannot create the stereo element."),
         }
@@ -249,7 +242,6 @@ impl SourceStereoNormalizationError {
             SourceStereoNormalizationIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => {
                 Some(*endpoint)
             }
-            SourceStereoNormalizationIssue::CumuleneStereo { first, .. } => Some(*first),
             SourceStereoNormalizationIssue::InvalidStereo(
                 StereoViolation::MissingStereoAtom { atom, .. }
                 | StereoViolation::InvalidTetrahedralCarrierCount { center: atom, .. }

@@ -548,7 +548,7 @@ fn a_carrier_edit_that_repeats_a_terminal_ligand_prunes_the_center() {
 #[test]
 fn an_alkene_end_made_cumulated_loses_its_double_bond_stereo() {
     // (E)-but-2-ene with C1-C2 made double is buta-1,2-diene, an allene
-    // whose stereo this model does not represent.
+    // whose CH2 end leaves it no axial stereo.
     let source = molecule("C/C=C/C");
     let mut editor = source.to_editor();
     let bond = source.bond_between(AtomId::new(0), AtomId::new(1)).unwrap();

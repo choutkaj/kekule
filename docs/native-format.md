@@ -322,11 +322,17 @@ payload        := center:u32 carrier[4] orientation:u8              kind 0, tetr
                 | bond:u32 left:u32 right:u32 carrier carrier
                   orientation:u8                                    kind 1, double bond
                 | axis:u32 carrier[2] orientation:u8                kind 2, axis
+                | center:u32 left:u32 right:u32 carrier carrier
+                  orientation:u8                                    kind 3, allene
 carrier        := 0 atom:u32 | 1 (implicit hydrogen) | 2 (implicit lone pair)
 ```
 
-Orientations are `0` unspecified, then `1`/`2` for clockwise/counterclockwise
-(tetrahedral, axis) or together/opposite (double bond). Stereo group kinds:
+A double-bond element of an odd cumulene names the chain's middle bond and
+the chain's ends. An allene element names the middle atom of a cumulated
+chain with an even number of double bonds, its two ends, and one carrier on
+each end. Orientations are `0` unspecified, then `1`/`2` for
+clockwise/counterclockwise (tetrahedral, axis, allene) or together/opposite
+(double bond). Stereo group kinds:
 `0` absolute, `1` relative, `2` racemic, `3` and, `4` or. An element's group
 is implied by group membership.
 
@@ -780,12 +786,13 @@ Restore checks:
 | | a neighbor of a tetrahedral center is none of its carriers |
 | | a center's fixed hydrogen count differs from its implicit-hydrogen carriers |
 | | a double-bond element's bond is not double |
-| | a double-bond element's focus atoms are not its bond's ends |
-| | a double-bond carrier is a lone pair |
-| | a double-bond carrier is the other focus atom |
-| | a double-bond carrier atom is not bonded to its endpoint |
+| | a double-bond element's focus atoms are not its bond's ends, or the ends of the odd cumulene around it |
+| | an allene element's center is not the middle atom of a cumulated chain whose ends are its focus atoms |
+| | a double-bond or allene carrier is a lone pair |
+| | a double-bond or allene carrier is the other focus atom or in the chain |
+| | a double-bond or allene carrier atom is not bonded to its endpoint |
 | | an implicit-hydrogen carrier's endpoint has a fixed count of zero |
-| | a double-bond endpoint or an axis end has more than two substituents |
+| | a double-bond or allene endpoint or an axis end has more than two substituents |
 | | an axis carrier is not an atom |
 | | an axis carrier is bonded to neither axis end, or to both |
 | | both axis carriers are on the same end |

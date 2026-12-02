@@ -307,39 +307,41 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
 }
 
 #[test]
-fn cumulene_cis_trans_marks_are_rejected() {
+fn cumulene_cis_trans_marks_are_read() {
     // A butatriene or longer odd cumulene has cis/trans isomers. Marks at both
-    // ends assert one, and no represented geometry can keep it.
-    for source in [
-        "C/C=C=C=C/C",
-        r"C/C=C=C=C\C",
-        r"Br\C=C=C=C\Cl",
-        "C/C=C=C=C=C=C/C",
+    // ends state one, and it is kept on the chain's middle bond.
+    for (source, elements) in [
+        ("C/C=C=C=C/C", 1),
+        (r"C/C=C=C=C\C", 1),
+        (r"Br\C=C=C=C\Cl", 1),
+        ("C/C=C=C=C=C=C/C", 1),
         // The mark after the cumulene is shared with the next alkene.
-        "C/C=C=C=C/C=C/C",
+        ("C/C=C=C=C/C=C/C", 2),
     ] {
-        let error = smiles::parse_str(source, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .err()
+        let molecule = molecule(source);
+        assert_eq!(molecule.stereo_elements().count(), elements, "{source}");
+        let cumulene = molecule
+            .stereo_elements()
+            .find_map(|(_, element)| match &element.kind {
+                StereoElementKind::DoubleBond(stereo) if stereo.left.raw() == 1 => Some(stereo),
+                _ => None,
+            })
             .unwrap_or_else(|| panic!("{source} keeps no cumulene stereo"));
-        let mut messages = vec![error.to_string()];
-        let mut cause = std::error::Error::source(&error);
-        while let Some(error) = cause {
-            messages.push(error.to_string());
-            cause = error.source();
-        }
+        let middle = molecule.bond(cumulene.bond).unwrap();
+        let ends = [middle.a(), middle.b()];
         assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("Cis/trans stereo of the cumulene")),
-            "{source}: {messages:?}"
+            !ends.contains(&cumulene.left) && !ends.contains(&cumulene.right),
+            "{source}: the element sits on the middle bond, not at the ends"
         );
     }
     // One marked end asserts nothing, an end with two identical terminal
     // ligands has no cis/trans, and an allene's marks give none: all are
-    // dropped and reported.
-    for (source, unpaired) in [("C/C=C=C=CC", 1), ("C/C(C)=C=C=C/C", 2), ("C/C=C=C/C", 2)] {
+    // dropped and reported, the second as a cumulene without E/Z.
+    for (source, unpaired, omitted) in [
+        ("C/C=C=C=CC", 1, 0),
+        ("C/C(C)=C=C=C/C", 0, 1),
+        ("C/C=C=C/C", 2, 0),
+    ] {
         let interpretation = smiles::parse_str(source, Default::default())
             .unwrap()
             .interpret(Default::default())
@@ -353,6 +355,11 @@ fn cumulene_cis_trans_marks_are_rejected() {
         assert_eq!(
             component.report().unpaired_directional_bonds().len(),
             unpaired,
+            "{source}"
+        );
+        assert_eq!(
+            component.report().omitted_double_bond_stereo().len(),
+            omitted,
             "{source}"
         );
     }

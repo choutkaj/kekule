@@ -17,10 +17,17 @@ pub enum PrunedStereo {
         /// The center.
         center: EditAtomId,
     },
-    /// The stereo of a double bond.
+    /// The stereo of a double bond or an odd cumulene.
     DoubleBond {
-        /// The bond's endpoints.
+        /// The bond's endpoints, or the cumulene's ends.
         atoms: [EditAtomId; 2],
+    },
+    /// The stereo of an allene or another even cumulene.
+    Allene {
+        /// The middle atom of the cumulated chain.
+        center: EditAtomId,
+        /// The chain's ends.
+        ends: [EditAtomId; 2],
     },
     /// The stereo of an axis.
     Axis {
@@ -203,6 +210,10 @@ impl TopologyEditor {
             },
             StereoElementKind::Axis(stereo) => PrunedStereo::Axis {
                 bond: self.group_bond(group, stereo.axis),
+            },
+            StereoElementKind::Allene(stereo) => PrunedStereo::Allene {
+                center: self.group_atom(group, stereo.center),
+                ends: [stereo.left, stereo.right].map(|atom| self.group_atom(group, atom)),
             },
         }
     }

@@ -267,15 +267,19 @@ impl Site {
                 vec![carriers.iter().map(|&c| graph.carrier(*center, c).expect("eligible carrier")).collect()],
                 mol.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Tetrahedral(s) if s.center == *center)),
             ),
-            StereoCandidate::DoubleBond { bond, left, right, left_carriers, right_carriers } => {
-                let carriers = [(*left, left_carriers), (*right, right_carriers)].into_iter().map(|(center, carriers)| {
-                    let mut nodes: Vec<_> = carriers.iter().map(|&c| graph.carrier(center, c).expect("eligible carrier")).collect();
-                    if nodes.len() == 1 { nodes.push(LONE_PAIR); }
-                    nodes
-                }).collect();
-                (vec![graph.atoms[left.index()], graph.atoms[right.index()]], carriers,
-                 mol.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::DoubleBond(s) if s.bond == *bond)))
-            }
+            StereoCandidate::DoubleBond { bond, left, right, left_carriers, right_carriers } => (
+                vec![graph.atoms[left.index()], graph.atoms[right.index()]],
+                end_carriers(graph, [(*left, left_carriers), (*right, right_carriers)]),
+                mol.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::DoubleBond(s) if s.bond == *bond)),
+            ),
+            // An allene inverts, as a double bond does, when the carriers
+            // at one end exchange, and keeps its handedness when the ends
+            // exchange with their carriers.
+            StereoCandidate::Allene { center, left, right, left_carriers, right_carriers } => (
+                vec![graph.atoms[left.index()], graph.atoms[right.index()]],
+                end_carriers(graph, [(*left, left_carriers), (*right, right_carriers)]),
+                mol.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Allene(s) if s.center == *center)),
+            ),
         };
         let mut site = Self {
             focus,
@@ -308,12 +312,25 @@ impl Site {
                         ^ odd_permutation(&carriers, &self.carriers[0])?,
                 )
             }
-            StereoElementKind::DoubleBond(stereo) => {
-                let mut parity = stereo.orientation? == DoubleBondOrientation::Opposite;
-                for (center, carrier) in [
-                    (stereo.left, stereo.left_carrier),
-                    (stereo.right, stereo.right_carrier),
-                ] {
+            StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_) => {
+                let (mut parity, ends) = match &element.kind {
+                    StereoElementKind::DoubleBond(stereo) => (
+                        stereo.orientation? == DoubleBondOrientation::Opposite,
+                        [
+                            (stereo.left, stereo.left_carrier),
+                            (stereo.right, stereo.right_carrier),
+                        ],
+                    ),
+                    StereoElementKind::Allene(stereo) => (
+                        stereo.orientation? == AxisOrientation::Clockwise,
+                        [
+                            (stereo.left, stereo.left_carrier),
+                            (stereo.right, stereo.right_carrier),
+                        ],
+                    ),
+                    _ => unreachable!("matched above"),
+                };
+                for (center, carrier) in ends {
                     let side = self
                         .focus
                         .iter()
@@ -375,6 +392,26 @@ impl Site {
         }
         Some(odd)
     }
+}
+
+/// The carriers of each end of a double bond or cumulene as analysis
+/// vertices, a lone pair standing for the missing second one.
+fn end_carriers(
+    graph: &AnalysisGraph,
+    ends: [(AtomId, &Vec<StereoCarrier>); 2],
+) -> Vec<Vec<usize>> {
+    ends.into_iter()
+        .map(|(end, carriers)| {
+            let mut nodes: Vec<_> = carriers
+                .iter()
+                .map(|&carrier| graph.carrier(end, carrier).expect("eligible carrier"))
+                .collect();
+            if nodes.len() == 1 {
+                nodes.push(LONE_PAIR);
+            }
+            nodes
+        })
+        .collect()
 }
 
 pub(super) fn filter(

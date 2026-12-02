@@ -6,7 +6,7 @@ use super::eligibility::{
 };
 use super::perception::{prepared, StereoSearchOptions};
 use super::StereoCandidate;
-use super::{double_bond_endpoint_carriers, double_bond_geometry_is_supported};
+use super::{cumulene_candidate, double_bond_endpoint_carriers, double_bond_geometry_is_supported};
 use crate::molecule::*;
 
 /// What the chemistry of a molecule makes of one stored stereo element.
@@ -140,6 +140,9 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
                     StereoElementKind::DoubleBond(stereo),
                     StereoCandidate::DoubleBond { bond, .. },
                 ) => *bond == stereo.bond,
+                (StereoElementKind::Allene(stereo), StereoCandidate::Allene { center, .. }) => {
+                    *center == stereo.center
+                }
                 _ => false,
             });
         if !found {
@@ -150,16 +153,54 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
 }
 
 /// Whether the symmetry analysis classifies `element`: a tetrahedral element
-/// inside its model, or a double-bond element.
+/// inside its model, a double-bond or an allene element.
 fn symmetry_classifies(mol: &Molecule, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             !unclassified_tetrahedral_geometry(mol, stereo.center)
                 && tetrahedral_carriers(mol, stereo.center).is_some()
         }
-        StereoElementKind::DoubleBond(_) => true,
+        StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_) => true,
         StereoElementKind::Axis(_) => false,
     }
+}
+
+/// Whether a cumulated chain through `bond` is a cumulene candidate whose
+/// ends are `ends` and whose carriers include `carriers`.
+fn cumulene_eligible(
+    mol: &Molecule,
+    bond: Option<BondId>,
+    ends: [AtomId; 2],
+    carriers: [StereoCarrier; 2],
+) -> bool {
+    let Some(chain) = bond.and_then(|bond| mol.cumulated_chain(bond)) else {
+        return false;
+    };
+    let (left_carriers, right_carriers, left, right) = match cumulene_candidate(mol, &chain) {
+        Some(StereoCandidate::DoubleBond {
+            left,
+            right,
+            left_carriers,
+            right_carriers,
+            ..
+        })
+        | Some(StereoCandidate::Allene {
+            left,
+            right,
+            left_carriers,
+            right_carriers,
+            ..
+        }) => (left_carriers, right_carriers, left, right),
+        _ => return false,
+    };
+    let (left_carriers, right_carriers) = if [left, right] == ends {
+        (left_carriers, right_carriers)
+    } else if [right, left] == ends {
+        (right_carriers, left_carriers)
+    } else {
+        return false;
+    };
+    left_carriers.contains(&carriers[0]) && right_carriers.contains(&carriers[1])
 }
 
 fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
@@ -174,10 +215,26 @@ fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
                     && implicit_carriers_match(mol, element)
             }
         },
+        StereoElementKind::Allene(stereo) => cumulene_eligible(
+            mol,
+            mol.incident_bonds(stereo.center)
+                .and_then(|mut bonds| bonds.next())
+                .map(|(bond, _)| bond),
+            [stereo.left, stereo.right],
+            [stereo.left_carrier, stereo.right_carrier],
+        ),
         StereoElementKind::DoubleBond(stereo) => {
             let Some(bond) = mol.bond(stereo.bond) else {
                 return false;
             };
+            if !bond.connects(stereo.left, stereo.right) {
+                return cumulene_eligible(
+                    mol,
+                    Some(stereo.bond),
+                    [stereo.left, stereo.right],
+                    [stereo.left_carrier, stereo.right_carrier],
+                );
+            }
             let aromatic = mol
                 .perception()
                 .aromaticity()
@@ -222,6 +279,9 @@ fn foci_within_valence(mol: &Molecule, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => within(stereo.center),
         StereoElementKind::DoubleBond(stereo) => within(stereo.left) && within(stereo.right),
+        StereoElementKind::Allene(stereo) => {
+            within(stereo.left) && within(stereo.center) && within(stereo.right)
+        }
         StereoElementKind::Axis(_) => true,
     }
 }
@@ -251,15 +311,25 @@ fn implicit_carriers_match(mol: &Molecule, element: &StereoElement) -> bool {
                 .count();
             implicit_hydrogens(mol, stereo.center) == Some(carried)
         }
-        StereoElementKind::DoubleBond(stereo) => [
-            (stereo.left, stereo.left_carrier),
-            (stereo.right, stereo.right_carrier),
-        ]
-        .into_iter()
-        .all(|(endpoint, carrier)| {
-            carrier != StereoCarrier::ImplicitHydrogen
-                || implicit_hydrogens(mol, endpoint) == Some(1)
-        }),
+        StereoElementKind::DoubleBond(DoubleBondStereo {
+            left,
+            right,
+            left_carrier,
+            right_carrier,
+            ..
+        })
+        | StereoElementKind::Allene(AlleneStereo {
+            left,
+            right,
+            left_carrier,
+            right_carrier,
+            ..
+        }) => [(*left, *left_carrier), (*right, *right_carrier)]
+            .into_iter()
+            .all(|(endpoint, carrier)| {
+                carrier != StereoCarrier::ImplicitHydrogen
+                    || implicit_hydrogens(mol, endpoint) == Some(1)
+            }),
         StereoElementKind::Axis(_) => true,
     }
 }

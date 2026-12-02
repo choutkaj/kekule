@@ -8,7 +8,9 @@ use crate::molecule::{
     Perception, SlotLiveness,
 };
 use crate::properties::MoleculeProperties;
-use crate::stereo::{StereoCarrier, StereoElementId, StereoElementKind};
+use crate::stereo::{
+    AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind,
+};
 
 use super::rdkit_inferred_hydrogen_count;
 
@@ -577,11 +579,21 @@ fn validate_materialized_stereo_hydrogens(
                     fixed_only,
                 )?;
             }
-            StereoElementKind::DoubleBond(stereo) => {
-                for (parent, carrier) in [
-                    (stereo.left, stereo.left_carrier),
-                    (stereo.right, stereo.right_carrier),
-                ] {
+            StereoElementKind::DoubleBond(DoubleBondStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | StereoElementKind::Allene(AlleneStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            }) => {
+                for (parent, carrier) in [(*left, *left_carrier), (*right, *right_carrier)] {
                     let implicit = usize::from(matches!(carrier, StereoCarrier::ImplicitHydrogen));
                     validate_implicit_stereo_count(
                         element_id,
@@ -647,23 +659,29 @@ pub(crate) fn materialize_stereo_hydrogen_carriers(
                         }
                     }
                 }
-                StereoElementKind::DoubleBond(stereo) => {
-                    if matches!(stereo.left_carrier, StereoCarrier::ImplicitHydrogen) {
-                        if let Some(hydrogen) = added_by_parent
-                            .get(&stereo.left)
-                            .and_then(|hydrogens| hydrogens.first())
-                        {
-                            stereo.left_carrier = StereoCarrier::Atom(*hydrogen);
-                            changed = true;
-                        }
-                    }
-                    if matches!(stereo.right_carrier, StereoCarrier::ImplicitHydrogen) {
-                        if let Some(hydrogen) = added_by_parent
-                            .get(&stereo.right)
-                            .and_then(|hydrogens| hydrogens.first())
-                        {
-                            stereo.right_carrier = StereoCarrier::Atom(*hydrogen);
-                            changed = true;
+                StereoElementKind::DoubleBond(DoubleBondStereo {
+                    left,
+                    right,
+                    left_carrier,
+                    right_carrier,
+                    ..
+                })
+                | StereoElementKind::Allene(AlleneStereo {
+                    left,
+                    right,
+                    left_carrier,
+                    right_carrier,
+                    ..
+                }) => {
+                    for (end, carrier) in [(*left, left_carrier), (*right, right_carrier)] {
+                        if matches!(carrier, StereoCarrier::ImplicitHydrogen) {
+                            if let Some(hydrogen) = added_by_parent
+                                .get(&end)
+                                .and_then(|hydrogens| hydrogens.first())
+                            {
+                                *carrier = StereoCarrier::Atom(*hydrogen);
+                                changed = true;
+                            }
                         }
                     }
                 }
@@ -766,22 +784,35 @@ pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
                         .count()
                         == 1)
         }
-        StereoElementKind::DoubleBond(stereo) => {
-            if stereo.left == hydrogen || stereo.right == hydrogen {
+        StereoElementKind::DoubleBond(DoubleBondStereo {
+            left: left_end,
+            right: right_end,
+            left_carrier,
+            right_carrier,
+            ..
+        })
+        | StereoElementKind::Allene(AlleneStereo {
+            left: left_end,
+            right: right_end,
+            left_carrier,
+            right_carrier,
+            ..
+        }) => {
+            if *left_end == hydrogen || *right_end == hydrogen {
                 return false;
             }
-            let left = matches!(stereo.left_carrier, StereoCarrier::Atom(atom) if atom == hydrogen);
-            let right = matches!(stereo.right_carrier, StereoCarrier::Atom(atom) if atom == hydrogen);
+            let left = matches!(left_carrier, StereoCarrier::Atom(atom) if *atom == hydrogen);
+            let right = matches!(right_carrier, StereoCarrier::Atom(atom) if *atom == hydrogen);
             match (left, right) {
                 (false, false) => true,
                 (true, false) => {
-                    stereo.left == parent
+                    *left_end == parent
                         && collapses_to_sole_implicit_hydrogen(
                             molecule, perception, hydrogen, parent, candidates,
                         )
                 }
                 (false, true) => {
-                    stereo.right == parent
+                    *right_end == parent
                         && collapses_to_sole_implicit_hydrogen(
                             molecule, perception, hydrogen, parent, candidates,
                         )
@@ -833,9 +864,18 @@ pub(crate) fn stereo_hydrogen_bindings<L: SlotLiveness>(
             StereoElementKind::Tetrahedral(stereo) => {
                 stereo.carriers.iter().copied().for_each(bind)
             }
-            StereoElementKind::DoubleBond(stereo) => {
-                bind(stereo.left_carrier);
-                bind(stereo.right_carrier);
+            StereoElementKind::DoubleBond(DoubleBondStereo {
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | StereoElementKind::Allene(AlleneStereo {
+                left_carrier,
+                right_carrier,
+                ..
+            }) => {
+                bind(*left_carrier);
+                bind(*right_carrier);
             }
             StereoElementKind::Axis(_) => {}
         }
@@ -857,9 +897,18 @@ pub(crate) fn collapse_stereo_hydrogen_carrier(
         };
         match &mut replacement.kind {
             StereoElementKind::Tetrahedral(stereo) => stereo.carriers.iter_mut().for_each(collapse),
-            StereoElementKind::DoubleBond(stereo) => {
-                collapse(&mut stereo.left_carrier);
-                collapse(&mut stereo.right_carrier);
+            StereoElementKind::DoubleBond(DoubleBondStereo {
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | StereoElementKind::Allene(AlleneStereo {
+                left_carrier,
+                right_carrier,
+                ..
+            }) => {
+                collapse(left_carrier);
+                collapse(right_carrier);
             }
             StereoElementKind::Axis(_) => {}
         }
@@ -888,14 +937,24 @@ pub(crate) fn stereo_hydrogen_parents<L: SlotLiveness>(
                     parents.insert(stereo.center);
                 }
             }
-            StereoElementKind::DoubleBond(stereo) => {
-                if matches!(stereo.left_carrier, StereoCarrier::Atom(atom) if removable.contains(&atom))
-                {
-                    parents.insert(stereo.left);
-                }
-                if matches!(stereo.right_carrier, StereoCarrier::Atom(atom) if removable.contains(&atom))
-                {
-                    parents.insert(stereo.right);
+            StereoElementKind::DoubleBond(DoubleBondStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | StereoElementKind::Allene(AlleneStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            }) => {
+                for (end, carrier) in [(*left, *left_carrier), (*right, *right_carrier)] {
+                    if matches!(carrier, StereoCarrier::Atom(atom) if removable.contains(&atom)) {
+                        parents.insert(end);
+                    }
                 }
             }
             StereoElementKind::Axis(_) => {}

@@ -99,6 +99,14 @@ bond order. Source aromatic and stereo syntax is normalized during
 interpretation, which drops and reports a configuration asserted at an atom or
 double bond that is not stereogenic.
 
+Represented stereo is configurational: tetrahedral centers, double bonds,
+cumulenes, and atropisomeric axes on a single bond, each with a specified or
+unknown configuration. A cumulene with an odd number of double bonds is
+cis/trans, stored on its middle bond with the chain's ends as focus atoms;
+an allene or longer even cumulene is an axis, stored at its middle atom.
+The [stereo support](docs/stereo-support.md) contract lists what each format
+reads and writes, and what is not represented, such as helicenes.
+
 Represented stereo must refer to valid focuses and adjacent carriers, with the
 required focus bond order and consistent assertions and groups, and
 implicit-hydrogen carriers must agree with the atom's implicit hydrogens: its
@@ -109,7 +117,8 @@ references alone, since hydrogen transforms change a carrier and its
 declaration in separate steps. An edit that invalidates stereo — changing a
 focus order, adding a bond to a focus, deleting a carrier bond — prunes the
 affected stereo and group memberships locally, and the editor reports every
-pruned element. A carrier that can follow an edit does: a deleted
+pruned element; so does a bond order or a deleted atom that breaks a
+cumulated chain or changes its length. A carrier that can follow an edit does: a deleted
 substituent hands its place to the implicit hydrogen its single bond leaves,
 so `F[C@](C)(Cl)CC` without its methyl is `F[C@H](Cl)CC`, and a single bond
 that takes an atom's only implicit hydrogen takes its place, as a bond at an
