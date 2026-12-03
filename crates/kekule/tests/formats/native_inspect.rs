@@ -11,11 +11,10 @@ use kekule::native::{
 use kekule::smiles;
 use kekule::structure::StructureSet;
 
-use super::native_versions::resealed;
-use super::support::fixture;
+use super::native_versions::{directory, generations, newest, resealed};
 
 fn path(name: &str) -> PathBuf {
-    fixture("native/v1").join(format!("{name}.{NATIVE_FILE_EXTENSION}"))
+    directory(newest()).join(format!("{name}.{NATIVE_FILE_EXTENSION}"))
 }
 
 fn bytes(name: &str) -> Vec<u8> {
@@ -37,8 +36,12 @@ fn tags(inspection: &NativeInspection) -> Vec<String> {
 #[test]
 fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
     let mut inspected_files = 0;
-    for entry in std::fs::read_dir(fixture("native/v1")).unwrap() {
-        let path = entry.unwrap().path();
+    let files = generations().into_iter().flat_map(|generation| {
+        std::fs::read_dir(directory(generation))
+            .unwrap()
+            .map(move |entry| (generation, entry.unwrap().path()))
+    });
+    for (generation, path) in files {
         if path
             .extension()
             .is_none_or(|extension| extension != NATIVE_FILE_EXTENSION)
@@ -52,7 +55,7 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         let inspection = inspected(&bytes);
         let label = path.display();
         assert!(inspection.is_intact(), "{label}: {inspection}");
-        assert_eq!(inspection.version(), NATIVE_FORMAT_VERSION, "{label}");
+        assert_eq!(inspection.version(), generation.0, "{label}");
         let stated = match object.kind() {
             NativeKind::StructureInterpretation => NativeKind::Structure,
             NativeKind::StructureSetInterpretation => NativeKind::StructureSet,
@@ -68,7 +71,7 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         );
         inspected_files += 1;
     }
-    assert!(inspected_files > 20, "{inspected_files} files inspected");
+    assert!(inspected_files > 60, "{inspected_files} files inspected");
 }
 
 #[test]
