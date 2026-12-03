@@ -129,7 +129,8 @@ complete, before the draft is checked or published: an element that the
 local candidate rules or the full symmetry analysis admitted before the edits
 and refuse after them is pruned and reported, however far from it the edit
 was, so a carbinol carbon made a carbonyl loses its center, as does the
-center of hexan-3-ol made pentan-3-ol, and the edit stands. So is an element
+center of hexan-3-ol made pentan-3-ol, and an atropisomer axis whose
+biaryl ring an element edit makes symmetric, and the edit stands. So is an element
 whose focus atom the edits leave in no valence state its element and charge
 allow, as a carbinol carbon whose C–O bond was made double keeping its
 hydrogen. An element they refused before stays, and so does one while the

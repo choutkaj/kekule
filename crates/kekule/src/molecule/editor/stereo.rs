@@ -358,14 +358,14 @@ impl MoleculeEditor {
     ///   hydrogen; the local candidate rules refuse it with its carriers, as
     ///   a carbinol carbon made a carbonyl or an alkene end made the middle
     ///   of an allene; or the full symmetry analysis proves it degenerate,
-    ///   as the center of hexan-3-ol made pentan-3-ol, however far from it
-    ///   the edit was.
+    ///   as the center of hexan-3-ol made pentan-3-ol, or an atropisomer
+    ///   axis whose ring an element edit makes symmetric, however far from
+    ///   it the edit was.
     ///
     /// An element the rules refused before the edits stays, so an edit never
     /// removes stereo for reasons that have nothing to do with it, and so
     /// does one while the draft's valence cannot be perceived. Elements
-    /// added since the last check, and axes, are left to the checks of graph
-    /// edits. Edits between two checks are not judged one by one, so a
+    /// added since the last check are left to the checks of graph edits. Edits between two checks are not judged one by one, so a
     /// conversion that passes through a state outside the allowed valences,
     /// as a sulfoxide whose S=O bond is made single before the charges that
     /// make it a sulfonium, keeps its stereo when it is complete at the

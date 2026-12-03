@@ -1273,37 +1273,53 @@ fn stereogenic_axes(
     mol: &Molecule,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoSearchError> {
-    let mut axes = Vec::new();
-    for (axis, bond) in mol.bonds() {
-        if bond.order != BondOrder::Single || has_axis_stereo(mol, axis) {
-            continue;
-        }
-        let (left, right) = bond.endpoints();
-        if !atom_is_atropisomeric_sp2_endpoint(mol, left, atom_hydrogen_count(mol, left))
-            || !atom_is_atropisomeric_sp2_endpoint(mol, right, atom_hydrogen_count(mol, right))
-        {
-            continue;
-        }
-        let (Some(left_carriers), Some(right_carriers)) = (
-            atom_axis_carriers(mol, left, axis),
-            atom_axis_carriers(mol, right, axis),
-        ) else {
-            continue;
-        };
-        if left_carriers.len() != 2 || right_carriers.len() != 2 {
-            continue;
-        }
-        axes.push(StereoCandidate::DoubleBond {
-            bond: axis,
-            left,
-            right,
-            left_carriers: left_carriers.into_iter().map(StereoCarrier::Atom).collect(),
-            right_carriers: right_carriers
-                .into_iter()
-                .map(StereoCarrier::Atom)
-                .collect(),
-        });
+    let axes = mol
+        .bonds()
+        .filter(|&(axis, _)| !has_axis_stereo(mol, axis))
+        .filter_map(|(axis, _)| axis_candidate(mol, axis))
+        .collect();
+    stereogenic_axis_candidates(mol, axes, options)
+}
+
+/// The axis `axis` as a candidate before symmetry analysis, written as a
+/// double-bond candidate on the single bond: both ends trigonal
+/// ([`atom_is_atropisomeric_sp2_endpoint`]) with two atom substituents
+/// besides the axis.
+pub(crate) fn axis_candidate(mol: &Molecule, axis: BondId) -> Option<StereoCandidate> {
+    let bond = mol.bond(axis)?;
+    if bond.order != BondOrder::Single {
+        return None;
     }
+    let (left, right) = bond.endpoints();
+    if !atom_is_atropisomeric_sp2_endpoint(mol, left, atom_hydrogen_count(mol, left))
+        || !atom_is_atropisomeric_sp2_endpoint(mol, right, atom_hydrogen_count(mol, right))
+    {
+        return None;
+    }
+    let left_carriers = atom_axis_carriers(mol, left, axis)?;
+    let right_carriers = atom_axis_carriers(mol, right, axis)?;
+    if left_carriers.len() != 2 || right_carriers.len() != 2 {
+        return None;
+    }
+    Some(StereoCandidate::DoubleBond {
+        bond: axis,
+        left,
+        right,
+        left_carriers: left_carriers.into_iter().map(StereoCarrier::Atom).collect(),
+        right_carriers: right_carriers
+            .into_iter()
+            .map(StereoCarrier::Atom)
+            .collect(),
+    })
+}
+
+/// The axis candidates `axes` ([`axis_candidate`]) the full symmetry
+/// analysis keeps, analyzed with every other candidate of `mol`.
+pub(crate) fn stereogenic_axis_candidates(
+    mol: &Molecule,
+    axes: Vec<StereoCandidate>,
+    options: StereoSearchOptions,
+) -> Result<Vec<StereoCandidate>, StereoSearchError> {
     if axes.is_empty() {
         return Ok(axes);
     }

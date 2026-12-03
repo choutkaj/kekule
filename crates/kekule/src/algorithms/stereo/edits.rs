@@ -6,7 +6,10 @@ use super::eligibility::{
 };
 use super::perception::{prepared, StereoSearchOptions};
 use super::StereoCandidate;
-use super::{cumulene_candidate, double_bond_endpoint_carriers, double_bond_geometry_is_supported};
+use super::{
+    axis_candidate, cumulene_candidate, double_bond_endpoint_carriers,
+    double_bond_geometry_is_supported, stereogenic_axis_candidates,
+};
 use crate::molecule::*;
 
 /// What the chemistry of a molecule makes of one stored stereo element.
@@ -49,11 +52,14 @@ pub(crate) enum Standing {
 /// match its carriers; a double-bond element needs its bond to be a
 /// candidate before symmetry analysis (supported geometry, not aromatic, one
 /// or two carriers at each endpoint, no repeated terminal ligand) and each
-/// endpoint's carrier among that endpoint's carriers. It is degenerate too
-/// when the full symmetry analysis ([`super::detect_stereo_candidates`])
-/// finds its focus degenerate. Axes, centers outside the tetrahedral model,
-/// and elements whose analysis exceeds its default bounds are
-/// [`Standing::Stereogenic`].
+/// endpoint's carrier among that endpoint's carriers; an axis needs its bond
+/// to be an axis candidate ([`axis_candidate`]: single, both ends trigonal
+/// with two atom substituents) holding its carriers, no end bearing two
+/// identical terminal ligands. It is degenerate too when the full symmetry
+/// analysis ([`super::detect_stereo_candidates`], and for an axis the same
+/// analysis with the axis as a candidate) finds its focus degenerate.
+/// Centers outside the tetrahedral model and elements whose analysis exceeds
+/// its default bounds are [`Standing::Stereogenic`].
 pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> Vec<Standing> {
     let mut standing = elements
         .iter()
@@ -125,10 +131,42 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
     else {
         return standing;
     };
+    // The analysis holds a stored axis's frame fixed, so each axis is
+    // analyzed without its own element; other axes stay fixed.
+    let mut axes = Vec::new();
+    for &index in &analyzed {
+        let id = elements[index];
+        let Some(StereoElementKind::Axis(stereo)) =
+            analyzed_mol.stereo_element(id).map(|element| &element.kind)
+        else {
+            continue;
+        };
+        let Some(candidate) = axis_candidate(analyzed_mol, stereo.axis) else {
+            continue;
+        };
+        let mut editor = analyzed_mol.to_editor();
+        editor
+            .remove_stereo_element(id)
+            .expect("a live stereo element");
+        // Only stereo goes, so atom and bond IDs stay.
+        let without = editor.snapshot().0;
+        match stereogenic_axis_candidates(&without, vec![candidate], StereoSearchOptions::default())
+        {
+            Ok(kept) if kept.is_empty() => {}
+            // Kept, or beyond the analysis's bounds.
+            _ => axes.push(stereo.axis),
+        }
+    }
     for index in analyzed {
         let element = perceived
             .stereo_element(elements[index])
             .expect("a live element");
+        if let StereoElementKind::Axis(stereo) = &element.kind {
+            if !axes.contains(&stereo.axis) {
+                standing[index] = Standing::Degenerate;
+            }
+            continue;
+        }
         let found = candidates
             .iter()
             .any(|candidate| match (&element.kind, candidate) {
@@ -153,15 +191,16 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
 }
 
 /// Whether the symmetry analysis classifies `element`: a tetrahedral element
-/// inside its model, a double-bond or an allene element.
+/// inside its model, a double-bond, an allene or an axis element.
 fn symmetry_classifies(mol: &Molecule, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             !unclassified_tetrahedral_geometry(mol, stereo.center)
                 && tetrahedral_carriers(mol, stereo.center).is_some()
         }
-        StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_) => true,
-        StereoElementKind::Axis(_) => false,
+        StereoElementKind::DoubleBond(_)
+        | StereoElementKind::Allene(_)
+        | StereoElementKind::Axis(_) => true,
     }
 }
 
@@ -254,7 +293,24 @@ fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
                     && !has_repeated_terminal_ligands(mol, endpoint, &carriers)
             })
         }
-        StereoElementKind::Axis(_) => true,
+        StereoElementKind::Axis(stereo) => {
+            let Some(StereoCandidate::DoubleBond {
+                left,
+                right,
+                left_carriers,
+                right_carriers,
+                ..
+            }) = axis_candidate(mol, stereo.axis)
+            else {
+                return false;
+            };
+            stereo
+                .carriers
+                .iter()
+                .all(|carrier| left_carriers.contains(carrier) || right_carriers.contains(carrier))
+                && !has_repeated_terminal_ligands(mol, left, &left_carriers)
+                && !has_repeated_terminal_ligands(mol, right, &right_carriers)
+        }
     }
 }
 

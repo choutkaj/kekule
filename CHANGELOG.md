@@ -517,6 +517,13 @@ the main branch migrates by the table under "From the SampleSet API".
     center is the middle atom of a chain whose ends are its focus atoms.
   - `SourceStereoNormalizationIssue::CumuleneStereo` is gone: odd cumulene
     marks are read, not rejected.
+- **Breaking:** The stereo check after chemistry edits covers atropisomer
+  axes. An axis goes when the edits make its bond stop being a single bond
+  between two trigonal ends with two substituents each, give an end two
+  identical terminal ligands, or make the symmetry analysis find an end's
+  substituents equivalent, as an element edit that leaves a biaryl ring
+  with the same group at both ortho positions does. An axis that did not
+  qualify before the edits stays.
 - **Breaking:** Chemistry edits in a `MoleculeEditor`, `TopologyEditor`, or
   `StructureEditor` (an atom's element, isotope, charge, radical, or hydrogen
   count, a bond order, a bond, or a deleted atom) prune and report the stored
