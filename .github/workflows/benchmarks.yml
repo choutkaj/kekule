@@ -1,11 +1,9 @@
 name: Scientific benchmark
 
 # Compares Kekule with stored observations of pinned reference toolkits.
-# Nightly and manual only: differences are triaged, they never gate PRs.
+# Manual only: differences are triaged, they never gate PRs.
 
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       dataset:
