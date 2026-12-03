@@ -951,6 +951,13 @@ fn add_smiles_chirality_elements(
                 }
                 continue;
             }
+            (_, None) if editor.graph().is_cumulated_interior(center) => {
+                return Err(interpret_error(
+                    DiagnosticKind::Chemistry,
+                    atom_offset,
+                    "The atom has chirality inside a chain of cumulated double bonds, but it is not the middle atom of an allene.",
+                ));
+            }
             (_, None) => {}
         }
         let carriers = resolve_smiles_tetrahedral_carriers(

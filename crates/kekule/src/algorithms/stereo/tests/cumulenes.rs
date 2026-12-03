@@ -591,3 +591,58 @@ fn a_structure_instance_takes_allene_stereo_stated_from_its_coordinates() {
         canonical(&self::molecule("CC=[C@@]=CC"))
     );
 }
+
+#[test]
+fn ring_butatrienes_have_e_z_only_in_large_rings() {
+    // A ring needs the chain's four atoms plus ten for an E butatriene.
+    for (size, stereo) in [(8, false), (10, false), (13, false), (14, true), (16, true)] {
+        let bridge = "C".repeat(size - 4);
+        let marked = format!(r"C/1=C=C=C\{bridge}1");
+        let (molecule, report) = read_smiles_with_report(&marked).unwrap();
+        assert_eq!(
+            molecule.stereo_elements().count(),
+            usize::from(stereo),
+            "{marked}"
+        );
+        assert_eq!(
+            report.omitted_double_bond_stereo().len(),
+            usize::from(!stereo),
+            "{marked}"
+        );
+        let plain = self::molecule(&format!("C1=C=C=C{bridge}1"));
+        assert_eq!(
+            stereo_api::cleanup::detect_stereo_candidates(&plain, Default::default())
+                .unwrap()
+                .len(),
+            usize::from(stereo),
+            "{size}"
+        );
+    }
+    // A hexapentaene needs sixteen.
+    let (molecule, _) =
+        read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(9))).unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 0);
+    let (molecule, _) =
+        read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(10))).unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 1);
+    // Allenes keep their axis from eight atoms on.
+    assert_eq!(
+        self::molecule("C1=[C@]=CCCCCC1").stereo_elements().count(),
+        1
+    );
+}
+
+#[test]
+fn chirality_inside_a_cumulated_chain_names_the_allene_rule() {
+    for source in ["CC=[C@]=C=O", "CC=[C@]=C=[C@]=CC", "CC=C=[C@]=C=C=CC"] {
+        let error = smiles_api::parse_str(source, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .err()
+            .unwrap_or_else(|| panic!("{source} reads"));
+        assert!(
+            crate::test_fixtures::chain_text(&error).contains("not the middle atom of an allene"),
+            "{source}: {error}"
+        );
+    }
+}

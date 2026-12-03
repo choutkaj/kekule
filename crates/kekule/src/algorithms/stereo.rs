@@ -924,10 +924,16 @@ fn cumulene_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
     odd
 }
 
+/// How many atoms a ring through an odd cumulene needs beyond the chain's
+/// own for the cumulene to have E/Z: 14 for a butatriene.
+const ODD_CUMULENE_RING_MARGIN: usize = 10;
+
 /// The candidate a cumulated chain of at least two double bonds gives before
 /// symmetry analysis: carbon chain atoms without hydrogens, charge or
 /// radical electrons, no chain bond aromatic or in a ring smaller than eight
-/// atoms, and exactly two substituents at each end (an implicit hydrogen
+/// atoms (an allene) or than the chain's atoms plus
+/// [`ODD_CUMULENE_RING_MARGIN`] (an odd cumulene), and exactly two
+/// substituents at each end (an implicit hydrogen
 /// counts), neither end bearing two identical terminal ligands. An odd
 /// cumulene is a double-bond candidate named by its middle bond, an even one
 /// an allene named by its middle atom.
@@ -948,10 +954,19 @@ pub(crate) fn cumulene_candidate(mol: &Molecule, chain: &[AtomId]) -> Option<Ste
         return None;
     }
     let aromaticity = mol.perception().aromaticity();
+    // A ring holds an allene's ends at right angles from eight atoms on, as
+    // cycloocta-1,2-diene shows. An odd cumulene's E form must bridge the
+    // opposite sides of its straight chain; below the chain's atoms plus
+    // ten, rings are taken to hold only the Z form.
+    let smallest_ring = if last % 2 == 1 {
+        chain.len() + ODD_CUMULENE_RING_MARGIN
+    } else {
+        8
+    };
     for pair in chain.windows(2) {
         let bond = mol.bond_between(pair[0], pair[1])?;
         if aromaticity.is_some_and(|aromaticity| aromaticity.bond_is_aromatic(bond))
-            || super::rings::bond_in_ring_smaller_than(mol, bond, 8)
+            || super::rings::bond_in_ring_smaller_than(mol, bond, smallest_ring)
         {
             return None;
         }

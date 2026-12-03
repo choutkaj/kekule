@@ -486,16 +486,19 @@ the main branch migrates by the table under "From the SampleSet API".
   or longer even cumulene (`CC=[C@]=CC`) has an axis, stored as the new
   `StereoElementKind::Allene(AlleneStereo)` at its middle atom, with one
   reference carrier per end and an `AxisOrientation`. Each end needs two
-  distinct substituents, and no chain bond may be aromatic or in a ring
-  smaller than eight atoms. Matches on `StereoElementKind`,
+  distinct substituents, and no chain bond may be aromatic. No chain bond
+  of an allene may be in a ring smaller than eight atoms, and none of an odd
+  cumulene in a ring smaller than its chain's atoms plus ten (14 for a
+  butatriene). Matches on `StereoElementKind`,
   `StereoCandidate` (`StereoCandidate::Allene`), `PrunedStereo`
   (`PrunedStereo::Allene`), and `StereoViolation` (`AlleneChainMismatch`,
   `UnsupportedAlleneCarrier`, `AlleneCarrierNotAdjacent`,
   `AlleneEndOvercoordinated`) gain arms.
   - SMILES reads `@`/`@@` and `@AL1`/`@AL2` at an allene's middle atom, as
     OpenSMILES orders the ends' neighbors, and directional marks at both
-    ends of an odd cumulene; `@AL` at another atom and `@TH` at an allene's
-    middle fail the input. A mark at a cumulene without stereo is dropped
+    ends of an odd cumulene; `@AL` at another atom, `@` or `@@` at another
+    atom inside a cumulated chain, and `@TH` at an allene's middle fail the
+    input. A mark at a cumulene without stereo is dropped
     and reported; `SmilesInterpretationReport::omitted_allene_stereo` names
     the allenes. Isomeric and canonical SMILES write both, and canonical
     SMILES is one string whatever the source. CXSMILES groups take allenes
