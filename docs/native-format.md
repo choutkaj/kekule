@@ -122,21 +122,24 @@ should never be needed.
 
 ### Freezing
 
-A version freezes when a downstream release that ships to users pins a Kekule
-revision that writes it. A `RELEASED` file in the version's fixture folder
-marks the freeze. Once any version has been released:
+The fixture files are kept in generations: `v1/`, then `v1-2/`, `v1-3/`, and
+so on. A downstream release that ships to users freezes the generation its
+pinned Kekule revision writes. A `RELEASED` file in the generation's folder
+marks the freeze. Once any generation has been released:
 
 - `NATIVE_FORMAT_OLDEST` never rises;
-- the files of a frozen fixture folder are never regenerated, and the record
+- the files of a frozen generation are never regenerated, and the record
   test refuses to write into a folder that holds `RELEASED`;
-- a change that alters the bytes of any fixture records a new fixture
-  generation, `v1-2/`, `v1-3/`, and so on, beside the frozen ones.
+- a change that alters the bytes of any fixture goes into the newest
+  generation without `RELEASED`, or starts the next one when the newest is
+  frozen.
 
-Until then, `v1/` may change in place, and its files and fuzz seeds are
-regenerated whenever the layout or a fixture changes:
+The newest generation without `RELEASED` changes in place. Its files and fuzz
+seeds are regenerated whenever the layout or a fixture changes:
 
 ```sh
 cargo test -p kekule --test formats native_versions::record -- --ignored
+cargo test -p kekule --lib record_every_issue -- --ignored
 ```
 
 The fixtures are `.kekule` files in `crates/kekule/tests/fixtures/native/`.
@@ -149,7 +152,8 @@ trailing bytes in a known chunk (ignored), and a file with the pre-release
 magic (refused with its own error). Tests decode every file of every
 generation. A file of the newest generation re-encodes to its own bytes. A
 file of a frozen generation decodes to a value equal to its file in the newest
-generation. The same files seed the `native` fuzz target.
+generation, except five files frozen with older content, which the test lists.
+The same files seed the `native` fuzz target.
 
 ## Layout
 

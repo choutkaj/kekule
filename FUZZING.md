@@ -25,9 +25,9 @@ of the file. Its seeds are the version 3 indexes of those fixtures.
 `native` decodes Kekule's native binary format under small resource limits;
 every successfully decoded object, of any readable version, must encode in the
 current version, decode again, and re-encode to the same bytes. Its seeds,
-`v<N>_<fixture>.kekule`, are the files of every readable version
-(`crates/kekule/tests/fixtures/native/`); recording the newest version's files
-writes its seeds too.
+`<generation>_<fixture>.kekule`, are the files of every fixture generation
+(`crates/kekule/tests/fixtures/native/`); recording the newest generation's
+files writes its seeds too.
 `frame_table` reads frame tables; every accepted table must write under its
 own header and read back to the same steps and cells. Its seeds hold a
 header with a sampling record, a pending tail, NUL blocks, and missing and

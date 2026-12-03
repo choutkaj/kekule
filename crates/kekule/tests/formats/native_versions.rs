@@ -271,7 +271,7 @@ fn encode(object: &NativeObject, perception: bool) -> Vec<u8> {
 
 /// A fixture generation: the format version and the generation's number
 /// within it, from 1.
-type Generation = (u32, u32);
+pub(super) type Generation = (u32, u32);
 
 fn generation_name((version, number): Generation) -> String {
     if number == 1 {
@@ -295,7 +295,7 @@ fn root() -> PathBuf {
 }
 
 /// Every generation, oldest first.
-fn generations() -> Vec<Generation> {
+pub(super) fn generations() -> Vec<Generation> {
     let mut generations = std::fs::read_dir(root())
         .unwrap()
         .map(|entry| {
@@ -308,11 +308,11 @@ fn generations() -> Vec<Generation> {
     generations
 }
 
-fn newest() -> Generation {
+pub(super) fn newest() -> Generation {
     *generations().last().expect("a fixture generation exists")
 }
 
-fn directory(generation: Generation) -> PathBuf {
+pub(super) fn directory(generation: Generation) -> PathBuf {
     root().join(generation_name(generation))
 }
 
@@ -376,9 +376,24 @@ fn the_newest_generation_has_every_fixture_and_no_other_file() {
     }
 }
 
+/// Frozen files that hold older content than the newest file of their
+/// fixture, from before their generation froze: `interpreted_structure_every_issue`
+/// without the issue kinds added since, and molecules with descriptors of CIP
+/// revision 1. Each reads, and its object encodes and decodes unchanged.
+/// A fixture whose content changes after its generation froze is a new
+/// fixture, so this list does not grow.
+const OLDER_CONTENT: &[(&str, &str)] = &[
+    ("v1", "interpreted_structure_every_issue"),
+    ("v1", "molecule_codes"),
+    ("v1", "molecule_perceived"),
+    ("v1-2", "molecule_codes"),
+    ("v1-2", "molecule_perceived"),
+];
+
 #[test]
 fn files_of_every_generation_read_as_the_newest_files() {
     let newest = newest();
+    let mut mismatches = Vec::new();
     for generation in generations() {
         for entry in std::fs::read_dir(directory(generation)).unwrap() {
             let file = entry.unwrap().file_name().into_string().unwrap();
@@ -400,14 +415,21 @@ fn files_of_every_generation_read_as_the_newest_files() {
                 }
             };
             let encoded = encode(&decode(&bytes, fixture, &label), fixture.perception);
-            assert!(
-                encoded == read(newest, expected.name),
-                "{label} does not encode to {}/{}",
-                generation_name(newest),
-                expected.name
-            );
+            if OLDER_CONTENT.contains(&(generation_name(generation).as_str(), name)) {
+                let again = encode(&decode(&encoded, fixture, &label), fixture.perception);
+                assert!(again == encoded, "{label} does not encode stably");
+                continue;
+            }
+            if encoded != read(newest, expected.name) {
+                mismatches.push(format!(
+                    "{label} does not encode to {}/{}",
+                    generation_name(newest),
+                    expected.name
+                ));
+            }
         }
     }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
 
 #[test]
@@ -508,7 +530,8 @@ fn recording() -> Generation {
 
 /// Writes every file of the newest unreleased generation, and the same files
 /// as seeds of the `native` fuzz target. A recorded fixture that the
-/// previous generation holds is that file encoded by the current writer.
+/// previous generation holds is that file encoded by the current writer,
+/// unless the file holds older content.
 #[test]
 #[ignore = "records the files of the newest fixture generation"]
 fn record() {
@@ -523,7 +546,11 @@ fn record() {
             Build::Unit => continue,
             Build::Stable(build) => build(),
             Build::Recorded(build) => match previous {
-                Some(previous) if path(previous, fixture.name).is_file() => {
+                Some(previous)
+                    if path(previous, fixture.name).is_file()
+                        && !OLDER_CONTENT
+                            .contains(&(generation_name(previous).as_str(), fixture.name)) =>
+                {
                     let bytes = read(previous, fixture.name);
                     let label = format!("{}/{}", generation_name(previous), fixture.name);
                     encode(&decode(&bytes, fixture, &label), fixture.perception)
