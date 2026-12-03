@@ -16,8 +16,7 @@ use crate::units::ANGSTROM;
 use crate::diagnostics::{Capitalized, FormatError};
 use crate::io::molfile::interpret::{
     materialize_molfile_stereo_hydrogens, molfile_coordinate_double_bonds,
-    molfile_coordinate_tetrahedra, molfile_coordinates_are_flat,
-    molfile_stereo_group_members_at_atom,
+    molfile_coordinate_stereo, molfile_coordinates_are_flat, molfile_stereo_group_members_at_atom,
 };
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::MolfileVersion;
@@ -347,7 +346,7 @@ fn stereo_projections(
     // makes no assertion, so writing a conformation cannot invent chemistry.
     let staged;
     let molecule = if let Some(geometry) = geometry {
-        let inferred = molfile_coordinate_tetrahedra(molecule, geometry)
+        let inferred = molfile_coordinate_stereo(molecule, geometry)
             .map_err(|error| {
                 MOLFILE_WRITE
                     .invalid_structure("Cannot perceive stereo from the 3D coordinates.")
@@ -365,9 +364,13 @@ fn stereo_projections(
         } else {
             let mut editor = molecule.to_editor();
             for mut element in inferred {
-                if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind {
-                    materialize_molfile_stereo_hydrogens(&mut editor, [stereo.center]);
-                    stereo.orientation = None;
+                match &mut element.kind {
+                    StereoElementKind::Tetrahedral(stereo) => {
+                        materialize_molfile_stereo_hydrogens(&mut editor, [stereo.center]);
+                        stereo.orientation = None;
+                    }
+                    StereoElementKind::Allene(stereo) => stereo.orientation = None,
+                    _ => {}
                 }
                 editor.add_stereo_element(element).map_err(|error| {
                     MOLFILE_WRITE
@@ -424,6 +427,7 @@ fn project_stereo_groups(
                     .expect("a stereo group member is a live stereo element");
                 let candidates = match &element.kind {
                     StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
+                    StereoElementKind::Allene(stereo) => vec![stereo.center],
                     StereoElementKind::Axis(stereo) => {
                         let bond = molecule
                             .bond(stereo.axis)

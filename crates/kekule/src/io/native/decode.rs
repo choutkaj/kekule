@@ -34,7 +34,7 @@ use crate::fixed_u32_id::FixedId;
 use crate::io::{StructureInterpretIssue, StructureInterpretation, StructureSetInterpretation};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
-    Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
+    AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
     PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId, StereoElementKind,
     StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
@@ -1049,6 +1049,25 @@ impl<R: Read> Decoder<'_, R> {
                 Ok(StereoElementKind::Axis(AxisStereo {
                     axis,
                     carriers,
+                    orientation,
+                }))
+            }
+            3 => {
+                let center = AtomId::new(self.u32()?);
+                let left = AtomId::new(self.u32()?);
+                let right = AtomId::new(self.u32()?);
+                let left_carrier = self.carrier()?;
+                let right_carrier = self.carrier()?;
+                let orientation = self.orientation(
+                    AxisOrientation::Clockwise,
+                    AxisOrientation::CounterClockwise,
+                )?;
+                Ok(StereoElementKind::Allene(AlleneStereo {
+                    center,
+                    left,
+                    right,
+                    left_carrier,
+                    right_carrier,
                     orientation,
                 }))
             }

@@ -113,7 +113,10 @@ impl CanonicalOrder {
                 (is_absolute
                     || (relative
                         && element.group.is_none()
-                        && matches!(&element.kind, StereoElementKind::Tetrahedral(_))))
+                        && matches!(
+                            &element.kind,
+                            StereoElementKind::Tetrahedral(_) | StereoElementKind::Allene(_)
+                        )))
                 .then_some(element_indices[&id])
             })
             .collect();
@@ -140,6 +143,14 @@ impl CanonicalOrder {
                         left_carrier: carrier(value.left_carrier),
                         right_carrier: carrier(value.right_carrier),
                         together: value.orientation == Some(DoubleBondOrientation::Together),
+                    },
+                    StereoElementKind::Allene(value) => LabelStereo::Allene {
+                        center: dense[value.center.index()],
+                        left: dense[value.left.index()],
+                        right: dense[value.right.index()],
+                        left_carrier: carrier(value.left_carrier),
+                        right_carrier: carrier(value.right_carrier),
+                        clockwise: value.orientation == Some(AxisOrientation::Clockwise),
                     },
                     StereoElementKind::Axis(_) => {
                         unreachable!("unsupported SMILES geometry is rejected before labeling")
@@ -228,6 +239,14 @@ enum LabelStereo {
         left_carrier: usize,
         right_carrier: usize,
         together: bool,
+    },
+    Allene {
+        center: usize,
+        left: usize,
+        right: usize,
+        left_carrier: usize,
+        right_carrier: usize,
+        clockwise: bool,
     },
 }
 
@@ -529,6 +548,26 @@ impl Search {
         }
     }
 
+    /// Whether the carriers of a double bond's, cumulene's or allene's two
+    /// ends differ in parity from each end's lowest-labeled substituent: the
+    /// stated relation then inverts in the labeled graph. An end's chain
+    /// bond is double, so its substituents are its single-bond neighbors.
+    fn ends_inverted(&self, colors: &[usize], ends: [(usize, usize); 2]) -> bool {
+        let label = |atom: usize| colors.get(atom).copied().unwrap_or(atom);
+        let differs = |(end, carrier): (usize, usize)| {
+            let first = self.adjacency[end]
+                .iter()
+                .filter(|&&(neighbor, bond)| {
+                    neighbor != ends[0].0 && neighbor != ends[1].0 && bond == 1
+                })
+                .map(|&(neighbor, _)| label(neighbor))
+                .min()
+                .expect("SMILES stereo ends have an explicit single-bond carrier");
+            label(carrier) != first
+        };
+        differs(ends[0]) != differs(ends[1])
+    }
+
     fn twins(&self, left: usize, right: usize) -> bool {
         !self.stereo_atoms[left]
             && !self.stereo_atoms[right]
@@ -585,22 +624,41 @@ impl Search {
                         right_carrier,
                         together,
                     } => {
-                        let first_carrier =
-                            |atom: usize, other: usize| {
-                                self.adjacency[atom].iter()
-                        .filter(|&&(neighbor, bond)| neighbor != other && bond == 1)
-                        .map(|&(neighbor, _)| label(neighbor)).min()
-                        .expect("SMILES stereo endpoints have an explicit single-bond carrier")
-                            };
                         let mut endpoints = [label(*left), label(*right)];
                         endpoints.sort_unstable();
-                        let inverted = (label(*left_carrier) != first_carrier(*left, *right))
-                            != (label(*right_carrier) != first_carrier(*right, *left));
+                        let inverted = self.ends_inverted(
+                            colors,
+                            [(*left, *left_carrier), (*right, *right_carrier)],
+                        );
                         vec![
                             1,
                             endpoints[0],
                             endpoints[1],
                             usize::from(*together != inverted),
+                        ]
+                    }
+                    // Exchanging the ends with their carriers keeps an
+                    // allene's handedness, so sorted ends describe it.
+                    LabelStereo::Allene {
+                        center,
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        clockwise,
+                    } => {
+                        let mut ends = [label(*left), label(*right)];
+                        ends.sort_unstable();
+                        let inverted = self.ends_inverted(
+                            colors,
+                            [(*left, *left_carrier), (*right, *right_carrier)],
+                        );
+                        vec![
+                            2,
+                            label(*center),
+                            ends[0],
+                            ends[1],
+                            usize::from(*clockwise != inverted),
                         ]
                     }
                 }

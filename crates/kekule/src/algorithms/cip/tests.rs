@@ -2347,7 +2347,9 @@ fn tetrahedral_descriptor_map(mol: &Molecule) -> Vec<(u32, StereoDescriptor)> {
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(element_id))
                 .map(|descriptor| (stereo.center.raw(), descriptor)),
-            StereoElementKind::DoubleBond(_) | StereoElementKind::Axis(_) => None,
+            StereoElementKind::DoubleBond(_)
+            | StereoElementKind::Allene(_)
+            | StereoElementKind::Axis(_) => None,
         })
         .collect()
 }
@@ -2360,7 +2362,9 @@ fn double_bond_descriptor_map(mol: &Molecule) -> Vec<(u32, u32, StereoDescriptor
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(element_id))
                 .map(|descriptor| (stereo.left.raw(), stereo.right.raw(), descriptor)),
-            StereoElementKind::Tetrahedral(_) | StereoElementKind::Axis(_) => None,
+            StereoElementKind::Tetrahedral(_)
+            | StereoElementKind::Allene(_)
+            | StereoElementKind::Axis(_) => None,
         })
         .collect()
 }

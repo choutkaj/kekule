@@ -129,6 +129,9 @@ fn bond_stereo(mol: &Molecule, bond: BondId) -> u8 {
 
 fn atom_stereo(mol: &Molecule, atom: AtomId, rank: &[usize]) -> (bool, u8) {
     for (_, e) in mol.stereo_elements() {
+        if matches!(&e.kind, StereoElementKind::Allene(s) if s.center == atom) {
+            return (true, 0);
+        }
         if let StereoElementKind::Tetrahedral(s) = &e.kind {
             if s.center != atom {
                 continue;

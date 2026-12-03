@@ -77,11 +77,13 @@ pub(crate) use perception::{
 };
 pub(crate) use perception::{CipPerception, Perception, PerceptionInstallError, PerceptionSection};
 use std::num::{NonZeroU16, NonZeroU32};
-pub(crate) use stereo::{has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo};
 pub(crate) use stereo::{
-    AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
-    StereoDescriptor, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind,
-    TetrahedralOrientation, TetrahedralStereo,
+    has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
+};
+pub(crate) use stereo::{
+    AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
+    StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroup,
+    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 
 #[cfg(test)]

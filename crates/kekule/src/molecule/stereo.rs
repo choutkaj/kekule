@@ -47,7 +47,7 @@ impl StereoElement {
     }
 
     /// Whether `atom` is this element's focus, an axis or double-bond
-    /// endpoint, or one of its carriers.
+    /// endpoint, an end of its cumulated chain, or one of its carriers.
     pub fn references_atom(&self, atom: AtomId) -> bool {
         self.kind.references_atom(atom)
     }
@@ -87,6 +87,13 @@ impl StereoElement {
                     *value = carrier(*value);
                 }
             }
+            StereoElementKind::Allene(stereo) => {
+                stereo.center = atom(stereo.center);
+                stereo.left = atom(stereo.left);
+                stereo.right = atom(stereo.right);
+                stereo.left_carrier = carrier(stereo.left_carrier);
+                stereo.right_carrier = carrier(stereo.right_carrier);
+            }
         }
     }
 }
@@ -97,10 +104,14 @@ impl StereoElement {
 pub enum StereoElementKind {
     /// Tetrahedral configuration around a center atom.
     Tetrahedral(TetrahedralStereo),
-    /// Cis/trans configuration about a double bond.
+    /// Cis/trans configuration about a double bond, or about a cumulene
+    /// with an odd number of cumulated double bonds (butatriene).
     DoubleBond(DoubleBondStereo),
     /// Axial configuration about a bond, as in an atropisomer.
     Axis(AxisStereo),
+    /// Axial configuration of an allene, or of a cumulene with another even
+    /// number of cumulated double bonds (pentatetraene).
+    Allene(AlleneStereo),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,6 +126,7 @@ impl StereoElementKind {
             Self::Tetrahedral(stereo) => StereoFocus::Atom(stereo.center),
             Self::DoubleBond(stereo) => StereoFocus::Bond(stereo.bond),
             Self::Axis(stereo) => StereoFocus::Bond(stereo.axis),
+            Self::Allene(stereo) => StereoFocus::Atom(stereo.center),
         }
     }
 
@@ -125,6 +137,7 @@ impl StereoElementKind {
             Self::Tetrahedral(stereo) => stereo.orientation.is_some(),
             Self::DoubleBond(stereo) => stereo.orientation.is_some(),
             Self::Axis(stereo) => stereo.orientation.is_some(),
+            Self::Allene(stereo) => stereo.orientation.is_some(),
         }
     }
 
@@ -147,12 +160,19 @@ impl StereoElementKind {
                 .carriers
                 .iter()
                 .any(|carrier| matches!(carrier, StereoCarrier::Atom(id) if *id == atom)),
+            Self::Allene(stereo) => {
+                stereo.center == atom
+                    || stereo.left == atom
+                    || stereo.right == atom
+                    || matches!(stereo.left_carrier, StereoCarrier::Atom(id) if id == atom)
+                    || matches!(stereo.right_carrier, StereoCarrier::Atom(id) if id == atom)
+            }
         }
     }
 
     fn references_bond(&self, bond: BondId) -> bool {
         match self {
-            Self::Tetrahedral(_) => false,
+            Self::Tetrahedral(_) | Self::Allene(_) => false,
             Self::DoubleBond(stereo) => stereo.bond == bond,
             Self::Axis(stereo) => stereo.axis == bond,
         }
@@ -172,23 +192,29 @@ pub struct TetrahedralStereo {
 }
 
 /// Cis/trans configuration about one double bond, stated for one reference
-/// carrier at each endpoint.
+/// carrier at each end.
+///
+/// The ends are the endpoints of `bond`, or, when `bond` is the middle bond
+/// of a cumulene with an odd number of cumulated double bonds
+/// (`C/C=C=C=C/C`), the ends of that cumulated chain, whose substituents lie
+/// in one plane as an alkene's do. Each chain atom between the ends has
+/// exactly two bonds, both double.
 ///
 /// Checked insertion requires a [`BondOrder::Double`] focus bond and stores
-/// the endpoints in ascending ID order, exchanging the carriers with them.
+/// the ends in ascending ID order, exchanging the carriers with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DoubleBondStereo {
-    /// The double bond.
+    /// The double bond, or the middle bond of the cumulated chain.
     pub bond: BondId,
-    /// One endpoint of `bond`.
+    /// One end: an endpoint of `bond`, or an end of its cumulated chain.
     pub left: AtomId,
-    /// The other endpoint of `bond`.
+    /// The other end.
     pub right: AtomId,
-    /// The reference at `left`: a neighbor other than `right`, or its implicit
-    /// hydrogen.
+    /// The reference at `left`: a neighbor outside the double bond or the
+    /// chain, or its implicit hydrogen.
     pub left_carrier: StereoCarrier,
-    /// The reference at `right`: a neighbor other than `left`, or its implicit
-    /// hydrogen.
+    /// The reference at `right`: a neighbor outside the double bond or the
+    /// chain, or its implicit hydrogen.
     pub right_carrier: StereoCarrier,
     /// `None` represents an explicit assertion of unknown configuration.
     pub orientation: Option<DoubleBondOrientation>,
@@ -207,6 +233,39 @@ pub struct AxisStereo {
     pub orientation: Option<AxisOrientation>,
 }
 
+/// Axial configuration of an allene-like cumulene, stated for one reference
+/// carrier at each end of its cumulated chain.
+///
+/// The chain has an even number of cumulated double bonds: two in an allene
+/// (`CC=C=CC`), four in a pentatetraene. Each chain atom between the ends has
+/// exactly two bonds, both double; `center` is the middle one, the atom
+/// where SMILES writes `@` or `@@`. The substituents of one end lie in a
+/// plane at right angles to those of the other, so the chain is a
+/// stereogenic axis when each end bears two different substituents.
+///
+/// Checked insertion stores the ends in ascending ID order, exchanging the
+/// carriers with them, and prefers an atom reference to an implicit
+/// hydrogen, inverting the orientation with each exchanged reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlleneStereo {
+    /// The middle atom of the cumulated chain.
+    pub center: AtomId,
+    /// One end of the chain.
+    pub left: AtomId,
+    /// The other end of the chain.
+    pub right: AtomId,
+    /// The reference at `left`: a neighbor outside the chain, or its implicit
+    /// hydrogen.
+    pub left_carrier: StereoCarrier,
+    /// The reference at `right`: a neighbor outside the chain, or its
+    /// implicit hydrogen.
+    pub right_carrier: StereoCarrier,
+    /// The handedness of the references about the chain, read as an
+    /// [`AxisOrientation`] with `left` and `right` as the axis ends; `None`
+    /// represents an explicit assertion of unknown configuration.
+    pub orientation: Option<AxisOrientation>,
+}
+
 /// One reference around a stereo focus.
 ///
 /// Implicit carriers stand for a non-graph hydrogen or a lone pair of the focus
@@ -219,7 +278,7 @@ pub enum StereoCarrier {
     /// An implicit (non-graph) hydrogen of the focus atom.
     ImplicitHydrogen,
     /// A lone pair of the focus atom, as at a tetrahedral nitrogen or sulfur.
-    /// Not accepted for double-bond or axis stereo.
+    /// Not accepted for double-bond, axis or allene stereo.
     ImplicitLonePair,
 }
 
@@ -288,6 +347,9 @@ impl DoubleBondOrientation {
 
 /// The handedness of an axis and its endpoint references.
 ///
+/// For an [`AlleneStereo`], `left` and `right` are the ends of the cumulated
+/// chain and the references their carriers.
+///
 /// This enum is closed: the signed triple product has two signs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AxisOrientation {
@@ -326,6 +388,15 @@ pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(molecule: &Graph<L>, bond:
     })
 }
 
+pub(crate) fn has_allene_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomId) -> bool {
+    molecule.stereo_elements().any(|(_, element)| {
+        matches!(
+            &element.kind,
+            StereoElementKind::Allene(stereo) if stereo.center == center
+        )
+    })
+}
+
 pub(crate) fn has_axis_stereo<L: SlotLiveness>(molecule: &Graph<L>, axis: BondId) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
@@ -358,13 +429,13 @@ pub enum StereoDescriptor {
     E,
     /// `Z` at a stereogenic double bond.
     Z,
-    /// `M` at a stereogenic axis.
+    /// `M` at a stereogenic axis or allene.
     M,
-    /// `P` at a stereogenic axis.
+    /// `P` at a stereogenic axis or allene.
     P,
-    /// `m` at a pseudoasymmetric axis.
+    /// `m` at a pseudoasymmetric axis or allene.
     LowerM,
-    /// `p` at a pseudoasymmetric axis.
+    /// `p` at a pseudoasymmetric axis or allene.
     LowerP,
 }
 
@@ -423,4 +494,157 @@ pub enum StereoGroupKind {
     And,
     /// One of the correlated configurations, without specifying which one.
     Or,
+}
+
+impl<L: SlotLiveness> Graph<L> {
+    /// Whether `atom` lies inside a cumulated chain: it has exactly two
+    /// bonds, both double.
+    pub(crate) fn is_cumulated_interior(&self, atom: AtomId) -> bool {
+        let Some(mut bonds) = self.incident_bonds(atom) else {
+            return false;
+        };
+        let (Some((_, first)), Some((_, second)), None) =
+            (bonds.next(), bonds.next(), bonds.next())
+        else {
+            return false;
+        };
+        first.order == BondOrder::Double && second.order == BondOrder::Double
+    }
+
+    /// The atoms of the maximal cumulated chain through the double bond
+    /// `bond`, from the end beyond `bond.a()` to the end beyond `bond.b()`;
+    /// `[a, b]` for a double bond with no cumulated neighbor. `None` when
+    /// `bond` is not double or the chain closes on itself.
+    pub(crate) fn cumulated_chain(&self, bond: BondId) -> Option<Vec<AtomId>> {
+        let focus = self.bond(bond)?;
+        if focus.order != BondOrder::Double {
+            return None;
+        }
+        let walk = |start: AtomId, from: AtomId| -> Option<Vec<AtomId>> {
+            let mut atoms = vec![start];
+            let (mut previous, mut current) = (from, start);
+            while self.is_cumulated_interior(current) {
+                let next = self
+                    .neighbors(current)?
+                    .find(|&neighbor| neighbor != previous)?;
+                if next == start || atoms.len() > self.atom_count() {
+                    return None;
+                }
+                atoms.push(next);
+                (previous, current) = (current, next);
+            }
+            Some(atoms)
+        };
+        let mut chain = walk(focus.a(), focus.b())?;
+        let forward = walk(focus.b(), focus.a())?;
+        if forward.iter().any(|atom| chain.contains(atom)) {
+            return None;
+        }
+        chain.reverse();
+        chain.extend(forward);
+        Some(chain)
+    }
+
+    /// The ends of the cumulated chain whose middle atom is `center`, each
+    /// with its chain neighbor, in chain order: `Some` when the chain has an
+    /// even number of double bonds, as an allene does.
+    pub(crate) fn allene_chain_ends(&self, center: AtomId) -> Option<[(AtomId, AtomId); 2]> {
+        if !self.is_cumulated_interior(center) {
+            return None;
+        }
+        let (bond, _) = self.incident_bonds(center)?.next()?;
+        let chain = self.cumulated_chain(bond)?;
+        let middle = (chain.len() - 1) / 2;
+        (chain.len() % 2 == 1 && chain[middle] == center).then(|| chain_ends(&chain))
+    }
+
+    /// The ends of the cumulated chain whose middle bond is `bond`, each with
+    /// its chain neighbor, in chain order: `Some` when the chain has an odd
+    /// number, at least three, of double bonds, as a butatriene does.
+    pub(crate) fn odd_cumulene_ends(&self, bond: BondId) -> Option<[(AtomId, AtomId); 2]> {
+        let chain = self.cumulated_chain(bond)?;
+        let focus = self.bond(bond)?;
+        let middle = chain.len() / 2;
+        (chain.len() >= 4
+            && chain.len() % 2 == 0
+            && focus.connects(chain[middle - 1], chain[middle]))
+        .then(|| chain_ends(&chain))
+    }
+
+    /// The ends of a double-bond assertion's focus, `left` then `right`, each
+    /// with the atom next to it on the way to the other: the endpoints of an
+    /// ordinary double bond, or the ends of an odd cumulene whose middle
+    /// bond is the focus. `None` when `left` and `right` are neither.
+    pub(crate) fn double_bond_stereo_ends(
+        &self,
+        stereo: &DoubleBondStereo,
+    ) -> Option<[(AtomId, AtomId); 2]> {
+        let bond = self.bond(stereo.bond)?;
+        if bond.connects(stereo.left, stereo.right) && stereo.left != stereo.right {
+            return Some([(stereo.left, stereo.right), (stereo.right, stereo.left)]);
+        }
+        ordered_ends(
+            self.odd_cumulene_ends(stereo.bond)?,
+            stereo.left,
+            stereo.right,
+        )
+    }
+
+    /// The ends of an allene assertion's chain, `left` then `right`, each with
+    /// its chain neighbor; `None` when they are not the ends of the cumulated
+    /// chain centered at its center.
+    pub(crate) fn allene_stereo_ends(
+        &self,
+        stereo: &AlleneStereo,
+    ) -> Option<[(AtomId, AtomId); 2]> {
+        ordered_ends(
+            self.allene_chain_ends(stereo.center)?,
+            stereo.left,
+            stereo.right,
+        )
+    }
+}
+
+fn chain_ends(chain: &[AtomId]) -> [(AtomId, AtomId); 2] {
+    let last = chain.len() - 1;
+    [(chain[0], chain[1]), (chain[last], chain[last - 1])]
+}
+
+fn ordered_ends(
+    ends: [(AtomId, AtomId); 2],
+    left: AtomId,
+    right: AtomId,
+) -> Option<[(AtomId, AtomId); 2]> {
+    let [first, second] = ends;
+    if (first.0, second.0) == (left, right) {
+        Some([first, second])
+    } else if (first.0, second.0) == (right, left) {
+        Some([second, first])
+    } else {
+        None
+    }
+}
+
+impl StereoElementKind {
+    /// The ends of a double-bond or allene assertion with their reference
+    /// carriers, `left` first; `None` for other kinds.
+    pub(crate) fn end_carriers(&self) -> Option<[(AtomId, StereoCarrier); 2]> {
+        match self {
+            Self::DoubleBond(DoubleBondStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | Self::Allene(AlleneStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            }) => Some([(*left, *left_carrier), (*right, *right_carrier)]),
+            Self::Tetrahedral(_) | Self::Axis(_) => None,
+        }
+    }
 }

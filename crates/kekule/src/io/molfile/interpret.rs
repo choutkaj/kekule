@@ -530,6 +530,17 @@ pub enum MolfileInterpretIssue {
         /// The number of wedge marks at the center.
         mark_count: usize,
     },
+    /// Wedge marks at the ends of an allene do not establish one
+    /// configuration: the drawing is degenerate or the marks conflict. The
+    /// allene's configuration is not read.
+    AmbiguousAlleneWedgeMarks {
+        /// The middle atom of the allene.
+        center: AtomId,
+        /// The source line of the middle atom.
+        location: SourceLocation,
+        /// The number of wedge marks at the allene's ends.
+        mark_count: usize,
+    },
     /// A V3000 atom `CFG` parity contradicts the configuration of the atom's
     /// 3D coordinates. CTfile parity is derived from coordinates, so, as for
     /// wedges in a conformation, the coordinates decide and the parity is not
@@ -679,6 +690,20 @@ impl fmt::Display for MolfileInterpretIssue {
                 }
                 formatter.write_str(" No stereo is read from the coordinates.")
             }
+            Self::AmbiguousAlleneWedgeMarks {
+                location,
+                mark_count,
+                ..
+            } => write!(
+                formatter,
+                "The allene centered at the atom at {location} has {}. Its configuration is not \
+                 read.",
+                counted(
+                    *mark_count,
+                    "wedge mark that does not set one configuration",
+                    "wedge marks that do not set one configuration"
+                )
+            ),
             Self::AmbiguousTetrahedralWedgeMarks {
                 location,
                 mark_count,
@@ -992,7 +1017,7 @@ pub(crate) fn interpret_molfile_document(
         // drawing's wedges and parities depend on the chiral flag.
         let drawing = molfile_coordinates_are_flat(&molfile_points(&editor, &raw.geometry)?);
         let (inferred, unsupported_valence) =
-            match molfile_coordinate_tetrahedra(&editor.snapshot_keeping_ids(), &raw.geometry)? {
+            match molfile_coordinate_stereo(&editor.snapshot_keeping_ids(), &raw.geometry)? {
                 Ok(inferred) => (inferred, None),
                 Err(error) => (Vec::new(), Some(error)),
             };
@@ -1021,14 +1046,16 @@ pub(crate) fn interpret_molfile_document(
             &mut editor,
             &mut publication_report.created_stereo_elements,
         ) {
-            let StereoElementKind::Tetrahedral(stereo) = element.kind else {
-                continue;
+            let marked = match &element.kind {
+                StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
+                StereoElementKind::Allene(stereo) => vec![stereo.left, stereo.right],
+                _ => continue,
             };
             let wedges = raw
                 .source_stereo
                 .iter()
                 .filter(|mark| {
-                    mark.from == stereo.center
+                    marked.contains(&mark.from)
                         && matches!(
                             mark.kind,
                             crate::io::SourceStereoBondMarkKind::WedgeUp
@@ -1038,7 +1065,9 @@ pub(crate) fn interpret_molfile_document(
                 })
                 .map(|mark| NormalizationWarning::StrayWedge { bond: mark.bond })
                 .collect::<Vec<_>>();
-            if wedges.is_empty() {
+            if let (true, StereoElementKind::Tetrahedral(stereo)) =
+                (wedges.is_empty(), &element.kind)
+            {
                 stray_parities.extend(
                     atom_cfg
                         .iter()
@@ -1124,6 +1153,19 @@ pub(crate) fn interpret_molfile_document(
                     MolfileInterpretIssue::ConflictingAtropisomericWedgeMarks {
                         axis,
                         location: bond_lines[old.index()],
+                        mark_count,
+                    }
+                }
+                NormalizationWarning::AmbiguousAlleneWedgeMarks { center, mark_count } => {
+                    let center = ids.atom(center).expect("warned atoms survive publication");
+                    let old = raw
+                        .atom_map
+                        .iter()
+                        .find_map(|(old, new)| (*new == center).then_some(*old))
+                        .expect("published atoms map to source atoms");
+                    MolfileInterpretIssue::AmbiguousAlleneWedgeMarks {
+                        center,
+                        location: atom_lines[old.index()],
                         mark_count,
                     }
                 }
@@ -1436,6 +1478,7 @@ pub(super) fn molfile_stereo_group_members_at_atom<L: SlotLiveness>(
         .filter_map(|(id, element)| {
             let matches = match &element.kind {
                 StereoElementKind::Tetrahedral(stereo) => stereo.center == atom,
+                StereoElementKind::Allene(stereo) => stereo.center == atom,
                 StereoElementKind::Axis(stereo) => molecule
                     .bond(stereo.axis)
                     .is_some_and(|bond| bond.a() == atom || bond.b() == atom),
@@ -1528,11 +1571,12 @@ pub(super) fn molfile_coordinate_double_bonds(
     }
 }
 
-/// Uses the same detached inference for import and for lossless writer planning.
-/// A flat XY drawing carries tetrahedral stereo through annotations only.
+/// The tetrahedral and allene configurations a conformation's coordinates
+/// specify. Uses the same detached inference for import and for lossless
+/// writer planning. A flat XY drawing carries them through annotations only.
 /// The inner error is a valence outside the coordinate-stereo model, for
 /// which no configuration is inferred.
-pub(super) fn molfile_coordinate_tetrahedra(
+pub(super) fn molfile_coordinate_stereo(
     molecule: &Molecule,
     geometry: &dyn crate::io::AtomPositionSource,
 ) -> Result<Result<Vec<StereoElement>, ValenceError>, FormatError> {
@@ -1564,7 +1608,12 @@ pub(super) fn molfile_coordinate_tetrahedra(
     Ok(Ok(inferred
         .elements
         .into_iter()
-        .filter(|element| matches!(element.kind, StereoElementKind::Tetrahedral(_)))
+        .filter(|element| {
+            matches!(
+                element.kind,
+                StereoElementKind::Tetrahedral(_) | StereoElementKind::Allene(_)
+            )
+        })
         .collect()))
 }
 

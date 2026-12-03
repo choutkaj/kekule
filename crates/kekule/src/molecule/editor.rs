@@ -254,9 +254,10 @@ impl Deref for BondMut<'_> {
 impl BondMut<'_> {
     /// Changes represented order without exposing mutable bond endpoints.
     /// Use [`MoleculeEditor::set_bond_endpoints`] to maintain adjacency when rewiring.
-    /// A changed order removes stereo assertions focused on this bond, including
-    /// their relation-group memberships, and records them as pruned; other
-    /// stored stereo is rechecked when the draft is checked
+    /// A changed order removes stereo assertions focused on this bond, and
+    /// cumulene and allene assertions whose chain it breaks or lengthens,
+    /// including their relation-group memberships, and records them as
+    /// pruned; other stored stereo is rechecked when the draft is checked
     /// ([`MoleculeEditor::prune_ineligible_stereo`]). Assigning the current
     /// order is a no-op.
     pub fn set_order(&mut self, order: BondOrder) {
@@ -272,6 +273,7 @@ impl BondMut<'_> {
             .expect("validated bond must remain live while borrowed");
         bond.order = order;
         self.editor.prune_stereo_for_bond(self.id);
+        self.editor.prune_invalid_cumulenes();
     }
 }
 
@@ -618,9 +620,22 @@ impl MoleculeEditor {
                         let center = stereo.center;
                         stereo.carriers.iter_mut().for_each(|c| swap(center, c));
                     }
-                    StereoElementKind::DoubleBond(stereo) => {
-                        swap(stereo.left, &mut stereo.left_carrier);
-                        swap(stereo.right, &mut stereo.right_carrier);
+                    StereoElementKind::DoubleBond(DoubleBondStereo {
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        ..
+                    })
+                    | StereoElementKind::Allene(AlleneStereo {
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        ..
+                    }) => {
+                        swap(*left, left_carrier);
+                        swap(*right, right_carrier);
                     }
                     StereoElementKind::Axis(_) => {}
                 }

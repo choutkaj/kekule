@@ -542,6 +542,15 @@ fn with_orientation(kind: &StereoElementKind, invert: bool, unknown: bool) -> St
                 )
                 .flatten();
         }
+        StereoElementKind::Allene(stereo) => {
+            stereo.orientation = (!unknown)
+                .then_some(
+                    stereo
+                        .orientation
+                        .map(|o| if invert { o.inverted() } else { o }),
+                )
+                .flatten();
+        }
         StereoElementKind::Axis(stereo) => {
             stereo.orientation = (!unknown)
                 .then_some(

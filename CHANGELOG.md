@@ -479,6 +479,54 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** Allenes and cumulenes have stereo
+  ([stereo support](docs/stereo-support.md)). A cumulene with an odd number
+  of double bonds (`C/C=C=C=C/C`) has E/Z, stored as a `DoubleBondStereo`
+  on its middle bond whose `left` and `right` are the chain's ends. An allene
+  or longer even cumulene (`CC=[C@]=CC`) has an axis, stored as the new
+  `StereoElementKind::Allene(AlleneStereo)` at its middle atom, with one
+  reference carrier per end and an `AxisOrientation`. Each end needs two
+  distinct substituents, and no chain bond may be aromatic. No chain bond
+  of an allene may be in a ring smaller than eight atoms, and none of an odd
+  cumulene in a ring smaller than its chain's atoms plus ten (14 for a
+  butatriene). Matches on `StereoElementKind`,
+  `StereoCandidate` (`StereoCandidate::Allene`), `PrunedStereo`
+  (`PrunedStereo::Allene`), and `StereoViolation` (`AlleneChainMismatch`,
+  `UnsupportedAlleneCarrier`, `AlleneCarrierNotAdjacent`,
+  `AlleneEndOvercoordinated`) gain arms.
+  - SMILES reads `@`/`@@` and `@AL1`/`@AL2` at an allene's middle atom, as
+    OpenSMILES orders the ends' neighbors, and directional marks at both
+    ends of an odd cumulene; `@AL` at another atom, `@` or `@@` at another
+    atom inside a cumulated chain, and `@TH` at an allene's middle fail the
+    input. A mark at a cumulene without stereo is dropped
+    and reported; `SmilesInterpretationReport::omitted_allene_stereo` names
+    the allenes. Isomeric and canonical SMILES write both, and canonical
+    SMILES is one string whatever the source. CXSMILES groups take allenes
+    through their middle atom.
+  - Molfiles read a wedge or hash from an allene end to a substituent,
+    lifting a flat drawing out of the page as the mark says, and 3D
+    coordinates; odd cumulenes read as double bonds do. Writers project
+    both, and V3000 groups take allenes through their middle atom.
+    `MolfileInterpretIssue::AmbiguousAlleneWedgeMarks` and
+    `NormalizationWarning::AmbiguousAlleneWedgeMarks` report marks that
+    disagree.
+  - Coordinate inference, `state_coordinate_stereo`, CIP assignment
+    (M/P and m/p per IUPAC 2013 P-93.5.1.1, also as auxiliary descriptors),
+    symmetry cleanup, edits, placement, and topology components handle
+    both. A bond order or a deleted atom that breaks a cumulated chain or
+    changes its length prunes its stereo.
+  - Native files store an allene as stereo element kind `3`
+    ([native format](docs/native-format.md)), and restoring checks that its
+    center is the middle atom of a chain whose ends are its focus atoms.
+  - `SourceStereoNormalizationIssue::CumuleneStereo` is gone: odd cumulene
+    marks are read, not rejected.
+- **Breaking:** The stereo check after chemistry edits covers atropisomer
+  axes. An axis goes when the edits make its bond stop being a single bond
+  between two trigonal ends with two substituents each, give an end two
+  identical terminal ligands, or make the symmetry analysis find an end's
+  substituents equivalent, as an element edit that leaves a biaryl ring
+  with the same group at both ortho positions does. An axis that did not
+  qualify before the edits stays.
 - **Breaking:** Chemistry edits in a `MoleculeEditor`, `TopologyEditor`, or
   `StructureEditor` (an atom's element, isotope, charge, radical, or hydrogen
   count, a bond order, a bond, or a deleted atom) prune and report the stored
@@ -1002,9 +1050,6 @@ the main branch migrates by the table under "From the SampleSet API".
 - A Molfile written with 3D coordinates marks each stereocenter with the
   wedge or hash that gives its configuration in the xy projection too, so an
   editor that drops z no longer shows the enantiomer.
-- SMILES directional marks at both ends of a butatriene or longer cumulene
-  with an odd number of double bonds (`C/C=C=C=C/C`) fail the input instead
-  of being dropped: kekule does not represent cumulene cis/trans.
 - PDB and mmCIF interpretation no longer changes a residue's chemistry
   silently; every case is reported ([protonation](docs/protonation.md)):
   - Residues without hydrogens take an assumed state (`ProtonationAssumed`,

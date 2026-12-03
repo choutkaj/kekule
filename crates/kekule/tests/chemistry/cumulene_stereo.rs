@@ -1,0 +1,371 @@
+//! Allene and cumulene stereo: CIP descriptors, which chains are
+//! stereogenic, the stereo that coordinates give them, and edits.
+
+use kekule::math::Point3;
+use kekule::molecule::{Atom, AtomId, BondOrder, Element, Molecule};
+use kekule::smiles as smiles_api;
+use kekule::stereo::coordinates::state_coordinate_stereo;
+use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};
+use kekule::structure::{Positions, Structure};
+
+use crate::support::{
+    cip_atom_labels as labels, perceived_smiles as molecule, positions as test_positions,
+    read_smiles, read_smiles_with_report,
+};
+
+fn canonical(molecule: &Molecule) -> String {
+    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical()).unwrap()
+}
+
+fn allenes(molecule: &Molecule) -> Vec<AlleneStereo> {
+    molecule
+        .stereo_elements()
+        .filter_map(|(_, element)| match &element.kind {
+            StereoElementKind::Allene(stereo) => Some(stereo.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn carbon_atom() -> Atom {
+    Atom::new(Element::from_symbol("C").unwrap())
+}
+
+#[test]
+fn validation_suite_cumulenes_get_their_published_descriptors() {
+    // Hanson et al., J. Chem. Inf. Model. 2018, 58, 1755, validation suite
+    // records with allenes and cumulenes, and their published labels.
+    for (record, source, expected) in [
+        ("VS079", "ClC=[C@]=CCl", "2M 4M"),
+        ("VS118", r"Br\C=C=C=C\Cl", "2E 5E"),
+        ("VS135", r"C/C=C=C=C\C", "2Z 5Z"),
+        ("VS141", r"C/C=C\C=C=[C@@]=C=CO", "2Z 3Z 4P 8P"),
+        ("VS144", "NC(=[C@]=C(C)O)Br", "2P 4P"),
+        ("VS154", "C/C=C=C=C/C=C/C", "2E 5E 6E 7E"),
+        ("VS166", "ClC=C=[C@@]=C=CC(=O)O", "2P 6P"),
+        ("VS231", "CC=[C@]=C1CC[C@H](CC1)CC", "2p 4p 7s"),
+        ("VS232", "CC=[C@]=C1CCC(CC1)=[C@]=CC", "2m 4m 7m 11m"),
+        ("VS243", "BrC=[C@@]=C([C@H](S)CC)[C@H](CC)S", "2m 4m 5R 9S"),
+        (
+            "VS063",
+            "O[C@H]/1CCCCCCCCCCCCCCCCCCCCCCC[C@H]2CC1=C=C=C/CCCCCCCCCCCCCCCCC2",
+            "2S 26R 28E 31E",
+        ),
+        (
+            "VS078",
+            "C1CCCCCCCCCCCCCCCCCCCC[C@@H]2CCCCCCCCCCCCCCCCCCCC(=[C@]=C1)C2",
+            "22R 42P 44P",
+        ),
+        (
+            "VS120",
+            "O=C([C@@H]1CCCCCCCCCCCCCCCCCCCCCC[C@@H]2CCCCCCCCCCCCCCCCCC=[C@]=C1C2)O",
+            "3R 26R 44P 46P",
+        ),
+        (
+            "VS164",
+            "C/1CCCCCCCCCCCCCCCCCCC[C@@H]2CC1=C=C=C/CCCCCCCCCCCCCCCCCCCCC2",
+            "21R 23Z 26Z",
+        ),
+    ] {
+        assert_eq!(labels(source), expected, "{record} {source}");
+    }
+}
+
+#[test]
+fn penta_2_3_diene_enantiomers_are_m_and_p() {
+    // IUPAC 2013 P-93.5.1.1: (R)-penta-2,3-diene is (M), (S) is (P).
+    assert_eq!(labels("CC=[C@]=CC"), "2M 4M");
+    assert_eq!(labels("CC=[C@@]=CC"), "2P 4P");
+    // The same enantiomer written from the other end, with the hydrogen
+    // first, and with the @AL class.
+    assert_eq!(
+        canonical(&molecule("CC=[C@@]=CC")),
+        canonical(&molecule("C(C)=[C@]=CC"))
+    );
+    for (source, same) in [
+        ("CC=[C@]=CC", "CC=[C@AL1]=CC"),
+        ("CC=[C@@]=CC", "CC=[C@AL2]=CC"),
+        ("CC=[C@]=CC", "C(=[C@@]=CC)C"),
+    ] {
+        assert_eq!(
+            canonical(&molecule(source)),
+            canonical(&molecule(same)),
+            "{source} {same}"
+        );
+    }
+    assert_ne!(
+        canonical(&molecule("CC=[C@]=CC")),
+        canonical(&molecule("CC=[C@@]=CC"))
+    );
+}
+
+#[test]
+fn a_ranked_branch_allene_decides_a_center() {
+    // The two branches of C5 differ only in their allenes' handedness. Of
+    // opposite handedness, they make C5 pseudoasymmetric, and its label
+    // follows them; of the same, C5 bears two equal branches.
+    let unlike = labels("CC=[C@]=C[C@@H](F)C=[C@@]=CC");
+    let mirrored = labels("CC=[C@@]=C[C@@H](F)C=[C@]=CC");
+    assert_eq!(unlike.matches('M').count(), 2, "{unlike}");
+    assert_eq!(unlike.matches('P').count(), 2, "{unlike}");
+    let center = |labels: &str| {
+        labels
+            .split(' ')
+            .find(|label| label.starts_with('5'))
+            .map(str::to_owned)
+    };
+    assert!(
+        matches!(center(&unlike).as_deref(), Some("5r" | "5s")),
+        "{unlike}"
+    );
+    assert_ne!(center(&unlike), center(&mirrored), "{unlike} {mirrored}");
+    let like = labels("CC=[C@]=C[C@@H](F)C=[C@]=CC");
+    assert_eq!(center(&like), None, "{like}");
+}
+
+#[test]
+fn an_end_with_two_equal_substituents_has_no_axis() {
+    for (source, omitted) in [
+        ("C=[C@]=CC", 1),
+        ("CC(C)=[C@]=CC", 3),
+        ("CC(C)=[C@@]=C(C)C", 3),
+        ("CC=[C@]=C(C)C", 2),
+    ] {
+        let (molecule, report) = read_smiles_with_report(source).unwrap();
+        assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
+        assert_eq!(
+            report.omitted_allene_stereo(),
+            [AtomId::new(omitted)],
+            "{source}"
+        );
+    }
+    // 3-methylbuta-1,2-diene and 2-methylpenta-2,3-diene unmarked.
+    for source in ["C=C=C(C)C", "CC=C=C(C)C"] {
+        let molecule = molecule(source);
+        assert_eq!(labels(source), "", "{source}");
+        assert!(
+            stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
+                .unwrap()
+                .is_empty(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn hexa_2_3_4_triene_is_e_or_z() {
+    assert_eq!(labels("C/C=C=C=C/C"), "2E 5E");
+    assert_eq!(labels(r"C/C=C=C=C\C"), "2Z 5Z");
+    assert_eq!(labels(r"C\C=C=C=C\C"), "2E 5E");
+    // The stereo sits on the middle bond, between the chain's ends.
+    let molecule = molecule("C/C=C=C=C/C");
+    let (_, element) = molecule.stereo_elements().next().unwrap();
+    let StereoElementKind::DoubleBond(stereo) = &element.kind else {
+        panic!("{element:?}");
+    };
+    let middle = molecule.bond(stereo.bond).unwrap();
+    assert_eq!((middle.a().raw(), middle.b().raw()), (2, 3));
+    assert_eq!((stereo.left.raw(), stereo.right.raw()), (1, 4));
+    // Odd and even chains longer than three atoms.
+    assert_eq!(labels("C/C=C=C=C=C=C/C"), "2E 7E");
+    assert_eq!(labels("CC=C=[C@]=C=CC"), "2M 6M");
+}
+
+#[test]
+fn ring_butatrienes_have_e_z_only_in_large_rings() {
+    // A ring needs the chain's four atoms plus ten for an E butatriene.
+    for (size, stereo) in [(8, false), (10, false), (13, false), (14, true), (16, true)] {
+        let bridge = "C".repeat(size - 4);
+        let marked = format!(r"C/1=C=C=C\{bridge}1");
+        let (molecule, report) = read_smiles_with_report(&marked).unwrap();
+        assert_eq!(
+            molecule.stereo_elements().count(),
+            usize::from(stereo),
+            "{marked}"
+        );
+        assert_eq!(
+            report.omitted_double_bond_stereo().len(),
+            usize::from(!stereo),
+            "{marked}"
+        );
+        let plain = self::molecule(&format!("C1=C=C=C{bridge}1"));
+        assert_eq!(
+            stereo_api::cleanup::detect_stereo_candidates(&plain, Default::default())
+                .unwrap()
+                .len(),
+            usize::from(stereo),
+            "{size}"
+        );
+    }
+    // A hexapentaene needs sixteen.
+    let (molecule, _) =
+        read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(9))).unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 0);
+    let (molecule, _) =
+        read_smiles_with_report(&format!(r"C/1=C=C=C=C=C\{}1", "C".repeat(10))).unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 1);
+    // Allenes keep their axis from eight atoms on.
+    assert_eq!(
+        self::molecule("C1=[C@]=CCCCCC1").stereo_elements().count(),
+        1
+    );
+}
+
+/// Penta-2,3-diene with its chain on the x axis, C1 in the xy plane and C5
+/// at `c5`.
+fn pentadiene_positions(c5: Point3) -> Positions {
+    test_positions(vec![
+        Point3::new(-2.0, 1.1, 0.0),
+        Point3::new(-1.3, 0.0, 0.0),
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(1.3, 0.0, 0.0),
+        c5,
+    ])
+}
+
+#[test]
+fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
+    // Seen along the axis, C1 up and C5 toward +z is clockwise: (P).
+    for (c5, expected) in [
+        (Point3::new(2.0, 0.0, 1.1), Some("CC=[C@@]=CC")),
+        (Point3::new(2.0, 0.0, -1.1), Some("CC=[C@]=CC")),
+        (Point3::new(2.0, 0.8, 0.8), Some("CC=[C@@]=CC")),
+        // Flat, and nearly flat: no handedness is read.
+        (Point3::new(2.0, 1.1, 0.0), None),
+        (Point3::new(2.0, -1.1, 0.0), None),
+        (Point3::new(2.0, -1.1, 1.0e-4), None),
+    ] {
+        let mut editor = read_smiles("CC=C=CC").unwrap().to_editor();
+        let statement =
+            state_coordinate_stereo(&mut editor, &pentadiene_positions(c5), Default::default())
+                .unwrap();
+        let stated = editor.finish().unwrap();
+        match expected {
+            Some(expected) => {
+                assert_eq!(statement.created_elements().len(), 1, "{c5:?}");
+                assert_eq!(canonical(&stated), canonical(&molecule(expected)), "{c5:?}");
+            }
+            None => assert_eq!(stated.stereo_elements().count(), 0, "{c5:?}"),
+        }
+    }
+    // A stored configuration the coordinates contradict is inverted.
+    let mut editor = read_smiles("CC=[C@]=CC").unwrap().to_editor();
+    let statement = state_coordinate_stereo(
+        &mut editor,
+        &pentadiene_positions(Point3::new(2.0, 0.0, 1.1)),
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(statement.inverted_elements().len(), 1);
+    assert_eq!(
+        canonical(&editor.finish().unwrap()),
+        canonical(&molecule("CC=[C@@]=CC"))
+    );
+}
+
+#[test]
+fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
+    let positions = |c6_y: f64| {
+        test_positions(vec![
+            Point3::new(-2.0, 1.1, 0.0),
+            Point3::new(-1.3, 0.0, 0.0),
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.3, 0.0, 0.0),
+            Point3::new(2.6, 0.0, 0.0),
+            Point3::new(3.3, c6_y, 0.0),
+        ])
+    };
+    for (c6_y, expected) in [(1.1, Some(r"C/C=C=C=C\C")), (-1.1, Some("C/C=C=C=C/C"))] {
+        let mut editor = read_smiles("CC=C=C=CC").unwrap().to_editor();
+        state_coordinate_stereo(&mut editor, &positions(c6_y), Default::default()).unwrap();
+        let stated = editor.finish().unwrap();
+        assert_eq!(
+            canonical(&stated),
+            canonical(&molecule(expected.unwrap())),
+            "{c6_y}"
+        );
+    }
+    // A carrier along the axis gives nothing.
+    let mut editor = read_smiles("CC=C=C=CC").unwrap().to_editor();
+    let mut points = (0..6)
+        .map(|index| Point3::new(1.3 * index as f64, 0.0, 0.0))
+        .collect::<Vec<_>>();
+    points[5] = Point3::new(7.8, 1.0e-4, 0.0);
+    state_coordinate_stereo(&mut editor, &test_positions(points), Default::default()).unwrap();
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+}
+
+#[test]
+fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
+    let source = molecule("CC=[C@]=CC");
+    // A chain bond made single leaves no allene.
+    let mut editor = source.to_editor();
+    let bond = source.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    editor.set_bond_order(bond, BondOrder::Single).unwrap();
+    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    // An end's hydrogen made a methyl repeats a substituent.
+    let mut editor = source.to_editor();
+    let carbon = editor.add_atom(carbon_atom()).unwrap();
+    editor
+        .add_bond(AtomId::new(1), carbon, BondOrder::Single)
+        .unwrap();
+    let edited = editor.finish().unwrap();
+    assert_eq!(
+        edited.stereo_elements().count(),
+        0,
+        "{}",
+        canonical(&edited)
+    );
+    // An ethyl in place of a methyl keeps the axis.
+    let mut editor = source.to_editor();
+    let carbon = editor.add_atom(carbon_atom()).unwrap();
+    editor
+        .add_bond(AtomId::new(4), carbon, BondOrder::Single)
+        .unwrap();
+    assert_eq!(editor.take_pruned_stereo_elements(), []);
+    let edited = editor.finish().unwrap();
+    assert_eq!(allenes(&edited).len(), 1);
+    // An end's single bond made double lengthens the chain to a butatriene.
+    let mut editor = source.to_editor();
+    let bond = source.bond_between(AtomId::new(0), AtomId::new(1)).unwrap();
+    editor.set_bond_order(bond, BondOrder::Double).unwrap();
+    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+    // Removing the middle atom ends the chain.
+    let mut editor = source.to_editor();
+    editor.delete_atom(AtomId::new(2)).unwrap();
+    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+    // A hexatriene's middle bond made single leaves two alkenes without
+    // stereo.
+    let triene = molecule(r"C/C=C=C=C\C");
+    let mut editor = triene.to_editor();
+    let bond = triene.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    editor.set_bond_order(bond, BondOrder::Single).unwrap();
+    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+}
+
+#[test]
+fn a_structure_instance_takes_allene_stereo_stated_from_its_coordinates() {
+    let positions = pentadiene_positions(Point3::new(2.0, 0.0, 1.1));
+    let structure = Structure::from_molecule(read_smiles("CC=C=CC").unwrap(), &positions).unwrap();
+    let instance = structure.topology().instances().next().unwrap().id();
+    let mut draft = structure
+        .topology()
+        .instance(instance)
+        .unwrap()
+        .molecule()
+        .to_editor();
+    state_coordinate_stereo(&mut draft, &positions, Default::default()).unwrap();
+    let stated = draft.finish().unwrap();
+    let mut editor = structure.to_editor();
+    editor
+        .replace_source_instance_stereo_from(instance, &stated)
+        .unwrap();
+    let edited = editor.finish().unwrap();
+    let molecule = edited.topology().instance(instance).unwrap().molecule();
+    assert_eq!(allenes(molecule).len(), 1);
+    assert_eq!(
+        canonical(molecule),
+        canonical(&self::molecule("CC=[C@@]=CC"))
+    );
+}

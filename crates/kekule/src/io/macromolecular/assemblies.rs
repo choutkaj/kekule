@@ -441,11 +441,13 @@ fn stereo_outside(
     lost
 }
 
-/// A tetrahedral center, or the two atoms of a double bond or axis.
+/// A tetrahedral center, the two atoms of a double bond or axis, or the
+/// ends and the center of a cumulene.
 fn stereo_focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomId> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
         StereoElementKind::DoubleBond(stereo) => vec![stereo.left, stereo.right],
+        StereoElementKind::Allene(stereo) => vec![stereo.left, stereo.center, stereo.right],
         StereoElementKind::Axis(stereo) => molecule
             .bond(stereo.axis)
             .map(|bond| vec![bond.a(), bond.b()])
@@ -458,6 +460,7 @@ fn stereo_carriers(element: &StereoElement) -> Vec<AtomId> {
     let carriers: &[StereoCarrier] = match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => &stereo.carriers,
         StereoElementKind::DoubleBond(stereo) => &[stereo.left_carrier, stereo.right_carrier],
+        StereoElementKind::Allene(stereo) => &[stereo.left_carrier, stereo.right_carrier],
         StereoElementKind::Axis(stereo) => &stereo.carriers,
     };
     carriers

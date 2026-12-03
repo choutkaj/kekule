@@ -22,7 +22,7 @@ mod mancude;
 use mancude::{cip_mancude_atoms, MancudeAtom};
 
 use assignment::{
-    assign_cip_element, axis_descriptor_from_ranked, axis_endpoint_carriers,
+    allene_end_carriers, assign_cip_element, axis_descriptor_from_ranked, axis_endpoint_carriers,
     axis_reference_carriers, double_bond_descriptor_from_ranked, element_is_finally_nonstereogenic,
     rank_carrier_signatures, rank_tetrahedral_signatures_with_rule6, set_stereo_descriptor,
     tetrahedral_descriptor_from_ranked, CipElementAssignment,
@@ -1246,14 +1246,11 @@ fn collect_auxiliary_occurrences_from_molecule(
             }
             let is_focus = match &stereo_element.kind {
                 StereoElementKind::Tetrahedral(stereo) => stereo.center == *atom,
-                StereoElementKind::DoubleBond(stereo) => {
-                    auxiliary_bond_occurrence(graph, node_index, stereo.left, stereo.right)
-                }
-                StereoElementKind::Axis(stereo) => {
-                    let Some(bond) = mol.bond(stereo.axis) else {
+                kind => {
+                    let Some(chain) = stereo_chain(mol, kind) else {
                         continue;
                     };
-                    auxiliary_bond_occurrence(graph, node_index, bond.a(), bond.b())
+                    auxiliary_bond_occurrence(graph, node_index, &chain)
                 }
             };
             if is_focus {
@@ -1271,13 +1268,38 @@ fn collect_auxiliary_occurrences_from_molecule(
     occurrences
 }
 
-fn auxiliary_bond_occurrence(
-    graph: &AuxiliaryGraph,
-    node: usize,
-    left: AtomId,
-    right: AtomId,
-) -> bool {
-    let Some((left_node, right_node)) = auxiliary_bond_nodes(graph, node, left, right) else {
+/// The atoms from the first end of a double-bond, cumulene, allene or axis
+/// element to its second: the bond's endpoints, or the cumulated chain.
+fn stereo_chain(mol: &Molecule, kind: &StereoElementKind) -> Option<Vec<AtomId>> {
+    let (bond, left, right) = match kind {
+        StereoElementKind::Tetrahedral(_) => return None,
+        StereoElementKind::Axis(stereo) => {
+            let (left, right) = mol.bond(stereo.axis)?.endpoints();
+            return Some(vec![left, right]);
+        }
+        StereoElementKind::DoubleBond(stereo) => {
+            if mol.bond(stereo.bond)?.connects(stereo.left, stereo.right) {
+                return Some(vec![stereo.left, stereo.right]);
+            }
+            (stereo.bond, stereo.left, stereo.right)
+        }
+        StereoElementKind::Allene(stereo) => (
+            mol.incident_bonds(stereo.center)?.next()?.0,
+            stereo.left,
+            stereo.right,
+        ),
+    };
+    let mut chain = mol.cumulated_chain(bond)?;
+    if chain.first() == Some(&right) {
+        chain.reverse();
+    }
+    (chain.first() == Some(&left) && chain.last() == Some(&right)).then_some(chain)
+}
+
+/// Whether `node` holds the end of `chain` nearer the root, where a
+/// double-bond, cumulene or axis descriptor stands in the graph.
+fn auxiliary_bond_occurrence(graph: &AuxiliaryGraph, node: usize, chain: &[AtomId]) -> bool {
+    let Some((left_node, right_node)) = auxiliary_bond_nodes(graph, node, chain) else {
         return false;
     };
     graph.nodes[node].depth
@@ -1286,11 +1308,13 @@ fn auxiliary_bond_occurrence(
             .min(graph.nodes[right_node].depth)
 }
 
+/// The nodes of `chain`'s first and last atoms when `node` holds one of them
+/// and the graph follows the chain from it, through parents or children, to
+/// the other.
 fn auxiliary_bond_nodes(
     graph: &AuxiliaryGraph,
     node: usize,
-    left: AtomId,
-    right: AtomId,
+    chain: &[AtomId],
 ) -> Option<(usize, usize)> {
     let LigandNode::Atom {
         atom,
@@ -1300,20 +1324,31 @@ fn auxiliary_bond_nodes(
     else {
         return None;
     };
-    let other_atom = if atom == left {
-        right
-    } else if atom == right {
-        left
-    } else {
+    let (first, last) = (*chain.first()?, *chain.last()?);
+    let forward = atom == first;
+    if !forward && atom != last {
         return None;
-    };
-    let other_node = graph.nodes[node].parent.into_iter().chain(graph.nodes[node].children.iter().copied()).find(|other| {
-        matches!(graph.nodes[*other].node, LigandNode::Atom { atom, duplicate: None, .. } if atom == other_atom)
-    })?;
-    Some(if atom == left {
-        (node, other_node)
+    }
+    let mut current = node;
+    let steps: Vec<AtomId> = if forward {
+        chain[1..].to_vec()
     } else {
-        (other_node, node)
+        chain[..chain.len() - 1].iter().rev().copied().collect()
+    };
+    for next in steps {
+        current = graph.nodes[current]
+            .parent
+            .into_iter()
+            .chain(graph.nodes[current].children.iter().copied())
+            .find(|other| {
+                matches!(graph.nodes[*other].node,
+                    LigandNode::Atom { atom, duplicate: None, .. } if atom == next)
+            })?;
+    }
+    Some(if forward {
+        (node, current)
+    } else {
+        (current, node)
     })
 }
 
@@ -1413,15 +1448,23 @@ fn auxiliary_bond_descriptor(
     node: usize,
     kind: &StereoElementKind,
 ) -> CipResult<StereoDescriptor> {
-    let (left, right, left_reference, right_reference, left_carriers, right_carriers) = match kind {
+    let (left_reference, right_reference, left_carriers, right_carriers) = match kind {
         StereoElementKind::DoubleBond(stereo) => (
-            stereo.left,
-            stereo.right,
             stereo.left_carrier,
             stereo.right_carrier,
             double_bond_endpoint_carriers(context.mol, stereo.left, stereo.right, stereo.bond),
             double_bond_endpoint_carriers(context.mol, stereo.right, stereo.left, stereo.bond),
         ),
+        StereoElementKind::Allene(stereo) => {
+            let [left_carriers, right_carriers] =
+                allene_end_carriers(context.mol, element, stereo)?;
+            (
+                stereo.left_carrier,
+                stereo.right_carrier,
+                left_carriers,
+                right_carriers,
+            )
+        }
         StereoElementKind::Axis(stereo) => {
             let bond = context
                 .mol
@@ -1431,8 +1474,6 @@ fn auxiliary_bond_descriptor(
             let (left_reference, right_reference) =
                 axis_reference_carriers(context.mol, element, stereo, left, right)?;
             (
-                left,
-                right,
                 left_reference,
                 right_reference,
                 axis_endpoint_carriers(context.mol, left, right, stereo.axis),
@@ -1443,7 +1484,8 @@ fn auxiliary_bond_descriptor(
             return Err(CipAssignmentFailure::UnresolvedPriority { element })
         }
     };
-    let (left_node, right_node) = auxiliary_bond_nodes(graph, node, left, right)
+    let (left_node, right_node) = stereo_chain(context.mol, kind)
+        .and_then(|chain| auxiliary_bond_nodes(graph, node, &chain))
         .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
     let rank_endpoint = |root, carriers: Vec<StereoCarrier>| {
         let traversal = AuxiliaryTraversal::new(graph, root);
@@ -1463,15 +1505,16 @@ fn auxiliary_bond_descriptor(
             &left_ranked,
             &right_ranked,
         ),
-        StereoElementKind::Axis(stereo) => axis_descriptor_from_ranked(
-            element,
-            stereo
-                .orientation
-                .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?,
-            (left_reference, right_reference),
-            &left_ranked,
-            &right_ranked,
-        ),
+        StereoElementKind::Axis(AxisStereo { orientation, .. })
+        | StereoElementKind::Allene(AlleneStereo { orientation, .. }) => {
+            axis_descriptor_from_ranked(
+                element,
+                orientation.ok_or(CipAssignmentFailure::UnresolvedPriority { element })?,
+                (left_reference, right_reference),
+                &left_ranked,
+                &right_ranked,
+            )
+        }
         StereoElementKind::Tetrahedral(_) => unreachable!(),
     }
 }

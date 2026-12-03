@@ -154,7 +154,12 @@ pub(super) fn matches_constraint(
                     }
                     _ => None,
                 });
-            let Some(stereo) = stereo else {
+            // A cumulene's configuration relates its ends, not this bond's.
+            let Some(stereo) = stereo.filter(|stereo| {
+                target
+                    .bond(stereo.bond)
+                    .is_some_and(|bond| bond.connects(stereo.left, stereo.right))
+            }) else {
                 return false;
             };
             let Some(actual) = stereo.orientation else {

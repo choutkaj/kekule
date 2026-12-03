@@ -24,6 +24,7 @@ pub(super) fn assign_cip_element(
             assign_double_bond_descriptor(mol, id, stereo, options)
         }
         StereoElementKind::Axis(stereo) => assign_axis_descriptor(mol, id, stereo, options),
+        StereoElementKind::Allene(stereo) => assign_allene_descriptor(mol, id, stereo, options),
     };
     match assignment {
         Ok(descriptor) => CipElementAssignment::Assigned(descriptor),
@@ -180,6 +181,67 @@ fn assign_axis_descriptor(
         &left_ranked,
         &right_ranked,
     )
+}
+
+/// An allene's descriptor (IUPAC 2013, P-93.5.1.1): the substituents of
+/// each end are ranked from that end, with auxiliary descriptors when
+/// constitution ties, and the turn from the higher-ranked near substituent
+/// to the higher-ranked far one names the helix, M or P (m or p when the
+/// ends' orderings are pseudoasymmetric).
+fn assign_allene_descriptor(
+    mol: &Molecule,
+    element: StereoElementId,
+    stereo: &AlleneStereo,
+    options: CipAssignmentOptions,
+) -> CipResult<StereoDescriptor> {
+    let orientation = stereo
+        .orientation
+        .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
+    let [left_carriers, right_carriers] = allene_end_carriers(mol, element, stereo)?;
+    let left_ranked = ranked_carriers(
+        mol,
+        element,
+        stereo.left,
+        &left_carriers,
+        options,
+        true,
+        false,
+    )?;
+    let right_ranked = ranked_carriers(
+        mol,
+        element,
+        stereo.right,
+        &right_carriers,
+        options,
+        true,
+        false,
+    )?;
+    axis_descriptor_from_ranked(
+        element,
+        orientation,
+        (stereo.left_carrier, stereo.right_carrier),
+        &left_ranked,
+        &right_ranked,
+    )
+}
+
+/// The two substituents of each end of an allene's chain, outside the
+/// chain.
+pub(super) fn allene_end_carriers(
+    mol: &Molecule,
+    element: StereoElementId,
+    stereo: &AlleneStereo,
+) -> CipResult<[Vec<StereoCarrier>; 2]> {
+    let [(left, left_inner), (right, right_inner)] = mol
+        .allene_stereo_ends(stereo)
+        .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
+    let carriers = |end, inner| {
+        mol.bond_between(end, inner)
+            .map(|bond| double_bond_endpoint_carriers(mol, end, inner, bond))
+            .filter(|carriers| carriers.len() == 2)
+            .ok_or(CipAssignmentFailure::UnresolvedPriority { element })
+    };
+    Ok([carriers(left, left_inner)?, carriers(right, right_inner)?])
 }
 
 fn ranked_endpoint_relation(
@@ -375,6 +437,24 @@ pub(super) fn element_is_finally_nonstereogenic(
         }
         StereoElementKind::Axis(stereo) => {
             axis_final_tie_is_nonstereogenic(mol, element, stereo, options)
+        }
+        StereoElementKind::Allene(stereo) => {
+            let [left_carriers, right_carriers] = allene_end_carriers(mol, element, stereo)?;
+            Ok(endpoint_final_tie_is_nonstereogenic(
+                mol,
+                element,
+                stereo.left,
+                &left_carriers,
+                options,
+                false,
+            )? || endpoint_final_tie_is_nonstereogenic(
+                mol,
+                element,
+                stereo.right,
+                &right_carriers,
+                options,
+                false,
+            )?)
         }
     }
 }

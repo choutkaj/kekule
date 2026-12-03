@@ -279,15 +279,18 @@ impl MoleculeEditor {
     /// Removes the stereo elements that a bond between `atoms` (added, or
     /// deleted as `bond`) leaves invalid, recording them as pruned.
     ///
-    /// Validity depends only on the neighbors of focus atoms and on
-    /// carrier-focus adjacency, so the edit can invalidate only elements whose
-    /// focus atoms, axis endpoints, focus bond, or carriers include its
-    /// endpoints. Every other element is untouched, valid or not.
+    /// Validity depends only on the neighbors of focus atoms, on
+    /// carrier-focus adjacency and on the cumulated chain between a
+    /// cumulene's or allene's ends, so the edit can invalidate only elements
+    /// whose focus atoms, axis endpoints, focus bond, or carriers include its
+    /// endpoints, and cumulenes and allenes, whose interior atoms they do not
+    /// reference. Every other element is untouched, valid or not.
     pub(super) fn prune_invalid_stereo_at(&mut self, atoms: [AtomId; 2], bond: BondId) {
         let graph = &self.graph;
         let involves = |element: &StereoElement| {
             element.references_bond(bond)
                 || atoms.iter().any(|&atom| element.references_atom(atom))
+                || spans_chain(graph, element)
                 || matches!(&element.kind, StereoElementKind::Axis(axis)
                 if graph.bond(axis.axis).is_some_and(|axis| {
                     atoms.iter().any(|&atom| axis.a() == atom || axis.b() == atom)
@@ -298,6 +301,22 @@ impl MoleculeEditor {
             .filter_map(|(id, element)| {
                 (involves(element) && graph.validate_stereo_element_refs(id, element).is_err())
                     .then_some(id)
+            })
+            .collect::<Vec<_>>();
+        self.remove_pruned_stereo(removed);
+    }
+
+    /// Removes and records the cumulene and allene elements whose chain no
+    /// longer runs between their ends, as after a chain bond's order
+    /// changed.
+    pub(super) fn prune_invalid_cumulenes(&mut self) {
+        let graph = &self.graph;
+        let removed = graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                (spans_chain(graph, element)
+                    && graph.validate_stereo_element_refs(id, element).is_err())
+                .then_some(id)
             })
             .collect::<Vec<_>>();
         self.remove_pruned_stereo(removed);
@@ -339,14 +358,14 @@ impl MoleculeEditor {
     ///   hydrogen; the local candidate rules refuse it with its carriers, as
     ///   a carbinol carbon made a carbonyl or an alkene end made the middle
     ///   of an allene; or the full symmetry analysis proves it degenerate,
-    ///   as the center of hexan-3-ol made pentan-3-ol, however far from it
-    ///   the edit was.
+    ///   as the center of hexan-3-ol made pentan-3-ol, or an atropisomer
+    ///   axis whose ring an element edit makes symmetric, however far from
+    ///   it the edit was.
     ///
     /// An element the rules refused before the edits stays, so an edit never
     /// removes stereo for reasons that have nothing to do with it, and so
     /// does one while the draft's valence cannot be perceived. Elements
-    /// added since the last check, and axes, are left to the checks of graph
-    /// edits. Edits between two checks are not judged one by one, so a
+    /// added since the last check are left to the checks of graph edits. Edits between two checks are not judged one by one, so a
     /// conversion that passes through a state outside the allowed valences,
     /// as a sulfoxide whose S=O bond is made single before the charges that
     /// make it a sulfonium, keeps its stereo when it is complete at the
@@ -543,11 +562,21 @@ impl MoleculeEditor {
                             }
                         }
                     }
-                    StereoElementKind::DoubleBond(stereo) => {
-                        for (end, carrier) in [
-                            (stereo.left, &mut stereo.left_carrier),
-                            (stereo.right, &mut stereo.right_carrier),
-                        ] {
+                    StereoElementKind::DoubleBond(DoubleBondStereo {
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        ..
+                    })
+                    | StereoElementKind::Allene(AlleneStereo {
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        ..
+                    }) => {
+                        for (end, carrier) in [(*left, left_carrier), (*right, right_carrier)] {
                             if *carrier == deleted && single(end) {
                                 *carrier = StereoCarrier::ImplicitHydrogen;
                                 changed = true;
@@ -650,11 +679,21 @@ impl<L: SlotLiveness> Graph<L> {
                     }
                 }
             }
-            StereoElementKind::DoubleBond(stereo) => {
-                for (endpoint, carrier) in [
-                    (stereo.left, stereo.left_carrier),
-                    (stereo.right, stereo.right_carrier),
-                ] {
+            StereoElementKind::DoubleBond(DoubleBondStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | StereoElementKind::Allene(AlleneStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            }) => {
+                for (endpoint, carrier) in [(*left, *left_carrier), (*right, *right_carrier)] {
                     if carrier == StereoCarrier::ImplicitHydrogen
                         && self.carried_implicit_hydrogens(endpoint)? == Some(0)
                     {
@@ -735,14 +774,14 @@ impl<L: SlotLiveness> Graph<L> {
                         order: bond.order,
                     });
                 }
-                if !bond.connects(stereo.left, stereo.right) {
+                let Some([left, right]) = self.double_bond_stereo_ends(stereo) else {
                     return invalid(StereoViolation::DoubleBondFocusMismatch {
                         element: id,
                         bond: stereo.bond,
                         left: stereo.left,
                         right: stereo.right,
                     });
-                }
+                };
                 for (endpoint, carrier) in [
                     (stereo.left, stereo.left_carrier),
                     (stereo.right, stereo.right_carrier),
@@ -756,18 +795,17 @@ impl<L: SlotLiveness> Graph<L> {
                     }
                 }
                 self.validate_stereo_carriers(&[stereo.left_carrier, stereo.right_carrier])?;
-                for (endpoint, other, carrier) in [
-                    (stereo.left, stereo.right, stereo.left_carrier),
-                    (stereo.right, stereo.left, stereo.right_carrier),
-                ] {
-                    if carrier == StereoCarrier::Atom(other) {
+                for ((endpoint, inner), carrier) in
+                    [(left, stereo.left_carrier), (right, stereo.right_carrier)]
+                {
+                    if carrier == StereoCarrier::Atom(inner) {
                         return invalid(StereoViolation::DoubleBondCarrierIsFocusAtom {
                             element: id,
                             endpoint,
-                            carrier: other,
+                            carrier: inner,
                         });
                     }
-                    if !self.carrier_is_adjacent(endpoint, Some(other), carrier)? {
+                    if !self.carrier_is_adjacent(endpoint, Some(inner), carrier)? {
                         return invalid(StereoViolation::DoubleBondCarrierNotAdjacent {
                             element: id,
                             endpoint,
@@ -775,16 +813,63 @@ impl<L: SlotLiveness> Graph<L> {
                         });
                     }
                 }
-                for (endpoint, other) in [(stereo.left, stereo.right), (stereo.right, stereo.left)]
-                {
+                for (endpoint, inner) in [left, right] {
                     let substituent_count = self
                         .require_neighbors(endpoint)?
-                        .filter(|neighbor| *neighbor != other)
+                        .filter(|neighbor| *neighbor != inner)
                         .count();
                     if substituent_count > 2 {
                         return invalid(StereoViolation::DoubleBondEndpointOvercoordinated {
                             element: id,
                             endpoint,
+                            substituent_count,
+                        });
+                    }
+                }
+            }
+            StereoElementKind::Allene(stereo) => {
+                self.require_atom(stereo.center)?;
+                let Some([left, right]) = self.allene_stereo_ends(stereo) else {
+                    return invalid(StereoViolation::AlleneChainMismatch {
+                        element: id,
+                        center: stereo.center,
+                        left: stereo.left,
+                        right: stereo.right,
+                    });
+                };
+                for (endpoint, carrier) in [
+                    (stereo.left, stereo.left_carrier),
+                    (stereo.right, stereo.right_carrier),
+                ] {
+                    if carrier == StereoCarrier::ImplicitLonePair {
+                        return invalid(StereoViolation::UnsupportedAlleneCarrier {
+                            element: id,
+                            end: endpoint,
+                            carrier,
+                        });
+                    }
+                }
+                self.validate_stereo_carriers(&[stereo.left_carrier, stereo.right_carrier])?;
+                for ((end, inner), carrier) in
+                    [(left, stereo.left_carrier), (right, stereo.right_carrier)]
+                {
+                    if !self.carrier_is_adjacent(end, Some(inner), carrier)? {
+                        return invalid(StereoViolation::AlleneCarrierNotAdjacent {
+                            element: id,
+                            end,
+                            carrier,
+                        });
+                    }
+                }
+                for (end, inner) in [left, right] {
+                    let substituent_count = self
+                        .require_neighbors(end)?
+                        .filter(|neighbor| *neighbor != inner)
+                        .count();
+                    if substituent_count > 2 {
+                        return invalid(StereoViolation::AlleneEndOvercoordinated {
+                            element: id,
+                            end,
                             substituent_count,
                         });
                     }
@@ -868,56 +953,88 @@ impl<L: SlotLiveness> Graph<L> {
             }
             StereoElementKind::DoubleBond(stereo) => self.canonicalize_double_bond_stereo(stereo),
             StereoElementKind::Axis(stereo) => self.canonicalize_axis_stereo(stereo),
+            StereoElementKind::Allene(stereo) => self.canonicalize_allene_stereo(stereo),
         }
     }
 
     fn canonicalize_double_bond_stereo(&self, stereo: &mut DoubleBondStereo) {
-        let Some(bond) = self.bond(stereo.bond) else {
+        let Some(ends) = self.double_bond_stereo_ends(stereo) else {
             return;
         };
-        if !bond.connects(stereo.left, stereo.right) {
-            return;
-        }
-
-        let (left, right) = sorted_atom_pair(stereo.left, stereo.right);
-        // Exchanging both endpoint labels and their references preserves the
-        // together/opposite relation; only changing one reference flips it.
-        let (mut left_carrier, mut right_carrier) = if stereo.left == left {
-            (stereo.left_carrier, stereo.right_carrier)
-        } else {
-            (stereo.right_carrier, stereo.left_carrier)
-        };
-        let mut reference_changes = 0;
-        if let Some(canonical) =
-            self.canonical_endpoint_reference(left, right, stereo.bond, left_carrier)
-        {
-            reference_changes += usize::from(canonical != left_carrier);
-            left_carrier = canonical;
-        }
-        if let Some(canonical) =
-            self.canonical_endpoint_reference(right, left, stereo.bond, right_carrier)
-        {
-            reference_changes += usize::from(canonical != right_carrier);
-            right_carrier = canonical;
-        }
-
+        let (left, right, left_carrier, right_carrier, odd) =
+            self.canonical_end_references(ends, None, (stereo.left_carrier, stereo.right_carrier));
         stereo.left = left;
         stereo.right = right;
         stereo.left_carrier = left_carrier;
         stereo.right_carrier = right_carrier;
-        if reference_changes % 2 == 1 {
+        if odd {
             stereo.orientation = stereo.orientation.map(DoubleBondOrientation::inverted);
         }
+    }
+
+    fn canonicalize_allene_stereo(&self, stereo: &mut AlleneStereo) {
+        let Some(ends) = self.allene_stereo_ends(stereo) else {
+            return;
+        };
+        let (left, right, left_carrier, right_carrier, odd) =
+            self.canonical_end_references(ends, None, (stereo.left_carrier, stereo.right_carrier));
+        stereo.left = left;
+        stereo.right = right;
+        stereo.left_carrier = left_carrier;
+        stereo.right_carrier = right_carrier;
+        if odd {
+            stereo.orientation = stereo.orientation.map(AxisOrientation::inverted);
+        }
+    }
+
+    /// The ends of a cis/trans or allene assertion in ascending ID order with
+    /// their canonical references, and whether an odd number of references
+    /// changed. Exchanging both end labels and their references preserves
+    /// both the together/opposite relation and the axial handedness; only
+    /// changing one reference flips either.
+    fn canonical_end_references(
+        &self,
+        [(left, left_inner), (right, right_inner)]: [(AtomId, AtomId); 2],
+        focus: Option<BondId>,
+        (left_carrier, right_carrier): (StereoCarrier, StereoCarrier),
+    ) -> (AtomId, AtomId, StereoCarrier, StereoCarrier, bool) {
+        let (mut first, mut second) = if left <= right {
+            (
+                (left, left_inner, left_carrier),
+                (right, right_inner, right_carrier),
+            )
+        } else {
+            (
+                (right, right_inner, right_carrier),
+                (left, left_inner, left_carrier),
+            )
+        };
+        let mut reference_changes = 0;
+        for (end, inner, carrier) in [&mut first, &mut second] {
+            if let Some(canonical) =
+                self.canonical_endpoint_reference(*end, *inner, focus, *carrier)
+            {
+                reference_changes += usize::from(canonical != *carrier);
+                *carrier = canonical;
+            }
+        }
+        (
+            first.0,
+            second.0,
+            first.2,
+            second.2,
+            reference_changes % 2 == 1,
+        )
     }
 
     fn canonical_endpoint_reference(
         &self,
         endpoint: AtomId,
-        other_endpoint: AtomId,
-        focus: BondId,
+        inner: AtomId,
+        focus: Option<BondId>,
         current: StereoCarrier,
     ) -> Option<StereoCarrier> {
-        let atom_references = self.atom_stereo_references(endpoint, other_endpoint, focus);
+        let atom_references = self.atom_stereo_references(endpoint, inner, focus);
         match current {
             StereoCarrier::Atom(atom) if atom_references.contains(&StereoCarrier::Atom(atom)) => {
                 atom_references.first().copied()
@@ -973,7 +1090,7 @@ impl<L: SlotLiveness> Graph<L> {
         other_endpoint: AtomId,
         axis: BondId,
     ) -> Option<StereoCarrier> {
-        self.atom_stereo_references(endpoint, other_endpoint, axis)
+        self.atom_stereo_references(endpoint, other_endpoint, Some(axis))
             .into_iter()
             .find(|carrier| {
                 matches!(carrier, StereoCarrier::Atom(atom)
@@ -988,7 +1105,7 @@ impl<L: SlotLiveness> Graph<L> {
         axis: BondId,
         carriers: &[StereoCarrier],
     ) -> Option<StereoCarrier> {
-        let references = self.atom_stereo_references(endpoint, other_endpoint, axis);
+        let references = self.atom_stereo_references(endpoint, other_endpoint, Some(axis));
         let matches = carriers
             .iter()
             .copied()
@@ -1005,14 +1122,14 @@ impl<L: SlotLiveness> Graph<L> {
         &self,
         endpoint: AtomId,
         other_endpoint: AtomId,
-        focus: BondId,
+        focus: Option<BondId>,
     ) -> Vec<StereoCarrier> {
         let mut references = self
             .incident_bonds(endpoint)
             .into_iter()
             .flatten()
             .filter_map(|(bond_id, bond)| {
-                if bond_id == focus {
+                if Some(bond_id) == focus {
                     return None;
                 }
                 let atom = bond.other_atom(endpoint);
@@ -1227,4 +1344,17 @@ fn traded(element: &StereoElement, had: StereoCarrier, holds: StereoCarrier) -> 
         }
     }
     element
+}
+
+/// Whether `element` relates the ends of a cumulated chain: an allene, or an
+/// odd cumulene's double-bond element, whose ends its middle bond does not
+/// join. It references neither the chain's other atoms nor its other bonds.
+fn spans_chain<L: SlotLiveness>(graph: &Graph<L>, element: &StereoElement) -> bool {
+    match &element.kind {
+        StereoElementKind::Allene(_) => true,
+        StereoElementKind::DoubleBond(stereo) => graph
+            .bond(stereo.bond)
+            .is_none_or(|bond| !bond.connects(stereo.left, stereo.right)),
+        StereoElementKind::Tetrahedral(_) | StereoElementKind::Axis(_) => false,
+    }
 }

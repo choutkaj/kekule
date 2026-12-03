@@ -146,17 +146,32 @@ pub enum StereoCandidate {
         /// lone pairs.
         carriers: Vec<StereoCarrier>,
     },
-    /// A stereogenic double bond.
+    /// A stereogenic double bond, or an odd cumulene with cis/trans
+    /// stereo, named by its middle bond.
     DoubleBond {
-        /// The double bond.
+        /// The double bond, or the cumulene's middle bond.
         bond: BondId,
-        /// The bond's first endpoint.
+        /// The bond's first endpoint, or the cumulene's first end.
         left: AtomId,
-        /// The bond's second endpoint.
+        /// The bond's second endpoint, or the cumulene's second end.
         right: AtomId,
-        /// One or two carriers on `left`, excluding `right`.
+        /// One or two carriers on `left`, outside the double bond or chain.
         left_carriers: Vec<StereoCarrier>,
-        /// One or two carriers on `right`, excluding `left`.
+        /// One or two carriers on `right`, outside the double bond or chain.
+        right_carriers: Vec<StereoCarrier>,
+    },
+    /// A stereogenic allene or longer even cumulene, an axis named by the
+    /// middle atom of its chain.
+    Allene {
+        /// The middle atom of the cumulated chain.
+        center: AtomId,
+        /// The chain's first end.
+        left: AtomId,
+        /// The chain's second end.
+        right: AtomId,
+        /// The two carriers on `left`, outside the chain.
+        left_carriers: Vec<StereoCarrier>,
+        /// The two carriers on `right`, outside the chain.
         right_carriers: Vec<StereoCarrier>,
     },
 }
@@ -235,7 +250,8 @@ pub enum StereoViolation {
         /// Its order.
         order: BondOrder,
     },
-    /// The stated endpoints are not the endpoints of the focus bond.
+    /// The stated ends are neither the endpoints of the focus bond nor the
+    /// ends of an odd cumulene whose middle bond it is.
     DoubleBondFocusMismatch {
         /// The element.
         element: StereoElementId,
@@ -246,7 +262,8 @@ pub enum StereoViolation {
         /// The stated right endpoint.
         right: AtomId,
     },
-    /// A double-bond carrier is the other endpoint of the focus.
+    /// A double-bond carrier is the other endpoint of the focus, or the next
+    /// atom of the cumulated chain.
     DoubleBondCarrierIsFocusAtom {
         /// The element.
         element: StereoElementId,
@@ -294,6 +311,45 @@ pub enum StereoViolation {
         /// The endpoint.
         endpoint: AtomId,
         /// Its substituents, excluding the other endpoint.
+        substituent_count: usize,
+    },
+    /// The stated ends are not the ends of a cumulated chain with an even
+    /// number of double bonds whose middle atom is the center.
+    AlleneChainMismatch {
+        /// The element.
+        element: StereoElementId,
+        /// The stated center.
+        center: AtomId,
+        /// The stated left end.
+        left: AtomId,
+        /// The stated right end.
+        right: AtomId,
+    },
+    /// An allene carrier is neither an atom nor an implicit hydrogen.
+    UnsupportedAlleneCarrier {
+        /// The element.
+        element: StereoElementId,
+        /// The end.
+        end: AtomId,
+        /// The carrier.
+        carrier: StereoCarrier,
+    },
+    /// An allene atom carrier is not a neighbor of its end outside the chain.
+    AlleneCarrierNotAdjacent {
+        /// The element.
+        element: StereoElementId,
+        /// The end.
+        end: AtomId,
+        /// The carrier.
+        carrier: StereoCarrier,
+    },
+    /// An allene end has more than two substituents.
+    AlleneEndOvercoordinated {
+        /// The element.
+        element: StereoElementId,
+        /// The end.
+        end: AtomId,
+        /// Its substituents, excluding its chain neighbor.
         substituent_count: usize,
     },
     /// An axis carrier is an endpoint of the axis.
@@ -458,7 +514,7 @@ impl fmt::Display for StereoViolation {
                 right,
             } => write!(
                 f,
-                "The endpoints {left} and {right} of {element} are not the atoms of {bond}."
+                "The ends {left} and {right} of {element} are neither the atoms of {bond} nor the ends of a cumulene centered on it."
             ),
             Self::DoubleBondCarrierIsFocusAtom {
                 element,
@@ -466,7 +522,7 @@ impl fmt::Display for StereoViolation {
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier of {endpoint}. It is the other endpoint of the double bond.",
+                "{} lists {carrier} as a carrier of {endpoint}. It is part of the double bond or cumulene.",
                 Capitalized(element)
             ),
             Self::DoubleBondCarrierNotAdjacent {
@@ -502,6 +558,41 @@ impl fmt::Display for StereoViolation {
             } => write!(
                 f,
                 "The endpoint {endpoint} of {element} has {substituent_count} substituents. A double-bond endpoint has at most two."
+            ),
+            Self::AlleneChainMismatch {
+                element,
+                center,
+                left,
+                right,
+            } => write!(
+                f,
+                "The ends {left} and {right} of {element} are not the ends of an allene centered on {center}."
+            ),
+            Self::UnsupportedAlleneCarrier {
+                element,
+                end,
+                carrier,
+            } => write!(
+                f,
+                "{} cannot use {carrier} as a carrier of {end}. Allene carriers are atoms or implicit hydrogens.",
+                Capitalized(element)
+            ),
+            Self::AlleneCarrierNotAdjacent {
+                element,
+                end,
+                carrier,
+            } => write!(
+                f,
+                "{} lists {carrier} as a carrier. It is not a substituent of {end}.",
+                Capitalized(element)
+            ),
+            Self::AlleneEndOvercoordinated {
+                element,
+                end,
+                substituent_count,
+            } => write!(
+                f,
+                "The end {end} of {element} has {substituent_count} substituents. An allene end has at most two."
             ),
             Self::AxisCarrierIsFocusAtom {
                 element,
@@ -796,6 +887,123 @@ fn tetrahedral_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
     candidates
 }
 
+/// The cumulenes with stereo before symmetry analysis: odd ones as
+/// double-bond candidates in the order of their middle bonds, then
+/// allenes in the order of their chains' lowest bonds. See [`cumulene_candidate`].
+fn cumulene_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
+    let mut odd = Vec::new();
+    let mut even = Vec::new();
+    for (bond_id, bond) in mol.bonds() {
+        if bond.order != BondOrder::Double
+            || !(mol.is_cumulated_interior(bond.a()) || mol.is_cumulated_interior(bond.b()))
+        {
+            continue;
+        }
+        let Some(chain) = mol.cumulated_chain(bond_id) else {
+            continue;
+        };
+        // Each chain once: at its lowest bond.
+        let lowest = chain
+            .windows(2)
+            .filter_map(|pair| mol.bond_between(pair[0], pair[1]))
+            .min();
+        if lowest != Some(bond_id) {
+            continue;
+        }
+        match cumulene_candidate(mol, &chain) {
+            Some(candidate @ StereoCandidate::DoubleBond { .. }) => odd.push(candidate),
+            Some(candidate) => even.push(candidate),
+            None => {}
+        }
+    }
+    odd.sort_by_key(|candidate| match candidate {
+        StereoCandidate::DoubleBond { bond, .. } => *bond,
+        _ => unreachable!("odd cumulenes are double-bond candidates"),
+    });
+    odd.extend(even);
+    odd
+}
+
+/// How many atoms a ring through an odd cumulene needs beyond the chain's
+/// own for the cumulene to have E/Z: 14 for a butatriene.
+const ODD_CUMULENE_RING_MARGIN: usize = 10;
+
+/// The candidate a cumulated chain of at least two double bonds gives before
+/// symmetry analysis: carbon chain atoms without hydrogens, charge or
+/// radical electrons, no chain bond aromatic or in a ring smaller than eight
+/// atoms (an allene) or than the chain's atoms plus
+/// [`ODD_CUMULENE_RING_MARGIN`] (an odd cumulene), and exactly two
+/// substituents at each end (an implicit hydrogen
+/// counts), neither end bearing two identical terminal ligands. An odd
+/// cumulene is a double-bond candidate named by its middle bond, an even one
+/// an allene named by its middle atom.
+pub(crate) fn cumulene_candidate(mol: &Molecule, chain: &[AtomId]) -> Option<StereoCandidate> {
+    if chain.len() < 3 {
+        return None;
+    }
+    let last = chain.len() - 1;
+    let interior_supported = chain[1..last].iter().all(|&atom| {
+        mol.atom(atom).is_some_and(|value| {
+            value.element.atomic_number() == 6
+                && value.formal_charge == 0
+                && value.radical.is_none()
+                && atom_hydrogen_count(mol, atom) == 0
+        })
+    });
+    if !interior_supported {
+        return None;
+    }
+    let aromaticity = mol.perception().aromaticity();
+    // A ring holds an allene's ends at right angles from eight atoms on, as
+    // cycloocta-1,2-diene shows. An odd cumulene's E form must bridge the
+    // opposite sides of its straight chain; below the chain's atoms plus
+    // ten, rings are taken to hold only the Z form.
+    let smallest_ring = if last % 2 == 1 {
+        chain.len() + ODD_CUMULENE_RING_MARGIN
+    } else {
+        8
+    };
+    for pair in chain.windows(2) {
+        let bond = mol.bond_between(pair[0], pair[1])?;
+        if aromaticity.is_some_and(|aromaticity| aromaticity.bond_is_aromatic(bond))
+            || super::rings::bond_in_ring_smaller_than(mol, bond, smallest_ring)
+        {
+            return None;
+        }
+    }
+    let first_bond = mol.bond_between(chain[0], chain[1])?;
+    let (left, right) = (chain[0], chain[last]);
+    let carriers = |end: AtomId, other: AtomId| {
+        let carriers = double_bond_endpoint_carriers(mol, end, other, first_bond);
+        let neighbors = mol
+            .neighbors(end)
+            .map_or(usize::MAX, |neighbors| neighbors.count());
+        (carriers.len() == 2
+            && neighbors <= 3
+            && !has_repeated_terminal_ligands(mol, end, &carriers))
+        .then_some(carriers)
+    };
+    let left_carriers = carriers(left, right)?;
+    let right_carriers = carriers(right, left)?;
+    Some(if last % 2 == 1 {
+        StereoCandidate::DoubleBond {
+            bond: mol.bond_between(chain[last / 2], chain[last / 2 + 1])?,
+            left,
+            right,
+            left_carriers,
+            right_carriers,
+        }
+    } else {
+        StereoCandidate::Allene {
+            center: chain[last / 2],
+            left,
+            right,
+            left_carriers,
+            right_carriers,
+        }
+    })
+}
+
 fn double_bond_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for (bond_id, bond) in mol.bonds() {
@@ -839,9 +1047,10 @@ pub(crate) fn locally_eligible_double_bonds(
     let perceived = prepared(mol)?;
     Ok(double_bond_candidates(&perceived)
         .into_iter()
+        .chain(cumulene_candidates(&perceived))
         .filter_map(|candidate| match candidate {
             StereoCandidate::DoubleBond { bond, .. } => Some(bond),
-            StereoCandidate::Tetrahedral { .. } => None,
+            StereoCandidate::Tetrahedral { .. } | StereoCandidate::Allene { .. } => None,
         })
         .collect())
 }
@@ -912,7 +1121,50 @@ fn infer_coordinate_stereo_elements(
     let mut assigned = Vec::new();
     assigned.extend(infer_coordinate_tetrahedral(mol, coordinates, candidates));
     assigned.extend(infer_coordinate_double_bonds(mol, coordinates, candidates));
+    assigned.extend(infer_coordinate_allenes(mol, coordinates, candidates));
     assigned.extend(infer_coordinate_axes(mol, coordinates, axes));
+    assigned
+}
+
+fn infer_coordinate_allenes(
+    mol: &Molecule,
+    coordinates: &dyn AtomPositionSource,
+    candidates: &[StereoCandidate],
+) -> Vec<StereoElement> {
+    let mut assigned = Vec::new();
+    for candidate in candidates {
+        let StereoCandidate::Allene {
+            center,
+            left,
+            right,
+            left_carriers,
+            right_carriers,
+        } = candidate
+        else {
+            continue;
+        };
+        if has_allene_stereo(mol, *center) {
+            continue;
+        }
+        let (Some(left_carrier), Some(right_carrier)) = (
+            first_atom_carrier(left_carriers),
+            first_atom_carrier(right_carriers),
+        ) else {
+            continue;
+        };
+        let mut stereo = AlleneStereo {
+            center: *center,
+            left: *left,
+            right: *right,
+            left_carrier: StereoCarrier::Atom(left_carrier),
+            right_carrier: StereoCarrier::Atom(right_carrier),
+            orientation: None,
+        };
+        stereo.orientation = allene_orientation_at(mol, coordinates, &stereo);
+        if stereo.orientation.is_some() {
+            assigned.push(StereoElement::new(StereoElementKind::Allene(stereo)));
+        }
+    }
     assigned
 }
 
@@ -1036,42 +1288,59 @@ fn stereogenic_axes(
     mol: &Molecule,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoSearchError> {
-    let mut axes = Vec::new();
-    for (axis, bond) in mol.bonds() {
-        if bond.order != BondOrder::Single || has_axis_stereo(mol, axis) {
-            continue;
-        }
-        let (left, right) = bond.endpoints();
-        if !atom_is_atropisomeric_sp2_endpoint(mol, left, atom_hydrogen_count(mol, left))
-            || !atom_is_atropisomeric_sp2_endpoint(mol, right, atom_hydrogen_count(mol, right))
-        {
-            continue;
-        }
-        let (Some(left_carriers), Some(right_carriers)) = (
-            atom_axis_carriers(mol, left, axis),
-            atom_axis_carriers(mol, right, axis),
-        ) else {
-            continue;
-        };
-        if left_carriers.len() != 2 || right_carriers.len() != 2 {
-            continue;
-        }
-        axes.push(StereoCandidate::DoubleBond {
-            bond: axis,
-            left,
-            right,
-            left_carriers: left_carriers.into_iter().map(StereoCarrier::Atom).collect(),
-            right_carriers: right_carriers
-                .into_iter()
-                .map(StereoCarrier::Atom)
-                .collect(),
-        });
+    let axes = mol
+        .bonds()
+        .filter(|&(axis, _)| !has_axis_stereo(mol, axis))
+        .filter_map(|(axis, _)| axis_candidate(mol, axis))
+        .collect();
+    stereogenic_axis_candidates(mol, axes, options)
+}
+
+/// The axis `axis` as a candidate before symmetry analysis, written as a
+/// double-bond candidate on the single bond: both ends trigonal
+/// ([`atom_is_atropisomeric_sp2_endpoint`]) with two atom substituents
+/// besides the axis.
+pub(crate) fn axis_candidate(mol: &Molecule, axis: BondId) -> Option<StereoCandidate> {
+    let bond = mol.bond(axis)?;
+    if bond.order != BondOrder::Single {
+        return None;
     }
+    let (left, right) = bond.endpoints();
+    if !atom_is_atropisomeric_sp2_endpoint(mol, left, atom_hydrogen_count(mol, left))
+        || !atom_is_atropisomeric_sp2_endpoint(mol, right, atom_hydrogen_count(mol, right))
+    {
+        return None;
+    }
+    let left_carriers = atom_axis_carriers(mol, left, axis)?;
+    let right_carriers = atom_axis_carriers(mol, right, axis)?;
+    if left_carriers.len() != 2 || right_carriers.len() != 2 {
+        return None;
+    }
+    Some(StereoCandidate::DoubleBond {
+        bond: axis,
+        left,
+        right,
+        left_carriers: left_carriers.into_iter().map(StereoCarrier::Atom).collect(),
+        right_carriers: right_carriers
+            .into_iter()
+            .map(StereoCarrier::Atom)
+            .collect(),
+    })
+}
+
+/// The axis candidates `axes` ([`axis_candidate`]) the full symmetry
+/// analysis keeps, analyzed with every other candidate of `mol`.
+pub(crate) fn stereogenic_axis_candidates(
+    mol: &Molecule,
+    axes: Vec<StereoCandidate>,
+    options: StereoSearchOptions,
+) -> Result<Vec<StereoCandidate>, StereoSearchError> {
     if axes.is_empty() {
         return Ok(axes);
     }
     let mut sites = tetrahedral_candidates(mol);
     sites.extend(double_bond_candidates(mol));
+    sites.extend(cumulene_candidates(mol));
     sites.extend(axes);
     Ok(symmetry::filter(mol, sites, options)?
         .into_iter()
@@ -1107,6 +1376,10 @@ pub(crate) fn coordinates_contradict(
         StereoElementKind::Axis(stereo) => stereo
             .orientation
             .zip(axis_orientation_at(mol, coordinates, stereo))
+            .is_some_and(|(asserted, observed)| asserted != observed),
+        StereoElementKind::Allene(stereo) => stereo
+            .orientation
+            .zip(allene_orientation_at(mol, coordinates, stereo))
             .is_some_and(|(asserted, observed)| asserted != observed),
     }
 }
@@ -1254,6 +1527,37 @@ pub(crate) fn double_bond_orientation_at<L: SlotLiveness>(
             DoubleBondOrientation::Together
         } else {
             DoubleBondOrientation::Opposite
+        }
+    })
+}
+
+/// The handedness of an allene's carriers in `coordinates`: the one every
+/// pair of substituents across the chain agrees on, each pair read from the
+/// sign of its dihedral angle about the line through the chain's ends. A
+/// substituent other than the end's carrier, like an implicit hydrogen,
+/// reverses its reading. `None` when a pair's dihedral angle lies within
+/// [`STEREO_ANGLE_TOLERANCE_DEGREES`] of 0° or 180°, as in a flat drawing,
+/// or a substituent within that tolerance of the line.
+pub(crate) fn allene_orientation_at<L: SlotLiveness>(
+    mol: &Graph<L>,
+    coordinates: &dyn AtomPositionSource,
+    stereo: &AlleneStereo,
+) -> Option<AxisOrientation> {
+    agreed_reading(
+        mol,
+        coordinates,
+        (stereo.left, stereo.left_carrier),
+        (stereo.right, stereo.right_carrier),
+        |points| {
+            let sine = dihedral_cosine_and_sine(points)?.1;
+            (sine.abs() >= STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin()).then_some(sine > 0.0)
+        },
+    )
+    .map(|clockwise| {
+        if clockwise {
+            AxisOrientation::Clockwise
+        } else {
+            AxisOrientation::CounterClockwise
         }
     })
 }

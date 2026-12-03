@@ -5,6 +5,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use kekule::{
+    math::Point3,
+    structure::Positions,
+    units::{Quantity, ANGSTROM},
+};
+use kekule::{
     molecule::{Atom, AtomId, BondOrder, Element, Molecule, MoleculeEditor},
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
 };
@@ -42,6 +47,77 @@ pub(crate) fn read_molecule(input: &str, directory: &Path) -> Molecule {
     };
     assert_eq!(molecules.len(), 1, "{input} must be one connected molecule");
     molecules.pop().unwrap()
+}
+
+/// Parses and interprets one SMILES record as one molecule. Perception is
+/// not run.
+pub(crate) fn read_smiles(input: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
+    let document = smiles::parse_str(input, Default::default())?;
+    Ok(document.interpret(Default::default())?.into_molecule()?)
+}
+
+/// Like [`read_smiles`], with the interpretation report.
+pub(crate) fn read_smiles_with_report(
+    input: &str,
+) -> Result<(Molecule, smiles::SmilesInterpretationReport), Box<dyn std::error::Error>> {
+    let document = smiles::parse_str(input, Default::default())?;
+    Ok(document.interpret(Default::default())?.into_parts()?)
+}
+
+/// The perceived molecule of one SMILES record.
+pub(crate) fn perceived_smiles(source: &str) -> Molecule {
+    let mut molecule =
+        read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
+    molecule.perceive().unwrap();
+    molecule
+}
+
+/// Positions in angstrom.
+pub(crate) fn positions(points: Vec<Point3>) -> Positions {
+    Positions::new(Quantity::new(points, ANGSTROM)).expect("finite test positions")
+}
+
+/// The CIP descriptors of the perceived `source` in the validation suite's
+/// notation: each at the one-based number of its center, or of both ends of
+/// a double bond, cumulene or allene, in atom order.
+pub(crate) fn cip_atom_labels(source: &str) -> String {
+    let mut molecule = perceived_smiles(source);
+    stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+    let cip = molecule.perception().cip().unwrap();
+    let mut labels = Vec::new();
+    for (id, element) in molecule.stereo_elements() {
+        let Some(descriptor) = cip.cip_descriptor(id) else {
+            continue;
+        };
+        let atoms = match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
+            StereoElementKind::DoubleBond(stereo) => vec![stereo.left, stereo.right],
+            StereoElementKind::Allene(stereo) => vec![stereo.left, stereo.right],
+            other => unimplemented!("support cannot label {other:?}"),
+        };
+        labels.extend(atoms.into_iter().map(|atom| (atom.index() + 1, descriptor)));
+    }
+    labels.sort_by_key(|(atom, _)| *atom);
+    labels
+        .iter()
+        .map(|(atom, descriptor)| format!("{atom}{descriptor}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The descriptors of [`cip_atom_labels`] without their atom numbers,
+/// sorted.
+pub(crate) fn cip_descriptors(source: &str) -> Vec<String> {
+    let mut descriptors = cip_atom_labels(source)
+        .split(' ')
+        .map(|label| {
+            label
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    descriptors.sort();
+    descriptors
 }
 
 /// One row of `fixtures/perception/aromaticity.tsv`.

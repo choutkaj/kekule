@@ -186,8 +186,16 @@ pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
 /// held fixed; these cannot provide a proof based on only part of a relationship.
 /// Exhaustion is an error, never evidence of equivalence or stereogenicity.
 ///
+/// Cumulenes whose chain atoms are carbon with no hydrogens, whose chain
+/// bonds lie in no ring smaller than eight atoms, and whose ends bear two
+/// substituents each, are candidates as double bonds are: an odd number of
+/// cumulated double bonds (butatriene) has cis/trans stereo named by its
+/// middle bond, an even number (allene, pentatetraene) an axis named by its
+/// middle atom.
+///
 /// Candidates are tetrahedral centers in atom order, then double bonds in
-/// bond order.
+/// bond order, then odd cumulenes by middle bond and allenes in the order of
+/// their chains' first bonds.
 ///
 /// # Errors
 ///
@@ -214,6 +222,7 @@ pub fn detect_stereo_candidates(
     let mol = perceived.as_ref();
     let mut candidates = tetrahedral_candidates(mol);
     candidates.extend(double_bond_candidates(mol));
+    candidates.extend(cumulene_candidates(mol));
     super::symmetry::filter(mol, candidates, options)
 }
 
@@ -239,8 +248,9 @@ impl StereoCleanupReport {
     }
 }
 
-/// Removes chemically ineligible or symmetry-degenerate tetrahedral/double-bond
-/// assertions in an explicit, transactional editor operation.
+/// Removes chemically ineligible or symmetry-degenerate tetrahedral,
+/// double-bond and allene assertions in an explicit, transactional editor
+/// operation.
 ///
 /// Surviving assertions retain their carrier ordering and configuration. Group
 /// membership is pruned by the normal checked editor operations. Unsupported
@@ -296,6 +306,10 @@ pub(crate) fn stereo_cleanup_plan(
                 StereoElementKind::DoubleBond(stereo) => candidates.iter().any(|candidate| {
                     matches!(candidate,
                 StereoCandidate::DoubleBond { bond, .. } if *bond == compaction.bond(stereo.bond))
+                }),
+                StereoElementKind::Allene(stereo) => candidates.iter().any(|candidate| {
+                    matches!(candidate,
+                StereoCandidate::Allene { center, .. } if *center == compaction.atom(stereo.center))
                 }),
                 StereoElementKind::Axis(_) => {
                     unclassified_elements.push(id);

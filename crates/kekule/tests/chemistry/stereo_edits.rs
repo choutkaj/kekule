@@ -548,7 +548,7 @@ fn a_carrier_edit_that_repeats_a_terminal_ligand_prunes_the_center() {
 #[test]
 fn an_alkene_end_made_cumulated_loses_its_double_bond_stereo() {
     // (E)-but-2-ene with C1-C2 made double is buta-1,2-diene, an allene
-    // whose stereo this model does not represent.
+    // whose CH2 end leaves it no axial stereo.
     let source = molecule("C/C=C/C");
     let mut editor = source.to_editor();
     let bond = source.bond_between(AtomId::new(0), AtomId::new(1)).unwrap();
@@ -1012,6 +1012,48 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
     let mut editor = inferred.to_editor();
     editor.delete_atom(AtomId::new(2)).unwrap();
     editor.delete_atom(AtomId::new(3)).unwrap();
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+}
+
+#[test]
+fn an_element_edit_that_makes_a_biaryl_ring_symmetric_prunes_its_axis() {
+    // A tetra-ortho-substituted biaryl, F and Cl on one ring and Br and I
+    // on the other: atoms 7 and 8 are the axis ends, atoms 1 and 9 the
+    // carriers, and atom 6 the chlorine.
+    let mut editor = molecule("Fc1cccc(Cl)c1-c1c(Br)cccc1I").into_editor();
+    let axis = editor.bond_between(AtomId::new(7), AtomId::new(8)).unwrap();
+    editor
+        .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
+            axis,
+            carriers: [
+                StereoCarrier::Atom(AtomId::new(1)),
+                StereoCarrier::Atom(AtomId::new(9)),
+            ],
+            orientation: Some(kekule::stereo::AxisOrientation::Clockwise),
+        })))
+        .unwrap();
+    let source = editor.finish().unwrap();
+    // Iodine made chlorine keeps the axis: each ring still has two
+    // different ortho groups.
+    let mut editor = source.to_editor();
+    set_element(&mut editor, 15, "Cl");
+    assert_eq!(editor.take_pruned_stereo_elements(), []);
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 1);
+    // Chlorine made fluorine gives the first ring two fluorines, so the
+    // axis has no configuration left.
+    let mut editor = source.to_editor();
+    set_element(&mut editor, 6, "F");
+    assert_eq!(
+        editor.take_pruned_stereo_elements(),
+        [StereoElementId::new(0)]
+    );
+    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    // An axis bond made double is no axis.
+    let mut editor = source.to_editor();
+    editor.set_bond_order(axis, BondOrder::Double).unwrap();
     assert_eq!(
         editor.take_pruned_stereo_elements(),
         [StereoElementId::new(0)]

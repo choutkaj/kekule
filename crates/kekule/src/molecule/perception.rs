@@ -1194,7 +1194,7 @@ pub(super) fn validate_perception(
                         | StereoDescriptor::SeqCis
                         | StereoDescriptor::SeqTrans
                 ) | (
-                    StereoElementKind::Axis(_),
+                    StereoElementKind::Axis(_) | StereoElementKind::Allene(_),
                     StereoDescriptor::M
                         | StereoDescriptor::P
                         | StereoDescriptor::LowerM

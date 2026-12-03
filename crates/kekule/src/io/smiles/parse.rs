@@ -141,8 +141,11 @@ pub(super) struct SmilesProgram {
     pub(super) atoms: Vec<SmilesProgramAtom>,
     pub(super) bonds: Vec<SmilesProgramBond>,
     pub(super) imported_aromatic_atoms: BTreeSet<usize>,
-    pub(super) tetrahedral: Vec<PendingTetrahedral>,
-    pub(super) tetrahedral_carriers: BTreeMap<usize, Vec<PendingStereoCarrier>>,
+    pub(super) chirality: Vec<PendingChirality>,
+    /// The neighbors of each chiral atom in written order, and of every atom
+    /// when the record has chirality: an allene's `@` reads the neighbor
+    /// orders of its chain's ends.
+    pub(super) neighbor_orders: BTreeMap<usize, Vec<PendingStereoCarrier>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -194,6 +197,15 @@ pub(super) enum SmilesDirectionToken {
 pub(super) enum SmilesChiralityToken {
     At,
     AtAt,
+}
+
+/// The chirality class a bracket atom names: none (`@`, `@@`), tetrahedral
+/// (`@TH1`, `@TH2`) or allene-like (`@AL1`, `@AL2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SmilesChiralityClass {
+    Unstated,
+    Tetrahedral,
+    Allene,
 }
 
 /// One lexical token of the base SMILES and its byte span in the record.
@@ -485,8 +497,9 @@ fn parse_smiles_program(
             usize,
         ),
     >::new();
-    let mut pending_tetrahedral = Vec::<PendingTetrahedral>::new();
+    let mut pending_chirality = Vec::<PendingChirality>::new();
     let mut tetrahedral_carriers = BTreeMap::<usize, Vec<PendingStereoCarrier>>::new();
+    let every_neighbor_order = chars.iter().any(|(_, ch)| *ch == '@');
     let mut component = 0usize;
     let mut previous = SmilesTokenKind::Start;
     let mut cursor = 0;
@@ -721,11 +734,14 @@ fn parse_smiles_program(
                 if aromatic {
                     imported_aromatic_atoms.insert(atom_id);
                 }
-                if let Some(orientation) = chirality {
-                    pending_tetrahedral.push(PendingTetrahedral {
+                if let Some((orientation, class)) = chirality {
+                    pending_chirality.push(PendingChirality {
                         center: atom_id,
                         orientation,
+                        class,
                     });
+                }
+                if chirality.is_some() || every_neighbor_order {
                     tetrahedral_carriers.insert(
                         atom_id,
                         initial_tetrahedral_carriers(current, specified_hydrogens),
@@ -801,6 +817,13 @@ fn parse_smiles_program(
                 });
                 if aromatic {
                     imported_aromatic_atoms.insert(atom_id);
+                }
+                if every_neighbor_order {
+                    // Implicit hydrogens of an organic-subset atom stand where
+                    // a bracket atom states them, right after the previous atom.
+                    let mut carriers = initial_tetrahedral_carriers(current, 0);
+                    carriers.push(PendingStereoCarrier::ImplicitHydrogens);
+                    tetrahedral_carriers.insert(atom_id, carriers);
                 }
                 if let Some(previous) = current {
                     let (token, direction, direction_from, direction_offset) = match pending_bond
@@ -926,8 +949,8 @@ fn parse_smiles_program(
             atoms,
             bonds,
             imported_aromatic_atoms,
-            tetrahedral: pending_tetrahedral,
-            tetrahedral_carriers,
+            chirality: pending_chirality,
+            neighbor_orders: tetrahedral_carriers,
         },
         tokens,
         fragments,
@@ -1060,16 +1083,24 @@ fn resolve_tetrahedral_ring_carrier(
     }
 }
 
+/// A bracket atom's `@` or `@@`: tetrahedral, or an allene's at its middle
+/// atom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct PendingTetrahedral {
+pub(super) struct PendingChirality {
     pub(super) center: usize,
     pub(super) orientation: SmilesChiralityToken,
+    pub(super) class: SmilesChiralityClass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PendingStereoCarrier {
     Resolved(SmilesStereoCarrier),
-    Ring { label: usize, component: usize },
+    Ring {
+        label: usize,
+        component: usize,
+    },
+    /// Where the implicit hydrogens of an organic-subset atom stand.
+    ImplicitHydrogens,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1187,10 +1218,13 @@ fn parse_organic_atom(
     ))
 }
 
+/// A bracket atom's `@` or `@@` and the class it names.
+type BracketChirality = Option<(SmilesChiralityToken, SmilesChiralityClass)>;
+
 fn parse_bracket_atom(
     chars: &[(usize, char)],
     cursor: usize,
-) -> Result<(SmilesAtomSyntax, bool, Option<SmilesChiralityToken>, usize), FormatError> {
+) -> Result<(SmilesAtomSyntax, bool, BracketChirality, usize), FormatError> {
     let start = chars[cursor].0;
     let mut end = cursor + 1;
     while end < chars.len() && chars[end].1 != ']' {
@@ -1283,17 +1317,39 @@ fn parse_bracket_atom(
             b'@' if !saw_chirality && !saw_hydrogen && !saw_charge && !saw_map => {
                 saw_chirality = true;
                 index += 1;
+                let classes = [
+                    (
+                        &b"TH1"[..],
+                        SmilesChiralityToken::At,
+                        SmilesChiralityClass::Tetrahedral,
+                    ),
+                    (
+                        b"TH2",
+                        SmilesChiralityToken::AtAt,
+                        SmilesChiralityClass::Tetrahedral,
+                    ),
+                    (
+                        b"AL1",
+                        SmilesChiralityToken::At,
+                        SmilesChiralityClass::Allene,
+                    ),
+                    (
+                        b"AL2",
+                        SmilesChiralityToken::AtAt,
+                        SmilesChiralityClass::Allene,
+                    ),
+                ];
                 chirality = if bytes.get(index) == Some(&b'@') {
                     index += 1;
-                    Some(SmilesChiralityToken::AtAt)
-                } else if bytes[index..].starts_with(b"TH1") {
-                    index += 3;
-                    Some(SmilesChiralityToken::At)
-                } else if bytes[index..].starts_with(b"TH2") {
-                    index += 3;
-                    Some(SmilesChiralityToken::AtAt)
+                    Some((SmilesChiralityToken::AtAt, SmilesChiralityClass::Unstated))
+                } else if let Some((name, orientation, class)) = classes
+                    .into_iter()
+                    .find(|(name, _, _)| bytes[index..].starts_with(name))
+                {
+                    index += name.len();
+                    Some((orientation, class))
                 } else {
-                    Some(SmilesChiralityToken::At)
+                    Some((SmilesChiralityToken::At, SmilesChiralityClass::Unstated))
                 };
             }
             b'H' if !saw_hydrogen && !saw_charge && !saw_map => {

@@ -45,8 +45,8 @@ pub enum SmilesCxFieldKind {
         /// The group's member atoms.
         atoms: Vec<usize>,
     },
-    /// `r`: tetrahedral centers outside stereo groups share one relative
-    /// configuration.
+    /// `r`: tetrahedral centers and allenes outside stereo groups share one
+    /// relative configuration.
     RelativeConfiguration,
     /// A field Kekule does not interpret, as written.
     Unsupported(String),
@@ -400,10 +400,11 @@ impl CxFeatures {
         if let Some(offset) = relative {
             // Enhanced groups take precedence over the legacy chiral flag.
             // Preserve the common relative configuration of the remaining
-            // tetrahedral assertions, without asserting a pure or racemic sample.
+            // tetrahedral and allene assertions, without asserting a pure or
+            // racemic sample.
             let atoms = document
                 .program
-                .tetrahedral
+                .chirality
                 .iter()
                 .map(|stereo| stereo.center)
                 .filter(|atom| !grouped_atoms.contains(atom))
@@ -452,6 +453,7 @@ pub(super) fn install_stereo_groups(
         .stereo_elements()
         .filter_map(|(id, element)| match &element.kind {
             StereoElementKind::Tetrahedral(stereo) => Some((stereo.center, id)),
+            StereoElementKind::Allene(stereo) => Some((stereo.center, id)),
             _ => None,
         })
         .collect::<BTreeMap<_, _>>();
@@ -468,7 +470,7 @@ pub(super) fn install_stereo_groups(
                             DiagnosticKind::Chemistry,
                             group.offset,
                             format!(
-                                "CXSMILES stereo group atom index {source} is not a tetrahedral stereocenter."
+                                "CXSMILES stereo group atom index {source} is not a tetrahedral stereocenter or the middle atom of an allene."
                             ),
                         )
                     })

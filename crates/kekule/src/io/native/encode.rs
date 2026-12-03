@@ -557,6 +557,21 @@ impl<W: Write> Encoder<'_, W> {
                     })
                 })
             }
+            StereoElementKind::Allene(stereo) => {
+                self.u8(3)?;
+                self.entry(|e| {
+                    e.u32(stereo.center.raw())?;
+                    e.u32(stereo.left.raw())?;
+                    e.u32(stereo.right.raw())?;
+                    e.carrier(stereo.left_carrier)?;
+                    e.carrier(stereo.right_carrier)?;
+                    e.u8(match stereo.orientation {
+                        None => 0,
+                        Some(AxisOrientation::Clockwise) => 1,
+                        Some(AxisOrientation::CounterClockwise) => 2,
+                    })
+                })
+            }
             StereoElementKind::Axis(stereo) => {
                 self.u8(2)?;
                 self.entry(|e| {

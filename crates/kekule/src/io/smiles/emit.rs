@@ -21,11 +21,12 @@ impl Emission {
         let centers: BTreeMap<_, _> = mol
             .stereo_elements()
             .filter_map(|(id, e)| {
-                if let StereoElementKind::Tetrahedral(s) = &e.kind {
-                    indices.get(&s.center).map(|&i| (id, i))
-                } else {
-                    None
-                }
+                let center = match &e.kind {
+                    StereoElementKind::Tetrahedral(s) => s.center,
+                    StereoElementKind::Allene(s) => s.center,
+                    _ => return None,
+                };
+                indices.get(&center).map(|&i| (id, i))
             })
             .collect();
         let groups = mol
@@ -176,10 +177,11 @@ pub(super) fn validate_groups(mol: &Molecule) -> Result<(), FormatError> {
         for member in &group.members {
             if !matches!(
                 mol.stereo_element(*member).map(|s| &s.kind),
-                Some(StereoElementKind::Tetrahedral(_))
+                Some(StereoElementKind::Tetrahedral(_) | StereoElementKind::Allene(_))
             ) {
-                return Err(SMILES_WRITE
-                    .unsupported("CXSMILES stereo groups can hold only tetrahedral stereo."));
+                return Err(SMILES_WRITE.unsupported(
+                    "CXSMILES stereo groups can hold only tetrahedral and allene stereo.",
+                ));
             }
         }
     }

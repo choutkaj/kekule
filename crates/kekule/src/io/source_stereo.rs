@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{
-    atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint, compute_ring_membership,
-    coordinates_are_planar, double_bond_geometry_is_supported, tetrahedral_orientation_from_points,
-    RingMembership, StereoValidationError,
+    allene_orientation_at, atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint,
+    compute_ring_membership, coordinates_are_planar, double_bond_geometry_is_supported,
+    tetrahedral_orientation_from_points, RingMembership, StereoValidationError,
 };
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
@@ -63,6 +63,15 @@ pub(crate) fn normalize_source_stereo(
     let mut issues = Vec::new();
     let mut used_marks = Vec::<BondId>::new();
     let mut several_axes = BTreeSet::<BondId>::new();
+    // A wedge from an allene's end marks the allene, not an axis to the
+    // end's other substituent.
+    let allene_elements = assemble_allene_wedges(
+        molecule,
+        geometry,
+        source_marks,
+        &mut warnings,
+        &mut used_marks,
+    );
     let axis_elements = assemble_atropisomeric_axes(
         molecule,
         geometry,
@@ -79,6 +88,7 @@ pub(crate) fn normalize_source_stereo(
         &mut warnings,
         &mut used_marks,
     );
+    planned_elements.extend(allene_elements);
     planned_elements.extend(axis_elements);
     planned_elements.extend(assemble_unknown_double_bonds(
         molecule,
@@ -105,7 +115,6 @@ pub(crate) fn normalize_source_stereo(
         &mut issues,
         &mut warnings,
     );
-    report_cumulene_directional_marks(molecule, source_marks, &mut issues);
     if !issues.is_empty() {
         return Err(SourceStereoNormalizationError { issues });
     }
@@ -132,7 +141,8 @@ pub(crate) fn normalize_source_stereo(
 }
 
 /// Whether interpretation keeps a decoded or asserted source stereo element.
-/// `e_z_double_bonds` names the double bonds that can have E/Z: those
+/// `e_z_double_bonds` names the double bonds and odd cumulenes' middle bonds
+/// that can have E/Z: those
 /// [`locally_eligible_double_bonds`](crate::algorithms::locally_eligible_double_bonds)
 /// gives, so neither an aromatic bond nor one whose endpoint bears two
 /// identical terminal ligands. No conformation's coordinates specify a
@@ -186,12 +196,13 @@ pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph
     })
 }
 
-/// Removes from `editor` and `created` every specified tetrahedral or
-/// double-bond configuration a source asserts where the molecule has no
-/// stereocenter or stereogenic double bond, by the rules of
+/// Removes from `editor` and `created` every specified tetrahedral,
+/// double-bond, cumulene or allene configuration a source asserts where the
+/// molecule has no stereocenter, stereogenic double bond or cumulene, by the
+/// rules of
 /// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates):
 /// a phosphate phosphorus, an inverting nitrogen, a norbornane bridgehead, a
-/// double bond with two equivalent substituents at one end. Such a
+/// double bond or allene with two equivalent substituents at one end. Such a
 /// configuration describes nothing, and keeping it would give one molecule
 /// several descriptors and canonical SMILES. Unknown configurations, axes
 /// and centers outside the stereo model stay, and so does every assertion
@@ -204,7 +215,8 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
     let specified = |element: &StereoElement| match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => stereo.orientation.is_some(),
         StereoElementKind::DoubleBond(stereo) => stereo.orientation.is_some(),
-        _ => false,
+        StereoElementKind::Allene(stereo) => stereo.orientation.is_some(),
+        StereoElementKind::Axis(_) => false,
     };
     if !editor
         .stereo_elements()
@@ -298,7 +310,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
                     projected.insert(
                         stereo.bond,
                         MolfileStereoBondProjection {
-                            from: stereo.left,
+                            from: bond_start(molecule, stereo.bond)?,
                             kind: SourceStereoBondMarkKind::DoubleBondEither,
                         },
                     );
@@ -369,6 +381,9 @@ pub(crate) fn project_molfile_stereo_bond_marks(
                     StereoElementKind::Axis(stereo) => {
                         format!("axial stereo at {}", stereo.axis)
                     }
+                    StereoElementKind::Allene(stereo) => {
+                        format!("allene stereo at {}", stereo.center)
+                    }
                 };
                 return Err(MOLFILE_WRITE.unsupported(format!(
                     "The specified {focus} contradicts the written coordinates."
@@ -377,6 +392,10 @@ pub(crate) fn project_molfile_stereo_bond_marks(
             if matches!(&target.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
             {
                 return Err(MOLFILE_WRITE.unsupported("The specified double-bond stereo does not match the written coordinates, or its geometry is degenerate."));
+            }
+            if matches!(&target.kind, StereoElementKind::Allene(stereo) if stereo.orientation.is_some())
+            {
+                return Err(MOLFILE_WRITE.unsupported("No wedge at the ends of the allene sets its specified stereo in the written coordinates, or its geometry is degenerate."));
             }
             return Err(MOLFILE_WRITE.unsupported(format!("Molfile cannot encode {element}.")));
         };
@@ -411,6 +430,18 @@ pub(crate) fn project_molfile_stereo_bond_marks(
         return Err(MOLFILE_WRITE.unsupported("Molfile bond marks cannot keep all stereo of the molecule together."));
     }
     Ok(projected)
+}
+
+/// The first atom of `bond`, from which a mark on the whole bond is written.
+fn bond_start(molecule: &Molecule, bond: BondId) -> Result<AtomId, FormatError> {
+    Ok(molecule
+        .require_bond(bond)
+        .map_err(|error| {
+            MOLFILE_WRITE
+                .invalid_structure("The molecule is inconsistent.")
+                .with_source(error)
+        })?
+        .a())
 }
 
 /// Coordinates seen as a drawing: the xy projection, z dropped.
@@ -543,20 +574,46 @@ fn molfile_projection_candidates<L: SlotLiveness>(
                 })
                 .collect())
         }
-        StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_none() => Ok(vec![(
-            stereo.bond,
-            MolfileStereoBondProjection {
-                from: stereo.left,
-                kind: SourceStereoBondMarkKind::DoubleBondEither,
-            },
-        )]),
-        StereoElementKind::DoubleBond(stereo) => Ok(vec![(
-            stereo.bond,
-            MolfileStereoBondProjection {
-                from: stereo.left,
-                kind: SourceStereoBondMarkKind::MolfileDoubleBondGeometry,
-            },
-        )]),
+        StereoElementKind::Allene(stereo) => {
+            let kinds = match stereo.orientation {
+                Some(_) => vec![
+                    SourceStereoBondMarkKind::WedgeUp,
+                    SourceStereoBondMarkKind::WedgeDown,
+                ],
+                None => vec![SourceStereoBondMarkKind::WedgeEither],
+            };
+            let ends = molecule.allene_stereo_ends(stereo).ok_or_else(|| {
+                MOLFILE_WRITE.invalid_structure("The allene stereo names no allene.")
+            })?;
+            Ok(ends
+                .into_iter()
+                .flat_map(|end| {
+                    allene_end_substituents(molecule, end)
+                        .into_iter()
+                        .map(move |(bond, _)| (end.0, bond))
+                })
+                .flat_map(|(from, bond)| {
+                    kinds
+                        .iter()
+                        .copied()
+                        .map(move |kind| (bond, MolfileStereoBondProjection { from, kind }))
+                })
+                .collect())
+        }
+        StereoElementKind::DoubleBond(stereo) => {
+            let from = molecule
+                .bond(stereo.bond)
+                .ok_or_else(|| MOLFILE_WRITE.invalid_structure("The molecule is inconsistent."))?
+                .a();
+            let kind = match stereo.orientation {
+                Some(_) => SourceStereoBondMarkKind::MolfileDoubleBondGeometry,
+                None => SourceStereoBondMarkKind::DoubleBondEither,
+            };
+            Ok(vec![(
+                stereo.bond,
+                MolfileStereoBondProjection { from, kind },
+            )])
+        }
     }
 }
 
@@ -950,6 +1007,220 @@ fn four_coordinate_drawing_orientation(
     })
 }
 
+/// The single bonds from an allene's or cumulene's end to its substituents,
+/// with the substituents, for an end given with its chain neighbor.
+fn allene_end_substituents<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    (end, inner): (AtomId, AtomId),
+) -> Vec<(BondId, AtomId)> {
+    molecule
+        .incident_bonds(end)
+        .into_iter()
+        .flatten()
+        .filter(|(_, bond)| bond.order == BondOrder::Single)
+        .map(|(id, bond)| (id, bond.other_atom(end)))
+        .filter(|(_, atom)| *atom != inner)
+        .collect()
+}
+
+/// Allene configurations from wedge, hash and wavy marks drawn from an end
+/// of the chain to one of its substituents. In a flat drawing a wedge lifts
+/// its substituent toward the viewer and the end's other substituent away,
+/// while the far end's substituents stay in the plane; in a conformation the
+/// coordinates decide. Redundant marks must agree, else a warning names the
+/// allene and none is read. A wavy mark makes the configuration unknown.
+fn assemble_allene_wedges<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    geometry: Option<&dyn AtomPositionSource>,
+    source_marks: &[SourceStereoBondMark],
+    warnings: &mut Vec<NormalizationWarning>,
+    used_marks: &mut Vec<BondId>,
+) -> Vec<StereoElement> {
+    let mut assembled = Vec::new();
+    for (center, _) in molecule.atoms() {
+        let Some(ends) = molecule.allene_chain_ends(center) else {
+            continue;
+        };
+        let substituents = ends.map(|end| allene_end_substituents(molecule, end));
+        let marks = source_marks_in_bond_order(source_marks)
+            .into_iter()
+            .filter(|mark| {
+                matches!(
+                    mark.kind,
+                    SourceStereoBondMarkKind::WedgeUp
+                        | SourceStereoBondMarkKind::WedgeDown
+                        | SourceStereoBondMarkKind::WedgeEither
+                ) && !used_marks.contains(&mark.bond)
+            })
+            .filter_map(|mark| {
+                ends.iter()
+                    .zip(&substituents)
+                    .find_map(|(end, substituents)| {
+                        let (_, marked) = substituents
+                            .iter()
+                            .find(|(bond, _)| mark.from == end.0 && *bond == mark.bond)?;
+                        Some((mark, end.0, *marked))
+                    })
+            })
+            .collect::<Vec<_>>();
+        if marks.is_empty() {
+            continue;
+        }
+        if has_allene_stereo(molecule, center) {
+            used_marks.extend(marks.iter().map(|(mark, _, _)| mark.bond));
+            continue;
+        }
+        let reference = |substituents: &[(BondId, AtomId)]| {
+            (substituents.len() <= 2)
+                .then(|| substituents.iter().map(|(_, atom)| *atom).min())
+                .flatten()
+        };
+        let (Some(left_reference), Some(right_reference)) =
+            (reference(&substituents[0]), reference(&substituents[1]))
+        else {
+            continue;
+        };
+        used_marks.extend(marks.iter().map(|(mark, _, _)| mark.bond));
+        let mut stereo = AlleneStereo {
+            center,
+            left: ends[0].0,
+            right: ends[1].0,
+            left_carrier: StereoCarrier::Atom(left_reference),
+            right_carrier: StereoCarrier::Atom(right_reference),
+            orientation: None,
+        };
+        if !marks
+            .iter()
+            .any(|(mark, _, _)| mark.kind == SourceStereoBondMarkKind::WedgeEither)
+        {
+            let readings = marks
+                .iter()
+                .map(|(mark, end, marked)| {
+                    allene_wedge_orientation(molecule, geometry, &stereo, *end, *marked, mark.kind)
+                })
+                .collect::<Option<Vec<_>>>();
+            match readings {
+                Some(readings) if readings.windows(2).all(|pair| pair[0] == pair[1]) => {
+                    stereo.orientation = Some(readings[0]);
+                }
+                _ => {
+                    warnings.push(NormalizationWarning::AmbiguousAlleneWedgeMarks {
+                        center,
+                        mark_count: marks.len(),
+                    });
+                    continue;
+                }
+            }
+        }
+        assembled.push(StereoElement::new(StereoElementKind::Allene(stereo)));
+    }
+    assembled
+}
+
+/// The handedness one wedge or hash from `end` to `marked` gives an allene.
+/// A flat drawing, all its atoms at one z, is lifted out of the plane at the
+/// marked end; other coordinates are read as they are.
+fn allene_wedge_orientation<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    geometry: Option<&dyn AtomPositionSource>,
+    stereo: &AlleneStereo,
+    end: AtomId,
+    marked: AtomId,
+    kind: SourceStereoBondMarkKind,
+) -> Option<AxisOrientation> {
+    let coordinates = geometry?;
+    let toward_viewer = match kind {
+        SourceStereoBondMarkKind::WedgeUp => 1.0,
+        SourceStereoBondMarkKind::WedgeDown => -1.0,
+        _ => return None,
+    };
+    let ends = molecule.allene_stereo_ends(stereo)?;
+    let mut atoms = vec![stereo.left, stereo.right];
+    for end in ends {
+        atoms.extend(
+            allene_end_substituents(molecule, end)
+                .into_iter()
+                .map(|(_, atom)| atom),
+        );
+    }
+    let points = atoms
+        .iter()
+        .map(|atom| coordinates.position_value(*atom))
+        .collect::<Option<Vec<_>>>()?;
+    if points.iter().any(|point| point.z != points[0].z) {
+        return allene_orientation_at(molecule, coordinates, stereo);
+    }
+    let end_point = coordinates.position_value(end)?;
+    let inner = ends.iter().find(|(atom, _)| *atom == end)?.1;
+    let mut lifted = BTreeMap::new();
+    for (_, substituent) in allene_end_substituents(molecule, (end, inner)) {
+        let mut point = coordinates.position_value(substituent)?;
+        let length = (point - end_point).norm();
+        let side = if substituent == marked { 1.0 } else { -1.0 };
+        point.z += side * toward_viewer * length;
+        lifted.insert(substituent, point);
+    }
+    allene_orientation_at(
+        molecule,
+        &LiftedPositions {
+            base: coordinates,
+            lifted,
+        },
+        stereo,
+    )
+}
+
+/// Coordinates with some atoms moved.
+struct LiftedPositions<'a> {
+    base: &'a dyn AtomPositionSource,
+    lifted: BTreeMap<AtomId, Point3>,
+}
+
+impl AtomPositionSource for LiftedPositions<'_> {
+    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+        self.lifted
+            .get(&atom)
+            .copied()
+            .or_else(|| self.base.position_value(atom))
+    }
+}
+
+/// The focus a bond of a cumulated chain of at least two double bonds
+/// belongs to: an odd cumulene's middle bond or an allene's middle atom,
+/// each with the chain's ends and their chain neighbors.
+enum CumuleneFocus {
+    Odd(BondId, [(AtomId, AtomId); 2]),
+    Allene(AtomId, [(AtomId, AtomId); 2]),
+}
+
+fn cumulene_focus<L: SlotLiveness>(molecule: &Graph<L>, bond: BondId) -> Option<CumuleneFocus> {
+    let chain = molecule.cumulated_chain(bond)?;
+    if chain.len() < 3 {
+        return None;
+    }
+    let middle = chain.len() / 2;
+    if chain.len() % 2 == 1 {
+        let center = chain[middle];
+        return Some(CumuleneFocus::Allene(
+            center,
+            molecule.allene_chain_ends(center)?,
+        ));
+    }
+    let focus = molecule.bond_between(chain[middle - 1], chain[middle])?;
+    Some(CumuleneFocus::Odd(
+        focus,
+        molecule.odd_cumulene_ends(focus)?,
+    ))
+}
+
+/// The middle bonds of the odd cumulenes, with their ends.
+fn odd_cumulenes<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<(BondId, [(AtomId, AtomId); 2])> {
+    molecule
+        .bonds()
+        .filter_map(|(bond, _)| Some((bond, molecule.odd_cumulene_ends(bond)?)))
+        .collect()
+}
+
 fn assemble_atropisomeric_axes<L: SlotLiveness>(
     molecule: &Graph<L>,
     geometry: Option<&dyn AtomPositionSource>,
@@ -1250,6 +1521,51 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
             },
         )));
     }
+    // Marks at the ends of an odd cumulene pair as they do across a double
+    // bond: the chain is straight, so its ends' substituents lie in one
+    // plane, cis or trans.
+    for (middle, [(left, left_inner), (right, right_inner)]) in odd_cumulenes(molecule) {
+        let (Some(left_bond), Some(right_bond)) = (
+            molecule.bond_between(left, left_inner),
+            molecule.bond_between(right, right_inner),
+        ) else {
+            continue;
+        };
+        let left_marks = directional_marks_for_endpoint(molecule, source_marks, left, left_bond);
+        let right_marks = directional_marks_for_endpoint(molecule, source_marks, right, right_bond);
+        if has_double_bond_stereo(molecule, middle) {
+            used_marks.extend(left_marks.iter().map(|mark| mark.bond));
+            used_marks.extend(right_marks.iter().map(|mark| mark.bond));
+            continue;
+        }
+        let Some(left_mark) =
+            select_directional_mark(molecule, left, right, left_bond, &left_marks, issues)
+        else {
+            continue;
+        };
+        let Some(right_mark) =
+            select_directional_mark(molecule, right, left, right_bond, &right_marks, issues)
+        else {
+            continue;
+        };
+        let orientation = if left_mark.direction == right_mark.direction {
+            DoubleBondOrientation::Together
+        } else {
+            DoubleBondOrientation::Opposite
+        };
+        used_marks.extend(left_marks.iter().map(|mark| mark.bond));
+        used_marks.extend(right_marks.iter().map(|mark| mark.bond));
+        assembled.push(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond: middle,
+                left,
+                right,
+                left_carrier: StereoCarrier::Atom(left_mark.carrier),
+                right_carrier: StereoCarrier::Atom(right_mark.carrier),
+                orientation: Some(orientation),
+            },
+        )));
+    }
     assembled
 }
 
@@ -1259,6 +1575,7 @@ fn assemble_unknown_double_bonds<L: SlotLiveness>(
     used_marks: &mut Vec<BondId>,
 ) -> Vec<StereoElement> {
     let mut assembled = Vec::new();
+    let mut cumulenes = BTreeSet::new();
     for mark in source_marks_in_bond_order(source_marks) {
         if mark.kind != SourceStereoBondMarkKind::DoubleBondEither {
             continue;
@@ -1267,6 +1584,53 @@ fn assemble_unknown_double_bonds<L: SlotLiveness>(
             continue;
         };
         if bond.order != BondOrder::Double {
+            continue;
+        }
+        // A crossed bond anywhere in a cumulated chain leaves the chain's
+        // configuration unknown.
+        if let Some(focus) = cumulene_focus(molecule, mark.bond) {
+            let (ends, asserted, key) = match focus {
+                CumuleneFocus::Odd(middle, ends) => {
+                    (ends, has_double_bond_stereo(molecule, middle), ends[0].0)
+                }
+                CumuleneFocus::Allene(center, ends) => {
+                    (ends, has_allene_stereo(molecule, center), ends[0].0)
+                }
+            };
+            if asserted || !cumulenes.insert(key) {
+                used_marks.push(mark.bond);
+                continue;
+            }
+            let carrier = |(end, inner): (AtomId, AtomId)| {
+                let bond = molecule.bond_between(end, inner)?;
+                source_double_bond_endpoint_carriers(molecule, end, inner, bond)
+                    .into_iter()
+                    .next()
+            };
+            let (Some(left_carrier), Some(right_carrier)) = (carrier(ends[0]), carrier(ends[1]))
+            else {
+                continue;
+            };
+            used_marks.push(mark.bond);
+            let (left, right) = (ends[0].0, ends[1].0);
+            assembled.push(StereoElement::new(match focus {
+                CumuleneFocus::Odd(middle, _) => StereoElementKind::DoubleBond(DoubleBondStereo {
+                    bond: middle,
+                    left,
+                    right,
+                    left_carrier,
+                    right_carrier,
+                    orientation: None,
+                }),
+                CumuleneFocus::Allene(center, _) => StereoElementKind::Allene(AlleneStereo {
+                    center,
+                    left,
+                    right,
+                    left_carrier,
+                    right_carrier,
+                    orientation: None,
+                }),
+            }));
             continue;
         }
         if has_double_bond_stereo(molecule, mark.bond) {
@@ -1332,15 +1696,34 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
         };
         if !double_bond_geometry_is_supported(molecule, mark.bond, bond)
             || has_double_bond_stereo(molecule, mark.bond)
-            || crossed.contains(&mark.bond)
         {
             continue;
         }
-        let (left, right) = bond.endpoints();
-        let explicit_carrier = |endpoint, other| {
+        // An odd cumulene's drawing sets its configuration as a double
+        // bond's does, read across the chain from end to end.
+        let (ends, chain) = match molecule.odd_cumulene_ends(mark.bond) {
+            Some(ends) => (
+                ends,
+                molecule.cumulated_chain(mark.bond).unwrap_or_default(),
+            ),
+            None => (
+                [(bond.a(), bond.b()), (bond.b(), bond.a())],
+                vec![bond.a(), bond.b()],
+            ),
+        };
+        if chain.windows(2).any(|pair| {
+            molecule
+                .bond_between(pair[0], pair[1])
+                .is_some_and(|bond| crossed.contains(&bond))
+        }) {
+            continue;
+        }
+        let [(left, _), (right, _)] = ends;
+        let explicit_carrier = |(endpoint, inner): (AtomId, AtomId)| {
+            let focus = molecule.bond_between(endpoint, inner)?;
             let neighbors = molecule
                 .incident_bonds(endpoint)?
-                .filter(|(id, _)| *id != mark.bond)
+                .filter(|(id, _)| *id != focus)
                 .collect::<Vec<_>>();
             if neighbors.len() > 2
                 || neighbors
@@ -1349,7 +1732,7 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
             {
                 return None;
             }
-            source_double_bond_endpoint_carriers(molecule, endpoint, other, mark.bond)
+            source_double_bond_endpoint_carriers(molecule, endpoint, inner, focus)
                 .into_iter()
                 .find_map(|carrier| match carrier {
                     StereoCarrier::Atom(atom) => Some(atom),
@@ -1357,7 +1740,7 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
                 })
         };
         let (Some(left_carrier), Some(right_carrier)) =
-            (explicit_carrier(left, right), explicit_carrier(right, left))
+            (explicit_carrier(ends[0]), explicit_carrier(ends[1]))
         else {
             continue;
         };
@@ -1548,120 +1931,6 @@ fn report_unassembled_source_marks<L: SlotLiveness>(
             }
         }
     }
-}
-
-/// Directional marks at both ends of a cumulene with an odd number of
-/// cumulated double bonds (a butatriene or longer) assert its cis/trans
-/// configuration, which no represented geometry holds: an issue each. An
-/// end with two identical terminal substituents has no cis/trans; its marks
-/// stay unpaired.
-fn report_cumulene_directional_marks<L: SlotLiveness>(
-    molecule: &Graph<L>,
-    source_marks: &[SourceStereoBondMark],
-    issues: &mut Vec<SourceStereoNormalizationIssue>,
-) {
-    let has_directional_mark = |atom: AtomId| {
-        molecule
-            .incident_bonds(atom)
-            .into_iter()
-            .flatten()
-            .any(|(bond_id, bond)| {
-                bond.order == BondOrder::Single
-                    && source_marks.iter().any(|mark| {
-                        mark.bond == bond_id
-                            && matches!(
-                                mark.kind,
-                                SourceStereoBondMarkKind::DirectionalUp
-                                    | SourceStereoBondMarkKind::DirectionalDown
-                            )
-                    })
-            })
-    };
-    for (first, _) in molecule.atoms() {
-        let Some((last, double_bonds)) = cumulene_from(molecule, first) else {
-            continue;
-        };
-        if first < last
-            && double_bonds % 2 == 1
-            && has_directional_mark(first)
-            && has_directional_mark(last)
-            && !has_identical_terminal_substituents(molecule, first)
-            && !has_identical_terminal_substituents(molecule, last)
-        {
-            issues.push(SourceStereoNormalizationIssue::CumuleneStereo { first, last });
-        }
-    }
-}
-
-/// Whether a cumulene end bears two identical terminal substituents, such as
-/// the methyls of `C/C(C)=C=C=C/C`. Atom maps are annotations, not chemistry.
-fn has_identical_terminal_substituents<L: SlotLiveness>(molecule: &Graph<L>, end: AtomId) -> bool {
-    let substituents = molecule
-        .incident_bonds(end)
-        .into_iter()
-        .flatten()
-        .filter(|(_, bond)| bond.order == BondOrder::Single)
-        .map(|(_, bond)| bond.other_atom(end))
-        .collect::<Vec<_>>();
-    let [first, second] = substituents[..] else {
-        return false;
-    };
-    let terminal = |atom: AtomId| {
-        molecule
-            .neighbors(atom)
-            .is_some_and(|neighbors| neighbors.count() == 1)
-    };
-    let unmapped = |atom: AtomId| {
-        molecule.atom(atom).map(|atom| Atom {
-            atom_map: None,
-            ..atom.clone()
-        })
-    };
-    terminal(first)
-        && terminal(second)
-        && unmapped(first).is_some_and(|atom| Some(atom) == unmapped(second))
-}
-
-/// The far end of the cumulene that `end` starts and its number of double
-/// bonds, when `end` has one double bond to an atom with two.
-fn cumulene_from<L: SlotLiveness>(molecule: &Graph<L>, end: AtomId) -> Option<(AtomId, usize)> {
-    let double_partners = |atom: AtomId| {
-        molecule
-            .incident_bonds(atom)
-            .into_iter()
-            .flatten()
-            .filter(|(_, bond)| bond.order == BondOrder::Double)
-            .map(move |(_, bond)| bond.other_atom(atom))
-            .collect::<Vec<_>>()
-    };
-    let [mut current] = double_partners(end)[..] else {
-        return None;
-    };
-    let mut previous = end;
-    let mut double_bonds = 1;
-    loop {
-        let partners = double_partners(current);
-        let degree = molecule
-            .incident_bonds(current)
-            .into_iter()
-            .flatten()
-            .count();
-        if partners.len() != 2 || degree != 2 {
-            break;
-        }
-        let next = if partners[0] == previous {
-            partners[1]
-        } else {
-            partners[0]
-        };
-        if next == end {
-            return None;
-        }
-        previous = current;
-        current = next;
-        double_bonds += 1;
-    }
-    (double_bonds >= 2 && double_partners(current).len() == 1).then_some((current, double_bonds))
 }
 
 /// Why the stereo an unassembled wedge marks cannot be represented, or

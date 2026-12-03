@@ -18,15 +18,16 @@ use crate::molecule::{
     MoleculeEditor, SlotLiveness,
 };
 use crate::stereo::{
-    StereoCarrier, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation,
-    TetrahedralStereo,
+    AlleneStereo, AxisOrientation, StereoCarrier, StereoElement, StereoElementId,
+    StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::topology::{InstanceAtomId, Topology, TopologyBuildError, TopologyBuilder};
 
 use super::cx::{CxFeatures, CxStereoGroup, SmilesCxField};
 use super::parse::{
-    PendingStereoCarrier, PendingTetrahedral, SmilesAtomSyntax, SmilesBondToken,
-    SmilesChiralityToken, SmilesDirectionToken, SmilesDocument, SmilesProgram, SmilesStereoCarrier,
+    PendingChirality, PendingStereoCarrier, SmilesAtomSyntax, SmilesBondToken,
+    SmilesChiralityClass, SmilesChiralityToken, SmilesDirectionToken, SmilesDocument,
+    SmilesProgram, SmilesStereoCarrier,
 };
 
 /// Policy for SMILES interpretation.
@@ -126,6 +127,7 @@ pub struct SmilesInterpretationReport {
     created_stereo_elements: Vec<StereoElementId>,
     omitted_tetrahedral_stereo: Vec<AtomId>,
     omitted_double_bond_stereo: Vec<BondId>,
+    omitted_allene_stereo: Vec<AtomId>,
     unpaired_directional_bonds: Vec<BondId>,
 }
 
@@ -164,12 +166,23 @@ impl SmilesInterpretationReport {
     /// configuration the bond cannot have: the bond is aromatic, or an
     /// endpoint bears two equivalent substituents, as the methyls of
     /// `C/C(C)=C/C` or the ring branches of ethylidenecyclohexane
-    /// (`C/C=C1/CCCCC1`) do. No
+    /// (`C/C=C1/CCCCC1`) do. An odd cumulene, such as a butatriene, is named
+    /// by its middle bond. No
     /// conformation's coordinates state such a configuration, so the
     /// molecule omits it, as Molfile interpretation omits one its coordinates
     /// give; the marks stay in the [`SmilesDocument`].
     pub fn omitted_double_bond_stereo(&self) -> &[BondId] {
         &self.omitted_double_bond_stereo
+    }
+
+    /// Middle atoms of allenes, in atom order, whose `@` or `@@` asserts a
+    /// configuration the allene cannot have: an end bears two equivalent
+    /// substituents, as the methyls of 3-methylbuta-1,2-diene
+    /// (`C[CH]=[C@]=C(C)C`) do, or the chain lies in a ring of fewer than
+    /// eight atoms. The molecule omits the configuration; the mark stays in
+    /// the [`SmilesDocument`].
+    pub fn omitted_allene_stereo(&self) -> &[AtomId] {
+        &self.omitted_allene_stereo
     }
 
     /// Bonds, in bond order, whose `/` or `\` has no partner mark across a
@@ -415,9 +428,9 @@ fn interpret_document(
     for (index, bond) in document.program.bonds.iter().enumerate() {
         programs[bond.component].bonds.push(index);
     }
-    for pending in &document.program.tetrahedral {
+    for pending in &document.program.chirality {
         programs[document.program.atoms[pending.center].component]
-            .tetrahedral
+            .chirality
             .push(*pending);
     }
     for group in &cx.groups {
@@ -498,7 +511,7 @@ fn fragment_source_span(
 struct ComponentProgram {
     atoms: Vec<usize>,
     bonds: Vec<usize>,
-    tetrahedral: Vec<PendingTetrahedral>,
+    chirality: Vec<PendingChirality>,
     groups: Vec<CxStereoGroup>,
 }
 
@@ -620,11 +633,11 @@ fn interpret_smiles_program_component(
         }
     }
 
-    add_smiles_tetrahedral_elements(
+    let mut omitted_allene_stereo = add_smiles_chirality_elements(
         &mut editor,
         &source_to_atom,
-        &component.tetrahedral,
-        &program.tetrahedral_carriers,
+        &component.chirality,
+        program,
         end_offset,
     )?;
     let mut publication_report = canonicalize_molecule_for_publication(
@@ -664,7 +677,8 @@ fn interpret_smiles_program_component(
                 omitted_tetrahedral_stereo.push(stereo.center)
             }
             StereoElementKind::DoubleBond(stereo) => omitted_double_bond_stereo.push(stereo.bond),
-            _ => {}
+            StereoElementKind::Allene(stereo) => omitted_allene_stereo.push(stereo.center),
+            StereoElementKind::Axis(_) => {}
         }
     }
     let (molecule, ids) = editor.finish_with_correspondence().map_err(|error| {
@@ -709,6 +723,14 @@ fn interpret_smiles_program_component(
         })
         .collect::<Vec<_>>();
     omitted_tetrahedral_stereo.sort_unstable();
+    let mut omitted_allene_stereo = omitted_allene_stereo
+        .into_iter()
+        .map(|atom| {
+            ids.atom(atom)
+                .expect("interpreted atoms survive publication")
+        })
+        .collect::<Vec<_>>();
+    omitted_allene_stereo.sort_unstable();
     let mut unpaired_directional_bonds = unpaired_directional_bonds
         .into_iter()
         .map(|bond| {
@@ -725,6 +747,7 @@ fn interpret_smiles_program_component(
             created_stereo_elements,
             omitted_tetrahedral_stereo,
             omitted_double_bond_stereo,
+            omitted_allene_stereo,
             unpaired_directional_bonds,
         },
     ))
@@ -877,22 +900,72 @@ fn add_smiles_bond(
     })
 }
 
-fn add_smiles_tetrahedral_elements(
+/// Adds the tetrahedral and allene elements of the `@` and `@@` marks, and
+/// returns the middle atoms of the allenes whose marks no configuration can
+/// hold, as an end with two hydrogens.
+///
+/// An allene's mark follows OpenSMILES: the neighbors of the end written
+/// first, in the order its own `@` would list them, then those of the other
+/// end, each without its chain neighbor, `@` turning anticlockwise from the
+/// second neighbor to the third, seen from the first, as at a tetrahedral
+/// center.
+fn add_smiles_chirality_elements(
     editor: &mut MoleculeEditor,
     source_to_atom: &BTreeMap<usize, AtomId>,
-    centers: &[PendingTetrahedral],
-    carriers_by_center: &BTreeMap<usize, Vec<PendingStereoCarrier>>,
+    centers: &[PendingChirality],
+    program: &SmilesProgram,
     offset: usize,
-) -> Result<(), FormatError> {
+) -> Result<Vec<AtomId>, FormatError> {
+    let mut omitted = Vec::new();
     for pending in centers {
         let Some(&center) = source_to_atom.get(&pending.center) else {
             continue;
         };
+        let atom_offset = program.atoms[pending.center].span.start;
+        match (pending.class, editor.graph().allene_chain_ends(center)) {
+            (SmilesChiralityClass::Allene, None) => {
+                return Err(interpret_error(
+                    DiagnosticKind::Chemistry,
+                    atom_offset,
+                    "The atom has allene chirality but is not the middle atom of an allene.",
+                ));
+            }
+            (SmilesChiralityClass::Tetrahedral, Some(_)) => {
+                return Err(interpret_error(
+                    DiagnosticKind::Chemistry,
+                    atom_offset,
+                    "The middle atom of an allene has tetrahedral chirality. Write @ or @AL1.",
+                ));
+            }
+            (_, Some(ends)) => {
+                if !add_smiles_allene_element(
+                    editor,
+                    source_to_atom,
+                    program,
+                    pending,
+                    center,
+                    ends,
+                    atom_offset,
+                )? {
+                    omitted.push(center);
+                }
+                continue;
+            }
+            (_, None) if editor.graph().is_cumulated_interior(center) => {
+                return Err(interpret_error(
+                    DiagnosticKind::Chemistry,
+                    atom_offset,
+                    "The atom has chirality inside a chain of cumulated double bonds, but it is not the middle atom of an allene.",
+                ));
+            }
+            (_, None) => {}
+        }
         let carriers = resolve_smiles_tetrahedral_carriers(
             editor.graph(),
             center,
             source_to_atom,
-            carriers_by_center
+            program
+                .neighbor_orders
                 .get(&pending.center)
                 .cloned()
                 .unwrap_or_default(),
@@ -928,7 +1001,107 @@ fn add_smiles_tetrahedral_elements(
                 .with_source(error)
             })?;
     }
-    Ok(())
+    Ok(omitted)
+}
+
+/// Adds the allene element of the mark `pending` at `center`, or returns
+/// false when an end has not two distinct substituents to carry it.
+fn add_smiles_allene_element(
+    editor: &mut MoleculeEditor,
+    source_to_atom: &BTreeMap<usize, AtomId>,
+    program: &SmilesProgram,
+    pending: &PendingChirality,
+    center: AtomId,
+    ends: [(AtomId, AtomId); 2],
+    offset: usize,
+) -> Result<bool, FormatError> {
+    let mut lists = Vec::with_capacity(2);
+    for (end, inner) in ends {
+        let source = source_to_atom
+            .iter()
+            .find_map(|(source, atom)| (*atom == end).then_some(*source))
+            .expect("interpreted atoms have source atoms");
+        let mut carriers = Vec::new();
+        for carrier in program
+            .neighbor_orders
+            .get(&source)
+            .cloned()
+            .unwrap_or_default()
+        {
+            match carrier {
+                PendingStereoCarrier::Resolved(SmilesStereoCarrier::Atom(neighbor)) => {
+                    let neighbor = source_to_atom.get(&neighbor).copied().ok_or_else(|| {
+                        interpret_error(
+                            DiagnosticKind::Chemistry,
+                            offset,
+                            "A neighbor of the allene is outside its component.",
+                        )
+                    })?;
+                    carriers.push(StereoCarrier::Atom(neighbor));
+                }
+                PendingStereoCarrier::Resolved(SmilesStereoCarrier::ImplicitHydrogen) => {
+                    carriers.push(StereoCarrier::ImplicitHydrogen);
+                }
+                PendingStereoCarrier::ImplicitHydrogens => {
+                    let graph = editor.graph();
+                    let atom = graph.atom(end).expect("allene ends are live");
+                    let count = crate::algorithms::rdkit_inferred_hydrogen_count(graph, end, atom);
+                    carriers.extend((0..count).map(|_| StereoCarrier::ImplicitHydrogen));
+                }
+                PendingStereoCarrier::Ring { .. } => {
+                    return Err(interpret_error(
+                        DiagnosticKind::Chemistry,
+                        offset,
+                        "A ring bond neighbor of the allene is not resolved.",
+                    ));
+                }
+            }
+        }
+        carriers.retain(|carrier| *carrier != StereoCarrier::Atom(inner));
+        lists.push((source, end, carriers));
+    }
+    lists.sort_by_key(|(source, _, _)| *source);
+    if lists
+        .iter()
+        .any(|(_, _, carriers)| carriers.len() != 2 || carriers[0] == carriers[1])
+    {
+        return Ok(false);
+    }
+    // `@` is clockwise about the chain for the first neighbors of the two
+    // ends; an implicit hydrogen hands the reference to its partner.
+    let mut orientation = match pending.orientation {
+        SmilesChiralityToken::At => AxisOrientation::Clockwise,
+        SmilesChiralityToken::AtAt => AxisOrientation::CounterClockwise,
+    };
+    let reference = |carriers: &[StereoCarrier]| match carriers[0] {
+        StereoCarrier::Atom(_) => (carriers[0], false),
+        _ => (carriers[1], true),
+    };
+    let (left_carrier, left_swapped) = reference(&lists[0].2);
+    let (right_carrier, right_swapped) = reference(&lists[1].2);
+    if left_swapped != right_swapped {
+        orientation = orientation.inverted();
+    }
+    editor
+        .add_stereo_element(StereoElement::new(StereoElementKind::Allene(
+            AlleneStereo {
+                center,
+                left: lists[0].1,
+                right: lists[1].1,
+                left_carrier,
+                right_carrier,
+                orientation: Some(orientation),
+            },
+        )))
+        .map_err(|error| {
+            interpret_error(
+                DiagnosticKind::Chemistry,
+                offset,
+                "Cannot add the allene stereo.",
+            )
+            .with_source(error)
+        })?;
+    Ok(true)
 }
 
 fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
@@ -960,6 +1133,9 @@ fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
                 offset,
                 "A ring bond neighbor of the stereocenter is not resolved.".to_owned(),
             )),
+            PendingStereoCarrier::ImplicitHydrogens => {
+                unreachable!("a chiral atom is a bracket atom, whose hydrogens are stated")
+            }
         })
         .collect::<Result<Vec<_>, _>>()?;
     if carriers.len() == 3 && smiles_tetrahedral_center_can_have_lone_pair(mol, center) {

@@ -294,7 +294,7 @@ fn canonical_atom_style(mol: &Molecule) -> CanonicalAtomStyle {
                     .map(|aromaticity| aromaticity.atom_is_aromatic(value.center))
                     == Some(true)
             }
-            StereoElementKind::Axis(_) => false,
+            StereoElementKind::Axis(_) | StereoElementKind::Allene(_) => false,
         })
     {
         CanonicalAtomStyle::StoredKekule

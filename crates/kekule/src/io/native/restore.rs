@@ -83,17 +83,26 @@ pub(crate) enum Violation {
         bond: BondId,
         order: BondOrder,
     },
-    /// A double-bond element's focus atoms are not its bond's ends.
+    /// A double-bond element's focus atoms are neither its bond's ends nor
+    /// the ends of the odd cumulene whose middle bond it is.
     FocusNotBondEnds {
         element: StereoElementId,
         bond: BondId,
+    },
+    /// An allene element's center is not the middle atom of a cumulated
+    /// chain with an even number of double bonds whose ends are its focus
+    /// atoms.
+    NotAlleneCenter {
+        element: StereoElementId,
+        center: AtomId,
     },
     /// A double-bond carrier is a lone pair.
     LonePairCarrier {
         element: StereoElementId,
         endpoint: AtomId,
     },
-    /// A double-bond carrier is the other focus atom.
+    /// A double-bond, cumulene or allene carrier is the other focus atom
+    /// or in the cumulated chain.
     CarrierIsFocus {
         element: StereoElementId,
         endpoint: AtomId,
@@ -264,14 +273,19 @@ impl fmt::Display for Violation {
             ),
             Self::FocusNotBondEnds { element, bond } => write!(
                 f,
-                "The focus atoms of {element} are not the ends of {bond}."
+                "The focus atoms of {element} are not the ends of {bond} or of the cumulene around it."
+            ),
+            Self::NotAlleneCenter { element, center } => write!(
+                f,
+                "{} of {element} is not the middle atom of an allene whose ends are the focus atoms.",
+                Capitalized(center)
             ),
             Self::LonePairCarrier { element, endpoint } => {
                 write!(f, "The carrier of {endpoint} in {element} is a lone pair.")
             }
             Self::CarrierIsFocus { element, endpoint } => write!(
                 f,
-                "The carrier of {endpoint} in {element} is the other focus atom."
+                "The carrier of {endpoint} in {element} is on the double bond or cumulated chain."
             ),
             Self::CarrierNotOnEndpoint {
                 element,
@@ -551,6 +565,41 @@ fn check_element(
         }
         Ok(())
     };
+    // The ends of a double bond, cumulene or allene, each with its
+    // neighbor toward the other end and its carrier.
+    let check_ends = |element, ends: [(AtomId, AtomId, StereoCarrier); 2]| {
+        for (endpoint, _, carrier) in ends {
+            if carrier == StereoCarrier::ImplicitLonePair {
+                return Err(Violation::LonePairCarrier { element, endpoint });
+            }
+        }
+        carrier_atoms(&[ends[0].2, ends[1].2])?;
+        for (endpoint, inner, carrier) in ends {
+            if let StereoCarrier::Atom(carrier_atom) = carrier {
+                if carrier_atom == inner {
+                    return Err(Violation::CarrierIsFocus { element, endpoint });
+                }
+                if !bonded(endpoint, carrier_atom) {
+                    return Err(Violation::CarrierNotOnEndpoint {
+                        element,
+                        endpoint,
+                        carrier,
+                    });
+                }
+            }
+        }
+        for (endpoint, inner, _) in ends {
+            substituents(endpoint, inner)?;
+        }
+        for (endpoint, _, carrier) in ends {
+            if carrier == StereoCarrier::ImplicitHydrogen
+                && atom(endpoint)?.hydrogens() == ImplicitHydrogens::Fixed(0)
+            {
+                return Err(Violation::NoHydrogenToCarry { element, endpoint });
+            }
+        }
+        Ok(())
+    };
     match kind {
         StereoElementKind::Tetrahedral(stereo) => {
             let center = stereo.center;
@@ -601,46 +650,34 @@ fn check_element(
                     order: focus.order,
                 });
             }
-            if !focus.connects(stereo.left, stereo.right) {
-                return Err(Violation::FocusNotBondEnds {
+            let [(left, left_inner), (right, right_inner)] = graph
+                .double_bond_stereo_ends(stereo)
+                .ok_or(Violation::FocusNotBondEnds {
                     element,
                     bond: stereo.bond,
-                });
-            }
-            let ends = [
-                (stereo.left, stereo.right, stereo.left_carrier),
-                (stereo.right, stereo.left, stereo.right_carrier),
-            ];
-            for (endpoint, _, carrier) in ends {
-                if carrier == StereoCarrier::ImplicitLonePair {
-                    return Err(Violation::LonePairCarrier { element, endpoint });
-                }
-            }
-            carrier_atoms(&[stereo.left_carrier, stereo.right_carrier])?;
-            for (endpoint, other, carrier) in ends {
-                if let StereoCarrier::Atom(carrier_atom) = carrier {
-                    if carrier_atom == other {
-                        return Err(Violation::CarrierIsFocus { element, endpoint });
-                    }
-                    if !bonded(endpoint, carrier_atom) {
-                        return Err(Violation::CarrierNotOnEndpoint {
-                            element,
-                            endpoint,
-                            carrier,
-                        });
-                    }
-                }
-            }
-            for (endpoint, other, _) in ends {
-                substituents(endpoint, other)?;
-            }
-            for (endpoint, _, carrier) in ends {
-                if carrier == StereoCarrier::ImplicitHydrogen
-                    && atom(endpoint)?.hydrogens() == ImplicitHydrogens::Fixed(0)
-                {
-                    return Err(Violation::NoHydrogenToCarry { element, endpoint });
-                }
-            }
+                })?;
+            check_ends(
+                element,
+                [
+                    (left, left_inner, stereo.left_carrier),
+                    (right, right_inner, stereo.right_carrier),
+                ],
+            )?;
+        }
+        StereoElementKind::Allene(stereo) => {
+            let [(left, left_inner), (right, right_inner)] = graph
+                .allene_stereo_ends(stereo)
+                .ok_or(Violation::NotAlleneCenter {
+                    element,
+                    center: stereo.center,
+                })?;
+            check_ends(
+                element,
+                [
+                    (left, left_inner, stereo.left_carrier),
+                    (right, right_inner, stereo.right_carrier),
+                ],
+            )?;
         }
         StereoElementKind::Axis(stereo) => {
             let axis = bond(stereo.axis)?;

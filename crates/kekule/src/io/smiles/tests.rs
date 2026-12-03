@@ -1928,7 +1928,9 @@ fn isomeric_smiles_writes_directional_double_bond_elements() {
             .stereo_elements()
             .filter_map(|(_, element)| match &element.kind {
                 StereoElementKind::DoubleBond(stereo) => Some(stereo),
-                StereoElementKind::Tetrahedral(_) | StereoElementKind::Axis(_) => None,
+                StereoElementKind::Tetrahedral(_)
+                | StereoElementKind::Allene(_)
+                | StereoElementKind::Axis(_) => None,
             })
             .collect::<Vec<_>>();
         assert_eq!(stereo.len(), 1);
@@ -2022,7 +2024,9 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
             .stereo_elements()
             .filter_map(|(_, element)| match &element.kind {
                 StereoElementKind::DoubleBond(stereo) => Some(stereo),
-                StereoElementKind::Tetrahedral(_) | StereoElementKind::Axis(_) => None,
+                StereoElementKind::Tetrahedral(_)
+                | StereoElementKind::Allene(_)
+                | StereoElementKind::Axis(_) => None,
             })
             .collect::<Vec<_>>();
         assert_eq!(stereo.len(), 1);
