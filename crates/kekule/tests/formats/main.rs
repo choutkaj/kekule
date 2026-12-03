@@ -12,6 +12,7 @@ mod cancellation;
 mod canonical_smiles;
 mod component_structures;
 mod components;
+mod cumulene_stereo;
 mod dictionary_charges;
 mod disulfides;
 mod documents;
