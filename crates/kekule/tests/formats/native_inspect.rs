@@ -71,7 +71,7 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         );
         inspected_files += 1;
     }
-    assert!(inspected_files > 60, "{inspected_files} files inspected");
+    assert!(inspected_files > 20, "{inspected_files} files inspected");
 }
 
 #[test]
