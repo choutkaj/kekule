@@ -123,9 +123,9 @@ should never be needed.
 ### Freezing
 
 The fixture files are kept in generations: `v1/`, then `v1-2/`, `v1-3/`, and
-so on. A downstream release that ships to users freezes the generation its
-pinned Kekule revision writes. A `RELEASED` file in the generation's folder
-marks the freeze. Once any generation has been released:
+so on. A Kekule release freezes the newest generation: a `RELEASED` file in
+its folder marks the freeze (RELEASING.md). Once any generation has been
+released:
 
 - `NATIVE_FORMAT_OLDEST` never rises;
 - the files of a frozen generation are never regenerated, and the record
@@ -152,8 +152,7 @@ trailing bytes in a known chunk (ignored), and a file with the pre-release
 magic (refused with its own error). Tests decode every file of every
 generation. A file of the newest generation re-encodes to its own bytes. A
 file of a frozen generation decodes to a value equal to its file in the newest
-generation, except five files frozen with older content, which the test lists.
-The same files seed the `native` fuzz target.
+generation. The same files seed the `native` fuzz target.
 
 ## Layout
 

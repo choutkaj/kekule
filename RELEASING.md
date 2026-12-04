@@ -28,6 +28,7 @@ next release; then only check the sites below.
 | `crates/kekule-openff-ash/Cargo.toml` `version` | Only when the Ash model data changes |
 | `Cargo.toml` `[workspace.dependencies] kekule-openff-ash` | Only when a new Ash version is released |
 | `Cargo.lock` and `fuzz/Cargo.lock` | Regenerated: `cargo update -w` and `cargo update --manifest-path fuzz/Cargo.toml -p kekule` |
+| `crates/kekule/tests/fixtures/native/<newest generation>/RELEASED` | An empty file, when the newest native fixture generation has none: the release freezes it ([docs/native-format.md](docs/native-format.md), Freezing) |
 
 Members inherit their requirements with `kekule.workspace = true` and so on, so
 no member manifest names a version. Check that nothing else still names the
