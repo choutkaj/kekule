@@ -1145,10 +1145,9 @@ does not know, so a trailing field holds only data whose default it may
 safely assume; anything else needs a new critical chunk. Property values,
 property columns, and units are length-prefixed entries, so an older reader
 skips a value or column of a type it does not know.
-A version freezes when a downstream release that ships to users pins a Kekule
-revision that writes it, marked by a `RELEASED` file in its fixture folder.
-After the first freeze `NATIVE_FORMAT_OLDEST` never rises, and frozen
-fixtures are never regenerated.
+A Kekule release freezes the newest fixture generation, marked by a
+`RELEASED` file in its folder. After the first freeze `NATIVE_FORMAT_OLDEST`
+never rises, and frozen fixtures are never regenerated.
 
 An identifier is a position in the stored owner. Decoding and encoding never
 change it; an edit does. A molecule edit's correspondence maps old atoms,
