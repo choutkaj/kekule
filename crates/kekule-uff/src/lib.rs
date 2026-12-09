@@ -41,6 +41,9 @@
 //!   minimum-energy distance. RDKit by default also leaves out pairs in
 //!   different fragments, and pairs that are beyond that distance when it
 //!   builds the force field, even if they come closer later.
+//! - A neutral nitrogen with five bonds is normalized at most once. RDKit
+//!   separates both the N=O and the N#N of `O=N#N`, which leaves a net charge
+//!   and adds a hydrogen; here it becomes nitrous oxide, `[O-][N+]#N`.
 //! - A dative bond's acceptor is its metal, since Kekule's dative bonds have
 //!   no direction.
 //! - Chiral tags, which RDKit lets fix the hybridization of some centers, are

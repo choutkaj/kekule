@@ -87,3 +87,13 @@ fn dative_bonds_count_toward_their_metal_acceptor_only() {
         Element::from_symbol("Fe").unwrap()
     );
 }
+
+#[test]
+fn a_nitrogen_is_charge_separated_once() {
+    // O0=N1#N2: separating N=O leaves nitrous oxide, [O-][N+]#N, neutral and
+    // with no hydrogens to add.
+    let molecule = read("O=N#N");
+    let (charges, orders) = changes(&molecule, &prepared(&molecule));
+    assert_eq!(charges, [-1, 1, 0]);
+    assert_eq!(orders, [(0, BondOrder::Single)]);
+}

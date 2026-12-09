@@ -182,7 +182,12 @@ fn clean_up(
             charges[o.index()] = -1;
         }
     }
+    // RDKit also revisits a nitrogen whose N=O it just separated, so O=N#N
+    // gains a net charge and a hydrogen; such a nitrogen is left alone here.
     for &n in &nitrogens {
+        if charges[n.index()] != 0 {
+            continue;
+        }
         let found = source
             .neighbors(n)
             .expect("atom IDs come from this molecule")
