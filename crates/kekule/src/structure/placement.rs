@@ -13,7 +13,8 @@
 //!   positions and its shape's angles between its neighbors, and
 //!   [`StructureEditor::settle_bonds`] gives each changed bond its ideal
 //!   length, each moving the smaller side ([`SettledAtomsReport`],
-//!   [`SettledBondsReport`]).
+//!   [`SettledBondsReport`]). [`StructureEditor::settle_atoms_in_place`]
+//!   settles only the hydrogens, every other neighbor held where it stands.
 //! - [`StructureEditor::atom_domains`] perceives an atom's [`AtomDomains`] and
 //!   [`StructureEditor::free_directions`] gives where a new substituent bonded
 //!   with a given order goes; [`atom_domains`] perceives the domains of a

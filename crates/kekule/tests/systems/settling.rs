@@ -807,6 +807,115 @@ fn bonds_settle_by_moving_their_smaller_side() {
 }
 
 #[test]
+fn settling_in_place_bonds_two_molecules_where_they_stand() {
+    // Propane joins ethane at its middle carbon, which takes a third heavy
+    // neighbor (its whole shape); ethane's carbon takes a second (an angle).
+    let (mut editor, first) = built("C");
+    let middle = grow(&mut editor, first, "C");
+    grow(&mut editor, middle, "C");
+    let other = editor
+        .place_atom(
+            Atom::new(Element::C),
+            Quantity::new(
+                point(&editor, middle) + Vector3::new(0.4, 0.3, 2.6),
+                ANGSTROM,
+            ),
+        )
+        .unwrap();
+    editor.settle_atoms([other]).unwrap();
+    grow(&mut editor, other, "C");
+    let id = editor.add_bond(middle, other, BondOrder::Single).unwrap();
+    let heavy = |editor: &StructureEditor| {
+        editor
+            .topology()
+            .atom_ids()
+            .filter(|atom| !is_hydrogen(editor, *atom))
+            .map(|atom| (atom, point(editor, atom)))
+            .collect::<Vec<_>>()
+    };
+    let before = heavy(&editor);
+    let length = distance(&editor, middle, other);
+
+    // Settling as a builder would turn a side to the shape's angles.
+    let mut turning = editor.clone();
+    let report = turning.settle_atoms([middle, other]).unwrap();
+    assert!(report
+        .atoms()
+        .iter()
+        .any(|atom| !atom.turned_atoms().is_empty()));
+
+    let report = editor.settle_atoms_in_place([middle, other]).unwrap();
+    assert!(report
+        .atoms()
+        .iter()
+        .all(|atom| atom.turned_atoms().is_empty() && !atom.angle_in_ring()));
+    for (atom, was) in before {
+        assert!(
+            (point(&editor, atom) - was).norm() < 1.0e-9,
+            "a heavy atom moved"
+        );
+    }
+    assert!((distance(&editor, middle, other) - length).abs() < 1.0e-9);
+    assert_eq!(hydrogens(&editor, middle).len(), 1);
+    assert_eq!(hydrogens(&editor, other).len(), 2);
+    for atom in [middle, other] {
+        for hydrogen in hydrogens(&editor, atom) {
+            let found = distance(&editor, atom, hydrogen);
+            assert!((found - ideal(Element::C, Element::H, BondOrder::Single)).abs() < LENGTH);
+            // No hydrogen sits on a heavy neighbor.
+            for neighbor in heavy_neighbors(&editor, atom) {
+                assert!(angle(&editor, hydrogen, atom, neighbor) > 60.0);
+            }
+        }
+    }
+    assert_eq!(editor.topology().bond(id).unwrap().order, BondOrder::Single);
+    editor.finish().unwrap();
+}
+
+#[test]
+fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
+    // A ring carbon joins a chain larger than its ring at 60° to a ring
+    // bond: the ring's own angle is fine, so no ring holds an angle off.
+    let mut editor = StructureEditor::new();
+    let placed = editor
+        .place_fragment(
+            fragment("cyclohexane").unwrap(),
+            Quantity::new(Point3::origin(), ANGSTROM),
+        )
+        .unwrap();
+    let carbon = placed
+        .atoms()
+        .iter()
+        .map(|(_, atom)| *atom)
+        .find(|atom| !is_hydrogen(&editor, *atom))
+        .unwrap();
+    let neighbor = heavy_neighbors(&editor, carbon)[0];
+    let along = point(&editor, neighbor) - point(&editor, carbon);
+    let along = along / along.norm();
+    let across = along.cross(Vector3::new(0.0, 0.0, 1.0));
+    let across = across / across.norm();
+    let start = editor
+        .place_atom(
+            Atom::new(Element::C),
+            Quantity::new(
+                point(&editor, carbon) + (along * 0.5 + across * 0.75_f64.sqrt()) * 1.6,
+                ANGSTROM,
+            ),
+        )
+        .unwrap();
+    editor.settle_atoms([start]).unwrap();
+    let mut end = start;
+    for _ in 0..11 {
+        end = grow(&mut editor, end, "C");
+    }
+    editor.add_bond(carbon, start, BondOrder::Single).unwrap();
+    let report = editor.settle_atoms_in_place([carbon, start]).unwrap();
+    assert!(report.atoms().iter().all(|atom| !atom.angle_in_ring()));
+    assert_eq!(hydrogens(&editor, carbon).len(), 1);
+    editor.finish().unwrap();
+}
+
+#[test]
 fn settling_rejects_states_outside_the_builder_and_changes_nothing() {
     let (mut editor, carbon) = built("C");
     let other = grow(&mut editor, carbon, "C");
