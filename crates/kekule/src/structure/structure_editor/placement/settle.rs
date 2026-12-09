@@ -169,6 +169,40 @@ impl StructureEditor {
         &mut self,
         atoms: impl IntoIterator<Item = EditAtomId>,
     ) -> Result<SettledAtomsReport, PlacementError> {
+        self.settle_atoms_holding(atoms, false)
+    }
+
+    /// Settles each distinct atom in `atoms` as [`Self::settle_atoms`] does,
+    /// but no other atom moves: its other neighbors stay where they are, at
+    /// whatever angles, and only its hydrogens are added, deleted, or placed.
+    /// The hydrogens take the free sites of its shape from those neighbors,
+    /// or, where a site would come nearer a neighbor than the shape's
+    /// smallest angle less 5°, the directions clearest of them, as beside
+    /// neighbors a ring holds. A host bonds two atoms where they stand with
+    /// it, as when it joins two molecules in place. The report's
+    /// [`turned_atoms`](crate::structure::placement::SettledAtom::turned_atoms)
+    /// are empty, and its
+    /// [`angle_in_ring`](crate::structure::placement::SettledAtom::angle_in_ring)
+    /// still reports angles a ring holds off its shape's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::settle_atoms`], except that
+    /// [`PlacementError::NoFreePosition`] comes only when the shape has
+    /// fewer free sites than hydrogens.
+    pub fn settle_atoms_in_place(
+        &mut self,
+        atoms: impl IntoIterator<Item = EditAtomId>,
+    ) -> Result<SettledAtomsReport, PlacementError> {
+        self.settle_atoms_holding(atoms, true)
+    }
+
+    /// [`Self::settle_atoms`], or with `hold` [`Self::settle_atoms_in_place`].
+    fn settle_atoms_holding(
+        &mut self,
+        atoms: impl IntoIterator<Item = EditAtomId>,
+        hold: bool,
+    ) -> Result<SettledAtomsReport, PlacementError> {
         let mut seen = BTreeSet::new();
         let mut plans = Vec::new();
         for atom in atoms {
@@ -186,15 +220,16 @@ impl StructureEditor {
         let mut angles = Vec::with_capacity(plans.len());
         for plan in &plans {
             angles.push(match self.whole_shape(plan) {
-                Some(shape) => self.settle_shape(plan, shape, &mut moves)?,
-                None => self.settle_angle(plan, &mut moves)?,
+                Some(shape) => self.settle_shape(plan, shape, hold, &mut moves)?,
+                None => self.settle_angle(plan, hold, &mut moves)?,
             });
         }
         let centers = plans.iter().map(|plan| plan.atom).collect::<BTreeSet<_>>();
         let mut placed = BTreeMap::new();
         let mut hydrogens = Vec::with_capacity(plans.len());
         for (plan, settlement) in plans.iter().zip(&angles) {
-            let hydrogen_plan = self.hydrogen_plan(plan, settlement, &moves, &centers, &placed)?;
+            let hydrogen_plan =
+                self.hydrogen_plan(plan, settlement, hold, &moves, &centers, &placed)?;
             moves.extend(hydrogen_plan.kept.iter().copied());
             placed.insert(plan.atom, hydrogen_plan.points.clone());
             hydrogens.push(hydrogen_plan);
@@ -398,11 +433,12 @@ impl StructureEditor {
     /// Fits the atom of `plan` to its `shape` and turns about it, in
     /// `moves`, the side of each neighbor that moves alone and is more than
     /// the tolerance off its site; the largest side and sides in a ring
-    /// with the atom stay.
+    /// with the atom stay, and with `hold` every side does.
     fn settle_shape(
         &self,
         plan: &AtomPlan,
         shape: AtomShape,
+        hold: bool,
         moves: &mut Moves,
     ) -> Result<AngleSettlement, PlacementError> {
         let atom = plan.atom;
@@ -445,6 +481,13 @@ impl StructureEditor {
             }),
             ..AngleSettlement::default()
         };
+        if hold {
+            settlement.fit = Some(FitOrder {
+                held: order.len(),
+                order,
+            });
+            return Ok(settlement);
+        }
         // Held neighbors off their sites leave the others the directions
         // clearest of them and of each other, beside the free sites and
         // lone pairs.
@@ -532,11 +575,12 @@ impl StructureEditor {
     }
 
     /// Turns the smaller side of an atom with two other neighbors to the
-    /// angle of its shape, in `moves`; returns the side's atoms and whether
-    /// the angle is off but in a ring.
+    /// angle of its shape, in `moves`, unless `hold`; returns the side's
+    /// atoms and whether the angle is off but in a ring.
     fn settle_angle(
         &self,
         plan: &AtomPlan,
+        hold: bool,
         moves: &mut Moves,
     ) -> Result<AngleSettlement, PlacementError> {
         let &[first, second] = plan.others.as_slice() else {
@@ -566,6 +610,9 @@ impl StructureEditor {
                 ..AngleSettlement::default()
             });
         };
+        if hold {
+            return Ok(AngleSettlement::default());
+        }
         let (turning, fixed) = if side == 0 {
             (towards_first, towards_second)
         } else {
@@ -588,12 +635,13 @@ impl StructureEditor {
     /// Where the hydrogens of the atom of `plan` go: the free sites of its
     /// shape from its other neighbors and lone pairs, kept hydrogens on the
     /// sites nearest them. No hydrogen comes nearer another neighbor than
-    /// the shape's smallest angle less the tolerance, unless a ring holds
-    /// the atom's angles.
+    /// the shape's smallest angle less the tolerance, unless a ring or
+    /// `hold` holds the atom's angles.
     fn hydrogen_plan(
         &self,
         plan: &AtomPlan,
         settlement: &AngleSettlement,
+        hold: bool,
         moves: &Moves,
         centers: &BTreeSet<EditAtomId>,
         placed: &BTreeMap<EditAtomId, Vec<Point3>>,
@@ -716,7 +764,7 @@ impl StructureEditor {
                     best = (found, Some(clearest));
                 }
             }
-            if !settlement.in_ring && best.0 < least {
+            if !settlement.in_ring && !hold && best.0 < least {
                 return Err(PlacementError::NoFreePosition { atom });
             }
         }

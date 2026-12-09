@@ -298,7 +298,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureEditor::settle_bonds` gives bonds their ideal length by moving
   the smaller side (`SettledBondsReport`). Both report ring bonds and angles
   they leave. `PlacementError::BuilderValence` names an atom outside the
-  builder's states.
+  builder's states. `StructureEditor::settle_atoms_in_place` settles only
+  the hydrogens, every other neighbor held where it stands, so a host can
+  bond two molecules in place.
 - `kekule-potentials`: `minimize_scoped` and `minimize_scoped_with` take a
   `MinimizationScope` that fixes atoms and adds `PositionRestraint`s.
 - `kekule-openff`: `Error::atoms` lists the atoms a failure concerns, and

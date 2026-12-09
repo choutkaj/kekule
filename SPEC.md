@@ -331,7 +331,7 @@ from ideal local geometry. Placement is part of the host's edit and its one
 publication, never moves an existing atom, and relaxes nothing. Settling, the
 builder's completion of an edit, moves only what it reports: an atom's
 hydrogens and the smaller sides of a bond or of an atom's neighbors, never
-a side in a ring.
+a side in a ring. Settling in place moves only hydrogens.
 Builder hydrogen counts follow their own valence table, separate from the
 valence model that reading uses. Geometry-only
 edits retain the exact shared topology.
