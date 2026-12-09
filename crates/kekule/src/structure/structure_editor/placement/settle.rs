@@ -175,6 +175,8 @@ impl StructureEditor {
     /// Settles each distinct atom in `atoms` as [`Self::settle_atoms`] does,
     /// but no other atom moves: its other neighbors stay where they are, at
     /// whatever angles, and only its hydrogens are added, deleted, or placed.
+    /// A stored configuration is realized through its hydrogens alone;
+    /// neighbors drawn flat stay flat.
     /// The hydrogens take the free sites of its shape from those neighbors,
     /// or, where a site would come nearer a neighbor than the shape's
     /// smallest angle less 5°, the directions clearest of them, as beside
@@ -472,6 +474,31 @@ impl StructureEditor {
             // The hydrogen plan reports a neighbor on the atom.
             return Ok(AngleSettlement::default());
         };
+        if hold {
+            // Every neighbor holds still; only the sides in a ring with the
+            // atom say whether a ring holds an angle off the shape's.
+            let ring = sides
+                .iter()
+                .filter(|side| side.neighbors.len() > 1)
+                .flat_map(|side| &side.neighbors)
+                .filter_map(|index| unit(at(self, moves, plan.others[*index]) - center))
+                .collect::<Vec<_>>();
+            let in_ring = !ring.is_empty() && {
+                let fit = fit_shape(shape, plan.lone_pairs, &ring, ring.len())
+                    .map_err(|_| PlacementError::DegenerateGeometry { atom })?;
+                (0..ring.len()).any(|position| {
+                    angle_between(ring[position], fit.sites[fit.taken[position]]) > ANGLE_TOLERANCE
+                })
+            };
+            return Ok(AngleSettlement {
+                in_ring,
+                fit: Some(FitOrder {
+                    held: order.len(),
+                    order,
+                }),
+                ..AngleSettlement::default()
+            });
+        }
         let fit = fit_shape(shape, plan.lone_pairs, &directions, held)
             .map_err(|_| PlacementError::DegenerateGeometry { atom })?;
         let site = |position: usize| fit.sites[fit.taken[position]];
@@ -481,13 +508,6 @@ impl StructureEditor {
             }),
             ..AngleSettlement::default()
         };
-        if hold {
-            settlement.fit = Some(FitOrder {
-                held: order.len(),
-                order,
-            });
-            return Ok(settlement);
-        }
         // Held neighbors off their sites leave the others the directions
         // clearest of them and of each other, beside the free sites and
         // lone pairs.

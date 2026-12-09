@@ -873,6 +873,49 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
 }
 
 #[test]
+fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
+    // A ring carbon joins a chain larger than its ring at 60° to a ring
+    // bond: the ring's own angle is fine, so no ring holds an angle off.
+    let mut editor = StructureEditor::new();
+    let placed = editor
+        .place_fragment(
+            fragment("cyclohexane").unwrap(),
+            Quantity::new(Point3::origin(), ANGSTROM),
+        )
+        .unwrap();
+    let carbon = placed
+        .atoms()
+        .iter()
+        .map(|(_, atom)| *atom)
+        .find(|atom| !is_hydrogen(&editor, *atom))
+        .unwrap();
+    let neighbor = heavy_neighbors(&editor, carbon)[0];
+    let along = point(&editor, neighbor) - point(&editor, carbon);
+    let along = along / along.norm();
+    let across = along.cross(Vector3::new(0.0, 0.0, 1.0));
+    let across = across / across.norm();
+    let start = editor
+        .place_atom(
+            Atom::new(Element::C),
+            Quantity::new(
+                point(&editor, carbon) + (along * 0.5 + across * 0.75_f64.sqrt()) * 1.6,
+                ANGSTROM,
+            ),
+        )
+        .unwrap();
+    editor.settle_atoms([start]).unwrap();
+    let mut end = start;
+    for _ in 0..11 {
+        end = grow(&mut editor, end, "C");
+    }
+    editor.add_bond(carbon, start, BondOrder::Single).unwrap();
+    let report = editor.settle_atoms_in_place([carbon, start]).unwrap();
+    assert!(report.atoms().iter().all(|atom| !atom.angle_in_ring()));
+    assert_eq!(hydrogens(&editor, carbon).len(), 1);
+    editor.finish().unwrap();
+}
+
+#[test]
 fn settling_rejects_states_outside_the_builder_and_changes_nothing() {
     let (mut editor, carbon) = built("C");
     let other = grow(&mut editor, carbon, "C");
