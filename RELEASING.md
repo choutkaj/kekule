@@ -113,6 +113,9 @@ cargo publish -p kekule-potentials --locked
 If a publish fails partway, fix the cause in a new patch version; a published
 version cannot be replaced, only yanked.
 
+After a crate's first release, remove it from the semver job's `exclude` in
+`.github/workflows/ci.yml` (currently `kekule-uff`).
+
 ## 7. Tag and announce
 
 Tag the published commit and push the tag:

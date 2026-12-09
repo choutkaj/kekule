@@ -116,8 +116,12 @@ jobs:
       - uses: actions/checkout@v7
       # Compares every publishable crate with its latest crates.io release,
       # judged by the workspace version: after a release, bump the version
-      # to the next 0.x minor before a breaking change lands.
+      # to the next 0.x minor before a breaking change lands. A crate with no
+      # release yet has nothing to compare with: drop it from `exclude` once
+      # it is published.
       - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          exclude: kekule-uff
 
   windows:
     name: Windows checks
