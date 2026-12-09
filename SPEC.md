@@ -961,6 +961,11 @@ this pipeline, and `kekule::traj` streams its coordinates against a topology.
 | Chemical component entry | One structure of one residue at its ideal or model coordinates |
 | XYZ file | One frame as a structure, or frames of the same atoms and inferred bonds as a structure set |
 
+A standalone Molfile keeps SDF data items after `M  END`, as sources such as
+ChEMBL append them, as document metadata like its header; any other text
+after `M  END`, a `$$$$` line included, is unsupported content. Records and
+their fields belong to SDF.
+
 Sibling SDF records and mmCIF blocks never merge implicitly. Records a caller
 assembles into a structure set (`sdf::structure_set`) give it columns: each
 data field named by a property key, other than the place fields, is a column

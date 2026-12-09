@@ -7,6 +7,7 @@ use crate::diagnostics::{
     normalize_line_endings, read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded,
     Resource, SourceLocation,
 };
+use crate::io::sdf::{parse_data_items, SdfDataField};
 use crate::math::Point3;
 
 use super::interpret::{
@@ -407,7 +408,8 @@ pub enum MolfileUnsupportedContent {
     Collection(String),
     /// A V3000 block such as `SGROUP` or `OBJ3D`.
     Block(String),
-    /// Nonblank text after `M  END` of a standalone Molfile.
+    /// Nonblank text after `M  END` of a standalone Molfile, from the first
+    /// line that does not belong to an SDF data item, such as a `$$$$` line.
     TrailingContent,
 }
 
@@ -492,6 +494,7 @@ pub struct MolfileDocument {
     pub(super) version: MolfileVersion,
     pub(super) header: MolfileHeader,
     pub(super) ctab: MolfileCtab,
+    pub(super) data_fields: Vec<SdfDataField>,
 }
 
 impl MolfileDocument {
@@ -527,6 +530,16 @@ impl MolfileDocument {
     /// empty for V2000.
     pub fn stereo_groups(&self) -> &[MolfileStereoGroup] {
         &self.ctab.stereo_groups
+    }
+
+    /// SDF data items after `M  END` of a standalone Molfile, in source order,
+    /// as sources such as ChEMBL append them. Like the header, they are
+    /// retained as source metadata and interpretation does not read them.
+    /// The end of the input closes the last item. Always empty for the
+    /// Molfile of an SDF record, whose items are
+    /// [`SdfRecord::data_fields`](crate::sdf::SdfRecord::data_fields).
+    pub fn data_fields(&self) -> &[SdfDataField] {
+        &self.data_fields
     }
 
     /// Content that interpretation rejects by default, in source order.
@@ -577,11 +590,11 @@ impl<'a> MolfileLines<'a> {
         Self { lines, first_line }
     }
 
-    pub(super) const fn len(&self) -> usize {
+    pub(in crate::io) const fn len(&self) -> usize {
         self.lines.len()
     }
 
-    pub(super) fn text(&self, index: usize) -> Option<&'a str> {
+    pub(in crate::io) fn text(&self, index: usize) -> Option<&'a str> {
         self.lines.get(index).copied()
     }
 
@@ -621,8 +634,11 @@ pub(crate) fn parse_molfile_document(
     let lines = source.lines().collect::<Vec<_>>();
     let lines = MolfileLines::new(&lines, 1);
     let (mut document, end) = parse_molfile_lines(lines, options)?;
+    let (data_fields, stop) = parse_data_items(lines, end + 1, true);
+    document.data_fields = data_fields;
+    let trailing = stop.map_or(lines.len(), |(index, _)| index);
     document.ctab.unsupported.extend(
-        (end + 1..lines.len())
+        (trailing..lines.len())
             .filter(|&index| {
                 lines
                     .text(index)
@@ -686,6 +702,7 @@ pub(in crate::io) fn parse_molfile_lines(
             version,
             header,
             ctab,
+            data_fields: Vec::new(),
         },
         end,
     ))

@@ -1048,6 +1048,11 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- A standalone Molfile keeps SDF data items after `M  END` in
+  `MolfileDocument::data_fields` instead of failing interpretation, so the
+  molfiles ChEMBL publishes, whose last item ends the input without a blank
+  line, read again. Other text after `M  END`, such as a `$$$$` line and a
+  second record, is still unsupported content.
 - Stereo candidate detection and `cleanup_stereo` skip the per-center
   symmetry refinement for centers whose ligands the constitution already
   tells apart: on a 300-residue alanine peptide with explicit hydrogens they
