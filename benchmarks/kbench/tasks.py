@@ -15,6 +15,8 @@ COORDINATE_FORMATS = ("mol", "sdf")
 GRAPH = frozenset({"atom", "bond", "component"})
 STEREO = GRAPH | {"stereo", "group"}
 # Fixed SMARTS target panel: curated records of these strata, first file each.
+# Components with ideal 3D coordinates and every hydrogen explicit, as UFF needs.
+UFF_STRATA = ("ccd-components", "ccd-uncommon-elements")
 SMARTS_TARGET_STRATA = ("chembl-clinical", "chembl-stereo-rich", "ccd-components", "rdkit-structures")
 
 
@@ -67,6 +69,10 @@ TASKS = (
          requires=GRAPH, description="Strict rotatable bonds, heavy-atom graph"),
     Task("small.smarts", "small", SMALL_FORMATS, "small.smarts", "rdkit:smarts", requires=STEREO,
          description="Every RDKit query table row matched against a fixed target panel"),
+    Task("small.uff", "small", COORDINATE_FORMATS, "small.uff", "rdkit:uff", requires=GRAPH,
+         description="UFF van der Waals and bond-stretch parameters, bonded and van der Waals "
+                     "energies and the gradient, every pair interacting",
+         strata=UFF_STRATA),
     # Writers keep atom order, so Kekule's reading of its own output is compared
     # with the reference's reading of the original. SMILES writers reorder
     # atoms; their round trips are pinned by the invariant suite instead.

@@ -478,6 +478,18 @@ the main branch migrates by the table under "From the SampleSet API".
   `author residue "113" of chain "A"` in place of `residue 21`. Equality and
   order ignore the name. Native files keep the names in a trailing field of
   the report.
+- The `kekule-uff` crate: Universal Force Field atom typing and parameters
+  (`parameterize`, `UffParameters`, `UffAtomType`, `UffBond`, `UffAngle`,
+  `UffTorsion`, `UffInversion`), following RDKit Release_2026_03_3 rule for
+  rule, with its departures documented. `UffError` names the molecule
+  definition and every atom a failure concerns.
+- `kekule-potentials`: the default `uff` feature adds `uff::UffPotential`,
+  UFF energies, components and exact gradients from `UffParameters`, with
+  RDKit's van der Waals cutoff and no electrostatics.
+  `ComponentEvaluation` is also exported at the crate root, and
+  `openff::ComponentEvaluation` re-exports it.
+- The `small.uff` benchmark task compares UFF van der Waals and bond-stretch
+  parameters, bonded and van der Waals energies, and gradients with RDKit.
 
 ### Changed
 

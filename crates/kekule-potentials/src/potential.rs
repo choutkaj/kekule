@@ -326,6 +326,10 @@ pub enum SingularGeometry {
     LinearAngle,
     /// A torsion axis has zero length or an outer atom lies on the axis.
     DegenerateDihedral,
+    /// An inversion's plane is undefined because its first three atoms are
+    /// collinear, its out-of-plane bond has zero length, or, when a gradient is
+    /// requested, that bond is exactly perpendicular to the plane.
+    DegenerateOutOfPlane,
 }
 
 impl fmt::Display for SingularGeometry {
@@ -335,6 +339,7 @@ impl fmt::Display for SingularGeometry {
             Self::DegenerateAngle => "a degenerate angle",
             Self::LinearAngle => "a strained linear angle",
             Self::DegenerateDihedral => "a degenerate dihedral",
+            Self::DegenerateOutOfPlane => "a degenerate out-of-plane angle",
         })
     }
 }
@@ -347,10 +352,14 @@ pub enum TermKind {
     Bond,
     /// A harmonic angle bend.
     Angle,
+    /// An angle bend expanded in cosines of the angle, as in UFF.
+    CosineAngle,
     /// A proper torsion.
     ProperTorsion,
     /// An improper torsion.
     ImproperTorsion,
+    /// An inversion (out-of-plane) term, as in UFF.
+    Inversion,
     /// A nonbonded (van der Waals or electrostatic) atom pair.
     NonbondedPair,
     /// A positional or distance restraint, such as a confining wall.
@@ -362,8 +371,10 @@ impl fmt::Display for TermKind {
         f.write_str(match self {
             Self::Bond => "harmonic bond",
             Self::Angle => "harmonic angle",
+            Self::CosineAngle => "cosine angle",
             Self::ProperTorsion => "proper torsion",
             Self::ImproperTorsion => "improper torsion",
+            Self::Inversion => "inversion",
             Self::NonbondedPair => "nonbonded pair",
             Self::Restraint => "restraint",
         })
@@ -496,6 +507,60 @@ impl std::error::Error for EvaluationError {
 impl From<UnitError> for EvaluationError {
     fn from(error: UnitError) -> Self {
         Self::Unit(error)
+    }
+}
+
+/// The energy and gradient of one component of a classical potential.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComponentEvaluation {
+    pub(crate) kind: ComponentKind,
+    pub(crate) energy: Quantity<f64>,
+    pub(crate) gradient: Quantity<Vec<Vector3>>,
+}
+
+impl ComponentEvaluation {
+    /// Which component this is.
+    pub const fn kind(&self) -> ComponentKind {
+        self.kind
+    }
+
+    /// The component's finite energy in kJ/mol.
+    pub const fn energy(&self) -> Quantity<f64> {
+        self.energy
+    }
+
+    /// The component's finite gradient in kJ/(mol nm), one vector per topology
+    /// atom in dense order.
+    pub fn gradient(&self) -> &Quantity<Vec<Vector3>> {
+        &self.gradient
+    }
+}
+
+impl ComponentEvaluation {
+    /// Checks and packages per-component energies and gradients.
+    #[cfg(any(feature = "openff", feature = "uff"))]
+    pub(crate) fn collect(
+        structure: StructureView<'_>,
+        energies: impl IntoIterator<Item = (ComponentKind, f64)>,
+        gradients: Vec<Vec<Vector3>>,
+    ) -> Result<Vec<Self>, EvaluationError> {
+        let mut result = Vec::with_capacity(gradients.len());
+        for ((kind, energy), gradient) in energies.into_iter().zip(gradients) {
+            if !energy.is_finite() {
+                return Err(EvaluationError::NonFiniteEnergy);
+            }
+            if let Some(index) = gradient.iter().position(|g| !g.is_finite()) {
+                return Err(EvaluationError::NonFiniteGradient {
+                    atom: structure.topology().atom_ids()[index],
+                });
+            }
+            result.push(Self {
+                kind,
+                energy: Quantity::new(energy, CANONICAL_ENERGY_UNIT),
+                gradient: Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+            });
+        }
+        Ok(result)
     }
 }
 

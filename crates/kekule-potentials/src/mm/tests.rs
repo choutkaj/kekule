@@ -76,6 +76,7 @@ fn signed_dihedral_and_phase_are_preserved() {
     assert!(dihedral([p(0., 0., -1.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)]).is_none());
 }
 
+#[cfg(feature = "openff")]
 #[test]
 fn analytic_gradients_differentiate_every_kernel() {
     let x = [
@@ -111,6 +112,8 @@ fn analytic_gradients_differentiate_every_kernel() {
         ]),
     }];
     let nonbonded = Nonbonded {
+        mixing: SigmaMixing::Arithmetic,
+        cutoff: None,
         sigma: vec![0.3, 0.25, 0.32, 0.28, 0.31],
         epsilon: vec![0.4, 0.1, 0.5, 0.2, 0.3],
         charge: vec![-0.4, 0.2, 0.1, -0.3, 0.4],
@@ -140,6 +143,7 @@ fn analytic_gradients_differentiate_every_kernel() {
     }
 }
 
+#[cfg(feature = "openff")]
 #[test]
 fn near_linear_angle_gradient_differentiates_its_energy() {
     // Mapped atoms 16-17-18 of PubChem CID 443915, first geometry of the
@@ -175,6 +179,7 @@ fn near_linear_angle_gradient_differentiates_its_energy() {
     assert_gradient(&total(gradients), &numerical, 1e-6);
 }
 
+#[cfg(feature = "openff")]
 #[test]
 fn undefined_quantities_are_rejected_only_when_requested() {
     let linear = [p(0., 0., 0.), p(0.1, 0., 0.), p(0.2, 0., 0.)];
@@ -288,6 +293,8 @@ fn undefined_quantities_are_rejected_only_when_requested() {
         SingularGeometry::CoincidentAtoms
     );
     let nonbonded = Nonbonded {
+        mixing: SigmaMixing::Arithmetic,
+        cutoff: None,
         sigma: vec![0.3; 2],
         epsilon: vec![0.1; 2],
         charge: vec![0.0; 2],
@@ -302,6 +309,8 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     );
     // Fully excluded pairs are never evaluated.
     let excluded = Nonbonded {
+        mixing: SigmaMixing::Arithmetic,
+        cutoff: None,
         exceptions: vec![vec![(1, 0.0, 0.0)], vec![]],
         ..nonbonded
     };
@@ -317,6 +326,8 @@ fn undefined_quantities_are_rejected_only_when_requested() {
 fn lennard_jones_and_coulomb_match_closed_forms() {
     let x = [p(0., 0., 0.), p(0.4, 0., 0.)];
     let nonbonded = Nonbonded {
+        mixing: SigmaMixing::Arithmetic,
+        cutoff: None,
         sigma: vec![0.3, 0.34],
         epsilon: vec![0.5, 0.2],
         charge: vec![0.5, -0.25],
@@ -329,3 +340,6 @@ fn lennard_jones_and_coulomb_match_closed_forms() {
     assert!((vdw - 0.5 * 4.0 * epsilon * (sr6 * sr6 - sr6)).abs() < 1e-15);
     assert!((electrostatics - 0.25 * COULOMB * -0.125 / 0.4).abs() < 1e-13);
 }
+
+#[cfg(feature = "uff")]
+mod uff;

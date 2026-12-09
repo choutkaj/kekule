@@ -1,0 +1,31 @@
+# kekule-uff
+
+Universal Force Field (UFF) atom typing and parameters for
+[`kekule`](https://crates.io/crates/kekule). It types every atom of a structure's
+topology and assigns the bond, angle, torsion, inversion and van der Waals
+parameters of Rappé et al. (J. Am. Chem. Soc. 1992, 114, 10024), following
+RDKit Release_2026_03_3 rule for rule.
+
+```rust
+use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
+use kekule::units::{Quantity, NANOMETER};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let topology = smiles::to_topology("[H]C([H])=O")?;
+    let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
+    let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    let parameters = kekule_uff::parameterize(structure.as_structure_view())?;
+    println!("{} bonds, {} angles", parameters.bonds().len(), parameters.angles().len());
+    Ok(())
+}
+```
+
+Coordinates are read only to choose the axis of trigonal-bipyramidal centers.
+Every hydrogen must be an explicit atom. Energies, gradients and minimization
+live in `kekule-potentials` behind its `uff` feature. The crate documentation
+lists where the parameterization departs from RDKit.
+
+The atom typing and the parameter table are ported from RDKit (BSD-3-Clause);
+see
+[THIRD_PARTY.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-uff/THIRD_PARTY.md).
+The crate is pure Rust; the Rust code is MIT OR Apache-2.0.

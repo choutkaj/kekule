@@ -5,6 +5,7 @@ members = [
     "crates/kekule-potentials",
     "crates/kekule-openff",
     "crates/kekule-openff-ash",
+    "crates/kekule-uff",
     "benchmarks/observer",
 ]
 
@@ -28,6 +29,7 @@ categories = ["science", "data-structures", "parser-implementations"]
 kekule = { version = "0.5.0", path = "crates/kekule" }
 kekule-openff = { version = "0.5.0", path = "crates/kekule-openff", default-features = false }
 kekule-openff-ash = { version = "0.3", path = "crates/kekule-openff-ash" }
+kekule-uff = { version = "0.5.0", path = "crates/kekule-uff" }
 flate2 = "1"
 serde_json = "1"
 sha2 = "0.10"

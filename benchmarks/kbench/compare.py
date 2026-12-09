@@ -40,7 +40,21 @@ TOLERANCES = {
     "dssp.donor_2_energy": 0.05 + 1e-9,
     # Both sides compute RMSD in double precision from the same coordinates.
     "model.rmsd": 1e-6,
+    # UFF, relative (see RELATIVE): parameters come from the same table and
+    # formulas, so they agree to rounding. Energies sum the same terms in
+    # another order. RDKit derives a torsion's sin(phi) as sqrt(1 - cos^2),
+    # which keeps only half of double precision (1.5e-8) at anti and eclipsed
+    # torsions, and its gradient inherits that error.
+    "atom.uff.vdw": 1e-12,
+    "bond.uff.stretch": 1e-12,
+    "uff.bonded": 1e-9,
+    "uff.vdw": 1e-9,
+    "atom.uff.gradient": 1e-7,
 }
+# Tolerances relative to the larger magnitude on either side, at least 1:
+# double-precision rounding grows with the value, and UFF energies of
+# distorted inputs reach 1e12 kcal/mol.
+RELATIVE = {"atom.uff.vdw", "bond.uff.stretch", "uff.bonded", "uff.vdw", "atom.uff.gradient"}
 # Angles compare by circular distance.
 ANGLES = {"dssp.phi", "dssp.psi", "dssp.kappa", "dssp.alpha"}
 # Record-valued facts compare field by field.
@@ -153,6 +167,8 @@ def close(path: str, reference, kekule) -> bool:
         d = abs(a - b) % 360.0 if path in ANGLES else abs(a - b)
         return min(d, 360.0 - d) if path in ANGLES else d
 
+    if path in RELATIVE and left and right:
+        tolerance *= max(1.0, *(abs(v) for v in left + right if math.isfinite(v)))
     return bool(left) and len(left) == len(right) and all(
         math.isfinite(a) and math.isfinite(b) and distance(a, b) <= tolerance for a, b in zip(left, right)
     )
