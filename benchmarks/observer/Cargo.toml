@@ -17,6 +17,8 @@ path = "src/main.rs"
 
 [dependencies]
 kekule.workspace = true
+kekule-potentials = { path = "../../crates/kekule-potentials", default-features = false, features = ["uff"] }
+kekule-uff.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

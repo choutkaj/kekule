@@ -82,6 +82,7 @@ pub(crate) struct HarmonicBond {
 }
 
 /// `k / 2 * (theta - angle)^2`.
+#[cfg(feature = "openff")]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HarmonicAngle {
     pub atoms: [usize; 3],
@@ -132,6 +133,7 @@ pub(crate) fn bonds(
     Ok(energy)
 }
 
+#[cfg(feature = "openff")]
 pub(crate) fn angles(
     terms: &[HarmonicAngle],
     x: &[Point3],
@@ -180,6 +182,178 @@ pub(crate) fn angles(
         gradients.add(ANGLES, c, dc, 1.0);
         gradients.add(ANGLES, b, da, -1.0);
         gradients.add(ANGLES, b, dc, -1.0);
+    }
+    Ok(energy)
+}
+
+/// RDKit's UFF penalty against collapsing angles, in kJ/mol: its 1 kcal/mol.
+#[cfg(feature = "uff")]
+const ANGLE_PENALTY: f64 = 4.184;
+/// The cosine above which RDKit adds [`ANGLE_PENALTY`] terms.
+#[cfg(feature = "uff")]
+const ANGLE_PENALTY_COSINE: f64 = 0.8660;
+
+/// The functional form of a [`CosineAngle`].
+#[cfg(feature = "uff")]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CosineAngleForm {
+    /// `C0 + C1 cos(theta) + C2 cos(2 theta)`.
+    General([f64; 3]),
+    /// `1 + cos(theta)` for `n = 1`, `(1 - cos(n theta)) / n^2` for 2 to 4,
+    /// plus the collapse penalty about `theta0`.
+    Periodic { n: u8, theta0: f64 },
+}
+
+/// A UFF angle bend, `k` times its form.
+#[cfg(feature = "uff")]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CosineAngle {
+    pub atoms: [usize; 3],
+    pub k: f64,
+    pub form: CosineAngleForm,
+}
+
+#[cfg(feature = "uff")]
+pub(crate) fn cosine_angles(
+    terms: &[CosineAngle],
+    x: &[Point3],
+    gradients: &mut Gradients,
+) -> Result<f64, Singular> {
+    let mut energy = 0.0;
+    for term in terms {
+        let [a, b, c] = term.atoms;
+        let u = x[a] - x[b];
+        let v = x[c] - x[b];
+        let (lu, lv) = (u.norm_squared().sqrt(), v.norm_squared().sqrt());
+        if lu == 0.0 || lv == 0.0 || !(lu * lv).is_normal() {
+            return Err(singular(
+                TermKind::CosineAngle,
+                &term.atoms,
+                SingularGeometry::DegenerateAngle,
+            ));
+        }
+        let (uh, vh) = (u * (1.0 / lu), v * (1.0 / lv));
+        let cos = uh.dot(vh).clamp(-1.0, 1.0);
+        let sin2 = 1.0 - cos * cos;
+        // The energy in RDKit's arithmetic, and its derivative by cos(theta).
+        let (form, mut derivative) = match term.form {
+            CosineAngleForm::General([c0, c1, c2]) => {
+                let cos2 = cos * cos - sin2;
+                (
+                    term.k * (c0 + c1 * cos + c2 * cos2),
+                    term.k * (c1 + 4.0 * c2 * cos),
+                )
+            }
+            CosineAngleForm::Periodic { n, .. } => {
+                let (cos_n, d_cos_n) = match n {
+                    1 => (-cos, -1.0),
+                    2 => (cos * cos - sin2, 4.0 * cos),
+                    3 => (cos * (cos * cos - 3.0 * sin2), 12.0 * cos * cos - 3.0),
+                    _ => (
+                        cos.powi(4) - 6.0 * cos * cos * sin2 + sin2 * sin2,
+                        32.0 * cos.powi(3) - 16.0 * cos,
+                    ),
+                };
+                let n2 = f64::from(n * n);
+                (term.k * (1.0 - cos_n) / n2, -term.k * d_cos_n / n2)
+            }
+        };
+        energy += form;
+        if let CosineAngleForm::Periodic { theta0, .. } = term.form {
+            if cos > ANGLE_PENALTY_COSINE {
+                let penalty = ANGLE_PENALTY * (-20.0 * (cos.acos() - theta0 + 0.25)).exp();
+                energy += penalty;
+                if gradients.enabled() {
+                    // d(theta)/d(cos) = -1 / sin(theta), undefined at zero.
+                    if sin2 <= 0.0 {
+                        return Err(singular(
+                            TermKind::CosineAngle,
+                            &term.atoms,
+                            SingularGeometry::LinearAngle,
+                        ));
+                    }
+                    derivative += 20.0 * penalty / sin2.sqrt();
+                }
+            }
+        }
+        if !gradients.enabled() {
+            continue;
+        }
+        let da = (vh - uh * cos) * (derivative / lu);
+        let dc = (uh - vh * cos) * (derivative / lv);
+        gradients.add(ANGLES, a, da, 1.0);
+        gradients.add(ANGLES, c, dc, 1.0);
+        gradients.add(ANGLES, b, da, -1.0);
+        gradients.add(ANGLES, b, dc, -1.0);
+    }
+    Ok(energy)
+}
+
+/// A UFF inversion: `k * (C0 + C1 cos(omega) + C2 cos(2 omega))`, where
+/// `omega` is the angle between the bond from atom 1 to atom 3 and the plane
+/// of atoms 0, 1 and 2.
+#[cfg(feature = "uff")]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Inversion {
+    pub atoms: [usize; 4],
+    pub k: f64,
+    pub coefficients: [f64; 3],
+}
+
+#[cfg(feature = "uff")]
+pub(crate) fn inversions(
+    terms: &[Inversion],
+    x: &[Point3],
+    gradients: &mut Gradients,
+) -> Result<f64, Singular> {
+    let mut energy = 0.0;
+    for term in terms {
+        let [i, j, k, l] = term.atoms;
+        let a = x[i] - x[j];
+        let b = x[k] - x[j];
+        let d = x[l] - x[j];
+        let normal = a.cross(b);
+        let (ln, ld) = (normal.norm_squared().sqrt(), d.norm_squared().sqrt());
+        // Without a plane or an out-of-plane bond the angle is undefined.
+        if ln < 1e-18 || ld < 1e-12 {
+            return Err(singular(
+                TermKind::Inversion,
+                &term.atoms,
+                SingularGeometry::DegenerateOutOfPlane,
+            ));
+        }
+        let (nh, dh) = (normal * (1.0 / ln), d * (1.0 / ld));
+        // cos(Y) of the bond with the plane's normal; cos(omega) = sin(Y).
+        let cos_y = nh.dot(dh).clamp(-1.0, 1.0);
+        let sin_y = (1.0 - cos_y * cos_y).sqrt();
+        let [c0, c1, c2] = term.coefficients;
+        energy += term.k * (c0 + c1 * sin_y + c2 * (2.0 * sin_y * sin_y - 1.0));
+        if !gradients.enabled() {
+            continue;
+        }
+        // omega = +-90 degrees is a cone point: the energy has no gradient there.
+        let d_sin = term.k * (c1 + 4.0 * c2 * sin_y);
+        if sin_y == 0.0 {
+            if d_sin != 0.0 {
+                return Err(singular(
+                    TermKind::Inversion,
+                    &term.atoms,
+                    SingularGeometry::DegenerateOutOfPlane,
+                ));
+            }
+            continue;
+        }
+        let derivative = -d_sin * cos_y / sin_y;
+        let g = (dh - nh * cos_y) * (1.0 / ln);
+        let gi = b.cross(g) * derivative;
+        let gk = g.cross(a) * derivative;
+        let gl = (nh - dh * cos_y) * (derivative / ld);
+        gradients.add(IMPROPER_TORSIONS, i, gi, 1.0);
+        gradients.add(IMPROPER_TORSIONS, k, gk, 1.0);
+        gradients.add(IMPROPER_TORSIONS, l, gl, 1.0);
+        gradients.add(IMPROPER_TORSIONS, j, gi, -1.0);
+        gradients.add(IMPROPER_TORSIONS, j, gk, -1.0);
+        gradients.add(IMPROPER_TORSIONS, j, gl, -1.0);
     }
     Ok(energy)
 }
@@ -271,10 +445,26 @@ fn dihedral_gradient([a, b, c, d]: [Point3; 4]) -> [Vector3; 4] {
     ]
 }
 
-/// Lennard-Jones 12-6 with Lorentz-Berthelot mixing plus Coulomb, over every
-/// atom pair without cutoff. Listed exceptions scale individual pairs.
+/// How a pair's Lennard-Jones sigma combines the two atoms' values; epsilon
+/// always combines geometrically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SigmaMixing {
+    /// The arithmetic mean (Lorentz-Berthelot).
+    #[cfg_attr(not(feature = "openff"), allow(dead_code))]
+    Arithmetic,
+    /// The geometric mean, as UFF combines its nonbonded distances.
+    #[cfg_attr(not(feature = "uff"), allow(dead_code))]
+    Geometric,
+}
+
+/// Lennard-Jones 12-6 plus Coulomb, over every atom pair without cutoff.
+/// Listed exceptions scale individual pairs.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Nonbonded {
+    pub mixing: SigmaMixing,
+    /// Lennard-Jones pairs farther apart than this multiple of their sigma
+    /// contribute nothing; `None` evaluates every pair.
+    pub cutoff: Option<f64>,
     pub sigma: Vec<f64>,
     pub epsilon: Vec<f64>,
     pub charge: Vec<f64>,
@@ -317,16 +507,25 @@ impl Nonbonded {
                     ));
                 }
                 if lj {
-                    let sigma = (self.sigma[i] + self.sigma[j]) / 2.0;
-                    let epsilon = (self.epsilon[i] * self.epsilon[j]).sqrt();
+                    let sigma = match self.mixing {
+                        SigmaMixing::Arithmetic => (self.sigma[i] + self.sigma[j]) / 2.0,
+                        SigmaMixing::Geometric => (self.sigma[i] * self.sigma[j]).sqrt(),
+                    };
                     let s2 = sigma * sigma / r2;
-                    let s6 = s2 * s2 * s2;
-                    let s12 = s6 * s6;
-                    vdw += vs * 4.0 * epsilon * (s12 - s6);
-                    // (dE/dr) / r
-                    let scale = vs * 24.0 * epsilon * (s6 - 2.0 * s12) / r2;
-                    gradients.add(VAN_DER_WAALS, i, r, scale);
-                    gradients.add(VAN_DER_WAALS, j, r, -scale);
+                    if self.cutoff.is_some_and(|cutoff| s2 * cutoff * cutoff < 1.0) {
+                        if !coulomb {
+                            continue;
+                        }
+                    } else {
+                        let epsilon = (self.epsilon[i] * self.epsilon[j]).sqrt();
+                        let s6 = s2 * s2 * s2;
+                        let s12 = s6 * s6;
+                        vdw += vs * 4.0 * epsilon * (s12 - s6);
+                        // (dE/dr) / r
+                        let scale = vs * 24.0 * epsilon * (s6 - 2.0 * s12) / r2;
+                        gradients.add(VAN_DER_WAALS, i, r, scale);
+                        gradients.add(VAN_DER_WAALS, j, r, -scale);
+                    }
                 }
                 if coulomb {
                     let energy = qs * COULOMB * self.charge[i] * self.charge[j] / r2.sqrt();

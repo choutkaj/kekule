@@ -88,6 +88,20 @@ class Compare(unittest.TestCase):
         difference = compare.diff("small.write.sdf", [["atom", 0, "xyz", [1.0002, 2.0, 3.0]]], reference, CONTEXT, {})[0]
         self.assertAlmostEqual(difference.delta(), 0.0002)
 
+    def test_uff_values_agree_relative_to_their_magnitude(self):
+        # A vector's tolerance scales with its largest component.
+        reference = [["uff", "vdw", 6.0e11], ["uff", "bonded", 2.0],
+                     ["atom", 0, "uff.gradient", [3.0e10, 1.0, 0.0]], ["atom", 1, "uff.gradient", [1.0, 0.0, 0.0]]]
+        rounded = [["uff", "vdw", 6.0e11 + 1e-3], ["uff", "bonded", 2.0 + 1e-9],
+                   ["atom", 0, "uff.gradient", [3.0e10 + 1.0, 1.0 + 1e-3, 0.0]],
+                   ["atom", 1, "uff.gradient", [1.0, 0.0, 5e-8]]]
+        self.assertEqual(signatures("small.uff", rounded, reference), [])
+        differing = [["uff", "vdw", 6.0e11 * (1 + 1e-8)], ["uff", "bonded", 2.0 + 1e-8],
+                     ["atom", 0, "uff.gradient", [3.0e10 + 1.0, 1.0, 0.0]],
+                     ["atom", 1, "uff.gradient", [1.0, 0.0, 1e-6]]]
+        self.assertEqual(signatures("small.uff", differing, reference),
+                         ["atom.uff.gradient|N|ar|≠", "uff.bonded||≠", "uff.vdw||≠"])
+
     def test_dssp_partners_compare_by_kind_and_energies_only_for_the_same_partner(self):
         names = 14
         reference = ["H", 1.0, 2.0, None, None, 0.1, "A:5", -2.0] + [None] * (names - 8)
@@ -258,6 +272,14 @@ class ErrorKinds(unittest.TestCase):
             "interpret:altloc",
         )
         self.assertEqual(errors.refine("kekule", "parse", "unsupported element symbol `CL`"), "parse:uppercase-element")
+        self.assertEqual(
+            errors.refine("kekule", "uff", "Atom 0 of definition 0 has implicit hydrogens. Add them as explicit atoms."),
+            "uff:implicit-hydrogens",
+        )
+        self.assertEqual(
+            errors.refine("kekule", "uff", "The harmonic bond of atom 0 of instance 0 and atom 1 of instance 0 has coincident atoms."),
+            "uff:singular-geometry",
+        )
         self.assertEqual(errors.refine("kekule", "parse", "unsupported element symbol `R1`"), "parse:query-atom")
         self.assertEqual(errors.refine("kekule", "parse", "unsupported element symbol `R`"), "parse:query-atom")
         self.assertEqual(errors.refine("kekule", "parse", "unsupported element symbol `X`"), "parse:query-atom")

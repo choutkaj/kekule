@@ -29,6 +29,8 @@ use serde_json::{json, Value};
 use crate::input::{self, Component};
 use crate::{Facts, Failure};
 
+mod uff;
+
 /// Matches per query and target, the same bound the reference observer uses.
 const MAX_MATCHES: usize = 100_000;
 
@@ -63,6 +65,7 @@ pub(crate) fn observe(
         "formula" => formula(&components, &mut facts)?,
         "rotatable" => rotatable(&components, &mut facts)?,
         "smarts" => smarts(components, options, &mut facts)?,
+        "uff" => uff::facts(&components, &mut facts)?,
         other => {
             return Err(Failure::new(
                 "request",

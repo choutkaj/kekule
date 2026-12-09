@@ -1409,17 +1409,28 @@ a feature of their own. Every failure is one typed error with a stable
 kind, the failing molecule definition, and every atom it concerns. Checkpoint
 conversion and the provenance of shipped data live in `tools/openff`.
 
+`kekule-uff` owns UFF atom typing and typed `UffParameters` results keeping
+the caller's `Arc<Topology>`. Like `kekule-openff`, it types a private,
+perceived copy of each molecule definition and expands terms to
+instance-qualified atoms without mutating the topology or adding hydrogens;
+coordinates are read only to orient trigonal-bipyramidal centers. Typing and
+parameters follow one pinned RDKit release rule for rule, and the crate
+documents each departure. Every atom must be typed; a failure is one typed
+error naming the molecule definition and every atom it concerns. Parameters
+carry canonical units. The crate is pure Rust.
+
 `kekule-potentials` owns energy evaluation and geometry optimization; the
 foundational crate owns no potential. A prepared `Potential` binds one topology
 layout, does not change during evaluation, and accepts any `StructureView`
 sharing that layout; an independently equal topology is incompatible. Energies
 and gradients are separate result objects in canonical units, not geometry
-properties. Backends lower explicit parameters, currently an OpenFF
-`ParameterizedTopology`, into private kernels. Unsupported geometry state, such
+properties. Backends lower explicit parameters, an OpenFF
+`ParameterizedTopology` or `UffParameters`, into private kernels. Unsupported geometry state, such
 as a periodic cell, is rejected rather than ignored. Gradients are exact and
 never capped. Minimization reads a borrowed view and returns new positions
 without changing chemistry, topology, cell, or properties; fixed atoms keep
 their input coordinates bit for bit, and position restraints add to the
 minimized energy without becoming part of a potential. See the
-[potential contract](crates/kekule-potentials/src/lib.rs) and
-[OpenFF backend](crates/kekule-potentials/src/openff.rs).
+[potential contract](crates/kekule-potentials/src/lib.rs),
+[OpenFF backend](crates/kekule-potentials/src/openff.rs), and
+[UFF backend](crates/kekule-potentials/src/uff.rs).

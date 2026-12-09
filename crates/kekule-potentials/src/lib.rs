@@ -13,7 +13,9 @@
 //!   assumes nothing about how the energy is built.
 //! - Backends prepare a potential from explicit parameters. The default
 //!   `openff` feature provides `openff::OpenFfPotential`, which evaluates a
-//!   `kekule_openff::ParameterizedTopology`. Classical backends share private
+//!   `kekule_openff::ParameterizedTopology`, and the default `uff` feature
+//!   provides `uff::UffPotential`, which evaluates a
+//!   `kekule_uff::UffParameters`. Classical backends share private
 //!   functional-form kernels that follow the singular-geometry policy below.
 //! - [`minimize()`] optimizes coordinates under any potential, and
 //!   [`minimize_scoped`] moves only selected atoms, optionally with position
@@ -32,9 +34,12 @@
 //! a zero-length angle arm (or one whose squared length underflows); a torsion
 //! with a nonzero amplitude and an axis shorter than `1e-12` nm or outer atoms
 //! whose perpendicular distances from the axis multiply to less than `1e-18`
-//! nm^2; and, when a gradient is requested, a bond shorter than
-//! `1e-12` nm or an exactly linear angle away from its equilibrium value.
-//! [`Potential::energy`] accepts the last two, whose energies are defined.
+//! nm^2; a UFF inversion whose out-of-plane bond is shorter than `1e-12` nm or
+//! whose in-plane bonds have a cross product below `1e-18` nm^2; and, when a
+//! gradient is requested, a bond shorter than `1e-12` nm, an exactly linear
+//! angle away from its equilibrium value, or a UFF inversion whose bond is
+//! exactly perpendicular to its plane.
+//! [`Potential::energy`] accepts the last three, whose energies are defined.
 //!
 //! # Typical workflow
 //!
@@ -67,8 +72,8 @@
 //! ```
 
 mod minimize;
-// Molecular-mechanics kernels serve only the OpenFF potential.
-#[cfg(feature = "openff")]
+// Molecular-mechanics kernels serve the OpenFF and UFF potentials.
+#[cfg(any(feature = "openff", feature = "uff"))]
 mod mm;
 mod potential;
 
@@ -76,12 +81,16 @@ mod potential;
 #[cfg_attr(docsrs, doc(cfg(feature = "openff")))]
 pub mod openff;
 
+#[cfg(feature = "uff")]
+#[cfg_attr(docsrs, doc(cfg(feature = "uff")))]
+pub mod uff;
+
 pub use minimize::{
     minimize, minimize_scoped, minimize_scoped_with, minimize_with, Minimization,
     MinimizationError, MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption,
     MinimizeOptions, NumericalFailure, PositionRestraint, RestraintProblem,
 };
 pub use potential::{
-    ComponentKind, Energy, EnergyComponent, Evaluation, EvaluationError, Potential,
-    SingularGeometry, TermKind,
+    ComponentEvaluation, ComponentKind, Energy, EnergyComponent, Evaluation, EvaluationError,
+    Potential, SingularGeometry, TermKind,
 };

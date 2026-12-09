@@ -108,6 +108,8 @@ version = "0.5.0"
 dependencies = [
  "flate2",
  "kekule",
+ "kekule-potentials",
+ "kekule-uff",
  "serde_json",
 ]
 
@@ -135,6 +137,14 @@ version = "0.5.0"
 dependencies = [
  "kekule",
  "kekule-openff",
+ "kekule-uff",
+]
+
+[[package]]
+name = "kekule-uff"
+version = "0.5.0"
+dependencies = [
+ "kekule",
 ]
 
 [[package]]

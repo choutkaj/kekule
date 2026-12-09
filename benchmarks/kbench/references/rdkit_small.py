@@ -13,10 +13,11 @@ non-stereogenic assertions cleaned, as Kekule does before comparison.
 from __future__ import annotations
 
 import io
+import math
 from functools import lru_cache
 
 from rdkit import Chem, RDLogger, rdBase
-from rdkit.Chem import rdCIPLabeler
+from rdkit.Chem import rdCIPLabeler, rdForceFieldHelpers
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -443,6 +444,44 @@ def smarts(mol: Chem.Mol, queries: list[str]) -> list:
     return facts
 
 
+def uff(mol: Chem.Mol) -> list:
+    """RDKit's UFF in its own units, kcal/mol and Å: each atom's van der Waals
+    distance and depth, each bond's rest length and force constant, the
+    bonded and van der Waals energies, and the gradient.
+
+    Every nonexcluded pair within RDKit's fixed evaluation cutoff interacts,
+    across fragments and without the default construction cutoff. Planar
+    components, whose z coordinates are all 0 and which RDKit therefore marks
+    2D, are evaluated as they are. The van der Waals energy is the difference
+    between force fields with and without those pairs, as RDKit reports only
+    totals."""
+    if not mol.GetNumConformers():
+        raise Failure("uff", "UFF needs coordinates")
+    mol = Chem.Mol(mol)
+    if not rdForceFieldHelpers.UFFHasAllMoleculeParams(mol):
+        raise Failure("uff", "RDKit has no UFF atom type for some atoms")
+    facts = []
+    for atom in mol.GetAtoms():
+        i = atom.GetIdx()
+        distance, depth = rdForceFieldHelpers.GetUFFVdWParams(mol, i, i)
+        facts.append(["atom", i, "uff.vdw", [distance, depth]])
+    for bond in mol.GetBonds():
+        a, b = sorted((bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()))
+        k, length = rdForceFieldHelpers.GetUFFBondStretchParams(mol, a, b)
+        facts.append(["bond", a, b, "uff.stretch", [length, k]])
+    every = rdForceFieldHelpers.UFFGetMoleculeForceField(
+        mol, vdwThresh=math.inf, ignoreInterfragInteractions=False
+    )
+    bonded = rdForceFieldHelpers.UFFGetMoleculeForceField(mol, vdwThresh=0.0)
+    total, bonded = every.CalcEnergy(), bonded.CalcEnergy()
+    facts.append(["uff", "bonded", bonded])
+    facts.append(["uff", "vdw", total - bonded])
+    gradient = every.CalcGrad()
+    for i in range(mol.GetNumAtoms()):
+        facts.append(["atom", i, "uff.gradient", list(gradient[3 * i : 3 * i + 3])])
+    return facts
+
+
 def observe(task: str, fmt: str, text: str, options: dict) -> dict:
     """One reference observation: `{"facts": [...]}`, plus `context` for parse.
     `parse` with `coordinates` also reports each atom's source position."""
@@ -466,6 +505,7 @@ def observe(task: str, fmt: str, text: str, options: dict) -> dict:
         "formula": lambda: formula(mol),
         "rotatable": lambda: rotatable(mol),
         "smarts": lambda: smarts(mol, options["queries"]),
+        "uff": lambda: uff(mol),
     }
     if task not in functions:
         raise Failure("request", f"unknown task small.{task}")

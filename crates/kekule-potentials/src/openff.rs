@@ -77,7 +77,6 @@ use std::fmt;
 use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
-use kekule::math::Vector3;
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{
@@ -89,8 +88,11 @@ use kekule_openff::{
 };
 
 use crate::mm::{
-    self, FourierTerm, Gradients, HarmonicAngle, HarmonicBond, Nonbonded, PeriodicTorsion, Singular,
+    self, FourierTerm, Gradients, HarmonicAngle, HarmonicBond, Nonbonded, PeriodicTorsion,
+    SigmaMixing, Singular,
 };
+#[doc(no_inline)]
+pub use crate::potential::ComponentEvaluation;
 use crate::potential::{
     ComponentKind, Energy, EnergyComponent, Evaluation, EvaluationError, Potential, TermKind,
 };
@@ -113,32 +115,6 @@ pub struct OpenFfPotential {
     propers: Vec<PeriodicTorsion>,
     impropers: Vec<PeriodicTorsion>,
     nonbonded: Nonbonded,
-}
-
-/// The energy and gradient of one OpenFF component.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ComponentEvaluation {
-    pub(crate) kind: ComponentKind,
-    pub(crate) energy: Quantity<f64>,
-    pub(crate) gradient: Quantity<Vec<Vector3>>,
-}
-
-impl ComponentEvaluation {
-    /// Which component this is.
-    pub const fn kind(&self) -> ComponentKind {
-        self.kind
-    }
-
-    /// The component's finite energy in kJ/mol.
-    pub const fn energy(&self) -> Quantity<f64> {
-        self.energy
-    }
-
-    /// The component's finite gradient in kJ/(mol nm), one vector per topology
-    /// atom in dense order.
-    pub fn gradient(&self) -> &Quantity<Vec<Vector3>> {
-        &self.gradient
-    }
 }
 
 impl OpenFfPotential {
@@ -254,6 +230,8 @@ impl OpenFfPotential {
             propers,
             impropers,
             nonbonded: Nonbonded {
+                mixing: SigmaMixing::Arithmetic,
+                cutoff: None,
                 sigma,
                 epsilon,
                 charge: Vec::new(),
@@ -325,23 +303,7 @@ impl OpenFfPotential {
         let Gradients::Components(gradients) = gradients else {
             unreachable!("component gradients were requested");
         };
-        let mut result = Vec::with_capacity(mm::COMPONENTS);
-        for ((kind, energy), gradient) in KINDS.into_iter().zip(energies).zip(gradients) {
-            if !energy.is_finite() {
-                return Err(EvaluationError::NonFiniteEnergy);
-            }
-            if let Some(index) = gradient.iter().position(|g| !g.is_finite()) {
-                return Err(EvaluationError::NonFiniteGradient {
-                    atom: structure.topology().atom_ids()[index],
-                });
-            }
-            result.push(ComponentEvaluation {
-                kind,
-                energy: Quantity::new(energy, CANONICAL_ENERGY_UNIT),
-                gradient: Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-            });
-        }
-        Ok(result)
+        ComponentEvaluation::collect(structure, KINDS.into_iter().zip(energies), gradients)
     }
 
     fn run(

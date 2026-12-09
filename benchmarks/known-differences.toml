@@ -271,3 +271,41 @@ verdict = "intended-policy"
 reason = "Kekule refuses to write a V2000 coordinate that does not fit the fixed 10.4 field (z = -15355.5894 in BMS-986142_3d_chiral.sdf, which already overflows in the source) instead of emitting a misaligned atom line."
 examples = ["rdkit:atropisomers/BMS-986142_3d_chiral.sdf"]
 max_cases = { curated = 2, full = 2 }
+
+# --- UFF --------------------------------------------------------------------
+
+[[known]]
+id = "small-uff-implicit-hydrogens"
+task = "small.uff"
+match = ["error|uff:implicit-hydrogens|ok→uff:implicit-hydrogens"]
+verdict = "intended-policy"
+reason = "kekule-uff rejects atoms with implicit hydrogens, which the force field would silently leave out; RDKit types such an atom by its total hydrogen count but places no hydrogen. The NH2 component leaves one hydrogen of its nitrogen implicit."
+examples = ["ccd:NH2"]
+max_cases = { curated = 1, full = 1 }
+
+[[known]]
+id = "small-uff-coincident-bonded-atoms"
+task = "small.uff"
+match = ["error|uff:singular-geometry|ok→uff:singular-geometry"]
+verdict = "intended-policy"
+reason = "A component without ideal coordinates places every atom at the origin. A zero-length bond has an energy but no gradient, which Kekule's singular-geometry policy rejects; RDKit returns a gradient by convention."
+examples = ["ccd:5ZV"]
+max_cases = { curated = 0, full = 1 }
+
+[[known]]
+id = "small-uff-fused-aromatic-systems-whole"
+task = "small.uff"
+match = ["bond.uff.stretch|C-C|1|≠", "atom.uff.gradient|*|ar|≠", "atom.uff.gradient|*|ar|*|≠", "uff.bonded||≠"]
+verdict = "intended-policy"
+reason = "UFF reads aromaticity for bond orders and atom types. A fusion bond between rings that are aromatic only together is aromatic in Kekule's default model and single in RDKit's (see small-fused-aromatic-systems-whole), so its stretch, the angles and torsions about it, and the energy differ."
+examples = ["ccd:RLP", "ccd:2HK"]
+max_cases = { curated = 0, full = 3 }
+
+[[known]]
+id = "small-uff-undefined-torsions"
+task = "small.uff"
+match = ["atom.uff.gradient|*|≠", "uff.bonded||≠"]
+verdict = "intended-policy"
+reason = "The ideal coordinates of PLC place a nitrogen exactly midway between two of its carbons, so the torsions about those bonds are undefined. RDKit evaluates them as perpendicular (cos phi = 0) whenever a cross product is below 1e-10 Å^2; Kekule evaluates the coordinates as given until its singular-geometry threshold, so the energy and gradient reflect rounding."
+examples = ["ccd:PLC"]
+max_cases = { curated = 0, full = 3 }

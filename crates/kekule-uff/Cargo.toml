@@ -1,0 +1,34 @@
+[package]
+name = "kekule-uff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-uff"
+# Also ships a port of RDKit's UFF typing and parameter table (BSD-3-Clause);
+# see THIRD_PARTY.md and data/LICENSE-rdkit.
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause"
+keywords.workspace = true
+categories.workspace = true
+description = "Universal Force Field (UFF) atom typing and parameters for Kekule."
+readme = "README.md"
+# Integration tests (tests/) are not shipped.
+include = [
+    "/src/**",
+    "/data/**",
+    "/README.md",
+    "/THIRD_PARTY.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[dependencies]
+kekule.workspace = true
