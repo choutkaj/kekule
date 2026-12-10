@@ -312,6 +312,14 @@ pub(super) fn report(foreign: bool) -> StructureInterpretationReport {
         Issue::UnsignedCharges {
             source_lines: vec![9],
         },
+        Issue::ChainIdentifierMissing {
+            source_lines: vec![41, 42],
+        },
+        Issue::AtomNamesRepeated {
+            residue: label(5),
+            atom_names: strings(&["C", "N"]),
+            source_lines: vec![12, 13, 15],
+        },
         Issue::HexadecimalNumbers {
             field: NumberField::AtomSerial,
             source_line: 100_002,
@@ -1121,8 +1129,10 @@ fn interpreted_structure_sets_need_one_report_per_geometry() {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 54] = [
+const ISSUE_KINDS: [&str; 56] = [
     "EntityTypeInferred",
+    "ChainIdentifierMissing",
+    "AtomNamesRepeated",
     "ElementsInferredFromAtomNames",
     "ElementsFromTemplates",
     "UnsignedCharges",
@@ -1184,6 +1194,8 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
     use StructureInterpretIssue as Issue;
     match issue {
         Issue::EntityTypeInferred { .. } => "EntityTypeInferred",
+        Issue::ChainIdentifierMissing { .. } => "ChainIdentifierMissing",
+        Issue::AtomNamesRepeated { .. } => "AtomNamesRepeated",
         Issue::ElementsInferredFromAtomNames { .. } => "ElementsInferredFromAtomNames",
         Issue::ElementsFromTemplates { .. } => "ElementsFromTemplates",
         Issue::UnsignedCharges { .. } => "UnsignedCharges",

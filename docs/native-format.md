@@ -722,6 +722,8 @@ These field encodings recur:
 | 51 | `HydrogenWithSeveralBonds` | `residue` `atom_name:str` `bonds:usize` |
 | 52 | `HydrogenBeyondTemplateBond` | `residue` `atom_name:str` `anchor_name:str` |
 | 53 | `PolymerNeighbourUnmodelled` | `residue` `component_id:str` `atom_name:str` |
+| 54 | `ChainIdentifierMissing` | `source_lines:lines` |
+| 55 | `AtomNamesRepeated` | `residue` `atom_names:list(str)` `source_lines:lines` |
 
 ## Inspecting
 

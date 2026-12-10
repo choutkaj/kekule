@@ -87,8 +87,8 @@ pub(super) struct DeclaredConnection {
 /// source connection metadata, never a bond, so it does not join molecules.
 #[derive(Debug, Clone)]
 pub(super) struct DeclaredCoordination {
-    /// The atom keys of the partners, in record order.
-    pub(super) atoms: [String; 2],
+    /// The partners' source rows, as [`AtomRow::row_index`], in record order.
+    pub(super) rows: [usize; 2],
     pub(super) connection_id: Option<String>,
     pub(super) connection_type: String,
     pub(super) line: Option<usize>,
@@ -169,12 +169,10 @@ pub(super) fn resolve_connections(
         let (Some(left), Some(right)) = (left, right) else {
             continue;
         };
-        let (left_atom, right_atom) = (left.atom_key(), right.atom_key());
-        let pair = if left_atom <= right_atom {
-            (left_atom.clone(), right_atom.clone())
-        } else {
-            (right_atom.clone(), left_atom.clone())
-        };
+        // Partners resolve to selected rows, one per atom, so a row names an
+        // atom even where its residue repeats the atom's name.
+        let rows = [left.row_index, right.row_index];
+        let pair = (rows[0].min(rows[1]), rows[0].max(rows[1]));
         if !declared.insert(pair) && bond.connectivity_only {
             continue;
         }
@@ -197,7 +195,7 @@ pub(super) fn resolve_connections(
         // connectedness alone decides molecule boundaries.
         if order == BondOrder::Dative && !same_residue {
             resolved.coordination.push(DeclaredCoordination {
-                atoms: [left_atom, right_atom],
+                rows,
                 connection_id: bond.connection_id.clone(),
                 connection_type: bond.connection_type.clone(),
                 line: bond.line,
@@ -212,7 +210,7 @@ pub(super) fn resolve_connections(
             union.union(&left.instance_key, &right.instance_key);
         }
         resolved.bonds.push(DeclaredConnection {
-            rows: [left.row_index, right.row_index],
+            rows,
             instance_key: left.instance_key.clone(),
             order,
             order_source,

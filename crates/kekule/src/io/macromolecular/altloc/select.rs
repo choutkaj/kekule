@@ -15,6 +15,9 @@ struct Residue<'a> {
     id: SourceResidueId,
     rows: Vec<&'a AtomRow>,
     labels: BTreeSet<String>,
+    /// The rows that repeat an earlier row's component and atom name, in a
+    /// residue without alternate locations.
+    repeated: Vec<&'a AtomRow>,
 }
 
 fn residues<'a>(
@@ -45,21 +48,39 @@ fn residues<'a>(
         .enumerate()
         .map(|(step, (id, rows))| {
             poll_every(cancellation, step)?;
+            let labels = rows
+                .iter()
+                .filter_map(|row| row.alt_id.clone())
+                .collect::<BTreeSet<_>>();
+            // A residue without alternate locations may name atoms alike, as
+            // converters that name atoms by element write ligands: each record
+            // is an atom. With alternate locations a repeated name leaves
+            // unclear which records alternate with which.
             let mut identities = BTreeSet::new();
-            for row in &rows {
-                if !identities.insert((&row.comp_id, &row.atom_name, &row.alt_id)) {
+            let mut repeated = Vec::new();
+            for &row in &rows {
+                if identities.insert((&row.comp_id, &row.atom_name, &row.alt_id)) {
+                    continue;
+                }
+                if !labels.is_empty() {
                     return Err(structure_error(
                         DiagnosticKind::Inconsistent,
                         Some(row.line),
                         format!(
-                            "Atom {:?} has two records for one alternate location in source conformation {id:?}.",
+                            "{} has two records of atom {:?} for one alternate location.",
+                            Capitalized(&id),
                             row.atom_name
                         ),
                     ));
                 }
+                repeated.push(row);
             }
-            let labels = rows.iter().filter_map(|row| row.alt_id.clone()).collect();
-            Ok(Residue { id, rows, labels })
+            Ok(Residue {
+                id,
+                rows,
+                labels,
+                repeated,
+            })
         })
         .collect()
 }
@@ -143,6 +164,10 @@ fn candidate_rows<'a>(
             .copied()
             .filter(|row| row.alt_id.is_none() && components.contains(row.comp_id.as_str())),
     );
+    if residue.labels.is_empty() {
+        // Every row is selected; repeated names are reported as such.
+        return Ok(selected);
+    }
     let mut atoms = BTreeSet::new();
     for row in &selected {
         if !atoms.insert(row.atom_name.as_str()) {
@@ -326,6 +351,21 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
     for (step, residue) in residues.iter().enumerate() {
         poll_every(cancellation, step)?;
         if residue.labels.is_empty() {
+            if !residue.repeated.is_empty() {
+                let mut atom_names = Vec::new();
+                for row in &residue.repeated {
+                    if !atom_names.contains(&row.atom_name) {
+                        atom_names.push(row.atom_name.clone());
+                    }
+                }
+                report
+                    .issues
+                    .push(StructureInterpretIssue::AtomNamesRepeated {
+                        residue: residue.id.clone(),
+                        atom_names,
+                        source_lines: residue.repeated.iter().map(|row| row.line).collect(),
+                    });
+            }
             selected.extend(candidate_rows(residue, &BTreeSet::new())?);
         } else {
             if matches!(

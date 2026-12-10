@@ -233,7 +233,7 @@ impl BuiltMolecule {
     pub(super) fn complete_connectivity(
         &mut self,
         catalog: &super::connectivity::ConnectivityCatalog,
-        coordinated: &HashMap<String, usize>,
+        coordinated: &HashMap<usize, usize>,
         report: &mut StructureInterpretationReport,
         cancellation: Option<&Cancellation>,
     ) -> Result<(), FormatError> {
@@ -244,8 +244,8 @@ impl BuiltMolecule {
             listed,
             ..
         } = self;
-        // Metal coordination records between residues, by the atoms they name.
-        // Most files have none, and keying every atom costs a string each.
+        // Metal coordination records between residues, by the source order of
+        // the atoms they name.
         let coordination = if coordinated.is_empty() {
             BTreeMap::new()
         } else {
@@ -254,11 +254,7 @@ impl BuiltMolecule {
                 .iter()
                 .filter_map(|atom| {
                     coordinated
-                        .get(&super::atom_site::atom_key(
-                            &atom.asym_id,
-                            &atom.residue_key,
-                            &atom.atom_name,
-                        ))
+                        .get(&atom.source_order)
                         .map(|&records| (atom.atom, records))
                 })
                 .collect::<BTreeMap<_, _>>()
@@ -484,57 +480,23 @@ pub(super) fn build_molecule(
         rows: selected,
         indices: &indices,
     };
-    // One atom per atom key (its asym, residue, and name), represented by its
-    // first row; `row_atoms` maps every row to its atom, and `endpoints` the
-    // connections' source rows.
+    // The rows are the selected ones of one coordinate model, one per atom,
+    // even where a residue names several atoms alike; `endpoints` maps the
+    // connections' source rows to their atoms.
     let mut endpoints = connections
         .iter()
         .flat_map(|connection| connection.rows)
         .map(|row| (row, None))
         .collect::<HashMap<usize, Option<usize>>>();
-    let mut keys = HashMap::<(&str, &str, &str), usize>::with_capacity(rows.len());
-    let mut representatives = Vec::<usize>::with_capacity(rows.len());
-    let mut row_atoms = Vec::with_capacity(rows.len());
     for (step, row) in rows.iter().enumerate() {
-        poll_every(cancellation, step)?;
-        let key = (
-            row.asym_id.as_str(),
-            row.residue_key.as_str(),
-            row.atom_name.as_str(),
-        );
-        if let Some(&index) = keys.get(&key) {
-            let prior = &rows[representatives[index]];
-            if prior.element != row.element
-                || prior.isotope != row.isotope
-                || prior.formal_charge != row.formal_charge
-                || prior.comp_id != row.comp_id
-                || prior.entity_id != row.entity_id
-            {
-                return Err(structure_error(
-                    DiagnosticKind::Inconsistent,
-                    Some(row.line),
-                    format!(
-                        "Atom {:?} differs in its chemistry or identity between coordinate models.",
-                        row.atom_name
-                    ),
-                ));
-            }
-            row_atoms.push(index);
-        } else {
-            keys.insert(key, representatives.len());
-            row_atoms.push(representatives.len());
-            representatives.push(step);
-        }
         if let Some(atom) = endpoints.get_mut(&row.row_index) {
-            *atom = row_atoms.last().copied();
+            *atom = Some(step);
         }
     }
-    drop(keys);
     let mut editor = crate::molecule::MoleculeEditor::new();
-    let mut atoms = Vec::with_capacity(representatives.len());
-    for (step, &index) in representatives.iter().enumerate() {
+    let mut atoms = Vec::with_capacity(rows.len());
+    for (step, row) in rows.iter().enumerate() {
         poll_every(cancellation, step)?;
-        let row = &rows[index];
         let mut atom = Atom::new(row.element);
         atom.isotope = row.isotope.and_then(std::num::NonZeroU16::new);
         atom.formal_charge = row.formal_charge.unwrap_or_default();
@@ -552,7 +514,7 @@ pub(super) fn build_molecule(
         })?;
     let mut coordinates =
         StagedCoordinates::with_atom_capacity(atoms.len(), ANGSTROM).map_err(graph_error)?;
-    for (step, (row, &atom)) in rows.iter().zip(&row_atoms).enumerate() {
+    for (step, (row, &atom)) in rows.iter().zip(&atoms).enumerate() {
         poll_every(cancellation, step)?;
         let point = row.point.ok_or_else(|| {
             structure_error(
@@ -565,7 +527,7 @@ pub(super) fn build_molecule(
             )
         })?;
         coordinates
-            .set_position(atoms[atom], Quantity::new(point, ANGSTROM))
+            .set_position(atom, Quantity::new(point, ANGSTROM))
             .map_err(graph_error)?;
     }
     let mut evidence = BondEvidenceMap::new();
@@ -642,29 +604,28 @@ pub(super) fn build_molecule(
         }
     }
     poll(cancellation)?;
-    let asym_ids = representatives
+    let asym_ids = rows
         .iter()
-        .map(|&index| rows[index].asym_id.as_str())
+        .map(|row| row.asym_id.as_str())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let entity_ids = representatives
+    let entity_ids = rows
         .iter()
-        .filter_map(|&index| rows[index].entity_id.as_deref())
+        .filter_map(|row| row.entity_id.as_deref())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
     let entity_kinds = kinds.into_iter().collect::<Vec<_>>();
     poll(cancellation)?;
-    // Representatives are distinct rows, so their text moves into provenance.
-    let atom_provenance = representatives
+    // Each row is its atom's only one, so its text moves into provenance.
+    let atom_provenance = atoms
         .iter()
-        .zip(&atoms)
         .enumerate()
-        .map(|(step, (&index, &atom))| {
-            poll_every(cancellation, step)?;
+        .map(|(index, &atom)| {
+            poll_every(cancellation, index)?;
             let row = &mut rows.rows[rows.indices[index]];
             Ok(BuiltAtomProvenance {
                 atom,

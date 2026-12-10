@@ -1,7 +1,7 @@
 //! How the PDB and mmCIF readers and writers handle the conventions other
 //! programs follow: element columns left blank, CONECT records per model,
-//! charges, VMD numbering, molecular-dynamics residue names, and metal bonds
-//! within one residue.
+//! charges, VMD numbering, molecular-dynamics residue names, metal bonds
+//! within one residue, and ligands without a chain or with atoms named alike.
 
 use std::sync::Arc;
 
@@ -9,8 +9,9 @@ use kekule::components::ComponentLibrary;
 use kekule::diagnostics::DiagnosticKind;
 use kekule::diagnostics::{FormatErrorDetail, UnrepresentablePolicy, WriteOmission};
 use kekule::macromolecular::{
-    ConnectivityOptions, EntityKind, ModelSelection, NumberField, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation,
+    ConnectivityOptions, EntityKind, ModelSelection, NumberField, SourceResidueId,
+    SourceResiduePosition, StructureInterpretIssue, StructureInterpretOptions,
+    StructureInterpretation,
 };
 use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
@@ -1492,4 +1493,144 @@ HETATM 13 H H6 PYP A 1 . 2.165 -2.139 0.000 1
         [(0, 1, BondOrder::Single), (0, 2, BondOrder::Dative)]
     );
     assert!(charges(read.structure()).iter().all(|&charge| charge == 0));
+}
+
+/// Ethanol's heavy atoms named by element, as converters write ligands,
+/// with the first atom's serial number and a shift along x.
+fn element_named_ethanol(first: usize, shift: f64) -> Vec<String> {
+    [
+        (" C  ", [0.0, 0.0, 0.0], "C"),
+        (" C  ", [1.52, 0.0, 0.0], "C"),
+        (" O  ", [2.0, 1.35, 0.0], "O"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (name, [x, y, z], element))| {
+        record(
+            "HETATM",
+            &(first + index).to_string(),
+            name,
+            "LIG",
+            ' ',
+            "0",
+            [x + shift, y, z],
+            element,
+            "",
+        )
+    })
+    .collect()
+}
+
+#[test]
+fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
+    // Two ethanols in one blank-chain residue 0, every atom named by element.
+    let mut lines = element_named_ethanol(1, 0.0);
+    lines.extend(element_named_ethanol(4, 10.0));
+    let read = read(&entry(&lines));
+    let structure = read.structure();
+    assert_eq!(elements(structure), ["C", "C", "O", "C", "C", "O"]);
+    assert_eq!(
+        bonds(structure),
+        [
+            (0, 1, BondOrder::Single),
+            (1, 2, BondOrder::Single),
+            (3, 4, BondOrder::Single),
+            (4, 5, BondOrder::Single),
+        ]
+    );
+    assert_eq!(structure.topology().instances().count(), 2);
+    let repeated = StructureInterpretIssue::AtomNamesRepeated {
+        residue: SourceResidueId::from_parts(
+            "1",
+            "",
+            SourceResiduePosition::Author("0".into()),
+            None,
+        ),
+        atom_names: vec!["C".into(), "O".into()],
+        source_lines: vec![2, 4, 5, 6],
+    };
+    let issues = read.report().issues();
+    assert!(issues.contains(&repeated), "{issues:?}");
+    assert_eq!(
+        repeated.to_string(),
+        r#"Author residue "0" of chain "" in model "1" repeats atom names "C" and "O" from line 2. Each record reads as an atom of its own."#
+    );
+}
+
+#[test]
+fn conect_records_bond_atoms_named_alike_by_serial_number() {
+    // Each bond is listed from both ends, so each pair appears twice; a
+    // bond listed twice from one end would be double.
+    let mut lines = element_named_ethanol(1, 0.0);
+    lines.extend([
+        "CONECT    1    2".to_owned(),
+        "CONECT    2    1    3".to_owned(),
+        "CONECT    3    2".to_owned(),
+    ]);
+    let read = read(&entry(&lines));
+    assert_eq!(
+        bonds(read.structure()),
+        [(0, 1, BondOrder::Single), (1, 2, BondOrder::Single)]
+    );
+}
+
+#[test]
+fn atoms_named_alike_beside_alternate_locations_fail_to_read() {
+    let mut lines = element_named_ethanol(1, 0.0);
+    // Alternate locations make it unclear which `C` records alternate.
+    for line in &mut lines {
+        line.replace_range(16..17, "A");
+    }
+    let error = pdb::parse_str(&entry(&lines), Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        r#"Cannot interpret the PDB input at line 2. Author residue "0" of chain "" in model "1" has two records of atom "C" for one alternate location."#,
+        "{error:?}"
+    );
+}
+
+#[test]
+fn mmcif_atom_sites_without_a_chain_read_in_a_blank_chain() {
+    let cif = "data_x
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+HETATM 1 C C LIG . . 0 ? 0.000 0.000 0.000
+HETATM 2 C C LIG . . 0 ? 1.520 0.000 0.000
+HETATM 3 O O LIG . . 0 ? 2.000 1.350 0.000
+";
+    let read = read_mmcif(cif);
+    let structure = read.structure();
+    assert_eq!(elements(structure), ["C", "C", "O"]);
+    assert_eq!(
+        bonds(structure),
+        [(0, 1, BondOrder::Single), (1, 2, BondOrder::Single)]
+    );
+    let issues = read.report().issues();
+    assert!(
+        issues.contains(&StructureInterpretIssue::ChainIdentifierMissing {
+            source_lines: vec![15, 16, 17],
+        }),
+        "{issues:?}"
+    );
+    assert!(
+        issues.iter().any(|issue| matches!(
+            issue,
+            StructureInterpretIssue::AtomNamesRepeated { atom_names, .. } if atom_names == &["C"]
+        )),
+        "{issues:?}"
+    );
 }

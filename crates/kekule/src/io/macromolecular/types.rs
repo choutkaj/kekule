@@ -303,6 +303,26 @@ pub enum StructureInterpretIssue {
         /// The inferred kind.
         kind: EntityKind,
     },
+    /// mmCIF atom sites state no chain, neither `label_asym_id` nor
+    /// `auth_asym_id`, as some writers leave a ligand's. They read in a
+    /// blank chain, as PDB records with a blank chain identifier do.
+    ChainIdentifierMissing {
+        /// The 1-based source lines of the affected atom sites.
+        source_lines: Vec<usize>,
+    },
+    /// A residue without alternate locations names several of its atoms
+    /// alike, as converters that name atoms by their element write a ligand.
+    /// Each record reads as an atom of its own. A template that names a
+    /// repeated atom does not fit, and a connection record that names one
+    /// matches several.
+    AtomNamesRepeated {
+        /// The residue.
+        residue: SourceResidueId,
+        /// The repeated names, in source order.
+        atom_names: Vec<String>,
+        /// The 1-based source lines of the records that repeat a name.
+        source_lines: Vec<usize>,
+    },
     /// Atom records without an element symbol had their elements inferred
     /// from the alignment of their atom names, as PDB convention places them,
     /// because no template of their residue names the atom.
@@ -960,6 +980,7 @@ macro_rules! issue_residues {
             | Issue::DictionaryAtomsUnmatched { residue, .. }
             | Issue::AtomsMissing { residue, .. }
             | Issue::TerminalAtomMissing { residue, .. }
+            | Issue::AtomNamesRepeated { residue, .. }
             | Issue::ResidueFragmented { residue, .. } => vec![residue],
             Issue::ChainBreak { residue, next }
             | Issue::PolymerLinkSkipped { residue, next }
@@ -969,6 +990,7 @@ macro_rules! issue_residues {
             }
             Issue::DisulfideInferred { residues, .. } => residues.$($reference)+().collect(),
             Issue::EntityTypeInferred { .. }
+            | Issue::ChainIdentifierMissing { .. }
             | Issue::ElementsInferredFromAtomNames { .. }
             | Issue::ElementsFromTemplates { .. }
             | Issue::UnsignedCharges { .. }
@@ -1009,6 +1031,31 @@ impl fmt::Display for StructureInterpretIssue {
             Self::EntityTypeInferred { asym_id, kind } => write!(
                 formatter,
                 "Chain {asym_id:?} has no entity type. Its residues give it type \"{kind}\"."
+            ),
+            Self::ChainIdentifierMissing { source_lines } => match source_lines.as_slice() {
+                [line] => write!(
+                    formatter,
+                    "The atom site at line {line} has no chain identifier. It reads in a blank \
+                     chain."
+                ),
+                lines => write!(
+                    formatter,
+                    "{}{} have no chain identifier. They read in a blank chain.",
+                    counted(lines.len(), "atom site", "atom sites"),
+                    FirstLine(lines),
+                ),
+            },
+            Self::AtomNamesRepeated {
+                residue,
+                atom_names,
+                source_lines,
+            } => write!(
+                formatter,
+                "{} repeats atom {} {}{}. Each record reads as an atom of its own.",
+                Capitalized(residue),
+                if atom_names.len() == 1 { "name" } else { "names" },
+                listed(&Quoted::all(atom_names)),
+                FirstLine(source_lines),
             ),
             Self::ElementsInferredFromAtomNames { source_lines } => match source_lines.as_slice()
             {

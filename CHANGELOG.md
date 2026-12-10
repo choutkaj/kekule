@@ -490,6 +490,15 @@ the main branch migrates by the table under "From the SampleSet API".
   `openff::ComponentEvaluation` re-exports it.
 - The `small.uff` benchmark task compares UFF van der Waals and bond-stretch
   parameters, bonded and van der Waals energies, and gradients with RDKit.
+- PDB and mmCIF readers read a residue without alternate locations that
+  names several atoms alike, as converters that name atoms by element write
+  ligands, with each record an atom of its own
+  (`StructureInterpretIssue::AtomNamesRepeated`). `CONECT` records still bond
+  such atoms by serial number. With alternate locations a repeated name still
+  fails, now naming the residue as other messages do.
+- The mmCIF reader reads an atom site that states no chain in a blank chain,
+  as the PDB reader does, and reports it
+  (`StructureInterpretIssue::ChainIdentifierMissing`).
 
 ### Changed
 

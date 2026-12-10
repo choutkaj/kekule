@@ -603,6 +603,7 @@ struct ResidueSite {
 #[derive(Debug, Clone)]
 struct ResidueAtoms {
     key: ResidueKey,
+    /// The atoms by name, except names several atoms share.
     atoms: BTreeMap<String, AtomId>,
     sites: Vec<ResidueSite>,
 }
@@ -695,6 +696,21 @@ fn residue_atoms<'a>(
         residues.insert(residue.key.clone(), residue);
     }
     raw::poll(cancellation)?;
+    // A name that several atoms of a residue share picks none of them.
+    for residue in residues.values_mut() {
+        if residue.atoms.len() < residue.sites.len() {
+            let mut seen = BTreeSet::new();
+            let repeated = residue
+                .sites
+                .iter()
+                .filter(|site| !seen.insert(site.name.as_str()))
+                .map(|site| site.name.clone())
+                .collect::<Vec<_>>();
+            for name in repeated {
+                residue.atoms.remove(&name);
+            }
+        }
+    }
     Ok(residues)
 }
 

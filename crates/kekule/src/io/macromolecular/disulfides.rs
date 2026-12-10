@@ -118,7 +118,7 @@ pub(super) fn infer_disulfides(
         .collect::<BTreeSet<_>>();
     let coordinated = coordination
         .iter()
-        .flat_map(|record| record.atoms.iter().cloned())
+        .flat_map(|record| record.rows)
         .collect::<BTreeSet<_>>();
     let mut candidates = HashMap::new();
     let mut hydrogens = HashMap::<_, Vec<_>>::new();
@@ -135,7 +135,7 @@ pub(super) fn infer_disulfides(
         } else if row.atom_name == "SG"
             && row.element == Element::S
             && !linked.contains(&row.row_index)
-            && !coordinated.contains(&row.atom_key())
+            && !coordinated.contains(&row.row_index)
         {
             candidates.insert(row.row_index, (row, point));
         }

@@ -25,7 +25,7 @@ use crate::units::{Quantity, ANGSTROM, DEGREE, SQUARE_ANGSTROM, SQUARE_NANOMETER
 
 use super::definition_reuse::DefinitionReuse;
 use altloc::select_alt_locations;
-use atom_site::{atom_key, AtomRow};
+use atom_site::AtomRow;
 use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
 use connections::{
     resolve_connections, ConnectionRecord, DeclaredConnection, InstanceUnion, ResolvedConnections,
@@ -475,10 +475,25 @@ fn publish_structure(
             .or_default()
             .push(connection);
     }
-    let mut coordinated = HashMap::<String, usize>::new();
+    // Coordination partners by their sites' dense order, which the built
+    // atoms' provenance carries as their source order.
+    let site_orders = if coordination.is_empty() {
+        HashMap::new()
+    } else {
+        let partners = coordination
+            .iter()
+            .flat_map(|record| record.rows)
+            .collect::<HashSet<_>>();
+        selected
+            .iter()
+            .filter(|row| partners.contains(&row.row_index))
+            .map(|row| (row.row_index, row.site_order))
+            .collect::<HashMap<_, _>>()
+    };
+    let mut coordinated = HashMap::<usize, usize>::new();
     for record in &coordination {
-        for key in &record.atoms {
-            *coordinated.entry(key.clone()).or_default() += 1;
+        for row in record.rows {
+            *coordinated.entry(site_orders[&row]).or_default() += 1;
         }
     }
     let mut builder = StructureBuilder::new();
@@ -505,36 +520,19 @@ fn publish_structure(
     }
     poll(cancellation)?;
     if !coordination.is_empty() {
-        // An atom's key ends in its name, so only atoms whose name ends as a
-        // partner's key does can be partners.
-        let suffixes = coordination
-            .iter()
-            .flat_map(|record| &record.atoms)
-            .filter_map(|key| key.rsplit('|').next())
-            .collect::<HashSet<_>>();
         let atoms = report
             .instances
             .iter()
             .flat_map(|instance| instance.atoms.iter())
-            .filter(|atom| {
-                atom.atom_name
-                    .rsplit('|')
-                    .next()
-                    .is_some_and(|suffix| suffixes.contains(suffix))
-            })
-            .map(|atom| {
-                (
-                    atom_key(&atom.asym_id, &atom.residue_key, &atom.atom_name),
-                    atom.atom,
-                )
-            })
+            .filter(|atom| coordinated.contains_key(&atom.source_order))
+            .map(|atom| (atom.source_order, atom.atom))
             .collect::<HashMap<_, _>>();
         report.coordination = coordination
             .into_iter()
             .map(|record| CoordinationProvenance {
-                atoms: record.atoms.map(|key| {
+                atoms: record.rows.map(|row| {
                     *atoms
-                        .get(&key)
+                        .get(&site_orders[&row])
                         .expect("every selected row is an interpreted atom")
                 }),
                 connection_id: record.connection_id,
