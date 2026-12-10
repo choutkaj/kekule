@@ -574,55 +574,19 @@ fn parse_sdf_record(
     let molfile_lines = MolfileLines::new(&lines, first_line);
     let (molfile, end) = parse_molfile_lines(molfile_lines, MolfileParseOptions::default())
         .map_err(|error| error.in_format(Format::Sdf).in_record(record))?;
-    let syntax = |index: usize, message: &str| {
-        sdf_parse_error(
+    let (data_fields, stop) = parse_data_items(molfile_lines, end + 1, ended_by_delimiter);
+    if let Some((index, stop)) = stop {
+        let message = match stop {
+            DataItemsStop::OutsideField => "The line lies outside a data field.",
+            DataItemsStop::UnnamedHeader => "The data field header has no name in angle brackets.",
+            DataItemsStop::Unterminated => "The data field does not end with a blank line.",
+        };
+        return Err(sdf_parse_error(
             record,
             DiagnosticKind::Syntax,
             molfile_lines.number(index),
             message,
-        )
-    };
-    let mut data_fields = Vec::new();
-    let mut index = end + 1;
-    while index < lines.len() {
-        let header = index;
-        let line = lines[index];
-        if line.trim().is_empty() {
-            index += 1;
-            continue;
-        }
-        if !line.trim_start().starts_with('>') {
-            return Err(syntax(index, "The line lies outside a data field."));
-        }
-        let name = sdf_field_name(line).ok_or_else(|| {
-            syntax(
-                index,
-                "The data field header has no name in angle brackets.",
-            )
-        })?;
-        index += 1;
-        let mut values = Vec::new();
-        let mut terminated = false;
-        while index < lines.len() {
-            if lines[index].is_empty() {
-                index += 1;
-                terminated = true;
-                break;
-            }
-            values.push(lines[index]);
-            index += 1;
-        }
-        if !terminated && !ended_by_delimiter {
-            return Err(syntax(
-                lines.len() - 1,
-                "The data field does not end with a blank line.",
-            ));
-        }
-        data_fields.push(SdfDataField {
-            name,
-            value: values.join("\n"),
-            location: Some(molfile_lines.location(header)),
-        });
+        ));
     }
     Ok(SdfRecord {
         molfile,
@@ -630,6 +594,71 @@ fn parse_sdf_record(
         number: record,
         location: SourceLocation::at_line(first_line),
     })
+}
+
+/// Why [`parse_data_items`] stopped before the end of its lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::io) enum DataItemsStop {
+    /// A nonblank line that is not a field header.
+    OutsideField,
+    /// A `>` header line without a name in angle brackets.
+    UnnamedHeader,
+    /// A field whose value reaches the end of the lines, or a `$$$$` line,
+    /// without an empty line.
+    Unterminated,
+}
+
+/// The SDF data items from `start` to the end of `lines`: each a `>` header
+/// naming the field in angle brackets, then value lines up to an empty line.
+/// Blank lines between items are skipped. When `end_closes_field`, the end
+/// of the lines also closes the last field.
+///
+/// Returns the fields read and, when reading stops early, the line where it
+/// stopped and why: the offending line, the end of the lines for an
+/// unterminated last field, or the header of a field cut off by `$$$$`.
+pub(in crate::io) fn parse_data_items(
+    lines: MolfileLines<'_>,
+    start: usize,
+    end_closes_field: bool,
+) -> (Vec<SdfDataField>, Option<(usize, DataItemsStop)>) {
+    let mut fields = Vec::new();
+    let mut index = start;
+    while let Some(line) = lines.text(index) {
+        let header = index;
+        if line.trim().is_empty() {
+            index += 1;
+            continue;
+        }
+        if !line.trim_start().starts_with('>') {
+            return (fields, Some((index, DataItemsStop::OutsideField)));
+        }
+        let Some(name) = sdf_field_name(line) else {
+            return (fields, Some((index, DataItemsStop::UnnamedHeader)));
+        };
+        index += 1;
+        let mut values = Vec::new();
+        let mut terminated = end_closes_field;
+        while let Some(value) = lines.text(index) {
+            if value.trim_ascii() == "$$$$" {
+                return (fields, Some((header, DataItemsStop::Unterminated)));
+            }
+            index += 1;
+            if value.is_empty() {
+                terminated = true;
+                break;
+            }
+            values.push(value);
+        }
+        if !terminated {
+            return (fields, Some((lines.len() - 1, DataItemsStop::Unterminated)));
+        }
+        fields.push(SdfDataField {
+            name,
+            value: values.join("\n"),
+            location: Some(lines.location(header)),
+        });
+    }
+    (fields, None)
 }
 
 fn sdf_field_name(line: &str) -> Option<String> {

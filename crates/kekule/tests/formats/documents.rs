@@ -760,6 +760,97 @@ fn molfile_unsupported_content_is_rejected_by_default_and_reported_on_request() 
 }
 
 #[test]
+fn molfile_keeps_sdf_data_items_after_m_end() {
+    // ChEMBL's API appends data items to its molfiles and ends the last
+    // value without a blank line or a final newline.
+    let input = format!(
+        "{}> <chembl_id>\nCHEMBL108821\n\n> <synonyms>  (1)\nfirst\nsecond\n\n> <chembl_pref_name>\nundefined",
+        v2000_with_properties("")
+    );
+    let document = molfile::parse_str(&input, Default::default()).expect("data items parse");
+    let fields = document
+        .data_fields()
+        .iter()
+        .map(|field| (field.name(), field.value(), field.location()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        fields,
+        [
+            (
+                "chembl_id",
+                "CHEMBL108821",
+                Some(SourceLocation::at_line(9))
+            ),
+            (
+                "synonyms",
+                "first\nsecond",
+                Some(SourceLocation::at_line(12))
+            ),
+            (
+                "chembl_pref_name",
+                "undefined",
+                Some(SourceLocation::at_line(16))
+            ),
+        ]
+    );
+    assert!(document.unsupported().is_empty());
+    let interpretation = document
+        .interpret(Default::default())
+        .expect("data items are not unsupported content");
+    assert_eq!(interpretation.structure().atom_count(), 2);
+
+    // In an SDF record the same items belong to the record, not its Molfile.
+    let sdf =
+        sdf::parse_str(&format!("{input}\n\n$$$$\n"), Default::default()).expect("one SDF record");
+    let [record] = sdf.records() else {
+        panic!("expected one record");
+    };
+    assert_eq!(record.data_fields(), document.data_fields());
+    assert!(record.molfile().data_fields().is_empty());
+}
+
+#[test]
+fn molfile_rejects_content_after_m_end_that_is_not_a_data_item() {
+    let item = "> <chembl_id>\nCHEMBL108821\n";
+    let cases = [
+        // A second record: the delimiter and everything after it.
+        (
+            format!("{item}\n$$$$\n{}", v2000_with_properties("")),
+            1,
+            12,
+        ),
+        // A value cut off by a delimiter is not an item.
+        (format!("{item}$$$$\n"), 0, 9),
+        (format!("{item}\n> no name\nvalue\n"), 1, 12),
+        (format!("{item}\nloose text\n"), 1, 12),
+    ];
+    for (tail, fields, line) in cases {
+        let input = format!("{}{tail}", v2000_with_properties(""));
+        let document = molfile::parse_str(&input, Default::default()).expect("parses");
+        assert_eq!(document.data_fields().len(), fields, "{tail:?}");
+        assert_eq!(
+            document.unsupported()[0],
+            molfile::MolfileUnsupported::new(
+                molfile::MolfileUnsupportedContent::TrailingContent,
+                SourceLocation::at_line(line),
+            ),
+            "{tail:?}"
+        );
+        let error = document
+            .interpret(Default::default())
+            .expect_err("trailing content is rejected");
+        assert_eq!(error.kind(), DiagnosticKind::Unsupported);
+        assert_eq!(error.location(), Some(SourceLocation::at_line(line)));
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Cannot interpret the Molfile input at line {line}. The content after \"M  END\" is not supported."
+            )
+        );
+    }
+}
+
+#[test]
 fn molfile_documents_expose_decoded_atoms_bonds_and_stereo_groups() {
     use molfile::{
         MolfileAtomParity as Parity, MolfileBondOrder as Order, MolfileBondStereo as Stereo,
