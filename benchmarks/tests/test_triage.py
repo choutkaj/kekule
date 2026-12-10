@@ -316,6 +316,15 @@ class ErrorKinds(unittest.TestCase):
             errors.refine("kekule", "write", "V2000 cannot encode a coordinate in its fixed-width atom field"),
             "write:field-width",
         )
+        self.assertEqual(
+            errors.refine("kekule", "write", "Cannot write the SDF output in record 1. "
+                          "A coordinate does not fit the V2000 coordinate field. Write V3000 instead."),
+            "write:field-width",
+        )
+        self.assertEqual(
+            errors.refine("kekule", "write", "Cannot write the mmCIF output. A value of x does not fit one mmCIF token."),
+            "write",
+        )
 
 
 if __name__ == "__main__":

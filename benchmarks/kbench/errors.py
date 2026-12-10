@@ -17,7 +17,7 @@ PATTERNS = (
     ("kekule", "interpret", r"unknown atom-site element `D`|element symbol \"D\" is unknown", "deuterium"),
     ("kekule", "interpret", r"no complete alternate(?: configuration|-location combination)", "altloc"),
     ("kekule", "parse", r"carriers", "stereo-carriers"),
-    ("kekule", "write", r"wider|field width|fixed-width|too wide", "field-width"),
+    ("kekule", "write", r"wider|field width|fixed-width|too wide|does not fit .*\b(?:field|columns?)\b", "field-width"),
     ("kekule", "write", r"[Uu]nsupported|not supported|cannot (?:encode|represent)|has no \S+ representation", "unsupported"),
     ("kekule", "perception", r"[Vv]alence", "valence"),
     ("kekule", "cip", r"exhaust|limit|bound", "resource-limit"),
