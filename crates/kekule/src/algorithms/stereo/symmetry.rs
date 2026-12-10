@@ -539,7 +539,7 @@ fn cage_components(mol: &Molecule, candidates: &[StereoCandidate]) -> Vec<Option
 
 /// Whether `a` and `b` are the bridgeheads of a cage whose rings forbid
 /// inverting one of them alone; see [`cage_components`].
-fn cage_pair(mol: &Molecule, a: AtomId, b: AtomId) -> bool {
+pub(super) fn cage_pair(mol: &Molecule, a: AtomId, b: AtomId) -> bool {
     const LARGEST_RING: usize = 8;
     const LARGEST_FUSED_RING: usize = 4;
     let bonded = mol.bond_between(a, b).is_some();

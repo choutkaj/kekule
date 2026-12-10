@@ -119,11 +119,29 @@ max_cases = { curated = 3, full = 4 }
 [[known]]
 id = "small-axial-stereo-candidates"
 task = "small.stereo.candidates"
-match = ["candidate.axis.present|*|true→missing", "candidate.double_bond.present|C-C|2|true→missing"]
+match = ["candidate.axis.present|C-C|1|true→missing", "candidate.axis.present|N-C|1|true→missing"]
 verdict = "kekule-gap"
-reason = "Stereo candidate detection has no axial candidates: hindered biaryl and aryl-N atropisomer axes are missed, and so are 1,3-disubstituted allenes (C=C=CBr), which RDKit reports as two double-bond candidates."
-examples = ["rdkit:atropisomers/RP-6306_atrop1.sdf", "rdkit:atropisomers/Mrtx1719_atrop1.sdf", "chembl:CHEMBL1765726"]
-max_cases = { curated = 33, full = 36 }
+reason = "Stereo candidate detection has no atropisomer axes from the graph: hindered biaryl and aryl-N axes are missed."
+examples = ["rdkit:atropisomers/RP-6306_atrop1.sdf", "rdkit:atropisomers/Mrtx1719_atrop1.sdf"]
+max_cases = { curated = 33, full = 33 }
+
+[[known]]
+id = "small-allene-candidates"
+task = "small.stereo.candidates"
+match = ["candidate.allene.present|C|missing→true", "candidate.double_bond.present|C-C|2|true→missing"]
+verdict = "reference-limitation"
+reason = "Kekule reports a 1,3-disubstituted allene as one allene candidate on its central carbon (K107): the C=C=CHBr of CHEMBL1765726 and the allenic end group of the carotenoid UIX. RDKit represents no allene stereo; it lists both cumulated C=C bonds as possible double-bond candidates instead."
+examples = ["chembl:CHEMBL1765726", "ccd:UIX"]
+max_cases = { curated = 0, full = 3 }
+
+[[known]]
+id = "small-axis-candidate-from-stray-wedge"
+task = "small.stereo.candidates"
+match = ["candidate.axis.present|C-O|1|true→missing"]
+verdict = "reference-limitation"
+reason = "RDKit turns CHEMBL1201790's stray hashed wedge on an ester O into an atropisomer axis about the single C(=O)-O bond and lists it as a candidate; that bond is not hindered, and Kekule drops the mark (see small-axis-from-stray-wedge)."
+examples = ["chembl:CHEMBL1201790"]
+max_cases = { curated = 0, full = 1 }
 
 [[known]]
 id = "small-rdkit-possible-stereo"
@@ -133,13 +151,33 @@ match = [
   "candidate.double_bond.present|C-N|2|true→missing",
   "candidate.double_bond.present|N-C|2|true→missing",
   "candidate.tetrahedral.present|C|true→missing",
+  "candidate.tetrahedral.present|N|true→missing",
+  "candidate.tetrahedral.present|N|+1|true→missing",
   "candidate.tetrahedral.present|As|true→missing",
   "candidate.octahedral.present|P|-1|true→missing",
 ]
 verdict = "reference-limitation"
-reason = "FindPotentialStereo(flagPossible=True) also lists centres it has not ranked: azide and diazo N=N/C=N (no substituent on the terminal N), isothiocyanate S=C=N, an exocyclic imine on a mirror-symmetric ring (CHEMBL1599370), two-coordinate As in O=[As]O, PF6- with six identical ligands, and carbons whose two ring arms are equivalent (adamantan-2-yl, 4-substituted spiro-pyrrolidinium piperidines, a cyclopentitol C1 whose epimers are one molecule). flagPossible=False would also drop every genuine unspecified centre."
-examples = ["chembl:CHEMBL3103201", "chembl:CHEMBL309036", "chembl:CHEMBL1909222", "chembl:CHEMBL2087763", "chembl:CHEMBL491880", "chembl:CHEMBL339931"]
-max_cases = { curated = 7, full = 73 }
+reason = "FindPotentialStereo(flagPossible=True) also lists centres it has not ranked: azide and diazo N=N/C=N (no substituent on the terminal N), isothiocyanate S=C=N, an exocyclic imine on a mirror-symmetric ring (CHEMBL1599370), two-coordinate As in O=[As]O, PF6- with six identical ligands, carbons whose two ring arms are equivalent (adamantan-2-yl, 4-substituted spiro-pyrrolidinium piperidines, a cyclopentitol C1 whose epimers are one molecule), and the carbon of a 1,1-bisphosphonate, whose two phosphonate arms are equal because their phosphorus is no centre (CHEMBL3989401). Since K102 Kekule also drops bridgeheads of a small cage, which invert only with the whole cage: adamantan-1-yl, bicyclo[2.2.2]octane, bicyclo[1.1.0]butane and cubane carbons (CHEMBL1774999), the C4 and N1 of 3-substituted quinuclidines and quinuclidinium salts (CHEMBL4455040), a DABCO dication and 1,3,5-triazaadamantane (CHEMBL1344393). flagPossible=False would also drop every genuine unspecified centre."
+examples = ["chembl:CHEMBL3103201", "chembl:CHEMBL309036", "chembl:CHEMBL1909222", "chembl:CHEMBL2087763", "chembl:CHEMBL491880", "chembl:CHEMBL339931", "chembl:CHEMBL3989401", "chembl:CHEMBL1774999", "chembl:CHEMBL4455040", "chembl:CHEMBL1344393"]
+max_cases = { curated = 19, full = 137 }
+
+[[known]]
+id = "small-interchangeable-oxygen-candidates"
+task = "small.stereo.candidates"
+match = ["candidate.tetrahedral.present|P|true→missing", "candidate.tetrahedral.present|S|true→missing"]
+verdict = "intended-policy"
+reason = "A phosphorus bearing both a terminal =O and a terminal -OH or -O- is no stereocentre, as proton transfer and resonance interchange the two oxygens: phosphate mono- and diesters and their anhydrides (nucleotide di- to pentaphosphates, L3W, 2MC), phosphonates and bisphosphonates, phosphinic and H-phosphinic acids (CHEMBL3234373) and phosphonamidates. Nor is the sulfur of a sulfinic acid or sulfinate (CHEMBL1200580, MXC). Kekule lists no candidate there (K102); RDKit tells the oxygens apart and lists one. Triesters keep their candidates in both."
+examples = ["chembl:CHEMBL3234373", "chembl:CHEMBL1318512", "chembl:CHEMBL1200580", "ccd:L3W", "ccd:MXC"]
+max_cases = { curated = 18, full = 110 }
+
+[[known]]
+id = "small-bridgehead-nitrogen-next-to-carbonyl"
+task = "small.stereo.candidates"
+match = ["candidate.tetrahedral.present|N|missing→true"]
+verdict = "intended-policy"
+reason = "The nitrogen bridgehead of a small cage cannot flatten, so it is a candidate whatever its neighbours (K102, as in Tröger's base and 2-quinuclidone): here the urea nitrogen of the avibactam-type 1,6-diazabicyclo[3.2.1]octan-7-one. RDKit lists no three-coordinate nitrogen with a conjugated neighbour."
+examples = ["chembl:CHEMBL4472509", "chembl:CHEMBL4543608"]
+max_cases = { curated = 0, full = 4 }
 
 [[known]]
 id = "small-either-mark-on-nonstereogenic-bond"

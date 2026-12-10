@@ -48,9 +48,12 @@ pub(super) fn exchanges_hydrogen(
 }
 
 /// Whether the cage or ring around a nitrogen with single, non-aromatic bonds
-/// keeps it pyramidal. A bridgehead cannot flatten whatever its neighbors, as
-/// in Tröger's base or 2-quinuclidone; a conjugated neighbor lowers the
-/// barrier of a three-membered ring enough to let it invert.
+/// keeps it pyramidal. The bridgehead of a small cage cannot flatten whatever
+/// its neighbors, as in Tröger's base or 2-quinuclidone. Elsewhere a
+/// conjugated neighbor lets the nitrogen flatten and invert: in a
+/// three-membered ring, and at a bridgehead whose rings are large enough to
+/// let it flatten, such as a lactam nitrogen of a ring fused into a
+/// macrocycle.
 fn inversion_is_blocked(mol: &Molecule, center: AtomId) -> bool {
     if mol
         .incident_bonds(center)
@@ -66,7 +69,8 @@ fn inversion_is_blocked(mol: &Molecule, center: AtomId) -> bool {
     {
         return false;
     }
-    if bridgehead(mol, center) {
+    let bridgehead = bridgehead(mol, center);
+    if bridgehead && in_small_cage(mol, center) {
         return true;
     }
     if mol
@@ -79,15 +83,36 @@ fn inversion_is_blocked(mol: &Molecule, center: AtomId) -> bool {
     // A three-membered ring can be identified directly, independently of any
     // selected ring basis. Hydrogen storage does not change ligand geometry.
     let neighbors: Vec<_> = mol.neighbors(center).expect("live center").collect();
-    neighbors.iter().enumerate().any(|(i, &a)| {
-        neighbors[i + 1..].iter().any(|&b| {
-            mol.bond_between(a, b).is_some_and(|id| {
-                !matches!(
-                    mol.bond(id).expect("live bond").order,
-                    BondOrder::Zero | BondOrder::Dative
-                )
+    bridgehead
+        || neighbors.iter().enumerate().any(|(i, &a)| {
+            neighbors[i + 1..].iter().any(|&b| {
+                mol.bond_between(a, b).is_some_and(|id| {
+                    !matches!(
+                        mol.bond(id).expect("live bond").order,
+                        BondOrder::Zero | BondOrder::Dative
+                    )
+                })
             })
         })
+}
+
+/// Whether `center` and another bridgehead form a small cage, whose rings
+/// keep both pyramidal; see [`symmetry::cage_pair`].
+fn in_small_cage(mol: &Molecule, center: AtomId) -> bool {
+    let membership = mol
+        .perception()
+        .rings()
+        .map(|rings| rings.membership())
+        .expect("prepared ring membership");
+    mol.atom_ids().any(|other| {
+        other != center
+            && mol
+                .incident_bonds(other)
+                .expect("live atom")
+                .filter(|(id, _)| membership.bond_in_ring(*id))
+                .count()
+                >= 3
+            && symmetry::cage_pair(mol, center, other)
     })
 }
 
