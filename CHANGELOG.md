@@ -495,7 +495,10 @@ the main branch migrates by the table under "From the SampleSet API".
   ligands, with each record an atom of its own
   (`StructureInterpretIssue::AtomNamesRepeated`). `CONECT` records still bond
   such atoms by serial number. With alternate locations a repeated name still
-  fails, now naming the residue as other messages do.
+  fails, now naming the residue as other messages do. A residue named like a
+  template that names a repeated atom fits no template, so it still needs
+  connection records for every heavy atom. The PDB and mmCIF writers still
+  refuse repeated names.
 - The mmCIF reader reads an atom site that states no chain in a blank chain,
   as the PDB reader does, and reports it
   (`StructureInterpretIssue::ChainIdentifierMissing`).

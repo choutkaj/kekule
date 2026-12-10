@@ -306,7 +306,8 @@ impl PreparedSource {
             StructureInterpretIssue::AlternateLocationOmitted { residue, .. }
             | StructureInterpretIssue::AlternateLocationIncomplete { residue, .. }
             | StructureInterpretIssue::AlternateLocationCombinationRejected { residue, .. }
-            | StructureInterpretIssue::AlternateLocationOccupancyMissing { residue, .. } => {
+            | StructureInterpretIssue::AlternateLocationOccupancyMissing { residue, .. }
+            | StructureInterpretIssue::AtomNamesRepeated { residue, .. } => {
                 residue.model_id == model_id
             }
             StructureInterpretIssue::AlternateLocationOccupancyTie { residues, .. } => {

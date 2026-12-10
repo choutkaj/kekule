@@ -1555,6 +1555,58 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
         repeated.to_string(),
         r#"Author residue "0" of chain "" in model "1" repeats atom names "C" and "O" from line 2. Each record reads as an atom of its own."#
     );
+
+    // Bond records of both formats name atoms, so the writers refuse.
+    let error = pdb::write(structure, Default::default()).unwrap_err();
+    assert!(
+        matches!(
+            error.detail(),
+            Some(FormatErrorDetail::PdbWrite(
+                PdbWriteErrorKind::DuplicateAtomName { .. }
+            ))
+        ),
+        "{error:?}"
+    );
+    let error = mmcif::write([structure], Default::default()).unwrap_err();
+    assert!(
+        matches!(
+            error.detail(),
+            Some(FormatErrorDetail::MmcifWrite(
+                MmcifWriteErrorKind::DuplicateAtomIdentity(_)
+            ))
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn each_model_reports_only_its_own_repeated_atom_names() {
+    let mut lines = vec!["MODEL        1".to_owned()];
+    lines.extend(element_named_ethanol(1, 0.0));
+    lines.extend(["ENDMDL".to_owned(), "MODEL        2".to_owned()]);
+    lines.extend(element_named_ethanol(4, 0.5));
+    lines.push("ENDMDL".to_owned());
+    let document = pdb::parse_str(&entry(&lines), Default::default()).unwrap();
+    for model in ["1", "2"] {
+        let read = document
+            .interpret(
+                StructureInterpretOptions::default()
+                    .with_model_selection(ModelSelection::Select(model.to_owned())),
+            )
+            .unwrap();
+        let repeated = read
+            .report()
+            .issues()
+            .iter()
+            .filter_map(|issue| match issue {
+                StructureInterpretIssue::AtomNamesRepeated { residue, .. } => {
+                    Some(residue.model_id().to_owned())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(repeated, [model]);
+    }
 }
 
 #[test]
