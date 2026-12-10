@@ -539,8 +539,13 @@ impl<R: Read> Decoder<'_, R> {
         if len > max {
             return Err(self.limit(Resource::ValueBytes, max, len));
         }
-        let mut bytes = vec![0; len];
-        self.fill(&mut bytes)?;
+        // Read in pieces, so a stated length larger than the input reserves
+        // no more than the input holds.
+        let mut bytes = Vec::with_capacity(len.min(CHUNK_BYTES));
+        self.chunks(len, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
         String::from_utf8(bytes).map_err(|_| self.invalid("A string is not valid UTF-8."))
     }
 
