@@ -1461,8 +1461,11 @@ the main branch migrates by the table under "From the SampleSet API".
     `omitted_double_bond_stereo`, `MolfileInterpretIssue::StrayWedge` and
     the new `StrayParity`), so one molecule has one canonical SMILES. A
     `CFG` parity at an amine nitrogen no longer fails the record.
-  - A bridgehead nitrogen is a stereocenter whatever its neighbors, so the
-    nitrogens of Tröger's base keep their configurations from 3D.
+  - A nitrogen at the bridgehead of a small cage is a stereocenter whatever
+    its neighbors, so the nitrogens of Tröger's base keep their
+    configurations from 3D. A conjugated bridgehead nitrogen whose rings
+    are larger, such as a lactam nitrogen of a ring fused into a macrocycle,
+    inverts.
   - Bridgeheads of achiral cages, such as quinuclidine, DABCO, norbornane,
     adamantane and cubane, are no stereocenters.
   - A center with four atom neighbors takes the configuration of their

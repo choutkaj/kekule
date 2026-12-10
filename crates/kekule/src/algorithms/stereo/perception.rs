@@ -149,10 +149,10 @@ pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
 /// non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
 ///
 /// Neutral, closed-shell three-coordinate nitrogen requires three single-bond,
-/// non-aromatic ligand directions and either the RDKit-like bridgehead
-/// criterion on the selected ring set, whatever its neighbors (Tröger's base,
-/// 2-quinuclidone), or a three-membered ring without a conjugated
-/// attachment. This models inversion eligibility, not kinetic stability. A
+/// non-aromatic ligand directions and either a bridgehead of a small cage
+/// (as below), whatever its neighbors (Tröger's base, 2-quinuclidone), or,
+/// without a conjugated attachment, the RDKit-like bridgehead criterion on
+/// the selected ring set or a three-membered ring. This models inversion eligibility, not kinetic stability. A
 /// protonated nitrogen with a hydrogen ligand (`R3NH+`) exchanges it and
 /// inverts, so it is a candidate only where its neutral amine would be. A
 /// hydrogen ligand is treated identically whether declared, inferred, or

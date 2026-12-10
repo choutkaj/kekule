@@ -314,6 +314,11 @@ fn heteroatom_centers_are_stereogenic_only_where_their_ligands_stay_distinct() {
         ("CC1=CC2=C(C=C1)N1CC3=C(C=CC(C)=C3)N(C2)C1", "N16", true),
         ("CC1CC2CCN1C(=O)C2", "N6", true),
         ("COc1ccc2nccc(C(O)C3CC4CC[NH+]3CC4C=C)c2c1", "N17", true),
+        // A bridgehead whose rings are large enough to flatten it inverts
+        // next to a carbonyl, as the lactam nitrogen of a piperidinone fused
+        // into a macrocycle; without the carbonyl it stays a bridgehead.
+        ("O=C1C2CCCN1CCCCCCCCC2", "N6", false),
+        ("C1C2CCCN1CCCCCCCCC2", "N5", true),
         ("C[Si](CC)(O)c1ccccc1", "Si1", true),
         ("[2H]C(C)O", "C1", true),
         ("OC(C[2H])(C[2H])C", "C1", false),
