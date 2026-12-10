@@ -270,6 +270,42 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
                 }
                 ("axis", focus.to_vec(), reference.to_vec(), parity)
             }
+            StereoElementKind::Allene(s) => {
+                // Each end's reference is its lowest-numbered neighbor
+                // outside the chain, as at an axis.
+                let chain_neighbor = |end| {
+                    molecule
+                        .neighbors(end)
+                        .into_iter()
+                        .flatten()
+                        .find(|&n| {
+                            molecule
+                                .bond_between(end, n)
+                                .and_then(|b| molecule.bond(b))
+                                .is_some_and(|b| b.order() == BondOrder::Double)
+                        })
+                        .ok_or_else(|| Failure::new("stereo", "allene end without a double bond"))
+                };
+                let selected = [carrier(&s.left_carrier), carrier(&s.right_carrier)];
+                let mut reference = [
+                    reference_carrier(component, s.left, chain_neighbor(s.left)?)?,
+                    reference_carrier(component, s.right, chain_neighbor(s.right)?)?,
+                ];
+                let parity = s.orientation.map(|o| {
+                    u8::from(o == AxisOrientation::CounterClockwise)
+                        ^ u8::from(selected[0] != reference[0])
+                        ^ u8::from(selected[1] != reference[1])
+                });
+                if component.atom(s.left) > component.atom(s.right) {
+                    reference.swap(0, 1);
+                }
+                (
+                    "allene",
+                    vec![component.atom(s.center)],
+                    reference.to_vec(),
+                    parity,
+                )
+            }
             other => unimplemented!("the observer does not report {other:?}"),
         };
         facts.push(json!(["stereo", kind, focus, "carriers", carriers]));
@@ -509,6 +545,15 @@ fn candidates(components: &[Component], facts: &mut Facts) -> Result<(), Failure
                         true
                     ]));
                 }
+                StereoCandidate::Allene { center, .. } => {
+                    facts.push(json!([
+                        "candidate",
+                        "allene",
+                        [component.atom(center)],
+                        "present",
+                        true
+                    ]));
+                }
                 other => unimplemented!("the observer does not report {other:?}"),
             }
         }
@@ -536,8 +581,9 @@ fn descriptor(descriptor: StereoDescriptor) -> &'static str {
     }
 }
 
-/// CIP labels by focus: atoms for centres, sorted endpoints for double bonds
-/// and atropisomeric axes alike, as RDKit labels both on the bond.
+/// CIP labels by focus: atoms for centres and allenes (their middle atom),
+/// sorted endpoints for double bonds and atropisomeric axes alike, as RDKit
+/// labels both on the bond.
 fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components.iter_mut() {
         stereo::cip::assign_cip_descriptors(&mut component.molecule, Default::default())
@@ -565,6 +611,7 @@ fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
                         .ok_or_else(|| Failure::new("cip", "missing bond"))?;
                     ("bond", ends(component, bond).to_vec())
                 }
+                StereoElementKind::Allene(s) => ("atom", vec![component.atom(s.center)]),
                 other => unimplemented!("the observer does not report {other:?}"),
             };
             facts.push(json!(["cip", kind, focus, "label", descriptor(label)]));
