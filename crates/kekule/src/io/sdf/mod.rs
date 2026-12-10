@@ -6,6 +6,7 @@ pub(crate) mod entry_points;
 mod structure_set;
 mod write;
 
+pub(in crate::io) use document::parse_data_items;
 pub(crate) use document::{parse_sdf_document, parse_sdf_reader};
 pub use document::{
     SdfDataField, SdfDocument, SdfParseOptions, SdfRecord, SdfRecordInterpretation,

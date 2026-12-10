@@ -182,10 +182,15 @@ max_cases = { curated = 0, full = 4 }
 [[known]]
 id = "small-either-mark-on-nonstereogenic-bond"
 task = "small.parse"
-match = ["stereo.double_bond.carriers|*|present→missing", "stereo.double_bond.parity|*|null→missing"]
+match = [
+  "stereo.double_bond.carriers|C-N|2|present→missing",
+  "stereo.double_bond.carriers|N-C|2|present→missing",
+  "stereo.double_bond.parity|C-N|2|null→missing",
+  "stereo.double_bond.parity|N-C|2|null→missing",
+]
 verdict = "reference-limitation"
-reason = "An 'either' double-bond mark (V2000 stereo 3) on a guanidine C=N whose carbon carries two identical NH2 is not stereogenic. Kekule drops the assertion; RDKit keeps STEREOANY through cleanup."
-examples = ["chembl:CHEMBL186637", "chembl:CHEMBL1705020"]
+reason = "An 'either' double-bond mark (V2000 stereo 3) on a guanidine C=N whose carbon carries two identical NH2 is not stereogenic. Kekule drops the assertion; RDKit keeps STEREOANY through cleanup. A1L7V, whose CCD file has all-zero coordinates, asserts no configuration at its oxime C=N; RDKit marks it STEREOANY from the degenerate coordinates, Kekule asserts none."
+examples = ["chembl:CHEMBL186637", "chembl:CHEMBL1705020", "ccd:A1L7V"]
 max_cases = { curated = 1, full = 3 }
 
 [[known]]
@@ -207,20 +212,20 @@ examples = ["chembl:CHEMBL453168"]
 max_cases = { curated = 1, full = 1 }
 
 [[known]]
-id = "small-near-linear-double-bond-substituent"
+id = "small-ambiguous-double-bond-drawing"
 task = "small.parse"
-match = ["stereo.double_bond.parity|C-C|2|1→0"]
-verdict = "kekule-bug"
-reason = "On CHEMBL3261932 one substituent of each ethylidene C=C is drawn 167 degrees from the double bond, on the same side as the well-placed other substituent. Kekule decides E/Z from the near-collinear substituent and asserts the opposite configuration, with no ambiguity reported; RDKit follows the well-placed substituent and matches the record's SMILES."
-examples = ["chembl:CHEMBL3261932"]
-max_cases = { curated = 0, full = 1 }
+match = ["stereo.double_bond.carriers|C-C|2|present→missing", "stereo.double_bond.parity|C-C|2|1→missing"]
+verdict = "intended-policy"
+reason = "Coordinates give a double bond E/Z only when every pair of substituents across it agrees, in Molfile drawings too (K102, 16cc4529). Each of these C=C bonds has one end whose substituents disagree: one is drawn collinear with the double bond (176 degrees in CHEMBL4852987, 180 in CHEMBL4569956) or on the same side as the other (CHEMBL4855773; both ethylidenes of CHEMBL3261932). Kekule asserts no configuration there; RDKit reads one from the better-placed substituent."
+examples = ["chembl:CHEMBL4852987", "chembl:CHEMBL4855773", "chembl:CHEMBL3261932"]
+max_cases = { curated = 0, full = 4 }
 
 [[known]]
-id = "small-misdrawn-wedge-aborts-parse"
-task = "small.*"
-match = ["error|parse:unassembled-wedge|ok→parse:unassembled-wedge"]
-verdict = "kekule-bug"
-reason = "A hashed wedge whose narrow end is on an atom that cannot be a stereocentre (an ester O in CHEMBL1201790) makes Kekule fail the whole parse in source-stereo canonicalization. RDKit ignores the mark and leaves the intended centre unspecified, as the record's SMILES does."
+id = "small-axis-from-stray-wedge"
+task = "small.parse"
+match = ["stereo.axis.carriers|C-O|1|present→missing", "stereo.axis.parity|C-O|1|1→missing"]
+verdict = "reference-limitation"
+reason = "CHEMBL1201790 draws a hashed wedge whose narrow end is on an ester O, which cannot be a stereocentre. Kekule drops the mark and reports it (K102), leaving the intended centre unspecified as the record's SMILES does; RDKit turns the mark into an atropisomer axis about the ester's single C(=O)-O bond, which is not hindered."
 examples = ["chembl:CHEMBL1201790"]
 max_cases = { curated = 0, full = 1 }
 
@@ -248,12 +253,53 @@ examples = ["ccd:A1E3V"]
 max_cases = { curated = 0, full = 1 }
 
 [[known]]
+id = "small-interchangeable-oxygen-centres"
+task = "small.parse"
+match = [
+  "stereo.tetrahedral.carriers|P|present→missing",
+  "stereo.tetrahedral.parity|P|*→missing",
+  "stereo.tetrahedral.carriers|S|present→missing",
+  "stereo.tetrahedral.parity|S|*→missing",
+]
+verdict = "intended-policy"
+reason = "A phosphorus bearing both a terminal =O and a terminal -OH is not a stereocentre, as proton transfer interchanges the two oxygens: phosphodiesters and pyrophosphates (L3W, 2MC), phosphonates, phosphinic acids (281) and phosphoramidates. Nor is the sulfur of a sulfinic acid (MXC). Kekule drops the configuration the CCD's 3D coordinates would give it (K102); RDKit tells the oxygens apart and assigns one."
+examples = ["ccd:L3W", "ccd:2MC", "ccd:281", "ccd:MXC"]
+max_cases = { curated = 2, full = 37 }
+
+[[known]]
+id = "small-achiral-cage-centres"
+task = "small.parse"
+match = ["stereo.tetrahedral.carriers|C|present→missing", "stereo.tetrahedral.parity|C|*→missing"]
+verdict = "intended-policy"
+reason = "Bridgeheads of an achiral cage invert only together, and a cage carbon whose two ring arms are equivalent has no configuration: the adamantane bridgeheads of YW2 and of CHEMBL339931's 2-adamantyl, the adamantane atoms of CHEMBL601499's adamantane-2-spiro trioxolane, and the bridgeheads of A1A9X's 2-azabicyclo[2.1.1]hexane, whose two one-carbon bridges are equivalent. Kekule drops the configurations SMILES, wedges or 3D coordinates assert there (K102); RDKit keeps them."
+examples = ["ccd:YW2", "ccd:A1A9X", "chembl:CHEMBL339931", "chembl:CHEMBL601499"]
+max_cases = { curated = 0, full = 6 }
+
+[[known]]
+id = "small-allene-configuration"
+task = "small.parse"
+match = ["stereo.allene.carriers|C|missing→present", "stereo.allene.parity|C|missing→*"]
+verdict = "reference-limitation"
+reason = "Kekule reads the axial configuration of an allene from 3D coordinates (K107), here the allenic end group of the carotenoid UIX; RDKit represents no allene stereo and reports none."
+examples = ["ccd:UIX"]
+max_cases = { curated = 0, full = 1 }
+
+[[known]]
 id = "small-hypervalent-halogen-oxides"
 task = "small.parse"
 match = ["atom.charge|Cl|+3|0→3", "atom.charge|O|-1|0→-1", "bond.order|Cl-O|1|2→1"]
 verdict = "intended-policy"
 reason = "Kekule reads perchlorate written with Cl=O double bonds in charge-separated form, as RDKit's own sanitization cleanup does; the parse is compared with RDKit's reading before that cleanup, and dependent tasks are blocked for these records."
 examples = ["chembl:CHEMBL436008"]
+max_cases = { curated = 0, full = 3 }
+
+[[known]]
+id = "small-charges-from-bonds"
+task = "small.parse"
+match = ["error|sanitize:valence|sanitize:valence→ok", "atom.charge|S|0→1", "atom.hydrogens|S|1→0"]
+verdict = "intended-policy"
+reason = "A neutral Molfile atom whose bonds imply a charge takes it instead of hydrogens (08cb2fa6). The three-coordinate sulfur of A1L7V becomes a sulfonium S+ where RDKit adds a hydrogen; VAV's four-bonded boron takes -1 and Y7Z's four-bonded nitrogen +1, where RDKit rejects the record for its valence."
+examples = ["ccd:A1L7V", "ccd:VAV", "ccd:Y7Z"]
 max_cases = { curated = 0, full = 3 }
 
 [[known]]
@@ -291,15 +337,6 @@ verdict = "reference-limitation"
 reason = "RDKit's ResonanceMolSupplier is stopped after 5,000 enumeration steps (RESONANCE_WORK_LIMIT), which porphyrins and large polycations exceed; Kekule enumerates them."
 examples = ["chembl:CHEMBL1195040"]
 max_cases = { curated = 0, full = 1 }
-
-[[known]]
-id = "small-parity-on-three-coordinate-nitrogen"
-task = "small.*"
-match = ["error|parse:stereo-carriers|ok→parse:stereo-carriers"]
-verdict = "intended-policy"
-reason = "Kekule rejects a tetrahedral CFG on an atom without four supported carriers (a three-coordinate amide N in RDKit's deliberately malformed atropBad2 test file); RDKit ignores the flag."
-examples = ["rdkit:atropisomers/BMS-986142_atropBad2.sdf"]
-max_cases = { curated = 1, full = 1 }
 
 [[known]]
 id = "small-v2000-coordinate-width"
