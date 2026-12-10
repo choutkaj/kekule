@@ -696,6 +696,16 @@ impl<W: Write> Encoder<'_, W> {
             }
             Issue::ElementsFromTemplates { source_lines } => self.usizes(source_lines),
             Issue::UnsignedCharges { source_lines } => self.usizes(source_lines),
+            Issue::ChainIdentifierMissing { source_lines } => self.usizes(source_lines),
+            Issue::AtomNamesRepeated {
+                residue,
+                atom_names,
+                source_lines,
+            } => {
+                self.residue(residue)?;
+                self.str_list(atom_names)?;
+                self.usizes(source_lines)
+            }
             Issue::HexadecimalNumbers { field, source_line } => {
                 self.u8(number_field_code(*field))?;
                 self.usize(*source_line)
@@ -1185,6 +1195,8 @@ fn issue_kind(issue: &StructureInterpretIssue) -> u16 {
         Issue::HydrogenWithSeveralBonds { .. } => 51,
         Issue::HydrogenBeyondTemplateBond { .. } => 52,
         Issue::PolymerNeighbourUnmodelled { .. } => 53,
+        Issue::ChainIdentifierMissing { .. } => 54,
+        Issue::AtomNamesRepeated { .. } => 55,
         Issue::Unrecognized { kind, .. } => *kind,
     }
 }

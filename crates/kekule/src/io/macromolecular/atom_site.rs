@@ -225,18 +225,6 @@ pub(super) struct AtomRow {
     pub(super) formal_charge: Option<i8>,
 }
 
-impl AtomRow {
-    pub(super) fn atom_key(&self) -> String {
-        atom_key(&self.asym_id, &self.residue_key, &self.atom_name)
-    }
-}
-
-/// The key that identifies one atom of a coordinate model: its structural
-/// instance, residue, and atom name.
-pub(super) fn atom_key(asym_id: &str, residue_key: &str, atom_name: &str) -> String {
-    format!("{asym_id}|{residue_key}|{atom_name}")
-}
-
 #[derive(Debug, Default)]
 struct OccurrenceState {
     occurrence: usize,
@@ -254,6 +242,7 @@ pub(super) fn read_atom_rows(
     let mut rows = Vec::with_capacity(table.row_count());
     let mut occurrences = BTreeMap::<(String, String, String), OccurrenceState>::new();
     let mut inferred = BTreeSet::new();
+    let mut chainless = Vec::new();
     let fields = AtomSiteFields::resolve(table);
     for row in 0..table.row_count() {
         poll_every(cancellation, row)?;
@@ -267,18 +256,17 @@ pub(super) fn read_atom_rows(
             )
         })?;
         let label_asym_id = optional(table, row, fields.label_asym_id).map(str::to_owned);
-        let asym_id = label_asym_id
+        // A site without a chain reads in a blank one, as a PDB record does.
+        let asym_id = match label_asym_id
             .as_deref()
             .or_else(|| optional(table, row, fields.auth_asym_id))
-            .ok_or_else(|| {
-                row_error(
-                    table,
-                    row,
-                    DiagnosticKind::InvalidValue,
-                    "The atom site has no chain identifier.",
-                )
-            })?
-            .to_owned();
+        {
+            Some(asym_id) => asym_id.to_owned(),
+            None => {
+                chainless.push(type_value.line());
+                String::new()
+            }
+        };
         let auth_asym_id = optional(table, row, fields.auth_asym_id).map(str::to_owned);
         let label_comp_id = optional(table, row, fields.label_comp_id).map(str::to_owned);
         let comp_id = label_comp_id
@@ -421,6 +409,13 @@ pub(super) fn read_atom_rows(
             isotope,
             formal_charge,
         });
+    }
+    if !chainless.is_empty() {
+        report
+            .issues
+            .push(StructureInterpretIssue::ChainIdentifierMissing {
+                source_lines: chainless,
+            });
     }
     Ok(rows)
 }

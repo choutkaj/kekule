@@ -972,7 +972,14 @@ projections check cardinality; plural molecule projections keep every connected
 component in source order. In a conformation the coordinates are the
 configuration: annotations that contradict them yield to them with a warning.
 mmCIF keeps label and author hierarchy identities; PDB carries author
-identities only. A PDB atom without an element symbol takes its element from
+identities only. An mmCIF atom site that states no chain reads in a blank
+chain, as a PDB record with a blank chain identifier does, and the report
+names its line. A residue without alternate locations may name several atoms
+alike, as converters that name atoms by element write ligands: each record
+is an atom of its own, a template that names a repeated atom does not fit,
+and the report names the residue. With alternate locations a repeated name
+fails, since it leaves unclear which records alternate. The PDB and mmCIF
+writers refuse such a residue, since their bond records name atoms. A PDB atom without an element symbol takes its element from
 its residue's template, else from its name by the column convention. A name
 that reads as two elements fails, unless it starts with `H`, which makes it a
 hydrogen; the report names the atoms either way. Water and ion residue

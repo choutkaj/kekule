@@ -20,7 +20,7 @@ use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
 
 /// The last issue kind this Kekule knows.
-pub(super) const LAST_ISSUE_KIND: u16 = 53;
+pub(super) const LAST_ISSUE_KIND: u16 = 55;
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -984,7 +984,15 @@ impl<R: Read> Decoder<'_, R> {
                 component_id: self.str()?,
                 atom_name: self.str()?,
             },
-            54.. => unreachable!("later kinds are read as unrecognized issues"),
+            54 => Issue::ChainIdentifierMissing {
+                source_lines: self.usizes()?,
+            },
+            55 => Issue::AtomNamesRepeated {
+                residue: self.residue()?,
+                atom_names: self.str_list()?,
+                source_lines: self.usizes()?,
+            },
+            56.. => unreachable!("later kinds are read as unrecognized issues"),
         })
     }
 

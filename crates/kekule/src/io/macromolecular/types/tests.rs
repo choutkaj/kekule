@@ -21,6 +21,39 @@ fn issues_read_as_sentences() {
             r#"Chain "B" has no entity type. Its residues give it type "non-polymer"."#,
         ),
         (
+            Issue::ChainIdentifierMissing {
+                source_lines: vec![30],
+            },
+            "The atom site at line 30 has no chain identifier. It reads in a blank chain.",
+        ),
+        (
+            Issue::ChainIdentifierMissing {
+                source_lines: vec![30, 31],
+            },
+            "2 atom sites from line 30 have no chain identifier. They read in a blank chain.",
+        ),
+        (
+            Issue::AtomNamesRepeated {
+                residue: SourceResidueId::from_parts(
+                    "1",
+                    "",
+                    SourceResiduePosition::Author("0".into()),
+                    None,
+                ),
+                atom_names: names(&["C"]),
+                source_lines: vec![10743],
+            },
+            r#"Author residue "0" of chain "" in model "1" repeats atom name "C" at line 10743. Each record reads as an atom of its own."#,
+        ),
+        (
+            Issue::AtomNamesRepeated {
+                residue: residue(5),
+                atom_names: names(&["C", "N"]),
+                source_lines: vec![12, 13, 15],
+            },
+            r#"Residue 5 of chain "A" in model "1" repeats atom names "C" and "N" from line 12. Each record reads as an atom of its own."#,
+        ),
+        (
             Issue::ElementsInferredFromAtomNames {
                 source_lines: vec![12],
             },
