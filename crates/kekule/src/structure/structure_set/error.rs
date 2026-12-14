@@ -286,7 +286,7 @@ impl fmt::Display for StructureSetError {
             }
             Self::PeriodColumn { key } => write!(
                 formatter,
-                "The column \"{key}\" is periodic and holds no real numbers of its period's dimension."
+                "The column \"{key}\" holds no real numbers of the period's dimension."
             ),
             Self::Geometry(_) => formatter.write_str("A geometry is invalid."),
             Self::Subset(_) => formatter.write_str("Cannot subset the structure set."),

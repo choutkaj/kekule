@@ -144,6 +144,14 @@ impl StructureSetDescription {
         Ok(self)
     }
 
+    /// Returns this description with `periods` in place of its own, checked
+    /// once against the columns.
+    pub(crate) fn with_periods(mut self, periods: Periods) -> Result<Self, StructureSetError> {
+        periods.check_columns(&self.columns)?;
+        self.periods = periods;
+        Ok(self)
+    }
+
     /// Returns this description with a sampling record, or without one.
     ///
     /// # Errors

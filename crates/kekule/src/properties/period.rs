@@ -34,9 +34,9 @@ impl Period {
     /// # Errors
     ///
     /// [`PropertyError::Unit`] when `max` does not convert to the unit of
-    /// `min`, [`PropertyError::NonFiniteValue`] for a bound that is not
-    /// finite, and [`PropertyError::InvalidPeriod`] when `min` is not below
-    /// `max`.
+    /// `min`, [`PropertyError::NonFiniteValue`] for a bound or a length that
+    /// is not finite, and [`PropertyError::InvalidPeriod`] when `min` is not
+    /// below `max`.
     pub fn new(min: Quantity<f64>, max: Quantity<f64>) -> Result<Self, PropertyError> {
         let unit = min.unit();
         let (min, max) = (min.into_value(), max.value_in(unit)?);
@@ -45,6 +45,9 @@ impl Period {
         }
         if min >= max {
             return Err(PropertyError::InvalidPeriod);
+        }
+        if !(max - min).is_finite() {
+            return Err(PropertyError::NonFiniteValue { index: None });
         }
         Ok(Self { min, max, unit })
     }

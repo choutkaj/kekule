@@ -7,9 +7,11 @@ use std::sync::Arc;
 
 use kekule::math::Point3;
 use kekule::native::{self, NativeReadOptions, StructureSetDescription};
+use kekule::properties::PropertyTable;
 use kekule::properties::{Period, PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{
-    Geometry, GeometryIndex, Positions, StructureSet, StructureSetError, StructureSetRead,
+    Geometry, GeometryIndex, GeometryView, Order, Positions, StructureSet, StructureSetError,
+    StructureSetRead, StructureSetReadError,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
@@ -92,6 +94,12 @@ fn a_period_is_a_finite_circle_in_one_unit() {
     );
     let lengths = Period::new(Quantity::new(0.0, DEGREE), Quantity::new(1.0, NANOMETER));
     assert!(matches!(lengths.unwrap_err(), PropertyError::Unit(_)));
+    // Finite bounds may still be too far apart for a finite length.
+    let endless = Period::new(Quantity::new(-1e308, DEGREE), Quantity::new(1e308, DEGREE));
+    assert_eq!(
+        endless.unwrap_err(),
+        PropertyError::NonFiniteValue { index: None }
+    );
 }
 
 #[test]
@@ -112,7 +120,7 @@ fn a_periodic_column_stays_real_numbers_of_its_dimension() {
     );
     assert_eq!(
         refused.to_string(),
-        "The column \"cv.phi\" is periodic and holds no real numbers of its period's dimension."
+        "The column \"cv.phi\" holds no real numbers of the period's dimension."
     );
     assert_eq!(set.period(&key("cv.phi")), Some(degrees()));
 
@@ -166,7 +174,6 @@ fn a_periodic_column_stays_real_numbers_of_its_dimension() {
             .unwrap_err(),
         refused
     );
-    drop(columns);
     assert_eq!(set.period(&key("cv.phi")), Some(degrees()));
 
     // A geometry entering the set cannot bring another type either.
@@ -227,6 +234,64 @@ fn operations_that_keep_columns_keep_the_periods() {
         .with_period(key("energy"), Some(degrees()))
         .unwrap();
     assert!(described.with_columns(set.columns().clone()).is_err());
+}
+
+/// A reader of its own that gives a column of energies a period of angles.
+#[derive(Debug)]
+struct Mislabelled {
+    set: StructureSet,
+    periods: Vec<(PropertyKey, Period)>,
+}
+
+impl StructureSetRead for Mislabelled {
+    fn topology(&self) -> &Arc<Topology> {
+        StructureSetRead::topology(&self.set)
+    }
+
+    fn len(&self) -> usize {
+        self.set.len()
+    }
+
+    fn order(&self) -> Option<&Order> {
+        self.set.order()
+    }
+
+    fn columns(&self) -> Option<&PropertyTable<GeometryIndex>> {
+        Some(self.set.columns())
+    }
+
+    fn periods(&self) -> &[(PropertyKey, Period)] {
+        &self.periods
+    }
+
+    fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+        self.set.peek(index)
+    }
+
+    fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
+        self.set.read(index)
+    }
+}
+
+#[test]
+fn loading_from_a_reader_checks_its_periods_against_its_columns() {
+    let reader = Mislabelled {
+        set: set_with_dihedral(),
+        periods: vec![(key("energy"), degrees())],
+    };
+    assert_eq!(
+        StructureSet::from_reader(&reader, [2, 1]).unwrap_err(),
+        StructureSetReadError::ColumnTypeMismatch {
+            key: key("energy"),
+            geometry: 2,
+        }
+    );
+    let honest = Mislabelled {
+        set: set_with_dihedral(),
+        periods: vec![(key("cv.phi"), degrees())],
+    };
+    let loaded = StructureSet::from_reader(&honest, [2, 1]).unwrap();
+    assert_eq!(loaded.period(&key("cv.phi")), Some(degrees()));
 }
 
 #[test]

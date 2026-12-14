@@ -53,8 +53,8 @@ use crate::properties::{
 };
 use crate::statistics::{WeightSource, Weights};
 use crate::structure::{
-    Forces, Geometry, Order, Positions, Sampling, Structure, StructureSet, ThermodynamicState,
-    TimeAxis, Velocities,
+    Forces, Geometry, Order, Periods, Positions, Sampling, Structure, StructureSet,
+    ThermodynamicState, TimeAxis, Velocities,
 };
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
@@ -1825,11 +1825,7 @@ impl<R: Read> Decoder<'_, R> {
                 .and_then(|description| description.with_columns(head.columns))
                 .and_then(|description| description.with_sampling(head.sampling))
                 .and_then(|description| {
-                    head.periods
-                        .into_iter()
-                        .try_fold(description, |description, (key, period)| {
-                            description.with_period(key, Some(period))
-                        })
+                    description.with_periods(Periods::from_entries(head.periods))
                 })
                 .map_err(|error| self.structure_error(error))?;
             return Ok(NativeObject::StructureSetDescription(Box::new(description)));

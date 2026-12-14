@@ -27,11 +27,14 @@ use crate::structure::StructureView;
 /// bound to the topology, and fails with [`StructureSetReadError::Geometry`]
 /// when one is not; it relies on the rest:
 ///
-/// - [`Self::len`], [`Self::order`], [`Self::columns`], and
-///   [`Self::sampling`] change only through `&mut` access to the reader. The
-///   order and the columns describe [`Self::len`] geometries, as a set's do,
-///   and every column the sampling record names is a real column of energies
-///   or absent.
+/// - [`Self::len`], [`Self::order`], [`Self::columns`], [`Self::sampling`],
+///   and [`Self::periods`] change only through `&mut` access to the reader.
+///   The order and the columns describe [`Self::len`] geometries, as a set's
+///   do, every column the sampling record names is a real column of energies
+///   or absent, and every column with a period is a real column of the
+///   period's dimension or absent, its key named once.
+///   [`StructureSet::from_reader`](super::StructureSet::from_reader) checks
+///   the periods against the columns.
 /// - [`Self::read`] of an index below [`Self::len`] returns the same geometry
 ///   every time, bound to [`Self::topology`]: it has one position per atom
 ///   and one property row per atom and bond. An index past the last fails

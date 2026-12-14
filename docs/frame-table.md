@@ -48,7 +48,7 @@ step	time	stage	potential_energy	bias.potential	bias.dihedral	cv.phi
 | --- | --- |
 | `#kekule-frames 1` | The first line: the magic and the format version. Another version is unsupported. |
 | `#column key type [unit]` | One column, in file order. The first is always `step int`. `type` is `int`, `real`, `text`, or `bool`; a `real` column names its unit. |
-| `#periodic key min max` | The real column `key` is periodic over [min, max), in the column's unit, such as a dihedral in degrees: `#periodic cv.phi -180 180`. Its values lie on a circle, so 179° and −179° are 2° apart. `min` is below `max`; both are finite numbers. |
+| `#periodic key min max` | The real column `key` is periodic over [min, max), in the column's unit, such as a dihedral in degrees: `#periodic cv.phi -180 180`. Its values lie on a circle, so 179° and −179° are 2° apart. `min` is below `max`; both and their difference are finite numbers. |
 | `#time key` | The real column of each row's time. |
 | `#state temperature value K` | The sampled temperature. |
 | `#state pressure value bar` | The sampled pressure, in the isothermal-isobaric ensemble. |

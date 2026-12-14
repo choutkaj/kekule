@@ -391,8 +391,9 @@ impl StructureSet {
     /// have one row per geometry, also before anything is read;
     /// [`StructureSetReadError::Geometry`] for a geometry the reader does not bind
     /// to its topology; [`StructureSetReadError::ColumnTypeMismatch`] for an
-    /// owner value that does not fit its column; and otherwise the first
-    /// failure to read a geometry.
+    /// owner value that does not fit its column, or a value of a column with
+    /// a period that is not a real number of the period's dimension; and
+    /// otherwise the first failure to read a geometry.
     pub fn from_reader<R: StructureSetRead + ?Sized>(
         reader: &R,
         indices: impl IntoIterator<Item = usize>,
@@ -480,6 +481,18 @@ impl StructureSet {
         }
         set.columns = columns;
         set.sampling = reader.sampling().cloned();
+        // A reader keeps its periodic columns real numbers of the periods'
+        // dimensions; one that does not fails at a geometry with a value.
+        if let Err(StructureSetError::PeriodColumn { key }) = periods.check_columns(&set.columns) {
+            let column = set.columns.get(&key).expect("a refused column is present");
+            let row = (0..set.len())
+                .find(|&row| column.value_ref(row).is_ok_and(|value| value.is_some()))
+                .expect("a present column has a value");
+            return Err(StructureSetReadError::ColumnTypeMismatch {
+                key,
+                geometry: indices[row],
+            });
+        }
         set.periods = periods;
         Ok(set)
     }
