@@ -39,7 +39,8 @@ impl JoinReport {
 
 impl<S: GeometryStorage> StructureSet<S> {
     /// Joins the real and integer columns of a frame table into the set's
-    /// columns by step, and installs the table's sampling record.
+    /// columns by step, with their periods, and installs the table's
+    /// sampling record.
     ///
     /// Each geometry takes the row of its step: the step of its order
     /// ([`Self::steps`]), or else of its integer column `step`. A geometry
@@ -47,7 +48,10 @@ impl<S: GeometryStorage> StructureSet<S> {
     /// row without a geometry is left out. The table's step and time columns
     /// and its boolean and text columns are not joined. A joined column
     /// replaces the set's column of the same key, so joining a table again
-    /// after it grew fills the cells its new rows hold.
+    /// after it grew fills the cells its new rows hold. It also replaces the
+    /// key's period ([`StructureSet::period`]): a periodic column of the
+    /// table (a `#periodic` record) gives the set's column its period, and a
+    /// column without one takes the set's away.
     ///
     /// The set takes the table's sampling record; it keeps its own when the
     /// table has none. Failure changes nothing.
@@ -89,6 +93,7 @@ impl<S: GeometryStorage> StructureSet<S> {
         };
         let rows = self.joined_rows(table)?;
         let mut columns = self.columns().clone();
+        let mut periods = self.periods_record().clone();
         let mut joined = Vec::new();
         let mut guard = PropertyTableMut::<GeometryIndex>::new(&mut columns, LiveRows::All, None);
         for spec in table.header().columns() {
@@ -113,14 +118,16 @@ impl<S: GeometryStorage> StructureSet<S> {
             };
             guard.remove(key);
             guard.insert(key.clone(), column)?;
+            periods.set(key.clone(), spec.period());
             joined.push(key.clone());
         }
         joined.retain(|key| columns.get(key).is_some());
         if let Some(sampling) = &sampling {
             sampling.check_columns(&columns)?;
         }
+        periods.check_columns(&columns)?;
         let matched = rows.iter().flatten().count();
-        self.set_columns(columns);
+        self.set_columns_and_periods(columns, periods);
         self.set_sampling(sampling)
             .expect("the record's columns are checked");
         Ok(JoinReport {

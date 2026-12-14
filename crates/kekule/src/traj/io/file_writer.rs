@@ -652,7 +652,8 @@ impl Drop for FileTrajectoryWriter {
 /// [`TrajectoryIoErrorKind::UnsupportedField`] for state no trajectory
 /// format stores, which must be cleared first: set properties
 /// ([`GeometryField::SetProperties`]), a sampling record
-/// ([`GeometryField::SetSampling`]), and a step or coordinate order
+/// ([`GeometryField::SetSampling`]), column periods
+/// ([`GeometryField::SetPeriods`]), and a step or coordinate order
 /// ([`GeometryField::OrderStep`], [`GeometryField::OrderCoordinate`]).
 /// Each geometry's row of the set's columns is written where the format
 /// carries it, as a TRR frame's lambda, and is otherwise left out or
@@ -739,9 +740,9 @@ pub fn write_structure_set_to<W: Write + Seek + ?Sized>(
 }
 
 /// Fails for structure set state no trajectory format stores: set
-/// properties, a sampling record, and a step or coordinate order. A
-/// `format` that stores no cells fails for a row with cells when its
-/// properties policy fails, so that no frame is written first; TRR's
+/// properties, a sampling record, column periods, and a step or coordinate
+/// order. A `format` that stores no cells fails for a row with cells when
+/// its properties policy fails, so that no frame is written first; TRR's
 /// frames decide about their rows.
 fn check_structure_set(
     set: &StructureSet,

@@ -1,0 +1,16 @@
+#kekule-frames	1
+#periodic	cv.phi	-180	180
+#column	step	int
+#column	time	real	ps
+#column	cv.phi	real	deg
+#column	cv.psi	real	rad
+#column	cv.future	real	furlong
+#periodic	cv.psi	-3.141592653589793	3.141592653589793
+#periodic	cv.future	0	1
+#time	time
+#state	temperature	300	K
+#sampling	from_step	0
+step	time	cv.phi	cv.psi	cv.future
+0	0	-179.5	3.14	0.5
+500	1	179.25		0.25
+1000	2		-3.1	

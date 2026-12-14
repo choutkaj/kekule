@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::alignment::{self, AlignmentError, AlignmentOptions};
 use crate::math::{Point3, Vector3};
-use crate::properties::{OwnerProperties, PropertyTable};
+use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{
     subset_rows, DenseArrayError, Geometry, GeometryError, GeometryIndex, GeometryView, Order,
     Positions, Sampling, Structure, StructureError, StructureSetRead, StructureSetReadError,
@@ -736,6 +736,10 @@ impl<R: StructureSetRead> StructureSetRead for Processed<R> {
 
     fn sampling(&self) -> Option<&Sampling> {
         self.inner.sampling()
+    }
+
+    fn periods(&self) -> &[(PropertyKey, Period)] {
+        self.inner.periods()
     }
 
     /// Geometry 0, which the reader keeps; `None` for every other geometry.

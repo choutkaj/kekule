@@ -161,7 +161,7 @@ pub use structure_editor::{
     StructureAppend, StructureAppendReport, StructureEditError, StructureEditor,
     StructureEditorProperties, StructureEditorPropertiesMut, StructureEditorTopologyMut,
 };
-pub(crate) use structure_set::{check_bound, sealed as geometry_storage, visit_geometry};
+pub(crate) use structure_set::{check_bound, sealed as geometry_storage, visit_geometry, Periods};
 pub use structure_set::{
     ColumnRef, GeometryIndex, GeometryIter, GeometryStorage, GeometryView, InMemory, Order, Place,
     Requirement, RowView, SetColumnsMut, SetContext, SetGeometryMut, StructureSet,

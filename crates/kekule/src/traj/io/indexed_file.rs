@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::properties::{OwnerProperties, PropertyTable};
+use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{
     geometry_storage, Geometry, GeometryIndex, GeometryStorage, GeometryView, Order, Sampling,
     StructureSet, StructureSetRead, StructureSetReadError, TimeAxis,
@@ -418,6 +418,10 @@ impl StructureSetRead for StructureSet<IndexedFile> {
 
     fn sampling(&self) -> Option<&Sampling> {
         StructureSet::sampling(self)
+    }
+
+    fn periods(&self) -> &[(PropertyKey, Period)] {
+        StructureSet::periods(self)
     }
 
     fn peek(&self, _index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {

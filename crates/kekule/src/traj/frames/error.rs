@@ -60,6 +60,8 @@ pub(super) enum Reason {
     NoColumn(PropertyKey),
     NoTimes(PropertyKey),
     NoEnergies(PropertyKey),
+    PeriodType(PropertyKey),
+    PeriodUnit(PropertyKey),
     NoStep,
     StepOrder { step: u64, last: u64 },
     CellType(PropertyKey),
@@ -140,6 +142,8 @@ impl FrameTableError {
             | Reason::NoColumn(key)
             | Reason::NoTimes(key)
             | Reason::NoEnergies(key)
+            | Reason::PeriodType(key)
+            | Reason::PeriodUnit(key)
             | Reason::CellType(key)
             | Reason::CellUnit(key)
             | Reason::Cell(key) => Some(key),
@@ -182,6 +186,14 @@ impl fmt::Display for FrameTableError {
             Reason::NoEnergies(key) => {
                 write!(formatter, "The column \"{key}\" holds no energies.")
             }
+            Reason::PeriodType(key) => write!(
+                formatter,
+                "The column \"{key}\" has a period but holds no real numbers."
+            ),
+            Reason::PeriodUnit(key) => write!(
+                formatter,
+                "The period of the column \"{key}\" is in another unit than the column."
+            ),
             Reason::NoStep => formatter.write_str("The row has no step."),
             Reason::StepOrder { step, last } => {
                 write!(formatter, "Step {step} does not follow step {last}.")

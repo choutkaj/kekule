@@ -3563,6 +3563,58 @@ fn writers_refuse_or_report_a_sampling_record() {
 }
 
 #[test]
+fn writers_refuse_or_report_column_periods() {
+    use kekule::properties::{Period, PropertyKey};
+    use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
+    use kekule::traj::{TrajectoryFormat, TrajectoryIoError};
+    use kekule::units::DEGREE;
+    use kekule::xyz::{self, XyzWriteOptions};
+    let omit = UnrepresentablePolicy::Omit;
+    let periods = [WriteOmission::GeometryState {
+        field: GeometryField::SetPeriods,
+        geometries: 2,
+    }];
+
+    let mut set = methane_set(2);
+    let bare_sdf = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
+    // The periodic column holds no values, so the set has no columns.
+    let period = Period::new(Quantity::new(-180.0, DEGREE), Quantity::new(180.0, DEGREE)).unwrap();
+    set.set_period(PropertyKey::new("cv.phi").unwrap(), Some(period))
+        .unwrap();
+
+    let error = sdf::write(&set, SdfWriteOptions::default()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Cannot write the SDF output in record 1. The structure set column periods have no SDF representation."
+    );
+    assert_eq!(
+        error.detail(),
+        Some(&FormatErrorDetail::UnrepresentableState(
+            GeometryField::SetPeriods
+        ))
+    );
+    let (text, report) = sdf::write(
+        &set,
+        SdfWriteOptions::from(MolfileWriteOptions::default().with_properties(omit)),
+    )
+    .unwrap();
+    assert_eq!(text, bare_sdf);
+    assert_eq!(report.omissions(), periods);
+    assert!(pdb::write(&set, PdbWriteOptions::default()).is_err());
+    assert!(xyz::write(&set, XyzWriteOptions::default()).is_err());
+
+    let mut sink = std::io::Cursor::new(Vec::new());
+    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
+    assert_eq!(
+        write_structure_set_to(&mut sink, &set, options.clone()).unwrap_err(),
+        TrajectoryIoError::unsupported_field(GeometryField::SetPeriods)
+    );
+    set.set_period(PropertyKey::new("cv.phi").unwrap(), None)
+        .unwrap();
+    write_structure_set_to(&mut sink, &set, options).unwrap();
+}
+
+#[test]
 fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::topology::TopologyAtomIndex;

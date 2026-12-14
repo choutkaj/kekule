@@ -183,6 +183,15 @@ pub enum StructureSetError {
     /// The set already has another sampling record
     /// ([`StructureSet::join_frames`](super::StructureSet::join_frames)).
     SamplingMismatch,
+    /// A column with a period would hold other values than real numbers of
+    /// the period's dimension
+    /// ([`StructureSet::set_period`](super::StructureSet::set_period),
+    /// [`SetColumnsMut`](super::SetColumnsMut)). Take the period away with
+    /// `set_period` first, or convert the values.
+    PeriodColumn {
+        /// The column's key.
+        key: PropertyKey,
+    },
     /// A geometry's structural state is invalid; see the source.
     Geometry(GeometryError),
     /// Projecting the topology onto a selection failed; see the source.
@@ -275,6 +284,10 @@ impl fmt::Display for StructureSetError {
             Self::SamplingMismatch => {
                 formatter.write_str("The structure set has another sampling record.")
             }
+            Self::PeriodColumn { key } => write!(
+                formatter,
+                "The column \"{key}\" is periodic and holds no real numbers of its period's dimension."
+            ),
             Self::Geometry(_) => formatter.write_str("A geometry is invalid."),
             Self::Subset(_) => formatter.write_str("Cannot subset the structure set."),
             Self::Unit(error) => error.fmt(formatter),

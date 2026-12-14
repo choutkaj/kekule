@@ -4,7 +4,7 @@ use crate::diagnostics::IndexOutOfRange;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::properties::{OwnerProperties, PropertyKey, PropertyTable};
+use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{GeometryError, GeometryIndex, Sampling};
 use crate::topology::Topology;
 
@@ -89,6 +89,14 @@ pub trait StructureSetRead: Send + Sync + fmt::Debug {
         None
     }
 
+    /// The period of each periodic column of the set, in key order, for a
+    /// reader that has them; none by default.
+    /// [`StructureSet::from_reader`](super::StructureSet::from_reader)
+    /// keeps them.
+    fn periods(&self) -> &[(PropertyKey, Period)] {
+        &[]
+    }
+
     /// Geometry `index` lent by reference, when the reader holds it: always
     /// for a set in memory, never for one in a file. `None` past the last
     /// geometry.
@@ -135,6 +143,10 @@ macro_rules! forward_structure_set_read {
 
             fn sampling(&self) -> Option<&Sampling> {
                 (**self).sampling()
+            }
+
+            fn periods(&self) -> &[(PropertyKey, Period)] {
+                (**self).periods()
             }
 
             fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {

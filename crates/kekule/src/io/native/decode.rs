@@ -48,7 +48,7 @@ use crate::perception::{
     Perception,
 };
 use crate::properties::{
-    GeometryProperties, MoleculeProperties, OwnerProperties, PropertyColumn, PropertyKey,
+    GeometryProperties, MoleculeProperties, OwnerProperties, Period, PropertyColumn, PropertyKey,
     PropertyTable, PropertyValue, RawPropertyTable, TopologyProperties,
 };
 use crate::statistics::{WeightSource, Weights};
@@ -1824,6 +1824,13 @@ impl<R: Read> Decoder<'_, R> {
                 .with_order(head.order)
                 .and_then(|description| description.with_columns(head.columns))
                 .and_then(|description| description.with_sampling(head.sampling))
+                .and_then(|description| {
+                    head.periods
+                        .into_iter()
+                        .try_fold(description, |description, (key, period)| {
+                            description.with_period(key, Some(period))
+                        })
+                })
                 .map_err(|error| self.structure_error(error))?;
             return Ok(NativeObject::StructureSetDescription(Box::new(description)));
         }
@@ -1845,6 +1852,10 @@ impl<R: Read> Decoder<'_, R> {
         set.set_columns(head.columns);
         set.set_sampling(head.sampling)
             .map_err(|error| self.structure_error(error))?;
+        for (key, period) in head.periods {
+            set.set_period(key, Some(period))
+                .map_err(|error| self.structure_error(error))?;
+        }
         if !head.reports {
             return Ok(NativeObject::StructureSet(set));
         }
@@ -1869,6 +1880,11 @@ impl<R: Read> Decoder<'_, R> {
             None
         };
         let reports = self.bool()?;
+        let periods = if self.more()? {
+            self.periods()?
+        } else {
+            Vec::new()
+        };
         Ok(SetRecord {
             owner,
             count,
@@ -1876,7 +1892,27 @@ impl<R: Read> Decoder<'_, R> {
             columns,
             sampling,
             reports,
+            periods,
         })
+    }
+
+    /// The periods of a set's periodic columns, in ascending key order.
+    fn periods(&mut self) -> Result<Vec<(PropertyKey, Period)>> {
+        let count = self.count(self.options.max_items(), Resource::Values)?;
+        let mut periods: Vec<(PropertyKey, Period)> = Vec::with_capacity(count.min(CHUNK_BYTES));
+        for _ in 0..count {
+            let key = self.key(periods.last().map(|(key, _)| key))?;
+            let unit = self.unit()?;
+            let (min, max) = (self.f64()?, self.f64()?);
+            let period = Period::new(Quantity::new(min, unit), Quantity::new(max, unit)).map_err(
+                |error| {
+                    self.invalid("A stored column period is not valid.")
+                        .with_source(error)
+                },
+            )?;
+            periods.push((key, period));
+        }
+        Ok(periods)
     }
 
     /// A set's sampling record.
@@ -2042,6 +2078,8 @@ struct SetRecord {
     sampling: Option<Sampling>,
     /// Whether one report per geometry follows the geometries.
     reports: bool,
+    /// The periods of the periodic columns, in ascending key order.
+    periods: Vec<(PropertyKey, Period)>,
 }
 
 fn bond_order(code: u8) -> Option<BondOrder> {

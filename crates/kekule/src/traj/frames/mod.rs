@@ -3,8 +3,10 @@
 //!
 //! A frame table is a tab-separated text file with one line per recorded
 //! step; `docs/frame-table.md` specifies it. Its header lists the columns
-//! after the step ([`ColumnSpec`], [`ColumnType`]), the column of each row's
-//! time, and the run's [`Sampling`](crate::structure::Sampling) record
+//! after the step ([`ColumnSpec`], [`ColumnType`]), the period of each
+//! periodic real column, such as a dihedral
+//! ([`Period`](crate::properties::Period)), the column of each row's time,
+//! and the run's [`Sampling`](crate::structure::Sampling) record
 //! ([`FrameTableHeader`]). Real numbers keep every bit, a missing cell is
 //! explicit, and a value that is not finite is written as missing.
 //!
@@ -19,8 +21,8 @@
 //!   complete rows into a [`FrameTable`] and leave out an unfinished line;
 //!   [`FrameTableReader`] follows a growing file and reads only new rows.
 //! - Joining: [`StructureSet::join_frames`](crate::structure::StructureSet::join_frames)
-//!   puts the real and integer columns into a set's columns by step and
-//!   installs the sampling record ([`JoinReport`]). The frames of a
+//!   puts the real and integer columns into a set's columns by step, with
+//!   their periods, and installs the sampling record ([`JoinReport`]). The frames of a
 //!   trajectory are usually a subset of the table's rows.
 //!
 //! Every failure is a [`FrameTableError`], classified by

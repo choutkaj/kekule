@@ -2061,6 +2061,8 @@ pub enum PropertyError {
     /// A real column could not be converted to the existing column's unit; see
     /// the source.
     Unit(UnitError),
+    /// A period's minimum is not below its maximum ([`Period::new`]).
+    InvalidPeriod,
 }
 
 impl fmt::Display for PropertyError {
@@ -2087,6 +2089,9 @@ impl fmt::Display for PropertyError {
                 formatter.write_str("The property value is not finite.")
             }
             Self::Unit(_) => formatter.write_str("Cannot convert the property to the column's unit."),
+            Self::InvalidPeriod => {
+                formatter.write_str("The start of the period is not below its end.")
+            }
         }
     }
 }
@@ -2105,6 +2110,10 @@ impl From<UnitError> for PropertyError {
         Self::Unit(error)
     }
 }
+
+mod period;
+
+pub use period::Period;
 
 #[cfg(test)]
 mod tests;
