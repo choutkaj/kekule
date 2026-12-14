@@ -31,7 +31,7 @@ use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::rings::{RingBasisModel, RingBasisState, RingMembership, RingSet};
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::perception::Perception;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
+use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
 use kekule::smiles;
 use kekule::statistics::Weights;
 use kekule::stereo::{
@@ -184,6 +184,9 @@ const FIXTURES: &[Fixture] = &[
     }),
     stable("structure_set_sampling", NativeKind::StructureSet, || {
         write(&structure_set_sampling(), true)
+    }),
+    stable("structure_set_periods", NativeKind::StructureSet, || {
+        write(&structure_set_periods(), true)
     }),
     recorded(
         "interpreted_structure_set",
@@ -1046,6 +1049,28 @@ fn structure_set_sampling() -> StructureSet {
         .with_bias([key("bias"), key("bias.dihedral")])
         .unwrap();
     set.set_sampling(Some(sampling)).unwrap();
+    set
+}
+
+/// The set with columns and the periods of two dihedral columns, one of
+/// which holds no values.
+fn structure_set_periods() -> StructureSet {
+    let mut set = structure_set_columns();
+    set.columns_mut()
+        .insert(
+            key("cv.phi"),
+            PropertyColumn::Real {
+                unit: DEGREE,
+                values: vec![Some(-179.5), None, Some(180.0)],
+            },
+        )
+        .unwrap();
+    let period =
+        |min, max| Period::new(Quantity::new(min, DEGREE), Quantity::new(max, DEGREE)).unwrap();
+    set.set_period(key("cv.phi"), Some(period(-180.0, 180.0)))
+        .unwrap();
+    set.set_period(key("cv.psi"), Some(period(0.0, 360.0)))
+        .unwrap();
     set
 }
 

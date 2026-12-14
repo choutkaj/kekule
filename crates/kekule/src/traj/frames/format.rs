@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use crate::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
 use crate::structure::{Sampling, ThermodynamicState};
 use crate::units::{
     named_unit, Quantity, Unit, CANONICAL_PRESSURE_UNIT, CANONICAL_TEMPERATURE_UNIT,
@@ -36,6 +36,15 @@ pub(super) fn header_text(header: &FrameTableHeader) -> String {
             ColumnType::Text => text.push_str("text"),
         }
         text.push('\n');
+    }
+    for column in header.columns() {
+        if let Some(period) = column.period() {
+            let _ = write!(text, "#periodic\t{}\t", column.key());
+            real(&mut text, *period.min().value());
+            text.push('\t');
+            real(&mut text, *period.max().value());
+            text.push('\n');
+        }
     }
     if let Some(time) = header.time() {
         let _ = writeln!(text, "#time\t{time}");
@@ -169,6 +178,8 @@ struct Records {
     /// The names of every column, the step's first, and whether each is
     /// of a type this version knows.
     names: Vec<(String, bool)>,
+    /// The key, bounds, and line of each `#periodic` record.
+    periods: Vec<(PropertyKey, f64, f64, usize)>,
     time: Option<PropertyKey>,
     temperature: Option<f64>,
     pressure: Option<f64>,
@@ -301,6 +312,17 @@ impl Records {
                 self.column(key(name)?, kind, number)?;
                 Some(rest)
             }
+            ["#periodic", name, min, max, rest @ ..] => {
+                let name = key(name)?;
+                let (Some(min), Some(max)) = (parse_real(min), parse_real(max)) else {
+                    return Err(invalid());
+                };
+                if self.periods.iter().any(|(other, ..)| *other == name) {
+                    return Err(repeated());
+                }
+                self.periods.push((name, min, max, number));
+                Some(rest)
+            }
             ["#time", name, rest @ ..] => {
                 if self.time.replace(key(name)?).is_some() {
                     return Err(repeated());
@@ -353,7 +375,7 @@ impl Records {
                 self.bias.push(key(name)?);
                 Some(rest)
             }
-            ["#column" | "#time" | "#bias", ..]
+            ["#column" | "#periodic" | "#time" | "#bias", ..]
             | ["#state", "temperature" | "pressure", ..]
             | ["#sampling", "from_step" | "potential_energy" | "method", ..] => {
                 return Err(invalid())
@@ -398,6 +420,7 @@ impl Records {
         if self.columns.is_empty() {
             return Err(FrameTableError::corrupt(number, Reason::Names));
         }
+        self.periods()?;
         let columns = self.columns.split_off(1);
         let mut header = FrameTableHeader::new(columns).map_err(header_error)?;
         if let Some(time) = self.time.take() {
@@ -413,6 +436,33 @@ impl Records {
             header = header.with_sampling(sampling).map_err(header_error)?;
         }
         Ok(header)
+    }
+
+    /// Gives each column its `#periodic` record's period. A record of a
+    /// skipped column is skipped too.
+    fn periods(&mut self) -> Result<(), FrameTableError> {
+        for (key, min, max, line) in std::mem::take(&mut self.periods) {
+            let corrupt = || FrameTableError::corrupt(line, Reason::Record);
+            if self
+                .names
+                .iter()
+                .any(|(name, known)| !known && name == key.as_str())
+            {
+                continue;
+            }
+            let Some(column) = self.columns.iter_mut().find(|column| column.key() == &key) else {
+                return Err(corrupt().with_source(FrameTableError::invalid(Reason::NoColumn(key))));
+            };
+            let ColumnType::Real(unit) = column.kind() else {
+                return Err(
+                    corrupt().with_source(FrameTableError::invalid(Reason::PeriodType(key)))
+                );
+            };
+            let period = Period::new(Quantity::new(min, unit), Quantity::new(max, unit))
+                .map_err(|error| corrupt().with_source(error))?;
+            *column = column.clone().with_period(period);
+        }
+        Ok(())
     }
 
     /// The sampling record, or `None` when a required record is absent.

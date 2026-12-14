@@ -25,8 +25,8 @@ use crate::perception::{
     rings::RingBasisModel, valence::ValenceModel, valence::ValenceValidation, Perception,
 };
 use crate::properties::{
-    GeometryProperties, OwnerProperties, PropertyColumn, PropertyKey, PropertyRow, PropertyTable,
-    PropertyValue,
+    GeometryProperties, OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow,
+    PropertyTable, PropertyValue,
 };
 use crate::structure::{
     Geometry, GeometryIndex, GeometryView, Order, Sampling, Structure, StructureSet,
@@ -128,6 +128,7 @@ struct SetHead<'a> {
     sampling: Option<&'a Sampling>,
     /// Whether one report per geometry follows the geometries.
     reports: bool,
+    periods: &'a [(PropertyKey, Period)],
 }
 
 impl<'a> SetHead<'a> {
@@ -140,6 +141,7 @@ impl<'a> SetHead<'a> {
             columns: set.columns(),
             sampling: set.sampling(),
             reports,
+            periods: set.periods(),
         }
     }
 
@@ -152,6 +154,7 @@ impl<'a> SetHead<'a> {
             columns: description.columns(),
             sampling: description.sampling(),
             reports: false,
+            periods: description.periods(),
         }
     }
 }
@@ -1050,7 +1053,18 @@ impl<W: Write> Encoder<'_, W> {
                 self.sampling(sampling)?;
             }
         }
-        self.bool(head.reports)
+        self.bool(head.reports)?;
+        // A trailing field, left out without periods.
+        if !head.periods.is_empty() {
+            self.count(head.periods.len())?;
+            for (key, period) in head.periods {
+                self.str(key.as_str())?;
+                self.unit(period.unit())?;
+                self.f64(*period.min().value())?;
+                self.f64(*period.max().value())?;
+            }
+        }
+        Ok(())
     }
 
     /// A set's sampling record: the state, the first step, and the named

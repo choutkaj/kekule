@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{BufRead, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use crate::properties::{PropertyColumn, PropertyKey};
+use crate::properties::{Period, PropertyColumn, PropertyKey};
 
 use super::error::{FrameTableError, FrameTableErrorKind, Reason};
 use super::format::{parse_header, ParsedHeader, Rows};
@@ -64,6 +64,14 @@ impl FrameTable {
         self.header
             .position(key)
             .map(|index| &self.rows.columns[index])
+    }
+
+    /// The period of the column `key`, when the header lists it as a
+    /// periodic real column (a `#periodic` record). Its bounds are in the
+    /// column's unit.
+    pub fn period(&self, key: &PropertyKey) -> Option<Period> {
+        let index = self.header.position(key)?;
+        self.header.columns()[index].period()
     }
 
     /// The row of `step`, when the table has one.

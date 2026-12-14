@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use crate::math::RigidTransform;
 use crate::parallel::Run;
-use crate::properties::{OwnerProperties, PropertyTable, TopologyPropertiesMut};
+use crate::properties::{
+    OwnerProperties, Period, PropertyKey, PropertyTable, TopologyPropertiesMut,
+};
 use crate::topology::{AtomSelection, Topology, TopologyPerceptionError};
 
 use super::subset_rows;
@@ -15,6 +17,7 @@ mod columns;
 mod context;
 mod error;
 mod order;
+mod periods;
 mod read;
 mod storage;
 mod views;
@@ -24,6 +27,7 @@ pub use columns::{ColumnRef, GeometryIndex, RowView, SetColumnsMut};
 pub use context::SetContext;
 pub use error::{Requirement, StructureSetError};
 pub use order::{Order, Place, TimeAxis};
+pub(crate) use periods::Periods;
 pub(crate) use read::visit_geometry;
 pub use read::{StructureSetRead, StructureSetReadError};
 pub(crate) use storage::sealed;
@@ -109,6 +113,7 @@ pub struct StructureSet<S = InMemory> {
     order: Option<Order>,
     columns: PropertyTable<GeometryIndex>,
     sampling: Option<Sampling>,
+    periods: Periods,
 }
 
 impl<S: GeometryStorage> StructureSet<S> {
@@ -123,6 +128,7 @@ impl<S: GeometryStorage> StructureSet<S> {
             order,
             columns,
             sampling: None,
+            periods: Periods::default(),
         }
     }
 
@@ -234,14 +240,34 @@ impl<S: GeometryStorage> StructureSet<S> {
     }
 
     /// Takes `columns`, one row per geometry, which keep the sampling record's
-    /// columns real energies.
+    /// columns real energies and the periodic columns real numbers of their
+    /// periods' dimensions.
     pub(crate) fn set_columns(&mut self, columns: PropertyTable<GeometryIndex>) {
         debug_assert_eq!(columns.len(), self.len());
         debug_assert!(self
             .sampling
             .as_ref()
             .is_none_or(|sampling| sampling.check_columns(&columns).is_ok()));
+        debug_assert!(self.periods.check_columns(&columns).is_ok());
         self.columns = columns;
+    }
+
+    /// Takes `columns` and `periods` together, which keep the sampling
+    /// record's columns real energies and the periodic columns real numbers
+    /// of their periods' dimensions.
+    pub(crate) fn set_columns_and_periods(
+        &mut self,
+        columns: PropertyTable<GeometryIndex>,
+        periods: Periods,
+    ) {
+        debug_assert!(periods.check_columns(&columns).is_ok());
+        self.periods = periods;
+        self.set_columns(columns);
+    }
+
+    /// The periods of the periodic columns.
+    pub(crate) const fn periods_record(&self) -> &Periods {
+        &self.periods
     }
 
     /// The sampling record: the state the geometries sample, from which step,
@@ -365,8 +391,9 @@ impl StructureSet {
     /// have one row per geometry, also before anything is read;
     /// [`StructureSetReadError::Geometry`] for a geometry the reader does not bind
     /// to its topology; [`StructureSetReadError::ColumnTypeMismatch`] for an
-    /// owner value that does not fit its column; and otherwise the first
-    /// failure to read a geometry.
+    /// owner value that does not fit its column, or a value of a column with
+    /// a period that is not a real number of the period's dimension; and
+    /// otherwise the first failure to read a geometry.
     pub fn from_reader<R: StructureSetRead + ?Sized>(
         reader: &R,
         indices: impl IntoIterator<Item = usize>,
@@ -424,21 +451,24 @@ impl StructureSet {
                 .expect("the columns have a row per geometry"),
             None => PropertyTable::new(indices.len()),
         };
+        let periods = Periods::from_entries(reader.periods().iter().cloned());
         let mut geometries = Vec::with_capacity(picked.len());
         for (row, ((geometry, owner), &index)) in picked.into_iter().zip(&indices).enumerate() {
-            move_owner_values(&mut columns, row, &owner).map_err(|error| match error {
-                StructureSetError::ColumnTypeMismatch { key, .. } => {
-                    StructureSetReadError::ColumnTypeMismatch {
-                        key,
-                        geometry: index,
+            move_owner_values(&mut columns, &periods, row, &owner).map_err(
+                |error| match error {
+                    StructureSetError::ColumnTypeMismatch { key, .. } => {
+                        StructureSetReadError::ColumnTypeMismatch {
+                            key,
+                            geometry: index,
+                        }
                     }
-                }
-                StructureSetError::Column(error) => StructureSetReadError::Geometry {
-                    geometry: index,
-                    source: GeometryError::Property(error),
+                    StructureSetError::Column(error) => StructureSetReadError::Geometry {
+                        geometry: index,
+                        source: GeometryError::Property(error),
+                    },
+                    _ => unreachable!("moving owner values fails on a column alone"),
                 },
-                _ => unreachable!("moving owner values fails on a column alone"),
-            })?;
+            )?;
             geometries.push(geometry);
         }
         let mut set = Self::from_storage(
@@ -451,6 +481,19 @@ impl StructureSet {
         }
         set.columns = columns;
         set.sampling = reader.sampling().cloned();
+        // A reader keeps its periodic columns real numbers of the periods'
+        // dimensions; one that does not fails at a geometry with a value.
+        if let Err(StructureSetError::PeriodColumn { key }) = periods.check_columns(&set.columns) {
+            let column = set.columns.get(&key).expect("a refused column is present");
+            let row = (0..set.len())
+                .find(|&row| column.value_ref(row).is_ok_and(|value| value.is_some()))
+                .expect("a present column has a value");
+            return Err(StructureSetReadError::ColumnTypeMismatch {
+                key,
+                geometry: indices[row],
+            });
+        }
+        set.periods = periods;
         Ok(set)
     }
 
@@ -623,7 +666,7 @@ impl StructureSet {
         self.bind(&mut geometry)?;
         let row = self.row_properties(index);
         let owner = geometry.take_owner_values();
-        move_owner_values(&mut self.columns, index, &owner)?;
+        move_owner_values(&mut self.columns, &self.periods, index, &owner)?;
         let previous = std::mem::replace(&mut self.storage.geometries[index], geometry);
         Ok(previous.with_owner_values(row))
     }
@@ -722,6 +765,7 @@ impl StructureSet {
             order: self.order.clone(),
             columns: self.columns.clone(),
             sampling: self.sampling.clone(),
+            periods: self.periods.clone(),
         })
     }
 
@@ -787,6 +831,7 @@ impl StructureSet {
                 .select_rows(indices)
                 .expect("the indices are checked"),
             sampling: self.sampling.clone(),
+            periods: self.periods.clone(),
         }
     }
 
@@ -827,7 +872,7 @@ impl StructureSet {
                 .expect("stored cells are finite");
         }
         self.columns.resize_missing(index + 1);
-        if let Err(error) = move_owner_values(&mut self.columns, index, &owner) {
+        if let Err(error) = move_owner_values(&mut self.columns, &self.periods, index, &owner) {
             self.columns.remove_row(index);
             return Err(error);
         }
@@ -897,6 +942,10 @@ impl StructureSetRead for StructureSet {
 
     fn sampling(&self) -> Option<&Sampling> {
         self.sampling.as_ref()
+    }
+
+    fn periods(&self) -> &[(PropertyKey, Period)] {
+        self.periods.as_slice()
     }
 
     fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {

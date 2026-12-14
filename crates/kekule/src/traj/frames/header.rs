@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::properties::PropertyKey;
+use crate::properties::{Period, PropertyKey};
 use crate::structure::sampling::is_energy;
 use crate::structure::Sampling;
 use crate::units::{named_unit, Unit, CANONICAL_TIME_UNIT};
@@ -31,17 +31,51 @@ pub enum ColumnType {
     Text,
 }
 
-/// One column of a frame table: its key and the type of its cells.
+/// One column of a frame table: its key, the type of its cells, and, for a
+/// periodic real column, its period.
+///
+/// ```
+/// use kekule::properties::{Period, PropertyKey};
+/// use kekule::traj::frames::{ColumnSpec, ColumnType, FrameTableHeader};
+/// use kekule::units::{Quantity, DEGREE};
+///
+/// // A dihedral collective variable in degrees, from −180° to 180°.
+/// let period = Period::new(Quantity::new(-180.0, DEGREE), Quantity::new(180.0, DEGREE))?;
+/// let phi = ColumnSpec::new(PropertyKey::new("cv.phi")?, ColumnType::Real(DEGREE))
+///     .with_period(period);
+/// let header = FrameTableHeader::new(vec![phi])?;
+/// assert_eq!(header.columns()[0].period(), Some(period));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnSpec {
     key: PropertyKey,
     kind: ColumnType,
+    period: Option<Period>,
 }
 
 impl ColumnSpec {
-    /// The column `key` of `kind` cells.
+    /// The column `key` of `kind` cells, not periodic.
     pub const fn new(key: PropertyKey, kind: ColumnType) -> Self {
-        Self { key, kind }
+        Self {
+            key,
+            kind,
+            period: None,
+        }
+    }
+
+    /// Returns this column with a period: its values lie on a circle, such
+    /// as a dihedral's. Only a real column has one, in the column's unit;
+    /// [`FrameTableHeader::new`] checks it.
+    #[must_use]
+    pub const fn with_period(mut self, period: Period) -> Self {
+        self.period = Some(period);
+        self
+    }
+
+    /// The column's period, when it is periodic.
+    pub const fn period(&self) -> Option<Period> {
+        self.period
     }
 
     /// The column's key.
@@ -93,8 +127,9 @@ impl FrameTableHeader {
     /// # Errors
     ///
     /// [`FrameTableErrorKind::Invalid`](super::FrameTableErrorKind::Invalid)
-    /// for a column named `step`, two columns of one key, and a real column
-    /// whose unit is not one of kekule's named unit constants.
+    /// for a column named `step`, two columns of one key, a real column
+    /// whose unit is not one of kekule's named unit constants, and a period
+    /// on a column that is not real or in another unit than the column's.
     pub fn new(columns: Vec<ColumnSpec>) -> Result<Self, FrameTableError> {
         for (index, column) in columns.iter().enumerate() {
             if column.key.as_str() == STEP {
@@ -110,6 +145,20 @@ impl FrameTableHeader {
                     return Err(FrameTableError::invalid(Reason::UnnamedUnit(
                         column.key.clone(),
                     )));
+                }
+            }
+            match (column.kind, column.period) {
+                (_, None) => {}
+                (ColumnType::Real(unit), Some(period)) if period.unit() == unit => {}
+                (ColumnType::Real(_), Some(_)) => {
+                    return Err(FrameTableError::invalid(Reason::PeriodUnit(
+                        column.key.clone(),
+                    )))
+                }
+                (_, Some(_)) => {
+                    return Err(FrameTableError::invalid(Reason::PeriodType(
+                        column.key.clone(),
+                    )))
                 }
             }
         }

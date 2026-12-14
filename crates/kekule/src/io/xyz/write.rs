@@ -365,7 +365,10 @@ fn unrepresentable(field: GeometryField, geometry: usize) -> FormatError {
     )
     .with_detail(FormatErrorDetail::UnrepresentableState(field));
     match field {
-        GeometryField::Order | GeometryField::SetProperties | GeometryField::SetSampling => error,
+        GeometryField::Order
+        | GeometryField::SetProperties
+        | GeometryField::SetSampling
+        | GeometryField::SetPeriods => error,
         _ => error.in_record(geometry),
     }
 }

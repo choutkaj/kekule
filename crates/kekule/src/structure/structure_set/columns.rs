@@ -11,7 +11,7 @@ use crate::structure::sampling::is_energy;
 use crate::structure::Sampling;
 use crate::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_TIME_UNIT, DIMENSIONLESS};
 
-use super::{GeometryStorage, Order, Requirement, StructureSet, StructureSetError};
+use super::{GeometryStorage, Order, Periods, Requirement, StructureSet, StructureSetError};
 
 impl From<PropertyError> for StructureSetError {
     fn from(error: PropertyError) -> Self {
@@ -112,11 +112,13 @@ impl fmt::Debug for RowView<'_> {
 /// # Errors
 ///
 /// [`StructureSetError::ColumnTypeMismatch`] for a value of another type
-/// than its column, or a real value whose unit does not convert to it, and
-/// [`StructureSetError::Column`] for a real value that is not finite in the
-/// column's unit.
+/// than its column, a real value whose unit does not convert to it, or a
+/// value that is not a real number of the dimension of its column's period
+/// in `periods`, and [`StructureSetError::Column`] for a real value that is
+/// not finite in the column's unit.
 pub(crate) fn move_owner_values(
     columns: &mut PropertyTable<GeometryIndex>,
+    periods: &Periods,
     geometry: usize,
     owner: &OwnerProperties,
 ) -> Result<(), StructureSetError> {
@@ -124,6 +126,12 @@ pub(crate) fn move_owner_values(
         return Ok(());
     }
     for (key, value) in owner.iter() {
+        if periods.check_value(key, Some(value)).is_err() {
+            return Err(StructureSetError::ColumnTypeMismatch {
+                key: key.clone(),
+                geometry,
+            });
+        }
         if let Some(column) = columns.get(key) {
             column
                 .check_value(key, value)
@@ -173,10 +181,16 @@ pub enum ColumnRef {
 /// [`StructureSetError::SamplingColumn`], and removing it fails with
 /// [`StructureSetError::ColumnInUse`]. Clearing all its cells is allowed; the
 /// column is then absent, which the record reads as missing values.
+///
+/// A column with a period ([`StructureSet::period`]) stays a real column of
+/// the period's dimension: an edit that would put other values in it fails
+/// with [`StructureSetError::PeriodColumn`]. Removing it keeps the period
+/// for the key.
 #[derive(Debug)]
 pub struct SetColumnsMut<'a> {
     table: PropertyTableMut<'a, GeometryIndex>,
     sampling: Option<&'a Sampling>,
+    periods: &'a Periods,
 }
 
 impl std::ops::Deref for SetColumnsMut<'_> {
@@ -194,7 +208,9 @@ impl SetColumnsMut<'_> {
     /// # Errors
     ///
     /// [`StructureSetError::SamplingColumn`] for values other than real
-    /// energies in a column the sampling record names, and
+    /// energies in a column the sampling record names,
+    /// [`StructureSetError::PeriodColumn`] for values other than real numbers
+    /// of the period's dimension in a column with a period, and
     /// [`StructureSetError::Column`] with the errors of
     /// [`PropertyTableMut::insert`].
     pub fn insert(
@@ -208,6 +224,7 @@ impl SetColumnsMut<'_> {
                 return Err(StructureSetError::SamplingColumn { key });
             }
         }
+        self.periods.check_insert(&key, &column)?;
         Ok(self.table.insert(key, column)?)
     }
 
@@ -251,7 +268,9 @@ impl SetColumnsMut<'_> {
     /// # Errors
     ///
     /// [`StructureSetError::SamplingColumn`] for a value other than a real
-    /// energy in a column the sampling record names, and
+    /// energy in a column the sampling record names,
+    /// [`StructureSetError::PeriodColumn`] for a value other than a real
+    /// number of the period's dimension in a column with a period, and
     /// [`StructureSetError::Column`] with the errors of
     /// [`PropertyTableMut::set_value`].
     pub fn set_value(
@@ -263,6 +282,7 @@ impl SetColumnsMut<'_> {
         if let Some(sampling) = self.sampling {
             sampling.check_value(&key, value.as_ref())?;
         }
+        self.periods.check_value(&key, value.as_ref())?;
         Ok(self.table.set_value(key, geometry, value)?)
     }
 
@@ -293,10 +313,11 @@ impl SetColumnsMut<'_> {
         values: impl IntoIterator<Item = (GeometryIndex, Option<PropertyValue>)>,
     ) -> Result<(), StructureSetError> {
         let values = values.into_iter().collect::<Vec<_>>();
-        if let Some(sampling) = self.sampling {
-            for (_, value) in &values {
+        for (_, value) in &values {
+            if let Some(sampling) = self.sampling {
                 sampling.check_value(&key, value.as_ref())?;
             }
+            self.periods.check_value(&key, value.as_ref())?;
         }
         Ok(self.table.set_values(key, values)?)
     }
@@ -337,6 +358,7 @@ impl<S: GeometryStorage> StructureSet<S> {
         SetColumnsMut {
             table: PropertyTableMut::new(&mut self.columns, LiveRows::All, None),
             sampling: self.sampling.as_ref(),
+            periods: &self.periods,
         }
     }
 

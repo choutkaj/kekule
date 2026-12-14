@@ -288,7 +288,8 @@ impl StatePolicies {
             | GeometryField::Properties
             | GeometryField::SetProperties
             | GeometryField::SetColumns
-            | GeometryField::SetSampling => self.properties,
+            | GeometryField::SetSampling
+            | GeometryField::SetPeriods => self.properties,
             _ => self.geometry_metadata,
         }
     }
@@ -298,8 +299,8 @@ impl StatePolicies {
     /// order: its cell, or the origin of a cell it carries; its step or
     /// coordinate place; its time and MD step;
     /// its velocities and forces; its occupancies and B factors; and its
-    /// per-atom, per-bond, and own properties, then its set's properties
-    /// and columns.
+    /// per-atom, per-bond, and own properties, then its set's properties,
+    /// columns, sampling record, and column periods.
     fn lost(self, view: StructureView<'_>) -> Vec<GeometryField> {
         let carries = self.carries;
         let context = set_context(view);
@@ -354,6 +355,9 @@ impl StatePolicies {
         if context.and_then(SetContext::set_sampling).is_some() {
             fields.push(GeometryField::SetSampling);
         }
+        if context.is_some_and(|context| !context.set_periods().is_empty()) {
+            fields.push(GeometryField::SetPeriods);
+        }
         fields
     }
 
@@ -391,7 +395,10 @@ pub(crate) fn unrepresentable_state(
         (GeometryField::Order, _) => format!("The geometry order has no {format} representation."),
         // Set columns are a geometry's cells: they name the geometry when
         // a set's writer knows it.
-        (GeometryField::SetProperties | GeometryField::SetSampling, _)
+        (
+            GeometryField::SetProperties | GeometryField::SetSampling | GeometryField::SetPeriods,
+            _,
+        )
         | (GeometryField::SetColumns, None) => {
             let verb = verb(field);
             format!("The {field} {verb} no {format} representation.")
@@ -418,6 +425,7 @@ const fn verb(field: GeometryField) -> &'static str {
         | GeometryField::Properties
         | GeometryField::SetProperties
         | GeometryField::SetColumns
+        | GeometryField::SetPeriods
         | GeometryField::Occupancies
         | GeometryField::BFactors => "have",
         _ => "has",
@@ -615,7 +623,8 @@ fn frame_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> 
 }
 
 /// The set-wide state of `set` that a multi-model format cannot carry, in
-/// checking order: its properties, then its columns. An empty set has none.
+/// checking order: its properties, its columns, its sampling record, and its
+/// column periods. An empty set has none.
 pub(crate) fn set_fields(set: &StructureSet) -> Vec<GeometryField> {
     if set.is_empty() {
         return Vec::new();
@@ -624,6 +633,7 @@ pub(crate) fn set_fields(set: &StructureSet) -> Vec<GeometryField> {
         (!set.properties().is_empty(), GeometryField::SetProperties),
         (set.columns().has_data(), GeometryField::SetColumns),
         (set.sampling().is_some(), GeometryField::SetSampling),
+        (!set.periods().is_empty(), GeometryField::SetPeriods),
     ]
     .into_iter()
     .filter_map(|(present, field)| present.then_some(field))

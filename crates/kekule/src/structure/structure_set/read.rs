@@ -4,7 +4,7 @@ use crate::diagnostics::IndexOutOfRange;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::properties::{OwnerProperties, PropertyKey, PropertyTable};
+use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{GeometryError, GeometryIndex, Sampling};
 use crate::topology::Topology;
 
@@ -27,11 +27,14 @@ use crate::structure::StructureView;
 /// bound to the topology, and fails with [`StructureSetReadError::Geometry`]
 /// when one is not; it relies on the rest:
 ///
-/// - [`Self::len`], [`Self::order`], [`Self::columns`], and
-///   [`Self::sampling`] change only through `&mut` access to the reader. The
-///   order and the columns describe [`Self::len`] geometries, as a set's do,
-///   and every column the sampling record names is a real column of energies
-///   or absent.
+/// - [`Self::len`], [`Self::order`], [`Self::columns`], [`Self::sampling`],
+///   and [`Self::periods`] change only through `&mut` access to the reader.
+///   The order and the columns describe [`Self::len`] geometries, as a set's
+///   do, every column the sampling record names is a real column of energies
+///   or absent, and every column with a period is a real column of the
+///   period's dimension or absent, its key named once.
+///   [`StructureSet::from_reader`](super::StructureSet::from_reader) checks
+///   the periods against the columns.
 /// - [`Self::read`] of an index below [`Self::len`] returns the same geometry
 ///   every time, bound to [`Self::topology`]: it has one position per atom
 ///   and one property row per atom and bond. An index past the last fails
@@ -89,6 +92,14 @@ pub trait StructureSetRead: Send + Sync + fmt::Debug {
         None
     }
 
+    /// The period of each periodic column of the set, in key order, for a
+    /// reader that has them; none by default.
+    /// [`StructureSet::from_reader`](super::StructureSet::from_reader)
+    /// keeps them.
+    fn periods(&self) -> &[(PropertyKey, Period)] {
+        &[]
+    }
+
     /// Geometry `index` lent by reference, when the reader holds it: always
     /// for a set in memory, never for one in a file. `None` past the last
     /// geometry.
@@ -135,6 +146,10 @@ macro_rules! forward_structure_set_read {
 
             fn sampling(&self) -> Option<&Sampling> {
                 (**self).sampling()
+            }
+
+            fn periods(&self) -> &[(PropertyKey, Period)] {
+                (**self).periods()
             }
 
             fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {

@@ -110,6 +110,18 @@ the main branch migrates by the table under "From the SampleSet API".
   The `frame_table` fuzz target reads them. Readers skip header records,
   trailing fields, and columns of types or units a newer version adds;
   `append_frame_table` refuses such a header (`Mismatch`).
+- Periodic columns (K111): `properties::Period` states that a real column's
+  values lie on a circle, such as a dihedral's from −180° to 180°
+  (`PropertyError::InvalidPeriod` when it is empty). A frame table states it
+  in a `#periodic key min max` header record, an addition within version 1:
+  `ColumnSpec::with_period` and `ColumnSpec::period`, `FrameTable::period`.
+  A structure set keeps it per column key (`StructureSet::period`,
+  `periods`, `set_period`; `StructureSetError::PeriodColumn`;
+  `StructureSetRead::periods`), `join_frames` takes a joined column's
+  period, and `StructureSetDescription` and the native format carry it, in
+  a trailing field of the set record. Other writers refuse a set with
+  periods, or omit them under the `properties` policy
+  (`GeometryField::SetPeriods`); trajectory writers always refuse them.
 - `FrameTableWriter::get_mut` lends the writer's output beside `get_ref`, and
   `FrameTableWriter<File>::sync` flushes and syncs a table file before a
   checkpoint. `create_frame_table` and `append_frame_table` return a

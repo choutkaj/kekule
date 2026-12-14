@@ -15,7 +15,7 @@ use kekule::native::{
     StructureSetDescription, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb::PdbWriteOptions;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
 use kekule::statistics::{WeightSource, Weights};
 use kekule::structure::{
     Forces, Geometry, Order, Place, Positions, Sampling, Structure, StructureSet,
@@ -1192,6 +1192,73 @@ fn structure_set_descriptions_store_the_number_of_geometries() {
     for len in 0..bytes.len() {
         assert!(native::read(&bytes[..len], NativeReadOptions::default()).is_err());
     }
+}
+
+#[test]
+fn stored_column_periods_are_checked() {
+    let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default());
+    let period =
+        |min, max| Period::new(Quantity::new(min, DEGREE), Quantity::new(max, DEGREE)).unwrap();
+    // Periods of the absent columns "p" and "q", beside an integer column
+    // "n".
+    let mut set = StructureSet::from_geometries(water_topology(), rich_geometries()).unwrap();
+    set.columns_mut()
+        .insert(key("n"), PropertyColumn::Int(vec![Some(1), None, Some(3)]))
+        .unwrap();
+    set.set_period(key("p"), Some(period(-180.0, 180.0)))
+        .unwrap();
+    set.set_period(key("q"), Some(period(0.0, 360.0))).unwrap();
+    let bytes = native::write(&set, NativeWriteOptions::default()).unwrap();
+    assert_eq!(
+        read(&bytes)
+            .unwrap()
+            .into_structure_set()
+            .unwrap()
+            .periods(),
+        set.periods()
+    );
+    // The periods end the set record, so each needle's last occurrence.
+    let last = |needle: &[u8]| {
+        bytes
+            .windows(needle.len())
+            .rposition(|window| window == needle)
+            .unwrap()
+    };
+    let invalid = |damaged: Vec<u8>, message: &str| {
+        let error = read(&resealed(damaged)).unwrap_err();
+        assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
+        assert!(error.to_string().contains(message), "{error}");
+    };
+
+    // Bounds of no circle: reversed, or not finite.
+    let bound = |value: f64| value.to_le_bytes();
+    let min = last(&bound(-180.0));
+    assert_eq!(&bytes[min + 8..min + 16], bound(180.0));
+    let mut reversed = bytes.clone();
+    reversed[min..min + 8].copy_from_slice(&bound(180.0));
+    reversed[min + 8..min + 16].copy_from_slice(&bound(-180.0));
+    invalid(reversed, "A stored column period is not valid.");
+    let mut endless = bytes.clone();
+    endless[min + 8..min + 16].copy_from_slice(&bound(f64::INFINITY));
+    invalid(endless, "A stored column period is not valid.");
+
+    // Keys out of order.
+    let q = last(b"\x01\x00\x00\x00q");
+    let mut unordered = bytes.clone();
+    unordered[q + 4] = b'p';
+    invalid(unordered, "not in ascending order");
+
+    // A period of a column that holds integers.
+    let p = last(b"\x01\x00\x00\x00p");
+    let mut integers = bytes.clone();
+    integers[p + 4] = b'n';
+    let error = read(&resealed(integers)).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
+    let source = std::error::Error::source(&error).map(ToString::to_string);
+    assert_eq!(
+        source.as_deref(),
+        Some("The column \"n\" holds no real numbers of the period's dimension.")
+    );
 }
 
 #[test]

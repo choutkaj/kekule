@@ -2,13 +2,13 @@
 
 use std::fmt;
 
-use crate::properties::OwnerProperties;
+use crate::properties::{OwnerProperties, Period, PropertyKey};
 
 use super::{GeometryView, Place, RowView, Sampling, StructureSetRead};
 
 /// What a borrowed geometry's set records about it: its place in the set's
-/// order, its row of the set's columns, and the set's properties and
-/// sampling record.
+/// order, its row of the set's columns, and the set's properties, sampling
+/// record, and column periods.
 ///
 /// [`StructureKind::InSet`](crate::structure::StructureKind::InSet) holds
 /// it. Writers and reductions read it so that this state is written,
@@ -22,17 +22,19 @@ pub struct SetContext<'a> {
     properties: Option<&'a OwnerProperties>,
     row: Option<RowView<'a>>,
     sampling: Option<&'a Sampling>,
+    periods: &'a [(PropertyKey, Period)],
 }
 
 impl<'a> SetContext<'a> {
     /// The context of a geometry at `place` with `row`, in a set without
-    /// properties or a sampling record.
+    /// properties, a sampling record, or column periods.
     pub(crate) const fn new(place: Option<Place>, row: Option<RowView<'a>>) -> Self {
         Self {
             place,
             properties: None,
             row,
             sampling: None,
+            periods: &[],
         }
     }
 
@@ -43,6 +45,7 @@ impl<'a> SetContext<'a> {
             properties: view.reader.properties(),
             row: view.row(),
             sampling: view.reader.sampling(),
+            periods: view.reader.periods(),
         }
     }
 
@@ -54,6 +57,12 @@ impl<'a> SetContext<'a> {
     /// The sampling record of the geometry's set, when its reader has one.
     pub(crate) const fn set_sampling(self) -> Option<&'a Sampling> {
         self.sampling
+    }
+
+    /// The periods of the periodic columns of the geometry's set, when its
+    /// reader has them.
+    pub(crate) const fn set_periods(self) -> &'a [(PropertyKey, Period)] {
+        self.periods
     }
 
     /// The geometry's place in its set's order: a time and step, a step, or a

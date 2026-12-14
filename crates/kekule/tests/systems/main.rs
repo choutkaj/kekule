@@ -3,6 +3,7 @@
 mod atom_order;
 mod classification;
 mod classification_edits;
+mod column_periods;
 mod dense_storage;
 mod edit_chemistry;
 mod edit_scale;

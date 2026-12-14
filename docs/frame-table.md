@@ -27,6 +27,8 @@ writer escapes `\r` in text.
 #column	potential_energy	real	kJ/mol
 #column	bias.potential	real	kJ/mol
 #column	bias.dihedral	real	kJ/mol
+#column	cv.phi	real	deg
+#periodic	cv.phi	-180	180
 #time	time
 #state	temperature	300	K
 #state	pressure	1	bar
@@ -35,9 +37,9 @@ writer escapes `\r` in text.
 #sampling	method	GaMD dual boost
 #bias	bias.potential
 #bias	bias.dihedral
-step	time	stage	potential_energy	bias.potential	bias.dihedral
-500	1	nvt	-30521.4410981		
-1000	2	nvt	-30530.12	1.25	0.5
+step	time	stage	potential_energy	bias.potential	bias.dihedral	cv.phi
+500	1	nvt	-30521.4410981			-179.5
+1000	2	nvt	-30530.12	1.25	0.5	178.25
 ```
 
 ## Header records
@@ -46,6 +48,7 @@ step	time	stage	potential_energy	bias.potential	bias.dihedral
 | --- | --- |
 | `#kekule-frames 1` | The first line: the magic and the format version. Another version is unsupported. |
 | `#column key type [unit]` | One column, in file order. The first is always `step int`. `type` is `int`, `real`, `text`, or `bool`; a `real` column names its unit. |
+| `#periodic key min max` | The real column `key` is periodic over [min, max), in the column's unit, such as a dihedral in degrees: `#periodic cv.phi -180 180`. Its values lie on a circle, so 179° and −179° are 2° apart. `min` is below `max`; both and their difference are finite numbers. |
 | `#time key` | The real column of each row's time. |
 | `#state temperature value K` | The sampled temperature. |
 | `#state pressure value bar` | The sampled pressure, in the isothermal-isobaric ensemble. |
@@ -59,7 +62,15 @@ The `#state`, `#sampling`, and `#bias` records are the run's sampling record
 (`kekule::structure::Sampling`). A table with one has the temperature and
 `from_step`; the potential energy and bias records name real columns of
 energies. Records after the magic may come in any order; `#column` and
-`#bias` records keep theirs. A first line that cannot become
+`#bias` records keep theirs. A `#periodic` record names a column once, and
+may come before that column's `#column` record. One that names no column,
+or a column that is not real, is corrupt; one that names a skipped column
+is skipped with it. The writer writes the `#periodic` records after the
+`#column` records, in column order.
+
+The `#periodic` record is an addition within version 1: a reader that skips
+it still reads every value. A period only tells how to read the values; the
+writer neither wraps nor checks them. A first line that cannot become
 `#kekule-frames` and a tab is no frame table, even before its line feed.
 
 ## Additions
@@ -150,7 +161,10 @@ set's columns by step: each geometry takes the row of its order's step, or of
 its integer column `step`. The step and time columns and boolean and text
 columns are not joined. A joined column replaces the set's column of the
 same key, so joining a grown table again fills the new cells; a joined
-column whose cells are all missing is absent from the set. The set takes the
+column whose cells are all missing is absent from the set. A joined column
+also replaces the key's period (`StructureSet::period`): a periodic column
+gives the set's column its period, and a column without one takes the
+set's away. The set takes the
 table's sampling record and refuses a different one; it keeps its own when
 the table has none.
 

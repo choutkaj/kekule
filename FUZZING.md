@@ -30,8 +30,8 @@ current version, decode again, and re-encode to the same bytes. Its seeds,
 files writes its seeds too.
 `frame_table` reads frame tables; every accepted table must write under its
 own header and read back to the same steps and cells. Its seeds hold a
-header with a sampling record, a pending tail, NUL blocks, and missing and
-escaped text.
+header with a sampling record, periodic columns, a pending tail, NUL blocks,
+and missing and escaped text.
 `select` parses selection-language text; every accepted expression must print
 canonical text that parses back to an equal expression and prints the same,
 and every error must carry a span within the input.

@@ -27,7 +27,7 @@ not by the file name.
   preserves properties at every scope with their units, molecular adjacency
   order, every geometry of a structure or structure set with its positions,
   cell, occupancies, B factors, velocities, and forces, a set's order, columns,
-  sampling record, and owner properties, the log weights and source of
+  column periods, sampling record, and owner properties, the log weights and source of
   weights, and the clusters and representatives of a clustering.
   Interpretation reports round-trip field by field and compare equal.
   Floating-point values are stored as their IEEE-754 bits, so coordinates come
@@ -468,7 +468,7 @@ b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
 SSET         := owner geometry_count:count order columns:table(geometry_count)
-                sampling:opt sampling reports:bool
+                sampling:opt sampling reports:bool [periods]
 order        := 0                                  (none)
               | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
                                                    (time)
@@ -477,6 +477,7 @@ order        := 0                                  (none)
 sampling     := state from_step:u64 potential_energy:opt str method:opt str
                 bias:list(str)
 state        := temperature:f64 pressure:opt f64
+periods      := count (key:str unit min:f64 max:f64)[count]
 GEXT         := (empty)
 ```
 
@@ -503,6 +504,12 @@ A sampling record stores the sampled state's temperature in K and, in the
 isothermal-isobaric ensemble, its pressure in bar; the first sampled step;
 the keys of the potential-energy column and the bias columns, each named
 once; and the method's label.
+
+`periods` is a trailing field: the period of each periodic column, such as a
+dihedral's from −180° to 180°, in strictly ascending key order, with its
+bounds in its unit. The writer leaves it out when no column has a period.
+Without it no column is periodic. An older reader that drops it keeps every
+value of the columns and reads them as not periodic.
 
 With `GEXT`, the record is a `StructureSetDescription`: its
 `geometry_count` bounds its order and columns as stored geometries would.
@@ -830,7 +837,7 @@ Decoder checks:
 | Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
 | Topology | Known class codes. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
-| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Reports, when the set states them, number one per geometry; a description states none. |
+| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Reports, when the set states them, number one per geometry; a description states none. |
 | Weights | Finite log weights. A stated temperature finite and positive. |
 | Clustering | Every assigned cluster is stored; every representative is a geometry of its own cluster. |
 | Report | Known codes outside issue payloads; an issue whose payload does not decode, an unknown code in it included, is kept as `Unrecognized`. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |

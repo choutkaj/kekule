@@ -20,11 +20,11 @@ cross-module rule.
 | `Hierarchy` | Chains, residues, and atom sites over live instance atoms, with source labels and author identifiers | Atoms, bonds, or molecule boundaries |
 | `Geometry` | The one owned coordinate payload, shared and copied on write: one arrangement of a topology's atoms in dense atom order, with positions, optional cell, occupancies, B factors, velocities, forces, and `GeometryProperties` | A topology; a place in an order; a weight; owner values while a set in memory holds it |
 | `Structure` | One shared `Topology` and one `Geometry` bound to it | A second chemical or hierarchy model; a place in an order |
-| `StructureSet` | One shared topology, set properties, `Geometry` values in a stable order, an optional `Order` with one value per geometry, per-geometry columns (`PropertyTable<GeometryIndex>`), the only home of its geometries' scalars, and an optional `Sampling` record | An order value on a geometry; a scalar on a geometry; weights or a clustering; a codec's frame state or a reader's failure types |
+| `StructureSet` | One shared topology, set properties, `Geometry` values in a stable order, an optional `Order` with one value per geometry, per-geometry columns (`PropertyTable<GeometryIndex>`), the only home of its geometries' scalars, the `Period` of each periodic column, and an optional `Sampling` record | An order value on a geometry; a scalar on a geometry; weights or a clustering; a codec's frame state or a reader's failure types |
 | `Sampling` | The sampled `ThermodynamicState`, the first sampled step, the keys of the set's bias columns and optional potential-energy column, and an optional method label | Column values; a weight; a method's parameters |
 | `Weights` | One optional natural-log weight per geometry of a set, and its `WeightSource` | Geometries; the set; a stored population |
 | `Clustering` | One optional cluster per geometry of a set, and one representative geometry per cluster | Geometries; the set; weights or populations |
-| `FrameTable` | A run's per-step records keyed by MD step: typed columns, an optional time column, and an optional `Sampling` record | Geometries; weights |
+| `FrameTable` | A run's per-step records keyed by MD step: typed columns, the `Period` of each periodic real column, an optional time column, and an optional `Sampling` record | Geometries; weights |
 | `FrameBuffer` | One `Geometry` bound to its topology plus the frame's time and step, reused across the frames of a stream | A second in-memory trajectory type |
 
 ### Vocabulary
@@ -567,6 +567,13 @@ without values reads as missing energies, since selecting may leave one
 empty. Removing a named column fails until the record is removed. The
 operations that keep columns keep the record.
 
+A column whose values lie on a circle, such as a dihedral from −180° to
+180°, has a `Period` in the set (`StructureSet::period`), so that analyses
+go round the circle. The period belongs to the column's key: the column
+stays real numbers of the period's dimension or is absent, and the
+operations that keep columns keep the periods. Only the native format stores
+them; other writers refuse them or omit them under the `properties` policy.
+
 Weights and clusterings are inferred, so they are values beside the set and
 never fields of it. Reweighting a biased run, Boltzmann weights from
 energies, and clustering are interpretations, and one set often carries
@@ -681,8 +688,9 @@ energies and bias, as tab-separated text beside its trajectory, with the
 run's `Sampling` record in its header. Its rows are keyed by MD step, so the
 trajectory's frames, usually fewer than the rows, join it by step:
 `StructureSet::join_frames` puts the real and integer columns into the set's
-columns and takes the table's sampling record, refusing a different one;
-a set keeps its own record when the table has none. The step, time, text,
+columns, each with its period, and takes the table's sampling record,
+refusing a different one; a set keeps its own record when the table has
+none. A `#periodic` header record gives a real column its period. The step, time, text,
 and boolean columns are not joined. A joined column replaces the set's
 column of the same key, so joining again after the table grew fills the
 new cells. A writer writes and flushes whole

@@ -1,7 +1,7 @@
 //! Frame tables: exact round trips, crash and NUL tails, corrupt rows,
-//! continuing at a checkpoint, following a growing file, and joining a
-//! table into sets in memory and in files by step, and bias weights of a set
-//! over a growing file.
+//! continuing at a checkpoint, following a growing file, periodic columns,
+//! and joining a table into sets in memory and in files by step, and bias
+//! weights of a set over a growing file.
 
 use std::fs;
 use std::io::Write;
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
 use kekule::statistics::Weights;
 use kekule::structure::{
     ColumnRef, Geometry, Order, Positions, Sampling, StructureSet, StructureSetError,
@@ -27,8 +27,8 @@ use kekule::traj::io::{
 };
 use kekule::traj::TrajectoryFormat;
 use kekule::units::{
-    Quantity, BAR, DIMENSIONLESS, KELVIN, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
-    PICOSECOND,
+    Quantity, BAR, DEGREE, DIMENSIONLESS, KELVIN, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE,
+    NANOMETER, PICOSECOND, RADIAN,
 };
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
@@ -725,6 +725,11 @@ fn the_fuzz_seeds_read_as_their_names_say() {
         read("pending_header.tsv").unwrap_err().kind(),
         FrameTableErrorKind::Pending
     );
+    // A `#periodic` record before its column's, and one of a skipped column.
+    let periodic = read("periodic.tsv").unwrap();
+    assert_eq!(periodic.period(&key("cv.phi")), Some(degrees()));
+    assert_eq!(periodic.period(&key("cv.psi")).unwrap().unit(), RADIAN);
+    assert!(periodic.column(&key("cv.future")).is_none());
 }
 
 #[test]
@@ -994,4 +999,250 @@ fn bias_weights_over_a_growing_file_leave_new_frames_out() {
     assert_eq!(extended.samples().collect::<Vec<_>>(), [1, 2]);
     assert_eq!(extended.log_weight(1), weights.log_weight(1));
     assert_eq!(extended.log_weight(5), None);
+}
+
+/// The period of a dihedral in degrees, from −180° to 180°.
+fn degrees() -> Period {
+    Period::new(Quantity::new(-180.0, DEGREE), Quantity::new(180.0, DEGREE)).unwrap()
+}
+
+/// A metadynamics header: two dihedral collective variables, `cv.phi` in
+/// degrees and `cv.psi` in radians, both periodic, a distance that is not,
+/// and the bias.
+fn metad_header() -> FrameTableHeader {
+    let radians = Period::new(
+        Quantity::new(-std::f64::consts::PI, RADIAN),
+        Quantity::new(std::f64::consts::PI, RADIAN),
+    )
+    .unwrap();
+    FrameTableHeader::new(vec![
+        ColumnSpec::new(key("cv.phi"), ColumnType::Real(DEGREE)).with_period(degrees()),
+        ColumnSpec::new(key("cv.psi"), ColumnType::Real(RADIAN)).with_period(radians),
+        ColumnSpec::new(key("cv.d"), ColumnType::Real(NANOMETER)),
+        ColumnSpec::new(key("bias"), ColumnType::Real(KILOJOULE_PER_MOLE)),
+    ])
+    .unwrap()
+}
+
+/// Writes metadynamics rows of steps `steps`, 500 apart from 0.
+fn write_metad_rows<W: Write>(
+    writer: &mut FrameTableWriter<W>,
+    steps: impl IntoIterator<Item = u64>,
+) {
+    let mut row = writer.row();
+    for index in steps {
+        row.clear();
+        row.set_step(500 * index);
+        let x = index as f64;
+        let real = |value, unit| PropertyValue::Real { value, unit };
+        row.set(&key("cv.phi"), real(179.5 - 90.0 * x, DEGREE))
+            .unwrap();
+        row.set(&key("cv.psi"), real(3.1 - 0.5 * x, RADIAN))
+            .unwrap();
+        row.set(&key("cv.d"), real(0.3 + 0.01 * x, NANOMETER))
+            .unwrap();
+        row.set(&key("bias"), kj(0.25 * x)).unwrap();
+        writer.write_row(&row).unwrap();
+    }
+}
+
+#[test]
+fn a_table_with_periodic_columns_round_trips_and_continues() {
+    let directory = Directory::new();
+    let path = directory.path("metad.frames.tsv");
+    let header = metad_header();
+    let mut writer = create_frame_table(&path, header.clone()).unwrap();
+    write_metad_rows(&mut writer, 0..6);
+    drop(writer);
+
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains(
+        "#column\tcv.d\treal\tnm\n#column\tbias\treal\tkJ/mol\n\
+         #periodic\tcv.phi\t-180\t180\n\
+         #periodic\tcv.psi\t-3.141592653589793\t3.141592653589793\n"
+    ));
+    let table = read_frame_table(&path).unwrap();
+    assert_eq!(table.header(), &header);
+    assert_eq!(table.period(&key("cv.phi")), Some(degrees()));
+    assert_eq!(
+        table.header().columns()[1].period(),
+        header.columns()[1].period()
+    );
+    assert_eq!(table.period(&key("cv.d")), None);
+    assert_eq!(table.period(&key("absent")), None);
+    // The values are as written: a period neither wraps nor checks them.
+    assert_eq!(real_values(&table, "cv.phi")[5], Some(179.5 - 450.0));
+
+    // A run restarted at step 1500 continues the table under the same
+    // header, and the file equals one written straight through.
+    let (mut writer, report) =
+        append_frame_table(&path, &header, KeepRows::ThroughStep(1_500)).unwrap();
+    assert_eq!(report.last_step(), Some(1_500));
+    write_metad_rows(&mut writer, 4..6);
+    drop(writer);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+
+    // The period is part of the header: another period, or none, is a
+    // different header and leaves the file unchanged.
+    let shifted = Period::new(Quantity::new(0.0, DEGREE), Quantity::new(360.0, DEGREE)).unwrap();
+    let mut columns = header.columns().to_vec();
+    columns[0] = ColumnSpec::new(key("cv.phi"), ColumnType::Real(DEGREE)).with_period(shifted);
+    let other = FrameTableHeader::new(columns.clone()).unwrap();
+    columns[0] = ColumnSpec::new(key("cv.phi"), ColumnType::Real(DEGREE));
+    let plain = FrameTableHeader::new(columns).unwrap();
+    for differs in [other, plain] {
+        let error = append_frame_table(&path, &differs, KeepRows::All).unwrap_err();
+        assert_eq!(error.kind(), FrameTableErrorKind::Mismatch);
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+
+    // A growing reader keeps the periods.
+    let reader = FrameTableReader::open(&path).unwrap();
+    assert_eq!(reader.table().period(&key("cv.phi")), Some(degrees()));
+}
+
+#[test]
+fn a_reader_that_skips_the_periodic_record_still_reads_every_value() {
+    let mut writer = FrameTableWriter::new(Vec::new(), metad_header()).unwrap();
+    write_metad_rows(&mut writer, 0..4);
+    let text = String::from_utf8(writer.into_inner().unwrap()).unwrap();
+    let periodic = read_frame_table_from(text.as_bytes()).unwrap();
+    // A reader of today takes `#periodic` as a record it does not know, as
+    // this one takes a record of a name it does not know.
+    let unknown = text.replace("#periodic\t", "#periodicity\t");
+    let skipped = read_frame_table_from(unknown.as_bytes()).unwrap();
+    // Without the record at all, the table is the same.
+    let without = text
+        .lines()
+        .filter(|line| !line.starts_with("#periodic\t"))
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    let plain = read_frame_table_from(without.as_bytes()).unwrap();
+    assert_eq!(skipped, plain);
+    assert_eq!(skipped.steps(), periodic.steps());
+    for spec in periodic.header().columns() {
+        assert_eq!(skipped.column(spec.key()), periodic.column(spec.key()));
+        assert_eq!(skipped.period(spec.key()), None);
+    }
+    // Fields a newer version adds after a `#periodic` record's are skipped.
+    let newer = text.replace("\t-180\t180\n", "\t-180\t180\tnewer\n");
+    assert_eq!(read_frame_table_from(newer.as_bytes()).unwrap(), periodic);
+}
+
+#[test]
+fn a_periodic_record_of_a_column_that_is_not_real_or_of_no_circle_is_corrupt() {
+    let text = "#kekule-frames\t1\n#column\tstep\tint\n#column\tphi\treal\tdeg\n\
+                #column\tstage\ttext\n#column\tcount\tint\n#column\tflag\tbool\n\
+                #periodic\tphi\t-180\t180\nstep\tphi\tstage\tcount\tflag\n\
+                0\t1.5\tmd\t3\ttrue\n";
+    let table = read_frame_table_from(text.as_bytes()).unwrap();
+    assert_eq!(table.period(&key("phi")), Some(degrees()));
+    let record_line = 7;
+    for record in [
+        "#periodic\tstage\t-180\t180",
+        "#periodic\tcount\t-180\t180",
+        "#periodic\tflag\t0\t1",
+        "#periodic\tstep\t0\t1",
+        "#periodic\tphi\t180\t180",
+        "#periodic\tphi\t180\t-180",
+        "#periodic\tphi\t-180\tinf",
+        "#periodic\tphi\tNaN\t180",
+        "#periodic\tphi\tsouth\t180",
+        "#periodic\tphi\t-180",
+        "#periodic\tpsi\t-180\t180",
+        "#periodic\tnot a key\t-180\t180",
+    ] {
+        let damaged = text.replacen("#periodic\tphi\t-180\t180", record, 1);
+        let error = read_frame_table_from(damaged.as_bytes()).unwrap_err();
+        assert_eq!(error.kind(), FrameTableErrorKind::Corrupt, "{record}");
+        assert_eq!(error.line(), Some(record_line), "{record}");
+        assert_eq!(
+            error.to_string(),
+            "Line 7 of the frame table is not a valid header record.",
+            "{record}"
+        );
+    }
+    // A column has one period.
+    let twice = text.replacen(
+        "#periodic\tphi\t-180\t180\n",
+        "#periodic\tphi\t-180\t180\n#periodic\tphi\t0\t360\n",
+        1,
+    );
+    let error = read_frame_table_from(twice.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), FrameTableErrorKind::Corrupt);
+    assert_eq!(error.line(), Some(8));
+
+    // A writer cannot state such a header either.
+    let invalid = |spec: ColumnSpec| FrameTableHeader::new(vec![spec]).unwrap_err();
+    let error = invalid(ColumnSpec::new(key("count"), ColumnType::Int).with_period(degrees()));
+    assert_eq!(error.kind(), FrameTableErrorKind::Invalid);
+    assert_eq!(error.column(), Some(&key("count")));
+    assert_eq!(
+        error.to_string(),
+        "The column \"count\" has a period but holds no real numbers."
+    );
+    let error = invalid(ColumnSpec::new(key("stage"), ColumnType::Text).with_period(degrees()));
+    assert_eq!(error.column(), Some(&key("stage")));
+    // A period is in its column's unit.
+    let error =
+        invalid(ColumnSpec::new(key("psi"), ColumnType::Real(RADIAN)).with_period(degrees()));
+    assert_eq!(error.kind(), FrameTableErrorKind::Invalid);
+    assert_eq!(
+        error.to_string(),
+        "The period of the column \"psi\" is in another unit than the column."
+    );
+}
+
+#[test]
+fn a_set_joined_from_a_table_reports_its_columns_periods() {
+    let mut writer = FrameTableWriter::new(Vec::new(), metad_header()).unwrap();
+    write_metad_rows(&mut writer, 0..5);
+    let table = read_frame_table_from(writer.into_inner().unwrap().as_slice()).unwrap();
+    let mut set = frames(&[0, 1_000, 2_000]);
+    set.join_frames(&table).unwrap();
+    assert_eq!(set.period(&key("cv.phi")), Some(degrees()));
+    assert_eq!(set.period(&key("cv.psi")), table.period(&key("cv.psi")));
+    assert_eq!(set.period(&key("cv.d")), None);
+    assert_eq!(
+        set.periods()
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect::<Vec<_>>(),
+        ["cv.phi", "cv.psi"]
+    );
+    // The joined column keeps its period.
+    assert!(set
+        .columns_mut()
+        .insert(key("cv.phi"), PropertyColumn::Int(vec![Some(1); 3]))
+        .is_err());
+
+    // Joining a table whose column has no period takes the set's away.
+    let mut columns = metad_header().columns().to_vec();
+    columns[0] = ColumnSpec::new(key("cv.phi"), ColumnType::Real(DEGREE));
+    let mut writer =
+        FrameTableWriter::new(Vec::new(), FrameTableHeader::new(columns).unwrap()).unwrap();
+    write_metad_rows(&mut writer, 0..5);
+    let plain = read_frame_table_from(writer.into_inner().unwrap().as_slice()).unwrap();
+    set.join_frames(&plain).unwrap();
+    assert_eq!(set.period(&key("cv.phi")), None);
+    assert_eq!(set.period(&key("cv.psi")), table.period(&key("cv.psi")));
+    set.join_frames(&table).unwrap();
+    assert_eq!(set.period(&key("cv.phi")), Some(degrees()));
+
+    // A set in a file joins the table too; loading and refreshing keep the
+    // periods.
+    let directory = Directory::new();
+    let path = directory.path("metad.trr");
+    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr).with_trr_options(
+        TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
+    );
+    write_structure_set(&path, &frames(&[0, 1_000]), options).unwrap();
+    let growing = TrajectoryOpenOptions::default().with_growing(true);
+    let mut file = open_indexed_structure_set(&path, linear_carbon_topology(12), growing).unwrap();
+    file.join_frames(&table).unwrap();
+    assert_eq!(file.period(&key("cv.phi")), Some(degrees()));
+    let loaded = StructureSet::from_reader(&file, [1]).unwrap();
+    assert_eq!(loaded.periods(), file.periods());
+    assert_eq!(file.refresh().unwrap(), 0);
+    assert_eq!(file.period(&key("cv.phi")), Some(degrees()));
 }
