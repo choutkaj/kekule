@@ -2,6 +2,7 @@
 //! options, fixed atoms and position restraints.
 
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
@@ -16,7 +17,7 @@ use kekule::units::{
 use kekule_potentials::{
     minimize, minimize_scoped, minimize_scoped_with, minimize_with, Energy, Evaluation,
     EvaluationError, MinimizationError, MinimizationScope, MinimizationStatus, MinimizeOption,
-    MinimizeOptions, Potential, RestraintProblem, SingularGeometry, TermKind,
+    MinimizeOptions, Potential, RestraintProblem, SingularGeometry, TermKey, Workspace,
 };
 
 /// `sum_i sum_axis k_axis * scale * (x - center_i)^2`, optionally singular
@@ -60,7 +61,7 @@ impl Potential for Bowl {
         for (index, (p, c)) in x.iter().zip(&self.centers).enumerate() {
             if p.x > self.wall {
                 return Err(EvaluationError::InvalidGeometry {
-                    term: TermKind::Restraint,
+                    term: TermKey::new("test.wall").unwrap(),
                     atoms: vec![structure.topology().atom_ids()[index]],
                     kind: SingularGeometry::CoincidentAtoms,
                 });
@@ -169,6 +170,70 @@ fn every_accepted_step_is_observed_and_observers_can_stop() {
         result.final_evaluation().energy().total().into_value(),
         energies[2]
     );
+}
+
+/// Counts the calls of each evaluation method of a [`Bowl`].
+struct Counted {
+    bowl: Bowl,
+    evaluate: AtomicUsize,
+    evaluate_into: AtomicUsize,
+}
+
+impl Potential for Counted {
+    fn topology(&self) -> &Topology {
+        self.bowl.topology()
+    }
+
+    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+        self.evaluate.fetch_add(1, Ordering::Relaxed);
+        self.bowl.evaluate(structure)
+    }
+
+    fn evaluate_into(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<Energy, EvaluationError> {
+        self.evaluate_into.fetch_add(1, Ordering::Relaxed);
+        let evaluation = self.bowl.evaluate(structure)?;
+        workspace
+            .begin(structure.atom_count())
+            .copy_from_slice(evaluation.gradient().into_value());
+        workspace.finish(structure, evaluation.into_energy())
+    }
+}
+
+#[test]
+fn every_evaluation_goes_through_one_workspace() {
+    let structure = start();
+    let counted = Counted {
+        bowl: Bowl::new(&structure, centers()),
+        evaluate: AtomicUsize::new(0),
+        evaluate_into: AtomicUsize::new(0),
+    };
+    let result = minimize(&counted, structure.as_structure_view(), &tight(1e-6)).unwrap();
+    assert_eq!(counted.evaluate.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        counted.evaluate_into.load(Ordering::Relaxed),
+        result.evaluations()
+    );
+    // The same path as the bowl's own `evaluate`, so the same result.
+    let direct = minimize(
+        &Bowl::new(&structure, centers()),
+        structure.as_structure_view(),
+        &tight(1e-6),
+    )
+    .unwrap();
+    assert_eq!(result, direct);
+    let evaluation = Bowl::new(&structure, centers())
+        .evaluate(
+            result
+                .to_structure(structure.as_structure_view())
+                .unwrap()
+                .as_structure_view(),
+        )
+        .unwrap();
+    assert_eq!(result.final_evaluation(), &evaluation);
 }
 
 #[test]

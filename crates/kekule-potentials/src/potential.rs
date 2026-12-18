@@ -11,39 +11,111 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
+use kekule::diagnostics::{LengthMismatch, TopologyMismatch};
 use kekule::math::Vector3;
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
 
+use crate::key::{ComponentKey, TermKey};
+use crate::workspace::{check_gradient, Workspace};
+
 /// Energy-and-gradient evaluator bound to one topology layout.
 ///
 /// A prepared potential is immutable: evaluation never changes it, and it can
 /// be shared between threads, for example to evaluate trajectory frames in
-/// parallel. Coordinate-dependent caches belong to the caller driving the
-/// evaluations, not to the potential.
+/// parallel. Buffers and coordinate-dependent caches that repeated
+/// evaluations reuse live in a caller-owned [`Workspace`], passed to
+/// [`Self::evaluate_into`], not in the potential.
 ///
 /// Accepting a [`StructureView`] does not imply support for every structure
-/// field. Implementations document capabilities such as periodic-cell support
-/// and return a structured [`EvaluationError`] for unsupported state.
+/// field. [`Self::capabilities`] states what a potential supports, such as
+/// periodic cells, and unsupported state is rejected with a structured
+/// [`EvaluationError`].
+///
+/// Potentials compose: [`Sum`](crate::Sum) adds the energies and gradients of
+/// several potentials of one topology, and `Arc<P>` and `Box<P>` are
+/// potentials whenever `P` is.
 ///
 /// # Implementing this trait
 ///
-/// This trait is the extension point for energy backends. An implementation
-/// must keep this contract:
+/// This trait is the extension point for energy backends. Only
+/// [`Self::topology`] and [`Self::evaluate`] are required; override the other
+/// methods when the potential can do better than their defaults. An
+/// implementation must keep this contract:
 ///
 /// - [`Self::topology`] returns the snapshot the potential was prepared for,
-///   unchanged for the potential's whole life.
-/// - [`Self::evaluate`] and [`Self::energy`] accept every view whose topology
-///   shares that layout, including perceived snapshots, and return
+///   unchanged for the potential's whole life. [`Self::capabilities`] and
+///   [`Self::component_keys`] are fixed for its life as well.
+/// - Every evaluation method accepts every view whose topology shares that
+///   layout, including perceived snapshots, and returns
 ///   [`EvaluationError::TopologyMismatch`] for any other view, including
 ///   one of an independently equal topology.
 /// - State the potential cannot evaluate, such as an unsupported periodic
 ///   cell, is rejected with an error rather than ignored.
-/// - Results are built with [`Evaluation::new`] and [`Energy`], so they are
-///   finite and in canonical units; gradients are exact derivatives.
+/// - Results are built with [`Evaluation::new`], [`Energy`] and
+///   [`Workspace::finish`], so they are finite and in canonical units;
+///   gradients are exact derivatives.
+/// - Every returned [`Energy`] has exactly the components of
+///   [`Self::component_keys`], in that order, or none when that list is
+///   empty.
+/// - [`Self::evaluate`], [`Self::energy`] and [`Self::evaluate_into`] agree:
+///   the same structure gives the same energy and gradient through each.
 /// - Evaluation does not mutate the potential, which is `Send + Sync`.
+///
+/// [`Self::evaluate_into`] adds these rules:
+///
+/// 1. On success, [`Workspace::gradient`] is exactly the gradient
+///    [`Self::evaluate`] would return, and the method returns the value of
+///    [`Workspace::finish`].
+/// 2. On failure, the workspace's contents are unspecified.
+/// 3. Results never depend on what the workspace held before: it may be
+///    fresh, or have served another structure or another potential, even
+///    one of the same type. Scratch such as a neighbor list checks itself
+///    against the potential and the coordinates, or is rebuilt.
+/// 4. A composite potential gives each part its own child workspace,
+///    [`Workspace::part`], never its own scratch.
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use kekule::diagnostics::TopologyMismatch;
+/// use kekule::structure::StructureView;
+/// use kekule::topology::Topology;
+/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
+/// use kekule_potentials::{Energy, Evaluation, EvaluationError, Potential};
+///
+/// /// `k |x|^2` summed over atoms.
+/// struct Well {
+///     topology: Arc<Topology>,
+///     k: f64,
+/// }
+///
+/// impl Potential for Well {
+///     fn topology(&self) -> &Topology {
+///         &self.topology
+///     }
+///
+///     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+///         if !self.topology.shares_layout(structure.topology()) {
+///             return Err(EvaluationError::TopologyMismatch(TopologyMismatch::Structure));
+///         }
+///         let points = structure.positions().values().into_value();
+///         let mut energy = 0.0;
+///         let mut gradient = Vec::with_capacity(points.len());
+///         for p in points {
+///             let r = *p - kekule::math::Point3::new(0.0, 0.0, 0.0);
+///             energy += self.k * r.norm_squared();
+///             gradient.push(r * (2.0 * self.k));
+///         }
+///         Evaluation::new(
+///             structure,
+///             Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
+///             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+///         )
+///     }
+/// }
+/// ```
 pub trait Potential: Send + Sync {
     /// The topology snapshot this potential was prepared for. Evaluation
     /// accepts any snapshot sharing its layout.
@@ -55,63 +127,161 @@ pub trait Potential: Send + Sync {
     /// Evaluates only the energy.
     ///
     /// Implementations should override this when an energy-only path is
-    /// cheaper. The default evaluates and discards the gradient. Some
-    /// coordinates, such as an exactly linear strained angle, have a defined
-    /// energy but no defined gradient; an energy-only override may accept them.
+    /// cheaper, and then report [`Capabilities::cheap_energy`]. The default
+    /// evaluates and discards the gradient. Some coordinates, such as an
+    /// exactly linear strained angle, have a defined energy but no defined
+    /// gradient; an energy-only override may accept them.
     fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
         self.evaluate(structure).map(Evaluation::into_energy)
     }
+
+    /// What this potential supports. The default supports nothing beyond the
+    /// required methods: [`Capabilities::new`].
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::new()
+    }
+
+    /// The keys of the components of every [`Energy`] this potential
+    /// returns, in order. The default, an empty list, means the energy is
+    /// not decomposed.
+    fn component_keys(&self) -> &[ComponentKey] {
+        &[]
+    }
+
+    /// Evaluates the energy and writes the gradient into `workspace`, where
+    /// [`Workspace::gradient`] reads it.
+    ///
+    /// Repeated calls with one workspace reuse its allocations. The default
+    /// calls [`Self::evaluate`] and copies its gradient; a potential with its
+    /// own buffers or scratch overrides it, keeping the rules of the trait
+    /// documentation.
+    fn evaluate_into(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<Energy, EvaluationError> {
+        let evaluation = self.evaluate(structure)?;
+        workspace
+            .begin(structure.atom_count())
+            .copy_from_slice(&evaluation.gradient);
+        workspace.finish(structure, evaluation.into_energy())
+    }
 }
 
-/// Named contribution to a decomposable energy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
-pub enum ComponentKind {
-    /// Bond-stretch energy.
-    Bonds,
-    /// Angle-bend energy.
-    Angles,
-    /// Proper torsion energy.
-    ProperTorsions,
-    /// Improper torsion energy.
-    ImproperTorsions,
-    /// Van der Waals (dispersion and repulsion) energy.
-    VanDerWaals,
-    /// Electrostatic energy.
-    Electrostatics,
+macro_rules! forward_potential {
+    ($pointer:ident) => {
+        /// Forwards every method to the pointee.
+        impl<P: Potential + ?Sized> Potential for $pointer<P> {
+            fn topology(&self) -> &Topology {
+                (**self).topology()
+            }
+
+            fn evaluate(
+                &self,
+                structure: StructureView<'_>,
+            ) -> Result<Evaluation, EvaluationError> {
+                (**self).evaluate(structure)
+            }
+
+            fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+                (**self).energy(structure)
+            }
+
+            fn capabilities(&self) -> Capabilities {
+                (**self).capabilities()
+            }
+
+            fn component_keys(&self) -> &[ComponentKey] {
+                (**self).component_keys()
+            }
+
+            fn evaluate_into(
+                &self,
+                structure: StructureView<'_>,
+                workspace: &mut Workspace,
+            ) -> Result<Energy, EvaluationError> {
+                (**self).evaluate_into(structure, workspace)
+            }
+        }
+    };
 }
 
-impl ComponentKind {
-    /// Lowercase human-readable name, also used by [`fmt::Display`].
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Bonds => "bonds",
-            Self::Angles => "angles",
-            Self::ProperTorsions => "proper torsions",
-            Self::ImproperTorsions => "improper torsions",
-            Self::VanDerWaals => "van der Waals",
-            Self::Electrostatics => "electrostatics",
+forward_potential!(Arc);
+forward_potential!(Box);
+
+/// What a [`Potential`] supports, beyond the evaluation every potential
+/// provides.
+///
+/// [`Capabilities::new`] supports nothing; each `with_*` setter adds one
+/// capability. More capabilities may be added; each starts unsupported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Capabilities {
+    periodic_cells: bool,
+    cheap_energy: bool,
+}
+
+impl Capabilities {
+    /// No capabilities.
+    pub const fn new() -> Self {
+        Self {
+            periodic_cells: false,
+            cheap_energy: false,
         }
     }
-}
 
-impl fmt::Display for ComponentKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.pad(self.name())
+    /// Sets whether the potential evaluates views with a periodic cell.
+    #[must_use]
+    pub const fn with_periodic_cells(mut self, periodic_cells: bool) -> Self {
+        self.periodic_cells = periodic_cells;
+        self
+    }
+
+    /// Sets whether [`Potential::energy`] is cheaper than
+    /// [`Potential::evaluate`].
+    #[must_use]
+    pub const fn with_cheap_energy(mut self, cheap_energy: bool) -> Self {
+        self.cheap_energy = cheap_energy;
+        self
+    }
+
+    /// Whether the potential evaluates views with a periodic cell. Without
+    /// this capability, such a view fails with
+    /// [`EvaluationError::UnsupportedPeriodicCell`].
+    pub const fn periodic_cells(&self) -> bool {
+        self.periodic_cells
+    }
+
+    /// Whether [`Potential::energy`] is cheaper than [`Potential::evaluate`],
+    /// so that an optimizer can probe energies alone.
+    pub const fn cheap_energy(&self) -> bool {
+        self.cheap_energy
     }
 }
 
-/// One component of an [`Energy`], in the canonical energy unit.
-#[derive(Debug, Clone, Copy, PartialEq)]
+impl Default for Capabilities {
+    /// No capabilities, as [`Capabilities::new`].
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One component of an [`Energy`]: a key and its energy.
+#[derive(Debug, Clone, PartialEq)]
 pub struct EnergyComponent {
-    pub(crate) kind: ComponentKind,
-    pub(crate) energy: Quantity<f64>,
+    key: ComponentKey,
+    energy: Quantity<f64>,
 }
 
 impl EnergyComponent {
+    /// A component of `energy` named `key`, for [`Energy::from_components`],
+    /// which checks it.
+    pub fn new(key: ComponentKey, energy: Quantity<f64>) -> Self {
+        Self { key, energy }
+    }
+
     /// Which contribution this is.
-    pub const fn kind(&self) -> ComponentKind {
-        self.kind
+    pub fn key(&self) -> &ComponentKey {
+        &self.key
     }
 
     /// The contribution's energy, finite and in kJ/mol when part of an
@@ -155,25 +325,23 @@ impl Energy {
     ///
     /// [`EvaluationError::Unit`] if a component is not an energy,
     /// [`EvaluationError::NonFiniteEnergy`] if a component or the total is not
-    /// finite, and [`EvaluationError::DuplicateComponent`] if a kind repeats.
+    /// finite, and [`EvaluationError::DuplicateComponent`] if a key repeats.
     pub fn from_components(
         components: impl IntoIterator<Item = EnergyComponent>,
     ) -> Result<Self, EvaluationError> {
+        let components = components.into_iter();
         let mut total = 0.0;
-        let mut checked: Vec<EnergyComponent> = Vec::new();
-        for component in components {
-            let energy = component.energy.into_unit(CANONICAL_ENERGY_UNIT)?;
+        let mut checked: Vec<EnergyComponent> = Vec::with_capacity(components.size_hint().0);
+        for EnergyComponent { key, energy } in components {
+            let energy = energy.into_unit(CANONICAL_ENERGY_UNIT)?;
             if !energy.value().is_finite() {
                 return Err(EvaluationError::NonFiniteEnergy);
             }
-            if checked.iter().any(|c| c.kind == component.kind) {
-                return Err(EvaluationError::DuplicateComponent(component.kind));
+            if checked.iter().any(|c| c.key == key) {
+                return Err(EvaluationError::DuplicateComponent(key));
             }
             total += energy.value();
-            checked.push(EnergyComponent {
-                kind: component.kind,
-                energy,
-            });
+            checked.push(EnergyComponent { key, energy });
         }
         if !total.is_finite() {
             return Err(EvaluationError::NonFiniteEnergy);
@@ -196,11 +364,11 @@ impl Energy {
     }
 
     /// The energy of one component in kJ/mol, or `None` if the decomposition
-    /// does not contain `kind`.
-    pub fn component(&self, kind: ComponentKind) -> Option<Quantity<f64>> {
+    /// does not contain `key`.
+    pub fn component(&self, key: &ComponentKey) -> Option<Quantity<f64>> {
         self.components
             .iter()
-            .find(|c| c.kind == kind)
+            .find(|c| c.key == *key)
             .map(|c| c.energy)
     }
 }
@@ -242,18 +410,7 @@ impl Evaluation {
         gradient: Quantity<Vec<Vector3>>,
     ) -> Result<Self, EvaluationError> {
         let gradient = gradient.into_unit(CANONICAL_GRADIENT_UNIT)?.into_value();
-        if gradient.len() != structure.atom_count() {
-            return Err(EvaluationError::GradientCountMismatch(LengthMismatch::new(
-                Countable::Gradient,
-                structure.atom_count(),
-                gradient.len(),
-            )));
-        }
-        if let Some(index) = gradient.iter().position(|g| !g.is_finite()) {
-            return Err(EvaluationError::NonFiniteGradient {
-                atom: structure.topology().atom_ids()[index],
-            });
-        }
+        check_gradient(structure, &gradient)?;
         Ok(Self {
             topology: structure.shared_topology(),
             energy,
@@ -344,43 +501,6 @@ impl fmt::Display for SingularGeometry {
     }
 }
 
-/// The kind of energy term whose coordinates are singular.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum TermKind {
-    /// A harmonic bond stretch.
-    Bond,
-    /// A harmonic angle bend.
-    Angle,
-    /// An angle bend expanded in cosines of the angle, as in UFF.
-    CosineAngle,
-    /// A proper torsion.
-    ProperTorsion,
-    /// An improper torsion.
-    ImproperTorsion,
-    /// An inversion (out-of-plane) term, as in UFF.
-    Inversion,
-    /// A nonbonded (van der Waals or electrostatic) atom pair.
-    NonbondedPair,
-    /// A positional or distance restraint, such as a confining wall.
-    Restraint,
-}
-
-impl fmt::Display for TermKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Bond => "harmonic bond",
-            Self::Angle => "harmonic angle",
-            Self::CosineAngle => "cosine angle",
-            Self::ProperTorsion => "proper torsion",
-            Self::ImproperTorsion => "improper torsion",
-            Self::Inversion => "inversion",
-            Self::NonbondedPair => "nonbonded pair",
-            Self::Restraint => "restraint",
-        })
-    }
-}
-
 /// A failed energy or gradient evaluation.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -393,7 +513,7 @@ pub enum EvaluationError {
     /// The coordinates are singular for a required term.
     InvalidGeometry {
         /// The term that is undefined.
-        term: TermKind,
+        term: TermKey,
         /// The atoms of the term.
         atoms: Vec<InstanceAtomId>,
         /// Why the term is undefined.
@@ -402,8 +522,16 @@ pub enum EvaluationError {
     /// The potential produced a non-finite energy.
     NonFiniteEnergy,
     /// An energy decomposition named one component twice.
-    DuplicateComponent(ComponentKind),
-    /// The potential produced a number of [`Countable::Gradient`]s other than
+    DuplicateComponent(ComponentKey),
+    /// A part of a [`Sum`](crate::Sum) returned energy components other
+    /// than the ones its [`Potential::component_keys`] declares, which
+    /// breaks the trait contract.
+    UndeclaredComponents {
+        /// The part's label in the sum.
+        part: ComponentKey,
+    },
+    /// The potential produced a number of
+    /// [`Countable::Gradient`](kekule::diagnostics::Countable::Gradient)s other than
     /// the structure's atom count.
     GradientCountMismatch(LengthMismatch),
     /// The potential produced a non-finite gradient.
@@ -433,7 +561,10 @@ impl PartialEq for EvaluationError {
                     kind: other_kind,
                 },
             ) => term == other_term && atoms == other_atoms && kind == other_kind,
-            (Self::DuplicateComponent(kind), Self::DuplicateComponent(other)) => kind == other,
+            (Self::DuplicateComponent(key), Self::DuplicateComponent(other)) => key == other,
+            (Self::UndeclaredComponents { part }, Self::UndeclaredComponents { part: other }) => {
+                part == other
+            }
             (Self::GradientCountMismatch(mismatch), Self::GradientCountMismatch(other)) => {
                 mismatch == other
             }
@@ -481,9 +612,13 @@ impl fmt::Display for EvaluationError {
                 write!(f, " has {kind}.")
             }
             Self::NonFiniteEnergy => f.write_str("The potential energy is not finite."),
-            Self::DuplicateComponent(kind) => {
-                write!(f, "The energy decomposition repeats the {kind} component.")
+            Self::DuplicateComponent(key) => {
+                write!(f, "The energy decomposition repeats the {key} component.")
             }
+            Self::UndeclaredComponents { part } => write!(
+                f,
+                "The {part} part returned energy components other than the ones it declares."
+            ),
             Self::GradientCountMismatch(mismatch) => mismatch.fmt(f),
             Self::NonFiniteGradient { atom } => {
                 write!(f, "The gradient on {atom} is not finite.")
@@ -510,18 +645,50 @@ impl From<UnitError> for EvaluationError {
     }
 }
 
-/// The energy and gradient of one component of a classical potential.
+/// The energy and gradient of one component of a decomposed potential.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentEvaluation {
-    pub(crate) kind: ComponentKind,
-    pub(crate) energy: Quantity<f64>,
-    pub(crate) gradient: Quantity<Vec<Vector3>>,
+    key: ComponentKey,
+    energy: Quantity<f64>,
+    gradient: Quantity<Vec<Vector3>>,
 }
 
 impl ComponentEvaluation {
+    /// Validates one component's energy and gradient for `structure`.
+    ///
+    /// `gradient` holds one vector per topology atom in dense order.
+    ///
+    /// # Errors
+    ///
+    /// - [`EvaluationError::Unit`] if `energy` is not an energy or
+    ///   `gradient` is not an energy per length.
+    /// - [`EvaluationError::NonFiniteEnergy`] if `energy` is not finite.
+    /// - [`EvaluationError::GradientCountMismatch`] if `gradient` does not
+    ///   have one vector per atom of `structure`.
+    /// - [`EvaluationError::NonFiniteGradient`] naming the first atom whose
+    ///   gradient is not finite.
+    pub fn new(
+        structure: StructureView<'_>,
+        key: ComponentKey,
+        energy: Quantity<f64>,
+        gradient: Quantity<Vec<Vector3>>,
+    ) -> Result<Self, EvaluationError> {
+        let energy = energy.into_unit(CANONICAL_ENERGY_UNIT)?;
+        if !energy.value().is_finite() {
+            return Err(EvaluationError::NonFiniteEnergy);
+        }
+        let gradient = gradient.into_unit(CANONICAL_GRADIENT_UNIT)?;
+        check_gradient(structure, gradient.value())?;
+        Ok(Self {
+            key,
+            energy,
+            gradient,
+        })
+    }
+
     /// Which component this is.
-    pub const fn kind(&self) -> ComponentKind {
-        self.kind
+    pub fn key(&self) -> &ComponentKey {
+        &self.key
     }
 
     /// The component's finite energy in kJ/mol.
@@ -533,34 +700,6 @@ impl ComponentEvaluation {
     /// atom in dense order.
     pub fn gradient(&self) -> &Quantity<Vec<Vector3>> {
         &self.gradient
-    }
-}
-
-impl ComponentEvaluation {
-    /// Checks and packages per-component energies and gradients.
-    #[cfg(any(feature = "openff", feature = "uff"))]
-    pub(crate) fn collect(
-        structure: StructureView<'_>,
-        energies: impl IntoIterator<Item = (ComponentKind, f64)>,
-        gradients: Vec<Vec<Vector3>>,
-    ) -> Result<Vec<Self>, EvaluationError> {
-        let mut result = Vec::with_capacity(gradients.len());
-        for ((kind, energy), gradient) in energies.into_iter().zip(gradients) {
-            if !energy.is_finite() {
-                return Err(EvaluationError::NonFiniteEnergy);
-            }
-            if let Some(index) = gradient.iter().position(|g| !g.is_finite()) {
-                return Err(EvaluationError::NonFiniteGradient {
-                    atom: structure.topology().atom_ids()[index],
-                });
-            }
-            result.push(Self {
-                kind,
-                energy: Quantity::new(energy, CANONICAL_ENERGY_UNIT),
-                gradient: Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-            });
-        }
-        Ok(result)
     }
 }
 

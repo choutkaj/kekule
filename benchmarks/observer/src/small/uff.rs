@@ -10,7 +10,7 @@ use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, Topology, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};
 use kekule_potentials::uff::UffPotential;
-use kekule_potentials::ComponentKind;
+use kekule_potentials::ComponentKey;
 use serde_json::json;
 
 use crate::input::Component;
@@ -89,9 +89,10 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     // would leave no precision for the bonded energy in a difference.
     let (mut bonded, mut vdw) = (0.0, 0.0);
     for component in energy.components() {
-        match component.kind() {
-            ComponentKind::VanDerWaals => vdw += component.energy().into_value(),
-            _ => bonded += component.energy().into_value(),
+        if *component.key() == ComponentKey::VAN_DER_WAALS {
+            vdw += component.energy().into_value();
+        } else {
+            bonded += component.energy().into_value();
         }
     }
     facts.push(json!(["uff", "bonded", bonded / KCAL]));

@@ -1364,7 +1364,11 @@ Internal invariants may use `expect`, and the message names the invariant.
 ### Units, topology handles, and traits
 
 **Units.** Every public value with a physical dimension, input or output, is a
-`Quantity` (see Properties and units).
+`Quantity` (see Properties and units). One implementor-side buffer is the
+exception: `kekule_potentials::Workspace::begin` lends a potential its
+gradient buffer as a bare slice in the canonical gradient unit, kJ/(mol nm),
+so repeated evaluations write in place; callers read the result back as a
+`Quantity`.
 
 **Topology handles.**
 - Owners and views expose `topology() -> &Topology` and
@@ -1446,13 +1450,24 @@ foundational crate owns no potential. A prepared `Potential` binds one topology
 layout, does not change during evaluation, and accepts any `StructureView`
 sharing that layout; an independently equal topology is incompatible. Energies
 and gradients are separate result objects in canonical units, not geometry
-properties. Backends lower explicit parameters, an OpenFF
-`ParameterizedTopology` or `UffParameters`, into private kernels. Unsupported geometry state, such
+properties. The contract is open to potentials in other crates: energy
+components and singular terms are named by validated, namespaced
+`ComponentKey`s and `TermKey`s beside a fixed set of well-known ones, a
+potential declares its component keys and `Capabilities` for its whole life,
+and `Sum` composes potentials of one layout, keying each undecomposed part by
+its label. Buffers and coordinate-dependent caches that repeated evaluations
+reuse live in a caller-owned `Workspace`, never in the potential, and never
+change a result. Backends lower explicit parameters, an OpenFF
+`ParameterizedTopology` or `UffParameters`, into private kernels that use only
+the public contract. Unsupported geometry state, such
 as a periodic cell, is rejected rather than ignored. Gradients are exact and
 never capped. Minimization reads a borrowed view and returns new positions
 without changing chemistry, topology, cell, or properties; fixed atoms keep
 their input coordinates bit for bit, and position restraints add to the
 minimized energy without becoming part of a potential. See the
 [potential contract](crates/kekule-potentials/src/lib.rs),
+[keys](crates/kekule-potentials/src/key.rs),
+[sums](crates/kekule-potentials/src/sum.rs),
+[workspaces](crates/kekule-potentials/src/workspace.rs),
 [OpenFF backend](crates/kekule-potentials/src/openff.rs), and
 [UFF backend](crates/kekule-potentials/src/uff.rs).

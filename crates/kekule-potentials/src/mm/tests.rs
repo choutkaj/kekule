@@ -42,13 +42,6 @@ fn assert_gradient(analytic: &[Vector3], numerical: &[[f64; 3]], tolerance: f64)
     }
 }
 
-fn total(gradients: Gradients) -> Vec<Vector3> {
-    match gradients {
-        Gradients::Total(g) => g,
-        _ => unreachable!(),
-    }
-}
-
 #[test]
 fn signed_dihedral_and_phase_are_preserved() {
     let phi = dihedral([p(1., 0., 0.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)]).unwrap();
@@ -64,7 +57,7 @@ fn signed_dihedral_and_phase_are_preserved() {
     let points = [p(1., 0., 0.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)];
     let energy = torsions(
         0,
-        TermKind::ProperTorsion,
+        &TermKey::PROPER_TORSION,
         &[torsion],
         &points,
         &mut Gradients::None,
@@ -129,17 +122,18 @@ fn analytic_gradients_differentiate_every_kernel() {
     let kernels: [Kernel; 4] = [
         Box::new(|x, g| bonds(&bond, x, g).unwrap()),
         Box::new(|x, g| angles(&angle, x, g).unwrap()),
-        Box::new(|x, g| torsions(0, TermKind::ProperTorsion, &torsion, x, g).unwrap()),
+        Box::new(|x, g| torsions(0, &TermKey::PROPER_TORSION, &torsion, x, g).unwrap()),
         Box::new(|x, g| {
             let (v, q) = nonbonded.evaluate(x, g).unwrap();
             v + q
         }),
     ];
     for kernel in kernels {
-        let mut gradients = Gradients::total(x.len());
+        let mut buffer = vec![Vector3::zero(); x.len()];
+        let mut gradients = Gradients::Total(&mut buffer);
         kernel(&x, &mut gradients);
         let numerical = numerical_gradient(&x, 1e-5, |x| kernel(x, &mut Gradients::None));
-        assert_gradient(&total(gradients), &numerical, 1e-6);
+        assert_gradient(&buffer, &numerical, 1e-6);
     }
 }
 
@@ -171,12 +165,13 @@ fn near_linear_angle_gradient_differentiates_its_energy() {
         k: 985.271616332088,
         angle: 1.953427004874672,
     }];
-    let mut gradients = Gradients::total(3);
+    let mut buffer = vec![Vector3::zero(); 3];
+    let mut gradients = Gradients::Total(&mut buffer);
     angles(&angle, &x, &mut gradients).unwrap();
     let numerical = numerical_gradient(&x, 1e-7, |x| {
         angles(&angle, x, &mut Gradients::None).unwrap()
     });
-    assert_gradient(&total(gradients), &numerical, 1e-6);
+    assert_gradient(&buffer, &numerical, 1e-6);
 }
 
 #[cfg(feature = "openff")]
@@ -191,20 +186,26 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     let energy = angles(&angle, &linear, &mut Gradients::None).unwrap();
     let expected = 0.5 * 100.0 * (std::f64::consts::PI - 2.0).powi(2);
     assert!((energy - expected).abs() < 1e-12);
-    let error = angles(&angle, &linear, &mut Gradients::total(3)).unwrap_err();
+    let error = angles(
+        &angle,
+        &linear,
+        &mut Gradients::Total(&mut [Vector3::zero(); 3]),
+    )
+    .unwrap_err();
     assert_eq!(error.kind, SingularGeometry::LinearAngle);
     // Short but nonzero arms still define the angle and its gradient.
     let short = [p(1e-13, 0., 0.), p(0., 0., 0.), p(0., 2e-13, 0.)];
-    let mut gradients = Gradients::total(3);
+    let mut buffer = vec![Vector3::zero(); 3];
+    let mut gradients = Gradients::Total(&mut buffer);
     let energy = angles(&angle, &short, &mut gradients).unwrap();
     let expected = 0.5 * 100.0 * (std::f64::consts::FRAC_PI_2 - 2.0).powi(2);
     assert!((energy - expected).abs() < 1e-12);
     let numerical = numerical_gradient(&short, 1e-15, |x| {
         angles(&angle, x, &mut Gradients::None).unwrap()
     });
-    assert_gradient(&total(gradients), &numerical, 1e-6);
+    assert_gradient(&buffer, &numerical, 1e-6);
     let zero_arm = [p(0., 0., 0.), p(0., 0., 0.), p(0.1, 0., 0.)];
-    for mut gradients in [Gradients::None, Gradients::total(3)] {
+    for mut gradients in [Gradients::None, Gradients::Total(&mut [Vector3::zero(); 3])] {
         let error = angles(&angle, &zero_arm, &mut gradients).unwrap_err();
         assert_eq!(error.kind, SingularGeometry::DegenerateAngle);
     }
@@ -235,28 +236,29 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     };
     let energy = torsions(
         0,
-        TermKind::ProperTorsion,
+        &TermKey::PROPER_TORSION,
         &torsion(0.0),
         &collinear,
         &mut Gradients::None,
     )
     .unwrap();
     assert_eq!(energy, 0.0);
-    let mut gradients = Gradients::total(4);
+    let mut buffer = vec![Vector3::zero(); 4];
+    let mut gradients = Gradients::Total(&mut buffer);
     let energy = torsions(
         0,
-        TermKind::ProperTorsion,
+        &TermKey::PROPER_TORSION,
         &torsion(0.0),
         &collinear,
         &mut gradients,
     )
     .unwrap();
     assert_eq!(energy, 0.0);
-    assert_eq!(total(gradients), vec![Vector3::zero(); 4]);
-    for mut gradients in [Gradients::None, Gradients::total(4)] {
+    assert_eq!(buffer, vec![Vector3::zero(); 4]);
+    for mut gradients in [Gradients::None, Gradients::Total(&mut [Vector3::zero(); 4])] {
         let error = torsions(
             0,
-            TermKind::ProperTorsion,
+            &TermKey::PROPER_TORSION,
             &torsion(1.0),
             &collinear,
             &mut gradients,
@@ -265,7 +267,7 @@ fn undefined_quantities_are_rejected_only_when_requested() {
         assert_eq!(
             (error.interaction, error.atoms, error.kind),
             (
-                TermKind::ProperTorsion,
+                TermKey::PROPER_TORSION,
                 vec![0, 1, 2, 3],
                 SingularGeometry::DegenerateDihedral
             )
@@ -277,7 +279,12 @@ fn undefined_quantities_are_rejected_only_when_requested() {
         k: 100.0,
         angle: std::f64::consts::PI,
     }];
-    angles(&straight, &linear, &mut Gradients::total(3)).unwrap();
+    angles(
+        &straight,
+        &linear,
+        &mut Gradients::Total(&mut [Vector3::zero(); 3]),
+    )
+    .unwrap();
 
     let coincident = [p(0., 0., 0.), p(0., 0., 0.)];
     let bond = [HarmonicBond {
@@ -287,9 +294,13 @@ fn undefined_quantities_are_rejected_only_when_requested() {
     }];
     assert!((bonds(&bond, &coincident, &mut Gradients::None).unwrap() - 0.01).abs() < 1e-15);
     assert_eq!(
-        bonds(&bond, &coincident, &mut Gradients::total(2))
-            .unwrap_err()
-            .kind,
+        bonds(
+            &bond,
+            &coincident,
+            &mut Gradients::Total(&mut [Vector3::zero(); 2])
+        )
+        .unwrap_err()
+        .kind,
         SingularGeometry::CoincidentAtoms
     );
     let nonbonded = Nonbonded {

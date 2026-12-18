@@ -32,7 +32,7 @@
 //! use kekule::{math::Point3, smiles, structure::{Structure, Positions}};
 //! use kekule::units::{Quantity, NANOMETER};
 //! use kekule_openff::{ChargeMethod, ForceField};
-//! use kekule_potentials::{openff::OpenFfPotential, ComponentKind, Potential};
+//! use kekule_potentials::{openff::OpenFfPotential, ComponentKey, Potential};
 //!
 //! let force_field = ForceField::from_offxml(
 //!     r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL">
@@ -67,8 +67,8 @@
 //! // k / 2 * (r - length)^2 with r - length = 1 nm. Unit conversion while
 //! // compiling the OFFXML may round k by an ulp, so read back the stored value.
 //! let k = parameters.bonds()[0].parameter().k().into_value();
-//! assert_eq!(energy.component(ComponentKind::Bonds).unwrap().into_value(), k / 2.0);
-//! assert_eq!(energy.component(ComponentKind::VanDerWaals).unwrap().into_value(), 0.0);
+//! assert_eq!(energy.component(&ComponentKey::BONDS).unwrap().into_value(), k / 2.0);
+//! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
 //! assert_eq!(energy.total().into_value(), k / 2.0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -77,6 +77,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
+use kekule::math::Vector3;
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{
@@ -92,18 +93,21 @@ use crate::mm::{
     SigmaMixing, Singular,
 };
 #[doc(no_inline)]
-pub use crate::potential::ComponentEvaluation;
-use crate::potential::{
-    ComponentKind, Energy, EnergyComponent, Evaluation, EvaluationError, Potential, TermKind,
+pub use crate::ComponentEvaluation;
+use crate::{
+    Capabilities, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError, Potential,
+    TermKey, Workspace,
 };
 
-const KINDS: [ComponentKind; mm::COMPONENTS] = [
-    ComponentKind::Bonds,
-    ComponentKind::Angles,
-    ComponentKind::ProperTorsions,
-    ComponentKind::ImproperTorsions,
-    ComponentKind::VanDerWaals,
-    ComponentKind::Electrostatics,
+/// The components OpenFF reports, in [`Energy::components`] order and in
+/// kernel index order.
+static KEYS: [ComponentKey; mm::COMPONENTS] = [
+    ComponentKey::BONDS,
+    ComponentKey::ANGLES,
+    ComponentKey::PROPER_TORSIONS,
+    ComponentKey::IMPROPER_TORSIONS,
+    ComponentKey::VAN_DER_WAALS,
+    ComponentKey::ELECTROSTATICS,
 ];
 
 /// Prepared OpenFF potential bound to one topology layout.
@@ -298,19 +302,30 @@ impl OpenFfPotential {
         &self,
         structure: StructureView<'_>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
-        let (energies, gradients) =
-            self.run(structure, Gradients::components(structure.atom_count()))?;
+        let mut gradients = Gradients::components(structure.atom_count());
+        let energies = self.run(structure, &mut gradients)?;
         let Gradients::Components(gradients) = gradients else {
             unreachable!("component gradients were requested");
         };
-        ComponentEvaluation::collect(structure, KINDS.into_iter().zip(energies), gradients)
+        KEYS.iter()
+            .zip(energies)
+            .zip(gradients)
+            .map(|((key, energy), gradient)| {
+                ComponentEvaluation::new(
+                    structure,
+                    key.clone(),
+                    Quantity::new(energy, CANONICAL_ENERGY_UNIT),
+                    Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+                )
+            })
+            .collect()
     }
 
     fn run(
         &self,
         structure: StructureView<'_>,
-        mut gradients: Gradients,
-    ) -> Result<([f64; mm::COMPONENTS], Gradients), EvaluationError> {
+        gradients: &mut Gradients<'_>,
+    ) -> Result<[f64; mm::COMPONENTS], EvaluationError> {
         if !self.topology.shares_layout(structure.topology()) {
             return Err(EvaluationError::TopologyMismatch(
                 TopologyMismatch::Structure,
@@ -330,39 +345,33 @@ impl OpenFfPotential {
             kind: error.kind,
         };
         let mut energies = [0.0; mm::COMPONENTS];
-        energies[mm::BONDS] = mm::bonds(&self.bonds, x, &mut gradients).map_err(located)?;
-        energies[mm::ANGLES] = mm::angles(&self.angles, x, &mut gradients).map_err(located)?;
+        energies[mm::BONDS] = mm::bonds(&self.bonds, x, gradients).map_err(located)?;
+        energies[mm::ANGLES] = mm::angles(&self.angles, x, gradients).map_err(located)?;
         energies[mm::PROPER_TORSIONS] = mm::torsions(
             mm::PROPER_TORSIONS,
-            TermKind::ProperTorsion,
+            &TermKey::PROPER_TORSION,
             &self.propers,
             x,
-            &mut gradients,
+            gradients,
         )
         .map_err(located)?;
         energies[mm::IMPROPER_TORSIONS] = mm::torsions(
             mm::IMPROPER_TORSIONS,
-            TermKind::ImproperTorsion,
+            &TermKey::IMPROPER_TORSION,
             &self.impropers,
             x,
-            &mut gradients,
+            gradients,
         )
         .map_err(located)?;
-        let (vdw, electrostatics) = self
-            .nonbonded
-            .evaluate(x, &mut gradients)
-            .map_err(located)?;
+        let (vdw, electrostatics) = self.nonbonded.evaluate(x, gradients).map_err(located)?;
         energies[mm::VAN_DER_WAALS] = vdw;
         energies[mm::ELECTROSTATICS] = electrostatics;
-        Ok((energies, gradients))
+        Ok(energies)
     }
 
     fn energy_from(energies: [f64; mm::COMPONENTS]) -> Result<Energy, EvaluationError> {
-        Energy::from_components(KINDS.into_iter().zip(energies).map(|(kind, energy)| {
-            EnergyComponent {
-                kind,
-                energy: Quantity::new(energy, CANONICAL_ENERGY_UNIT),
-            }
+        Energy::from_components(KEYS.iter().zip(energies).map(|(key, energy)| {
+            EnergyComponent::new(key.clone(), Quantity::new(energy, CANONICAL_ENERGY_UNIT))
         }))
     }
 }
@@ -380,11 +389,8 @@ impl Potential for OpenFfPotential {
     }
 
     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        let (energies, gradients) =
-            self.run(structure, Gradients::total(structure.atom_count()))?;
-        let Gradients::Total(gradient) = gradients else {
-            unreachable!("a total gradient was requested");
-        };
+        let mut gradient = vec![Vector3::zero(); structure.atom_count()];
+        let energies = self.run(structure, &mut Gradients::Total(&mut gradient))?;
         Evaluation::new(
             structure,
             Self::energy_from(energies)?,
@@ -395,8 +401,30 @@ impl Potential for OpenFfPotential {
     /// Evaluates without a gradient. Bonds of zero length and exactly linear
     /// strained angles have a defined energy and are accepted here.
     fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        let (energies, _) = self.run(structure, Gradients::None)?;
-        Self::energy_from(energies)
+        Self::energy_from(self.run(structure, &mut Gradients::None)?)
+    }
+
+    /// Energy-only evaluation skips every gradient; periodic cells are not
+    /// supported.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::new().with_cheap_energy(true)
+    }
+
+    /// Bonds, angles, proper torsions, improper torsions, van der Waals and
+    /// electrostatics.
+    fn component_keys(&self) -> &[ComponentKey] {
+        &KEYS
+    }
+
+    /// Accumulates the gradient in the workspace's buffer.
+    fn evaluate_into(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<Energy, EvaluationError> {
+        let gradient = workspace.begin(structure.atom_count());
+        let energies = self.run(structure, &mut Gradients::Total(gradient))?;
+        workspace.finish(structure, Self::energy_from(energies)?)
     }
 }
 

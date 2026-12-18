@@ -1,0 +1,427 @@
+//! Sums of potentials over one topology.
+
+use std::fmt;
+use std::sync::Arc;
+
+use kekule::diagnostics::TopologyMismatch;
+use kekule::structure::StructureView;
+use kekule::topology::Topology;
+use kekule::units::{Quantity, CANONICAL_GRADIENT_UNIT};
+
+use crate::key::{ComponentKey, KeyError};
+use crate::potential::{
+    Capabilities, Energy, EnergyComponent, Evaluation, EvaluationError, Potential,
+};
+use crate::workspace::Workspace;
+
+/// The sum of several potentials of one topology layout, itself a
+/// [`Potential`].
+///
+/// Each part has a label, a [`ComponentKey`]. The sum's energy decomposes
+/// into its parts' components in part order:
+///
+/// - A part whose energy is not decomposed (its
+///   [`Potential::component_keys`] is empty) contributes one component, its
+///   total, keyed by its label.
+/// - A decomposed part contributes its own components, keyed as it keys
+///   them, or `<label>.<key>` when the sum is built
+///   [with prefixed components](SumBuilder::with_prefixed_components).
+///
+/// Every component key of the sum is distinct, and its total is the sum of
+/// its components. The gradient is the sum of the parts' gradients.
+/// [`Potential::energy`] asks each part for its energy alone, and
+/// [`Potential::evaluate_into`] gives each part its own child
+/// [`Workspace::part`], so the parts keep their buffers between calls. The
+/// first part that fails fails the sum with its error.
+///
+/// The sum supports periodic cells only when every part does, and reports a
+/// cheap energy when any part does.
+///
+/// Every part covers the whole topology. A model of only some of its atoms,
+/// such as an embedded region, is a part once it is wrapped as a potential
+/// of the whole topology.
+///
+/// # Example
+///
+/// A UFF potential plus a constant offset:
+///
+/// ```
+/// # #[cfg(feature = "uff")]
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use std::sync::Arc;
+///
+/// use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
+/// use kekule::topology::Topology;
+/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
+/// use kekule_potentials::{
+///     uff::UffPotential, ComponentKey, Energy, Evaluation, EvaluationError, Potential, Sum,
+/// };
+///
+/// /// A constant energy of 1 kJ/mol.
+/// struct Offset(Arc<Topology>);
+///
+/// impl Potential for Offset {
+///     fn topology(&self) -> &Topology {
+///         &self.0
+///     }
+///
+///     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+///         let gradient = vec![Vector3::zero(); structure.atom_count()];
+///         Evaluation::new(
+///             structure,
+///             Energy::new(Quantity::new(1.0, CANONICAL_ENERGY_UNIT))?,
+///             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+///         )
+///     }
+/// }
+///
+/// let topology = smiles::to_topology("[H][H]")?;
+/// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
+/// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+/// let uff = UffPotential::new(&kekule_uff::parameterize(structure.as_structure_view())?);
+///
+/// let offset = ComponentKey::new("example.offset")?;
+/// let sum = Sum::builder(structure.shared_topology())
+///     .with_part(ComponentKey::new("example.uff")?, Arc::new(uff) as Arc<dyn Potential>)
+///     .with_part(offset.clone(), Arc::new(Offset(structure.shared_topology())) as Arc<dyn Potential>)
+///     .build()?;
+/// assert_eq!(sum.component_keys().len(), 6);
+/// assert!(sum.component_keys()[0] == ComponentKey::BONDS);
+///
+/// let energy = sum.energy(structure.as_structure_view())?;
+/// assert_eq!(energy.component(&offset).unwrap().into_value(), 1.0);
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "uff"))]
+/// # fn main() {}
+/// ```
+#[derive(Clone)]
+pub struct Sum {
+    topology: Arc<Topology>,
+    parts: Vec<Part>,
+    keys: Vec<ComponentKey>,
+    capabilities: Capabilities,
+}
+
+#[derive(Clone)]
+struct Part {
+    label: ComponentKey,
+    potential: Arc<dyn Potential>,
+    /// The part's own keys, as built; empty when undecomposed.
+    declared: Box<[ComponentKey]>,
+    /// The index of the part's first component in `Sum::keys`.
+    start: usize,
+}
+
+impl Sum {
+    /// Starts a sum of potentials bound to `topology`.
+    pub fn builder(topology: impl Into<Arc<Topology>>) -> SumBuilder {
+        SumBuilder {
+            topology: topology.into(),
+            parts: Vec::new(),
+            prefixed: false,
+        }
+    }
+
+    /// Clones the handle to the bound snapshot, without copying topology data.
+    pub fn shared_topology(&self) -> Arc<Topology> {
+        Arc::clone(&self.topology)
+    }
+
+    /// The parts with their labels, in order.
+    pub fn parts(&self) -> impl ExactSizeIterator<Item = (&ComponentKey, &dyn Potential)> {
+        self.parts
+            .iter()
+            .map(|part| (&part.label, &*part.potential as &dyn Potential))
+    }
+
+    fn check_topology(&self, structure: StructureView<'_>) -> Result<(), EvaluationError> {
+        if self.topology.shares_layout(structure.topology()) {
+            Ok(())
+        } else {
+            Err(EvaluationError::TopologyMismatch(
+                TopologyMismatch::Structure,
+            ))
+        }
+    }
+
+    /// Appends the components of `part`'s `energy` under the sum's keys.
+    fn collect(
+        &self,
+        part: &Part,
+        energy: &Energy,
+        components: &mut Vec<EnergyComponent>,
+    ) -> Result<(), EvaluationError> {
+        let reported = energy.components();
+        let undeclared = || EvaluationError::UndeclaredComponents {
+            part: part.label.clone(),
+        };
+        if part.declared.is_empty() {
+            if !reported.is_empty() {
+                return Err(undeclared());
+            }
+            components.push(EnergyComponent::new(
+                self.keys[part.start].clone(),
+                energy.total(),
+            ));
+            return Ok(());
+        }
+        if reported.len() != part.declared.len()
+            || reported
+                .iter()
+                .zip(part.declared.iter())
+                .any(|(component, key)| component.key() != key)
+        {
+            return Err(undeclared());
+        }
+        let keys = &self.keys[part.start..part.start + reported.len()];
+        components.extend(
+            reported
+                .iter()
+                .zip(keys)
+                .map(|(component, key)| EnergyComponent::new(key.clone(), component.energy())),
+        );
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Sum {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sum")
+            .field(
+                "parts",
+                &self
+                    .parts
+                    .iter()
+                    .map(|part| &part.label)
+                    .collect::<Vec<_>>(),
+            )
+            .field("component_keys", &self.keys)
+            .field("capabilities", &self.capabilities)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Potential for Sum {
+    fn topology(&self) -> &Topology {
+        &self.topology
+    }
+
+    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+        let mut workspace = Workspace::new();
+        let energy = self.evaluate_into(structure, &mut workspace)?;
+        Evaluation::new(
+            structure,
+            energy,
+            Quantity::new(workspace.take_gradient(), CANONICAL_GRADIENT_UNIT),
+        )
+    }
+
+    /// Asks each part for its energy alone, with [`Potential::energy`].
+    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+        self.check_topology(structure)?;
+        let mut components = Vec::with_capacity(self.keys.len());
+        for part in &self.parts {
+            let energy = part.potential.energy(structure)?;
+            self.collect(part, &energy, &mut components)?;
+        }
+        Energy::from_components(components)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        self.capabilities
+    }
+
+    fn component_keys(&self) -> &[ComponentKey] {
+        &self.keys
+    }
+
+    fn evaluate_into(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<Energy, EvaluationError> {
+        self.check_topology(structure)?;
+        workspace.begin(structure.atom_count());
+        let mut components = Vec::with_capacity(self.keys.len());
+        for (index, part) in self.parts.iter().enumerate() {
+            let energy = part
+                .potential
+                .evaluate_into(structure, workspace.part(index))?;
+            self.collect(part, &energy, &mut components)?;
+            workspace.add_part_gradient(structure, index)?;
+        }
+        let energy = Energy::from_components(components)?;
+        workspace.finish(structure, energy)
+    }
+}
+
+/// Builds a [`Sum`]; see [`Sum::builder`].
+pub struct SumBuilder {
+    topology: Arc<Topology>,
+    parts: Vec<(ComponentKey, Arc<dyn Potential>)>,
+    prefixed: bool,
+}
+
+impl fmt::Debug for SumBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SumBuilder")
+            .field(
+                "parts",
+                &self
+                    .parts
+                    .iter()
+                    .map(|(label, _)| label)
+                    .collect::<Vec<_>>(),
+            )
+            .field("prefixed", &self.prefixed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SumBuilder {
+    /// Adds `potential` as the next part, labeled `label`.
+    #[must_use]
+    pub fn with_part(
+        mut self,
+        label: ComponentKey,
+        potential: impl Into<Arc<dyn Potential>>,
+    ) -> Self {
+        self.parts.push((label, potential.into()));
+        self
+    }
+
+    /// Sets whether the components of a decomposed part are keyed
+    /// `<label>.<key>` rather than by the part's own keys. Off by default.
+    #[must_use]
+    pub fn with_prefixed_components(mut self, prefixed: bool) -> Self {
+        self.prefixed = prefixed;
+        self
+    }
+
+    /// Checks the parts and builds the sum.
+    ///
+    /// # Errors
+    ///
+    /// - [`SumError::Empty`] without parts.
+    /// - [`SumError::DuplicateLabel`] if two parts share a label.
+    /// - [`SumError::TopologyMismatch`] for a part whose topology does not
+    ///   share the sum's layout.
+    /// - [`SumError::DuplicateComponent`] if two components of the sum
+    ///   would share a key.
+    /// - [`SumError::Key`] if a prefixed key is not a valid key, such as
+    ///   one longer than [`MAX_KEY_LEN`](crate::MAX_KEY_LEN).
+    pub fn build(self) -> Result<Sum, SumError> {
+        if self.parts.is_empty() {
+            return Err(SumError::Empty);
+        }
+        let mut parts: Vec<Part> = Vec::with_capacity(self.parts.len());
+        let mut keys: Vec<ComponentKey> = Vec::new();
+        let mut capabilities = Capabilities::new()
+            .with_periodic_cells(true)
+            .with_cheap_energy(false);
+        for (label, potential) in self.parts {
+            if parts.iter().any(|part| part.label == label) {
+                return Err(SumError::DuplicateLabel(label));
+            }
+            if !self.topology.shares_layout(potential.topology()) {
+                return Err(SumError::TopologyMismatch { part: label });
+            }
+            let declared: Box<[ComponentKey]> = potential.component_keys().into();
+            let start = keys.len();
+            if declared.is_empty() {
+                keys.push(label.clone());
+            } else {
+                for key in declared.iter() {
+                    keys.push(if self.prefixed {
+                        ComponentKey::new(format!("{}.{}", label.as_str(), key.as_str()))?
+                    } else {
+                        key.clone()
+                    });
+                }
+            }
+            if let Some(key) = keys[start..]
+                .iter()
+                .enumerate()
+                .find(|&(offset, key)| keys[..start + offset].contains(key))
+                .map(|(_, key)| key.clone())
+            {
+                return Err(SumError::DuplicateComponent { key, part: label });
+            }
+            let own = potential.capabilities();
+            capabilities = capabilities
+                .with_periodic_cells(capabilities.periodic_cells() && own.periodic_cells())
+                .with_cheap_energy(capabilities.cheap_energy() || own.cheap_energy());
+            parts.push(Part {
+                label,
+                potential,
+                declared,
+                start,
+            });
+        }
+        Ok(Sum {
+            topology: self.topology,
+            parts,
+            keys,
+            capabilities,
+        })
+    }
+}
+
+/// A [`Sum`] that cannot be built from its parts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SumError {
+    /// The builder has no parts.
+    Empty,
+    /// Two parts share this label.
+    DuplicateLabel(ComponentKey),
+    /// The topology of the labeled part does not share the sum's layout; an
+    /// independently equal topology does not either.
+    TopologyMismatch {
+        /// The part's label.
+        part: ComponentKey,
+    },
+    /// Two components of the sum would share a key. Label the parts so that
+    /// their components differ, or build the sum with
+    /// [`SumBuilder::with_prefixed_components`].
+    DuplicateComponent {
+        /// The repeated key.
+        key: ComponentKey,
+        /// The label of the part that repeats it.
+        part: ComponentKey,
+    },
+    /// A prefixed component key is not valid.
+    Key(KeyError),
+}
+
+impl fmt::Display for SumError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("The sum has no parts."),
+            Self::DuplicateLabel(label) => write!(f, "Two parts of the sum are labeled {label}."),
+            Self::TopologyMismatch { part } => {
+                write!(f, "The {part} part has a different topology layout.")
+            }
+            Self::DuplicateComponent { key, part } => {
+                write!(f, "The {part} part repeats the {key} component.")
+            }
+            Self::Key(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SumError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Key(error) => std::error::Error::source(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<KeyError> for SumError {
+    fn from(error: KeyError) -> Self {
+        Self::Key(error)
+    }
+}

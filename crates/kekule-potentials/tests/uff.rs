@@ -11,8 +11,8 @@ use kekule::topology::{Topology, TopologyBuilder};
 use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER};
 use kekule_potentials::uff::UffPotential;
 use kekule_potentials::{
-    minimize, ComponentKind, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
-    SingularGeometry, TermKind,
+    minimize, ComponentKey, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
+    SingularGeometry, TermKey, Workspace,
 };
 use kekule_uff::UffParameters;
 
@@ -174,30 +174,30 @@ fn energy_components_match_an_independent_uff_reference() {
         .energy(structure.as_structure_view())
         .unwrap();
     let reference = reference_energy(&parameters, &structure);
-    let kinds = [
-        ComponentKind::Bonds,
-        ComponentKind::Angles,
-        ComponentKind::ProperTorsions,
-        ComponentKind::ImproperTorsions,
-        ComponentKind::VanDerWaals,
+    let keys = [
+        ComponentKey::BONDS,
+        ComponentKey::ANGLES,
+        ComponentKey::PROPER_TORSIONS,
+        ComponentKey::IMPROPER_TORSIONS,
+        ComponentKey::VAN_DER_WAALS,
     ];
     assert_eq!(
         energy
             .components()
             .iter()
-            .map(|c| c.kind())
+            .map(|c| c.key().clone())
             .collect::<Vec<_>>(),
-        kinds
+        keys
     );
-    for (kind, expected) in kinds.into_iter().zip(reference) {
-        let actual = energy.component(kind).unwrap().into_value();
+    for (key, expected) in keys.iter().zip(reference) {
+        let actual = energy.component(key).unwrap().into_value();
         assert!(
             (actual - expected).abs() <= 1e-10 * (1.0 + expected.abs()),
-            "{kind:?}: {actual} != {expected}"
+            "{key:?}: {actual} != {expected}"
         );
-        assert!(actual != 0.0, "{kind:?} contributes nothing");
+        assert!(actual != 0.0, "{key:?} contributes nothing");
     }
-    assert_eq!(energy.component(ComponentKind::Electrostatics), None);
+    assert_eq!(energy.component(&ComponentKey::ELECTROSTATICS), None);
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         assert!((sum - *total).norm() < 1e-9);
     }
     for (component, reported) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.kind(), reported.kind());
+        assert_eq!(component.key(), reported.key());
         assert_eq!(component.energy(), reported.energy());
     }
 }
@@ -333,7 +333,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
     assert_eq!(
         potential.energy(structure.as_structure_view()),
         Err(EvaluationError::InvalidGeometry {
-            term: TermKind::NonbondedPair,
+            term: TermKey::NONBONDED_PAIR,
             atoms: vec![ids[1], ids[13]],
             kind: SingularGeometry::CoincidentAtoms,
         })
@@ -348,12 +348,12 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let error = potential.energy(flat.as_structure_view()).unwrap_err();
     assert!(
         matches!(
-            error,
+            &error,
             EvaluationError::InvalidGeometry {
-                term: TermKind::Inversion,
+                term,
                 kind: SingularGeometry::DegenerateOutOfPlane,
                 ..
-            }
+            } if *term == TermKey::INVERSION
         ),
         "{error:?}"
     );
@@ -386,6 +386,70 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
             "bond length {r}"
         );
     }
+}
+
+#[test]
+fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
+    let topology = topology(2);
+    let structure = structure(&topology);
+    let potential = UffPotential::new(&parameterize(&structure));
+    assert_eq!(
+        potential.component_keys(),
+        [
+            ComponentKey::BONDS,
+            ComponentKey::ANGLES,
+            ComponentKey::PROPER_TORSIONS,
+            ComponentKey::IMPROPER_TORSIONS,
+            ComponentKey::VAN_DER_WAALS,
+        ]
+    );
+    let capabilities = potential.capabilities();
+    assert!(capabilities.cheap_energy() && !capabilities.periodic_cells());
+
+    let other_topology = self::topology(1);
+    let other = self::structure(&other_topology);
+    let other_potential = UffPotential::new(&parameterize(&other));
+    let mut displaced = structure.clone();
+    let ids = displaced.topology().atom_ids().to_vec();
+    let shifted =
+        displaced.position(ids[4]).unwrap().into_value() + Vector3::new(0.01, -0.02, 0.005);
+    displaced
+        .set_position(ids[4], Quantity::new(shifted, NANOMETER))
+        .unwrap();
+    // One workspace serves both potentials and every structure, in any order.
+    let mut workspace = Workspace::new();
+    for (potential, structure) in [
+        (&potential, &structure),
+        (&other_potential, &other),
+        (&potential, &displaced),
+        (&potential, &structure),
+    ] {
+        let view = structure.as_structure_view();
+        let evaluation = potential.evaluate(view).unwrap();
+        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        assert_eq!(&energy, evaluation.energy());
+        assert_eq!(workspace.gradient(), evaluation.gradient());
+        assert_eq!(energy, potential.energy(view).unwrap());
+    }
+    // Failures are those of `evaluate`.
+    let mut periodic = structure.clone();
+    periodic.geometry_mut().set_cell(Some(
+        PeriodicCell::orthorhombic(
+            Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
+            [true; 3],
+        )
+        .unwrap(),
+    ));
+    assert_eq!(
+        potential.evaluate_into(periodic.as_structure_view(), &mut workspace),
+        Err(EvaluationError::UnsupportedPeriodicCell)
+    );
+    assert_eq!(
+        potential.evaluate_into(other.as_structure_view(), &mut workspace),
+        Err(EvaluationError::TopologyMismatch(
+            TopologyMismatch::Structure
+        ))
+    );
 }
 
 #[test]
@@ -429,7 +493,7 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
             .unwrap();
         let vdw = components
             .iter()
-            .find(|c| c.kind() == ComponentKind::VanDerWaals)
+            .find(|c| *c.key() == ComponentKey::VAN_DER_WAALS)
             .unwrap();
         (vdw.energy().into_value(), vdw.gradient().value()[2].norm())
     };
