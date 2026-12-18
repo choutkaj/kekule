@@ -40,31 +40,31 @@ struct Water {
 pub(super) fn solvate(
     structure: &mut Structure,
     options: &SolventOptions,
-) -> Result<SolvationReport, SolvationError> {
-    let cell = *structure.cell().ok_or(SolvationError::MissingCell)?;
+) -> Result<SolventReport, SystemBuildError> {
+    let cell = *structure.cell().ok_or(SystemBuildError::MissingCell)?;
     if cell.periodic_axes() != [true; 3] {
-        return Err(SolvationError::NotFullyPeriodic);
+        return Err(SystemBuildError::NotFullyPeriodic);
     }
     let geometry = Lattice::new(cell)?;
     let shortest = geometry.shortest_translation_canonical()?.norm();
     if shortest < WATER_RADIUS {
-        return Err(SolvationError::NoSolventSpace);
+        return Err(SystemBuildError::NoSolventSpace);
     }
     let ionic_strength = options.ionic_strength.into_unit(MOLAR)?.into_value();
     if !ionic_strength.is_finite() || ionic_strength < 0.0 {
-        return Err(SolvationError::InvalidIonicStrength);
+        return Err(SystemBuildError::InvalidIonicStrength);
     }
     let ion_separation = options
         .ion_separation
         .into_unit(CANONICAL_LENGTH_UNIT)?
         .into_value();
     if !ion_separation.is_finite() || ion_separation <= 0.0 {
-        return Err(SolvationError::InvalidIonSeparation);
+        return Err(SystemBuildError::InvalidIonSeparation);
     }
     let radii = match &options.solute_radii {
         Some(radii) => {
             if !radii.topology.shares_layout(structure.topology()) {
-                return Err(SolvationError::TopologyMismatch(
+                return Err(SystemBuildError::TopologyMismatch(
                     TopologyMismatch::SoluteRadii,
                 ));
             }
@@ -77,7 +77,7 @@ pub(super) fn solvate(
                 atom.element
                     .van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Reference)
                     .map(|r| r * 0.1)
-                    .ok_or(SolvationError::MissingElementRadius(atom.id()))
+                    .ok_or(SystemBuildError::MissingElementRadius(atom.id()))
             })
             .collect::<Result<Vec<_>, _>>()?,
     };
@@ -110,50 +110,51 @@ pub(super) fn solvate(
         options.max_candidates,
     )?;
     if waters.is_empty() {
-        return Err(SolvationError::NoSolventSpace);
+        return Err(SystemBuildError::NoSolventSpace);
     }
     let counterions = if options.neutralize {
-        usize::try_from(charge.unsigned_abs())
-            .map_err(|_| SolvationError::CapacityExceeded(CapacityExceeded::new(Countable::Ion)))?
+        usize::try_from(charge.unsigned_abs()).map_err(|_| {
+            SystemBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Ion))
+        })?
     } else {
         0
     };
     if counterions > waters.len() {
-        return Err(SolvationError::InsufficientIonSites {
+        return Err(SystemBuildError::InsufficientIonSites {
             requested: counterions,
             placed: waters.len(),
         });
     }
     let pairs = ((waters.len() - counterions) as f64 * ionic_strength / 55.4 + 0.5).floor();
     if !pairs.is_finite() || pairs >= usize::MAX as f64 {
-        return Err(SolvationError::CapacityExceeded(CapacityExceeded::new(
+        return Err(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
             Countable::Ion,
         )));
     }
     let pairs = pairs as usize;
     let positive = pairs
         .checked_add(if charge < 0 { counterions } else { 0 })
-        .ok_or(SolvationError::CapacityExceeded(CapacityExceeded::new(
+        .ok_or(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
             Countable::Ion,
         )))?;
     let negative = pairs
         .checked_add(if charge > 0 { counterions } else { 0 })
-        .ok_or(SolvationError::CapacityExceeded(CapacityExceeded::new(
+        .ok_or(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
             Countable::Ion,
         )))?;
     let ion_count = positive
         .checked_add(negative)
-        .ok_or(SolvationError::CapacityExceeded(CapacityExceeded::new(
+        .ok_or(SystemBuildError::CapacityExceeded(CapacityExceeded::new(
             Countable::Ion,
         )))?;
     if ion_count > waters.len() {
-        return Err(SolvationError::InsufficientIonSites {
+        return Err(SystemBuildError::InsufficientIonSites {
             requested: ion_count,
             placed: waters.len(),
         });
     }
     if ion_count > 0 && shortest <= ion_separation {
-        return Err(SolvationError::InsufficientIonSites {
+        return Err(SystemBuildError::InsufficientIonSites {
             requested: ion_count,
             placed: 0,
         });
@@ -173,7 +174,7 @@ pub(super) fn solvate(
     let mut selected = Vec::new();
     selected
         .try_reserve(ion_count)
-        .map_err(|_| SolvationError::CapacityExceeded(CapacityExceeded::new(Countable::Ion)))?;
+        .map_err(|_| SystemBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Ion)))?;
     for index in order {
         if selected.len() == ion_count {
             break;
@@ -185,7 +186,7 @@ pub(super) fn solvate(
         }
     }
     if selected.len() != ion_count {
-        return Err(SolvationError::InsufficientIonSites {
+        return Err(SystemBuildError::InsufficientIonSites {
             requested: ion_count,
             placed: selected.len(),
         });
@@ -194,15 +195,15 @@ pub(super) fn solvate(
     for &index in &selected {
         is_ion[index] = true;
     }
-    let report = SolvationReport {
+    let report = SolventReport {
         waters_added: waters.len() - ion_count,
         positive_ions_added: positive,
         negative_ions_added: negative,
         solute_charge: charge,
         charge_basis: if options.net_charge.is_some() {
-            SolvationChargeBasis::Override
+            SoluteChargeBasis::Override
         } else {
-            SolvationChargeBasis::FormalCharges
+            SoluteChargeBasis::FormalCharges
         },
         seed: options.seed,
         cleared_topology_properties: structure
@@ -301,7 +302,7 @@ fn pack(
     solute: &Neighbors<'_>,
     cutoffs: &[f64],
     limit: usize,
-) -> Result<Vec<Water>, SolvationError> {
+) -> Result<Vec<Water>, SystemBuildError> {
     // AABB of the centered fundamental parallelepiped. Cropping is fractional,
     // so explicit rotated and skewed cells require no restricted vector convention.
     let vectors = cell.vectors().into_value();
@@ -314,7 +315,7 @@ fn pack(
     let mut ranges = [(0_i64, 0_i64); 3];
     // Unrepresentable tilings examine more candidates than any limit allows.
     let exceeded = |observed: usize| {
-        SolvationError::LimitExceeded(LimitExceeded::new(
+        SystemBuildError::LimitExceeded(LimitExceeded::new(
             Resource::Positions,
             limit,
             observed.max(limit.saturating_add(1)),
@@ -359,7 +360,7 @@ fn pack(
                         continue;
                     }
                     waters.try_reserve(1).map_err(|_| {
-                        SolvationError::CapacityExceeded(CapacityExceeded::new(Countable::Water))
+                        SystemBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Water))
                     })?;
                     water_search.insert(oxygen)?;
                     waters.push(Water {
@@ -395,7 +396,7 @@ fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
     molecule.perceive().expect("built-in species perceive");
     molecule
 }
-fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainId, SolvationError> {
+fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainId, SystemBuildError> {
     let mut suffix = 1_u64;
     loop {
         let label = format!("{prefix}{suffix}");
@@ -423,7 +424,7 @@ fn append(
     names: &[&str],
     index: usize,
     class: ResidueClass,
-) -> Result<(), SolvationError> {
+) -> Result<(), SystemBuildError> {
     let positions = Positions::new(Quantity::new(points, CANONICAL_LENGTH_UNIT))?;
     let instance = builder.add_instance(definition, &positions)?;
     let residue = builder.topology_mut().hierarchy_mut().add_residue(
@@ -494,7 +495,7 @@ fn shuffle<T>(values: &mut [T], mut state: u64) {
 
 // Reject offsets that cannot retain the local placement to 1e-8 nm. Checking
 // every atom also protects internal water geometry from cancellation on translation.
-fn translated(origin: Point3, local: Point3) -> Result<Point3, SolvationError> {
+fn translated(origin: Point3, local: Point3) -> Result<Point3, SystemBuildError> {
     let delta = local - Point3::origin();
     let placed = origin + delta;
     if !placed.is_finite() || ((placed - origin) - delta).norm() > 1e-8 {

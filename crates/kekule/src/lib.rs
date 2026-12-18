@@ -36,7 +36,7 @@
 //! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`], [`parallel`] |
 //! | Chemistry | [`molecule`], [`stereo`] ([`stereo::cip`], [`stereo::coordinates`], [`stereo::cleanup`]), [`perception`] ([`perception::valence`], [`perception::rings`], [`perception::aromaticity`], [`perception::conjugation`], [`perception::resonance`]), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
-//! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`solvation`] |
+//! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`build`] |
 //! | Analysis | [`alignment`], [`clustering`], [`statistics`], [`dssp`], [`interactions`] |
 //! | Formats | [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`traj::io`], [`traj::periodic`]) |
@@ -117,6 +117,7 @@ mod fixed_u32_id;
 
 mod algorithms;
 pub mod alignment;
+pub mod build;
 pub mod clustering;
 pub mod components;
 pub mod descriptors;
@@ -144,7 +145,6 @@ mod selection_language;
 pub mod sequence;
 pub mod smarts;
 pub mod smiles;
-pub mod solvation;
 pub mod statistics;
 pub mod stereo;
 pub mod structure;

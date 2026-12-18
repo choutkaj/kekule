@@ -10,7 +10,13 @@
 //! - [`Potential`] is the evaluation contract. It promises an energy and a
 //!   Cartesian gradient for any [`kekule::structure::StructureView`] sharing one
 //!   topology layout, including snapshots perceived after preparation, and
-//!   assumes nothing about how the energy is built.
+//!   assumes nothing about how the energy is built. Energies decompose into
+//!   components named by open [`ComponentKey`]s, so a potential outside this
+//!   crate, such as an implicit solvent model, names its own; [`Sum`] adds
+//!   potentials of one topology, and a caller-owned [`Workspace`] keeps
+//!   buffers alive across repeated evaluations through
+//!   [`Potential::evaluate_into`]. [`Potential::capabilities`] states what a
+//!   potential supports.
 //! - Backends prepare a potential from explicit parameters. The default
 //!   `openff` feature provides `openff::OpenFfPotential`, which evaluates a
 //!   `kekule_openff::ParameterizedTopology`, and the default `uff` feature
@@ -71,11 +77,14 @@
 //! # fn main() {}
 //! ```
 
+mod key;
 mod minimize;
 // Molecular-mechanics kernels serve the OpenFF and UFF potentials.
 #[cfg(any(feature = "openff", feature = "uff"))]
 mod mm;
 mod potential;
+mod sum;
+mod workspace;
 
 #[cfg(feature = "openff")]
 #[cfg_attr(docsrs, doc(cfg(feature = "openff")))]
@@ -85,12 +94,15 @@ pub mod openff;
 #[cfg_attr(docsrs, doc(cfg(feature = "uff")))]
 pub mod uff;
 
+pub use key::{ComponentKey, KeyError, TermKey, MAX_KEY_LEN};
 pub use minimize::{
     minimize, minimize_scoped, minimize_scoped_with, minimize_with, Minimization,
     MinimizationError, MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption,
     MinimizeOptions, NumericalFailure, PositionRestraint, RestraintProblem,
 };
 pub use potential::{
-    ComponentEvaluation, ComponentKind, Energy, EnergyComponent, Evaluation, EvaluationError,
-    Potential, SingularGeometry, TermKind,
+    Capabilities, ComponentEvaluation, Energy, EnergyComponent, Evaluation, EvaluationError,
+    Potential, SingularGeometry,
 };
+pub use sum::{Sum, SumBuilder, SumError};
+pub use workspace::{PartWorkspaces, Workspace, WorkspaceParts};

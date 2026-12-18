@@ -1,6 +1,8 @@
-//! Topologies, hierarchies, structures, structure sets, selections, and their editors.
+//! Topologies, hierarchies, structures, structure sets, selections, their
+//! editors, and system building.
 
 mod atom_order;
+mod build;
 mod classification;
 mod classification_edits;
 mod column_periods;

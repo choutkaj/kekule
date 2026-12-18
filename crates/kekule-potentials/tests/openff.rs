@@ -15,8 +15,8 @@ use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
 use kekule_openff::{ForceField, ParameterizedTopology, VdwMethod};
 use kekule_potentials::openff::{OpenFfPotential, OpenFfPotentialError};
 use kekule_potentials::{
-    minimize, minimize_scoped, ComponentKind, EvaluationError, MinimizationScope,
-    MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, TermKind,
+    minimize, minimize_scoped, ComponentKey, EvaluationError, MinimizationScope,
+    MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
 };
 
 // Deliberately simple, distinct numbers make every handler visible in the
@@ -162,28 +162,28 @@ fn energy_components_match_an_independent_smirnoff_reference() {
     let potential = OpenFfPotential::new(&p).unwrap();
     let energy = potential.energy(structure.as_structure_view()).unwrap();
     let expected = reference_energy(&p, &structure);
-    let kinds = [
-        ComponentKind::Bonds,
-        ComponentKind::Angles,
-        ComponentKind::ProperTorsions,
-        ComponentKind::ImproperTorsions,
-        ComponentKind::VanDerWaals,
-        ComponentKind::Electrostatics,
+    let keys = [
+        ComponentKey::BONDS,
+        ComponentKey::ANGLES,
+        ComponentKey::PROPER_TORSIONS,
+        ComponentKey::IMPROPER_TORSIONS,
+        ComponentKey::VAN_DER_WAALS,
+        ComponentKey::ELECTROSTATICS,
     ];
     assert_eq!(
         energy
             .components()
             .iter()
-            .map(|c| c.kind())
+            .map(|c| c.key().clone())
             .collect::<Vec<_>>(),
-        kinds
+        keys
     );
-    for (kind, expected) in kinds.into_iter().zip(expected) {
-        let actual = energy.component(kind).unwrap().into_value();
-        assert!(expected != 0.0, "{kind} must contribute");
+    for (key, expected) in keys.iter().zip(expected) {
+        let actual = energy.component(key).unwrap().into_value();
+        assert!(expected != 0.0, "{key} must contribute");
         assert!(
             (actual - expected).abs() <= 1e-10 * (1.0 + expected.abs()),
-            "{kind}: {actual} != {expected}"
+            "{key}: {actual} != {expected}"
         );
     }
     let sum: f64 = expected.iter().sum();
@@ -252,7 +252,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         );
     }
     for (component, reported) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.kind(), reported.kind());
+        assert_eq!(component.key(), reported.key());
         assert_eq!(component.energy(), reported.energy());
     }
 }
@@ -390,7 +390,7 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
     let expected = EvaluationError::InvalidGeometry {
-        term: TermKind::NonbondedPair,
+        term: TermKey::NONBONDED_PAIR,
         atoms: vec![ids[1], ids[13]],
         kind: SingularGeometry::CoincidentAtoms,
     };
@@ -400,6 +400,10 @@ fn singular_coordinates_name_the_qualified_atoms() {
     );
     assert_eq!(
         potential.evaluate(structure.as_structure_view()),
+        Err(expected.clone())
+    );
+    assert_eq!(
+        potential.evaluate_into(structure.as_structure_view(), &mut Workspace::new()),
         Err(expected)
     );
 }
@@ -420,8 +424,8 @@ fn replacement_charges_change_only_electrostatics() {
         neutral.energy(structure.as_structure_view()).unwrap(),
     );
     for c in a.components() {
-        let other = n.component(c.kind()).unwrap();
-        if c.kind() == ComponentKind::Electrostatics {
+        let other = n.component(c.key()).unwrap();
+        if *c.key() == ComponentKey::ELECTROSTATICS {
             assert_ne!(c.energy(), other);
             assert_eq!(other.into_value(), 0.0);
         } else {
@@ -564,6 +568,71 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
         .map(|(a, b)| (*a - *b).norm())
         .fold(0.0, f64::max);
     assert!(shift > 1e-4, "neighbour changed nothing: {shift}");
+}
+
+#[test]
+fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
+    let topology = topology(2);
+    let structure = structure(&topology);
+    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    assert_eq!(
+        potential.component_keys(),
+        [
+            ComponentKey::BONDS,
+            ComponentKey::ANGLES,
+            ComponentKey::PROPER_TORSIONS,
+            ComponentKey::IMPROPER_TORSIONS,
+            ComponentKey::VAN_DER_WAALS,
+            ComponentKey::ELECTROSTATICS,
+        ]
+    );
+    let capabilities = potential.capabilities();
+    assert!(capabilities.cheap_energy() && !capabilities.periodic_cells());
+
+    let other_topology = self::topology(1);
+    let other = self::structure(&other_topology);
+    let other_potential = OpenFfPotential::new(&parameterize(&other_topology)).unwrap();
+    let mut displaced = structure.clone();
+    let ids = displaced.topology().atom_ids().to_vec();
+    let shifted =
+        displaced.position(ids[4]).unwrap().into_value() + Vector3::new(0.01, -0.02, 0.005);
+    displaced
+        .set_position(ids[4], Quantity::new(shifted, NANOMETER))
+        .unwrap();
+    // One workspace serves both potentials and every structure, in any order.
+    let mut workspace = Workspace::new();
+    for (potential, structure) in [
+        (&potential, &structure),
+        (&other_potential, &other),
+        (&potential, &displaced),
+        (&potential, &structure),
+    ] {
+        let view = structure.as_structure_view();
+        let evaluation = potential.evaluate(view).unwrap();
+        let energy = potential.evaluate_into(view, &mut workspace).unwrap();
+        assert_eq!(&energy, evaluation.energy());
+        assert_eq!(workspace.gradient(), evaluation.gradient());
+        assert_eq!(energy, potential.energy(view).unwrap());
+    }
+    // Failures are those of `evaluate`.
+    let mut periodic = structure.clone();
+    periodic.geometry_mut().set_cell(Some(
+        PeriodicCell::orthorhombic(
+            Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
+            [true; 3],
+        )
+        .unwrap(),
+    ));
+    assert_eq!(
+        potential.evaluate_into(periodic.as_structure_view(), &mut workspace),
+        Err(EvaluationError::UnsupportedPeriodicCell)
+    );
+    assert_eq!(
+        potential.evaluate_into(other.as_structure_view(), &mut workspace),
+        Err(EvaluationError::TopologyMismatch(
+            TopologyMismatch::Structure
+        ))
+    );
 }
 
 #[test]

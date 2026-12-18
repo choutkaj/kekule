@@ -11,10 +11,10 @@
 //!   within ten times its minimum-energy distance, as in RDKit. Finding those
 //!   pairs costs `O(N^2)` per call. Views with a periodic cell are rejected
 //!   with [`EvaluationError::UnsupportedPeriodicCell`].
-//! - The energy decomposes into [`ComponentKind::Bonds`],
-//!   [`ComponentKind::Angles`], [`ComponentKind::ProperTorsions`],
-//!   [`ComponentKind::ImproperTorsions`] (UFF's inversions) and
-//!   [`ComponentKind::VanDerWaals`]. There are no electrostatics.
+//! - The energy decomposes into [`ComponentKey::BONDS`],
+//!   [`ComponentKey::ANGLES`], [`ComponentKey::PROPER_TORSIONS`],
+//!   [`ComponentKey::IMPROPER_TORSIONS`] (UFF's inversions) and
+//!   [`ComponentKey::VAN_DER_WAALS`]. There are no electrostatics.
 //! - Angle bends follow RDKit, including the penalty that it adds when an
 //!   angle of a linear, trigonal, square-planar or octahedral center closes
 //!   below 30 degrees. The penalty and the van der Waals cutoff make the
@@ -34,7 +34,7 @@
 //! ```
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
 //! use kekule::units::{Quantity, NANOMETER};
-//! use kekule_potentials::{uff::UffPotential, ComponentKind, Potential};
+//! use kekule_potentials::{uff::UffPotential, ComponentKey, Potential};
 //!
 //! let topology = smiles::to_topology("[H][H]")?;
 //! let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
@@ -48,13 +48,14 @@
 //! let stretch = 0.1 - bond.length().into_value();
 //! let expected = bond.k().into_value() / 2.0 * stretch * stretch;
 //! assert!((energy.total().into_value() - expected).abs() < 1e-9);
-//! assert_eq!(energy.component(ComponentKind::VanDerWaals).unwrap().into_value(), 0.0);
+//! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
+use kekule::math::Vector3;
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
@@ -64,19 +65,27 @@ use crate::mm::{
     self, CosineAngle, CosineAngleForm, FourierTerm, Gradients, HarmonicBond, Inversion, Nonbonded,
     PeriodicTorsion, SigmaMixing, Singular,
 };
-use crate::potential::{
-    ComponentEvaluation, ComponentKind, Energy, EnergyComponent, Evaluation, EvaluationError,
-    Potential, TermKind,
+use crate::{
+    Capabilities, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, Evaluation,
+    EvaluationError, Potential, TermKey, Workspace,
 };
 
-/// The components UFF reports, in [`Energy::components`] order, with their
-/// kernel indices.
-const KINDS: [(ComponentKind, usize); 5] = [
-    (ComponentKind::Bonds, mm::BONDS),
-    (ComponentKind::Angles, mm::ANGLES),
-    (ComponentKind::ProperTorsions, mm::PROPER_TORSIONS),
-    (ComponentKind::ImproperTorsions, mm::IMPROPER_TORSIONS),
-    (ComponentKind::VanDerWaals, mm::VAN_DER_WAALS),
+/// The components UFF reports, in [`Energy::components`] order.
+static KEYS: [ComponentKey; 5] = [
+    ComponentKey::BONDS,
+    ComponentKey::ANGLES,
+    ComponentKey::PROPER_TORSIONS,
+    ComponentKey::IMPROPER_TORSIONS,
+    ComponentKey::VAN_DER_WAALS,
+];
+
+/// The kernel index of each of [`KEYS`].
+const INDICES: [usize; 5] = [
+    mm::BONDS,
+    mm::ANGLES,
+    mm::PROPER_TORSIONS,
+    mm::IMPROPER_TORSIONS,
+    mm::VAN_DER_WAALS,
 ];
 
 /// RDKit evaluates a van der Waals pair only within this multiple of its
@@ -228,31 +237,41 @@ impl UffPotential {
         &self,
         structure: StructureView<'_>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
-        let (energies, gradients) =
-            self.run(structure, Gradients::components(structure.atom_count()))?;
-        let Gradients::Components(gradients) = gradients else {
+        let mut gradients = Gradients::components(structure.atom_count());
+        let energies = self.run(structure, &mut gradients)?;
+        let Gradients::Components(mut gradients) = gradients else {
             unreachable!("component gradients were requested");
         };
-        let gradients = KINDS
-            .iter()
-            .map(|&(_, index)| gradients[index].clone())
-            .collect();
-        let energies = KINDS.map(|(kind, index)| (kind, energies[index]));
-        ComponentEvaluation::collect(structure, energies, gradients)
+        KEYS.iter()
+            .zip(INDICES)
+            .map(|(key, index)| {
+                ComponentEvaluation::new(
+                    structure,
+                    key.clone(),
+                    Quantity::new(energies[index], CANONICAL_ENERGY_UNIT),
+                    Quantity::new(
+                        std::mem::take(&mut gradients[index]),
+                        CANONICAL_GRADIENT_UNIT,
+                    ),
+                )
+            })
+            .collect()
     }
 
     fn energy_from(energies: [f64; mm::COMPONENTS]) -> Result<Energy, EvaluationError> {
-        Energy::from_components(KINDS.into_iter().map(|(kind, index)| EnergyComponent {
-            kind,
-            energy: Quantity::new(energies[index], CANONICAL_ENERGY_UNIT),
+        Energy::from_components(KEYS.iter().zip(INDICES).map(|(key, index)| {
+            EnergyComponent::new(
+                key.clone(),
+                Quantity::new(energies[index], CANONICAL_ENERGY_UNIT),
+            )
         }))
     }
 
     fn run(
         &self,
         structure: StructureView<'_>,
-        mut gradients: Gradients,
-    ) -> Result<([f64; mm::COMPONENTS], Gradients), EvaluationError> {
+        gradients: &mut Gradients<'_>,
+    ) -> Result<[f64; mm::COMPONENTS], EvaluationError> {
         if !self.topology.shares_layout(structure.topology()) {
             return Err(EvaluationError::TopologyMismatch(
                 TopologyMismatch::Structure,
@@ -272,25 +291,21 @@ impl UffPotential {
             kind: error.kind,
         };
         let mut energies = [0.0; mm::COMPONENTS];
-        energies[mm::BONDS] = mm::bonds(&self.bonds, x, &mut gradients).map_err(located)?;
-        energies[mm::ANGLES] =
-            mm::cosine_angles(&self.angles, x, &mut gradients).map_err(located)?;
+        energies[mm::BONDS] = mm::bonds(&self.bonds, x, gradients).map_err(located)?;
+        energies[mm::ANGLES] = mm::cosine_angles(&self.angles, x, gradients).map_err(located)?;
         energies[mm::PROPER_TORSIONS] = mm::torsions(
             mm::PROPER_TORSIONS,
-            TermKind::ProperTorsion,
+            &TermKey::PROPER_TORSION,
             &self.torsions,
             x,
-            &mut gradients,
+            gradients,
         )
         .map_err(located)?;
         energies[mm::IMPROPER_TORSIONS] =
-            mm::inversions(&self.inversions, x, &mut gradients).map_err(located)?;
-        let (vdw, _) = self
-            .nonbonded
-            .evaluate(x, &mut gradients)
-            .map_err(located)?;
+            mm::inversions(&self.inversions, x, gradients).map_err(located)?;
+        let (vdw, _) = self.nonbonded.evaluate(x, gradients).map_err(located)?;
         energies[mm::VAN_DER_WAALS] = vdw;
-        Ok((energies, gradients))
+        Ok(energies)
     }
 }
 
@@ -300,11 +315,8 @@ impl Potential for UffPotential {
     }
 
     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        let (energies, gradients) =
-            self.run(structure, Gradients::total(structure.atom_count()))?;
-        let Gradients::Total(gradient) = gradients else {
-            unreachable!("a total gradient was requested");
-        };
+        let mut gradient = vec![Vector3::zero(); structure.atom_count()];
+        let energies = self.run(structure, &mut Gradients::Total(&mut gradient))?;
         Evaluation::new(
             structure,
             Self::energy_from(energies)?,
@@ -316,6 +328,29 @@ impl Potential for UffPotential {
     /// coordinates whose energy is defined but whose gradient is not are
     /// accepted here.
     fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        Self::energy_from(self.run(structure, Gradients::None)?.0)
+        Self::energy_from(self.run(structure, &mut Gradients::None)?)
+    }
+
+    /// Energy-only evaluation skips every gradient; periodic cells are not
+    /// supported.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::new().with_cheap_energy(true)
+    }
+
+    /// Bonds, angles, proper torsions, improper torsions (inversions) and van
+    /// der Waals.
+    fn component_keys(&self) -> &[ComponentKey] {
+        &KEYS
+    }
+
+    /// Accumulates the gradient in the workspace's buffer.
+    fn evaluate_into(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+    ) -> Result<Energy, EvaluationError> {
+        let gradient = workspace.begin(structure.atom_count());
+        let energies = self.run(structure, &mut Gradients::Total(gradient))?;
+        workspace.finish(structure, Self::energy_from(energies)?)
     }
 }

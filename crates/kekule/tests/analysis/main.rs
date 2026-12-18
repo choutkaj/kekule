@@ -1,6 +1,5 @@
 //! Measurement, neighbor searches, validation, superposition, clustering,
-//! weights and weighted statistics, energy surfaces, secondary structure,
-//! and solvation.
+//! weights and weighted statistics, energy surfaces, and secondary structure.
 
 mod alignment;
 mod bond_dihedrals;
@@ -13,7 +12,6 @@ mod landscapes;
 mod measurements;
 mod pruning;
 mod sequence_correspondence;
-mod solvation;
 mod statistics;
 mod statistics_merge;
 mod streaming_bond_dihedrals;
