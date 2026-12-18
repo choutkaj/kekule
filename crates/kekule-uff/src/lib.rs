@@ -23,9 +23,8 @@
 //! Typing and parameters follow RDKit Release_2026_03_3, the benchmark
 //! reference, rule for rule: its sanitization's normalization of
 //! nitrogen and phosphorus oxides drawn with five bonds (Kekule molecules
-//! already hold halogen oxides charge-separated), its
-//! hybridization and conjugation rules, its atom labels (an unmatched label is
-//! an error, not a skipped atom), and its special cases for small rings,
+//! already hold halogen oxides charge-separated), its hybridization and
+//! conjugation rules, its atom labels, and its special cases for small rings,
 //! trigonal bipyramids, group 6 torsions and group 15 inversions. Typing runs
 //! on a private copy perceived with Kekule's RDKit-like valence, ring,
 //! aromaticity and conjugation models, so it inherits their documented
@@ -35,6 +34,19 @@
 //! - Every atom must be typed, every hydrogen must be an atom, and zero-order
 //!   bonds are rejected; RDKit omits untyped atoms, counts implicit
 //!   hydrogens, and rejects zero-order bonds only when it builds a bond term.
+//! - An atom whose label has no row takes a row of its element, where RDKit
+//!   leaves it untyped. Examples are the `Zn1+2` of `C[Zn]C`, the `S_6+6` of
+//!   SF6 and free metal ions. The row has the label's oxidation-state flag
+//!   if the element has such a row. Among those, it has the hybridization
+//!   digit nearest the atom's (`R` counts as 2, s as 0 and more than six
+//!   orbitals as 7); a tie goes to the first in table order. Rows that
+//!   typing never builds (`H_b`, `O_3_z`, `P_3+q`) are never taken. Angle
+//!   forms still follow the atom's hybridization, so `C[Zn]C` stays linear.
+//!   [`UffParameters::approximated_atoms`] lists these atoms if they have
+//!   bonds. [`UffError::UntypedAtoms`] remains for elements without a row:
+//!   atomic number 0 and beyond lawrencium.
+//! - Lawrencium's row is labelled `Lr6+3`, by its symbol. RDKit's table
+//!   keeps the old symbol, `Lw6+3`, so RDKit never types lawrencium.
 //! - Every pair of atoms that is not bonded or bonded to a common atom has a
 //!   van der Waals interaction, also across molecule instances. As in RDKit's
 //!   evaluation, a pair contributes only while it is within ten times its

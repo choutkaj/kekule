@@ -45,7 +45,8 @@ use crate::terms::{Angle, DefinitionTerms};
 /// - [`UffError::ImplicitHydrogens`] if an atom has implicit hydrogens.
 /// - [`UffError::UnsupportedBond`] for a zero-order bond, or a dative bond
 ///   that does not join exactly one metal.
-/// - [`UffError::UntypedAtoms`] if atoms have no UFF atom type.
+/// - [`UffError::UntypedAtoms`] if an atom's element has no row in the UFF
+///   parameter table.
 /// - [`UffError::Perception`] or [`UffError::Normalization`] if the
 ///   definition's chemistry cannot be prepared.
 pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffError> {
@@ -58,9 +59,11 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
     }
 
     let mut atom_types = vec![None; topology.atom_count()];
+    let mut approximated = vec![false; topology.atom_count()];
     let mut result = UffParameters {
         topology: topology.clone(),
         atom_types: Vec::new(),
+        approximated: Vec::new(),
         bonds: Vec::new(),
         angles: Vec::new(),
         torsions: Vec::new(),
@@ -76,6 +79,12 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
                 .atom_index(atom)
                 .expect("instance atoms belong to the topology");
             atom_types[index.index()] = Some(UffAtomType { parameters });
+        }
+        for &atom in &terms.approximated {
+            let index = topology
+                .atom_index(qualify(atom))
+                .expect("instance atoms belong to the topology");
+            approximated[index.index()] = true;
         }
         result.bonds.extend(terms.bonds.iter().map(|bond| UffBond {
             atoms: bond.atoms.map(qualify),
@@ -134,6 +143,12 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
     result.atom_types = atom_types
         .into_iter()
         .map(|t| t.expect("every topology atom belongs to an instance"))
+        .collect();
+    result.approximated = topology
+        .atom_ids()
+        .iter()
+        .zip(approximated)
+        .filter_map(|(&atom, approximate)| approximate.then_some(atom))
         .collect();
     Ok(result)
 }

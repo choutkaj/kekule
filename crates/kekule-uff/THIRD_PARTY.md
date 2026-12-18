@@ -9,8 +9,9 @@ material retains its own license; the package license does not relicense it.
   (commit `e74e7b0a5a2fc4e7f77c04ec26a61d4b8edbf22f`):
   * `Code/ForceField/UFF/Params.cpp`: the atomic parameter table
     (`defaultParamData`), transcribed in its row order and units into
-    `src/atom_types/table.rs`, and the bond-rest-length, force-constant and
-    torsion-barrier formulas;
+    `src/atom_types/table.rs` with lawrencium's row relabelled from `Lw6+3`
+    to `Lr6+3`, and the bond-rest-length, force-constant and torsion-barrier
+    formulas;
   * `Code/GraphMol/ForceFieldHelpers/UFF/AtomTyper.cpp`: atom labels,
     hybridization and oxidation-state rules, and the angle, torsion and
     inversion parameter rules;

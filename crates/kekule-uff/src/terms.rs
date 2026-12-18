@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use kekule::molecule::{AtomId, BondId, BondOrder, Molecule};
 use kekule::topology::MoleculeDefinitionId;
 
-use crate::atom_types::{lookup, AtomicParameters, ANGSTROM, KCAL};
+use crate::atom_types::{lookup, nearest, AtomicParameters, ANGSTROM, KCAL};
 use crate::error::{UffError, UntypedAtom};
 use crate::preparation::Prepared;
 use crate::typing::{AtomChemistry, Hybridization};
@@ -68,6 +68,9 @@ pub(crate) struct Inversion {
 #[derive(Debug)]
 pub(crate) struct DefinitionTerms {
     pub(crate) types: Vec<&'static AtomicParameters>,
+    /// Bonded atoms whose label has no row, typed by a row of their element,
+    /// in ID order.
+    pub(crate) approximated: Vec<AtomId>,
     pub(crate) bonds: Vec<Bond>,
     pub(crate) angles: Vec<Angle>,
     pub(crate) bipyramids: Vec<AtomId>,
@@ -87,15 +90,30 @@ impl DefinitionTerms {
         let chemistry = AtomChemistry::new(&prepared);
         let molecule = prepared.molecule;
         let mut types = Vec::with_capacity(molecule.atom_count());
+        let mut approximated = Vec::new();
         let mut untyped = Vec::new();
         for atom in molecule.atom_ids() {
             let label = &chemistry.labels[atom.index()];
-            match lookup(label) {
-                Some(row) => types.push(row),
-                None => untyped.push(UntypedAtom {
+            if let Some(row) = lookup(label) {
+                types.push(row);
+            } else if let Some(row) = nearest(label, chemistry.hybridization[atom.index()].digit())
+            {
+                types.push(row);
+                // An atom bonded to nothing reads only van der Waals
+                // parameters, which every row of an element shares.
+                let bonded = molecule
+                    .neighbors(atom)
+                    .expect("atom IDs come from this molecule")
+                    .next()
+                    .is_some();
+                if bonded {
+                    approximated.push(atom);
+                }
+            } else {
+                untyped.push(UntypedAtom {
                     atom,
                     label: label.as_str().into(),
-                }),
+                });
             }
         }
         if !untyped.is_empty() {
@@ -127,6 +145,7 @@ impl DefinitionTerms {
             .collect();
         let mut terms = Self {
             types,
+            approximated,
             bonds: Vec::new(),
             angles: Vec::new(),
             bipyramids: Vec::new(),

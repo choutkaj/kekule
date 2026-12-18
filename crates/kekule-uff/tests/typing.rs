@@ -3,7 +3,9 @@
 //! Every expected label below was checked against RDKit Release_2026_03_3: on
 //! RDKit-embedded conformers of these molecules, both toolkits report equal
 //! van der Waals and bond-stretch parameters, energies and gradients, which
-//! fix the label of every atom.
+//! fix the label of every atom. The exceptions are atoms whose label has no
+//! row, which RDKit leaves untyped and this crate gives a row of their
+//! element, and lawrencium, which RDKit's table names `Lw`.
 
 use std::sync::Arc;
 
@@ -11,7 +13,7 @@ use kekule::math::Point3;
 use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{MoleculeDefinitionId, TopologyBuilder};
+use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};
 use kekule_uff::{UffError, UffParameters, UnsupportedBond};
 
@@ -54,7 +56,13 @@ fn heavy_labels(text: &str) -> Vec<&'static str> {
         labels[heavy..].iter().all(|&label| label == "H_"),
         "{labels:?}"
     );
+    // Every label below has a row of its own.
+    assert_eq!(parameters.approximated_atoms(), [], "{text}");
     labels[..heavy].to_vec()
+}
+
+fn instance_atom(instance: u32, atom: u32) -> InstanceAtomId {
+    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
 }
 
 #[test]
@@ -131,20 +139,100 @@ fn a_nitro_group_with_pentavalent_nitrogen_is_typed_charge_separated() {
 }
 
 #[test]
+fn labels_without_a_row_take_a_row_of_their_element() {
+    // (SMILES, the row atom 1 takes), with the label typing builds for it.
+    let cases = [
+        // Zn1+2: the only zinc row.
+        ("C[Zn]C", "Zn3+2"),
+        // S_6+6: the only sulfur row flagged +6.
+        ("FS(F)(F)(F)(F)F", "S_3+6"),
+        // Pt6+2: the only platinum row.
+        ("C[Pt]C", "Pt4+2"),
+        // Ti2+4: of Ti3+4 and Ti6+4, the digit nearest sp2.
+        ("C[Ti]C", "Ti3+4"),
+        // Gd5+3: the only gadolinium row.
+        ("C[Gd]C", "Gd6+3"),
+        // U_1+4: the only uranium row.
+        ("C[U]C", "U_6+4"),
+        // Xe5+4: the only xenon row.
+        ("F[Xe]F", "Xe4+4"),
+    ];
+    for (text, row) in cases {
+        let parameters = parameterize(vec![explicit(text)]).unwrap();
+        assert_eq!(parameters.atom_types()[1].label(), row, "{text}");
+        // Only the central atom's parameters are approximate.
+        assert_eq!(
+            parameters.approximated_atoms(),
+            [instance_atom(0, 1)],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn approximated_atoms_are_listed_in_dense_order() {
+    let parameters =
+        parameterize(vec![explicit("C[Zn]C"), explicit("CC"), explicit("C[Pt]C")]).unwrap();
+    assert_eq!(
+        parameters.approximated_atoms(),
+        [instance_atom(0, 1), instance_atom(2, 1)]
+    );
+}
+
+#[test]
+fn free_ions_take_their_elements_row_without_being_approximated() {
+    // (SMILES, row, van der Waals distance in Å, depth in kcal/mol)
+    let cases = [
+        ("[Zn+2]", "Zn3+2", 2.763, 0.124),
+        ("[Ca+2]", "Ca6+2", 3.399, 0.238),
+        ("[Fe+2]", "Fe3+2", 2.912, 0.013),
+        ("[Mn+2]", "Mn6+2", 2.961, 0.013),
+        ("[Gd+3]", "Gd6+3", 3.368, 0.009),
+    ];
+    for (text, row, distance, depth) in cases {
+        let parameters = parameterize(vec![explicit(text)]).unwrap();
+        let kind = parameters.atom_types()[0];
+        assert_eq!(kind.label(), row, "{text}");
+        assert_eq!(kind.vdw_distance().into_value(), distance * 0.1, "{text}");
+        assert_eq!(kind.vdw_depth().into_value(), depth * 4.184, "{text}");
+        // A free ion reads only van der Waals parameters, which every row
+        // of its element shares.
+        assert_eq!(parameters.approximated_atoms(), [], "{text}");
+    }
+    // A ligand beside its ion.
+    let parameters = parameterize(vec![explicit("CC(=O)[O-]"), explicit("[Zn+2]")]).unwrap();
+    assert_eq!(parameters.atom_types().last().unwrap().label(), "Zn3+2");
+    assert_eq!(parameters.approximated_atoms(), []);
+}
+
+#[test]
+fn lawrencium_takes_its_row() {
+    for text in ["[Lr]", "[Lr+3]"] {
+        let parameters = parameterize(vec![explicit(text)]).unwrap();
+        let kind = parameters.atom_types()[0];
+        assert_eq!(kind.label(), "Lr6+3", "{text}");
+        assert_eq!(kind.vdw_distance().into_value(), 3.236 * 0.1, "{text}");
+        assert_eq!(kind.vdw_depth().into_value(), 0.011 * 4.184, "{text}");
+    }
+    // Six bonds build the row's own label.
+    let parameters = parameterize(vec![explicit("F[Lr](F)(F)(F)(F)F")]).unwrap();
+    assert_eq!(parameters.atom_types()[1].label(), "Lr6+3");
+    assert_eq!(parameters.approximated_atoms(), []);
+}
+
+#[test]
 fn every_untyped_atom_is_named_with_its_label() {
-    let error = parameterize(vec![explicit("CC"), explicit("FS(F)(F)(F)(F)F")]).unwrap_err();
+    // Rutherfordium (Z = 104) is beyond the table.
+    let error = parameterize(vec![explicit("CC"), explicit("C[Rf]C")]).unwrap_err();
     let UffError::UntypedAtoms { atoms, .. } = &error else {
         panic!("{error:?}");
     };
     assert_eq!(error.definition(), MoleculeDefinitionId::new(1));
     assert_eq!(atoms.len(), 1);
-    assert_eq!(
-        (atoms[0].atom(), atoms[0].label()),
-        (AtomId::new(1), "S_6+6")
-    );
+    assert_eq!((atoms[0].atom(), atoms[0].label()), (AtomId::new(1), "Rf1"));
     assert_eq!(
         error.to_string(),
-        "Atom 1 of definition 1 has no UFF atom type for \"S_6+6\"."
+        "Atom 1 of definition 1 has no UFF atom type for \"Rf1\"."
     );
 }
 

@@ -1,6 +1,8 @@
 // Transcribed mechanically from `defaultParamData` in RDKit Release_2026_03_3
 // Code/ForceField/UFF/Params.cpp, in its row order and RDKit's units (Å,
-// degrees, kcal/mol). BSD 3-Clause; see THIRD_PARTY.md and data/LICENSE-rdkit.
+// degrees, kcal/mol). Lawrencium's row is labelled `Lr6+3`, by its symbol,
+// where RDKit keeps the old `Lw6+3`. BSD 3-Clause; see THIRD_PARTY.md and
+// data/LICENSE-rdkit.
 
 use super::AtomicParameters;
 
@@ -134,5 +136,5 @@ pub(super) static TABLE: [AtomicParameters; 127] = [
     AtomicParameters { label: "Fm6+3", r1: 1.712, theta0: 90.0, x1: 3.286, d1: 0.012, z1: 3.9, v1: 0.0, u1: 0.0, xi: 3.4 },
     AtomicParameters { label: "Md6+3", r1: 1.689, theta0: 90.0, x1: 3.274, d1: 0.011, z1: 3.9, v1: 0.0, u1: 0.0, xi: 3.47 },
     AtomicParameters { label: "No6+3", r1: 1.679, theta0: 90.0, x1: 3.248, d1: 0.011, z1: 3.9, v1: 0.0, u1: 0.0, xi: 3.475 },
-    AtomicParameters { label: "Lw6+3", r1: 1.698, theta0: 90.0, x1: 3.236, d1: 0.011, z1: 3.9, v1: 0.0, u1: 0.0, xi: 3.5 },
+    AtomicParameters { label: "Lr6+3", r1: 1.698, theta0: 90.0, x1: 3.236, d1: 0.011, z1: 3.9, v1: 0.0, u1: 0.0, xi: 3.5 },
 ];

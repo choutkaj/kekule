@@ -43,6 +43,60 @@ pub(crate) fn lookup(label: &str) -> Option<&'static AtomicParameters> {
     table::TABLE.iter().find(|row| row.label == label)
 }
 
+/// The parts of a label: the element, padded to two characters, the
+/// hybridization character and the oxidation-state flag, such as `S_`, `3`
+/// and `+6` for `S_3+6`. `None` for rows RDKit's typing never builds:
+/// `H_b`, `O_3_z` and `P_3+q`.
+fn parts(label: &str) -> Option<(&str, Option<char>, Option<&str>)> {
+    let element = label.get(..2)?;
+    let mut rest = &label[2..];
+    let hybridization = rest.chars().next().filter(|c| matches!(c, '1'..='6' | 'R'));
+    if hybridization.is_some() {
+        rest = &rest[1..];
+    }
+    let flag = match rest {
+        "" => None,
+        flag if flag.len() > 1
+            && flag.starts_with('+')
+            && flag[1..].bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            Some(flag)
+        }
+        _ => return None,
+    };
+    Some((element, hybridization, flag))
+}
+
+/// A hybridization as a label digit: `R` is a conjugated sp2 atom, `4` a
+/// square-planar one, and a row without a digit belongs to an element with
+/// no other row.
+fn digit(hybridization: Option<char>) -> i32 {
+    match hybridization {
+        Some('R') => 2,
+        Some(c) => c.to_digit(10).map_or(0, |d| d as i32),
+        None => 0,
+    }
+}
+
+/// The row of an atom whose label has no row of its own: the row of the same
+/// element with the label's oxidation-state flag if there is one, then the
+/// one whose hybridization digit is nearest `perceived`, then the first in
+/// table order. `None` if the element has no row.
+pub(crate) fn nearest(label: &str, perceived: i32) -> Option<&'static AtomicParameters> {
+    let (element, _, flag) = parts(label)?;
+    let candidates = || {
+        table::TABLE.iter().filter_map(move |row| {
+            let (row_element, hybridization, row_flag) = parts(row.label)?;
+            (row_element == element).then_some((row, hybridization, row_flag))
+        })
+    };
+    let same_flag = candidates().any(|(_, _, row_flag)| row_flag == flag);
+    candidates()
+        .filter(|&(_, _, row_flag)| !same_flag || row_flag == flag)
+        .min_by_key(|&(_, hybridization, _)| (digit(hybridization) - perceived).abs())
+        .map(|(row, _, _)| row)
+}
+
 /// A UFF atom type: a row of the parameter table that atom typing assigned.
 ///
 /// Labels follow UFF's convention: the element symbol padded with `_` to two

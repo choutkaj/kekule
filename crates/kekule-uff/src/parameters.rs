@@ -167,6 +167,7 @@ impl UffInversion {
 pub struct UffParameters {
     pub(crate) topology: Arc<Topology>,
     pub(crate) atom_types: Vec<UffAtomType>,
+    pub(crate) approximated: Vec<InstanceAtomId>,
     pub(crate) bonds: Vec<UffBond>,
     pub(crate) angles: Vec<UffAngle>,
     pub(crate) torsions: Vec<UffTorsion>,
@@ -189,6 +190,20 @@ impl UffParameters {
     /// One atom type per topology atom, in dense atom order.
     pub fn atom_types(&self) -> &[UffAtomType] {
         &self.atom_types
+    }
+
+    /// The atoms whose parameters are approximate, in dense atom order.
+    ///
+    /// RDKit's typing builds a label for each atom from its element,
+    /// hybridization and oxidation state. When the table has no row for that
+    /// label, as for the two-coordinate zinc of `C[Zn]C` or the sulfur of
+    /// SF6, the atom takes a row of its element (see the crate docs), whose
+    /// radius, natural angle, electronegativity and torsion constants were
+    /// fitted to another coordination. Atoms bonded to nothing, such as free
+    /// metal ions, are not listed: they read only van der Waals parameters,
+    /// which every row of an element shares.
+    pub fn approximated_atoms(&self) -> &[InstanceAtomId] {
+        &self.approximated
     }
 
     /// One bond stretch per bond.
