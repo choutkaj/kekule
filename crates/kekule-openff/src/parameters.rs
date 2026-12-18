@@ -1,4 +1,5 @@
 use kekule::{
+    charges::{ChargeError, PartialCharges},
     molecule::AtomId,
     topology::{InstanceAtomId, Topology},
     units::Quantity,
@@ -400,6 +401,46 @@ impl ParameterizedTopology {
     /// One source per molecule instance, in topology instance order.
     pub fn charge_sources(&self) -> &[crate::ChargeSource] {
         &self.charge_sources
+    }
+
+    /// The charges as Kekule [`PartialCharges`], checked against the charge
+    /// contract: one finite charge per atom, each instance summing to its
+    /// formal charge within
+    /// [`CHARGE_SUM_TOLERANCE`](kekule::charges::CHARGE_SUM_TOLERANCE).
+    ///
+    /// Each instance's origin is named `openff.library` for library charges,
+    /// with the instance's [`ChargeSource`](crate::ChargeSource) as its
+    /// detail, or `openff.nagl` for NAGL charges, with a
+    /// [`kekule_nagl::NaglOrigin`] as its detail.
+    ///
+    /// ```
+    /// use kekule::smiles;
+    /// use kekule_openff::{ChargeMethod, ChargeSource, ForceField};
+    ///
+    /// let rosemary = ForceField::rosemary()?;
+    /// let sodium = smiles::to_topology("[Na+]")?;
+    /// let parameters = rosemary.parameterize(sodium, ChargeMethod::LibraryOnly)?;
+    /// let charges = parameters.to_partial_charges()?;
+    /// assert_eq!(charges.charges().value(), &[1.0]);
+    /// let origin = &charges.origins()[0];
+    /// assert_eq!(origin.model().as_str(), "openff.library");
+    /// assert!(matches!(origin.detail::<ChargeSource>(), Some(ChargeSource::Library { .. })));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ChargeError::Sum`] only if summing an instance's library charges in
+    /// topology order rounds them just past the tolerance, which
+    /// parameterization's own 1e-6 e check of the definition allowed;
+    /// parameterization already checks every other rule.
+    pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
+        let origins = self
+            .charge_sources
+            .iter()
+            .map(crate::ChargeSource::to_origin)
+            .collect();
+        PartialCharges::from_instances(Arc::clone(&self.topology), self.charges.clone(), origins)
     }
 
     /// Scaled nonbonded pairs at graph distance 1, 2 or 3 within each instance;

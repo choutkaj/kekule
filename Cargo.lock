@@ -123,17 +123,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "kekule-nagl"
+version = "0.5.0"
+dependencies = [
+ "flate2",
+ "kekule",
+ "kekule-openff-ash",
+ "ndarray",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "kekule-openff"
 version = "0.5.0"
 dependencies = [
  "flate2",
  "kekule",
  "kekule-mm",
- "kekule-openff-ash",
+ "kekule-nagl",
  "kekule-potentials",
- "ndarray",
  "roxmltree",
- "serde",
  "serde_json",
  "sha2",
 ]

@@ -3,7 +3,8 @@
 //! Run with `[SMILES] [--model MODEL_DIRECTORY]`; the SMILES defaults to
 //! ethanol, and `--model` loads an exported bundle instead of Ash.
 use kekule::smiles;
-use kekule_openff::{ForceField, NaglModel};
+use kekule_nagl::NaglModel;
+use kekule_openff::ForceField;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage = "usage: parameterize [SMILES] [--model MODEL_DIRECTORY]";

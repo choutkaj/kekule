@@ -21,8 +21,9 @@ use crate::{
 /// with `j > i`, sorted by `j`; an exclusion has both scales zero.
 ///
 /// [`MmSystemBuilder::build`] computes it once from the exclusions and scaled
-/// pairs; [`MmSystem::clone`](Clone::clone) and [`MmSystem::with_charges`]
-/// carry it unchanged.
+/// pairs; [`MmSystem::clone`](Clone::clone), [`MmSystem::with_charges`] and
+/// [`MmSystem::with_electrostatics`] carry it unchanged, since they change
+/// neither list.
 pub(crate) type PairTable = Vec<Vec<(usize, f64, f64)>>;
 
 /// Sigma, epsilon and mixing as given to the builder.
@@ -202,6 +203,72 @@ impl MmSystem {
     pub fn with_charges(mut self, charges: Quantity<Vec<f64>>) -> Result<Self, MmSystemError> {
         if self.charges.is_none() {
             return Err(MmSystemError::NoElectrostatics);
+        }
+        self.charges = Some(checked_charges(self.topology.atom_count(), charges)?);
+        Ok(self)
+    }
+
+    /// Adds vacuum Coulomb electrostatics with these partial charges, in
+    /// dense topology atom order, to a system built without charges.
+    ///
+    /// The pair lists stay as they are: an
+    /// [exclusion](Self::exclusions) has no Coulomb interaction, a
+    /// [scaled pair](Self::scaled_pairs) keeps its electrostatics scale, and
+    /// every other pair interacts with scale 1, unscreened and without a
+    /// cutoff. [`MmPotential`](crate::MmPotential) then reports the
+    /// electrostatics component. A scaled pair whose electrostatics scale is
+    /// 0 stays without Coulomb interaction: to change any pair's scale, or to
+    /// scale 1-4 pairs, rebuild the system with [`MmSystemBuilder`] and list
+    /// them as [`ScaledPair`]s.
+    ///
+    /// The charges may come from any `kekule::charges::ChargeModel`, as
+    /// [`PartialCharges::to_quantity`](kekule::charges::PartialCharges::to_quantity)
+    /// returns them. Charges are not checked against formal charges.
+    ///
+    /// A force field that defines no electrostatics, such as UFF, is not
+    /// validated with any charge model: pairing it with one, for example
+    /// Gasteiger charges, is the caller's choice. RDKit's UFF has no
+    /// electrostatics, and the UFF paper pairs the force field with QEq
+    /// charges, not Gasteiger's.
+    ///
+    /// ```
+    /// use kekule::math::Point3;
+    /// use kekule::smiles;
+    /// use kekule::structure::{Positions, Structure};
+    /// use kekule::topology::TopologyAtomIndex;
+    /// use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
+    /// use kekule_mm::{MmPotential, MmSystem};
+    /// use kekule_potentials::{ComponentKey, Potential};
+    ///
+    /// // Two ions 1 nm apart, with no terms of their own.
+    /// let topology = smiles::to_topology("[Na+].[Cl-]")?;
+    /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
+    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let system = MmSystem::builder(structure.shared_topology())
+    ///     .build()?
+    ///     .with_electrostatics(Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE))?;
+    /// let potential = MmPotential::new(system);
+    /// let energy = potential.energy(structure.as_structure_view())?;
+    /// let coulomb = energy.component(&ComponentKey::ELECTROSTATICS).unwrap();
+    /// // -k_e e^2 / (1 nm), with k_e = 138.935... kJ nm / (mol e^2).
+    /// assert!((coulomb.into_value() + 138.935).abs() < 1e-3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// - [`MmSystemError::ElectrostaticsPresent`] if the system already has
+    ///   charges; replace them with [`Self::with_charges`].
+    /// - [`MmSystemError::Unit`] if `charges` are not charges.
+    /// - [`MmSystemError::ParameterCountMismatch`] unless there is one per
+    ///   atom.
+    /// - [`MmSystemError::InvalidParameter`] for a charge that is not finite.
+    pub fn with_electrostatics(
+        mut self,
+        charges: Quantity<Vec<f64>>,
+    ) -> Result<Self, MmSystemError> {
+        if self.charges.is_some() {
+            return Err(MmSystemError::ElectrostaticsPresent);
         }
         self.charges = Some(checked_charges(self.topology.atom_count(), charges)?);
         Ok(self)

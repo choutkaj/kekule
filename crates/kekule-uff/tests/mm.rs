@@ -485,6 +485,59 @@ fn potentials_are_shareable_trait_objects() {
 }
 
 #[test]
+fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
+    use kekule::charges::{self, Gasteiger};
+
+    // The Coulomb constant in kJ nm / (mol e^2), as CODATA 2018 gives it.
+    const COULOMB: f64 = 138.935_457_644_381_98;
+    let topology = topology(2);
+    let structure = structure(&topology);
+    let parameters = parameterize(&structure);
+    let q = charges::assign(&Gasteiger::default(), Arc::clone(&topology)).unwrap();
+    let plain = parameters.to_mm_system().unwrap();
+    let system = plain.clone().with_electrostatics(q.to_quantity()).unwrap();
+    assert_eq!(system.exclusions(), plain.exclusions());
+    assert!(system.scaled_pairs().is_empty());
+    let potential = MmPotential::new(system.clone());
+    assert_eq!(potential.component_keys().len(), 6);
+    let energy = potential.energy(structure.as_structure_view()).unwrap();
+
+    let excluded: std::collections::BTreeSet<_> = system
+        .exclusions()
+        .iter()
+        .map(|pair| (pair[0].index(), pair[1].index()))
+        .collect();
+    let points = structure.positions().values().into_value();
+    let q = q.charges().into_value();
+    let mut expected = 0.0;
+    let mut pairs = 0;
+    for i in 0..topology.atom_count() {
+        for j in i + 1..topology.atom_count() {
+            if excluded.contains(&(i, j)) {
+                continue;
+            }
+            pairs += 1;
+            expected += COULOMB * q[i] * q[j] / norm(sub(points[i], points[j]));
+        }
+    }
+    // Each acetaldehyde has 21 pairs, of which 6 bonds and 9 angles are
+    // excluded, and the two instances share 49 pairs.
+    assert_eq!(pairs, 2 * (21 - 15) + 49);
+    let actual = energy
+        .component(&ComponentKey::ELECTROSTATICS)
+        .unwrap()
+        .into_value();
+    assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");
+    // The other components are those of the system without charges.
+    let neutral = MmPotential::new(plain)
+        .energy(structure.as_structure_view())
+        .unwrap();
+    for key in &potential.component_keys()[..5] {
+        assert_eq!(energy.component(key), neutral.component(key));
+    }
+}
+
+#[test]
 fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     // Two hydrogen molecules side by side; UFF's H_ minimum distance is
     // 0.2886 nm, so pairs interact up to 2.886 nm.

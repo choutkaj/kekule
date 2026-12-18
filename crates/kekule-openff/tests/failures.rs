@@ -1,5 +1,5 @@
-//! Failures name every atom they concern, and the charge model's element
-//! domain is readable before parameterizing.
+//! Failures name every atom they concern, including the charge model's
+//! failures, which keep their kind and detail.
 
 use kekule::molecule::{AtomId, Molecule};
 use kekule::smiles;
@@ -25,33 +25,36 @@ fn ids(indices: &[u32]) -> Vec<AtomId> {
 
 #[test]
 #[cfg(feature = "ash")]
-fn elements_outside_the_charge_model_name_every_such_atom() {
-    use kekule::molecule::Element;
-
-    let ash = kekule_openff::NaglModel::ash().unwrap();
-    let magnesium = Element::from_symbol("Mg").unwrap();
+fn charge_model_failures_keep_their_kind_detail_and_atoms() {
+    let ash = kekule_nagl::NaglModel::ash().unwrap();
     // H0 Mg1 O2 Mg3 H4
-    let error = ash
-        .assign_charges(&molecule("[H][Mg]O[Mg][H]"))
-        .unwrap_err();
+    let magnesium = molecule("[H][Mg]O[Mg][H]");
+    let nagl = ash.assign_charges(&magnesium).unwrap_err();
+    let error = kekule_openff::Error::from(nagl.clone());
     assert_eq!(error.kind(), ErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), ids(&[1, 3]));
+    assert_eq!(error.to_string(), nagl.to_string());
     assert_eq!(
         error.to_string(),
         "The NAGL model does not support element Mg of atoms 1 and 3."
     );
-    assert!(!ash.supports_element(magnesium));
-
-    let elements = ash.elements();
-    for symbol in ["H", "C", "N", "O", "F", "P", "S", "Cl", "Br", "I"] {
-        let element = Element::from_symbol(symbol).unwrap();
-        assert!(elements.contains(&element), "{symbol}");
-        assert!(ash.supports_element(element));
-    }
-    assert!(!elements.contains(&magnesium));
-    assert!(elements
-        .windows(2)
-        .all(|w| w[0].atomic_number() < w[1].atomic_number()));
+    assert!(error.path().is_none() && error.get_ref().is_none());
+    // A file failure keeps its path and its I/O source.
+    let directory = std::env::temp_dir().join("kekule-openff-no-such-bundle");
+    let nagl = kekule_nagl::NaglModel::load(&directory).unwrap_err();
+    let error = kekule_openff::Error::from(nagl.clone());
+    assert_eq!(error.kind(), ErrorKind::Io);
+    assert_eq!(error.path(), nagl.path());
+    assert_eq!(error.to_string(), nagl.to_string());
+    assert!(error
+        .get_ref()
+        .unwrap()
+        .downcast_ref::<std::io::Error>()
+        .is_some());
+    assert_eq!(
+        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        kekule::diagnostics::ErrorChain::new(&nagl).to_string()
+    );
 }
 
 #[test]
@@ -70,7 +73,7 @@ fn system_failures_name_atoms_of_the_failing_definition() {
     builder.add_instance(water).unwrap();
     builder.add_instance(magnesium).unwrap();
     let topology = Arc::new(builder.build().unwrap());
-    let ash = kekule_openff::NaglModel::ash().unwrap();
+    let ash = kekule_nagl::NaglModel::ash().unwrap();
     let error = ForceField::rosemary()
         .unwrap()
         .parameterize(topology, &ash)

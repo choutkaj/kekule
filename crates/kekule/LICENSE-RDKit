@@ -4,12 +4,14 @@ Copyright (c) 2006-2015, Rational Discovery LLC, Greg Landrum, and Julie Penzott
 All rights reserved.
 
 Adapted resonance search: Copyright (C) 2015 Paolo Tosco.
-Adapted conjugation perception: Copyright (C) 2001-2024 Greg Landrum and
-other RDKit contributors.
+Adapted conjugation and hybridization perception: Copyright (C) 2001-2024
+Greg Landrum and other RDKit contributors.
 Adapted aromatic seed preparation: Copyright (C) 2001-2021 Greg Landrum and
 other RDKit contributors.
 Adapted canonical partition refinement: Copyright (C) 2014 Greg Landrum,
 adapted from pseudo-code by Roger Sayle.
+Adapted Gasteiger charges and their parameters: Copyright Greg Landrum,
+Rational Discovery LLC and other RDKit contributors.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

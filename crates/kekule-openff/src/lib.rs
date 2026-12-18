@@ -1,14 +1,16 @@
 //! SMIRNOFF parameter assignment and NAGL partial charges for Kekule.
 //!
 //! [`ForceField::rosemary`] compiles the bundled Rosemary force field, and
-//! `NaglModel::ash` (default `ash` feature) loads the bundled Ash charge model it requires, so a
-//! complete OpenFF parameterization needs no external files.
+//! `kekule_nagl::NaglModel::ash` (default `ash` feature) loads the bundled
+//! Ash charge model it requires, so a complete OpenFF parameterization needs
+//! no external files.
 #![cfg_attr(
     feature = "ash",
     doc = r#"
 ```
 use kekule::smiles;
-use kekule_openff::{ForceField, NaglModel};
+use kekule_nagl::NaglModel;
+use kekule_openff::ForceField;
 
 let mut molecule = smiles::to_molecules("CCO")?.remove(0);
 molecule.perceive()?;
@@ -39,33 +41,35 @@ assert_eq!(parameters.charges().value().len(), atoms);
 //!
 //! [`ForceField::from_file`] and [`ForceField::from_offxml`] compile custom
 //! rules within the supported SMIRNOFF subset, [`ForceField::append`] composes
-//! compatible rule sets, and [`NaglModel::load`] loads another exported model
-//! bundle, whose identity must match the force field's NAGLCharges handler.
-//! Every failure is an [`Error`] with a stable [`ErrorKind`]. See `CONTRACT.md`
-//! for the supported subset, assignment semantics, and validation record.
+//! compatible rule sets, and [`kekule_nagl::NaglModel::load`] loads another
+//! exported model bundle, whose identity must match the force field's
+//! NAGLCharges handler. [`ParameterizedTopology::to_partial_charges`] checks
+//! the assigned charges against Kekule's charge contract. Every failure is
+//! an [`Error`] with a stable [`ErrorKind`]. See `CONTRACT.md` for the
+//! supported subset, assignment semantics, and validation record.
 //!
-//! The bundled Ash weights are CC BY 4.0 (see the `kekule-openff-ash` crate);
+//! The NAGL models live in `kekule-nagl`, which this crate depends on. The
+//! bundled Ash weights are CC BY 4.0 (see the `kekule-openff-ash` crate);
 //! disable the default `ash` feature to load models only from files.
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(rustdoc::broken_intra_doc_links)]
 
 mod assignment;
+mod charges;
 mod error;
-mod identity;
 #[cfg(feature = "mm")]
 mod mm;
-mod nagl;
 mod offxml;
 mod parameters;
 mod preparation;
 
 pub use assignment::ChargeMethod;
+pub use charges::ChargeSource;
 pub use error::{Error, ErrorKind};
 #[cfg(feature = "mm")]
 #[cfg_attr(docsrs, doc(cfg(feature = "mm")))]
 pub use mm::MmConversionError;
-pub use nagl::{ChargeAssignment, ChargeSource, ModelIdentity, NaglModel};
 pub use offxml::ForceField;
 pub use parameters::{
     AngleParameter, BondParameter, ConstraintParameter, ElectrostaticsMethod, MoleculeLabels,
@@ -73,6 +77,7 @@ pub use parameters::{
     ParameterizedTopology, TorsionParameter, TorsionTerm, VdwMethod, VdwParameter,
 };
 
+pub(crate) use charges::ChargeAssignment;
 pub(crate) use error::Result;
 pub(crate) use preparation::explicit;
 

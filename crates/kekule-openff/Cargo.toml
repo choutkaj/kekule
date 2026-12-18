@@ -6,12 +6,12 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/kekule-openff"
-# Also ships ports of RDKit (BSD-3-Clause) and openff-nagl (MIT) and the
-# CC BY 4.0 Rosemary force field; see THIRD_PARTY.md and data/LICENSE-*.
-license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND MIT AND CC-BY-4.0"
+# Also ships a port of RDKit (BSD-3-Clause) and the CC BY 4.0 Rosemary force
+# field; see THIRD_PARTY.md and data/LICENSE-*.
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND CC-BY-4.0"
 keywords.workspace = true
 categories.workspace = true
-description = "SMIRNOFF parameter assignment and native NAGL inference for Kekule."
+description = "SMIRNOFF parameter assignment for Kekule, with NAGL charges from kekule-nagl."
 readme = "README.md"
 # Integration tests (tests/*.rs) are not shipped. The reference fixtures are
 # compiled into the unit tests in src/, so `cargo test` works from the package.
@@ -36,26 +36,24 @@ workspace = true
 
 [features]
 default = ["ash", "mm"]
-# Bundles the Ash charge model required by the Rosemary preset (about 10 MB).
-ash = ["dep:kekule-openff-ash", "dep:flate2"]
+# Bundles the Ash charge model required by the Rosemary preset (about 10 MB),
+# as `kekule_nagl::NaglModel::ash`.
+ash = ["kekule-nagl/ash"]
 # Lowers parameterizations to a `kekule-mm` system
 # (`ParameterizedTopology::to_mm_system`).
 mm = ["dep:kekule-mm"]
 
 [dependencies]
 kekule.workspace = true
-kekule-openff-ash = { workspace = true, optional = true }
+kekule-nagl.workspace = true
 kekule-mm = { workspace = true, optional = true }
-flate2 = { workspace = true, optional = true }
 roxmltree = "0.20"
-serde = { version = "1", features = ["derive"] }
-serde_json.workspace = true
-sha2.workspace = true
-ndarray = "0.16"
 
 [dev-dependencies]
 flate2.workspace = true
 kekule-potentials.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 
 [[example]]
 name = "parameterize"

@@ -10,6 +10,8 @@ mod cumulene_stereo;
 mod descriptors;
 mod editor;
 mod enhanced_stereo;
+mod gasteiger;
+mod hybridization;
 mod hydrogens;
 mod identity;
 mod resonance;

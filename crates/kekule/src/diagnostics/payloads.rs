@@ -62,6 +62,8 @@ pub enum Countable {
     VdwParameter,
     /// Atomic masses, one per atom.
     Mass,
+    /// Origins of partial charges, one per molecule instance.
+    ChargeOrigin,
 }
 
 impl Countable {
@@ -93,6 +95,7 @@ impl Countable {
             Self::PartialCharge => "partial charge",
             Self::VdwParameter => "vdW parameter",
             Self::Mass => "mass",
+            Self::ChargeOrigin => "charge origin",
         }
     }
 
@@ -124,6 +127,7 @@ impl Countable {
             Self::PartialCharge => "partial charges",
             Self::VdwParameter => "vdW parameters",
             Self::Mass => "masses",
+            Self::ChargeOrigin => "charge origins",
         }
     }
 
