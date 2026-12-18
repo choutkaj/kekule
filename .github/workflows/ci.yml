@@ -51,23 +51,22 @@ jobs:
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
       # Each optional feature set of the force-field crates. The all-features
       # runs above cover the defaults, which enable every feature; the
-      # `openff`-only runs cover kekule-potentials with OpenFF but without the
-      # Ash model, and the `uff`-only runs cover it without OpenFF.
-      - run: cargo clippy -p kekule-potentials --all-targets --no-default-features --locked -- -D warnings
+      # no-default-features runs cover each crate without `kekule-mm`, the
+      # `mm`-only runs cover OpenFF lowering without the Ash model, and the
+      # `ash`-only run compiles the Ash model without the lowering.
       - run: cargo clippy -p kekule-openff --all-targets --no-default-features --locked -- -D warnings
-      - run: cargo test -p kekule-potentials --no-default-features --locked
       - run: cargo test -p kekule-openff --no-default-features --locked
-      - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-potentials --no-default-features --no-deps --locked
       - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-openff --no-default-features --no-deps --locked
-      - run: cargo clippy -p kekule-potentials --all-targets --no-default-features --features openff --locked -- -D warnings
-      - run: cargo test -p kekule-potentials --no-default-features --features openff --locked
-      - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-potentials --no-default-features --features openff --no-deps --locked
-      - run: cargo clippy -p kekule-potentials --all-targets --no-default-features --features uff --locked -- -D warnings
-      - run: cargo test -p kekule-potentials --no-default-features --features uff --locked
-      - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-potentials --no-default-features --features uff --no-deps --locked
+      - run: cargo clippy -p kekule-openff --all-targets --no-default-features --features mm --locked -- -D warnings
+      - run: cargo test -p kekule-openff --no-default-features --features mm --locked
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-openff --no-default-features --features mm --no-deps --locked
+      - run: cargo clippy -p kekule-openff --all-targets --no-default-features --features ash --locked -- -D warnings
+      - run: cargo clippy -p kekule-uff --all-targets --no-default-features --locked -- -D warnings
+      - run: cargo test -p kekule-uff --no-default-features --locked
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-uff --no-default-features --no-deps --locked
       - name: Check packaged license copies
         run: |
-          for package in kekule kekule-potentials kekule-openff kekule-openff-ash kekule-uff; do
+          for package in kekule kekule-potentials kekule-mm kekule-openff kekule-openff-ash kekule-uff; do
             cmp LICENSE-APACHE "crates/$package/LICENSE-APACHE"
             cmp LICENSE-MIT "crates/$package/LICENSE-MIT"
           done
@@ -121,7 +120,7 @@ jobs:
       # it is published.
       - uses: obi1kenobi/cargo-semver-checks-action@v2
         with:
-          exclude: kekule-uff
+          exclude: kekule-uff,kekule-mm
 
   windows:
     name: Windows checks
@@ -134,7 +133,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --workspace --all-features --locked
-      - run: cargo test -p kekule-potentials --no-default-features --locked
       - run: python -m unittest discover -s benchmarks/tests -p "test_*.py"
 
   fuzz-smoke:

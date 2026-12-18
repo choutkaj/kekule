@@ -60,6 +60,8 @@ pub enum Countable {
     PartialCharge,
     /// Van der Waals parameters, one per atom.
     VdwParameter,
+    /// Atomic masses, one per atom.
+    Mass,
 }
 
 impl Countable {
@@ -90,6 +92,7 @@ impl Countable {
             Self::Gradient => "gradient",
             Self::PartialCharge => "partial charge",
             Self::VdwParameter => "vdW parameter",
+            Self::Mass => "mass",
         }
     }
 
@@ -120,6 +123,7 @@ impl Countable {
             Self::Gradient => "gradients",
             Self::PartialCharge => "partial charges",
             Self::VdwParameter => "vdW parameters",
+            Self::Mass => "masses",
         }
     }
 

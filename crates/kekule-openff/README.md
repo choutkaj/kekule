@@ -25,7 +25,7 @@ Systems are parameterized from a shared topology with
 There is no molecule size limit. Custom OFFXML within the supported SMIRNOFF
 subset and other exported NAGL bundles are supported; see
 [CONTRACT.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-openff/CONTRACT.md) for the supported subset, assignment semantics, error
-kinds, and validation record. Energies and gradients live in `kekule-potentials`.
+kinds, and validation record. With the default `mm` feature, `ParameterizedTopology::to_mm_system` lowers a result to a `kekule-mm` system, whose `MmPotential` evaluates energies and gradients for minimization with `kekule-potentials`.
 
 The Rosemary force field and the Ash model are licensed under CC BY 4.0; see
 [THIRD_PARTY.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-openff/THIRD_PARTY.md). The crate is pure Rust; the Rust code is

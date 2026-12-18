@@ -9,7 +9,7 @@ use std::sync::Arc;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, Topology, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};
-use kekule_potentials::uff::UffPotential;
+use kekule_mm::MmPotential;
 use kekule_potentials::ComponentKey;
 use serde_json::json;
 
@@ -80,7 +80,10 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
         ]));
     }
 
-    let potential = UffPotential::new(&parameters);
+    let system = parameters
+        .to_mm_system()
+        .map_err(|e| Failure::new("uff", e))?;
+    let potential = MmPotential::new(system);
     let evaluation =
         kekule_potentials::Potential::evaluate(&potential, structure.as_structure_view())
             .map_err(|e| Failure::new("uff", e))?;

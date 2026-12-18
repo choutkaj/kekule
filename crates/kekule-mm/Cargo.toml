@@ -1,0 +1,27 @@
+[package]
+name = "kekule-mm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-mm"
+license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "Molecular-mechanics systems of Kekule topologies, with their energies and gradients."
+publish = true
+# Integration tests (tests/) are not shipped.
+include = ["/src/**", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+# Never depends, not even for tests, on a force-field crate: they depend on it.
+[dependencies]
+kekule.workspace = true
+kekule-potentials.workspace = true

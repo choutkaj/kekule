@@ -35,13 +35,17 @@ rustdoc-args = ["--cfg", "docsrs"]
 workspace = true
 
 [features]
-default = ["ash"]
+default = ["ash", "mm"]
 # Bundles the Ash charge model required by the Rosemary preset (about 10 MB).
 ash = ["dep:kekule-openff-ash", "dep:flate2"]
+# Lowers parameterizations to a `kekule-mm` system
+# (`ParameterizedTopology::to_mm_system`).
+mm = ["dep:kekule-mm"]
 
 [dependencies]
 kekule.workspace = true
 kekule-openff-ash = { workspace = true, optional = true }
+kekule-mm = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
@@ -51,7 +55,16 @@ ndarray = "0.16"
 
 [dev-dependencies]
 flate2.workspace = true
+kekule-potentials.workspace = true
 
 [[example]]
 name = "parameterize"
 required-features = ["ash"]
+
+[[example]]
+name = "openff_workflow"
+required-features = ["ash", "mm"]
+
+[[example]]
+name = "clean_up"
+required-features = ["ash", "mm"]

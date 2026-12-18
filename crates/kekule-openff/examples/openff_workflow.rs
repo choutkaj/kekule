@@ -1,7 +1,7 @@
 //! Single-point OpenFF energy and minimization of a 3D SDF ligand.
 //!
 //! ```text
-//! cargo run -p kekule-potentials --features openff --example openff_workflow -- ligand.sdf
+//! cargo run -p kekule-openff --example openff_workflow -- ligand.sdf
 //! ```
 //!
 //! The first record must contain explicit hydrogens with 3D coordinates. Charges
@@ -11,8 +11,9 @@
 use std::{env, error::Error, fs};
 
 use kekule::sdf;
+use kekule_mm::MmPotential;
 use kekule_openff::{ForceField, NaglModel};
-use kekule_potentials::{minimize, openff::OpenFfPotential, MinimizeOptions, Potential};
+use kekule_potentials::{minimize, MinimizeOptions, Potential};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
@@ -33,7 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Parameterization binds the structure's exact topology snapshot.
     let parameters = ForceField::rosemary()?.parameterize(structure.shared_topology(), &nagl)?;
-    let potential = OpenFfPotential::new(&parameters)?;
+    let potential = MmPotential::new(parameters.to_mm_system()?);
 
     let energy = potential.energy(structure.as_structure_view())?;
     println!("initial energy: {:.4} kJ/mol", energy.total().into_value());

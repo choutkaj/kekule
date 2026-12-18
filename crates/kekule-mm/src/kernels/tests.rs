@@ -69,7 +69,6 @@ fn signed_dihedral_and_phase_are_preserved() {
     assert!(dihedral([p(0., 0., -1.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)]).is_none());
 }
 
-#[cfg(feature = "openff")]
 #[test]
 fn analytic_gradients_differentiate_every_kernel() {
     let x = [
@@ -137,7 +136,6 @@ fn analytic_gradients_differentiate_every_kernel() {
     }
 }
 
-#[cfg(feature = "openff")]
 #[test]
 fn near_linear_angle_gradient_differentiates_its_energy() {
     // Mapped atoms 16-17-18 of PubChem CID 443915, first geometry of the
@@ -174,7 +172,6 @@ fn near_linear_angle_gradient_differentiates_its_energy() {
     assert_gradient(&buffer, &numerical, 1e-6);
 }
 
-#[cfg(feature = "openff")]
 #[test]
 fn undefined_quantities_are_rejected_only_when_requested() {
     let linear = [p(0., 0., 0.), p(0.1, 0., 0.), p(0.2, 0., 0.)];
@@ -352,5 +349,4 @@ fn lennard_jones_and_coulomb_match_closed_forms() {
     assert!((electrostatics - 0.25 * COULOMB * -0.125 / 0.4).abs() < 1e-13);
 }
 
-#[cfg(feature = "uff")]
 mod uff;
