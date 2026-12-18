@@ -29,9 +29,12 @@ Sister crates add the rest of the workspace:
 
 | Crate | Provides |
 | --- | --- |
-| [`kekule-openff`](https://crates.io/crates/kekule-openff) | SMIRNOFF force-field parameterization with the bundled OpenFF Rosemary force field and native NAGL partial charges |
-| [`kekule-openff-ash`](https://crates.io/crates/kekule-openff-ash) | The OpenFF Ash charge model as data, a default dependency of `kekule-openff` |
-| [`kekule-potentials`](https://crates.io/crates/kekule-potentials) | OpenFF energies and gradients, and L-BFGS geometry minimization |
+| [`kekule-openff`](https://crates.io/crates/kekule-openff) | SMIRNOFF force-field parameterization with the bundled OpenFF Rosemary force field and NAGL partial charges from `kekule-nagl`, lowered to `kekule-mm` systems |
+| [`kekule-nagl`](https://crates.io/crates/kekule-nagl) | Native OpenFF NAGL partial charges, with the bundled Ash model, as a `kekule::charges` model |
+| [`kekule-openff-ash`](https://crates.io/crates/kekule-openff-ash) | The OpenFF Ash charge model as data, a default dependency of `kekule-nagl` |
+| [`kekule-uff`](https://crates.io/crates/kekule-uff) | Universal Force Field atom typing and parameters following RDKit, lowered to `kekule-mm` systems |
+| [`kekule-mm`](https://crates.io/crates/kekule-mm) | Molecular-mechanics systems of a topology, with their energies and gradients |
+| [`kekule-potentials`](https://crates.io/crates/kekule-potentials) | The energy and gradient contract for potentials, sums of potentials, and L-BFGS geometry minimization |
 
 ## Concepts
 
@@ -205,5 +208,7 @@ Currently not accepting contributions.
 Bundled third-party code and data keep their own licences, which each crate's
 `license` field declares: `kekule` contains RDKit-derived code
 ([BSD-3-Clause](https://github.com/choutkaj/kekule/blob/main/crates/kekule/LICENSE-RDKit))
-and the OpenMM TIP3P water box (MIT), and `kekule-openff` and
-`kekule-openff-ash` bundle OpenFF data under CC BY 4.0.
+and the OpenMM TIP3P water box (MIT); `kekule-openff`, `kekule-nagl` and
+`kekule-uff` contain RDKit-derived code (BSD-3-Clause); `kekule-nagl` ports
+openff-nagl (MIT); and `kekule-openff`, `kekule-nagl` and `kekule-openff-ash`
+bundle OpenFF data under CC BY 4.0.
