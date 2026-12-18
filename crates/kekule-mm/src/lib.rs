@@ -1,0 +1,114 @@
+#![forbid(unsafe_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![warn(rustdoc::broken_intra_doc_links)]
+
+//! Molecular-mechanics systems of topology-bound Kekule structures, and their
+//! energies and gradients.
+//!
+//! An [`MmSystem`] is a validated, immutable description of the classical
+//! terms of one topology snapshot: harmonic bonds and angles, cosine-expansion
+//! angles, periodic proper and improper torsions, inversions, Lennard-Jones
+//! and Coulomb nonbonded interactions with excluded and scaled pairs,
+//! distance constraints, and atomic masses. It knows no force-field rules:
+//! a force field's parameters lower to it, as `kekule-openff`'s
+//! `ParameterizedTopology::to_mm_system` and `kekule-uff`'s
+//! `UffParameters::to_mm_system` do, and exporters read it. Atoms are dense
+//! [`TopologyAtomIndex`](kekule::topology::TopologyAtomIndex)es and every
+//! value carries canonical units: nm, kJ/mol, radians, elementary charges
+//! and daltons.
+//!
+//! [`MmPotential`] prepares a system once and evaluates it as a
+//! [`kekule_potentials::Potential`], so it minimizes with
+//! [`kekule_potentials::minimize()`] and adds to other potentials with
+//! [`kekule_potentials::Sum`].
+//!
+//! # Hamiltonian and components
+//!
+//! - Vacuum, nonperiodic evaluation. Every pair of atoms that is not
+//!   excluded is evaluated, which costs `O(N^2)` per call. Views with a
+//!   periodic cell are rejected with
+//!   [`EvaluationError::UnsupportedPeriodicCell`](kekule_potentials::EvaluationError::UnsupportedPeriodicCell).
+//! - The energy decomposes into
+//!   [`ComponentKey::BONDS`](kekule_potentials::ComponentKey::BONDS),
+//!   `ANGLES` (harmonic and cosine angles), `PROPER_TORSIONS`,
+//!   `IMPROPER_TORSIONS` (periodic impropers and inversions),
+//!   `VAN_DER_WAALS`, and, only for a system with charges,
+//!   `ELECTROSTATICS`.
+//! - Lennard-Jones 12-6 with sigma combined by [`SigmaMixing`] and epsilon
+//!   geometrically, optionally only within a [`VdwCutoff`] multiple of sigma,
+//!   and Coulomb with fixed charges. Both are scaled for [`ScaledPair`]s and
+//!   absent for exclusions.
+//! - Distance constraints and masses are carried for dynamics engines and
+//!   exporters; evaluation ignores them, so every bond term, including those
+//!   of constrained bonds, contributes to the energy and gradient.
+//! - The collapse penalty of periodic [`CosineAngleForm`]s and a van der Waals
+//!   cutoff make the energy discontinuous at that angle and distance;
+//!   elsewhere gradients are exact.
+//!
+//! # Singular geometries
+//!
+//! Evaluation follows the singular-geometry policy of `kekule-potentials`:
+//! gradients are exact and never capped, and coordinates are rejected with
+//! [`EvaluationError::InvalidGeometry`](kekule_potentials::EvaluationError::InvalidGeometry)
+//! only where a requested quantity is undefined. For these terms, that is:
+//! nonbonded atoms closer than `1e-12` nm; a zero-length angle arm (or one
+//! whose squared length underflows); a torsion with a nonzero amplitude and
+//! an axis shorter than `1e-12` nm or outer atoms whose perpendicular
+//! distances from the axis multiply to less than `1e-18` nm^2; an inversion
+//! whose out-of-plane bond is shorter than `1e-12` nm or whose in-plane bonds
+//! have a cross product below `1e-18` nm^2; and, when a gradient is
+//! requested, a bond shorter than `1e-12` nm, an exactly linear harmonic
+//! angle away from its equilibrium value, a periodic cosine angle closed to
+//! zero, or an inversion whose bond is exactly perpendicular to its plane.
+//! [`Potential::energy`](kekule_potentials::Potential::energy) accepts the
+//! last four, whose energies are defined.
+//!
+//! # Example
+//!
+//! A stretched hydrogen molecule built by hand has only a bond energy.
+//!
+//! ```
+//! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
+//! use kekule::topology::TopologyAtomIndex;
+//! use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER};
+//! use kekule_mm::{HarmonicBond, MmPotential, MmSystem};
+//! use kekule_potentials::{ComponentKey, Potential};
+//!
+//! let topology = smiles::to_topology("[H][H]")?;
+//! let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
+//! let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+//!
+//! let atoms = [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)];
+//! let bond = HarmonicBond::new(
+//!     atoms,
+//!     Quantity::new(2.0e5, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
+//!     Quantity::new(0.074, NANOMETER),
+//! )?;
+//! let system = MmSystem::builder(structure.shared_topology())
+//!     .with_bonds(vec![bond])
+//!     .build()?;
+//! let potential = MmPotential::new(system);
+//!
+//! let energy = potential.energy(structure.as_structure_view())?;
+//! let expected = 0.5 * 2.0e5 * (0.1_f64 - 0.074).powi(2);
+//! assert!((energy.total().into_value() - expected).abs() < 1e-9);
+//! assert_eq!(potential.component_keys().len(), 5); // no charges, no electrostatics
+//! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod error;
+mod kernels;
+mod nonbonded;
+mod potential;
+mod system;
+mod terms;
+
+pub use error::{MmParameter, MmSystemError};
+pub use nonbonded::{ScaledPair, SigmaMixing, VdwCutoff};
+pub use potential::MmPotential;
+pub use system::{MmSystem, MmSystemBuilder};
+pub use terms::{
+    CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
+    Inversion, PeriodicTorsion,
+};

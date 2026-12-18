@@ -30,5 +30,14 @@ rustdoc-args = ["--cfg", "docsrs"]
 [lints]
 workspace = true
 
+[features]
+default = ["mm"]
+# Lowers parameters to a `kekule-mm` system (`UffParameters::to_mm_system`).
+mm = ["dep:kekule-mm"]
+
 [dependencies]
 kekule.workspace = true
+kekule-mm = { workspace = true, optional = true }
+
+[dev-dependencies]
+kekule-potentials.workspace = true

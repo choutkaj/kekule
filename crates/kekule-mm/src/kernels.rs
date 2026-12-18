@@ -1,16 +1,17 @@
-//! Functional-form kernels shared by classical molecular-mechanics backends.
+//! Functional-form kernels of [`MmPotential`](crate::MmPotential).
 //!
 //! Kernels operate on dense coordinates in nm and parameters already converted
 //! to canonical units (kJ/mol, nm, rad, e). They know nothing about force-field
-//! rules; a backend lowers its parameters into these terms once at preparation.
+//! rules; the potential converts a system's terms into these once.
 //!
 //! Every kernel follows the crate-level singular-geometry policy: gradients
 //! are exact, uncapped derivatives, and coordinates are rejected only where a
 //! requested quantity is undefined.
 
 use kekule::math::{Point3, Vector3};
+use kekule_potentials::{SingularGeometry, TermKey};
 
-use crate::{SingularGeometry, TermKey};
+use crate::SigmaMixing;
 
 /// Coulomb conversion factor, kJ mol^-1 nm e^-2, matching OpenMM.
 pub(crate) const COULOMB: f64 = 138.935_457_644_381_98;
@@ -79,7 +80,6 @@ pub(crate) struct HarmonicBond {
 }
 
 /// `k / 2 * (theta - angle)^2`.
-#[cfg(feature = "openff")]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HarmonicAngle {
     pub atoms: [usize; 3],
@@ -130,7 +130,6 @@ pub(crate) fn bonds(
     Ok(energy)
 }
 
-#[cfg(feature = "openff")]
 pub(crate) fn angles(
     terms: &[HarmonicAngle],
     x: &[Point3],
@@ -184,14 +183,11 @@ pub(crate) fn angles(
 }
 
 /// RDKit's UFF penalty against collapsing angles, in kJ/mol: its 1 kcal/mol.
-#[cfg(feature = "uff")]
 const ANGLE_PENALTY: f64 = 4.184;
 /// The cosine above which RDKit adds [`ANGLE_PENALTY`] terms.
-#[cfg(feature = "uff")]
 const ANGLE_PENALTY_COSINE: f64 = 0.8660;
 
 /// The functional form of a [`CosineAngle`].
-#[cfg(feature = "uff")]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CosineAngleForm {
     /// `C0 + C1 cos(theta) + C2 cos(2 theta)`.
@@ -202,7 +198,6 @@ pub(crate) enum CosineAngleForm {
 }
 
 /// A UFF angle bend, `k` times its form.
-#[cfg(feature = "uff")]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CosineAngle {
     pub atoms: [usize; 3],
@@ -210,7 +205,6 @@ pub(crate) struct CosineAngle {
     pub form: CosineAngleForm,
 }
 
-#[cfg(feature = "uff")]
 pub(crate) fn cosine_angles(
     terms: &[CosineAngle],
     x: &[Point3],
@@ -289,7 +283,6 @@ pub(crate) fn cosine_angles(
 /// A UFF inversion: `k * (C0 + C1 cos(omega) + C2 cos(2 omega))`, where
 /// `omega` is the angle between the bond from atom 1 to atom 3 and the plane
 /// of atoms 0, 1 and 2.
-#[cfg(feature = "uff")]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Inversion {
     pub atoms: [usize; 4],
@@ -297,7 +290,6 @@ pub(crate) struct Inversion {
     pub coefficients: [f64; 3],
 }
 
-#[cfg(feature = "uff")]
 pub(crate) fn inversions(
     terms: &[Inversion],
     x: &[Point3],
@@ -440,18 +432,6 @@ fn dihedral_gradient([a, b, c, d]: [Point3; 4]) -> [Vector3; 4] {
         combine(-alpha, -(beta + 1.0)),
         g3,
     ]
-}
-
-/// How a pair's Lennard-Jones sigma combines the two atoms' values; epsilon
-/// always combines geometrically.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SigmaMixing {
-    /// The arithmetic mean (Lorentz-Berthelot).
-    #[cfg_attr(not(feature = "openff"), allow(dead_code))]
-    Arithmetic,
-    /// The geometric mean, as UFF combines its nonbonded distances.
-    #[cfg_attr(not(feature = "uff"), allow(dead_code))]
-    Geometric,
 }
 
 /// Lennard-Jones 12-6 plus Coulomb, over every atom pair without cutoff.

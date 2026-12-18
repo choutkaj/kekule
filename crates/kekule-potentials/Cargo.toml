@@ -13,33 +13,13 @@ categories.workspace = true
 description = "Energy, gradient, and geometry-optimization machinery for topology-bound Kekule structures."
 publish = true
 # Integration tests (tests/) are not shipped.
-include = ["/src/**", "/examples/**", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
+include = ["/src/**", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
 
 [package.metadata.docs.rs]
-all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [lints]
 workspace = true
 
-[features]
-default = ["openff", "ash", "uff"]
-# OpenFF energies and gradients from a `kekule-openff` parameterization.
-openff = ["dep:kekule-openff"]
-# Bundles the Ash charge model required by the Rosemary preset (about 10 MB).
-ash = ["openff", "kekule-openff/ash"]
-# UFF energies and gradients from a `kekule-uff` parameterization.
-uff = ["dep:kekule-uff"]
-
 [dependencies]
 kekule.workspace = true
-kekule-openff = { workspace = true, optional = true }
-kekule-uff = { workspace = true, optional = true }
-
-[[example]]
-name = "openff_workflow"
-required-features = ["ash"]
-
-[[example]]
-name = "clean_up"
-required-features = ["ash"]

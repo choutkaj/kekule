@@ -32,8 +32,10 @@ assert_eq!(parameters.charges().value().len(), atoms);
 //! Parameterization consumes explicit-hydrogen molecules. It perceives private
 //! copies with MDL aromaticity and never changes the input topology. Results
 //! retain the exact topology snapshot and use Kekule's canonical units: nm,
-//! kJ/mol, radians, and elementary charges. Energies, gradients, and
-//! minimization live in `kekule-potentials`.
+//! kJ/mol, radians, and elementary charges. With the default `mm` feature,
+//! `ParameterizedTopology::to_mm_system` lowers a result to a `kekule-mm`
+//! system, whose `MmPotential` evaluates energies and gradients for
+//! minimization with `kekule-potentials`.
 //!
 //! [`ForceField::from_file`] and [`ForceField::from_offxml`] compile custom
 //! rules within the supported SMIRNOFF subset, [`ForceField::append`] composes
@@ -51,6 +53,8 @@ assert_eq!(parameters.charges().value().len(), atoms);
 mod assignment;
 mod error;
 mod identity;
+#[cfg(feature = "mm")]
+mod mm;
 mod nagl;
 mod offxml;
 mod parameters;
@@ -58,6 +62,9 @@ mod preparation;
 
 pub use assignment::ChargeMethod;
 pub use error::{Error, ErrorKind};
+#[cfg(feature = "mm")]
+#[cfg_attr(docsrs, doc(cfg(feature = "mm")))]
+pub use mm::MmConversionError;
 pub use nagl::{ChargeAssignment, ChargeSource, ModelIdentity, NaglModel};
 pub use offxml::ForceField;
 pub use parameters::{

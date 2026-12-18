@@ -1,7 +1,8 @@
-//! OpenFF potential energies and gradients against an independent SMIRNOFF reference,
-//! layout binding, evaluation of every structure view, and minimization with and
-//! without fixed atoms.
-#![cfg(feature = "openff")]
+//! OpenFF energies and gradients of the lowered molecular-mechanics system
+//! against an independent SMIRNOFF reference, the lowering's order contract,
+//! layout binding, evaluation of every structure view, and minimization with
+//! and without fixed atoms.
+#![cfg(feature = "mm")]
 
 use std::sync::Arc;
 
@@ -12,8 +13,8 @@ use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomSelection, Topology, TopologyBuilder};
 use kekule::traj::FrameBuffer;
 use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
-use kekule_openff::{ForceField, ParameterizedTopology, VdwMethod};
-use kekule_potentials::openff::{OpenFfPotential, OpenFfPotentialError};
+use kekule_mm::{MmPotential, MmSystemError};
+use kekule_openff::{ForceField, MmConversionError, ParameterizedTopology, VdwMethod};
 use kekule_potentials::{
     minimize, minimize_scoped, ComponentKey, EvaluationError, MinimizationScope,
     MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
@@ -159,7 +160,7 @@ fn energy_components_match_an_independent_smirnoff_reference() {
     let p = parameterize(&topology);
     assert!(!p.improper_torsions().is_empty() && !p.pair_exceptions().is_empty());
     let structure = structure(&topology);
-    let potential = OpenFfPotential::new(&p).unwrap();
+    let potential = MmPotential::new(p.to_mm_system().unwrap());
     let energy = potential.energy(structure.as_structure_view()).unwrap();
     let expected = reference_energy(&p, &structure);
     let keys = [
@@ -197,7 +198,7 @@ fn energy_components_match_an_independent_smirnoff_reference() {
 #[test]
 fn gradient_differentiates_energy_and_components_add_up() {
     let topology = topology(2);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let gradient = evaluation.gradient().into_value();
@@ -260,7 +261,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
 #[test]
 fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let topology = topology(2);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     let reference = potential.evaluate(structure.as_structure_view()).unwrap();
     let net = reference
@@ -298,7 +299,7 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
 #[test]
 fn potential_binds_its_layout_and_rejects_periodic_cells() {
     let topology = topology(1);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     assert!(Arc::ptr_eq(&potential.shared_topology(), &topology));
     let structure = structure(&topology);
     // An independently published equal topology is a different layout.
@@ -347,7 +348,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
 #[test]
 fn set_members_and_trajectory_frames_evaluate_like_structures() {
     let topology = topology(1);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     let expected = potential.evaluate(structure.as_structure_view()).unwrap();
 
@@ -383,7 +384,7 @@ fn set_members_and_trajectory_frames_evaluate_like_structures() {
 #[test]
 fn singular_coordinates_name_the_qualified_atoms() {
     let topology = topology(2);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let mut structure = structure(&topology);
     let ids = structure.topology().atom_ids().to_vec();
     // Place one instance's oxygen onto the other instance's methyl carbon.
@@ -413,12 +414,14 @@ fn replacement_charges_change_only_electrostatics() {
     let topology = topology(1);
     let p = parameterize(&topology);
     let structure = structure(&topology);
-    let assigned = OpenFfPotential::new(&p).unwrap();
-    let neutral = OpenFfPotential::new(&p)
-        .unwrap()
-        .with_charges(Quantity::new(vec![0.0; 7], ELEMENTARY_CHARGE))
-        .unwrap();
-    assert_eq!(neutral.charges().value(), &[0.0; 7]);
+    let assigned = MmPotential::new(p.to_mm_system().unwrap());
+    let neutral = MmPotential::new(
+        p.to_mm_system()
+            .unwrap()
+            .with_charges(Quantity::new(vec![0.0; 7], ELEMENTARY_CHARGE))
+            .unwrap(),
+    );
+    assert_eq!(neutral.system().charges().unwrap().into_value(), &[0.0; 7]);
     let (a, n) = (
         assigned.energy(structure.as_structure_view()).unwrap(),
         neutral.energy(structure.as_structure_view()).unwrap(),
@@ -433,13 +436,14 @@ fn replacement_charges_change_only_electrostatics() {
         }
     }
     assert!(matches!(
-        OpenFfPotential::new(&p)
+        p.to_mm_system()
             .unwrap()
             .with_charges(Quantity::new(vec![0.0; 6], ELEMENTARY_CHARGE)),
-        Err(OpenFfPotentialError::ParameterCountMismatch(mismatch))
+        Err(MmSystemError::ParameterCountMismatch(mismatch))
             if mismatch == LengthMismatch::new(Countable::PartialCharge, 7, 6)
     ));
-    assert!(OpenFfPotential::new(&p)
+    assert!(p
+        .to_mm_system()
         .unwrap()
         .with_charges(Quantity::new(vec![0.0; 7], NANOMETER))
         .is_err());
@@ -459,10 +463,10 @@ fn nonperiodic_vdw_cutoff_is_rejected_at_preparation() {
             kekule_openff::ChargeMethod::LibraryOnly,
         )
         .unwrap();
-    let error = OpenFfPotential::new(&p).unwrap_err();
+    let error = p.to_mm_system().unwrap_err();
     assert_eq!(
         error,
-        OpenFfPotentialError::UnsupportedVdwMethod(VdwMethod::Cutoff)
+        MmConversionError::UnsupportedVdwMethod(VdwMethod::Cutoff)
     );
     assert_eq!(
         error.to_string(),
@@ -474,7 +478,7 @@ fn nonperiodic_vdw_cutoff_is_rejected_at_preparation() {
 #[test]
 fn minimization_reaches_a_stationary_point_without_changing_its_input() {
     let topology = topology(2);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     let original = structure.clone();
     let options = MinimizeOptions::default()
@@ -514,7 +518,7 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
 #[test]
 fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let topology = topology(2);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     // The second instance moves; the first stays fixed but still interacts.
     let moving = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
@@ -560,7 +564,11 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     assert!(result.final_evaluation().max_gradient_norm().into_value() > 1e-2);
     // Without its neighbour, the same molecule relaxes elsewhere.
     let alone = structure.subset(&moving).unwrap();
-    let single = OpenFfPotential::new(&parameterize(&alone.shared_topology())).unwrap();
+    let single = MmPotential::new(
+        parameterize(&alone.shared_topology())
+            .to_mm_system()
+            .unwrap(),
+    );
     let isolated = minimize(&single, alone.as_structure_view(), &options).unwrap();
     let shift = after[7..]
         .iter()
@@ -574,7 +582,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
 fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let topology = topology(2);
     let structure = structure(&topology);
-    let potential = OpenFfPotential::new(&parameterize(&topology)).unwrap();
+    let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     assert_eq!(
         potential.component_keys(),
         [
@@ -591,7 +599,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
 
     let other_topology = self::topology(1);
     let other = self::structure(&other_topology);
-    let other_potential = OpenFfPotential::new(&parameterize(&other_topology)).unwrap();
+    let other_potential = MmPotential::new(parameterize(&other_topology).to_mm_system().unwrap());
     let mut displaced = structure.clone();
     let ids = displaced.topology().atom_ids().to_vec();
     let shifted =
@@ -638,10 +646,11 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
 #[test]
 fn potentials_are_shareable_trait_objects() {
     fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<OpenFfPotential>();
+    assert_send_sync::<MmPotential>();
     let topology = topology(1);
-    let potential: Box<dyn Potential> =
-        Box::new(OpenFfPotential::new(&parameterize(&topology)).unwrap());
+    let potential: Box<dyn Potential> = Box::new(MmPotential::new(
+        parameterize(&topology).to_mm_system().unwrap(),
+    ));
     let structure = structure(&topology);
     let view: StructureView<'_> = structure.as_structure_view();
     let result = minimize(potential.as_ref(), view, &MinimizeOptions::default()).unwrap();
@@ -691,17 +700,130 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
             source.charges().value()[original]
         );
     }
-    let expected = OpenFfPotential::new(&source)
-        .unwrap()
+    let expected = MmPotential::new(source.to_mm_system().unwrap())
         .energy(reference.as_structure_view())
         .unwrap()
         .total()
         .into_value();
-    let actual = OpenFfPotential::new(&target)
-        .unwrap()
+    let actual = MmPotential::new(target.to_mm_system().unwrap())
         .energy(moved.as_structure_view())
         .unwrap()
         .total()
         .into_value();
     assert!((actual - expected).abs() <= 1e-10 * (1.0 + expected.abs()));
+}
+
+#[test]
+fn lowering_keeps_the_order_of_every_term_list() {
+    use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
+    use kekule::units::{CANONICAL_ANGLE_UNIT, CANONICAL_ENERGY_UNIT, CANONICAL_LENGTH_UNIT};
+    use kekule_mm::SigmaMixing;
+
+    let xml = TOY.replace(
+        "</SMIRNOFF>",
+        r#"<Constraints version="0.3"><Constraint smirks="[#1:1]-[*:2]" id="c"/></Constraints>
+</SMIRNOFF>"#,
+    );
+    let topology = topology(2);
+    let p = ForceField::from_offxml(&xml)
+        .unwrap()
+        .parameterize(
+            Arc::clone(&topology),
+            kekule_openff::ChargeMethod::LibraryOnly,
+        )
+        .unwrap();
+    let system = p.to_mm_system().unwrap();
+    let dense = |atoms: &[InstanceAtomId]| -> Vec<TopologyAtomIndex> {
+        atoms
+            .iter()
+            .map(|&atom| topology.atom_index(atom).unwrap())
+            .collect()
+    };
+    assert!(Arc::ptr_eq(&system.shared_topology(), &topology));
+
+    assert_eq!(system.bonds().len(), p.bonds().len());
+    for (lowered, term) in system.bonds().iter().zip(p.bonds()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+        assert_eq!(
+            lowered.length().into_value(),
+            term.parameter()
+                .length()
+                .value_in(CANONICAL_LENGTH_UNIT)
+                .unwrap()
+        );
+    }
+    assert_eq!(system.harmonic_angles().len(), p.angles().len());
+    for (lowered, term) in system.harmonic_angles().iter().zip(p.angles()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+        assert_eq!(
+            lowered.angle().into_value(),
+            term.parameter()
+                .angle()
+                .value_in(CANONICAL_ANGLE_UNIT)
+                .unwrap()
+        );
+    }
+    assert!(system.cosine_angles().is_empty());
+    for (lowered, assigned) in [
+        (system.proper_torsions(), p.proper_torsions()),
+        (system.improper_torsions(), p.improper_torsions()),
+    ] {
+        assert!(!assigned.is_empty());
+        assert_eq!(lowered.len(), assigned.len());
+        for (lowered, term) in lowered.iter().zip(assigned) {
+            assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+            assert_eq!(lowered.terms().len(), term.parameter().terms().len());
+            for (fourier, t) in lowered.terms().iter().zip(term.parameter().terms()) {
+                let k = t.k().value_in(CANONICAL_ENERGY_UNIT).unwrap() / t.idivf();
+                assert_eq!(fourier.k().into_value(), k);
+                assert_eq!(fourier.periodicity(), t.periodicity());
+            }
+        }
+    }
+    assert!(system.inversions().is_empty());
+    assert!(!p.constraints().is_empty());
+    assert_eq!(system.constraints().len(), p.constraints().len());
+    for (lowered, term) in system.constraints().iter().zip(p.constraints()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+        assert_eq!(
+            lowered.distance().into_value(),
+            term.parameter()
+                .distance()
+                .value_in(CANONICAL_LENGTH_UNIT)
+                .unwrap()
+        );
+    }
+
+    // Exceptions with both scales zero are exclusions, the 1-4 pairs scaled.
+    assert_eq!(
+        system.exclusions().len() + system.scaled_pairs().len(),
+        p.pair_exceptions().len()
+    );
+    let zero = p
+        .pair_exceptions()
+        .iter()
+        .filter(|e| e.vdw_scale() == 0.0 && e.electrostatics_scale() == 0.0);
+    for (lowered, exception) in system.exclusions().iter().zip(zero) {
+        assert_eq!(lowered.to_vec(), dense(&exception.atoms()));
+    }
+    let scaled = p
+        .pair_exceptions()
+        .iter()
+        .filter(|e| e.vdw_scale() != 0.0 || e.electrostatics_scale() != 0.0);
+    for (lowered, exception) in system.scaled_pairs().iter().zip(scaled) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&exception.atoms()));
+        assert_eq!(lowered.vdw_scale(), exception.vdw_scale());
+        assert_eq!(
+            lowered.electrostatics_scale(),
+            exception.electrostatics_scale()
+        );
+    }
+    assert!(!system.scaled_pairs().is_empty());
+    assert_eq!(system.sigma_mixing(), Some(SigmaMixing::Arithmetic));
+    assert_eq!(
+        system.charges().unwrap().into_value(),
+        p.charges().value().as_slice()
+    );
+    assert!(system.masses().is_some());
+    assert_eq!(MmPotential::new(system).component_keys().len(), 6);
 }
