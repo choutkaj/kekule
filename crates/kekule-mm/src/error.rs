@@ -67,8 +67,8 @@ impl fmt::Display for MmParameter {
             Self::VdwExceptionScale => "vdW exception scale",
             Self::ElectrostaticsExceptionScale => "electrostatics exception scale",
             Self::Charge => "charge",
-            Self::CosineAngleK => "angle k",
-            Self::CosineAngleCoefficient => "angle coefficient",
+            Self::CosineAngleK => "cosine angle k",
+            Self::CosineAngleCoefficient => "cosine angle coefficient",
             Self::InversionK => "inversion k",
             Self::InversionCoefficient => "inversion coefficient",
             Self::VdwCutoffMultiple => "vdW cutoff multiple",
@@ -143,10 +143,12 @@ pub enum MmSystemError {
     /// An atom pair appears more than once among the exclusions and scaled
     /// pairs.
     DuplicatePair([TopologyAtomIndex; 2]),
-    /// Charges were replaced on a system without electrostatics. Give the
-    /// system charges with [`MmSystemBuilder::with_charges`] when it is
-    /// built.
+    /// Charges were replaced, with [`MmSystem::with_charges`], on a system
+    /// that has no electrostatics. Replacing charges keeps a system's terms,
+    /// so it cannot add electrostatics to a system built without
+    /// [`MmSystemBuilder::with_charges`].
     ///
+    /// [`MmSystem::with_charges`]: crate::MmSystem::with_charges
     /// [`MmSystemBuilder::with_charges`]: crate::MmSystemBuilder::with_charges
     NoElectrostatics,
 }
@@ -188,7 +190,9 @@ impl fmt::Display for MmSystemError {
                     "The nonbonded pair of {a} and {b} is listed more than once."
                 )
             }
-            Self::NoElectrostatics => f.write_str("The system has no electrostatics."),
+            Self::NoElectrostatics => {
+                f.write_str("Cannot replace the charges. The system has no electrostatics.")
+            }
         }
     }
 }

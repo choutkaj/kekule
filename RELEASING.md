@@ -24,7 +24,7 @@ next release; then only check the sites below.
 | Site | What changes |
 | --- | --- |
 | `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-openff`, `kekule-uff` and the unpublished benchmark observer |
-| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-openff` and `kekule-uff`, kept equal to the workspace version |
+| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm` and `kekule-uff`, kept equal to the workspace version |
 | `crates/kekule-openff-ash/Cargo.toml` `version` | Only when the Ash model data changes |
 | `Cargo.toml` `[workspace.dependencies] kekule-openff-ash` | Only when a new Ash version is released |
 | `Cargo.lock` and `fuzz/Cargo.lock` | Regenerated: `cargo update -w` and `cargo update --manifest-path fuzz/Cargo.toml -p kekule` |

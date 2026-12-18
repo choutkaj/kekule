@@ -748,12 +748,25 @@ fn lowering_keeps_the_order_of_every_term_list() {
         assert_eq!(lowered.coefficients(), inversion.coefficients());
     }
 
-    assert_eq!(system.exclusions().len(), parameters.excluded_pairs().len());
-    for (lowered, pair) in system.exclusions().iter().zip(parameters.excluded_pairs()) {
-        let mut expected = dense(pair);
-        expected.sort_unstable();
-        assert_eq!(lowered.to_vec(), expected);
-    }
+    // The exclusions are the excluded pairs sorted by dense index, duplicates
+    // removed.
+    let mut expected = parameters
+        .excluded_pairs()
+        .iter()
+        .map(|pair| {
+            let mut pair = dense(pair);
+            pair.sort_unstable();
+            pair
+        })
+        .collect::<Vec<_>>();
+    expected.sort_unstable();
+    expected.dedup();
+    let lowered = system
+        .exclusions()
+        .iter()
+        .map(|pair| pair.to_vec())
+        .collect::<Vec<_>>();
+    assert_eq!(lowered, expected);
     assert!(system.scaled_pairs().is_empty());
     assert!(system.constraints().is_empty());
     assert_eq!(system.sigma_mixing(), Some(SigmaMixing::Geometric));

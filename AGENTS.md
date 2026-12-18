@@ -22,6 +22,7 @@ cargo check --manifest-path fuzz/Cargo.toml --bins --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo clippy -p kekule-openff --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p kekule-openff --all-targets --no-default-features --features mm --locked -- -D warnings
+cargo clippy -p kekule-openff --all-targets --no-default-features --features ash --locked -- -D warnings
 cargo clippy -p kekule-uff --all-targets --no-default-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
 cargo test -p kekule-openff --no-default-features --locked

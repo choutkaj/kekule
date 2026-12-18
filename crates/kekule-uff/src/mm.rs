@@ -30,7 +30,9 @@ impl UffParameters {
     /// van der Waals interaction is Lennard-Jones with sigma
     /// `2^(-1/6)` times the [minimum distance](crate::UffAtomType::vdw_distance),
     /// combined geometrically, and a cutoff at ten minimum distances. The
-    /// [excluded pairs](Self::excluded_pairs) are the system's exclusions.
+    /// system's exclusions are the [excluded pairs](Self::excluded_pairs),
+    /// each as dense indices in ascending order, sorted by dense index, with
+    /// duplicates removed.
     /// The system has no charges, so it has no electrostatics, and its masses
     /// are the topology's standard atomic weights.
     ///
@@ -121,6 +123,7 @@ impl UffParameters {
                 )
             })
             .collect::<Result<_, _>>()?;
+        // Each pair and the list sorted by dense index, duplicates removed.
         let mut exclusions = self
             .excluded_pairs()
             .iter()

@@ -887,9 +887,16 @@ the main branch migrates by the table under "From the SampleSet API".
   `ZeroTorsionDivisor`, `InvalidAtom` and `Unit`, with unchanged messages,
   and `System`, `Cannot build the molecular-mechanics system.`, whose source
   is a `kekule_mm::MmSystemError`); `OpenFfParameter` is
-  `kekule_mm::MmParameter`, with unchanged messages. A self-pair or
-  duplicate pair exception is `MmSystemError::SelfPair` or `DuplicatePair`,
-  naming the atoms. The `openff_workflow` and `clean_up` examples are
+  `kekule_mm::MmParameter`, with unchanged messages. `InvalidParameter` and
+  `ParameterCountMismatch` arrive as
+  `MmConversionError::System(MmSystemError::InvalidParameter { .. })` and
+  `System(MmSystemError::ParameterCountMismatch(_))`, which display
+  `Cannot build the molecular-mechanics system.` and carry the former error
+  as their source. A bond or angle parameter in the wrong dimension arrives
+  as `System(MmSystemError::Unit(_))`, and a non-finite torsion `idivf` now
+  fails as `System(MmSystemError::InvalidParameter { parameter:
+  MmParameter::TorsionIdivf, .. })`. A self-pair or duplicate pair exception
+  is `MmSystemError::SelfPair` or `DuplicatePair`, naming the atoms. The `openff_workflow` and `clean_up` examples are
   `kekule-openff` examples.
 - **Breaking:** `kekule-potentials`' `InteractionKind` is `TermKind`, and
   `EvaluationError::InvalidGeometry`'s `interaction` is `term`;
@@ -899,8 +906,8 @@ the main branch migrates by the table under "From the SampleSet API".
   `TopologyMismatch(TopologyMismatch)`,
   `EvaluationError::GradientLengthMismatch` is
   `GradientCountMismatch(LengthMismatch)`, and
-  OpenFF lowering's `AtomCountMismatch` is
-  `ParameterCountMismatch(LengthMismatch)`, counted by the new `Countable`
+  `OpenFfPotentialError::AtomCountMismatch` is
+  `kekule_mm::MmSystemError::ParameterCountMismatch(LengthMismatch)`, counted by the new `Countable`
   `Gradient`, `PartialCharge`, and `VdwParameter`; `PerAtomArray` is removed.
 - **Breaking:** Facts that several errors report are shared payloads in
   `diagnostics`, with one message each: `IndexOutOfRange`, `LengthMismatch`,

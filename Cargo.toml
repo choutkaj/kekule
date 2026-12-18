@@ -24,12 +24,9 @@ categories = ["science", "data-structures", "parser-implementations"]
 # Requirements that several members share, declared once. Every published
 # crate shares the workspace version except `kekule-openff-ash`, which is
 # versioned on its own and released only when its model data changes (see
-# RELEASING.md). `kekule-openff`'s default features are off, so a dependent
-# bundles the Ash model or lowers to `kekule-mm` only by enabling `ash` or `mm`
-# itself.
+# RELEASING.md).
 [workspace.dependencies]
 kekule = { version = "0.5.0", path = "crates/kekule" }
-kekule-openff = { version = "0.5.0", path = "crates/kekule-openff", default-features = false }
 kekule-openff-ash = { version = "0.3", path = "crates/kekule-openff-ash" }
 kekule-uff = { version = "0.5.0", path = "crates/kekule-uff" }
 kekule-potentials = { version = "0.5.0", path = "crates/kekule-potentials" }

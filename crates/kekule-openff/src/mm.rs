@@ -39,13 +39,15 @@ impl ParameterizedTopology {
     /// - [`MmConversionError::UnsupportedVdwMethod`] or
     ///   [`MmConversionError::UnsupportedElectrostaticsMethod`] unless the
     ///   nonperiodic methods are `no-cutoff` vdW and Coulomb.
-    /// - [`MmConversionError::ZeroTorsionDivisor`] or
-    ///   [`MmConversionError::Unit`] for a torsion term that cannot be
-    ///   lowered.
+    /// - [`MmConversionError::ZeroTorsionDivisor`] for a torsion term whose
+    ///   `idivf` is zero.
+    /// - [`MmConversionError::Unit`] for a torsion term, sigma or epsilon
+    ///   that is not in its unit's dimension.
     /// - [`MmConversionError::InvalidAtom`] for a term naming an atom outside
     ///   the topology.
-    /// - [`MmConversionError::System`] for a parameter that is not finite, or
-    ///   an assignment inconsistent with its topology.
+    /// - [`MmConversionError::System`] for a parameter that is not finite, a
+    ///   bond or angle parameter not in its unit's dimension, or an
+    ///   assignment inconsistent with its topology.
     ///
     /// # Example
     ///
@@ -237,8 +239,10 @@ pub enum MmConversionError {
     ZeroTorsionDivisor,
     /// A term refers to an atom outside the parameterized topology.
     InvalidAtom(InstanceAtomId),
-    /// A parameter could not be converted to the canonical unit; see the
-    /// source.
+    /// A torsion term's barrier or phase, a sigma or an epsilon could not be
+    /// converted to the canonical unit; see the source. A bond or angle
+    /// parameter that cannot be converted fails as
+    /// [`MmConversionError::System`] with [`MmSystemError::Unit`].
     Unit(UnitError),
     /// The lowered terms do not form a valid system; see the source.
     System(MmSystemError),

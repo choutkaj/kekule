@@ -44,6 +44,12 @@ impl ScaledPair {
     /// Scales the van der Waals energy of `atoms` by `vdw_scale` and their
     /// Coulomb energy by `electrostatics_scale`.
     ///
+    /// A pair whose two scales are both zero is equivalent to an exclusion
+    /// ([`MmSystemBuilder::with_exclusions`]); the force-field lowerings emit
+    /// such a pair as an exclusion.
+    ///
+    /// [`MmSystemBuilder::with_exclusions`]: crate::MmSystemBuilder::with_exclusions
+    ///
     /// # Errors
     ///
     /// [`MmSystemError::InvalidParameter`] for a scale that is not finite.

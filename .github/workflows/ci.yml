@@ -51,14 +51,16 @@ jobs:
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
       # Each optional feature set of the force-field crates. The all-features
       # runs above cover the defaults, which enable every feature; the
-      # no-default-features runs cover each crate without `kekule-mm`, and the
-      # `mm`-only runs cover OpenFF lowering without the Ash model.
+      # no-default-features runs cover each crate without `kekule-mm`, the
+      # `mm`-only runs cover OpenFF lowering without the Ash model, and the
+      # `ash`-only run compiles the Ash model without the lowering.
       - run: cargo clippy -p kekule-openff --all-targets --no-default-features --locked -- -D warnings
       - run: cargo test -p kekule-openff --no-default-features --locked
       - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-openff --no-default-features --no-deps --locked
       - run: cargo clippy -p kekule-openff --all-targets --no-default-features --features mm --locked -- -D warnings
       - run: cargo test -p kekule-openff --no-default-features --features mm --locked
       - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-openff --no-default-features --features mm --no-deps --locked
+      - run: cargo clippy -p kekule-openff --all-targets --no-default-features --features ash --locked -- -D warnings
       - run: cargo clippy -p kekule-uff --all-targets --no-default-features --locked -- -D warnings
       - run: cargo test -p kekule-uff --no-default-features --locked
       - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-uff --no-default-features --no-deps --locked

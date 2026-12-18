@@ -19,6 +19,10 @@ use crate::{
 
 /// For each atom `i`, its listed pairs `(j, vdw scale, electrostatics scale)`
 /// with `j > i`, sorted by `j`; an exclusion has both scales zero.
+///
+/// [`MmSystemBuilder::build`] computes it once from the exclusions and scaled
+/// pairs; [`MmSystem::clone`](Clone::clone) and [`MmSystem::with_charges`]
+/// carry it unchanged.
 pub(crate) type PairTable = Vec<Vec<(usize, f64, f64)>>;
 
 /// Sigma, epsilon and mixing as given to the builder.
@@ -405,32 +409,7 @@ impl MmSystemBuilder {
             check_atoms(term.atoms(), n)?;
         }
 
-        let mut pairs = vec![Vec::new(); n];
-        let listed = self
-            .exclusions
-            .iter()
-            .map(|&atoms| (atoms, 0.0, 0.0))
-            .chain(
-                self.scaled_pairs
-                    .iter()
-                    .map(|pair| (pair.atoms(), pair.vdw_scale(), pair.electrostatics_scale())),
-            );
-        for (atoms, vdw, electrostatics) in listed {
-            for atom in atoms {
-                check_index(atom, n)?;
-            }
-            let [i, j] = sorted(atoms);
-            if i == j {
-                return Err(MmSystemError::SelfPair(i));
-            }
-            pairs[i.index()].push((j.index(), vdw, electrostatics));
-        }
-        for (i, list) in pairs.iter_mut().enumerate() {
-            list.sort_unstable_by_key(|&(j, _, _)| j);
-            if let Some(w) = list.windows(2).find(|w| w[0].0 == w[1].0) {
-                return Err(MmSystemError::DuplicatePair([index(i), index(w[0].0)]));
-            }
-        }
+        let pairs = pair_table(n, &self.exclusions, &self.scaled_pairs)?;
 
         Ok(MmSystem {
             topology: self.topology,
@@ -450,6 +429,39 @@ impl MmSystemBuilder {
             pairs,
         })
     }
+}
+
+/// The pair table of `n` atoms' exclusions and scaled pairs, after checking
+/// that each names two distinct atoms of the topology and that no pair is
+/// listed twice.
+fn pair_table(
+    n: usize,
+    exclusions: &[[TopologyAtomIndex; 2]],
+    scaled_pairs: &[ScaledPair],
+) -> Result<PairTable, MmSystemError> {
+    let mut pairs = vec![Vec::new(); n];
+    let listed = exclusions.iter().map(|&atoms| (atoms, 0.0, 0.0)).chain(
+        scaled_pairs
+            .iter()
+            .map(|pair| (pair.atoms(), pair.vdw_scale(), pair.electrostatics_scale())),
+    );
+    for (atoms, vdw, electrostatics) in listed {
+        for atom in atoms {
+            check_index(atom, n)?;
+        }
+        let [i, j] = sorted(atoms);
+        if i == j {
+            return Err(MmSystemError::SelfPair(i));
+        }
+        pairs[i.index()].push((j.index(), vdw, electrostatics));
+    }
+    for (i, list) in pairs.iter_mut().enumerate() {
+        list.sort_unstable_by_key(|&(j, _, _)| j);
+        if let Some(w) = list.windows(2).find(|w| w[0].0 == w[1].0) {
+            return Err(MmSystemError::DuplicatePair([index(i), index(w[0].0)]));
+        }
+    }
+    Ok(pairs)
 }
 
 /// Charges in e after checking their count and values.

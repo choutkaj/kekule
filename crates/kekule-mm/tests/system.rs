@@ -5,18 +5,19 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::structure::{Positions, Structure};
+use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{Topology, TopologyAtomIndex};
 use kekule::units::{
-    Quantity, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOCALORIE_PER_MOLE,
-    KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER, RADIAN,
+    Quantity, ANGSTROM, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, DALTON, DEGREE,
+    ELEMENTARY_CHARGE, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE,
+    KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER, RADIAN,
 };
 use kekule_mm::{
     CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
     Inversion, MmParameter, MmPotential, MmSystem, MmSystemError, PeriodicTorsion, ScaledPair,
     SigmaMixing, VdwCutoff,
 };
-use kekule_potentials::{ComponentKey, EvaluationError, Potential};
+use kekule_potentials::{ComponentKey, Energy, Evaluation, EvaluationError, Potential, Sum};
 
 fn at(i: u32) -> TopologyAtomIndex {
     TopologyAtomIndex::new(i)
@@ -122,7 +123,7 @@ fn terms_convert_to_canonical_units_and_reject_bad_values() {
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "An angle coefficient of inf is not finite."
+        "A cosine angle coefficient of inf is not finite."
     );
     let error =
         Inversion::new([at(0), at(1), at(2), at(3)], kj(1.0), [f64::NAN, 0.0, 0.0]).unwrap_err();
@@ -295,7 +296,10 @@ fn charges_are_replaced_only_on_a_system_with_electrostatics() {
         .with_charges(Quantity::new(vec![0.0; 4], ELEMENTARY_CHARGE))
         .unwrap_err();
     assert_eq!(error, MmSystemError::NoElectrostatics);
-    assert_eq!(error.to_string(), "The system has no electrostatics.");
+    assert_eq!(
+        error.to_string(),
+        "Cannot replace the charges. The system has no electrostatics."
+    );
 }
 
 /// Every term kind on formaldehyde, each checked against its closed form.
@@ -530,4 +534,122 @@ fn a_cutoff_drops_distant_lennard_jones_pairs() {
     assert_eq!(energy(&open, &near, &key), energy(&cut, &near, &key));
     assert!(energy(&open, &far, &key) < 0.0);
     assert_eq!(energy(&cut, &far, &key), 0.0);
+}
+
+/// `1/2 |x|^2` kJ/mol per atom, with `x` in nm; its energy is not decomposed.
+struct Tether(Arc<Topology>);
+
+impl Potential for Tether {
+    fn topology(&self) -> &Topology {
+        &self.0
+    }
+
+    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+        let points = structure.positions().values().into_value();
+        let energy = points
+            .iter()
+            .map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z))
+            .sum();
+        let gradient = points.iter().map(|p| Vector3::new(p.x, p.y, p.z)).collect();
+        Evaluation::new(
+            structure,
+            Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
+            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+        )
+    }
+}
+
+#[test]
+fn a_sum_flattens_the_system_components_and_adds_its_parts() {
+    let topology = topology();
+    let bond = HarmonicBond::new(
+        [at(1), at(3)],
+        Quantity::new(1000.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
+        Quantity::new(0.1, NANOMETER),
+    )
+    .unwrap();
+    let system = MmSystem::builder(Arc::clone(&topology))
+        .with_bonds(vec![bond])
+        .with_lennard_jones(
+            Quantity::new(vec![0.25, 0.3, 0.25, 0.3], NANOMETER),
+            Quantity::new(vec![0.05, 0.2, 0.05, 0.2], KILOJOULE_PER_MOLE),
+            SigmaMixing::Arithmetic,
+        )
+        .with_charges(Quantity::new(vec![0.1, 0.3, 0.1, -0.5], ELEMENTARY_CHARGE))
+        .with_exclusions(vec![[at(1), at(3)]])
+        .build()
+        .unwrap();
+    let mm = Arc::new(MmPotential::new(system));
+    let tether = Arc::new(Tether(Arc::clone(&topology)));
+    let structure = structure(
+        &topology,
+        &[
+            [-0.06, 0.09, 0.0],
+            [0.0, 0.0, 0.0],
+            [-0.06, -0.09, 0.02],
+            [0.12, 0.0, 0.0],
+        ],
+    );
+    let (mm_label, tether_label) = (
+        ComponentKey::new("test.mm").unwrap(),
+        ComponentKey::new("test.tether").unwrap(),
+    );
+    let sum = |prefixed| {
+        Sum::builder(Arc::clone(&topology))
+            .with_part(mm_label.clone(), Arc::clone(&mm))
+            .with_part(tether_label.clone(), Arc::clone(&tether))
+            .with_prefixed_components(prefixed)
+            .build()
+            .unwrap()
+    };
+
+    let own = mm.evaluate(structure.as_structure_view()).unwrap();
+    let alone = tether.evaluate(structure.as_structure_view()).unwrap();
+    for prefixed in [false, true] {
+        let sum = sum(prefixed);
+        let mut expected = mm
+            .component_keys()
+            .iter()
+            .map(|key| {
+                if prefixed {
+                    ComponentKey::new(format!("test.mm.{}", key.as_str())).unwrap()
+                } else {
+                    key.clone()
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(expected.len(), 6);
+        expected.push(tether_label.clone());
+        assert!(sum.component_keys() == expected.as_slice(), "{prefixed}");
+
+        let evaluation = sum.evaluate(structure.as_structure_view()).unwrap();
+        let energy = evaluation.energy();
+        for (key, component) in mm.component_keys().iter().zip(&expected) {
+            assert_eq!(
+                energy.component(component),
+                own.energy().component(key),
+                "{component:?}"
+            );
+        }
+        assert_eq!(
+            energy.component(&tether_label),
+            Some(alone.energy().total())
+        );
+        let total = own.energy().total().into_value() + alone.energy().total().into_value();
+        assert!(
+            (energy.total().into_value() - total).abs() <= 1e-12 * total.abs(),
+            "{} {total}",
+            energy.total().into_value()
+        );
+        let parts = own
+            .gradient()
+            .into_value()
+            .iter()
+            .zip(alone.gradient().into_value());
+        for (g, (a, b)) in evaluation.gradient().into_value().iter().zip(parts) {
+            for (x, y) in [(g.x, a.x + b.x), (g.y, a.y + b.y), (g.z, a.z + b.z)] {
+                assert!((x - y).abs() <= 1e-12 * (1.0 + y.abs()), "{x} {y}");
+            }
+        }
+    }
 }
