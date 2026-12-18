@@ -1,5 +1,5 @@
-//! Derived valence, rings, aromaticity, conjugation, resonance and explicit
-//! resonance enumeration.
+//! Derived valence, rings, aromaticity, conjugation, resonance, explicit
+//! resonance enumeration, and hybridization.
 //!
 //! [`crate::molecule::Molecule::perceive`] installs Kekule's default transactional perception
 //! profile. The nested modules expose the individual expert algorithms.
@@ -9,7 +9,9 @@
 //! A [`Perception`] holds one optional section per
 //! step (valence, rings, aromaticity, conjugation, resonance and CIP). Each
 //! section records the model or policy that produced it, and an absent
-//! section has not been perceived.
+//! section has not been perceived. Hybridization is not a section:
+//! [`hybridization::atom_hybridizations`] reads installed sections and
+//! returns its own result.
 //!
 //! ```
 //! use kekule::smiles;
@@ -41,6 +43,17 @@ pub mod resonance {
 pub mod conjugation {
     pub use crate::algorithms::{perceive_conjugation, ConjugationError};
     pub use crate::molecule::delocalization::{ConjugationModel, ConjugationPerception};
+}
+/// RDKit-like atom hybridization, read from installed conjugation and
+/// implicit hydrogens.
+///
+/// Hybridization is computed on request and never installed, so a chemical
+/// edit leaves an earlier result stale rather than invalidating it.
+pub mod hybridization {
+    pub use crate::algorithms::{
+        atom_hybridizations, AtomHybridizations, Hybridization, HybridizationError,
+        HybridizationModel,
+    };
 }
 pub use crate::algorithms::PerceptionError;
 pub use crate::molecule::perception::{
