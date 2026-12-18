@@ -5,7 +5,7 @@ $expected = '14FD37900D627C0E258D6086A14C6084E4BEC1422E9D20FCCFC83C3F814FD7EE'
 if ((Get-FileHash -LiteralPath $SourcePdb -Algorithm SHA256).Hash -ne $expected) {
     throw 'TIP3P source checksum mismatch'
 }
-$outputPath = Join-Path $PSScriptRoot '../../crates/kekule/src/structure/solvation/data/tip3p.bin'
+$outputPath = Join-Path $PSScriptRoot '../../crates/kekule/src/build/solvent/data/tip3p.bin'
 $bytes = [IO.MemoryStream]::new()
 $writer = [IO.BinaryWriter]::new($bytes)
 $count = 0

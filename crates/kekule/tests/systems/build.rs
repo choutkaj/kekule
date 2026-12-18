@@ -1,13 +1,13 @@
 use crate::support::{chain_record, residue_record};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::{
+    build::{
+        self, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon, SoluteChargeBasis,
+        SoluteRadii, SolventOptions, SystemBuildError,
+    },
     math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3},
     molecule::{Element, VanDerWaalsRadiusSource},
     properties::{PropertyKey, PropertyValue},
-    solvation::{
-        self, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon, SolvationChargeBasis,
-        SolvationError, SolvationRadii, SolventOptions,
-    },
     structure::{Positions, Structure},
     topology::{AtomSiteMetadata, MoleculeClass, ResidueClass},
     units::{Quantity, ANGSTROM, METER, MOLAR, MOLE, NANOMETER},
@@ -20,7 +20,7 @@ fn structure(smiles: &str) -> Structure {
 }
 fn boxed(smiles: &str) -> Structure {
     let mut m = structure(smiles);
-    solvation::add_periodic_box(
+    build::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER)),
     )
@@ -59,7 +59,7 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         (BoxShape::Dodecahedron, 2.0_f64.sqrt() / 2.0),
         (BoxShape::Octahedron, 4.0 / (3.0 * 3.0_f64.sqrt())),
     ] {
-        solvation::add_periodic_box(
+        build::add_periodic_box(
             &mut m,
             &PeriodicBoxOptions::Padding {
                 padding: Quantity::new(10.0, ANGSTROM),
@@ -76,7 +76,7 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         assert!((geometry.shortest_translation().unwrap().into_value().norm() - 3.0).abs() < 1e-12);
     }
     let mut single = structure("[Na+]");
-    solvation::add_periodic_box(
+    build::add_periodic_box(
         &mut single,
         &PeriodicBoxOptions::Padding {
             padding: Quantity::new(1.0, NANOMETER),
@@ -97,12 +97,12 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         [true; 3],
     )
     .unwrap();
-    solvation::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
+    build::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
     // An explicit cell keeps its vectors and is placed around the solute.
     let placed = *m.cell().unwrap();
     assert_eq!(placed.vectors().into_value(), cell.vectors().into_value());
     assert!((placed.center().into_value() - Point3::new(21.0, 30.0, 40.0)).norm() < 1e-12);
-    solvation::add_periodic_box(
+    build::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(20.0, 30.0, 40.0), ANGSTROM)),
     )
@@ -114,7 +114,7 @@ fn invalid_box_inputs_are_atomic() {
     let mut m = boxed("C");
     let before = m.clone();
     for padding in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert!(solvation::add_periodic_box(
+        assert!(build::add_periodic_box(
             &mut m,
             &PeriodicBoxOptions::Padding {
                 padding: Quantity::new(padding, NANOMETER),
@@ -124,7 +124,7 @@ fn invalid_box_inputs_are_atomic() {
         .is_err());
         assert_eq!(m, before);
     }
-    assert!(solvation::add_periodic_box(
+    assert!(build::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Padding {
             padding: Quantity::new(1.0, MOLAR),
@@ -132,7 +132,7 @@ fn invalid_box_inputs_are_atomic() {
         }
     )
     .is_err());
-    assert!(solvation::add_periodic_box(
+    assert!(build::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(0.0, 1.0, 1.0), NANOMETER))
     )
@@ -143,8 +143,8 @@ fn invalid_box_inputs_are_atomic() {
     )
     .unwrap();
     assert!(matches!(
-        solvation::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)),
-        Err(SolvationError::NotFullyPeriodic)
+        build::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)),
+        Err(SystemBuildError::NotFullyPeriodic)
     ));
     assert_eq!(m, before);
 }
@@ -160,7 +160,7 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
     let water_radius = 0.315_075_240_657_512_4 * 0.5612310241546865;
     for shape in [BoxShape::Cube, BoxShape::Dodecahedron, BoxShape::Octahedron] {
         let mut m = structure("C");
-        solvation::add_periodic_box(
+        build::add_periodic_box(
             &mut m,
             &PeriodicBoxOptions::Padding {
                 padding: Quantity::new(1.0, NANOMETER),
@@ -169,7 +169,7 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         )
         .unwrap();
         let old = m.clone();
-        let report = solvation::solvate(&mut m, &options()).unwrap();
+        let report = build::solvate(&mut m, &options()).unwrap();
         assert!(report.waters_added() > 100);
         assert_eq!(m.atom_count(), 1 + 3 * report.waters_added());
         assert_eq!(m.topology().bond_count(), 2 * report.waters_added());
@@ -227,14 +227,14 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
     for (source, charge) in [("[Na+]", 1_i64), ("[Cl-]", -1), ("[Mg+2]", 2), ("C", 0)] {
         let initial = boxed(source);
         let mut water_only = initial.clone();
-        let nw = solvation::solvate(&mut water_only, &options())
+        let nw = build::solvate(&mut water_only, &options())
             .unwrap()
             .waters_added();
         let opts = SolventOptions::default().with_ionic_strength(Quantity::new(0.2, MOLAR));
         let mut a = initial.clone();
         let mut b = initial.clone();
-        let report = solvation::solvate(&mut a, &opts).unwrap();
-        assert_eq!(solvation::solvate(&mut b, &opts).unwrap(), report);
+        let report = build::solvate(&mut a, &opts).unwrap();
+        assert_eq!(build::solvate(&mut b, &opts).unwrap(), report);
         assert_eq!(a.positions(), b.positions());
         let pairs =
             (((nw - charge.unsigned_abs() as usize) as f64 * 0.2 / 55.4) + 0.5).floor() as usize;
@@ -277,7 +277,7 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
             }
         }
         let mut changed = initial;
-        solvation::solvate(&mut changed, &opts.with_seed(42)).unwrap();
+        build::solvate(&mut changed, &opts.with_seed(42)).unwrap();
         assert_ne!(changed.positions(), a.positions());
     }
 }
@@ -285,29 +285,26 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
 #[test]
 fn overrides_validate_topology_units_charge_and_ion_species() {
     let mut m = boxed("C");
-    let radii =
-        SolvationRadii::new(m.shared_topology(), Quantity::new(vec![2.0], ANGSTROM)).unwrap();
+    let radii = SoluteRadii::new(m.shared_topology(), Quantity::new(vec![2.0], ANGSTROM)).unwrap();
     let other = boxed("C");
     let wrong =
-        SolvationRadii::new(other.shared_topology(), Quantity::new(vec![0.2], NANOMETER)).unwrap();
+        SoluteRadii::new(other.shared_topology(), Quantity::new(vec![0.2], NANOMETER)).unwrap();
     let before = m.clone();
     assert!(matches!(
-        solvation::solvate(
+        build::solvate(
             &mut m,
             &SolventOptions::default().with_solute_radii(Some(wrong))
         ),
-        Err(SolvationError::TopologyMismatch(
+        Err(SystemBuildError::TopologyMismatch(
             TopologyMismatch::SoluteRadii
         ))
     ));
     assert_eq!(m, before);
-    assert!(SolvationRadii::new(m.shared_topology(), Quantity::new(vec![], NANOMETER)).is_err());
+    assert!(SoluteRadii::new(m.shared_topology(), Quantity::new(vec![], NANOMETER)).is_err());
     for r in [f64::NAN, f64::INFINITY, -1.0] {
-        assert!(
-            SolvationRadii::new(m.shared_topology(), Quantity::new(vec![r], NANOMETER)).is_err()
-        );
+        assert!(SoluteRadii::new(m.shared_topology(), Quantity::new(vec![r], NANOMETER)).is_err());
     }
-    assert!(SolvationRadii::new(m.shared_topology(), Quantity::new(vec![1.0], MOLAR)).is_err());
+    assert!(SoluteRadii::new(m.shared_topology(), Quantity::new(vec![1.0], MOLAR)).is_err());
     for (pos, neg) in [
         (PositiveIon::Lithium, NegativeIon::Fluoride),
         (PositiveIon::Potassium, NegativeIon::Bromide),
@@ -315,7 +312,7 @@ fn overrides_validate_topology_units_charge_and_ion_species() {
         (PositiveIon::Cesium, NegativeIon::Chloride),
     ] {
         let mut m = before.clone();
-        let report = solvation::solvate(
+        let report = build::solvate(
             &mut m,
             &SolventOptions::default()
                 .with_solute_radii(Some(radii.clone()))
@@ -329,7 +326,7 @@ fn overrides_validate_topology_units_charge_and_ion_species() {
             report.positive_ions_added(),
             report.negative_ions_added() + 2
         );
-        assert_eq!(report.charge_basis(), SolvationChargeBasis::Override);
+        assert_eq!(report.charge_basis(), SoluteChargeBasis::Override);
         assert_eq!(m.topology().atoms().next().unwrap().formal_charge(), 0);
     }
     let composed = MOLE.try_div(METER.try_powi(3).unwrap()).unwrap();
@@ -347,8 +344,8 @@ fn errors_leave_every_part_of_structure_unchanged() {
     let mut no_cell = structure("C");
     let before = no_cell.clone();
     assert!(matches!(
-        solvation::solvate(&mut no_cell, &options()),
-        Err(SolvationError::MissingCell)
+        build::solvate(&mut no_cell, &options()),
+        Err(SystemBuildError::MissingCell)
     ));
     assert_eq!(no_cell, before);
     let mut m = boxed("C");
@@ -366,7 +363,7 @@ fn errors_leave_every_part_of_structure_unchanged() {
         options().with_ionic_strength(Quantity::new(1000.0, MOLAR)),
     ];
     for opts in bad {
-        assert!(solvation::solvate(&mut m, &opts).is_err());
+        assert!(build::solvate(&mut m, &opts).is_err());
         assert_eq!(m, before);
     }
     m.geometry_mut().set_cell(Some(
@@ -378,8 +375,8 @@ fn errors_leave_every_part_of_structure_unchanged() {
     ));
     let before = m.clone();
     assert!(matches!(
-        solvation::solvate(&mut m, &options()),
-        Err(SolvationError::NotFullyPeriodic)
+        build::solvate(&mut m, &options()),
+        Err(SystemBuildError::NotFullyPeriodic)
     ));
     assert_eq!(m, before);
     m.geometry_mut().set_cell(Some(
@@ -391,8 +388,8 @@ fn errors_leave_every_part_of_structure_unchanged() {
     ));
     let before = m.clone();
     assert!(matches!(
-        solvation::solvate(&mut m, &options()),
-        Err(SolvationError::NoSolventSpace)
+        build::solvate(&mut m, &options()),
+        Err(SystemBuildError::NoSolventSpace)
     ));
     assert_eq!(m, before);
 }
@@ -440,13 +437,13 @@ fn original_entities_properties_and_existing_water_survive() {
         .atoms_mut()
         .set_value(key("atom_note"), row, Some(PropertyValue::Int(3)))
         .unwrap();
-    solvation::add_periodic_box(
+    build::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER)),
     )
     .unwrap();
     let before = m.clone();
-    let report = solvation::solvate(&mut m, &options()).unwrap();
+    let report = build::solvate(&mut m, &options()).unwrap();
     assert_eq!(&m.topology().atom_ids()[..ids.len()], ids);
     assert_eq!(&points(&m)[..ids.len()], points(&before));
     assert_eq!(
@@ -494,7 +491,7 @@ fn externally_supplied_solute_and_increasing_boxes() {
     let mut previous = 0;
     for size in [3.0, 4.0, 6.0] {
         let mut m = solute.clone();
-        solvation::add_periodic_box(
+        build::add_periodic_box(
             &mut m,
             &PeriodicBoxOptions::Dimensions(Quantity::new(
                 Vector3::new(size, size, size),
@@ -502,7 +499,7 @@ fn externally_supplied_solute_and_increasing_boxes() {
             )),
         )
         .unwrap();
-        let report = solvation::solvate(&mut m, &options()).unwrap();
+        let report = build::solvate(&mut m, &options()).unwrap();
         assert!(report.waters_added() > previous);
         let density = report.waters_added() as f64 / size.powi(3);
         assert!((25.0..35.0).contains(&density), "density={density}");
@@ -531,8 +528,8 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         m.set_atom_positions([(atom, Quantity::new(position, NANOMETER))])
             .unwrap();
         let cell = PeriodicCell::new(Quantity::new(vectors, NANOMETER), [true; 3]).unwrap();
-        solvation::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
-        let report = solvation::solvate(&mut m, &options()).unwrap();
+        build::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
+        let report = build::solvate(&mut m, &options()).unwrap();
         assert!(report.waters_added() > 100);
         assert_eq!(m.position(atom).unwrap().into_value(), position);
         let geometry = Lattice::new(cell).unwrap();
@@ -598,17 +595,16 @@ fn absent_elemental_radius_requires_an_explicit_override() {
     let mut m = boxed("[Lv]");
     let before = m.clone();
     assert!(matches!(
-        solvation::solvate(&mut m, &options()),
-        Err(SolvationError::MissingElementRadius(_))
+        build::solvate(&mut m, &options()),
+        Err(SystemBuildError::MissingElementRadius(_))
     ));
     assert_eq!(m, before);
-    let radii =
-        SolvationRadii::new(m.shared_topology(), Quantity::new(vec![0.2], NANOMETER)).unwrap();
-    solvation::solvate(&mut m, &options().with_solute_radii(Some(radii.clone()))).unwrap();
+    let radii = SoluteRadii::new(m.shared_topology(), Quantity::new(vec![0.2], NANOMETER)).unwrap();
+    build::solvate(&mut m, &options().with_solute_radii(Some(radii.clone()))).unwrap();
     let after = m.clone();
     assert!(matches!(
-        solvation::solvate(&mut m, &options().with_solute_radii(Some(radii))),
-        Err(SolvationError::TopologyMismatch(
+        build::solvate(&mut m, &options().with_solute_radii(Some(radii))),
+        Err(SystemBuildError::TopologyMismatch(
             TopologyMismatch::SoluteRadii
         ))
     ));
@@ -619,11 +615,11 @@ fn absent_elemental_radius_requires_an_explicit_override() {
 fn all_candidate_waters_can_be_replaced_without_unused_definitions() {
     let initial = boxed("C");
     let mut water_only = initial.clone();
-    let count = solvation::solvate(&mut water_only, &options())
+    let count = build::solvate(&mut water_only, &options())
         .unwrap()
         .waters_added();
     let mut m = initial;
-    let report = solvation::solvate(
+    let report = build::solvate(
         &mut m,
         &SolventOptions::default()
             .with_net_charge(Some(count as i64))
@@ -645,8 +641,8 @@ fn translation_that_loses_water_geometry_is_rejected_atomically() {
         .unwrap();
     let before = m.clone();
     assert!(matches!(
-        solvation::solvate(&mut m, &options()),
-        Err(SolvationError::Cell(error)) if *error == PeriodicCellError::NumericalFailure
+        build::solvate(&mut m, &options()),
+        Err(SystemBuildError::Cell(error)) if *error == PeriodicCellError::NumericalFailure
     ));
     assert_eq!(m, before);
 }
@@ -655,13 +651,13 @@ fn translation_that_loses_water_geometry_is_rejected_atomically() {
 fn salt_rounds_half_up_and_molarity_accepts_composed_units() {
     let initial = boxed("C");
     let mut water_only = initial.clone();
-    let count = solvation::solvate(&mut water_only, &options())
+    let count = build::solvate(&mut water_only, &options())
         .unwrap()
         .waters_added();
     for (fraction, expected) in [(0.49, 0), (0.5, 1), (1.49, 1), (1.5, 2)] {
         let concentration = fraction * 55.4 / count as f64;
         let mut m = initial.clone();
-        let report = solvation::solvate(
+        let report = build::solvate(
             &mut m,
             &options().with_ionic_strength(Quantity::new(concentration, MOLAR)),
         )
@@ -672,12 +668,12 @@ fn salt_rounds_half_up_and_molarity_accepts_composed_units() {
     let composed = MOLE.try_div(METER.try_powi(3).unwrap()).unwrap();
     let mut a = initial.clone();
     let mut b = initial;
-    let a_report = solvation::solvate(
+    let a_report = build::solvate(
         &mut a,
         &options().with_ionic_strength(Quantity::new(150.0, composed)),
     )
     .unwrap();
-    let b_report = solvation::solvate(
+    let b_report = build::solvate(
         &mut b,
         &options().with_ionic_strength(Quantity::new(0.15, MOLAR)),
     )
@@ -693,12 +689,12 @@ fn copies_of_one_seed_water_never_sit_one_distance_apart() {
     // every pair of a tile recurs in the next, so hundreds of pairs shared
     // one distance. Now at most a chance two do.
     let mut m = structure("O");
-    solvation::add_periodic_box(
+    build::add_periodic_box(
         &mut m,
         &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(3.9, 3.9, 3.9), NANOMETER)),
     )
     .unwrap();
-    solvation::solvate(&mut m, &options()).unwrap();
+    build::solvate(&mut m, &options()).unwrap();
     let oxygens = m
         .topology()
         .atoms()

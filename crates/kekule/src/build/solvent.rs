@@ -101,35 +101,35 @@ impl NegativeIon {
 /// Complete exclusion radii bound to one topology layout, in its dense atom order.
 /// Zero radii are allowed, for example for atoms without a Lennard-Jones term.
 #[derive(Debug, Clone)]
-pub struct SolvationRadii {
+pub struct SoluteRadii {
     topology: Arc<Topology>,
     radii: Vec<f64>,
 }
-impl SolvationRadii {
+impl SoluteRadii {
     /// Binds one radius per atom, in `topology`'s dense atom order, accepting
     /// any length unit.
     ///
     /// # Errors
     ///
-    /// Returns [`SolvationError::Unit`] when the unit is not a length,
-    /// [`SolvationError::RadiusCountMismatch`] when the count differs from the
-    /// atom count, and [`SolvationError::InvalidRadius`] for a negative or
+    /// Returns [`SystemBuildError::Unit`] when the unit is not a length,
+    /// [`SystemBuildError::RadiusCountMismatch`] when the count differs from the
+    /// atom count, and [`SystemBuildError::InvalidRadius`] for a negative or
     /// non-finite radius.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
         radii: Quantity<Vec<f64>>,
-    ) -> Result<Self, SolvationError> {
+    ) -> Result<Self, SystemBuildError> {
         let topology = topology.into();
         let radii = radii.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         if radii.len() != topology.atom_count() {
-            return Err(SolvationError::RadiusCountMismatch(LengthMismatch::new(
+            return Err(SystemBuildError::RadiusCountMismatch(LengthMismatch::new(
                 Countable::SoluteRadius,
                 topology.atom_count(),
                 radii.len(),
             )));
         }
         if radii.iter().any(|r| !r.is_finite() || *r < 0.0) {
-            return Err(SolvationError::InvalidRadius);
+            return Err(SystemBuildError::InvalidRadius);
         }
         Ok(Self { topology, radii })
     }
@@ -151,7 +151,7 @@ pub struct SolventOptions {
     negative_ion: NegativeIon,
     seed: u64,
     ion_separation: Quantity<f64>,
-    solute_radii: Option<SolvationRadii>,
+    solute_radii: Option<SoluteRadii>,
     net_charge: Option<i64>,
     max_candidates: usize,
 }
@@ -244,13 +244,13 @@ impl SolventOptions {
 
     /// Explicit solute exclusion radii, or `None` to use each element's reference
     /// van der Waals radius.
-    pub fn solute_radii(&self) -> Option<&SolvationRadii> {
+    pub fn solute_radii(&self) -> Option<&SoluteRadii> {
         self.solute_radii.as_ref()
     }
 
     /// Sets [`Self::solute_radii`].
     #[must_use]
-    pub fn with_solute_radii(mut self, solute_radii: Option<SolvationRadii>) -> Self {
+    pub fn with_solute_radii(mut self, solute_radii: Option<SoluteRadii>) -> Self {
         self.solute_radii = solute_radii;
         self
     }
@@ -304,7 +304,7 @@ impl Default for SolventOptions {
 /// Where the solute charge used for ion counting came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SolvationChargeBasis {
+pub enum SoluteChargeBasis {
     /// The sum of the topology's represented formal charges.
     FormalCharges,
     /// [`SolventOptions::net_charge`].
@@ -312,18 +312,18 @@ pub enum SolvationChargeBasis {
 }
 /// Optional diagnostics from a successful operation. It is fine to discard this value.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SolvationReport {
+pub struct SolventReport {
     pub(crate) waters_added: usize,
     pub(crate) positive_ions_added: usize,
     pub(crate) negative_ions_added: usize,
     pub(crate) solute_charge: i64,
-    pub(crate) charge_basis: SolvationChargeBasis,
+    pub(crate) charge_basis: SoluteChargeBasis,
     pub(crate) seed: u64,
     pub(crate) cleared_topology_properties: Vec<PropertyKey>,
     pub(crate) cleared_geometry_properties: Vec<PropertyKey>,
 }
 
-impl SolvationReport {
+impl SolventReport {
     /// Number of water molecules added, after ion replacement.
     pub const fn waters_added(&self) -> usize {
         self.waters_added
@@ -345,7 +345,7 @@ impl SolvationReport {
     }
 
     /// Whether [`Self::solute_charge`] was summed or supplied.
-    pub const fn charge_basis(&self) -> SolvationChargeBasis {
+    pub const fn charge_basis(&self) -> SoluteChargeBasis {
         self.charge_basis
     }
 
@@ -369,7 +369,7 @@ impl SolvationReport {
 /// filling the cell with solvent.
 #[derive(Debug)]
 #[non_exhaustive]
-pub enum SolvationError {
+pub enum SystemBuildError {
     /// The structure has no periodic cell.
     MissingCell,
     /// The cell, of the structure or supplied for its box, is not periodic
@@ -416,7 +416,7 @@ pub enum SolvationError {
     /// Adding solvent molecules, chains or residues failed; see the source.
     Hierarchy(HierarchyError),
 }
-impl fmt::Display for SolvationError {
+impl fmt::Display for SystemBuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingCell => f.write_str("The structure has no periodic cell."),
@@ -456,7 +456,7 @@ impl fmt::Display for SolvationError {
         }
     }
 }
-impl std::error::Error for SolvationError {
+impl std::error::Error for SystemBuildError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Unit(e) => e.source(),
@@ -468,27 +468,27 @@ impl std::error::Error for SolvationError {
         }
     }
 }
-impl From<UnitError> for SolvationError {
+impl From<UnitError> for SystemBuildError {
     fn from(error: UnitError) -> Self {
         Self::Unit(Box::new(error))
     }
 }
-impl From<PeriodicCellError> for SolvationError {
+impl From<PeriodicCellError> for SystemBuildError {
     fn from(error: PeriodicCellError) -> Self {
         Self::Cell(Box::new(error))
     }
 }
-impl From<DenseArrayError> for SolvationError {
+impl From<DenseArrayError> for SystemBuildError {
     fn from(error: DenseArrayError) -> Self {
         Self::Position(Box::new(error))
     }
 }
-impl From<StructureBuildError> for SolvationError {
+impl From<StructureBuildError> for SystemBuildError {
     fn from(error: StructureBuildError) -> Self {
         Self::Build(Box::new(error))
     }
 }
-impl From<HierarchyError> for SolvationError {
+impl From<HierarchyError> for SystemBuildError {
     fn from(error: HierarchyError) -> Self {
         Self::Hierarchy(error)
     }
@@ -524,26 +524,26 @@ impl From<HierarchyError> for SolvationError {
 /// # Errors
 ///
 /// The structure is unchanged on error. The cell must exist
-/// ([`SolvationError::MissingCell`]) and be periodic along all three axes
-/// ([`SolvationError::NotFullyPeriodic`]). Invalid options return
-/// [`SolvationError::InvalidIonicStrength`], [`SolvationError::InvalidIonSeparation`],
-/// [`SolvationError::Unit`] or [`SolvationError::TopologyMismatch`];
+/// ([`SystemBuildError::MissingCell`]) and be periodic along all three axes
+/// ([`SystemBuildError::NotFullyPeriodic`]). Invalid options return
+/// [`SystemBuildError::InvalidIonicStrength`], [`SystemBuildError::InvalidIonSeparation`],
+/// [`SystemBuildError::Unit`] or [`SystemBuildError::TopologyMismatch`];
 /// a solute element without a reference radius returns
-/// [`SolvationError::MissingElementRadius`]. A cell with no room for water returns
-/// [`SolvationError::NoSolventSpace`], too few separated sites for the ions
-/// [`SolvationError::InsufficientIonSites`], and exceeding
-/// [`SolventOptions::max_candidates`] [`SolvationError::LimitExceeded`]. The
+/// [`SystemBuildError::MissingElementRadius`]. A cell with no room for water returns
+/// [`SystemBuildError::NoSolventSpace`], too few separated sites for the ions
+/// [`SystemBuildError::InsufficientIonSites`], and exceeding
+/// [`SolventOptions::max_candidates`] [`SystemBuildError::LimitExceeded`]. The
 /// remaining variants report numerical, capacity or publication failures.
 ///
 /// ```
-/// use kekule::{smiles, solvation::{self, BoxShape, PeriodicBoxOptions, SolventOptions},
+/// use kekule::{smiles, build::{self, BoxShape, PeriodicBoxOptions, SolventOptions},
 ///     structure::{Structure, Positions}, units::{Quantity, NANOMETER, MOLAR}};
 /// let mut structure = Structure::from_molecule(smiles::to_molecules("[Na+]")?.remove(0),
 ///     &Positions::zeros(1))?;
-/// solvation::add_periodic_box(&mut structure, &PeriodicBoxOptions::Padding {
+/// build::add_periodic_box(&mut structure, &PeriodicBoxOptions::Padding {
 ///     padding: Quantity::new(1.0, NANOMETER), shape: BoxShape::Cube,
 /// })?;
-/// solvation::solvate(
+/// build::solvate(
 ///     &mut structure,
 ///     &SolventOptions::default().with_ionic_strength(Quantity::new(0.15, MOLAR)),
 /// )?; // The successful report can simply be discarded.
@@ -552,7 +552,7 @@ impl From<HierarchyError> for SolvationError {
 pub fn solvate(
     structure: &mut Structure,
     options: &SolventOptions,
-) -> Result<SolvationReport, SolvationError> {
+) -> Result<SolventReport, SystemBuildError> {
     packing::solvate(structure, options)
 }
 

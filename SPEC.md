@@ -1207,7 +1207,7 @@ The public modules of `kekule`, by domain:
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
-| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `solvation` |
+| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |

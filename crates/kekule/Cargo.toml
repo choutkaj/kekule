@@ -7,7 +7,7 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/kekule"
 # The package also ships RDKit-derived code (BSD-3-Clause, LICENSE-RDKit) and
-# the OpenMM TIP3P water box (MIT, src/solvation/solvent/data/LICENSE-OPENMM).
+# the OpenMM TIP3P water box (MIT, src/build/solvent/data/LICENSE-OPENMM).
 license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND MIT"
 readme.workspace = true
 keywords.workspace = true
