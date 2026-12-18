@@ -26,6 +26,7 @@ cross-module rule.
 | `Clustering` | One optional cluster per geometry of a set, and one representative geometry per cluster | Geometries; the set; weights or populations |
 | `FrameTable` | A run's per-step records keyed by MD step: typed columns, the `Period` of each periodic real column, an optional time column, and an optional `Sampling` record | Geometries; weights |
 | `FrameBuffer` | One `Geometry` bound to its topology plus the frame's time and step, reused across the frames of a stream | A second in-memory trajectory type |
+| `PartialCharges` | One checked partial charge per atom of one shared topology, in dense atom order, with one `ChargeOrigin` per instance naming the model that charged it | Geometry; force-field parameters; a charge model or its state |
 
 ### Vocabulary
 
@@ -1210,7 +1211,7 @@ The public modules of `kekule`, by domain:
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
-| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build` |
+| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
@@ -1424,24 +1425,35 @@ comparison, and the list of known differences stay outside the runtime crates;
 reference toolkits are never runtime dependencies. See the
 [benchmark README](benchmarks/README.md).
 
-`kekule-openff` owns compiled SMIRNOFF rules, configured NAGL inference, and
-typed `ParameterizedTopology` results keeping the caller's `Arc<Topology>`. It
-prepares temporary per-definition chemistry and expands assignments to
-instance-qualified atoms without mutating the topology or adding hydrogens. All
-numeric parameters carry canonical units, and complete force-field state stays
-in this result rather than in molecule properties. The crate is pure Rust.
-Model bundles own feature ordering, network configuration, and lookup data;
-OFFXML keeps the required checkpoint identity, which parameterization checks
-against the supplied model. The converted Ash model the bundled Rosemary preset
-requires ships as data in the separate `kekule-openff-ash` crate, behind the
-default `ash` feature, so the preset works without external files while the
-main crate stays within the crates.io size limit. A dependent that needs
-neither the Ash model nor the lowering disables `kekule-openff`'s default
-features. Every failure is one typed error with a stable
-kind, the failing molecule definition, and every atom it concerns. Checkpoint
-conversion and the provenance of shipped data live in `tools/openff`. The
-default `mm` feature lowers a `ParameterizedTopology` to a `kekule-mm`
-system; without it, the crate does not depend on `kekule-mm`.
+`kekule-nagl` owns native OpenFF NAGL charge models: loaded bundles and their
+lookup and inference. Model bundles own feature ordering, network
+configuration, and lookup data. `NaglModel` charges one explicit-hydrogen
+molecule at a time on a private prepared copy, never mutating the input, and
+is a `kekule::charges::ChargeModel` that charges each definition of a topology
+once. The converted Ash model ships as data in the separate
+`kekule-openff-ash` crate, behind the default `ash` feature, so it works
+without external files while this crate stays within the crates.io size
+limit. Every failure is one typed error with a stable kind and every atom it
+concerns. The crate is pure Rust and depends only on `kekule` and,
+optionally, the Ash crate.
+
+`kekule-openff` owns compiled SMIRNOFF rules and typed `ParameterizedTopology`
+results keeping the caller's `Arc<Topology>`. It prepares temporary
+per-definition chemistry and expands assignments to instance-qualified atoms
+without mutating the topology or adding hydrogens. All numeric parameters
+carry canonical units, and complete force-field state stays in this result
+rather than in molecule properties. The crate is pure Rust. Charges come from
+complete library charges, then a supplied `kekule-nagl` model; OFFXML keeps
+the required checkpoint identity, which parameterization checks against the
+supplied model, and the result's charges convert to checked
+`kekule::charges::PartialCharges`. The default `ash` feature enables the
+Rosemary preset's Ash model in `kekule-nagl`; a dependent that needs neither
+the Ash model nor the lowering disables `kekule-openff`'s default features.
+Every failure is one typed error with a stable kind, the failing molecule
+definition, and every atom it concerns. Checkpoint conversion and the
+provenance of shipped data live in `tools/openff`. The default `mm` feature
+lowers a `ParameterizedTopology` to a `kekule-mm` system; without it, the
+crate does not depend on `kekule-mm`.
 
 `kekule-uff` owns UFF atom typing and typed `UffParameters` results keeping
 the caller's `Arc<Topology>`. Like `kekule-openff`, it types a private,
@@ -1492,6 +1504,9 @@ so that provenance stays readable by index in their own results, and
 exporters read it. `MmPotential` prepares a system once and evaluates it
 through the `kekule-potentials` contract with private kernels; it reports
 electrostatics only for a system with charges, and ignores constraints and
-masses. The crate depends on `kekule` and `kekule-potentials` and never, even
+masses. A system built without charges opts into vacuum Coulomb
+electrostatics only through `MmSystem::with_electrostatics`, which keeps its
+exclusions and scaled pairs; no force-field lowering adds charges a force
+field does not define. The crate depends on `kekule` and `kekule-potentials` and never, even
 for tests, on a force-field crate. See the
 [system and its evaluation](crates/kekule-mm/src/lib.rs).

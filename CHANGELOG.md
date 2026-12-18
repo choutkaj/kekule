@@ -530,6 +530,52 @@ the main branch migrates by the table under "From the SampleSet API".
   with RDKit's van der Waals cutoff and no electrostatics. Lowering keeps the
   order of the bonds, angles, torsions and inversions, and a parameter that
   is not finite fails it with `MmSystemError::InvalidParameter`.
+- `charges` module: a partial-charge contract for any charge model.
+  `charges::assign(&model, topology)` and `assign_for_structure` run a
+  `ChargeModel` (`name`, `requires_geometry`, `compute` on a
+  `ChargeSystem`) and return `PartialCharges`: one charge per atom of a
+  shared topology in dense order (`charges`, `atom`, `atom_at`,
+  `to_quantity`), checked to be finite and to sum, per instance, to its
+  formal charge within `CHARGE_SUM_TOLERANCE` (1e-6 e), never rescaled,
+  with one `ChargeOrigin` per instance (its `ChargeModelName` and an
+  optional `ChargeDetail` read back with `detail::<T>()`).
+  `ComputedCharges::per_definition` charges each molecule definition once
+  and expands it to interleaved instances. `ChargeError` names the count,
+  unit, non-finite atom, instance sum, missing coordinates, or the
+  definition a model refused (`Model`, with the model's error as source);
+  `PartialCharges::from_values` checks charges from elsewhere.
+  `diagnostics::Countable::ChargeOrigin` counts origins.
+- `charges::FormalCharges` (`kekule.formal`) and `charges::Gasteiger`
+  (`kekule.gasteiger`): Gasteiger-Marsili charges ported from RDKit
+  Release_2026_03_3's `computeGasteigerCharges` and its parameter table,
+  with 12 iterations by default (`GasteigerOptions::with_iterations`).
+  `gasteiger_charges(&molecule, options)` gives the charges of a perceived
+  molecule's atoms and implicit hydrogens (`GasteigerCharges`). An atom with
+  no parameters fails unless it is a lone ion, where RDKit charges it zero
+  (`GasteigerError::Unparameterized`); the model rejects implicit
+  hydrogens. As in RDKit, an atom that formal-charge sharing reaches twice
+  breaks charge conservation, which `assign` reports as `ChargeError::Sum`.
+  `LICENSE-RDKit` credits the port.
+- The `kekule-nagl` crate: native OpenFF NAGL charges, moved out of
+  `kekule-openff`. `NaglModel` (`load`, `ash` with the default `ash`
+  feature, `identity`, `elements`, `supports_element`, `assign_charges`)
+  returns `NaglCharges` (`charges`, `source`, `model`), with `NaglSource`
+  saying whether the lookup table or inference supplied them, and
+  implements `kekule::charges::ChargeModel` as `openff.nagl`, one
+  definition at a time. `NaglError` and `NaglErrorKind` keep the messages of
+  the former `kekule_openff::Error`; `ModelIdentity::new` is public. Charges
+  are bit-identical to those of `kekule-openff` 0.4.
+- `kekule-openff`: `ParameterizedTopology::to_partial_charges` returns the
+  charges as checked `kekule::charges::PartialCharges`, each instance's
+  origin named `openff.library` or `openff.nagl` with its `ChargeSource` as
+  detail, and `Error` converts from `kekule_nagl::NaglError`, keeping its
+  kind, detail, atoms, path, limit and source.
+- `kekule-mm`: `MmSystem::with_electrostatics(charges)` adds vacuum Coulomb
+  electrostatics to a system built without charges, keeping its exclusions
+  and scaled pairs; `MmSystemError::ElectrostaticsPresent` refuses a system
+  that has charges. UFF with, for example, Gasteiger charges is then the
+  caller's choice, validated against no reference: RDKit's UFF has no
+  electrostatics.
 - `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in
   other crates, such as implicit solvent models.
@@ -909,6 +955,21 @@ the main branch migrates by the table under "From the SampleSet API".
   MmParameter::TorsionIdivf, .. })`. A self-pair or duplicate pair exception
   is `MmSystemError::SelfPair` or `DuplicatePair`, naming the atoms. The `openff_workflow` and `clean_up` examples are
   `kekule-openff` examples.
+- **Breaking:** NAGL charges move from `kekule-openff` to the new
+  `kekule-nagl` crate, which `kekule-openff` depends on and does not
+  re-export. Replace `kekule_openff::NaglModel` and `ModelIdentity` with
+  `kekule_nagl::NaglModel` and `ModelIdentity`, and add `kekule-nagl` to
+  the dependencies. `NaglModel::assign_charges` returns
+  `kekule_nagl::NaglCharges` instead of `kekule_openff::ChargeAssignment`,
+  which is removed; its `source()` is a `NaglSource` (`Lookup { inchi }` or
+  `Inference`) and `model()` names the model. Its errors are
+  `kekule_nagl::NaglError`, with the same kinds and messages, and
+  `kekule_openff::Error` converts from them. `ChargeMethod`,
+  `ChargeSource` and `ForceField::charge_model` keep their shape, with
+  `kekule_nagl::ModelIdentity`. `kekule-openff`'s `ash` feature enables
+  `kekule-nagl/ash`. `kekule-openff-ash` is unchanged; its published 0.3.x
+  documentation still names `kekule_openff::NaglModel::ash()`, now
+  `kekule_nagl::NaglModel::ash()`.
 - **Breaking:** `kekule-potentials`' `InteractionKind` is `TermKind`, and
   `EvaluationError::InvalidGeometry`'s `interaction` is `term`;
   `kekule-openff`'s `Interaction` is `ParameterAssignment`.
