@@ -22,6 +22,22 @@ pub(crate) enum Hybridization {
     Sp3d2,
 }
 
+impl Hybridization {
+    /// The hybridization digit of a UFF label: 0 for s, and 7 for more than
+    /// six orbitals.
+    pub(crate) const fn digit(self) -> i32 {
+        match self {
+            Self::S => 0,
+            Self::Sp => 1,
+            Self::Sp2 => 2,
+            Self::Sp3 => 3,
+            Self::Sp3d => 5,
+            Self::Sp3d2 => 6,
+            Self::Unspecified => 7,
+        }
+    }
+}
+
 /// Valence-shell electron counts by atomic number, from RDKit's
 /// `atomic_data.cpp`.
 const OUTER_ELECTRONS: [u8; 119] = [

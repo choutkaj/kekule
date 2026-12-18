@@ -19,7 +19,7 @@ pub enum UnsupportedBond {
     UnknownOrder,
 }
 
-/// An atom typing could not match to a row of the UFF parameter table.
+/// An atom whose element has no row in the UFF parameter table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UntypedAtom {
     pub(crate) atom: AtomId,
@@ -32,8 +32,7 @@ impl UntypedAtom {
         self.atom
     }
 
-    /// The label typing built for the atom, such as `S_5+4`, which the
-    /// parameter table does not contain.
+    /// The label typing built for the atom, such as `Rf6`.
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -81,8 +80,8 @@ pub enum UffError {
         /// Why the bond is unsupported.
         reason: UnsupportedBond,
     },
-    /// Atoms have no UFF atom type, as for elements or oxidation states the
-    /// parameter table does not cover.
+    /// Atoms have no UFF atom type because their element has no row in the
+    /// parameter table: atomic number 0, or beyond lawrencium.
     UntypedAtoms {
         /// The definition that failed.
         definition: MoleculeDefinitionId,

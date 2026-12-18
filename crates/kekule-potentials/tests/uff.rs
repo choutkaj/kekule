@@ -449,3 +449,156 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     );
     assert_eq!(vdw(2.9), (0.0, 0.0));
 }
+
+/// Molecules from SMILES with hydrogens added, one instance each, the heavy
+/// atoms at `heavy` (nm, in SMILES order) and each hydrogen tetrahedrally
+/// 0.11 nm from its atom, minimized under UFF.
+fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
+    let mut builder = TopologyBuilder::new();
+    let mut coordinates = Vec::new();
+    for &(text, heavy) in molecules {
+        let mut molecule = kekule::smiles::to_molecules(text).unwrap().remove(0);
+        molecule.perceive().unwrap();
+        molecule.add_hydrogens(Default::default()).unwrap();
+        let mut points: Vec<[f64; 3]> = heavy.to_vec();
+        let mut placed = vec![0; molecule.atom_count()];
+        for atom in molecule.atom_ids().skip(heavy.len()) {
+            let parent = molecule.neighbors(atom).unwrap().next().unwrap();
+            let origin = points[parent.index()];
+            // Away from the parent's heavy neighbors.
+            let mut axis = [0.0; 3];
+            for other in molecule.neighbors(parent).unwrap() {
+                if other.index() < heavy.len() {
+                    let d = sub3(points[other.index()], origin);
+                    axis = [0, 1, 2].map(|i| axis[i] + d[i] / norm(d));
+                }
+            }
+            let u = if norm(axis) > 0.0 {
+                axis.map(|v| v / norm(axis))
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            let helper = if u[0].abs() < 0.9 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            let p1 = cross(u, helper).map(|v| v / norm(cross(u, helper)));
+            let p2 = cross(u, p1);
+            let phi = 2.0 * std::f64::consts::PI / 3.0 * f64::from(placed[parent.index()]);
+            placed[parent.index()] += 1;
+            let s = 8.0_f64.sqrt() / 3.0;
+            let direction =
+                [0, 1, 2].map(|i| -u[i] / 3.0 + s * (phi.cos() * p1[i] + phi.sin() * p2[i]));
+            points.push([0, 1, 2].map(|i| origin[i] + 0.11 * direction[i]));
+        }
+        coordinates.push(points);
+        let definition = builder.add_molecule_definition(molecule).unwrap();
+        builder.add_instance(definition).unwrap();
+    }
+    let topology = Arc::new(builder.build().unwrap());
+    let points = topology
+        .atom_ids()
+        .iter()
+        .map(|atom| {
+            let [x, y, z] = coordinates[atom.instance().index()][atom.atom().index()];
+            Point3::new(x, y, z)
+        })
+        .collect::<Vec<_>>();
+    let structure = Structure::new(
+        topology,
+        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
+    )
+    .unwrap();
+    let parameters = parameterize(&structure);
+    let potential = UffPotential::new(&parameters);
+    let options = MinimizeOptions::default()
+        .with_gradient_tolerance(Quantity::new(1e-3, KILOJOULE_PER_MOLE_PER_NANOMETER))
+        .unwrap()
+        .with_max_iterations(5_000);
+    let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
+    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert!(
+        result.final_evaluation().energy().total().into_value()
+            < result.initial_energy().total().into_value()
+    );
+    let minimized = result.to_structure(structure.as_structure_view()).unwrap();
+    (parameters, minimized)
+}
+
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// The angle at the second atom, in degrees.
+fn degrees(structure: &Structure, atoms: [kekule::topology::InstanceAtomId; 3]) -> f64 {
+    let [a, b, c] = atoms.map(|atom| structure.position(atom).unwrap().into_value());
+    let (u, v) = (sub(a, b), sub(c, b));
+    (dot(u, v) / (norm(u) * norm(v)))
+        .clamp(-1.0, 1.0)
+        .acos()
+        .to_degrees()
+}
+
+#[test]
+fn approximated_centers_minimize_to_the_geometry_of_their_hybridization() {
+    // Dimethylzinc bent to 156 degrees straightens: zinc is sp, and its
+    // approximated row keeps the linear angle form.
+    let (parameters, structure) = minimized(&[(
+        "C[Zn]C",
+        &[[-0.19, 0.0, 0.0], [0.0, 0.04, 0.0], [0.19, 0.0, 0.0]],
+    )]);
+    let ids = parameters.topology().atom_ids();
+    assert_eq!(parameters.approximated_atoms(), [ids[1]]);
+    let angle = degrees(&structure, [ids[0], ids[1], ids[2]]);
+    assert!(angle > 178.0, "C-Zn-C {angle}");
+
+    // A distorted SF6 becomes octahedral.
+    let (parameters, structure) = minimized(&[(
+        "FS(F)(F)(F)(F)F",
+        &[
+            [0.158, 0.02, 0.0],
+            [0.0, 0.0, 0.0],
+            [-0.15, 0.0, 0.03],
+            [0.01, 0.155, 0.0],
+            [0.0, -0.16, 0.02],
+            [0.02, 0.0, 0.157],
+            [-0.03, 0.01, -0.155],
+        ],
+    )]);
+    let ids = parameters.topology().atom_ids();
+    assert_eq!(parameters.approximated_atoms(), [ids[1]]);
+    let fluorines = [0, 2, 3, 4, 5, 6];
+    let (mut right, mut straight) = (0, 0);
+    for (n, &a) in fluorines.iter().enumerate() {
+        for &c in &fluorines[n + 1..] {
+            let angle = degrees(&structure, [ids[a], ids[1], ids[c]]);
+            if (angle - 90.0).abs() < 2.0 {
+                right += 1;
+            } else if angle > 178.0 {
+                straight += 1;
+            } else {
+                panic!("F-S-F {angle}");
+            }
+        }
+    }
+    assert_eq!([right, straight], [12, 3]);
+}
+
+#[test]
+fn a_ligand_beside_a_free_ion_minimizes() {
+    let (parameters, _) = minimized(&[
+        (
+            "CC(=O)[O-]",
+            &[
+                [0.0, 0.0, 0.0],
+                [0.15, 0.0, 0.0],
+                [0.22, 0.11, 0.0],
+                [0.22, -0.11, 0.0],
+            ],
+        ),
+        ("[Zn+2]", &[[0.4, -0.25, 0.0]]),
+    ]);
+    assert_eq!(parameters.atom_types().last().unwrap().label(), "Zn3+2");
+    assert_eq!(parameters.approximated_atoms(), []);
+}

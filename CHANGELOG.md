@@ -493,8 +493,11 @@ the main branch migrates by the table under "From the SampleSet API".
 - The `kekule-uff` crate: Universal Force Field atom typing and parameters
   (`parameterize`, `UffParameters`, `UffAtomType`, `UffBond`, `UffAngle`,
   `UffTorsion`, `UffInversion`), following RDKit Release_2026_03_3 rule for
-  rule, with its departures documented. `UffError` names the molecule
-  definition and every atom a failure concerns.
+  rule, with its departures documented. An atom whose label the table lacks,
+  such as the zinc of `C[Zn]C`, the sulfur of SF6 or a free metal ion, takes
+  a row of its element, and `UffParameters::approximated_atoms` lists those
+  with bonds. Lawrencium types to its row, `Lr6+3`. `UffError` names the
+  molecule definition and every atom a failure concerns.
 - `kekule-potentials`: the default `uff` feature adds `uff::UffPotential`,
   UFF energies, components and exact gradients from `UffParameters`, with
   RDKit's van der Waals cutoff and no electrostatics.

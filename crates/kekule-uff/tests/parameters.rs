@@ -261,3 +261,23 @@ fn atom_types_carry_van_der_waals_parameters() {
     close(carbon.bond_radius().into_value(), 0.0757);
     close(carbon.angle().into_value(), 109.47_f64.to_radians());
 }
+
+#[test]
+fn approximated_atoms_keep_the_angle_form_of_their_hybridization() {
+    // Dimethylzinc's sp zinc takes the Zn3+2 row, whose natural angle is
+    // tetrahedral, but its angle is linear.
+    let p = parameterize("C[Zn]C", 1, None);
+    assert_eq!(p.atom_types()[1].label(), "Zn3+2");
+    let at_zinc: Vec<_> = p
+        .angles()
+        .iter()
+        .filter(|a| a.atoms()[1] == atom(0, 1))
+        .collect();
+    assert_eq!(at_zinc.len(), 1);
+    assert_eq!(at_zinc[0].periodicity(), Some(1));
+    // SF6's sulfur takes S_3+6 and stays octahedral.
+    let p = parameterize("FS(F)(F)(F)(F)F", 1, None);
+    assert_eq!(p.atom_types()[1].label(), "S_3+6");
+    assert_eq!(p.angles().len(), 15);
+    assert!(p.angles().iter().all(|a| a.periodicity() == Some(4)));
+}
