@@ -2,6 +2,7 @@ mod aromaticity;
 mod canonical;
 mod cip;
 mod conjugation;
+mod hybridization;
 mod hydrogens;
 mod open_valence;
 mod perception;
@@ -22,6 +23,9 @@ pub use cip::{
     CipAssignmentOptions, CipAssignmentReport, CipRankingError, CipSkipped, CipSkippedReason,
 };
 pub use conjugation::{perceive_conjugation, ConjugationError};
+pub use hybridization::{
+    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationError, HybridizationModel,
+};
 pub(crate) use hydrogens::{
     add_hydrogens_to_molecule, assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
     materialize_stereo_hydrogen_carriers, removable_hydrogen, remove_hydrogens_from_molecule,

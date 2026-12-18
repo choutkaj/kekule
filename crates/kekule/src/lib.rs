@@ -34,7 +34,7 @@
 //! | Domain | Modules |
 //! | --- | --- |
 //! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`], [`parallel`] |
-//! | Chemistry | [`molecule`], [`stereo`] ([`stereo::cip`], [`stereo::coordinates`], [`stereo::cleanup`]), [`perception`] ([`perception::valence`], [`perception::rings`], [`perception::aromaticity`], [`perception::conjugation`], [`perception::resonance`]), [`hydrogens`], [`descriptors`], [`sequence`] |
+//! | Chemistry | [`molecule`], [`stereo`] ([`stereo::cip`], [`stereo::coordinates`], [`stereo::cleanup`]), [`perception`] ([`perception::valence`], [`perception::rings`], [`perception::aromaticity`], [`perception::conjugation`], [`perception::resonance`], [`perception::hybridization`]), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`solvation`] |
 //! | Analysis | [`alignment`], [`clustering`], [`statistics`], [`dssp`], [`interactions`] |
