@@ -498,11 +498,28 @@ the main branch migrates by the table under "From the SampleSet API".
   a row of its element, and `UffParameters::approximated_atoms` lists those
   with bonds. Lawrencium types to its row, `Lr6+3`. `UffError` names the
   molecule definition and every atom a failure concerns.
-- `kekule-potentials`: the default `uff` feature adds `uff::UffPotential`,
-  UFF energies, components and exact gradients from `UffParameters`, with
-  RDKit's van der Waals cutoff and no electrostatics.
-  `ComponentEvaluation` is also exported at the crate root, and
-  `openff::ComponentEvaluation` re-exports it.
+- The `kekule-mm` crate: classical molecular-mechanics systems and their
+  energies and gradients. `MmSystem::builder(topology)` takes harmonic bonds
+  and angles, cosine-expansion angles (`CosineAngle`, `CosineAngleForm`,
+  with RDKit's collapse penalty for the periodic forms), periodic proper and
+  improper torsions (`PeriodicTorsion` of `FourierTerm`s), inversions,
+  Lennard-Jones parameters with `SigmaMixing` and an optional `VdwCutoff`,
+  charges, exclusions, `ScaledPair`s, `DistanceConstraint`s and masses
+  (standard atomic weights by default), all with `Quantity` values on dense
+  `TopologyAtomIndex`es, and validates them into an immutable system that
+  exporters can read. `MmSystem::with_charges` replaces the charges of a
+  system with electrostatics. `MmPotential::new(system)` evaluates it as a
+  `Potential`, with `evaluate_components`; its components are bonds,
+  angles, proper torsions, improper torsions and van der Waals, plus
+  electrostatics only for a system with charges, and it ignores constraints
+  and masses. `MmSystemError` and `MmParameter` name what is invalid;
+  `diagnostics::Countable::Mass` counts masses.
+- `kekule-uff`: the default `mm` feature adds `UffParameters::to_mm_system`,
+  so `MmPotential` evaluates UFF energies, components and exact gradients
+  with RDKit's van der Waals cutoff and no electrostatics. Lowering keeps the
+  order of the bonds, angles, torsions and inversions, and a parameter that
+  is not finite fails it with `MmSystemError::InvalidParameter`.
+- `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in
   other crates, such as implicit solvent models.
   - `Sum::builder(topology).with_part(label, potential).build()` adds
@@ -523,8 +540,8 @@ the main branch migrates by the table under "From the SampleSet API".
     child workspaces at once (`WorkspaceParts`, `PartWorkspaces`), so a
     potential reads its scratch or its parts' gradients while it writes its
     own. Results never depend on what a workspace held before. The default
-    calls `evaluate` and rejects a gradient of another atom count; the OpenFF
-    and UFF potentials and `Sum` accumulate in place,
+    calls `evaluate` and rejects a gradient of another atom count;
+    `kekule_mm::MmPotential` and `Sum` accumulate in place,
     and `minimize` reuses one workspace for every evaluation, with unchanged
     results.
   - `Potential::capabilities` returns `Capabilities` (`periodic_cells`,
@@ -855,8 +872,25 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `kekule-potentials`' `minimize_with_observer` is
   `minimize_with(potential, structure, options, observer, run)`, whose
   `parallel::Run` can cancel (`MinimizationError::Cancelled`).
-- **Breaking:** `kekule-potentials`' `openff` feature no longer bundles the
-  Ash charge model; its new default `ash` feature does.
+- **Breaking:** OpenFF energies move from `kekule-potentials` to
+  `kekule-mm`. `kekule-openff`'s new default `mm` feature adds
+  `ParameterizedTopology::to_mm_system`, which lowers a parameterization to a
+  `kekule_mm::MmSystem`, keeping the order of the bonds, angles, torsions and
+  constraints so that rule identities stay readable by index; pair
+  exceptions with both scales zero become exclusions and the others scaled
+  pairs. Replace `OpenFfPotential::new(&parameters)?` with
+  `MmPotential::new(parameters.to_mm_system()?)`, and
+  `.with_charges(charges)?` on the potential with
+  `MmPotential::new(parameters.to_mm_system()?.with_charges(charges)?)`.
+  `OpenFfPotentialError` splits into `kekule_openff::MmConversionError`
+  (`UnsupportedVdwMethod`, `UnsupportedElectrostaticsMethod`,
+  `ZeroTorsionDivisor`, `InvalidAtom` and `Unit`, with unchanged messages,
+  and `System`, `Cannot build the molecular-mechanics system.`, whose source
+  is a `kekule_mm::MmSystemError`); `OpenFfParameter` is
+  `kekule_mm::MmParameter`, with unchanged messages. A self-pair or
+  duplicate pair exception is `MmSystemError::SelfPair` or `DuplicatePair`,
+  naming the atoms. The `openff_workflow` and `clean_up` examples are
+  `kekule-openff` examples.
 - **Breaking:** `kekule-potentials`' `InteractionKind` is `TermKind`, and
   `EvaluationError::InvalidGeometry`'s `interaction` is `term`;
   `kekule-openff`'s `Interaction` is `ParameterAssignment`.
@@ -865,7 +899,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `TopologyMismatch(TopologyMismatch)`,
   `EvaluationError::GradientLengthMismatch` is
   `GradientCountMismatch(LengthMismatch)`, and
-  `OpenFfPotentialError::AtomCountMismatch` is
+  OpenFF lowering's `AtomCountMismatch` is
   `ParameterCountMismatch(LengthMismatch)`, counted by the new `Countable`
   `Gradient`, `PartialCharge`, and `VdwParameter`; `PerAtomArray` is removed.
 - **Breaking:** Facts that several errors report are shared payloads in
@@ -1113,6 +1147,13 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Removed
 
+- **Breaking:** `kekule-potentials` has no backends and no features: the
+  `openff` module (`OpenFfPotential`, `OpenFfPotentialError`,
+  `OpenFfParameter` and the `openff::ComponentEvaluation` re-export) and the
+  `openff`, `ash` and `uff` features are removed, and the crate depends only
+  on `kekule`. Depend on `kekule-mm` and on `kekule-openff` or `kekule-uff`
+  with their default `mm` feature instead; see the OpenFF entry under
+  Changed.
 - **Breaking:** `descriptors::HydrogenCountPolicy`. `molecular_formula`,
   `average_mass`, and `monoisotopic_mass` take only the molecule and count
   every hydrogen; an inferred count without valence perception fails with
