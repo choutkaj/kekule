@@ -302,6 +302,92 @@ fn charges_are_replaced_only_on_a_system_with_electrostatics() {
     );
 }
 
+/// The Coulomb constant in kJ nm / (mol e^2), as CODATA 2018 gives it.
+const COULOMB: f64 = 138.935_457_644_381_98;
+
+#[test]
+fn electrostatics_are_added_only_to_a_system_without_them() {
+    // H0 C1 H2 O3 on a line, 0.1 nm apart.
+    let topology = topology();
+    let points = [
+        [0.0, 0.0, 0.0],
+        [0.1, 0.0, 0.0],
+        [0.2, 0.0, 0.0],
+        [0.3, 0.0, 0.0],
+    ];
+    let structure = structure(&topology, &points);
+    let q = [0.1, 0.2, 0.1, -0.4];
+    // H0-C1 is excluded and H0-O3 scaled by a half; H0-H2, C1-H2, C1-O3 and
+    // H2-O3 interact fully. The scaled pair keeps its van der Waals scale.
+    let system = MmSystem::builder(Arc::clone(&topology))
+        .with_exclusions(vec![[at(0), at(1)]])
+        .with_scaled_pairs(vec![ScaledPair::new([at(3), at(0)], 0.25, 0.5).unwrap()])
+        .build()
+        .unwrap();
+    let added = system
+        .clone()
+        .with_electrostatics(Quantity::new(q.to_vec(), ELEMENTARY_CHARGE))
+        .unwrap();
+    assert_eq!(added.charges().unwrap().into_value(), &q);
+    assert_eq!(added.exclusions(), system.exclusions());
+    assert_eq!(added.scaled_pairs(), system.scaled_pairs());
+    let potential = MmPotential::new(added.clone());
+    assert_eq!(potential.component_keys().len(), 6);
+    assert!(potential.component_keys()[5] == ComponentKey::ELECTROSTATICS);
+    let pairs = [
+        (0, 2, 1.0),
+        (1, 2, 1.0),
+        (1, 3, 1.0),
+        (2, 3, 1.0),
+        (0, 3, 0.5),
+    ];
+    let expected: f64 = pairs
+        .iter()
+        .map(|&(i, j, scale)| {
+            let r = 0.1 * f64::from(j - i);
+            scale * COULOMB * q[i as usize] * q[j as usize] / r
+        })
+        .sum();
+    let actual = energy(&potential, &structure, &ComponentKey::ELECTROSTATICS);
+    assert!(
+        (actual - expected).abs() < 1e-12 * expected.abs(),
+        "{actual} != {expected}"
+    );
+    // Without charges, the same system has no electrostatics component.
+    assert_eq!(MmPotential::new(system.clone()).component_keys().len(), 5);
+
+    // Charges once added are replaced, not added again.
+    let error = added
+        .with_electrostatics(Quantity::new(vec![0.0; 4], ELEMENTARY_CHARGE))
+        .unwrap_err();
+    assert_eq!(error, MmSystemError::ElectrostaticsPresent);
+    assert_eq!(
+        error.to_string(),
+        "Cannot add electrostatics. The system already has charges."
+    );
+    // The charges are checked as the builder checks them.
+    assert_eq!(
+        system
+            .clone()
+            .with_electrostatics(Quantity::new(vec![0.0; 3], ELEMENTARY_CHARGE))
+            .unwrap_err(),
+        MmSystemError::ParameterCountMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
+    );
+    assert!(matches!(
+        system
+            .clone()
+            .with_electrostatics(Quantity::new(vec![f64::NAN; 4], ELEMENTARY_CHARGE)),
+        Err(MmSystemError::InvalidParameter {
+            parameter: MmParameter::Charge,
+            ..
+        })
+    ));
+    assert!(matches!(
+        system.with_electrostatics(Quantity::new(vec![0.0; 4], NANOMETER)),
+        Err(MmSystemError::Unit(_))
+    ));
+}
+
 /// Every term kind on formaldehyde, each checked against its closed form.
 #[test]
 fn a_hand_built_system_evaluates_every_term() {
