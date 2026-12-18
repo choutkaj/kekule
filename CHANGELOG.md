@@ -502,10 +502,13 @@ the main branch migrates by the table under "From the SampleSet API".
   `Hybridization` (s through sp3d2, or unspecified) by RDKit's
   `setHybridization` (`HybridizationModel::RdkitLike`), from installed
   conjugation and implicit or explicit hydrogens, without installing a
-  section. A dative bond's metal endpoint accepts it; a dative bond between
-  two metals or two non-metals counts as zero-order. `HybridizationError`
-  names missing conjugation or an unknown hydrogen count. `kekule-uff` types
-  with it in place of its private copy, with unchanged results.
+  section. `AtomHybridizations` holds the values in dense atom order (`atom`,
+  `iter`, `as_slice`, `len`). A dative bond's metal endpoint accepts it.
+  `HybridizationError` names missing conjugation, an unknown hydrogen count,
+  or a dative bond between two metals or two non-metals
+  (`UndirectedDativeBond`), whose acceptor the model cannot tell. Radicals
+  are read as represented. `kekule-uff` types with it in place of its
+  private copy, with unchanged results.
 - `kekule-potentials`: the default `uff` feature adds `uff::UffPotential`,
   UFF energies, components and exact gradients from `UffParameters`, with
   RDKit's van der Waals cutoff and no electrostatics.

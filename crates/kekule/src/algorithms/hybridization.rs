@@ -7,7 +7,7 @@ use std::fmt;
 use super::aromaticity::rdkit_outer_electrons;
 use crate::diagnostics::UnknownHydrogenCount;
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{AtomId, Bond, BondOrder, ConjugationPerception, Molecule};
+use crate::molecule::{AtomId, Bond, BondId, BondOrder, ConjugationPerception, Molecule};
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.
@@ -65,16 +65,20 @@ pub enum HybridizationModel {
     /// one metal endpoint ([`Element::is_metal`](crate::molecule::Element::is_metal))
     /// is read as RDKit's dative bond to that metal: the metal accepts, the
     /// other endpoint donates. A dative bond between two metals or two
-    /// non-metals is read as a zero-order bond at both endpoints.
+    /// non-metals, as in `H3N->BH3`, has no acceptor this model can tell, so
+    /// it fails with [`HybridizationError::UndirectedDativeBond`].
     ///
     /// The model reads the molecule as drawn. RDKit assigns hybridization
     /// after sanitization, which charge-separates a neutral nitrogen with five
-    /// bonds, as in `CN(=O)=O`, and some phosphorus oxides; a caller that
-    /// wants RDKit's result for such drawings normalizes them first. Chiral
-    /// tags, which RDKit lets fix the hybridization of some centers, are not
-    /// read. Implicit hydrogens and conjugation come from installed
-    /// perception, so the documented differences of their models from RDKit
-    /// carry over.
+    /// bonds, as in `CN(=O)=O`, and some phosphorus oxides, and assigns
+    /// radical electrons to atoms whose fixed hydrogens leave valence open; a
+    /// caller that wants RDKit's result for such drawings normalizes them
+    /// first. Radicals are read as represented: a carbon with three bonds,
+    /// a fixed count of zero hydrogens and no declared radical is sp2 here,
+    /// where RDKit makes it a radical and sp3. Chiral tags, which RDKit lets
+    /// fix the hybridization of some centers, are not read. Implicit
+    /// hydrogens and conjugation come from installed perception, so the
+    /// documented differences of their models from RDKit carry over.
     RdkitLike,
 }
 
@@ -89,6 +93,16 @@ pub enum HybridizationError {
     /// An atom's implicit hydrogen count is inferred and not perceived.
     /// [`Molecule::perceive`] or valence perception infers it.
     UnknownHydrogenCount(UnknownHydrogenCount),
+    /// A dative bond joins two metals or two non-metals, so the model cannot
+    /// tell its acceptor. Draw a dative bond only to a metal; a donor bond
+    /// between non-metals, such as an amine-borane's, is drawn charge
+    /// separated, as `[NH3+][BH3-]`.
+    UndirectedDativeBond {
+        /// The dative bond.
+        bond: BondId,
+        /// Its endpoints, in the bond's order.
+        atoms: [AtomId; 2],
+    },
 }
 
 impl fmt::Display for HybridizationError {
@@ -98,6 +112,13 @@ impl fmt::Display for HybridizationError {
                 f.write_str("Conjugation is not perceived. Perceive it before hybridization.")
             }
             Self::UnknownHydrogenCount(error) => error.fmt(f),
+            Self::UndirectedDativeBond {
+                bond,
+                atoms: [a, b],
+            } => write!(
+                f,
+                "The dative {bond} between {a} and {b} does not join exactly one metal."
+            ),
         }
     }
 }
@@ -105,14 +126,18 @@ impl fmt::Display for HybridizationError {
 impl std::error::Error for HybridizationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::MissingConjugation => None,
+            Self::MissingConjugation | Self::UndirectedDativeBond { .. } => None,
             Self::UnknownHydrogenCount(error) => error.source(),
         }
     }
 }
 
 /// The hybridization of every atom of a molecule, as
-/// [`atom_hybridizations`] assigned it.
+/// [`atom_hybridizations`] assigned it, in dense atom order.
+///
+/// The result owns its values and is not tied to the molecule: a chemical
+/// edit leaves it stale, and an edit that renumbers atoms leaves it
+/// indexed by the old IDs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtomHybridizations {
     model: HybridizationModel,
@@ -131,6 +156,21 @@ impl AtomHybridizations {
         self.atoms.get(atom.index()).copied()
     }
 
+    /// The number of atoms.
+    pub fn len(&self) -> usize {
+        self.atoms.len()
+    }
+
+    /// Whether there are no atoms; a published molecule always has some.
+    pub fn is_empty(&self) -> bool {
+        self.atoms.is_empty()
+    }
+
+    /// The hybridizations in dense atom order: entry `i` is atom `i`'s.
+    pub fn as_slice(&self) -> &[Hybridization] {
+        &self.atoms
+    }
+
     /// Every atom with its hybridization, in atom order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (AtomId, Hybridization)> + '_ {
         self.atoms
@@ -143,7 +183,8 @@ impl AtomHybridizations {
 /// Assigns every atom of `molecule` its hybridization under `model`.
 ///
 /// Hybridization reads installed perception and installs nothing: it is not
-/// a perception section, and a chemical edit leaves an earlier result stale.
+/// a perception section, and the result is not tied to the molecule, so a
+/// chemical edit leaves an earlier result stale.
 /// It needs installed conjugation, of any model or revision, and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
 /// that valence perception installed. [`Molecule::perceive`] installs both.
@@ -171,8 +212,10 @@ impl AtomHybridizations {
 /// # Errors
 ///
 /// [`HybridizationError::MissingConjugation`] when conjugation is not
-/// installed, and [`HybridizationError::UnknownHydrogenCount`] for the first
-/// atom whose implicit hydrogen count is unknown.
+/// installed, [`HybridizationError::UndirectedDativeBond`] for the first
+/// dative bond, in bond order, without exactly one metal endpoint, and
+/// [`HybridizationError::UnknownHydrogenCount`] for the first atom whose
+/// implicit hydrogen count is unknown.
 pub fn atom_hybridizations(
     molecule: &Molecule,
     model: HybridizationModel,
@@ -181,6 +224,21 @@ pub fn atom_hybridizations(
         .perception()
         .conjugation()
         .ok_or(HybridizationError::MissingConjugation)?;
+    let metal = |atom: AtomId| {
+        molecule
+            .atom(atom)
+            .expect("bonds join atoms of the molecule")
+            .element
+            .is_metal()
+    };
+    for (bond, data) in molecule.bonds() {
+        if data.order == BondOrder::Dative && metal(data.a) == metal(data.b) {
+            return Err(HybridizationError::UndirectedDativeBond {
+                bond,
+                atoms: [data.a, data.b],
+            });
+        }
+    }
     let hydrogens = molecule
         .atom_ids()
         .map(|atom| {
@@ -204,7 +262,8 @@ pub fn atom_hybridizations(
 
 /// How a bond counts at one endpoint: whether the endpoint donates it, as
 /// at the non-metal of a dative bond to a metal or either end of a
-/// zero-order bond, and the valence it contributes there.
+/// zero-order bond, and the valence it contributes there. Every dative bond
+/// has exactly one metal endpoint.
 fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomId) -> (bool, i32) {
     match bond.order {
         BondOrder::Zero => (true, 0),
@@ -216,7 +275,7 @@ fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomId) -> (bool, i32) {
                     .element
                     .is_metal()
             };
-            if metal(atom) && !metal(bond.other_atom(atom)) {
+            if metal(atom) {
                 (false, 1)
             } else {
                 (true, 0)

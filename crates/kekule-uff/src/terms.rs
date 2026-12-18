@@ -97,7 +97,10 @@ impl DefinitionTerms {
             let label = &chemistry.labels[atom.index()];
             if let Some(row) = lookup(label) {
                 types.push(row);
-            } else if let Some(row) = nearest(label, digit(chemistry.hybridization[atom.index()])) {
+            } else if let Some(row) = nearest(
+                label,
+                digit(chemistry.hybridization.as_slice()[atom.index()]),
+            ) {
                 types.push(row);
                 // An atom bonded to nothing reads only van der Waals
                 // parameters, which every row of an element shares.
@@ -156,9 +159,9 @@ impl DefinitionTerms {
             molecule,
         };
         terms.add_bonds();
-        terms.add_angles(&chemistry.hybridization);
-        terms.add_torsions(&chemistry.hybridization);
-        terms.add_inversions(&chemistry.hybridization);
+        terms.add_angles(chemistry.hybridization.as_slice());
+        terms.add_torsions(chemistry.hybridization.as_slice());
+        terms.add_inversions(chemistry.hybridization.as_slice());
         terms.add_exclusions();
         Ok(terms)
     }

@@ -6,7 +6,9 @@
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
 use kekule::molecule::{AtomId, Molecule};
-use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
+use kekule::perception::hybridization::{
+    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
+};
 
 use crate::preparation::{bond_valence, Prepared};
 
@@ -20,7 +22,9 @@ pub(crate) const fn digit(hybridization: Hybridization) -> i32 {
         Hybridization::Sp3 => 3,
         Hybridization::Sp3d => 5,
         Hybridization::Sp3d2 => 6,
-        // Unspecified: more than six orbitals.
+        Hybridization::Unspecified => 7,
+        // Only a variant added to the core after this crate: no digit to
+        // read, as for unspecified.
         _ => 7,
     }
 }
@@ -28,22 +32,20 @@ pub(crate) const fn digit(hybridization: Hybridization) -> i32 {
 /// The per-atom chemistry typing reads, indexed by atom ID.
 #[derive(Debug)]
 pub(crate) struct AtomChemistry {
-    pub(crate) hybridization: Vec<Hybridization>,
+    pub(crate) hybridization: AtomHybridizations,
     pub(crate) labels: Vec<String>,
 }
 
 impl AtomChemistry {
     pub(crate) fn new(prepared: &Prepared) -> Self {
         let molecule = &prepared.molecule;
-        let hybridization: Vec<Hybridization> =
-            atom_hybridizations(molecule, HybridizationModel::RdkitLike)
-                .expect("prepared molecules have perceived conjugation and explicit hydrogens")
-                .iter()
-                .map(|(_, hybridization)| hybridization)
-                .collect();
+        // Preparation rejects dative bonds without exactly one metal.
+        let hybridization = atom_hybridizations(molecule, HybridizationModel::RdkitLike).expect(
+            "prepared molecules are perceived, with explicit hydrogens and dative bonds to metals",
+        );
         let labels = molecule
             .atom_ids()
-            .map(|atom| label(prepared, atom, hybridization[atom.index()]))
+            .map(|atom| label(prepared, atom, hybridization.as_slice()[atom.index()]))
             .collect();
         Self {
             hybridization,
@@ -119,7 +121,9 @@ fn label(prepared: &Prepared, atom: AtomId, hybridization: Hybridization) -> Str
                 Hybridization::Sp3 => key.push('3'),
                 Hybridization::Sp3d => key.push('5'),
                 Hybridization::Sp3d2 => key.push('6'),
-                // S and unspecified take no digit.
+                Hybridization::S | Hybridization::Unspecified => {}
+                // Only a variant added to the core after this crate: no
+                // digit, as for unspecified.
                 _ => {}
             },
         }

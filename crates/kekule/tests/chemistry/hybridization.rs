@@ -1,10 +1,15 @@
 //! RDKit-like atom hybridization, one focused molecule per rule. Expected
-//! values follow RDKit's `setHybridization`, and those of molecules RDKit
-//! reads alike were checked against RDKit 2025.09.6.
+//! values follow RDKit's `setHybridization`. Every value of a molecule
+//! RDKit can draw the same way was checked against RDKit 2026.03.3, the
+//! pinned release: for dative fixtures with RDKit's `->` bonds, and for the
+//! zero-order bond with a `ZERO` bond set on RDKit's molecule. Molecules
+//! that RDKit reads differently, an undirected dative bond and a carbon
+//! whose open valence RDKit makes a radical, follow this model's
+//! documentation.
 
 use std::error::Error;
 
-use kekule::molecule::{BondOrder, Element, Molecule};
+use kekule::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, Molecule};
 use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::conjugation::ConjugationModel;
 use kekule::perception::hybridization::{
@@ -24,10 +29,15 @@ fn perceived(text: &str) -> Molecule {
 fn of(molecule: &Molecule) -> Vec<Hybridization> {
     let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike).unwrap();
     assert_eq!(hybridizations.model(), HybridizationModel::RdkitLike);
+    assert_eq!(hybridizations.len(), molecule.atom_count());
+    assert!(!hybridizations.is_empty());
     assert_eq!(hybridizations.iter().len(), molecule.atom_count());
     for (atom, hybridization) in hybridizations.iter() {
         assert_eq!(hybridizations.atom(atom), Some(hybridization));
+        assert_eq!(hybridizations.as_slice()[atom.index()], hybridization);
     }
+    let absent = u32::try_from(molecule.atom_count()).unwrap();
+    assert_eq!(hybridizations.atom(AtomId::new(absent)), None);
     hybridizations.iter().map(|(_, h)| h).collect()
 }
 
@@ -83,6 +93,14 @@ fn orbital_counts_above_six_are_unspecified() {
         hybridizations("[Th](C)(C)(C)(C)(C)(C)(C)C"),
         [Unspecified, Sp3, Sp3, Sp3, Sp3, Sp3, Sp3, Sp3, Sp3]
     );
+}
+
+#[test]
+fn negative_orbital_counts_are_unspecified() {
+    // Iron's eight valence electrons less a charge of ten leave minus two
+    // free electrons: minus one lone pair.
+    assert_eq!(hybridizations("[Fe+10]"), [Unspecified]);
+    assert_eq!(hybridizations("[Fe+9]"), [S]);
 }
 
 #[test]
@@ -194,12 +212,54 @@ fn a_dative_bond_to_a_metal_counts_at_the_metal() {
 }
 
 #[test]
-fn a_dative_bond_without_one_metal_counts_as_zero_order() {
-    // Neither boron nor nitrogen is a metal, so the bond counts at neither.
-    let dative = with_bonds("NB", BondOrder::Dative, |_, _| true);
-    let zero = with_bonds("NB", BondOrder::Zero, |_, _| true);
-    assert_eq!(of(&dative), [Sp3, Sp2]);
-    assert_eq!(of(&zero), of(&dative));
+fn a_dative_bond_without_exactly_one_metal_fails() {
+    // Neither boron nor nitrogen is a metal, and both irons are.
+    for (text, message) in [
+        (
+            "NB",
+            "The dative bond 0 between atom 0 and atom 1 does not join exactly one metal.",
+        ),
+        (
+            "C[Fe][Fe]",
+            "The dative bond 1 between atom 1 and atom 2 does not join exactly one metal.",
+        ),
+    ] {
+        let molecule = with_bonds(text, BondOrder::Dative, |a, b| a.is_metal() == b.is_metal());
+        let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
+        let HybridizationError::UndirectedDativeBond { bond, atoms } = error else {
+            panic!("{error:?}");
+        };
+        let (a, b) = molecule.bond(bond).unwrap().endpoints();
+        assert_eq!(molecule.bond(bond).unwrap().order(), BondOrder::Dative);
+        assert_eq!(atoms, [a, b]);
+        assert_eq!(error.to_string(), message, "{text}");
+        assert!(error.source().is_none());
+    }
+}
+
+#[test]
+fn a_zero_order_bond_is_left_out_of_the_orbital_count() {
+    // The amine nitrogen keeps four orbitals beside its zero-order bond to
+    // sodium, which counts it in neither its degree nor its valence.
+    let molecule = with_bonds("C[NH2][Na]", BondOrder::Zero, |a, b| {
+        a.is_metal() != b.is_metal()
+    });
+    assert_eq!(of(&molecule), [Sp3, Sp3, S]);
+}
+
+#[test]
+fn radicals_are_read_as_represented() {
+    // A carbon with three bonds and a fixed count of zero hydrogens keeps
+    // its open valence: three orbitals, where RDKit would make it a radical.
+    let molecule = smiles::to_molecules("CC(C)C").unwrap().remove(0);
+    let mut editor = molecule.to_editor();
+    editor
+        .atom_mut(AtomId::new(1))
+        .unwrap()
+        .set_hydrogens(ImplicitHydrogens::Fixed(0));
+    let mut molecule = editor.finish().unwrap();
+    molecule.perceive().unwrap();
+    assert_eq!(of(&molecule), [Sp3, Sp2, Sp3, Sp3]);
 }
 
 #[test]
@@ -213,7 +273,8 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     );
     assert!(error.source().is_none());
 
-    let mut molecule = smiles::to_molecules("CC").unwrap().remove(0);
+    // Atom 0's count is fixed and known; atom 1's is inferred and unknown.
+    let mut molecule = smiles::to_molecules("[CH3]C").unwrap().remove(0);
     let perception = PerceptionBuilder::default()
         .with_aromaticity(AromaticityModel::RdkitLike, Vec::new(), Vec::new())
         .unwrap()
@@ -225,7 +286,7 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let HybridizationError::UnknownHydrogenCount(unknown) = &error else {
         panic!("{error:?}");
     };
-    assert_eq!(unknown.atom().index(), 0);
+    assert_eq!(unknown.atom(), AtomId::new(1));
     assert_eq!(error.to_string(), unknown.to_string());
 
     // Fixed counts need no valence perception.

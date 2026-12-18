@@ -166,9 +166,9 @@ default perception never enumerates them or rewrites represented bond orders
 and charges. Task-specific descriptors, force-field typing, scoring, and
 analyses belong in separate result objects; attaching selected values as
 properties is deliberate. Hybridization is such a result, not a section:
-`perception::hybridization` assigns it on request from installed
-conjugation and implicit hydrogens, as RDKit does, for companion crates
-and other consumers to share, and an edit leaves an earlier result stale.
+`perception::hybridization` assigns it by RDKit's rules, on request, from
+installed conjugation and implicit hydrogens, for companion crates and
+other consumers to share, and an edit leaves an earlier result stale.
 
 `Perception` exposes only its sections, and each section owns its queries and
 records mandatory provenance: the model, the model's revision, plus the
