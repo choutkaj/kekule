@@ -330,13 +330,21 @@ fn singular_coordinates_name_the_qualified_atoms() {
     // Place one instance's oxygen onto the other instance's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
+    let expected = Err(EvaluationError::InvalidGeometry {
+        term: TermKey::NONBONDED_PAIR,
+        atoms: vec![ids[1], ids[13]],
+        kind: SingularGeometry::CoincidentAtoms,
+    });
+    assert_eq!(potential.energy(structure.as_structure_view()), expected);
     assert_eq!(
-        potential.energy(structure.as_structure_view()),
-        Err(EvaluationError::InvalidGeometry {
-            term: TermKey::NONBONDED_PAIR,
-            atoms: vec![ids[1], ids[13]],
-            kind: SingularGeometry::CoincidentAtoms,
-        })
+        potential
+            .evaluate(structure.as_structure_view())
+            .map(|evaluation| evaluation.into_energy()),
+        expected
+    );
+    assert_eq!(
+        potential.evaluate_into(structure.as_structure_view(), &mut Workspace::new()),
+        expected
     );
     // Folding the carbonyl carbon's substituents onto a line leaves its
     // out-of-plane angles undefined.
@@ -346,6 +354,15 @@ fn singular_coordinates_name_the_qualified_atoms() {
     flat.set_position(ids[5], Quantity::new(along, NANOMETER))
         .unwrap();
     let error = potential.energy(flat.as_structure_view()).unwrap_err();
+    let mut workspace = Workspace::new();
+    assert_eq!(
+        potential.evaluate_into(flat.as_structure_view(), &mut workspace),
+        Err(error.clone())
+    );
+    assert_eq!(
+        potential.evaluate(flat.as_structure_view()).unwrap_err(),
+        error
+    );
     assert!(
         matches!(
             &error,

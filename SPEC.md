@@ -1360,13 +1360,18 @@ Every operation has exactly one home.
 
 **Panics.** Public functions do not panic on any input their types allow.
 Internal invariants may use `expect`, and the message names the invariant.
+The one exception is a `const fn` constructor from static text, such as
+`kekule_potentials::ComponentKey::from_static`: it exists for constants and
+statics, where its panic on invalid text is a compile error, and a fallible
+twin takes text known only at run time.
 
 ### Units, topology handles, and traits
 
 **Units.** Every public value with a physical dimension, input or output, is a
 `Quantity` (see Properties and units). One implementor-side buffer is the
-exception: `kekule_potentials::Workspace::begin` lends a potential its
-gradient buffer as a bare slice in the canonical gradient unit, kJ/(mol nm),
+exception: `kekule_potentials::Workspace::begin` and `begin_split` lend a
+potential its gradient buffer as a bare slice in the canonical gradient unit,
+kJ/(mol nm),
 so repeated evaluations write in place; callers read the result back as a
 `Quantity`.
 

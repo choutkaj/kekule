@@ -105,4 +105,4 @@ pub use potential::{
     Potential, SingularGeometry,
 };
 pub use sum::{Sum, SumBuilder, SumError};
-pub use workspace::Workspace;
+pub use workspace::{PartWorkspaces, Workspace, WorkspaceParts};

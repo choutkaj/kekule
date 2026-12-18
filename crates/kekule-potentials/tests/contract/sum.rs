@@ -17,10 +17,6 @@ use crate::support::{
     Failing, Probe, Quadratic, Split,
 };
 
-fn part(potential: impl Potential + 'static) -> Arc<dyn Potential> {
-    Arc::new(potential)
-}
-
 fn energies(components: &[EnergyComponent]) -> Vec<(ComponentKey, f64)> {
     components
         .iter()
@@ -35,7 +31,7 @@ fn an_undecomposed_part_collapses_to_its_label() {
     let bowl = Quadratic::new(&structure, 2.0);
     let expected = bowl.evaluate(view).unwrap();
     let sum = Sum::builder(structure.shared_topology())
-        .with_part(key("test.bowl"), part(Quadratic::new(&structure, 2.0)))
+        .with_part(key("test.bowl"), Quadratic::new(&structure, 2.0))
         .build()
         .unwrap();
     assert_eq!(sum.component_keys(), [key("test.bowl")]);
@@ -57,8 +53,8 @@ fn decomposed_parts_pass_their_components_through() {
     let split = Split::new(&structure).evaluate(view).unwrap();
     let bowl = Quadratic::new(&structure, 2.0).evaluate(view).unwrap();
     let sum = Sum::builder(structure.shared_topology())
-        .with_part(key("test.split"), part(Split::new(&structure)))
-        .with_part(key("test.bowl"), part(Quadratic::new(&structure, 2.0)))
+        .with_part(key("test.split"), Split::new(&structure))
+        .with_part(key("test.bowl"), Quadratic::new(&structure, 2.0))
         .build()
         .unwrap();
     assert_eq!(
@@ -95,9 +91,9 @@ fn decomposed_parts_pass_their_components_through() {
 fn prefixing_keys_decomposed_parts_by_label() {
     let structure = start();
     let sum = Sum::builder(structure.shared_topology())
-        .with_part(key("test.left"), part(Split::new(&structure)))
-        .with_part(key("test.right"), part(Split::new(&structure)))
-        .with_part(key("test.bowl"), part(Quadratic::new(&structure, 1.0)))
+        .with_part(key("test.left"), Split::new(&structure))
+        .with_part(key("test.right"), Split::new(&structure))
+        .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
         .with_prefixed_components(true)
         .build()
         .unwrap();
@@ -119,7 +115,7 @@ fn prefixing_keys_decomposed_parts_by_label() {
     );
     // Well-known labels and keys prefix the same way.
     let sum = Sum::builder(structure.shared_topology())
-        .with_part(ComponentKey::SOLVATION, part(Split::new(&structure)))
+        .with_part(ComponentKey::SOLVATION, Split::new(&structure))
         .with_prefixed_components(true)
         .build()
         .unwrap();
@@ -136,16 +132,16 @@ fn builds_reject_inconsistent_parts() {
     );
     assert_eq!(
         Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.bowl"), part(Quadratic::new(&structure, 1.0)))
-            .with_part(key("test.bowl"), part(Quadratic::new(&structure, 2.0)))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 2.0))
             .build()
             .unwrap_err(),
         SumError::DuplicateLabel(key("test.bowl"))
     );
     assert_eq!(
         Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.left"), part(Split::new(&structure)))
-            .with_part(key("test.right"), part(Split::new(&structure)))
+            .with_part(key("test.left"), Split::new(&structure))
+            .with_part(key("test.right"), Split::new(&structure))
             .build()
             .unwrap_err(),
         SumError::DuplicateComponent {
@@ -156,8 +152,8 @@ fn builds_reject_inconsistent_parts() {
     // An undecomposed part's label is its component key.
     assert_eq!(
         Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.split"), part(Split::new(&structure)))
-            .with_part(key("test.b"), part(Quadratic::new(&structure, 1.0)))
+            .with_part(key("test.split"), Split::new(&structure))
+            .with_part(key("test.b"), Quadratic::new(&structure, 1.0))
             .build()
             .unwrap_err(),
         SumError::DuplicateComponent {
@@ -170,7 +166,7 @@ fn builds_reject_inconsistent_parts() {
     repeating.keys = vec![key("test.a"), key("test.a")];
     assert_eq!(
         Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.split"), part(repeating))
+            .with_part(key("test.split"), repeating)
             .build()
             .unwrap_err(),
         SumError::DuplicateComponent {
@@ -185,8 +181,8 @@ fn builds_reject_inconsistent_parts() {
     );
     assert_eq!(
         Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.bowl"), part(Quadratic::new(&structure, 1.0)))
-            .with_part(key("test.other"), part(Quadratic::new(&other, 1.0)))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+            .with_part(key("test.other"), Quadratic::new(&other, 1.0))
             .build()
             .unwrap_err(),
         SumError::TopologyMismatch {
@@ -196,24 +192,27 @@ fn builds_reject_inconsistent_parts() {
     // Prefixes can make a key too long.
     let long = ComponentKey::new(format!("test.{}", "l".repeat(MAX_KEY_LEN - 10))).unwrap();
     let error = Sum::builder(Arc::clone(&topology))
-        .with_part(long.clone(), part(Split::new(&structure)))
+        .with_part(long.clone(), Split::new(&structure))
         .with_prefixed_components(true)
         .build()
         .unwrap_err();
     let prefixed = format!("{}.test.a", long.as_str());
+    let cause = ComponentKey::new(prefixed.clone()).unwrap_err();
     assert_eq!(
         error,
-        SumError::Key(ComponentKey::new(prefixed.clone()).unwrap_err())
+        SumError::Key {
+            part: long.clone(),
+            error: cause.clone(),
+        }
     );
     assert_eq!(
         error.to_string(),
-        format!("\"{prefixed}\" is not a valid key.")
+        format!("Cannot prefix the components of the {long} part.")
     );
-    assert!(std::error::Error::source(&error).is_none());
-    let _: KeyError = match error {
-        SumError::Key(error) => error,
-        other => panic!("{other:?}"),
-    };
+    let source = std::error::Error::source(&error).unwrap();
+    assert_eq!(source.to_string(), cause.to_string());
+    assert!(source.downcast_ref::<KeyError>().is_some());
+    assert_eq!(cause.text(), prefixed);
 }
 
 #[test]
@@ -250,9 +249,9 @@ fn undeclared_components_fail_at_evaluation() {
     hiding.keys.clear();
     hiding.reported = Some(vec![key("test.a"), key("test.b")]);
     let expected = |label: &'static str| EvaluationError::UndeclaredComponents { part: key(label) };
-    for (label, potential) in [("test.liar", part(liar)), ("test.hiding", part(hiding))] {
+    for (label, potential) in [("test.liar", liar), ("test.hiding", hiding)] {
         let sum = Sum::builder(structure.shared_topology())
-            .with_part(key("test.bowl"), part(Quadratic::new(&structure, 1.0)))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
             .with_part(key(label), potential)
             .build()
             .unwrap();
@@ -273,17 +272,17 @@ fn energy_asks_parts_only_for_energies() {
     let sum = Sum::builder(structure.shared_topology())
         .with_part(
             key("test.constant"),
-            part(EnergyOnly {
+            EnergyOnly {
                 topology: structure.shared_topology(),
                 energy: 3.0,
-            }),
+            },
         )
         .with_part(
             key("test.probe"),
-            part(Probe {
+            Probe {
                 inner: Split::new(&structure),
                 calls: Arc::clone(&calls),
-            }),
+            },
         )
         .build()
         .unwrap();
@@ -307,9 +306,9 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
     let view = structure.as_structure_view();
     let calls = Arc::new(Calls::default());
     let parts: [Arc<dyn Potential>; 3] = [
-        part(Quadratic::new(&structure, 2.0)),
-        part(Cached(Quadratic::new(&structure, 0.5))),
-        part(Probe {
+        Arc::new(Quadratic::new(&structure, 2.0)),
+        Arc::new(Cached(Quadratic::new(&structure, 0.5))),
+        Arc::new(Probe {
             inner: Split::new(&structure),
             calls: Arc::clone(&calls),
         }),
@@ -363,14 +362,12 @@ fn the_first_failing_part_fails_the_sum() {
         atoms: vec![atom],
         kind: SingularGeometry::CoincidentAtoms,
     };
-    let failing = |error: &EvaluationError| {
-        part(Failing {
-            topology: structure.shared_topology(),
-            error: error.clone(),
-        })
+    let failing = |error: &EvaluationError| Failing {
+        topology: structure.shared_topology(),
+        error: error.clone(),
     };
     let sum = Sum::builder(structure.shared_topology())
-        .with_part(key("test.bowl"), part(Quadratic::new(&structure, 1.0)))
+        .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
         .with_part(key("test.first"), failing(&singular))
         .with_part(
             key("test.second"),
@@ -402,11 +399,9 @@ fn the_first_failing_part_fails_the_sum() {
 #[test]
 fn capabilities_combine_periodic_cells_by_and_cheap_energy_by_or() {
     let structure = start();
-    let capable = |capabilities| {
-        part(Capable {
-            inner: Quadratic::new(&structure, 1.0),
-            capabilities,
-        })
+    let capable = |capabilities| Capable {
+        inner: Quadratic::new(&structure, 1.0),
+        capabilities,
     };
     let periodic = Capabilities::new().with_periodic_cells(true);
     let cheap = Capabilities::new().with_cheap_energy(true);
@@ -430,16 +425,13 @@ fn capabilities_combine_periodic_cells_by_and_cheap_energy_by_or() {
 fn sums_nest_and_minimize() {
     let structure = start();
     let inner = Sum::builder(structure.shared_topology())
-        .with_part(key("test.split"), part(Split::new(&structure)))
-        .with_part(key("test.bowl"), part(Quadratic::new(&structure, 1.0)))
+        .with_part(key("test.split"), Split::new(&structure))
+        .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
         .build()
         .unwrap();
     let outer = Sum::builder(structure.shared_topology())
-        .with_part(key("test.inner"), part(inner.clone()))
-        .with_part(
-            key("test.cached"),
-            part(Cached(Quadratic::new(&structure, 3.0))),
-        )
+        .with_part(key("test.inner"), inner.clone())
+        .with_part(key("test.cached"), Cached(Quadratic::new(&structure, 3.0)))
         .with_prefixed_components(true)
         .build()
         .unwrap();

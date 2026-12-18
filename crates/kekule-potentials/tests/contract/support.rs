@@ -144,7 +144,9 @@ impl Potential for Cached {
     ) -> Result<Energy, EvaluationError> {
         check(&self.0.topology, structure)?;
         let points = structure.positions().values().into_value();
-        let memo = workspace.scratch::<Memo>();
+        // The scratch is read while the gradient is written.
+        let split = workspace.begin_split::<Memo>(structure.atom_count());
+        let memo = split.scratch;
         if memo.k != self.0.k || memo.center != Some(self.0.center) || memo.points != points {
             let (energy, gradient) = self.0.terms(structure);
             *memo = Memo {
@@ -155,11 +157,8 @@ impl Potential for Cached {
                 gradient,
             };
         }
+        split.gradient.copy_from_slice(&memo.gradient);
         let energy = memo.energy;
-        let gradient = memo.gradient.clone();
-        workspace
-            .begin(structure.atom_count())
-            .copy_from_slice(&gradient);
         workspace.finish(structure, Energy::new(joules(energy))?)
     }
 }

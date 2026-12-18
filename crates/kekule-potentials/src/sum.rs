@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use kekule::structure::StructureView;
 use kekule::topology::Topology;
 use kekule::units::{Quantity, CANONICAL_GRADIENT_UNIT};
@@ -82,8 +82,8 @@ use crate::workspace::Workspace;
 ///
 /// let offset = ComponentKey::new("example.offset")?;
 /// let sum = Sum::builder(structure.shared_topology())
-///     .with_part(ComponentKey::new("example.uff")?, Arc::new(uff) as Arc<dyn Potential>)
-///     .with_part(offset.clone(), Arc::new(Offset(structure.shared_topology())) as Arc<dyn Potential>)
+///     .with_part(ComponentKey::new("example.uff")?, uff)
+///     .with_part(offset.clone(), Offset(structure.shared_topology()))
 ///     .build()?;
 /// assert_eq!(sum.component_keys().len(), 6);
 /// assert!(sum.component_keys()[0] == ComponentKey::BONDS);
@@ -242,14 +242,24 @@ impl Potential for Sum {
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
         self.check_topology(structure)?;
-        workspace.begin(structure.atom_count());
+        let atom_count = structure.atom_count();
         let mut components = Vec::with_capacity(self.keys.len());
+        let mut split = workspace.begin_split::<()>(atom_count);
         for (index, part) in self.parts.iter().enumerate() {
-            let energy = part
-                .potential
-                .evaluate_into(structure, workspace.part(index))?;
+            let child = split.parts.part(index);
+            let energy = part.potential.evaluate_into(structure, child)?;
             self.collect(part, &energy, &mut components)?;
-            workspace.add_part_gradient(structure, index)?;
+            let gradient = child.gradient().into_value();
+            if gradient.len() != atom_count {
+                return Err(EvaluationError::GradientCountMismatch(LengthMismatch::new(
+                    Countable::Gradient,
+                    atom_count,
+                    gradient.len(),
+                )));
+            }
+            for (total, g) in split.gradient.iter_mut().zip(gradient) {
+                *total += *g;
+            }
         }
         let energy = Energy::from_components(components)?;
         workspace.finish(structure, energy)
@@ -281,13 +291,12 @@ impl fmt::Debug for SumBuilder {
 
 impl SumBuilder {
     /// Adds `potential` as the next part, labeled `label`.
+    ///
+    /// Pass an `Arc<P>` or an `Arc<dyn Potential>` to share a potential
+    /// with other owners.
     #[must_use]
-    pub fn with_part(
-        mut self,
-        label: ComponentKey,
-        potential: impl Into<Arc<dyn Potential>>,
-    ) -> Self {
-        self.parts.push((label, potential.into()));
+    pub fn with_part<P: Potential + 'static>(mut self, label: ComponentKey, potential: P) -> Self {
+        self.parts.push((label, Arc::new(potential)));
         self
     }
 
@@ -310,7 +319,7 @@ impl SumBuilder {
     /// - [`SumError::DuplicateComponent`] if two components of the sum
     ///   would share a key.
     /// - [`SumError::Key`] if a prefixed key is not a valid key, such as
-    ///   one longer than [`MAX_KEY_LEN`](crate::MAX_KEY_LEN).
+    ///   one longer than [`MAX_KEY_LEN`](crate::MAX_KEY_LEN), naming the part.
     pub fn build(self) -> Result<Sum, SumError> {
         if self.parts.is_empty() {
             return Err(SumError::Empty);
@@ -334,7 +343,10 @@ impl SumBuilder {
             } else {
                 for key in declared.iter() {
                     keys.push(if self.prefixed {
-                        ComponentKey::new(format!("{}.{}", label.as_str(), key.as_str()))?
+                        match ComponentKey::new(format!("{}.{}", label.as_str(), key.as_str())) {
+                            Ok(key) => key,
+                            Err(error) => return Err(SumError::Key { part: label, error }),
+                        }
                     } else {
                         key.clone()
                     });
@@ -391,8 +403,16 @@ pub enum SumError {
         /// The label of the part that repeats it.
         part: ComponentKey,
     },
-    /// A prefixed component key is not valid.
-    Key(KeyError),
+    /// Prefixing a component of the labeled part with its label gives text
+    /// that is not a valid key, such as one longer than
+    /// [`MAX_KEY_LEN`](crate::MAX_KEY_LEN). Shorten the label, or build the
+    /// sum without prefixed components.
+    Key {
+        /// The part's label.
+        part: ComponentKey,
+        /// Why the prefixed key is not valid.
+        error: KeyError,
+    },
 }
 
 impl fmt::Display for SumError {
@@ -406,7 +426,9 @@ impl fmt::Display for SumError {
             Self::DuplicateComponent { key, part } => {
                 write!(f, "The {part} part repeats the {key} component.")
             }
-            Self::Key(error) => error.fmt(f),
+            Self::Key { part, .. } => {
+                write!(f, "Cannot prefix the components of the {part} part.")
+            }
         }
     }
 }
@@ -414,14 +436,8 @@ impl fmt::Display for SumError {
 impl std::error::Error for SumError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Key(error) => std::error::Error::source(error),
+            Self::Key { error, .. } => Some(error),
             _ => None,
         }
-    }
-}
-
-impl From<KeyError> for SumError {
-    fn from(error: KeyError) -> Self {
-        Self::Key(error)
     }
 }

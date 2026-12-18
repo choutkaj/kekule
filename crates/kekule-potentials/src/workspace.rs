@@ -104,44 +104,94 @@ impl Workspace {
     /// same type, so a potential checks them against its own parameters and
     /// the current structure, or rebuilds them.
     pub fn scratch<T: Default + Send + 'static>(&mut self) -> &mut T {
-        let scratch = self.scratch.get_or_insert_with(|| Box::new(T::default()));
-        if !scratch.is::<T>() {
-            *scratch = Box::new(T::default());
-        }
-        scratch
-            .downcast_mut::<T>()
-            .expect("the scratch holds a T after replacement")
+        typed(&mut self.scratch)
     }
 
     /// The child workspace of part `index` of a composite potential, created
     /// empty on first use.
     pub fn part(&mut self, index: usize) -> &mut Workspace {
-        if self.parts.len() <= index {
-            self.parts.resize_with(index + 1, Workspace::new);
-        }
-        &mut self.parts[index]
+        child(&mut self.parts, index)
     }
 
-    /// Adds the gradient of child `index` to this workspace's gradient.
-    pub(crate) fn add_part_gradient(
+    /// Starts an evaluation as [`Self::begin`] does and lends the gradient
+    /// buffer, the typed scratch of [`Self::scratch`], and the child
+    /// workspaces of [`Self::part`] at once, so a potential can read its
+    /// scratch or its parts' gradients while it writes its own.
+    ///
+    /// ```
+    /// use kekule::math::Vector3;
+    /// use kekule_potentials::Workspace;
+    ///
+    /// let mut workspace = Workspace::new();
+    /// *workspace.scratch::<Vec<Vector3>>() = vec![Vector3::new(1.0, 0.0, 0.0); 2];
+    /// let parts = workspace.begin_split::<Vec<Vector3>>(2);
+    /// parts.gradient.copy_from_slice(parts.scratch);
+    /// assert_eq!(workspace.gradient().into_value()[1].x, 1.0);
+    /// ```
+    pub fn begin_split<T: Default + Send + 'static>(
         &mut self,
-        structure: StructureView<'_>,
-        index: usize,
-    ) -> Result<(), EvaluationError> {
-        let child = &self.parts[index].gradient;
-        if child.len() != self.gradient.len() {
-            return Err(count_mismatch(structure, child.len()));
+        atom_count: usize,
+    ) -> WorkspaceParts<'_, T> {
+        self.gradient.clear();
+        self.gradient.resize(atom_count, Vector3::zero());
+        WorkspaceParts {
+            gradient: &mut self.gradient,
+            scratch: typed(&mut self.scratch),
+            parts: PartWorkspaces {
+                parts: &mut self.parts,
+            },
         }
-        for (total, part) in self.gradient.iter_mut().zip(child) {
-            *total += *part;
-        }
-        Ok(())
     }
 
     /// Takes the gradient out, leaving the buffer empty.
     pub(crate) fn take_gradient(&mut self) -> Vec<Vector3> {
         std::mem::take(&mut self.gradient)
     }
+}
+
+/// Disjoint borrows of a [`Workspace`], from [`Workspace::begin_split`].
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct WorkspaceParts<'a, T> {
+    /// The gradient buffer, zeroed, in the canonical gradient unit,
+    /// kJ/(mol nm), as [`Workspace::begin`] returns it.
+    pub gradient: &'a mut [Vector3],
+    /// The typed scratch, as [`Workspace::scratch`] returns it.
+    pub scratch: &'a mut T,
+    /// The child workspaces of a composite's parts.
+    pub parts: PartWorkspaces<'a>,
+}
+
+/// The child workspaces of a [`Workspace`], one per part of a composite
+/// potential; see [`WorkspaceParts`].
+#[derive(Debug)]
+pub struct PartWorkspaces<'a> {
+    parts: &'a mut Vec<Workspace>,
+}
+
+impl PartWorkspaces<'_> {
+    /// The child workspace of part `index`, created empty on first use, as
+    /// [`Workspace::part`] returns it.
+    pub fn part(&mut self, index: usize) -> &mut Workspace {
+        child(self.parts, index)
+    }
+}
+
+fn typed<T: Default + Send + 'static>(scratch: &mut Option<Box<dyn Any + Send>>) -> &mut T {
+    let scratch = scratch.get_or_insert_with(|| Box::new(T::default()));
+    if !scratch.is::<T>() {
+        *scratch = Box::new(T::default());
+    }
+    scratch
+        .downcast_mut::<T>()
+        .expect("the scratch holds a T after replacement")
+}
+
+fn child(parts: &mut Vec<Workspace>, index: usize) -> &mut Workspace {
+    if parts.len() <= index {
+        parts.resize_with(index + 1, Workspace::new);
+    }
+    &mut parts[index]
 }
 
 /// Checks a gradient's count and finiteness for `structure`.
@@ -160,7 +210,7 @@ pub(crate) fn check_gradient(
     Ok(())
 }
 
-fn count_mismatch(structure: StructureView<'_>, found: usize) -> EvaluationError {
+pub(crate) fn count_mismatch(structure: StructureView<'_>, found: usize) -> EvaluationError {
     EvaluationError::GradientCountMismatch(LengthMismatch::new(
         Countable::Gradient,
         structure.atom_count(),

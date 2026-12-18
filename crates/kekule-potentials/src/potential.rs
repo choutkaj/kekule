@@ -18,7 +18,7 @@ use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
 
 use crate::key::{ComponentKey, TermKey};
-use crate::workspace::{check_gradient, Workspace};
+use crate::workspace::{check_gradient, count_mismatch, Workspace};
 
 /// Energy-and-gradient evaluator bound to one topology layout.
 ///
@@ -161,6 +161,9 @@ pub trait Potential: Send + Sync {
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
         let evaluation = self.evaluate(structure)?;
+        if evaluation.gradient.len() != structure.atom_count() {
+            return Err(count_mismatch(structure, evaluation.gradient.len()));
+        }
         workspace
             .begin(structure.atom_count())
             .copy_from_slice(&evaluation.gradient);

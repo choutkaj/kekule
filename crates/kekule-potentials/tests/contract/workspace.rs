@@ -51,14 +51,8 @@ fn one_workspace_serves_other_potentials_and_structures() {
     let second = moved(&first, 0.3);
     let other = structure(&[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
     let sum = Sum::builder(first.shared_topology())
-        .with_part(
-            key("test.cached"),
-            Arc::new(Cached(Quadratic::new(&first, 1.5))) as Arc<dyn Potential>,
-        )
-        .with_part(
-            key("test.split"),
-            Arc::new(Split::new(&first)) as Arc<dyn Potential>,
-        )
+        .with_part(key("test.cached"), Cached(Quadratic::new(&first, 1.5)))
+        .with_part(key("test.split"), Split::new(&first))
         .build()
         .unwrap();
     let potentials: [(&dyn Potential, &kekule::structure::Structure); 6] = [
@@ -172,4 +166,86 @@ fn arc_and_box_forward_every_method() {
     assert_eq!(calls.energy.load(Ordering::Relaxed), 4);
     assert_eq!(calls.evaluate_into.load(Ordering::Relaxed), 4);
     assert_eq!(calls.evaluate.load(Ordering::Relaxed), 4);
+}
+
+#[test]
+fn a_split_workspace_lends_scratch_gradient_and_parts_at_once() {
+    let mut workspace = Workspace::new();
+    *workspace.scratch::<Vec<Vector3>>() = vec![Vector3::new(1.0, 2.0, 3.0); 3];
+    workspace.part(0).begin(3)[1] = Vector3::new(0.5, 0.0, 0.0);
+    let split = workspace.begin_split::<Vec<Vector3>>(3);
+    assert_eq!(split.gradient, [Vector3::zero(); 3]);
+    // The potential reads its scratch while writing the gradient...
+    split.gradient.copy_from_slice(split.scratch);
+    // ...and a child's gradient while adding it in.
+    let mut parts = split.parts;
+    for (total, g) in split
+        .gradient
+        .iter_mut()
+        .zip(parts.part(0).gradient().into_value())
+    {
+        *total += *g;
+    }
+    assert!(parts.part(4).gradient().into_value().is_empty());
+    assert_eq!(
+        workspace.gradient().into_value(),
+        [
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(1.5, 2.0, 3.0),
+            Vector3::new(1.0, 2.0, 3.0)
+        ]
+    );
+    // The scratch kept its contents; another type replaces it.
+    assert_eq!(workspace.scratch::<Vec<Vector3>>().len(), 3);
+    assert_eq!(*workspace.begin_split::<u8>(1).scratch, 0);
+    assert!(workspace.scratch::<Vec<Vector3>>().is_empty());
+}
+
+/// Returns an evaluation of `other`, a structure with more atoms.
+struct WrongCount {
+    topology: Arc<kekule::topology::Topology>,
+    other: kekule::structure::Structure,
+}
+
+impl Potential for WrongCount {
+    fn topology(&self) -> &kekule::topology::Topology {
+        &self.topology
+    }
+
+    fn evaluate(
+        &self,
+        _: kekule::structure::StructureView<'_>,
+    ) -> Result<kekule_potentials::Evaluation, EvaluationError> {
+        Quadratic::new(&self.other, 1.0).evaluate(self.other.as_structure_view())
+    }
+}
+
+#[test]
+fn the_default_evaluate_into_rejects_a_gradient_of_another_count() {
+    let structure = start();
+    let other = crate::support::structure_of(
+        kekule::smiles::to_topology("CCCO").unwrap(),
+        &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0], [0.3, 0.0, 0.0]],
+    );
+    let potential = WrongCount {
+        topology: structure.shared_topology(),
+        other,
+    };
+    let error = potential
+        .evaluate_into(structure.as_structure_view(), &mut Workspace::new())
+        .unwrap_err();
+    match error {
+        EvaluationError::GradientCountMismatch(mismatch) => {
+            assert_eq!(
+                mismatch.to_string(),
+                kekule::diagnostics::LengthMismatch::new(
+                    kekule::diagnostics::Countable::Gradient,
+                    3,
+                    4
+                )
+                .to_string()
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 }

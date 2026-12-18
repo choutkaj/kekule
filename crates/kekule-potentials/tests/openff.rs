@@ -400,6 +400,10 @@ fn singular_coordinates_name_the_qualified_atoms() {
     );
     assert_eq!(
         potential.evaluate(structure.as_structure_view()),
+        Err(expected.clone())
+    );
+    assert_eq!(
+        potential.evaluate_into(structure.as_structure_view(), &mut Workspace::new()),
         Err(expected)
     );
 }

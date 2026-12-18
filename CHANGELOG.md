@@ -512,13 +512,19 @@ the main branch migrates by the table under "From the SampleSet API".
     `SumBuilder::with_prefixed_components`. `Sum::energy` asks each part only
     for its energy, and the first failing part fails the sum. `SumError`
     names an empty sum, a repeated label or component, a part of another
-    topology layout, and a prefixed key that is not valid.
+    topology layout, and a part whose prefixed keys are not valid
+    (`SumError::Key { part, error }`). `with_part` takes any
+    `Potential + 'static` by value; pass an `Arc` to share one.
   - `Potential::evaluate_into(structure, &mut Workspace)` writes the gradient
     into a caller-owned `Workspace`, which keeps its allocations, a
     potential's typed scratch (`Workspace::scratch`), and one child workspace
-    per part of a composite (`Workspace::part`) between evaluations. Results
-    never depend on what a workspace held before. The default calls
-    `evaluate`; the OpenFF and UFF potentials and `Sum` accumulate in place,
+    per part of a composite (`Workspace::part`) between evaluations.
+    `Workspace::begin_split` lends the gradient buffer, the scratch, and the
+    child workspaces at once (`WorkspaceParts`, `PartWorkspaces`), so a
+    potential reads its scratch or its parts' gradients while it writes its
+    own. Results never depend on what a workspace held before. The default
+    calls `evaluate` and rejects a gradient of another atom count; the OpenFF
+    and UFF potentials and `Sum` accumulate in place,
     and `minimize` reuses one workspace for every evaluation, with unchanged
     results.
   - `Potential::capabilities` returns `Capabilities` (`periodic_cells`,
@@ -1069,7 +1075,8 @@ the main branch migrates by the table under "From the SampleSet API".
   `SystemBuildError`, `SolvationReport` is `SolventReport`, `SolvationRadii`
   is `SoluteRadii`, and `SolvationChargeBasis` is `SoluteChargeBasis`.
   `add_periodic_box`, `solvate`, their options, and every message are
-  unchanged. Replace `kekule::solvation::` with `kekule::build::`.
+  unchanged. Replace `kekule::solvation::` with `kekule::build::`. The
+  TIP3P converter is `tools/build/convert-tip3p.ps1`.
 - **Breaking:** `kekule-potentials`' `ComponentKind` and `TermKind` are the
   open, validated `ComponentKey` and `TermKey`. A custom key is namespaced,
   `[a-z][a-z0-9_]*` segments joined by `.` (`alpb.polar`), at most
@@ -1078,7 +1085,12 @@ the main branch migrates by the table under "From the SampleSet API".
   `IMPROPER_TORSIONS`, `VAN_DER_WAALS`, `ELECTROSTATICS`, and the new
   `SOLVATION`; `TermKey::HARMONIC_BOND`, `HARMONIC_ANGLE`, `COSINE_ANGLE`,
   `PROPER_TORSION`, `IMPROPER_TORSION`, `INVERSION`, `NONBONDED_PAIR`, and
-  the new `SOLVATION`), so `"bond"` fails with `KeyError`. Keys parse from
+  the new `SOLVATION`), so `"bond"` fails with `KeyError`, whose message
+  names the kind of key and quotes at most 64 characters (`"bond" is not a
+  valid component key.`). `ComponentKey::from_static` and
+  `TermKey::from_static` build keys in constant contexts, rejecting invalid
+  text at compile time, so a potential can list its keys in a `static`.
+  Cloning a key never allocates. Keys parse from
   their text (`FromStr`, `TryFrom<&str>`); built-in keys display their former
   phrases, so messages are unchanged, and custom keys display quoted;
   `ComponentKind::name` is that `Display`, and `as_str` gives the key's
@@ -1091,10 +1103,13 @@ the main branch migrates by the table under "From the SampleSet API".
   its own, such as `TermKey::new("mylib.wall")`.
   - Migrating an outside potential, such as an implicit solvent crate:
     replace `ComponentKind::X` with `ComponentKey::X` and compare keys with
-    `==` instead of matching them; build components with
-    `EnergyComponent::new`; declare decomposed keys in
-    `Potential::component_keys`; and combine with another potential through
-    `Sum` instead of appending its components by hand.
+    `==` instead of matching them; name custom components with namespaced
+    keys (`ComponentKey::from_static("alpb.polar")`); build components with
+    `EnergyComponent::new`; and combine with another potential through `Sum`
+    instead of appending its components by hand. A potential that returns a
+    decomposed energy must declare those keys, in order, in
+    `Potential::component_keys`; `Sum` rejects a part whose energy has
+    undeclared components.
 
 ### Removed
 
