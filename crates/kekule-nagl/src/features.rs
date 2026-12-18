@@ -1,5 +1,5 @@
 //! Configurable atom features using the versioned NAGL normalization/resonance profile.
-use super::config::Feature;
+use crate::config::Feature;
 use crate::error::{atom_list, capitalized, counted};
 use crate::{Error, ErrorKind, Result};
 
@@ -66,7 +66,7 @@ pub(crate) fn normalize(input: &Molecule) -> Result<Molecule> {
     let rules = RULES
         .get_or_init(|| {
             serde_json::from_str::<Vec<NormalizationData>>(include_str!(
-                "../../data/normalizations.json"
+                "../data/normalizations.json"
             ))
             .map_err(|e| Error::chemistry("Cannot read the NAGL normalization rules.", e))?
             .into_iter()
@@ -104,10 +104,10 @@ pub(crate) fn normalize(input: &Molecule) -> Result<Molecule> {
             let matches = query
                 .find_matches(
                     &PreparedTarget::new(&molecule),
-                    crate::assignment::options(molecule.atom_count()),
+                    crate::search::options(molecule.atom_count()),
                     TupleMode::Distinct,
                 )
-                .map_err(|e| crate::assignment::matching(&pattern, e))?;
+                .map_err(|e| crate::search::matching(&pattern, e))?;
             let Some(first) = matches.first() else {
                 converged = true;
                 break;

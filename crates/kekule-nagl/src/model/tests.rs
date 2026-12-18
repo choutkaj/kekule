@@ -38,12 +38,11 @@ fn lookup_selects_exact_entry_molecules_ignoring_isotopes() {
 
 #[test]
 fn invalid_charge_outputs_fail_without_publishing() {
-    let source = ChargeSource::Inference {
-        model: ModelIdentity::new("test".into(), "0".repeat(64)).unwrap(),
-    };
+    let model = ModelIdentity::new("test".into(), "0".repeat(64)).unwrap();
     for values in [vec![], vec![f64::NAN], vec![f64::INFINITY]] {
-        assert!(normalize_charges(values, 0, source.clone()).is_err());
+        assert!(normalize_charges(values, 0, NaglSource::Inference, &model).is_err());
     }
-    let q = normalize_charges(vec![0.2, 0.3], 1, source).unwrap();
+    let q = normalize_charges(vec![0.2, 0.3], 1, NaglSource::Inference, &model).unwrap();
+    assert_eq!(q.model(), &model);
     assert!((q.charges.value().iter().sum::<f64>() - 1.0).abs() < 1e-14);
 }

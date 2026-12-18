@@ -1,7 +1,7 @@
 //! The OpenFF Ash NAGL charge model, `openff-gnn-am1bcc-1.0.0`, as data.
 //!
 //! This crate only carries the converted model; load it with
-//! `kekule_openff::NaglModel::ash()`. The weights are unchanged from the
+//! `kekule_nagl::NaglModel::ash()`. The weights are unchanged from the
 //! checksum-pinned upstream checkpoint (see `ATTRIBUTION.md`) and are licensed
 //! under CC BY 4.0, which requires retaining that attribution when
 //! redistributing them. The Rust code is MIT OR Apache-2.0.

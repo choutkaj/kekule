@@ -1,9 +1,11 @@
-"""Export the two NAGL bundles that the ignored `kekule-openff` model tests read.
+"""Export the two NAGL bundles that the ignored `kekule-nagl` and `kekule-openff`
+model tests read.
 
 Run in the environment from `environment.yml`, then point the tests at the output:
 
     python tools/openff/export_test_bundles.py target/openff-models
-    KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-openff --test models -- --ignored
+    KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-nagl --lib models -- --ignored
+    KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-openff --lib models -- --ignored
 
 Each bundle is checked against the fingerprints in `models.lock.json`.
 """
@@ -26,7 +28,7 @@ def export_bundles(root: Path) -> None:
         if digest(checkpoint) != sha:
             raise ValueError(f"Checkpoint mismatch: {name}")
         directory = root / name.removesuffix(".pt")
-        export(directory, checkpoint, sha, ROOT / "crates/kekule-openff/data/LICENSE-models")
+        export(directory, checkpoint, sha, ROOT / "crates/kekule-nagl/data/LICENSE-models")
         xml = rosemary.replace("openff-gnn-am1bcc-1.0.0.pt", name).replace(MODEL_HASH, sha)
         (directory / "force-field.offxml").write_text(xml, encoding="utf-8", newline="\n")
         for file, expected in model["bundle_sha256"].items():

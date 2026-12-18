@@ -1,5 +1,5 @@
 //! Evaluation-only GraphSAGE and charge readout. Chemistry stays in `features`.
-use super::config::{Activation, Config, Feature};
+use crate::config::{Activation, Config, Feature};
 use crate::{Error, ErrorKind, Result};
 
 use ndarray::{Array1, Array2};

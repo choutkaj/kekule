@@ -1,0 +1,52 @@
+[package]
+name = "kekule-nagl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-nagl"
+# Also ships ports of RDKit (BSD-3-Clause) and openff-nagl (MIT), and test
+# fixtures of CC BY 4.0 model observations; see THIRD_PARTY.md and
+# data/LICENSE-*.
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND MIT AND CC-BY-4.0"
+keywords = ["chemistry", "openff", "partial-charges", "graph-neural-network"]
+categories = ["science"]
+description = "Native OpenFF NAGL graph-neural-network partial charges for Kekule."
+readme = "README.md"
+# Integration tests (tests/*.rs) are not shipped. The reference fixtures are
+# compiled into the unit tests in src/, so `cargo test` works from the package.
+include = [
+    "/src/**",
+    "/data/**",
+    "/tests/fixtures/*.json.gz",
+    "/README.md",
+    "/CONTRACT.md",
+    "/THIRD_PARTY.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["ash"]
+# Bundles the Ash charge model (`NaglModel::ash`, about 10 MB).
+ash = ["dep:kekule-openff-ash", "dep:flate2"]
+
+[dependencies]
+kekule.workspace = true
+kekule-openff-ash = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+ndarray = "0.16"
+
+[dev-dependencies]
+flate2.workspace = true

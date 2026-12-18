@@ -1,8 +1,20 @@
 // Expected graphs are RDKit's sanitized forms, which upstream identifies.
+// The same tests run on the copy of this preparation in `kekule-nagl`, which
+// compares graphs with its lookup matcher; here canonical SMILES without
+// atom maps compare them.
 fn same_graph(prepared: &kekule::molecule::Molecule, expected: &str) -> bool {
-    let mut expected = kekule::smiles::to_molecules(expected).unwrap().remove(0);
-    expected.perceive().unwrap();
-    crate::identity::same_graph(prepared, &expected).unwrap()
+    use kekule::smiles::{self, SmilesWriteOptions};
+    let canonical = |molecule: &kekule::molecule::Molecule| {
+        let mut editor = molecule.to_editor();
+        for id in molecule.atom_ids() {
+            editor.atom_mut(id).unwrap().set_atom_map(None);
+        }
+        let mut unmapped = editor.finish().unwrap();
+        unmapped.perceive().unwrap();
+        smiles::write(&unmapped, SmilesWriteOptions::canonical()).unwrap()
+    };
+    let expected = smiles::to_molecules(expected).unwrap().remove(0);
+    canonical(prepared) == canonical(&expected)
 }
 
 #[test]

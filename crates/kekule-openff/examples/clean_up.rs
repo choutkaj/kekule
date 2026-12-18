@@ -26,7 +26,8 @@ use kekule::topology::{AtomSelection, TopologyAtomIndex};
 use kekule::units::{Quantity, CANONICAL_LENGTH_UNIT, NANOMETER};
 use kekule::{mmcif, sdf};
 use kekule_mm::MmPotential;
-use kekule_openff::{ForceField, NaglModel};
+use kekule_nagl::NaglModel;
+use kekule_openff::ForceField;
 use kekule_potentials::{minimize_scoped_with, MinimizationScope, MinimizeOptions, Potential};
 
 fn main() -> Result<(), Box<dyn Error>> {

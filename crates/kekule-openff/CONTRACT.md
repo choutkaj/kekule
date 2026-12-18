@@ -92,7 +92,8 @@ omitted optional sections. See the retired [OFFXML validation](https://github.co
 
 ```rust
 use kekule::smiles;
-use kekule_openff::{ChargeMethod, ForceField, NaglModel};
+use kekule_nagl::NaglModel;
+use kekule_openff::{ChargeMethod, ForceField};
 
 let mut molecule = smiles::to_molecules("CCO")?.remove(0);
 molecule.perceive()?;
@@ -106,8 +107,18 @@ assert_eq!(parameters.charge_sources().len(), 1);
 let sodium = smiles::to_molecules("[Na+]")?.remove(0);
 let ion = rosemary.parameterize_molecule(sodium, ChargeMethod::LibraryOnly)?;
 assert_eq!(ion.charges().value(), &[1.0]);
+
+// The charges as Kekule partial charges, checked by its charge contract.
+let charges = parameters.to_partial_charges()?;
+assert_eq!(charges.origins()[0].model().as_str(), "openff.nagl");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+NAGL models come from the `kekule-nagl` crate, which this crate depends on
+and does not re-export: add `kekule-nagl` to use `NaglModel`. Custom charges
+from any other `kekule::charges::ChargeModel` reach a simulation through
+`to_mm_system()?.with_charges(..)`; SMIRNOFF itself declares the charge
+handlers a force field accepts.
 
 For systems, call `parameterize(topology, charges)` with an `Arc<Topology>`.
 Results retain that exact snapshot; reusable definitions are assigned once and
@@ -116,6 +127,9 @@ expanded to qualified instance atoms. Dense charge and vdW arrays follow
 atoms. The engine neither adds atoms nor changes the input topology or its
 properties. `ForceField`, `NaglModel`, and results are `Send + Sync`, so one
 compiled force field and model can serve concurrent parameterizations.
+`ParameterizedTopology::to_partial_charges()` returns the charges as
+`kekule::charges::PartialCharges`, with one origin per instance named
+`openff.library` or `openff.nagl` and carrying its `ChargeSource`.
 
 ## Errors
 
@@ -131,10 +145,12 @@ in: all atoms with implicit hydrogens or radicals, all atoms of elements outside
 the charge model's domain, all atoms a forbidden domain pattern matches, every
 atom of the interactions a handler leaves unassigned, and the atoms whose
 element, connectivity, or delocalized bonds NAGL features cannot encode. Other
-failures name no atom. `NaglModel::elements()` and
-`NaglModel::supports_element()` give the charge model's element domain, so a
-host can refuse a molecule before parameterizing it; a force field's rules can
-still leave atoms of those elements unparameterized.
+failures name no atom. A `kekule_nagl::NaglError` converts into an `Error`
+with the same kind, detail, atoms, path, exceeded bound, and source.
+`NaglModel::elements()` and `NaglModel::supports_element()` give the charge
+model's element domain, so a host can refuse a molecule before
+parameterizing it; a force field's rules can still leave atoms of those
+elements unparameterized.
 A wrapped lower-level error (I/O, XML, JSON, or a Kekule perception error) is
 the source and is available through `Error::get_ref()` for downcasting. The
 wrapper's own sentence says what failed at its level, such as `Cannot parse the
@@ -157,8 +173,9 @@ SMIRKS pattern of bond parameter "b1".`, and does not repeat the source;
 
 Private copies receive RDKit-compatible neutral valence-five nitrogen and
 phosphorus cleanup, preserving total charge, followed by MDL aromaticity for
-SMIRKS assignment. NAGL uses its own pinned normalization, resonance averaging,
-and selected SSSR ring features. This is not a general RDKit sanitization port.
+SMIRKS assignment. `kekule-nagl` applies the same cleanup before its own
+pinned normalization, resonance averaging, and selected SSSR ring features.
+This is not a general RDKit sanitization port.
 
 Complete parameters live in a typed `ParameterizedTopology`, with units and
 rule IDs/SMIRKS. This avoids encoding angle/torsion identities and multi-term
@@ -192,90 +209,22 @@ Nonbonded cutoffs, switching widths, methods and combining rules are retained.
 
 Charge precedence is complete LibraryCharges coverage, then the model's optional lookup
 table, then neural inference. A partial library assignment falls back for the
-whole molecule. Lookup selects an entry when the prepared input is exactly that
-entry's molecule (elements, connectivity, formal charges, bond orders and stereo;
-isotopes ignored), then maps it with bounded graph matching, relaxing formal
-charge/bond order and finally stereo as upstream does. Upstream instead keys the
-table by fixed-H InChI, which also merges some other bond-order and
-charge-placement forms of an entry's molecule; those forms use inference here.
-For Ash, whose entries have at most three heavy atoms, upstream's own lookup was
-observed for 484,369 valid forms of the entries' constitutions. Every native hit
-selects upstream's entry, apart from six inputs whose molecule two entries share
-with identical charges and two S#N+ species upstream cannot identify. Upstream
-hits not written as their entry, mostly with formal charges of magnitude 2-6,
-use inference here.
-It retains the table's small asymmetries rather than averaging equivalent atoms.
-NAGL results receive the toolkit's uniform total-charge correction. Both lookup
-and inference provenance retain the model identifier and original checkpoint
-SHA-256. Library provenance retains the matched parameter IDs.
+whole molecule. The model receives the prepared private copy; see
+`kekule-nagl`'s `CONTRACT.md` for lookup selection and mapping. Library
+charges must sum to the formal charge within 1e-6 e. NAGL results receive
+the toolkit's uniform total-charge correction. Both lookup and inference
+provenance retain the model identifier and original checkpoint SHA-256.
+Library provenance retains the matched parameter IDs.
 
 ## Model data and native dependencies
 
-Inference is Rust CPU code. Bundle loading, feature configuration, GraphSAGE
-evaluation, and charge assignment are separate internal modules with one public
-`NaglModel` type. No Python, PyTorch, RDKit, network access or pickle loading
-occurs in the Rust runtime. Direct `.pt` import is not implemented.
-
-`NaglModel::ash()` loads the Ash model (`openff-gnn-am1bcc-1.0.0`) bundled in the
-`kekule-openff-ash` crate, which the default `ash` feature enables. The bundle was
-exported from the checksum-pinned checkpoint with the exporter below; re-exporting
-reproduces it byte for byte. It stores the unchanged float32 weights as zlib-compressed
-byte planes, which keeps the crate within the crates.io size limit, and decoding is
-validated exactly like a bundle loaded from files. The weights are CC BY 4.0; see
-that crate's `ATTRIBUTION.md`. Disable the `ash` feature to load models only from files.
-
-`NaglModel::load(directory)` loads a schema-2 bundle: `model.json` and
-little-endian float32 `weights.bin`. The manifest declares original checkpoint
-identity, weights checksum, complete tensor layout, NAGL configuration, chemical
-domain, optional lookup tables and preparation profile.
-
-| Configuration | Supported subset |
-| --- | --- |
-| Preparation | `openff-nagl-0.6.1`: existing normalization, resonance and SSSR semantics |
-| NAGL config | Version `0.1`, no bond features, exactly one charge readout |
-| Atom features | Element and connectivity one-hot categories in declared order; average formal charge; ring sizes 3–6 |
-| Categories | Unique canonical element symbols; unique connectivity values in 0–6; missing input categories fail |
-| Convolution | SAGEConv with mean aggregation, 1–16 layers, widths 1–2048 |
-| Activations | ReLU, sigmoid, identity |
-| Readout | Atom pooling, 0–16 hidden layers, widths 1–2048, regularized charge equilibration with three outputs |
-| Dropout | Training probability 0–1 accepted; always disabled during evaluation |
-| Lookup | Zero or one table matching the readout name; duplicate keys rejected; map/charge correspondence checked on a hit |
-
-Feature lists may contain up to 64 entries and produce up to 256 columns. The
-loader caps metadata at 64 MiB and weights at 256 MiB, including file-growth
-checks. It validates tensor shapes, offsets, complete nonoverlapping storage,
-finite weights and checksums. Unknown fields, schemas, profiles, features or
-operations fail explicitly. An empty domain element list means unrestricted
-elements at the domain-check stage; feature categories still must cover inputs.
-
-Export a bundle in the reference environment (output must be new); with no
-`--checkpoint`, this exports the Ash bundle that `kekule-openff-ash` ships, and
-`package_ash.py` converts such an export into that crate's data:
-
-```text
-micromamba run -p target/openff-reference python tools/openff/export_model.py target/ash-bundle
-python tools/openff/package_ash.py target/ash-bundle crates/kekule-openff-ash/data
-cargo run -p kekule-openff --release --example parameterize -- CCO --model target/ash-bundle
-```
-
-For another trusted checkpoint, supply `--checkpoint PATH` and
-`--checkpoint-sha256 SHA256`; optionally supply its `--license PATH`. The
-exporter verifies the checkpoint before Python deserialization and records its
-configuration. The Rust loader determines whether that configuration is
-supported. The default Ash resolver may download its model; custom checkpoint
-paths are local. See [model export and provenance](../../tools/openff/README.md).
-
-Bundle checksums detect corruption; the declared original checkpoint hash is
-provenance from the exporter, not proof that arbitrary edited bundles reproduce
-that checkpoint. Distribute bundles with independently pinned fingerprints and
-retain source licenses. The two validation bundles are externally supplied and
-are not checked into Git. Supporting their configuration does not establish
-scientific accuracy for arbitrary user-trained weights.
-
-No InChI implementation is linked; the crate is pure Rust and needs no C
-toolchain. The crate's own tests check the stored key of the selected entry.
-There is no identifier size limit; molecules larger than the largest lookup
-entry are never looked up.
+Parameterization is Rust CPU code. NAGL bundle loading, features, inference,
+and the bundled Ash model live in `kekule-nagl`; see its `CONTRACT.md` for
+the supported model configurations and bundle export. The default `ash`
+feature enables `kekule-nagl`'s `ash` feature, which `NaglModel::ash()` needs;
+disable it to load models only from files. No Python, PyTorch, RDKit, network
+access or pickle loading occurs in the Rust runtime, and no InChI
+implementation is linked.
 
 ## Boundaries and validation
 
@@ -283,8 +232,9 @@ The subsequent two-model end-to-end suite checks Ash 1.0.0 (22 features,
 13,944 lookup entries) and OpenFF `0.1.0-rc.2` (21 features, no lookup table).
 All **132 cases** pass: 33 externally sourced molecules in both atom orders for
 each model. It checks complete parameterization, every valence/vdW value and
-multiplicity, all feature columns, direct/assigned charges, model provenance,
-input immutability and rejection of mismatched models or malformed bundles.
+multiplicity, system charges, model provenance, input immutability and
+rejection of mismatched models; `kekule-nagl` runs the same cases for all
+feature columns, direct and assigned charges, and malformed bundles.
 Forced-inference tolerance is `1e-6 e`; final-charge tolerance remains `5e-5 e`.
 Measured maxima and commands are recorded in the retired [validation report](https://github.com/choutkaj/kekule/blob/ead90ca94f66e6b4f3082e5db49d6ddc042cc32c/benchmarks/openff/VALIDATION.md).
 
@@ -320,7 +270,8 @@ The two-model suite still needs both exported bundles:
 
 ```powershell
 $env:KEKULE_OPENFF_MODELS = (Resolve-Path target/openff-models).Path
-cargo test --release -p kekule-openff --test models -- --include-ignored
+cargo test --release -p kekule-openff --lib models -- --include-ignored
+cargo test --release -p kekule-nagl --lib models -- --include-ignored
 ```
 
 The original Ash live comparison contains those 23 molecules plus ten independently
@@ -332,14 +283,8 @@ The largest forced-inference error was `2.54e-7 e`; the largest system charge
 error was `3.00e-5 e`. The user-approved absolute charge cutoff is `5e-5 e`.
 Parameter labels remain exact; numerical parameters use `atol=1e-10, rtol=1e-12`.
 
-Archived checks of the former native InChI adapter against the 13,944 stored
-lookup entries yielded 13,235 identical stored keys. Of 709 disagreements, the current official toolkit
-rejects 689 inputs; 19 native identifiers agree with the current toolkit but
-differ from the stored key; one input is accepted by the toolkit but rejected
-by that adapter and is outside the Ash inference domain. Raw failures are retained
-in the archived reports. These are identity checks, not exhaustive charge
-remapping or whole-domain validation. Broader molecules, all normalizations and
-large-system performance still warrant independent reference coverage.
+The lookup-identity record of the former native InChI adapter is in
+`kekule-nagl`'s `CONTRACT.md`.
 
 The retired [validation report](https://github.com/choutkaj/kekule/blob/ead90ca94f66e6b4f3082e5db49d6ddc042cc32c/benchmarks/openff/VALIDATION.md) presents parameter
 and energy parity figures, numerical differences, and measured CPU timings.
@@ -364,11 +309,8 @@ truncate:
 - SMIRKS matching per rule: at least 1,000,000 matches, 10,000,000 search
   states, and 16,000,000 candidate pairs, growing by 64 matches, 1,000 states,
   and 64 pairs per atom.
-- Lookup mapping: at least 1,000,000 search states, growing by 1,000 per atom.
-- Normalization: as many applications of one rule as the molecule has atoms
-  (at least 200, upstream NAGL's fixed limit), which only a cycling rule reaches.
-- Resonance averaging, per conjugated fragment: one million transfer-path
-  visits and 10,000 stored or queued states, independent of molecule size.
+- NAGL lookup mapping, normalization, and resonance averaging: the bounds in
+  `kekule-nagl`'s `CONTRACT.md`.
 
 Broader chemical support still needs explicit validation.
 

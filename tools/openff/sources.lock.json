@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Upstream sources of data shipped in kekule-openff. Paths are relative to the repository root.",
+  "note": "Upstream sources of data shipped in kekule-openff and kekule-nagl. Paths are relative to the repository root.",
   "sources": [
     {
       "path": "crates/kekule-openff/data/rosemary.offxml",
@@ -15,13 +15,13 @@
       "sha256": "8e0281df4b7dd386c0b660f7476a74e486036d6d2f2372779e5561961a36e7b7"
     },
     {
-      "path": "crates/kekule-openff/data/LICENSE-nagl",
+      "path": "crates/kekule-nagl/data/LICENSE-nagl",
       "url": "https://raw.githubusercontent.com/openforcefield/openff-nagl/e8af890b8c30d80f93ba148019813d74c1fdeb8b/LICENSE",
       "revision": "e8af890b8c30d80f93ba148019813d74c1fdeb8b",
       "sha256": "e7f67af0a363a17b42589e48078fb1a0312c4cdd8102302e66aab7b35077cecb"
     },
     {
-      "path": "crates/kekule-openff/data/LICENSE-models",
+      "path": "crates/kekule-nagl/data/LICENSE-models",
       "url": "https://raw.githubusercontent.com/openforcefield/openff-nagl-models/b984f4c5107808a1d43991cbf189deee87e68d69/LICENSE",
       "revision": "b984f4c5107808a1d43991cbf189deee87e68d69",
       "sha256": "589daf0e3740af986ad6ce287b0a3c043ce6da536869a1141f1e067d4532893c"

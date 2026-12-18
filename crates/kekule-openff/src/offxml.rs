@@ -1,5 +1,6 @@
-use crate::{parameters::*, Error, ErrorKind, ModelIdentity, Result};
+use crate::{parameters::*, Error, ErrorKind, Result};
 use kekule::{query::QueryGraph, smarts, substructure::TaggedQuery, units::*};
+use kekule_nagl::ModelIdentity;
 use roxmltree::Node;
 use std::{collections::BTreeSet, path::Path};
 

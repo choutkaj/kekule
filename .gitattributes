@@ -2,6 +2,7 @@
 * text=auto
 # Provenance-pinned external fixtures must retain byte-exact source checksums.
 crates/kekule-openff/data/** -text
+crates/kekule-nagl/data/** -text
 crates/kekule/tests/fixtures/corpus/*/data/** binary
 crates/kekule/tests/fixtures/corpus/rdkit-structures/upstream/** binary
 # Seed provenance locks retain their original bytes, including CRLF.

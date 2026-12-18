@@ -12,7 +12,8 @@ use std::{env, error::Error, fs};
 
 use kekule::sdf;
 use kekule_mm::MmPotential;
-use kekule_openff::{ForceField, NaglModel};
+use kekule_nagl::NaglModel;
+use kekule_openff::ForceField;
 use kekule_potentials::{minimize, MinimizeOptions, Potential};
 
 fn main() -> Result<(), Box<dyn Error>> {

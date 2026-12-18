@@ -4,6 +4,7 @@ use std::{fmt, path::Path, sync::Arc};
 use kekule::diagnostics::LimitExceeded;
 use kekule::molecule::AtomId;
 use kekule::topology::MoleculeDefinitionId;
+use kekule_nagl::{NaglError, NaglErrorKind};
 
 /// The category of a parameterization failure, for programmatic handling.
 ///
@@ -73,6 +74,9 @@ impl fmt::Display for ErrorKind {
 /// failure caused by a lower-level error, such as a Kekule perception or I/O
 /// error, returns it from [`source`](std::error::Error::source) and does not
 /// repeat its message; `kekule::diagnostics::ErrorChain` writes both.
+///
+/// A [`NaglError`] of the charge model converts into an `Error` of the same
+/// kind, with its detail, path, atoms, exceeded bound, and source.
 #[derive(Debug, Clone)]
 pub struct Error {
     kind: ErrorKind,
@@ -105,14 +109,6 @@ impl Error {
         source: impl std::error::Error + Send + Sync + 'static,
     ) -> Self {
         Self::new(kind, detail).with_source(source)
-    }
-
-    /// A [`ErrorKind::ResourceLimit`] failure with the exceeded bound.
-    pub(crate) fn limit(detail: impl fmt::Display, limit: LimitExceeded) -> Self {
-        Self {
-            limit: Some(limit),
-            ..Self::new(ErrorKind::ResourceLimit, detail)
-        }
     }
 
     /// Adds the exceeded bound of a [`ErrorKind::ResourceLimit`] failure.
@@ -200,8 +196,7 @@ impl Error {
     /// The IDs belong to the molecule of [`Self::definition`] when a system's
     /// definition failed, so atom `atom` of instance `instance` is
     /// `InstanceAtomId::new(instance, atom)`, and otherwise to the molecule
-    /// passed in, for example to [`crate::ForceField::parameterize_molecule`] or
-    /// [`crate::NaglModel::assign_charges`].
+    /// passed in, for example to [`crate::ForceField::parameterize_molecule`].
     pub fn atoms(&self) -> &[AtomId] {
         &self.atoms
     }
@@ -216,7 +211,35 @@ impl Error {
     /// error, for downcasting; the same error
     /// [`source`](std::error::Error::source) returns.
     pub fn get_ref(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {
-        self.source.as_deref()
+        let source = self.source.as_deref()?;
+        // A converted NAGL failure keeps the whole `NaglError` and exposes its
+        // source, so the chain and downcasting are those of the original.
+        match source.downcast_ref::<NaglError>() {
+            Some(nagl) => nagl.get_ref(),
+            None => Some(source),
+        }
+    }
+}
+
+impl From<NaglError> for Error {
+    fn from(error: NaglError) -> Self {
+        let kind = match error.kind() {
+            NaglErrorKind::Io => ErrorKind::Io,
+            NaglErrorKind::UnsupportedMolecule => ErrorKind::UnsupportedMolecule,
+            NaglErrorKind::Charges => ErrorKind::Charges,
+            NaglErrorKind::Identity => ErrorKind::Identity,
+            NaglErrorKind::ResourceLimit => ErrorKind::ResourceLimit,
+            NaglErrorKind::Chemistry => ErrorKind::Chemistry,
+            // Model failures, and any kind a later `kekule-nagl` adds.
+            _ => ErrorKind::Model,
+        };
+        let mut converted = Self::new(kind, error.detail()).with_atoms(error.atoms().to_vec());
+        converted.path = error.path().map(Into::into);
+        converted.limit = error.limit_exceeded();
+        if error.get_ref().is_some() {
+            converted.source = Some(Arc::new(error));
+        }
+        converted
     }
 }
 
@@ -252,8 +275,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source
-            .as_deref()
+        self.get_ref()
             .map(|source| source as &(dyn std::error::Error + 'static))
     }
 }

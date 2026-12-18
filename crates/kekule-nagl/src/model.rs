@@ -1,10 +1,8 @@
-mod bundle;
-mod config;
-mod features;
-mod network;
-use crate::assignment::options;
+//! The model: bundle loading, lookup, and inference.
 use crate::error::{atom_list, capitalized};
-use crate::{explicit, identity, Error, ErrorKind, Result};
+use crate::search::options;
+use crate::{bundle, config, features, network};
+use crate::{explicit, identity, Error, NaglErrorKind, Result};
 use kekule::{
     molecule::{Element, Molecule},
     query::QueryGraph,
@@ -22,9 +20,20 @@ pub struct ModelIdentity {
     checkpoint_sha256: String,
 }
 impl ModelIdentity {
-    /// A nonempty model file name and a 64-digit hexadecimal SHA-256, or
-    /// `None`; callers report the failure in their own terms.
-    pub(crate) fn new(model_file: String, checkpoint_sha256: String) -> Option<Self> {
+    /// A nonempty model file name and a 64-digit hexadecimal SHA-256, stored
+    /// in lowercase, or `None`; callers report the failure in their own
+    /// terms. A force field declaring the model it needs, such as an OFFXML
+    /// NAGLCharges handler, builds its identity with this.
+    ///
+    /// ```
+    /// use kekule_nagl::ModelIdentity;
+    ///
+    /// let identity = ModelIdentity::new("model.pt".into(), "AB".repeat(32)).unwrap();
+    /// assert_eq!(identity.checkpoint_sha256(), "ab".repeat(32));
+    /// assert!(ModelIdentity::new(" ".into(), "ab".repeat(32)).is_none());
+    /// assert!(ModelIdentity::new("model.pt".into(), "ab".into()).is_none());
+    /// ```
+    pub fn new(model_file: String, checkpoint_sha256: String) -> Option<Self> {
         let valid = !model_file.trim().is_empty()
             && checkpoint_sha256.len() == 64
             && checkpoint_sha256.bytes().all(|b| b.is_ascii_hexdigit());
@@ -69,50 +78,51 @@ pub(crate) fn lookup_molecule(input: &Molecule) -> Result<Molecule> {
 }
 
 fn model_error(detail: impl std::fmt::Display) -> Error {
-    Error::new(ErrorKind::Model, detail)
+    Error::new(NaglErrorKind::Model, detail)
 }
 
-/// Provenance of one molecule's assigned charges.
+/// Which path of a NAGL model supplied one molecule's charges.
+///
+/// The `ChargeOrigin` of a [`NaglModel`] assignment through
+/// [`kekule::charges`] carries this as its detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum ChargeSource {
-    /// Complete LibraryCharges coverage.
-    Library {
-        /// The distinct IDs of the LibraryCharge rules that supplied the
-        /// charges, sorted; a rule without an `id` contributes an empty string.
-        parameter_ids: Vec<String>,
-    },
-    /// An exact entry of the NAGL model's lookup table, corrected to
-    /// conserve the formal charge.
+pub enum NaglSource {
+    /// An exact entry of the model's lookup table, corrected to conserve the
+    /// formal charge.
     Lookup {
         /// The InChI string of the selected lookup entry, as stored in the bundle.
         inchi: String,
-        /// The model whose lookup table supplied the charges.
-        model: ModelIdentity,
     },
     /// Neural inference, corrected to conserve the formal charge.
-    Inference {
-        /// The model that inferred the charges.
-        model: ModelIdentity,
-    },
-}
-/// Partial charges for one molecule with their provenance.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChargeAssignment {
-    pub(crate) charges: Quantity<Vec<f64>>,
-    pub(crate) source: ChargeSource,
+    Inference,
 }
 
-impl ChargeAssignment {
-    /// One finite charge per atom in e, in the molecule's atom order. They sum
-    /// to the formal charge (library charges within 1e-6 e).
+impl kekule::charges::ChargeDetail for NaglSource {}
+
+/// Partial charges for one molecule with their provenance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NaglCharges {
+    pub(crate) charges: Quantity<Vec<f64>>,
+    pub(crate) source: NaglSource,
+    pub(crate) model: ModelIdentity,
+}
+
+impl NaglCharges {
+    /// One finite charge per atom in e, in the molecule's atom order. They
+    /// sum to the formal charge up to rounding.
     pub fn charges(&self) -> &Quantity<Vec<f64>> {
         &self.charges
     }
 
-    /// Where the charges came from.
-    pub fn source(&self) -> &ChargeSource {
+    /// Which path of the model supplied the charges.
+    pub fn source(&self) -> &NaglSource {
         &self.source
+    }
+
+    /// The model that supplied the charges.
+    pub fn model(&self) -> &ModelIdentity {
+        &self.model
     }
 }
 /// Native CPU inference for a supported NAGL model configuration.
@@ -137,14 +147,14 @@ impl NaglModel {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Io`] if a bundle file cannot be read, and
-    /// [`ErrorKind::Model`] if the bundle is malformed, corrupt or unsupported.
+    /// [`NaglErrorKind::Io`] if a bundle file cannot be read, and
+    /// [`NaglErrorKind::Model`] if the bundle is malformed, corrupt or unsupported.
     pub fn load(directory: impl AsRef<Path>) -> Result<Self> {
         Self::from_bundle(bundle::load(directory.as_ref())?)
     }
 
-    /// The bundled Ash model, `openff-gnn-am1bcc-1.0.0`, required by
-    /// [`crate::ForceField::rosemary`].
+    /// The bundled Ash model, `openff-gnn-am1bcc-1.0.0`, which the OpenFF
+    /// Rosemary force field requires.
     ///
     /// The model ships in the `kekule-openff-ash` crate (default `ash`
     /// feature) and is validated exactly like [`Self::load`]. Decoding takes a
@@ -153,14 +163,13 @@ impl NaglModel {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Model`] if the bundled data fail validation, which
+    /// [`NaglErrorKind::Model`] if the bundled data fail validation, which
     /// indicates a corrupted build.
     ///
     /// ```
-    /// let model = kekule_openff::NaglModel::ash()?;
-    /// let rosemary = kekule_openff::ForceField::rosemary()?;
-    /// assert_eq!(rosemary.charge_model(), Some(model.identity()));
-    /// # Ok::<(), kekule_openff::Error>(())
+    /// let model = kekule_nagl::NaglModel::ash()?;
+    /// assert_eq!(model.identity().model_file(), "openff-gnn-am1bcc-1.0.0.pt");
+    /// # Ok::<(), kekule_nagl::NaglError>(())
     /// ```
     #[cfg(feature = "ash")]
     #[cfg_attr(docsrs, doc(cfg(feature = "ash")))]
@@ -172,7 +181,7 @@ impl NaglModel {
             .read_to_end(&mut planes)
             .map_err(|e| {
                 Error::caused(
-                    ErrorKind::Model,
+                    NaglErrorKind::Model,
                     "Cannot decompress the bundled Ash weights.",
                     e,
                 )
@@ -213,7 +222,7 @@ impl NaglModel {
             .map(|p| {
                 smarts::parse_str(p, Default::default()).map_err(|e| {
                     Error::caused(
-                        ErrorKind::Model,
+                        NaglErrorKind::Model,
                         format!("Cannot parse the forbidden domain pattern {p:?}."),
                         e,
                     )
@@ -253,7 +262,7 @@ impl NaglModel {
     /// domain allows that its element features also encode.
     ///
     /// A molecule with any other element fails [`Self::assign_charges`] with
-    /// [`ErrorKind::UnsupportedMolecule`], so a host can refuse it before
+    /// [`NaglErrorKind::UnsupportedMolecule`], so a host can refuse it before
     /// parameterizing. The model's forbidden patterns, valence, and
     /// connectivity limits can still reject molecules of these elements. The
     /// bundled Ash model covers H, C, N, O, F, P, S, Cl, Br, and I.
@@ -296,22 +305,22 @@ impl NaglModel {
     }
     /// Charges for one explicit-hydrogen molecule: the model's lookup table
     /// first, otherwise neural inference, corrected to conserve the formal
-    /// charge. Charges follow the molecule's atom order. This ignores
-    /// LibraryCharges; use [`crate::ForceField::parameterize`] for force-field
-    /// charge precedence. There is no molecule size limit.
+    /// charge. Charges follow the molecule's atom order. A force field's
+    /// library charges are not consulted; `kekule-openff` applies them
+    /// first. There is no molecule size limit.
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::UnsupportedMolecule`] if the molecule has implicit
+    /// - [`NaglErrorKind::UnsupportedMolecule`] if the molecule has implicit
     ///   hydrogens or radicals, or is outside the model's element or pattern
     ///   domain.
-    /// - [`ErrorKind::Chemistry`] if perceiving the private copy fails.
-    /// - [`ErrorKind::Identity`] or [`ErrorKind::Model`] if a lookup hit
+    /// - [`NaglErrorKind::Chemistry`] if perceiving the private copy fails.
+    /// - [`NaglErrorKind::Identity`] or [`NaglErrorKind::Model`] if a lookup hit
     ///   cannot be mapped onto its entry.
-    /// - [`ErrorKind::ResourceLimit`] if a bounded search exceeds its limit.
-    /// - [`ErrorKind::Charges`] if charge equilibration is singular or yields
+    /// - [`NaglErrorKind::ResourceLimit`] if a bounded search exceeds its limit.
+    /// - [`NaglErrorKind::Charges`] if charge equilibration is singular or yields
     ///   nonfinite charges.
-    pub fn assign_charges(&self, molecule: &Molecule) -> Result<ChargeAssignment> {
+    pub fn assign_charges(&self, molecule: &Molecule) -> Result<NaglCharges> {
         let molecule = lookup_molecule(molecule)?;
         // A full-graph lookup hit must have one charge for every input atom.
         if molecule.atom_count() > self.max_lookup_atoms {
@@ -322,7 +331,7 @@ impl NaglModel {
             let mut components =
                 kekule::smiles::to_molecules(&entry.mapped_smiles).map_err(|e| {
                     Error::caused(
-                        ErrorKind::Model,
+                        NaglErrorKind::Model,
                         format!(
                             "Cannot read the SMILES {:?} of a lookup entry.",
                             entry.mapped_smiles
@@ -374,16 +383,16 @@ impl NaglModel {
             return normalize_charges(
                 values,
                 molecule.formal_charge(),
-                ChargeSource::Lookup {
+                NaglSource::Lookup {
                     inchi: entry.inchi.clone(),
-                    model: self.identity.clone(),
                 },
+                &self.identity,
             );
         }
         self.infer_prepared(&molecule)
     }
     #[cfg(test)]
-    pub(crate) fn infer_charges(&self, molecule: &Molecule) -> Result<ChargeAssignment> {
+    pub(crate) fn infer_charges(&self, molecule: &Molecule) -> Result<NaglCharges> {
         self.infer_prepared(&explicit(molecule)?)
     }
     fn check_domain(&self, molecule: &Molecule) -> Result<()> {
@@ -401,7 +410,7 @@ impl NaglModel {
                 .collect::<Vec<_>>();
             let atoms: Vec<_> = outside.iter().map(|(id, _)| *id).collect();
             return Err(Error::new(
-                ErrorKind::UnsupportedMolecule,
+                NaglErrorKind::UnsupportedMolecule,
                 match elements.as_slice() {
                     [element] => format!(
                         "The NAGL model does not support element {element} of {}.",
@@ -435,7 +444,7 @@ impl NaglModel {
             };
             let atoms: Vec<_> = atoms.into_iter().collect();
             return Err(Error::new(
-                ErrorKind::UnsupportedMolecule,
+                NaglErrorKind::UnsupportedMolecule,
                 format!(
                     "{} {} a pattern the NAGL model excludes.",
                     capitalized(&atom_list(&atoms)),
@@ -446,7 +455,7 @@ impl NaglModel {
         }
         Ok(())
     }
-    fn infer_prepared(&self, molecule: &Molecule) -> Result<ChargeAssignment> {
+    fn infer_prepared(&self, molecule: &Molecule) -> Result<NaglCharges> {
         self.check_domain(molecule)?;
         let x = features::features(molecule, &self.features)?;
         let neighbors = features::adjacency(molecule)?;
@@ -456,20 +465,20 @@ impl NaglModel {
         normalize_charges(
             values,
             molecule.formal_charge(),
-            ChargeSource::Inference {
-                model: self.identity.clone(),
-            },
+            NaglSource::Inference,
+            &self.identity,
         )
     }
 }
 fn normalize_charges(
     mut values: Vec<f64>,
     formal: i64,
-    source: ChargeSource,
-) -> Result<ChargeAssignment> {
+    source: NaglSource,
+    model: &ModelIdentity,
+) -> Result<NaglCharges> {
     if values.is_empty() || values.iter().any(|q| !q.is_finite()) {
         return Err(Error::new(
-            ErrorKind::Charges,
+            NaglErrorKind::Charges,
             "The NAGL model produced no charges or a nonfinite charge.",
         ));
     }
@@ -477,9 +486,10 @@ fn normalize_charges(
     for q in &mut values {
         *q += correction;
     }
-    Ok(ChargeAssignment {
+    Ok(NaglCharges {
         charges: Quantity::new(values, ELEMENTARY_CHARGE),
         source,
+        model: model.clone(),
     })
 }
 
