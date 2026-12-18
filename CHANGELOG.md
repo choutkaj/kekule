@@ -498,6 +498,14 @@ the main branch migrates by the table under "From the SampleSet API".
   a row of its element, and `UffParameters::approximated_atoms` lists those
   with bonds. Lawrencium types to its row, `Lr6+3`. `UffError` names the
   molecule definition and every atom a failure concerns.
+- `perception::hybridization::atom_hybridizations` assigns every atom its
+  `Hybridization` (s through sp3d2, or unspecified) by RDKit's
+  `setHybridization` (`HybridizationModel::RdkitLike`), from installed
+  conjugation and implicit or explicit hydrogens, without installing a
+  section. A dative bond's metal endpoint accepts it; a dative bond between
+  two metals or two non-metals counts as zero-order. `HybridizationError`
+  names missing conjugation or an unknown hydrogen count. `kekule-uff` types
+  with it in place of its private copy, with unchanged results.
 - `kekule-potentials`: the default `uff` feature adds `uff::UffPotential`,
   UFF energies, components and exact gradients from `UffParameters`, with
   RDKit's van der Waals cutoff and no electrostatics.

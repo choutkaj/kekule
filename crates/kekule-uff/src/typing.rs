@@ -1,51 +1,29 @@
-//! RDKit-compatible hybridization and UFF atom labels.
+//! UFF atom labels, from the core's RDKit-like hybridization.
 //!
-//! Hybridization follows `setHybridization` in RDKit Release_2026_03_3
-//! `Code/GraphMol/ConjugHybrid.cpp`, and labels follow `getAtomLabel` and
-//! `addAtomChargeFlags` in `Code/GraphMol/ForceFieldHelpers/UFF/AtomTyper.cpp`;
-//! see THIRD_PARTY.md. Chiral tags, which RDKit lets override the hybridization
-//! of some centers, are not read.
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+//! Labels follow `getAtomLabel` and `addAtomChargeFlags` in RDKit
+//! Release_2026_03_3 `Code/GraphMol/ForceFieldHelpers/UFF/AtomTyper.cpp`;
+//! see THIRD_PARTY.md. Hybridization is
+//! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
+//! its acceptor, as preparation requires.
+use kekule::molecule::{AtomId, Molecule};
+use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
 
 use crate::preparation::{bond_valence, Prepared};
 
-/// An atom's hybridization as RDKit assigns it. RDKit's `SP2D` arises only
-/// from square-planar chiral tags, which are not read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Hybridization {
-    Unspecified,
-    S,
-    Sp,
-    Sp2,
-    Sp3,
-    Sp3d,
-    Sp3d2,
-}
-
-impl Hybridization {
-    /// The hybridization digit of a UFF label: 0 for s, and 7 for more than
-    /// six orbitals.
-    pub(crate) const fn digit(self) -> i32 {
-        match self {
-            Self::S => 0,
-            Self::Sp => 1,
-            Self::Sp2 => 2,
-            Self::Sp3 => 3,
-            Self::Sp3d => 5,
-            Self::Sp3d2 => 6,
-            Self::Unspecified => 7,
-        }
+/// The hybridization digit of a UFF label: 0 for s, and 7 for more than six
+/// orbitals.
+pub(crate) const fn digit(hybridization: Hybridization) -> i32 {
+    match hybridization {
+        Hybridization::S => 0,
+        Hybridization::Sp => 1,
+        Hybridization::Sp2 => 2,
+        Hybridization::Sp3 => 3,
+        Hybridization::Sp3d => 5,
+        Hybridization::Sp3d2 => 6,
+        // Unspecified: more than six orbitals.
+        _ => 7,
     }
 }
-
-/// Valence-shell electron counts by atomic number, from RDKit's
-/// `atomic_data.cpp`.
-const OUTER_ELECTRONS: [u8; 119] = [
-    0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2,
-    3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3, 4, 5,
-    6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4,
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-];
 
 /// The per-atom chemistry typing reads, indexed by atom ID.
 #[derive(Debug)]
@@ -57,10 +35,12 @@ pub(crate) struct AtomChemistry {
 impl AtomChemistry {
     pub(crate) fn new(prepared: &Prepared) -> Self {
         let molecule = &prepared.molecule;
-        let hybridization: Vec<Hybridization> = molecule
-            .atom_ids()
-            .map(|atom| hybridization(prepared, atom))
-            .collect();
+        let hybridization: Vec<Hybridization> =
+            atom_hybridizations(molecule, HybridizationModel::RdkitLike)
+                .expect("prepared molecules have perceived conjugation and explicit hydrogens")
+                .iter()
+                .map(|(_, hybridization)| hybridization)
+                .collect();
         let labels = molecule
             .atom_ids()
             .map(|atom| label(prepared, atom, hybridization[atom.index()]))
@@ -80,21 +60,13 @@ fn atomic_number(molecule: &Molecule, atom: AtomId) -> u8 {
         .atomic_number()
 }
 
-/// The atom's neighbors; with hydrogens explicit this is RDKit's total degree.
-fn degree(molecule: &Molecule, atom: AtomId) -> usize {
-    molecule
-        .neighbors(atom)
-        .expect("atom IDs come from this molecule")
-        .len()
-}
-
 /// RDKit's `getTotalValence`: implicit hydrogens are absent after preparation.
 fn total_valence(prepared: &Prepared, atom: AtomId) -> i32 {
     i32::try_from(bond_valence(&prepared.molecule, &prepared.acceptors, atom))
         .expect("an atom's valence fits in i32")
 }
 
-pub(crate) fn has_conjugated_bond(molecule: &Molecule, atom: AtomId) -> bool {
+fn has_conjugated_bond(molecule: &Molecule, atom: AtomId) -> bool {
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -103,64 +75,6 @@ pub(crate) fn has_conjugated_bond(molecule: &Molecule, atom: AtomId) -> bool {
         .incident_bonds(atom)
         .expect("atom IDs come from this molecule")
         .any(|(bond, _)| conjugation.bond_is_conjugated(bond))
-}
-
-/// RDKit's `numBondsPlusLonePairs`.
-fn bonds_plus_lone_pairs(prepared: &Prepared, atom: AtomId) -> i32 {
-    let molecule = &prepared.molecule;
-    let donated = molecule
-        .incident_bonds(atom)
-        .expect("atom IDs come from this molecule")
-        .filter(|(id, bond)| {
-            bond.order() == BondOrder::Dative && prepared.acceptors[id.index()] != Some(atom)
-        })
-        .count();
-    let degree = i32::try_from(degree(molecule, atom) - donated).expect("degree fits in i32");
-    let number = atomic_number(molecule, atom);
-    if number <= 1 {
-        return degree;
-    }
-    let data = molecule
-        .atom(atom)
-        .expect("atom IDs come from this molecule");
-    let outer = i32::from(OUTER_ELECTRONS[usize::from(number)]);
-    let valence = total_valence(prepared, atom);
-    let charge = i32::from(data.formal_charge());
-    let free = outer - (valence + charge);
-    if valence + outer - charge < 8 {
-        let radicals = i32::from(data.radical().map_or(0, |r| r.electron_count()));
-        degree + (free - radicals) / 2 + radicals
-    } else {
-        degree + free / 2
-    }
-}
-
-fn hybridization(prepared: &Prepared, atom: AtomId) -> Hybridization {
-    let molecule = &prepared.molecule;
-    let number = atomic_number(molecule, atom);
-    if number == 0 {
-        return Hybridization::Unspecified;
-    }
-    let orbitals = if number < 89 {
-        bonds_plus_lone_pairs(prepared, atom)
-    } else {
-        i32::try_from(degree(molecule, atom)).expect("degree fits in i32")
-    };
-    match orbitals {
-        0 | 1 => Hybridization::S,
-        2 => Hybridization::Sp,
-        3 => Hybridization::Sp2,
-        4 => {
-            if degree(molecule, atom) > 3 || !has_conjugated_bond(molecule, atom) {
-                Hybridization::Sp3
-            } else {
-                Hybridization::Sp2
-            }
-        }
-        5 => Hybridization::Sp3d,
-        6 => Hybridization::Sp3d2,
-        _ => Hybridization::Unspecified,
-    }
 }
 
 /// RDKit's `getAtomLabel`, with `addAtomChargeFlags` tolerating charge
@@ -187,7 +101,6 @@ fn label(prepared: &Prepared, atom: AtomId, hybridization: Hybridization) -> Str
             12 | 13 | 14 | 15 | 50 | 51 | 52 | 81 | 82 | 83 | 84 => key.push('3'),
             80 => key.push('1'),
             _ => match hybridization {
-                Hybridization::S | Hybridization::Unspecified => {}
                 Hybridization::Sp => key.push('1'),
                 Hybridization::Sp2 => {
                     let aromatic = molecule
@@ -206,6 +119,8 @@ fn label(prepared: &Prepared, atom: AtomId, hybridization: Hybridization) -> Str
                 Hybridization::Sp3 => key.push('3'),
                 Hybridization::Sp3d => key.push('5'),
                 Hybridization::Sp3d2 => key.push('6'),
+                // S and unspecified take no digit.
+                _ => {}
             },
         }
     }
