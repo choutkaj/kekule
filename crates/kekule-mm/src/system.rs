@@ -216,8 +216,10 @@ impl MmSystem {
     /// [scaled pair](Self::scaled_pairs) keeps its electrostatics scale, and
     /// every other pair interacts with scale 1, unscreened and without a
     /// cutoff. [`MmPotential`](crate::MmPotential) then reports the
-    /// electrostatics component. To scale 1-4 pairs, build the system with
-    /// [`MmSystemBuilder`] and list them as [`ScaledPair`]s instead.
+    /// electrostatics component. A scaled pair whose electrostatics scale is
+    /// 0 stays without Coulomb interaction: to change any pair's scale, or to
+    /// scale 1-4 pairs, rebuild the system with [`MmSystemBuilder`] and list
+    /// them as [`ScaledPair`]s.
     ///
     /// The charges may come from any `kekule::charges::ChargeModel`, as
     /// [`PartialCharges::to_quantity`](kekule::charges::PartialCharges::to_quantity)

@@ -45,10 +45,7 @@ git grep -n '<old version>' -- '*.toml' '*.md' ':!CHANGELOG.md'
 1. Rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new, empty
    `## [Unreleased]` above it.
 2. Add a short summary paragraph under the release heading, and name any crate
-   that is not released with it (usually `kekule-openff-ash`). The published
-   `kekule-openff-ash` 0.3.x documentation still names
-   `kekule_openff::NaglModel::ash()`; the loader is now
-   `kekule_nagl::NaglModel::ash()`, which its next data release documents.
+   that is not released with it (usually `kekule-openff-ash`).
 3. Check that every merged pull request since the last tag has an entry, under
    the headings Added, Changed, Deprecated, Removed, Fixed and Security in that
    order. Mark breaking entries **Breaking:**. A fix to a feature that was never
@@ -102,7 +99,9 @@ requirement, is visible on crates.io:
 
 1. `kekule`, and `kekule-openff-ash` only if its version changed. Publishing an
    unchanged Ash version fails, because crates.io does not accept a version
-   twice; skip it.
+   twice; skip it. The published `kekule-openff-ash` 0.3.x documentation
+   still names `kekule_openff::NaglModel::ash()`; the loader is now
+   `kekule_nagl::NaglModel::ash()`, which its next data release documents.
 2. `kekule-potentials`, which depends only on `kekule`.
 3. `kekule-mm`, which depends on `kekule` and `kekule-potentials`.
 4. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.

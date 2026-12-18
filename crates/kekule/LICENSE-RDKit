@@ -10,8 +10,8 @@ Adapted aromatic seed preparation: Copyright (C) 2001-2021 Greg Landrum and
 other RDKit contributors.
 Adapted canonical partition refinement: Copyright (C) 2014 Greg Landrum,
 adapted from pseudo-code by Roger Sayle.
-Adapted Gasteiger charges and their parameters: Copyright (C) 2003-2011
-Greg Landrum and Rational Discovery LLC.
+Adapted Gasteiger charges and their parameters: Copyright Greg Landrum,
+Rational Discovery LLC and other RDKit contributors.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

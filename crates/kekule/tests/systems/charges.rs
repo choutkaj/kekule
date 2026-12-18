@@ -165,6 +165,78 @@ fn from_values_gives_every_instance_one_origin() {
     assert!(matches!(error, ChargeError::Sum { instance, .. } if instance.index() == 1));
 }
 
+#[test]
+fn from_instances_keeps_each_instance_origin_and_checks_as_assign_does() {
+    let other = ChargeModelName::from_static("test.other");
+    let origins = || vec![ChargeOrigin::new(TEST), ChargeOrigin::new(other.clone())];
+    let values = vec![0.4, -0.8, 0.4, 0.3, -0.2, 0.3, 0.3, 0.3];
+    let charges = PartialCharges::from_instances(
+        water_and_ammonium(),
+        Quantity::new(values.clone(), ELEMENTARY_CHARGE),
+        origins(),
+    )
+    .unwrap();
+    assert_eq!(*charges.charges().value(), values.as_slice());
+    assert_eq!(charges.origins()[0].model(), &TEST);
+    assert_eq!(charges.origins()[1].model(), &other);
+
+    // Every rejection is the one `assign` gives for the same values.
+    let cases = [
+        (values[..7].to_vec(), origins()),
+        (
+            {
+                let mut v = values.clone();
+                v[4] = f64::INFINITY;
+                v
+            },
+            origins(),
+        ),
+        (vec![0.0; 8], origins()),
+        (values.clone(), vec![ChargeOrigin::new(TEST)]),
+    ];
+    for (values, origins) in cases {
+        let model = Fixed {
+            charges: Quantity::new(values.clone(), ELEMENTARY_CHARGE),
+            origins: Some(origins.len()),
+        };
+        let direct = PartialCharges::from_instances(
+            water_and_ammonium(),
+            Quantity::new(values, ELEMENTARY_CHARGE),
+            origins,
+        )
+        .unwrap_err();
+        let assigned = charges::assign(&model, water_and_ammonium()).unwrap_err();
+        assert_eq!(direct.to_string(), assigned.to_string());
+    }
+}
+
+/// Fails for the whole system, naming no definition.
+struct Diverges;
+
+impl ChargeModel for Diverges {
+    fn name(&self) -> ChargeModelName {
+        TEST
+    }
+
+    fn compute(&self, _system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
+        Err(ChargeError::model(Refused))
+    }
+}
+
+#[test]
+fn a_model_failure_without_a_definition_keeps_its_source() {
+    let error = charges::assign(&Diverges, water_and_ammonium()).unwrap_err();
+    assert!(matches!(
+        error,
+        ChargeError::Model {
+            definition: None,
+            ..
+        }
+    ));
+    assert_eq!(error.to_string(), "Cannot assign the charges.");
+    assert!(error.source().unwrap().downcast_ref::<Refused>().is_some());
+}
+
 /// Reads coordinates: each atom's charge is its x coordinate in nm.
 struct FromPositions;
 

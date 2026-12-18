@@ -36,15 +36,29 @@ fn native_charges_match_external_reference() {
         let checked = p.to_partial_charges().unwrap();
         assert_eq!(*checked.charges().value(), p.charges().value().as_slice());
         let origin = &checked.origins()[0];
-        assert_eq!(
-            origin.detail::<crate::ChargeSource>(),
-            Some(&p.charge_sources()[0])
-        );
-        let name = match p.charge_sources()[0] {
-            crate::ChargeSource::Library { .. } => "openff.library",
-            _ => "openff.nagl",
-        };
-        assert_eq!(origin.model().as_str(), name);
+        match &p.charge_sources()[0] {
+            source @ crate::ChargeSource::Library { .. } => {
+                assert_eq!(origin.model().as_str(), "openff.library");
+                assert_eq!(origin.detail::<crate::ChargeSource>(), Some(source));
+            }
+            source => {
+                // NAGL charges carry the same detail as `kekule-nagl` gives.
+                assert_eq!(origin.model().as_str(), "openff.nagl");
+                assert!(origin.detail::<crate::ChargeSource>().is_none());
+                let detail = origin.detail::<kekule_nagl::NaglOrigin>().unwrap();
+                match (source, detail.source()) {
+                    (
+                        crate::ChargeSource::Lookup { inchi, model },
+                        kekule_nagl::NaglSource::Lookup { inchi: nagl },
+                    ) => assert_eq!((inchi, model), (nagl, detail.model())),
+                    (
+                        crate::ChargeSource::Inference { model },
+                        kekule_nagl::NaglSource::Inference,
+                    ) => assert_eq!(model, detail.model()),
+                    pair => panic!("{pair:?}"),
+                }
+            }
+        }
     }
     // Sharing the immutable engine/model must produce the same lookup and
     // inference results as serial execution, without mutating the inputs.

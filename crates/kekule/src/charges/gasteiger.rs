@@ -1,7 +1,7 @@
 //! Gasteiger-Marsili partial charges, following `computeGasteigerCharges` in
 //! RDKit 2026.03.3 GasteigerCharges.cpp and the parameter tables of
 //! GasteigerParams.cpp.
-// Copyright (C) 2003-2011 Greg Landrum and Rational Discovery LLC.
+// Copyright Greg Landrum, Rational Discovery LLC and other RDKit contributors.
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 
 use super::{

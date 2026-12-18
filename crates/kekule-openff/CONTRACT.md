@@ -128,8 +128,10 @@ atoms. The engine neither adds atoms nor changes the input topology or its
 properties. `ForceField`, `NaglModel`, and results are `Send + Sync`, so one
 compiled force field and model can serve concurrent parameterizations.
 `ParameterizedTopology::to_partial_charges()` returns the charges as
-`kekule::charges::PartialCharges`, with one origin per instance named
-`openff.library` or `openff.nagl` and carrying its `ChargeSource`.
+`kekule::charges::PartialCharges`, with one origin per instance: named
+`openff.library` with the instance's `ChargeSource` as its detail, or
+`openff.nagl` with the `kekule_nagl::NaglOrigin` that `kekule-nagl` gives its
+own charges. `charge_sources()` still gives every instance's `ChargeSource`.
 
 ## Errors
 

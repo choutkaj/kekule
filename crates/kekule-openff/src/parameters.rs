@@ -1,5 +1,5 @@
 use kekule::{
-    charges::{self, ChargeError, PartialCharges},
+    charges::{ChargeError, PartialCharges},
     molecule::AtomId,
     topology::{InstanceAtomId, Topology},
     units::Quantity,
@@ -408,9 +408,10 @@ impl ParameterizedTopology {
     /// formal charge within
     /// [`CHARGE_SUM_TOLERANCE`](kekule::charges::CHARGE_SUM_TOLERANCE).
     ///
-    /// Each instance's origin is named `openff.library` for library charges
-    /// or `openff.nagl` for NAGL charges, and carries its
-    /// [`ChargeSource`](crate::ChargeSource) as its detail.
+    /// Each instance's origin is named `openff.library` for library charges,
+    /// with the instance's [`ChargeSource`](crate::ChargeSource) as its
+    /// detail, or `openff.nagl` for NAGL charges, with a
+    /// [`kekule_nagl::NaglOrigin`] as its detail.
     ///
     /// ```
     /// use kekule::smiles;
@@ -434,11 +435,12 @@ impl ParameterizedTopology {
     /// parameterization's own 1e-6 e check of the definition allowed;
     /// parameterization already checks every other rule.
     pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
-        let assigned = crate::charges::Assigned {
-            charges: &self.charges,
-            sources: &self.charge_sources,
-        };
-        charges::assign(&assigned, Arc::clone(&self.topology))
+        let origins = self
+            .charge_sources
+            .iter()
+            .map(crate::ChargeSource::to_origin)
+            .collect();
+        PartialCharges::from_instances(Arc::clone(&self.topology), self.charges.clone(), origins)
     }
 
     /// Scaled nonbonded pairs at graph distance 1, 2 or 3 within each instance;

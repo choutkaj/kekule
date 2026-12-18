@@ -29,7 +29,9 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 assignments. It implements `kekule::charges::ChargeModel` as `openff.nagl`:
 `kekule::charges::assign` charges each molecule definition of a topology
 once, gives each instance an origin whose detail is its definition's
-`NaglSource`, and checks the per-instance sums. A definition the model cannot
+`NaglOrigin` (the `ModelIdentity` and the `NaglSource`), and checks the
+per-instance sums. Every origin named `openff.nagl` carries a `NaglOrigin`,
+including those of `kekule-openff` parameterizations. A definition the model cannot
 charge fails as `ChargeError::Model` naming the definition, with the
 `NaglError` as its source.
 
@@ -85,7 +87,7 @@ of magnitude 2-6, use inference here. It retains the table's small
 asymmetries rather than averaging equivalent atoms. Results receive the
 toolkit's uniform total-charge correction. `NaglCharges::source()` says
 whether the lookup table or inference supplied the charges, and
-`NaglCharges::model()` names the model.
+`NaglCharges::model()` names the model; `NaglCharges::origin()` holds both.
 
 ## Model data and native dependencies
 

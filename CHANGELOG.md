@@ -542,8 +542,12 @@ the main branch migrates by the table under "From the SampleSet API".
   `ComputedCharges::per_definition` charges each molecule definition once
   and expands it to interleaved instances. `ChargeError` names the count,
   unit, non-finite atom, instance sum, missing coordinates, or the
-  definition a model refused (`Model`, with the model's error as source);
-  `PartialCharges::from_values` checks charges from elsewhere.
+  definition a model refused (`Model`, with the model's error as source;
+  `ChargeError::model` builds one naming no definition);
+  `PartialCharges::from_values` and `from_instances`, with one origin per
+  instance, run the same checks on charges from elsewhere. A model that
+  transfers charge between molecules, such as QEq over an ion pair, fails
+  the per-instance sum.
   `diagnostics::Countable::ChargeOrigin` counts origins.
 - `charges::FormalCharges` (`kekule.formal`) and `charges::Gasteiger`
   (`kekule.gasteiger`): Gasteiger-Marsili charges ported from RDKit
@@ -551,24 +555,27 @@ the main branch migrates by the table under "From the SampleSet API".
   with 12 iterations by default (`GasteigerOptions::with_iterations`).
   `gasteiger_charges(&molecule, options)` gives the charges of a perceived
   molecule's atoms and implicit hydrogens (`GasteigerCharges`). An atom with
-  no parameters fails unless it is a lone ion, where RDKit charges it zero
-  (`GasteigerError::Unparameterized`); the model rejects implicit
-  hydrogens. As in RDKit, an atom that formal-charge sharing reaches twice
+  no parameters fails with `GasteigerError::Unparameterized`, where RDKit
+  substitutes its all-zero row and so gives bonded atoms non-finite
+  charges; a lone ion without parameters keeps its formal charge, as in
+  RDKit. The model rejects implicit hydrogens. As in RDKit, an atom that formal-charge sharing reaches twice
   breaks charge conservation, which `assign` reports as `ChargeError::Sum`.
   `LICENSE-RDKit` credits the port.
 - The `kekule-nagl` crate: native OpenFF NAGL charges, moved out of
   `kekule-openff`. `NaglModel` (`load`, `ash` with the default `ash`
   feature, `identity`, `elements`, `supports_element`, `assign_charges`)
-  returns `NaglCharges` (`charges`, `source`, `model`), with `NaglSource`
-  saying whether the lookup table or inference supplied them, and
-  implements `kekule::charges::ChargeModel` as `openff.nagl`, one
-  definition at a time. `NaglError` and `NaglErrorKind` keep the messages of
+  returns `NaglCharges` (`charges`, `source`, `model`, `origin`), with
+  `NaglSource` saying whether the lookup table or inference supplied them,
+  and implements `kekule::charges::ChargeModel` as `openff.nagl`, one
+  definition at a time. Every `openff.nagl` origin carries a `NaglOrigin`
+  (the `ModelIdentity` and the `NaglSource`) as its detail. `NaglError` and `NaglErrorKind` keep the messages of
   the former `kekule_openff::Error`; `ModelIdentity::new` is public. Charges
   are bit-identical to those of `kekule-openff` 0.4.
 - `kekule-openff`: `ParameterizedTopology::to_partial_charges` returns the
   charges as checked `kekule::charges::PartialCharges`, each instance's
-  origin named `openff.library` or `openff.nagl` with its `ChargeSource` as
-  detail, and `Error` converts from `kekule_nagl::NaglError`, keeping its
+  origin named `openff.library` with its `ChargeSource` as detail, or
+  `openff.nagl` with the `kekule_nagl::NaglOrigin` that `kekule-nagl` gives,
+  and `Error` converts from `kekule_nagl::NaglError`, keeping its
   kind, detail, atoms, path, limit and source.
 - `kekule-mm`: `MmSystem::with_electrostatics(charges)` adds vacuum Coulomb
   electrostatics to a system built without charges, keeping its exclusions
@@ -963,7 +970,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `kekule_nagl::NaglCharges` instead of `kekule_openff::ChargeAssignment`,
   which is removed; its `source()` is a `NaglSource` (`Lookup { inchi }` or
   `Inference`) and `model()` names the model. Its errors are
-  `kekule_nagl::NaglError`, with the same kinds and messages, and
+  `kekule_nagl::NaglError`, with the same kinds and messages, except that an
+  invalid tag in a bundled normalization rule now reports
+  `NaglErrorKind::Model`, not `ErrorKind::ForceField`;
   `kekule_openff::Error` converts from them. `ChargeMethod`,
   `ChargeSource` and `ForceField::charge_model` keep their shape, with
   `kekule_nagl::ModelIdentity`. `kekule-openff`'s `ash` feature enables

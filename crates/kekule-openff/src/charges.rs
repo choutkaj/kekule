@@ -1,16 +1,15 @@
 //! Charge provenance, and the bridge from `kekule-nagl` charges.
-use kekule::charges::{
-    ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, ChargeSystem,
-    ComputedCharges,
-};
+use kekule::charges::{ChargeDetail, ChargeModelName, ChargeOrigin};
 use kekule::units::Quantity;
-use kekule_nagl::{ModelIdentity, NaglCharges, NaglSource};
+use kekule_nagl::{ModelIdentity, NaglCharges, NaglOrigin, NaglSource};
 
 /// Provenance of one molecule's assigned charges.
 ///
-/// The [`ChargeOrigin`] of every instance in
-/// [`crate::ParameterizedTopology::to_partial_charges`] carries its
-/// molecule's source as its detail.
+/// In [`crate::ParameterizedTopology::to_partial_charges`], an instance with
+/// library charges has an origin named `openff.library` with its
+/// `ChargeSource` as the detail. An instance with NAGL charges has an origin
+/// named `openff.nagl` with the equivalent [`NaglOrigin`] as the detail: the
+/// model and [`NaglSource`], the same detail that `kekule-nagl` gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ChargeSource {
@@ -64,37 +63,23 @@ impl From<NaglCharges> for ChargeAssignment {
 
 /// Library charges, as an origin's model name.
 const LIBRARY: ChargeModelName = ChargeModelName::from_static("openff.library");
-/// NAGL charges, as an origin's model name; the same name `kekule-nagl`
-/// gives its own assignments.
-const NAGL: ChargeModelName = ChargeModelName::from_static("openff.nagl");
 
-/// The charges a parameterization already assigned, offered to
-/// [`kekule::charges::assign`] for its checks.
-#[derive(Debug)]
-pub(crate) struct Assigned<'a> {
-    pub(crate) charges: &'a Quantity<Vec<f64>>,
-    pub(crate) sources: &'a [ChargeSource],
-}
-
-impl ChargeModel for Assigned<'_> {
-    fn name(&self) -> ChargeModelName {
-        // Assignments of one parameterization mix library and NAGL charges;
-        // each instance's origin names its own.
-        ChargeModelName::from_static("openff.parameterization")
-    }
-
-    fn compute(&self, _system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        let origins = self
-            .sources
-            .iter()
-            .map(|source| {
-                let model = match source {
-                    ChargeSource::Library { .. } => LIBRARY,
-                    ChargeSource::Lookup { .. } | ChargeSource::Inference { .. } => NAGL,
+impl ChargeSource {
+    /// The origin of charges from this source: `openff.library` with this
+    /// source as its detail, or `openff.nagl` with a [`NaglOrigin`] as its
+    /// detail, as `kekule-nagl` gives its own assignments.
+    pub(crate) fn to_origin(&self) -> ChargeOrigin {
+        match self {
+            Self::Library { .. } => ChargeOrigin::new(LIBRARY).with_detail(self.clone()),
+            Self::Lookup { inchi, model } => {
+                let source = NaglSource::Lookup {
+                    inchi: inchi.clone(),
                 };
-                ChargeOrigin::new(model).with_detail(source.clone())
-            })
-            .collect();
-        Ok(ComputedCharges::new(self.charges.clone(), origins))
+                NaglOrigin::new(model.clone(), source).into()
+            }
+            Self::Inference { model } => {
+                NaglOrigin::new(model.clone(), NaglSource::Inference).into()
+            }
+        }
     }
 }

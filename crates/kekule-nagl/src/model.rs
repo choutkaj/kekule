@@ -83,8 +83,8 @@ fn model_error(detail: impl std::fmt::Display) -> Error {
 
 /// Which path of a NAGL model supplied one molecule's charges.
 ///
-/// The `ChargeOrigin` of a [`NaglModel`] assignment through
-/// [`kekule::charges`] carries this as its detail.
+/// The `ChargeOrigin` of NAGL charges carries it, with the model, in its
+/// [`NaglOrigin`](crate::NaglOrigin) detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NaglSource {
@@ -97,8 +97,6 @@ pub enum NaglSource {
     /// Neural inference, corrected to conserve the formal charge.
     Inference,
 }
-
-impl kekule::charges::ChargeDetail for NaglSource {}
 
 /// Partial charges for one molecule with their provenance.
 #[derive(Debug, Clone, PartialEq)]

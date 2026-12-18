@@ -19,7 +19,8 @@ pub const CHARGE_SUM_TOLERANCE: Quantity<f64> = Quantity::new(1e-6, ELEMENTARY_C
 /// molecule instance's charges came from.
 ///
 /// Every value is checked when it is made, by [`assign`],
-/// [`assign_for_structure`] or [`Self::from_values`]: one finite charge per
+/// [`assign_for_structure`], [`Self::from_values`] or
+/// [`Self::from_instances`]: one finite charge per
 /// atom, in elementary charges and dense atom order, one [`ChargeOrigin`]
 /// per instance, and each instance's charges summing to its formal charge
 /// within [`CHARGE_SUM_TOLERANCE`]. Charges are never rescaled.
@@ -50,15 +51,50 @@ impl PartialCharges {
     ) -> Result<Self, ChargeError> {
         let topology = topology.into();
         let origins = vec![origin; topology.instance_count()];
-        Self::checked(topology, charges, origins)
+        Self::from_instances(topology, charges, origins)
     }
 
-    /// The checks of every constructor.
-    fn checked(
-        topology: Arc<Topology>,
+    /// Checks charges in dense atom order with one origin per molecule
+    /// instance, in instance order, as charges assigned instance by instance
+    /// from several sources come.
+    ///
+    /// These are the checks [`assign`] runs on a model's result.
+    ///
+    /// ```
+    /// use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
+    /// use kekule::topology::TopologyBuilder;
+    /// use kekule::units::{Quantity, ELEMENTARY_CHARGE};
+    ///
+    /// let mut ions = kekule::smiles::to_molecules("[Na+].[Cl-]")?;
+    /// let mut builder = TopologyBuilder::new();
+    /// let chloride = builder.add_molecule_definition(ions.remove(1))?;
+    /// let sodium = builder.add_molecule_definition(ions.remove(0))?;
+    /// builder.add_instance(sodium)?;
+    /// builder.add_instance(chloride)?;
+    /// let origins = vec![
+    ///     ChargeOrigin::new(ChargeModelName::from_static("example.library")),
+    ///     ChargeOrigin::new(ChargeModelName::from_static("example.model")),
+    /// ];
+    /// let values = Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE);
+    /// let charges = PartialCharges::from_instances(builder.build()?, values, origins)?;
+    /// assert_eq!(charges.origins()[1].model().as_str(), "example.model");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// - [`ChargeError::Unit`] if `charges` are not charges.
+    /// - [`ChargeError::Count`] unless there is one charge per atom and one
+    ///   origin per instance.
+    /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
+    /// - [`ChargeError::Sum`] for the first instance whose charges miss its
+    ///   formal charge.
+    pub fn from_instances(
+        topology: impl Into<Arc<Topology>>,
         charges: Quantity<Vec<f64>>,
         origins: Vec<ChargeOrigin>,
     ) -> Result<Self, ChargeError> {
+        let topology = topology.into();
         let charges = charges.into_unit(CANONICAL_CHARGE_UNIT)?.into_value();
         let atoms = topology.atom_count();
         if charges.len() != atoms {
@@ -149,8 +185,8 @@ impl PartialCharges {
 /// - [`ChargeError::GeometryRequired`] for a model that reads coordinates;
 ///   use [`assign_for_structure`].
 /// - [`ChargeError::Model`] when the model fails.
-/// - Any error of [`PartialCharges::from_values`] for the model's charges,
-///   and [`ChargeError::Count`] unless it gives one origin per instance.
+/// - Any error of [`PartialCharges::from_instances`] for the model's
+///   charges and origins.
 pub fn assign(
     model: &dyn ChargeModel,
     topology: impl Into<Arc<Topology>>,
@@ -160,7 +196,7 @@ pub fn assign(
         return Err(ChargeError::GeometryRequired(model.name()));
     }
     let computed = model.compute(ChargeSystem::new(&topology, None))?;
-    PartialCharges::checked(topology, computed.charges, computed.origins)
+    PartialCharges::from_instances(topology, computed.charges, computed.origins)
 }
 
 /// Assigns charges to the atoms of `structure`'s topology with `model`, which
@@ -175,7 +211,7 @@ pub fn assign_for_structure(
 ) -> Result<PartialCharges, ChargeError> {
     let topology = structure.topology_arc();
     let computed = model.compute(ChargeSystem::new(topology, Some(structure)))?;
-    PartialCharges::checked(Arc::clone(topology), computed.charges, computed.origins)
+    PartialCharges::from_instances(Arc::clone(topology), computed.charges, computed.origins)
 }
 
 fn dense(index: usize) -> TopologyAtomIndex {

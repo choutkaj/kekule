@@ -10,7 +10,7 @@ materials retain their own licenses; the package license does not relicense them
   Licensed under **CC BY 4.0**, included at `data/LICENSE-forcefields`.
 * **OpenFF NAGL and the Ash model**: native NAGL inference, its normalization
   data, and the Ash model's attribution live in the `kekule-nagl` crate and
-  its `THIRD_PARTY.md`; this crate ships none of them. The two-model test
+  its `THIRD_PARTY.md`; this crate ships no NAGL code or normalization data. The two-model test
   fixture `tests/fixtures/models.json.gz` records OpenFF observations of the
   Ash `openff-gnn-am1bcc-1.0.0.pt` and `openff-gnn-am1bcc-0.1.0-rc.2.pt`
   checkpoints from [openff-nagl-models](https://github.com/openforcefield/openff-nagl-models)

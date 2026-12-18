@@ -31,7 +31,7 @@ mod ash {
     use kekule::molecule::{AtomId, Element, Molecule};
     use kekule::smiles;
     use kekule::topology::TopologyBuilder;
-    use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglSource};
+    use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};
 
     fn molecule(text: &str) -> Molecule {
         smiles::to_molecules(text).unwrap().remove(0)
@@ -114,10 +114,14 @@ mod ash {
         assert_eq!(assigned.origins().len(), 3);
         for origin in assigned.origins() {
             assert_eq!(origin.model().as_str(), "openff.nagl");
-            assert!(matches!(
-                origin.detail::<NaglSource>(),
-                Some(NaglSource::Lookup { .. })
-            ));
+            let detail = origin.detail::<NaglOrigin>().unwrap();
+            assert!(matches!(detail.source(), NaglSource::Lookup { .. }));
+            assert_eq!(detail.model(), ash.identity());
+        }
+        // Both water instances carry the origin of water charged alone.
+        for water in [0, 2] {
+            let detail = assigned.origins()[water].detail::<NaglOrigin>();
+            assert_eq!(detail, Some(&direct.origin()));
         }
 
         let mut builder = TopologyBuilder::new();

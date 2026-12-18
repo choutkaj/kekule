@@ -41,6 +41,14 @@ use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 ///   model that wants another sum must correct it itself, before returning.
 /// - The model reports its own failures as [`ChargeError::Model`], keeping
 ///   its error as the source, and does not panic.
+///   [`ChargeError::model`] builds one that names no definition.
+///
+/// # Known limit
+///
+/// Every molecule instance's charges must sum to that instance's formal
+/// charge. A model that transfers charge between molecules, such as QEq or
+/// machine-learned charges over an ion pair, fails with [`ChargeError::Sum`]
+/// unless it gives each instance an integer total.
 pub trait ChargeModel {
     /// The model's name, such as `kekule.gasteiger`.
     fn name(&self) -> ChargeModelName;

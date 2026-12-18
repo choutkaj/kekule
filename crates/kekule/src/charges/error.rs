@@ -49,6 +49,25 @@ pub enum ChargeError {
     },
 }
 
+impl ChargeError {
+    /// A model's failure that names no molecule definition, keeping `error`
+    /// as the source.
+    ///
+    /// ```
+    /// use kekule::charges::ChargeError;
+    ///
+    /// let error = ChargeError::model(std::io::Error::other("The solver diverged."));
+    /// assert_eq!(error.to_string(), "Cannot assign the charges.");
+    /// assert!(matches!(error, ChargeError::Model { definition: None, .. }));
+    /// ```
+    pub fn model(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Model {
+            definition: None,
+            source: Arc::new(error),
+        }
+    }
+}
+
 impl fmt::Display for ChargeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -60,6 +60,7 @@ mod network;
 mod preparation;
 mod search;
 
+pub use charge_model::NaglOrigin;
 pub use error::{NaglError, NaglErrorKind};
 pub use model::{ModelIdentity, NaglCharges, NaglModel, NaglSource};
 
