@@ -1,9 +1,9 @@
 //! Rosemary parameterizations with native NAGL charges against the external
-//! reference audit.
+//! reference audit, and their charge origins.
+#![cfg(feature = "ash")]
 
 use kekule::{molecule::Molecule, smiles};
-
-use crate::ForceField;
+use kekule_openff::{ChargeSource, ForceField};
 
 fn molecule(s: &str) -> Molecule {
     smiles::to_molecules(s).unwrap().remove(0)
@@ -13,7 +13,7 @@ fn molecule(s: &str) -> Molecule {
 fn native_charges_match_external_reference() {
     let model = kekule_nagl::NaglModel::ash().unwrap();
     let report: serde_json::Value = serde_json::from_reader(flate2::read::GzDecoder::new(
-        &include_bytes!("../../tests/fixtures/audit.json.gz")[..],
+        &include_bytes!("fixtures/audit.json.gz")[..],
     ))
     .unwrap();
     let ff = ForceField::rosemary().unwrap();
@@ -37,24 +37,23 @@ fn native_charges_match_external_reference() {
         assert_eq!(*checked.charges().value(), p.charges().value().as_slice());
         let origin = &checked.origins()[0];
         match &p.charge_sources()[0] {
-            source @ crate::ChargeSource::Library { .. } => {
+            source @ ChargeSource::Library { .. } => {
                 assert_eq!(origin.model().as_str(), "openff.library");
-                assert_eq!(origin.detail::<crate::ChargeSource>(), Some(source));
+                assert_eq!(origin.detail::<ChargeSource>(), Some(source));
             }
             source => {
                 // NAGL charges carry the same detail as `kekule-nagl` gives.
                 assert_eq!(origin.model().as_str(), "openff.nagl");
-                assert!(origin.detail::<crate::ChargeSource>().is_none());
+                assert!(origin.detail::<ChargeSource>().is_none());
                 let detail = origin.detail::<kekule_nagl::NaglOrigin>().unwrap();
                 match (source, detail.source()) {
                     (
-                        crate::ChargeSource::Lookup { inchi, model },
+                        ChargeSource::Lookup { inchi, model },
                         kekule_nagl::NaglSource::Lookup { inchi: nagl },
                     ) => assert_eq!((inchi, model), (nagl, detail.model())),
-                    (
-                        crate::ChargeSource::Inference { model },
-                        kekule_nagl::NaglSource::Inference,
-                    ) => assert_eq!(model, detail.model()),
+                    (ChargeSource::Inference { model }, kekule_nagl::NaglSource::Inference) => {
+                        assert_eq!(model, detail.model())
+                    }
                     pair => panic!("{pair:?}"),
                 }
             }
