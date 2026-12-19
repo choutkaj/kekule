@@ -3,6 +3,7 @@ use kekule::diagnostics::LengthMismatch;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use kekule::build::{self, BoxShape, PeriodicBoxOptions, SolventOptions};
 use kekule::diagnostics::{
     AtomField, CellReason, DiagnosticKind, FormatErrorDetail, GeometryField, UnrepresentablePolicy,
     WriteOmission,
@@ -14,7 +15,6 @@ use kekule::macromolecular::{
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{AtomId, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
-use kekule::solvation::{self, BoxShape, PeriodicBoxOptions, SolventOptions};
 use kekule::structure::{
     Geometry, Order, Positions, Structure, StructureBuilder, StructureSet, Velocities,
 };
@@ -173,7 +173,7 @@ fn solvated() -> Structure {
         &Positions::zeros(1),
     )
     .unwrap();
-    solvation::add_periodic_box(
+    build::add_periodic_box(
         &mut structure,
         &PeriodicBoxOptions::Padding {
             padding: Quantity::new(1.5, NANOMETER),
@@ -181,7 +181,7 @@ fn solvated() -> Structure {
         },
     )
     .unwrap();
-    solvation::solvate(
+    build::solvate(
         &mut structure,
         &SolventOptions::default().with_ionic_strength(Quantity::new(0.15, MOLAR)),
     )

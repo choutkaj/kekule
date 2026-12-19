@@ -42,7 +42,7 @@ use kekule::units::{
     CANONICAL_GRADIENT_UNIT, CANONICAL_LENGTH_UNIT, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
 };
 
-use crate::potential::{Energy, Evaluation, EvaluationError, Potential};
+use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
 
 const ARMIJO: f64 = 1e-4;
 const CURVATURE: f64 = 0.9;
@@ -549,16 +549,18 @@ pub fn minimize_scoped_with<P: Potential + ?Sized>(
     let objective = Objective::new(scope, structure.positions().values().into_value());
     run.report(Progress::new(0, steps(options.max_iterations)));
     run.check()?;
-    let initial = potential.evaluate(structure)?;
+    let mut workspace = Workspace::new();
+    let initial = potential.evaluate_into(structure, &mut workspace)?;
+    let mut current = objective.point(structure.positions().clone(), initial, &workspace)?;
     let mut search = Search {
         potential,
         objective: &objective,
         trial: structure.to_structure(),
+        workspace,
         evaluations: 1,
         run,
     };
-    let mut current = objective.point(structure.positions().clone(), initial)?;
-    let initial_energy = current.evaluation.energy().clone();
+    let initial_energy = current.energy.clone();
     let mut history: VecDeque<Pair> = VecDeque::with_capacity(options.memory);
     let mut iterations = 0;
 
@@ -645,7 +647,7 @@ pub fn minimize_scoped_with<P: Potential + ?Sized>(
         ));
         let step = MinimizationStep {
             iteration: iterations,
-            energy: current.evaluation.energy(),
+            energy: &current.energy,
             restraint_energy: current.restraint_energy,
             max_gradient: Quantity::new(max_atom_norm(&current.gradient), CANONICAL_GRADIENT_UNIT),
             positions: &current.positions,
@@ -655,12 +657,17 @@ pub fn minimize_scoped_with<P: Potential + ?Sized>(
         }
     };
 
+    let evaluation = Evaluation::new(
+        structure,
+        current.energy,
+        Quantity::new(current.full_gradient, CANONICAL_GRADIENT_UNIT),
+    )?;
     Ok(Minimization {
         max_gradient: max_atom_norm(&current.gradient),
         restraint_energy: current.restraint_energy,
         positions: current.positions,
         initial_energy,
-        evaluation: current.evaluation,
+        evaluation,
         iterations,
         evaluations: search.evaluations,
         status,
@@ -752,14 +759,16 @@ impl Objective {
         points
     }
 
-    /// Builds a point from a potential evaluation at `positions`.
+    /// Builds a point from a potential evaluation at `positions`, whose
+    /// gradient `workspace` holds.
     fn point(
         &self,
         positions: Positions,
-        evaluation: Evaluation,
+        energy: Energy,
+        workspace: &Workspace,
     ) -> Result<Point, EvaluationError> {
         let points = positions.values().into_value();
-        let full = evaluation.gradient().into_value();
+        let full = workspace.gradient().into_value();
         let mut x = Vec::with_capacity(3 * self.moving.len());
         let mut gradient = Vec::with_capacity(3 * self.moving.len());
         for &index in &self.moving {
@@ -778,36 +787,40 @@ impl Objective {
                 gradient[3 * slot + 2] += g.z;
             }
         }
-        let energy = evaluation.energy().total().into_value() + restraint_energy;
-        if !energy.is_finite() {
+        let objective = energy.total().into_value() + restraint_energy;
+        if !objective.is_finite() {
             return Err(EvaluationError::NonFiniteEnergy);
         }
         Ok(Point {
             x,
             gradient,
-            energy,
+            objective,
             restraint_energy,
             positions,
-            evaluation,
+            energy,
+            full_gradient: full.to_vec(),
         })
     }
 }
 
 /// One accepted or trial configuration. `x` and `gradient` hold the
 /// flattened canonical coordinates and minimized-energy gradient of the moving
-/// atoms; `positions` and `evaluation` cover every atom.
+/// atoms; `positions`, the potential's `energy`, and its `full_gradient` cover
+/// every atom.
 struct Point {
     x: Vec<f64>,
     gradient: Vec<f64>,
-    energy: f64,
+    /// The minimized energy: the potential's plus the restraints'.
+    objective: f64,
     restraint_energy: f64,
     positions: Positions,
-    evaluation: Evaluation,
+    energy: Energy,
+    full_gradient: Vec<Vector3>,
 }
 
 impl Point {
     fn energy(&self) -> f64 {
-        self.energy
+        self.objective
     }
 }
 
@@ -843,6 +856,8 @@ struct Search<'a, P: ?Sized> {
     objective: &'a Objective,
     /// Scratch structure carrying the topology, cell, and annotations of the input.
     trial: Structure,
+    /// Buffers every trial evaluation reuses.
+    workspace: Workspace,
     evaluations: usize,
     /// Polled before every trial evaluation.
     run: Run<'a>,
@@ -886,8 +901,8 @@ impl<P: Potential + ?Sized> Search<'_, P> {
         self.evaluations += 1;
         match self
             .potential
-            .evaluate(view)
-            .and_then(|evaluation| self.objective.point(positions, evaluation))
+            .evaluate_into(view, &mut self.workspace)
+            .and_then(|energy| self.objective.point(positions, energy, &self.workspace))
         {
             Ok(point) => Ok(Some(Sample {
                 alpha,

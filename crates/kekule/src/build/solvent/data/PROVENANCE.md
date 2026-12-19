@@ -13,7 +13,7 @@ regeneration: 895 records of O/H1/H2, each with x/y/z signed little-endian i32
 coordinates in 0.0001 nm units (36 bytes per water). Its hydrogens may extend
 outside the source cell; their offsets are retained intact.
 
-Reproduce offline with `tools/solvation/convert-tip3p.ps1 -SourcePdb PATH`.
+Reproduce offline with `tools/build/convert-tip3p.ps1 -SourcePdb PATH`.
 The script checks the source checksum and atom ordering before writing.
 The data is compiled into the Rust library; the converter is not a build or
 runtime dependency. OpenMM attribution and license are in `LICENSE-OPENMM`.

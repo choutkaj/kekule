@@ -1,4 +1,4 @@
-//! Periodic box construction and force-field-independent TIP3P solvation.
+//! Periodic box construction and force-field-independent explicit solvent.
 //!
 //! These operations create starting structures, not parameterized or equilibrated
 //! simulation systems. Existing coordinates, chemistry, and entity annotations are
@@ -14,6 +14,5 @@ mod solvent;
 
 pub use solvent::{
     add_periodic_box, solvate, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon,
-    SolvationChargeBasis, SolvationError, SolvationRadii, SolvationReport, SolventOptions,
-    WaterModel,
+    SoluteChargeBasis, SoluteRadii, SolventOptions, SolventReport, SystemBuildError, WaterModel,
 };

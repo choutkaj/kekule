@@ -1,4 +1,4 @@
-use super::{center, SolvationError};
+use super::{center, SystemBuildError};
 use crate::structure::Structure;
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
@@ -47,16 +47,16 @@ pub enum PeriodicBoxOptions {
 ///
 /// # Errors
 ///
-/// Returns [`SolvationError::InvalidPadding`] for a padding that is not finite
-/// and positive, [`SolvationError::Unit`] when it is not a length,
-/// [`SolvationError::Cell`] when the box vectors form no valid cell or
+/// Returns [`SystemBuildError::InvalidPadding`] for a padding that is not finite
+/// and positive, [`SystemBuildError::Unit`] when it is not a length,
+/// [`SystemBuildError::Cell`] when the box vectors form no valid cell or
 /// centering or the cell geometry fails numerically, and
-/// [`SolvationError::NotFullyPeriodic`] for a [`PeriodicBoxOptions::Cell`]
+/// [`SystemBuildError::NotFullyPeriodic`] for a [`PeriodicBoxOptions::Cell`]
 /// that is not periodic along all three axes.
 pub fn add_periodic_box(
     structure: &mut Structure,
     options: &PeriodicBoxOptions,
-) -> Result<(), SolvationError> {
+) -> Result<(), SystemBuildError> {
     let points = structure.positions().values();
     let center = center(points.value())?;
     let cell = match options {
@@ -65,7 +65,7 @@ pub fn add_periodic_box(
         PeriodicBoxOptions::Padding { padding, shape } => {
             let padding = padding.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
             if !padding.is_finite() || padding <= 0.0 {
-                return Err(SolvationError::InvalidPadding);
+                return Err(SystemBuildError::InvalidPadding);
             }
             let radius = points
                 .value()
@@ -95,7 +95,7 @@ pub fn add_periodic_box(
         }
     };
     if cell.periodic_axes() != [true; 3] {
-        return Err(SolvationError::NotFullyPeriodic);
+        return Err(SystemBuildError::NotFullyPeriodic);
     }
     let [a, b, c] = cell.vectors().into_value();
     let cell = cell.with_origin(Quantity::new(

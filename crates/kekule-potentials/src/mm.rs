@@ -10,7 +10,7 @@
 
 use kekule::math::{Point3, Vector3};
 
-use crate::potential::{SingularGeometry, TermKind};
+use crate::{SingularGeometry, TermKey};
 
 /// Coulomb conversion factor, kJ mol^-1 nm e^-2, matching OpenMM.
 pub(crate) const COULOMB: f64 = 138.935_457_644_381_98;
@@ -27,12 +27,12 @@ pub(crate) const COMPONENTS: usize = 6;
 /// A singular interaction, reported with dense atom indices.
 #[derive(Debug)]
 pub(crate) struct Singular {
-    pub interaction: TermKind,
+    pub interaction: TermKey,
     pub atoms: Vec<usize>,
     pub kind: SingularGeometry,
 }
 
-fn singular(interaction: TermKind, atoms: &[usize], kind: SingularGeometry) -> Singular {
+fn singular(interaction: TermKey, atoms: &[usize], kind: SingularGeometry) -> Singular {
     Singular {
         interaction,
         atoms: atoms.to_vec(),
@@ -40,18 +40,15 @@ fn singular(interaction: TermKind, atoms: &[usize], kind: SingularGeometry) -> S
     }
 }
 
-/// Requested gradient storage.
-pub(crate) enum Gradients {
+/// Requested gradient storage. A total gradient is accumulated into a
+/// caller's buffer of zeros, such as a `Workspace`'s.
+pub(crate) enum Gradients<'a> {
     None,
-    Total(Vec<Vector3>),
+    Total(&'a mut [Vector3]),
     Components(Vec<Vec<Vector3>>),
 }
 
-impl Gradients {
-    pub(crate) fn total(atoms: usize) -> Self {
-        Self::Total(vec![Vector3::zero(); atoms])
-    }
-
+impl Gradients<'_> {
     pub(crate) fn components(atoms: usize) -> Self {
         Self::Components(vec![vec![Vector3::zero(); atoms]; COMPONENTS])
     }
@@ -107,7 +104,7 @@ pub(crate) struct PeriodicTorsion {
 pub(crate) fn bonds(
     terms: &[HarmonicBond],
     x: &[Point3],
-    gradients: &mut Gradients,
+    gradients: &mut Gradients<'_>,
 ) -> Result<f64, Singular> {
     let mut energy = 0.0;
     for term in terms {
@@ -120,7 +117,7 @@ pub(crate) fn bonds(
         if gradients.enabled() {
             if r2 < MIN_DISTANCE_SQUARED {
                 return Err(singular(
-                    TermKind::Bond,
+                    TermKey::HARMONIC_BOND,
                     &term.atoms,
                     SingularGeometry::CoincidentAtoms,
                 ));
@@ -137,7 +134,7 @@ pub(crate) fn bonds(
 pub(crate) fn angles(
     terms: &[HarmonicAngle],
     x: &[Point3],
-    gradients: &mut Gradients,
+    gradients: &mut Gradients<'_>,
 ) -> Result<f64, Singular> {
     let mut energy = 0.0;
     for term in terms {
@@ -152,7 +149,7 @@ pub(crate) fn angles(
         // cosine terms underflow are indistinguishable from zero.
         if r1 == 0.0 || r2 == 0.0 || (normal == Vector3::zero() && cosine == 0.0) {
             return Err(singular(
-                TermKind::Angle,
+                TermKey::HARMONIC_ANGLE,
                 &term.atoms,
                 SingularGeometry::DegenerateAngle,
             ));
@@ -168,7 +165,7 @@ pub(crate) fn angles(
         if norm == 0.0 {
             if offset.abs() > 1e-12 && term.k != 0.0 {
                 return Err(singular(
-                    TermKind::Angle,
+                    TermKey::HARMONIC_ANGLE,
                     &term.atoms,
                     SingularGeometry::LinearAngle,
                 ));
@@ -217,7 +214,7 @@ pub(crate) struct CosineAngle {
 pub(crate) fn cosine_angles(
     terms: &[CosineAngle],
     x: &[Point3],
-    gradients: &mut Gradients,
+    gradients: &mut Gradients<'_>,
 ) -> Result<f64, Singular> {
     let mut energy = 0.0;
     for term in terms {
@@ -227,7 +224,7 @@ pub(crate) fn cosine_angles(
         let (lu, lv) = (u.norm_squared().sqrt(), v.norm_squared().sqrt());
         if lu == 0.0 || lv == 0.0 || !(lu * lv).is_normal() {
             return Err(singular(
-                TermKind::CosineAngle,
+                TermKey::COSINE_ANGLE,
                 &term.atoms,
                 SingularGeometry::DegenerateAngle,
             ));
@@ -267,7 +264,7 @@ pub(crate) fn cosine_angles(
                     // d(theta)/d(cos) = -1 / sin(theta), undefined at zero.
                     if sin2 <= 0.0 {
                         return Err(singular(
-                            TermKind::CosineAngle,
+                            TermKey::COSINE_ANGLE,
                             &term.atoms,
                             SingularGeometry::LinearAngle,
                         ));
@@ -304,7 +301,7 @@ pub(crate) struct Inversion {
 pub(crate) fn inversions(
     terms: &[Inversion],
     x: &[Point3],
-    gradients: &mut Gradients,
+    gradients: &mut Gradients<'_>,
 ) -> Result<f64, Singular> {
     let mut energy = 0.0;
     for term in terms {
@@ -317,7 +314,7 @@ pub(crate) fn inversions(
         // Without a plane or an out-of-plane bond the angle is undefined.
         if ln < 1e-18 || ld < 1e-12 {
             return Err(singular(
-                TermKind::Inversion,
+                TermKey::INVERSION,
                 &term.atoms,
                 SingularGeometry::DegenerateOutOfPlane,
             ));
@@ -336,7 +333,7 @@ pub(crate) fn inversions(
         if sin_y == 0.0 {
             if d_sin != 0.0 {
                 return Err(singular(
-                    TermKind::Inversion,
+                    TermKey::INVERSION,
                     &term.atoms,
                     SingularGeometry::DegenerateOutOfPlane,
                 ));
@@ -360,10 +357,10 @@ pub(crate) fn inversions(
 
 pub(crate) fn torsions(
     component: usize,
-    interaction: TermKind,
+    interaction: &TermKey,
     terms: &[PeriodicTorsion],
     x: &[Point3],
-    gradients: &mut Gradients,
+    gradients: &mut Gradients<'_>,
 ) -> Result<f64, Singular> {
     let mut energy = 0.0;
     for term in terms {
@@ -375,7 +372,7 @@ pub(crate) fn torsions(
         let points = term.atoms.map(|atom| x[atom]);
         let Some(phi) = dihedral(points) else {
             return Err(singular(
-                interaction,
+                interaction.clone(),
                 &term.atoms,
                 SingularGeometry::DegenerateDihedral,
             ));
@@ -477,7 +474,7 @@ impl Nonbonded {
     pub(crate) fn evaluate(
         &self,
         x: &[Point3],
-        gradients: &mut Gradients,
+        gradients: &mut Gradients<'_>,
     ) -> Result<(f64, f64), Singular> {
         let (mut vdw, mut electrostatics) = (0.0, 0.0);
         let n = x.len();
@@ -501,7 +498,7 @@ impl Nonbonded {
                 let r2 = r.norm_squared();
                 if r2 < MIN_DISTANCE_SQUARED {
                     return Err(singular(
-                        TermKind::NonbondedPair,
+                        TermKey::NONBONDED_PAIR,
                         &[i, j],
                         SingularGeometry::CoincidentAtoms,
                     ));

@@ -9,11 +9,12 @@ fn check_gradient(
     x: &[Point3],
     tolerance: f64,
 ) {
-    let mut gradients = Gradients::total(x.len());
+    let mut buffer = vec![Vector3::zero(); x.len()];
+    let mut gradients = Gradients::Total(&mut buffer);
     let energy = f(x, &mut gradients).unwrap();
     assert_eq!(energy, energy_of(&f, x));
     let numerical = numerical_gradient(x, 1e-5, |moved| energy_of(&f, moved));
-    assert_gradient(&total(gradients), &numerical, tolerance);
+    assert_gradient(&buffer, &numerical, tolerance);
 }
 
 fn bent(theta: f64) -> [Point3; 3] {
@@ -75,9 +76,10 @@ fn cosine_angle_forms_have_their_minima_and_exact_gradients() {
         }
         // Collinear arms are a minimum or maximum of every form; the
         // gradient is zero there, not undefined.
-        let mut gradients = Gradients::total(3);
+        let mut buffer = vec![Vector3::zero(); 3];
+        let mut gradients = Gradients::Total(&mut buffer);
         cosine_angles(&term, &flat(PI), &mut gradients).unwrap();
-        assert!(total(gradients).iter().all(|g| g.norm() < 1e-9), "{form:?}");
+        assert!(buffer.iter().all(|g| g.norm() < 1e-9), "{form:?}");
     }
 }
 
@@ -103,10 +105,10 @@ fn periodic_angles_penalize_collapse_below_thirty_degrees() {
     // Exactly folded arms leave the penalty's gradient undefined.
     let folded = [p(0.1, 0.0, 0.0), p(0.0, 0.0, 0.0), p(0.2, 0.0, 0.0)];
     assert!(f(&folded, &mut Gradients::None).is_ok());
-    let error = f(&folded, &mut Gradients::total(3)).unwrap_err();
+    let error = f(&folded, &mut Gradients::Total(&mut [Vector3::zero(); 3])).unwrap_err();
     assert_eq!(
         (error.interaction, error.kind),
-        (TermKind::CosineAngle, SingularGeometry::LinearAngle)
+        (TermKey::COSINE_ANGLE, SingularGeometry::LinearAngle)
     );
 }
 
@@ -167,9 +169,10 @@ fn inversions_vanish_in_plane_and_differentiate_exactly() {
     let omega = (0.05 / d.norm()).asin();
     assert!((energy_of(f, &x) - 25.0 * (1.0 - omega.cos())).abs() < 1e-12);
     // In the plane the gradient vanishes; the planar group-15 form is a maximum.
-    let mut gradients = Gradients::total(4);
+    let mut buffer = vec![Vector3::zero(); 4];
+    let mut gradients = Gradients::Total(&mut buffer);
     inversions(&carbon, &pyramid(0.0), &mut gradients).unwrap();
-    assert!(total(gradients).iter().all(|g| g.norm() < 1e-12));
+    assert!(buffer.iter().all(|g| g.norm() < 1e-12));
 }
 
 #[test]
@@ -188,7 +191,7 @@ fn inversions_reject_undefined_planes() {
     let error = inversions(&term, &collinear, &mut Gradients::None).unwrap_err();
     assert_eq!(
         (error.interaction, error.kind),
-        (TermKind::Inversion, SingularGeometry::DegenerateOutOfPlane)
+        (TermKey::INVERSION, SingularGeometry::DegenerateOutOfPlane)
     );
     // A bond perpendicular to the plane has an energy but no gradient.
     let upright = [
@@ -198,7 +201,12 @@ fn inversions_reject_undefined_planes() {
         p(0.0, 0.0, 0.1),
     ];
     assert!((inversions(&term, &upright, &mut Gradients::None).unwrap() - 1.0).abs() < 1e-12);
-    let error = inversions(&term, &upright, &mut Gradients::total(4)).unwrap_err();
+    let error = inversions(
+        &term,
+        &upright,
+        &mut Gradients::Total(&mut [Vector3::zero(); 4]),
+    )
+    .unwrap_err();
     assert_eq!(error.kind, SingularGeometry::DegenerateOutOfPlane);
 }
 
