@@ -2,7 +2,7 @@
 use crate::error::{atom_list, capitalized};
 use crate::search::options;
 use crate::{bundle, config, features, network};
-use crate::{explicit, identity, Error, NaglErrorKind, Result};
+use crate::{identity, prepare_molecule, Error, NaglErrorKind, Result};
 use kekule::{
     molecule::{Element, Molecule},
     query::QueryGraph,
@@ -59,7 +59,7 @@ impl ModelIdentity {
 // representation, while the caller's Kekule graph retains them.
 pub(crate) fn lookup_molecule(input: &Molecule) -> Result<Molecule> {
     if !input.atoms().any(|(_, a)| a.isotope().is_some()) {
-        return explicit(input);
+        return prepare_molecule(input);
     }
     let mut editor = input.to_editor();
     for (id, atom) in input.atoms() {
@@ -70,7 +70,7 @@ pub(crate) fn lookup_molecule(input: &Molecule) -> Result<Molecule> {
                 .set_isotope(None);
         }
     }
-    explicit(
+    prepare_molecule(
         &editor
             .finish()
             .map_err(|e| Error::chemistry("Cannot remove the isotopes of the molecule.", e))?,
@@ -234,7 +234,7 @@ impl NaglModel {
         let graphs = lookup.iter().enumerate().filter_map(|(position, entry)| {
             let mut components = kekule::smiles::to_molecules(&entry.mapped_smiles).ok()?;
             (components.len() == 1)
-                .then(|| explicit(&components.remove(0)).ok())
+                .then(|| prepare_molecule(&components.remove(0)).ok())
                 .flatten()
                 .map(|graph| (graph, position))
         });
@@ -293,7 +293,7 @@ impl NaglModel {
     }
     #[cfg(test)]
     pub(crate) fn atom_features(&self, molecule: &Molecule) -> Result<Vec<Vec<f32>>> {
-        let m = explicit(molecule)?;
+        let m = prepare_molecule(molecule)?;
         self.check_domain(&m)?;
         Ok(features::features(&m, &self.features)?
             .rows()
@@ -343,7 +343,7 @@ impl NaglModel {
                     entry.mapped_smiles
                 )));
             }
-            let reference = explicit(&components.remove(0))?;
+            let reference = prepare_molecule(&components.remove(0))?;
             let tags = reference
                 .atoms()
                 .filter_map(|(_, a)| a.atom_map().map(std::num::NonZeroU32::get))
@@ -391,7 +391,7 @@ impl NaglModel {
     }
     #[cfg(test)]
     pub(crate) fn infer_charges(&self, molecule: &Molecule) -> Result<NaglCharges> {
-        self.infer_prepared(&explicit(molecule)?)
+        self.infer_prepared(&prepare_molecule(molecule)?)
     }
     fn check_domain(&self, molecule: &Molecule) -> Result<()> {
         let outside: Vec<_> = molecule

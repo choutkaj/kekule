@@ -1430,10 +1430,11 @@ lookup and inference. Model bundles own feature ordering, network
 configuration, and lookup data. `NaglModel` charges one explicit-hydrogen
 molecule at a time on a private prepared copy, never mutating the input, and
 is a `kekule::charges::ChargeModel` that charges each definition of a topology
-once. The converted Ash model ships as data in the separate
-`kekule-openff-ash` crate, behind the default `ash` feature, so it works
-without external files while this crate stays within the crates.io size
-limit. Every failure is one typed error with a stable kind and every atom it
+once. The crate owns that preparation, `prepare_molecule`, and
+`kekule-openff` parameterizes the same copy rather than keeping its own. The
+converted Ash model ships as data in the separate `kekule-openff-ash` crate,
+behind the default `ash` feature, so it works without external files while
+this crate stays within the crates.io size limit. Every failure is one typed error with a stable kind and every atom it
 concerns. The crate is pure Rust and depends only on `kekule` and,
 optionally, the Ash crate.
 

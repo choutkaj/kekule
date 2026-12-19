@@ -119,13 +119,14 @@ fn reused_definitions_snapshot_trefoils_constraints_and_exceptions() {
 #[test]
 fn complete_library_charges_precede_inference_partial_coverage_falls_back() {
     let ff = ForceField::rosemary().unwrap();
-    let ion = crate::explicit(&smiles::to_molecules("[Na+]").unwrap().remove(0)).unwrap();
+    let ion =
+        kekule_nagl::prepare_molecule(&smiles::to_molecules("[Na+]").unwrap().remove(0)).unwrap();
     let charges = ff
         .charges(&ion, |_| panic!("library ion must not invoke NAGL"))
         .unwrap();
     assert_eq!(charges.charges.value(), &[1.0]);
     assert!(matches!(charges.source, ChargeSource::Library { .. }));
-    let methanol = crate::explicit(
+    let methanol = kekule_nagl::prepare_molecule(
         &smiles::to_molecules("[H]C([H])([H])O[H]")
             .unwrap()
             .remove(0),

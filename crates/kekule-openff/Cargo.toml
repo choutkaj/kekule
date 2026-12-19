@@ -6,9 +6,9 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/kekule-openff"
-# Also ships a port of RDKit (BSD-3-Clause) and the CC BY 4.0 Rosemary force
-# field; see THIRD_PARTY.md and data/LICENSE-*.
-license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND CC-BY-4.0"
+# Also ships the CC BY 4.0 Rosemary force field; see THIRD_PARTY.md and
+# data/LICENSE-*.
+license = "(MIT OR Apache-2.0) AND CC-BY-4.0"
 keywords.workspace = true
 categories.workspace = true
 description = "SMIRNOFF parameter assignment for Kekule, with NAGL charges from kekule-nagl."

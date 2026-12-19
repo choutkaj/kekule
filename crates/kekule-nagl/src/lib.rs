@@ -37,11 +37,12 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 //! for SMIRNOFF parameterization, after a force field's library charges.
 //!
 //! Charging consumes explicit-hydrogen molecules. It prepares private copies
-//! as OpenFF NAGL does and never changes the input. There is no molecule
-//! size limit: work grows linearly with the molecule, and bounded searches
-//! only stop pathological patterns. Every failure is a [`NaglError`] with a
-//! stable [`NaglErrorKind`]. See `CONTRACT.md` for the supported models,
-//! lookup and normalization semantics, and the validation record.
+//! as OpenFF NAGL does, with [`prepare_molecule`], and never changes the
+//! input. There is no molecule size limit: work grows linearly with the
+//! molecule, and bounded searches only stop pathological patterns. Every
+//! failure is a [`NaglError`] with a stable [`NaglErrorKind`]. See
+//! `CONTRACT.md` for the supported models, lookup and normalization
+//! semantics, and the validation record.
 //!
 //! The bundled Ash weights are CC BY 4.0 (see the `kekule-openff-ash` crate);
 //! disable the default `ash` feature to load models only from files.
@@ -63,9 +64,9 @@ mod search;
 pub use charge_model::NaglOrigin;
 pub use error::{NaglError, NaglErrorKind};
 pub use model::{ModelIdentity, NaglCharges, NaglModel, NaglSource};
+pub use preparation::prepare_molecule;
 
 pub(crate) use error::{NaglError as Error, NaglErrorKind as ErrorKind, Result};
-pub(crate) use preparation::explicit;
 
 // Compile and run the contract's examples so they cannot drift from the API.
 #[cfg(all(doctest, feature = "ash"))]

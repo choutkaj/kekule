@@ -27,7 +27,7 @@ materials retain their own licenses; the package license does not relicense them
   table. Checkpoint/bundle fingerprints and package versions are recorded in
   `tools/openff/models.lock.json` and `tests/fixtures/models.json.gz`.
 * **Greg Landrum and other RDKit contributors**: private nitrogen and phosphorus
-  preparation follows
+  preparation (`prepare_molecule`, which `kekule-openff` also uses) follows
   [RDKit Release_2026_03_3](https://github.com/rdkit/rdkit/tree/Release_2026_03_3),
   especially `Code/GraphMol/MolOps.cpp`.
   BSD license included at `data/LICENSE-rdkit`; RDKit itself is reference-only.

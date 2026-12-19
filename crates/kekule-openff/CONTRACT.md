@@ -173,11 +173,12 @@ SMIRKS pattern of bond parameter "b1".`, and does not repeat the source;
 | `ResourceLimit` | A bounded combinatorial search exceeded its limit |
 | `Chemistry` | An underlying Kekule perception, matching, or editing operation failed |
 
-Private copies receive RDKit-compatible neutral valence-five nitrogen and
-phosphorus cleanup, preserving total charge, followed by MDL aromaticity for
-SMIRKS assignment. `kekule-nagl` applies the same cleanup before its own
-pinned normalization, resonance averaging, and selected SSSR ring features.
-This is not a general RDKit sanitization port.
+Private copies come from `kekule_nagl::prepare_molecule`, the copy NAGL
+charges: RDKit-compatible neutral valence-five nitrogen and phosphorus
+cleanup, preserving total charge. Parameterization then perceives MDL
+aromaticity for SMIRKS assignment, and `kekule-nagl` applies its own pinned
+normalization, resonance averaging, and selected SSSR ring features. This is
+not a general RDKit sanitization port.
 
 Complete parameters live in a typed `ParameterizedTopology`, with units and
 rule IDs/SMIRKS. This avoids encoding angle/torsion identities and multi-term
