@@ -7,12 +7,13 @@
 use std::collections::BTreeSet;
 
 use kekule::molecule::{AtomId, BondId, BondOrder, Molecule};
+use kekule::perception::hybridization::Hybridization;
 use kekule::topology::MoleculeDefinitionId;
 
 use crate::atom_types::{lookup, nearest, AtomicParameters, ANGSTROM, KCAL};
 use crate::error::{UffError, UntypedAtom};
 use crate::preparation::Prepared;
-use crate::typing::{AtomChemistry, Hybridization};
+use crate::typing::{digit, AtomChemistry};
 
 /// Bond-order correction scale `lambda`.
 const LAMBDA: f64 = 0.1332;
@@ -96,8 +97,10 @@ impl DefinitionTerms {
             let label = &chemistry.labels[atom.index()];
             if let Some(row) = lookup(label) {
                 types.push(row);
-            } else if let Some(row) = nearest(label, chemistry.hybridization[atom.index()].digit())
-            {
+            } else if let Some(row) = nearest(
+                label,
+                digit(chemistry.hybridization.as_slice()[atom.index()]),
+            ) {
                 types.push(row);
                 // An atom bonded to nothing reads only van der Waals
                 // parameters, which every row of an element shares.
@@ -156,9 +159,9 @@ impl DefinitionTerms {
             molecule,
         };
         terms.add_bonds();
-        terms.add_angles(&chemistry.hybridization);
-        terms.add_torsions(&chemistry.hybridization);
-        terms.add_inversions(&chemistry.hybridization);
+        terms.add_angles(chemistry.hybridization.as_slice());
+        terms.add_torsions(chemistry.hybridization.as_slice());
+        terms.add_inversions(chemistry.hybridization.as_slice());
         terms.add_exclusions();
         Ok(terms)
     }

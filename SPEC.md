@@ -165,7 +165,10 @@ contributors are separately requested results borrowing the source molecule;
 default perception never enumerates them or rewrites represented bond orders
 and charges. Task-specific descriptors, force-field typing, scoring, and
 analyses belong in separate result objects; attaching selected values as
-properties is deliberate.
+properties is deliberate. Hybridization is such a result, not a section:
+`perception::hybridization` assigns it by RDKit's rules, on request, from
+installed conjugation and implicit hydrogens, for companion crates and
+other consumers to share, and an edit leaves an earlier result stale.
 
 `Perception` exposes only its sections, and each section owns its queries and
 records mandatory provenance: the model, the model's revision, plus the
@@ -1205,7 +1208,7 @@ The public modules of `kekule`, by domain:
 | Domain | Modules |
 | --- | --- |
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
-| Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`), `hydrogens`, `descriptors`, `sequence` |
+| Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
 | Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
@@ -1448,7 +1451,9 @@ coordinates are read only to orient trigonal-bipyramidal centers. Typing and
 parameters follow one pinned RDKit release rule for rule, and the crate
 documents each departure. Every atom must be typed. An atom whose label the
 table lacks takes a row of its element, and the result lists the bonded ones
-as approximated; only an element without a row fails. A failure is one typed
+as approximated; only an element without a row fails. Hybridization comes
+from the core's `perception::hybridization`; the crate owns only the
+UFF-specific rules. A failure is one typed
 error naming the molecule definition and every atom it concerns. Parameters
 carry canonical units. The crate is pure Rust. The default `mm` feature
 lowers `UffParameters` to a `kekule-mm` system.
