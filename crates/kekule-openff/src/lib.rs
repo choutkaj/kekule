@@ -31,13 +31,14 @@ assert_eq!(parameters.charges().value().len(), atoms);
 //! a model. There is no molecule size limit: work grows linearly with the
 //! molecule, and bounded searches only stop pathological patterns.
 //!
-//! Parameterization consumes explicit-hydrogen molecules. It perceives private
-//! copies with MDL aromaticity and never changes the input topology. Results
-//! retain the exact topology snapshot and use Kekule's canonical units: nm,
-//! kJ/mol, radians, and elementary charges. With the default `mm` feature,
-//! `ParameterizedTopology::to_mm_system` lowers a result to a `kekule-mm`
-//! system, whose `MmPotential` evaluates energies and gradients for
-//! minimization with `kekule-potentials`.
+//! Parameterization consumes explicit-hydrogen molecules. It prepares private
+//! copies as NAGL charging does, with [`kekule_nagl::prepare_molecule`],
+//! perceives them with MDL aromaticity, and never changes the input topology.
+//! Results retain the exact topology snapshot and use Kekule's canonical
+//! units: nm, kJ/mol, radians, and elementary charges. With the default `mm`
+//! feature, `ParameterizedTopology::to_mm_system` lowers a result to a
+//! `kekule-mm` system, whose `MmPotential` evaluates energies and gradients
+//! for minimization with `kekule-potentials`.
 //!
 //! [`ForceField::from_file`] and [`ForceField::from_offxml`] compile custom
 //! rules within the supported SMIRNOFF subset, [`ForceField::append`] composes
@@ -62,7 +63,6 @@ mod error;
 mod mm;
 mod offxml;
 mod parameters;
-mod preparation;
 
 pub use assignment::ChargeMethod;
 pub use charges::ChargeSource;
@@ -79,7 +79,6 @@ pub use parameters::{
 
 pub(crate) use charges::ChargeAssignment;
 pub(crate) use error::Result;
-pub(crate) use preparation::explicit;
 
 // Compile and run the contract's examples so they cannot drift from the API.
 #[cfg(all(doctest, feature = "ash"))]

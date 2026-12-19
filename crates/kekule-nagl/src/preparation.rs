@@ -1,15 +1,30 @@
 //! Compatibility with RDKit's nitrogen/phosphorus cleanup on a private copy.
 //! See THIRD_PARTY.md for the reference revision and BSD attribution.
+//! `kekule-openff` assigns SMIRNOFF parameters on the same copy, so a change
+//! here changes both NAGL charges and Rosemary parameterizations.
 use crate::error::{atom_list, capitalized};
 use crate::{Error, ErrorKind, Result};
 use kekule::molecule::{BondOrder, Molecule};
 
-/// A perceived private copy of an explicit-hydrogen molecule, with
-/// RDKit-compatible valence normalization, ready for assignment.
+/// The perceived private copy of an explicit-hydrogen molecule that
+/// [`NaglModel`](crate::NaglModel) charges and `kekule-openff` parameterizes.
 ///
-/// Atom IDs are preserved, so per-atom results computed on the copy apply
-/// to the input atom for atom.
-pub(crate) fn explicit(molecule: &Molecule) -> Result<Molecule> {
+/// The copy receives RDKit-compatible cleanup of neutral valence-five
+/// nitrogen and phosphorus: N=O and N#N on such a nitrogen become `[N+][O-]`
+/// and `[N+]=[N-]`, and a degree-three phosphorus with P=O and P=C or P=N
+/// becomes `[P+][O-]`. This is not a general sanitization. Elements,
+/// connectivity, total charge and atom IDs are preserved, so per-atom
+/// results computed on the copy apply to the input atom for atom. The input
+/// is never changed.
+///
+/// # Errors
+///
+/// [`NaglErrorKind::UnsupportedMolecule`](crate::NaglErrorKind::UnsupportedMolecule)
+/// when atoms have implicit hydrogens or are radicals, naming every such
+/// atom in [`NaglError::atoms`](crate::NaglError::atoms), and
+/// [`NaglErrorKind::Chemistry`](crate::NaglErrorKind::Chemistry) when
+/// perceiving or editing the copy fails.
+pub fn prepare_molecule(molecule: &Molecule) -> Result<Molecule> {
     let mut copy = normalize_valence(molecule)?;
     copy.perceive()
         .map_err(|e| Error::chemistry("Cannot perceive the molecule.", e))?;
@@ -57,7 +72,7 @@ pub(crate) fn explicit(molecule: &Molecule) -> Result<Molecule> {
     Ok(copy)
 }
 
-pub(crate) fn normalize_valence(input: &Molecule) -> Result<Molecule> {
+fn normalize_valence(input: &Molecule) -> Result<Molecule> {
     let mut copy = input.clone();
     let mut nitrogen = Vec::new();
     for (id, atom) in input.atoms() {
@@ -134,7 +149,7 @@ pub(crate) fn normalize_valence(input: &Molecule) -> Result<Molecule> {
 // A neutral, degree-three, valence-five P with both P=O and P=C/N becomes
 // [P+](-[O-])=C/N. This preserves atom identities, connectivity and total charge.
 // It is necessary for the fixed-H lookup key of Ash entry 5868.
-pub(crate) fn normalize_phosphorus(input: &Molecule) -> Result<Molecule> {
+fn normalize_phosphorus(input: &Molecule) -> Result<Molecule> {
     let mut edits = Vec::new();
     for (id, atom) in input.atoms() {
         if atom.element().atomic_number() != 15 || atom.formal_charge() != 0 {
@@ -204,6 +219,3 @@ pub(crate) fn normalize_phosphorus(input: &Molecule) -> Result<Molecule> {
         .finish()
         .map_err(|e| Error::chemistry("Cannot normalize the phosphorus valences.", e))
 }
-
-#[cfg(test)]
-mod tests;

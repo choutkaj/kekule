@@ -72,12 +72,6 @@ impl LookupIndex {
     }
 }
 
-/// Whether two prepared molecules are the same graph, stereo included.
-#[cfg(test)]
-pub(crate) fn same_graph(a: &Molecule, b: &Molecule) -> Result<bool> {
-    Ok(find(a, b, 0)?.is_some())
-}
-
 /// The input-to-entry atom correspondence for a lookup hit, with upstream's
 /// relaxations: exact, then without charges and bond orders, then also
 /// without stereo.

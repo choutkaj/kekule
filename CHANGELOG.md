@@ -571,6 +571,11 @@ the main branch migrates by the table under "From the SampleSet API".
   (the `ModelIdentity` and the `NaglSource`) as its detail. `NaglError` and `NaglErrorKind` keep the messages of
   the former `kekule_openff::Error`; `ModelIdentity::new` is public. Charges
   are bit-identical to those of `kekule-openff` 0.4.
+  `prepare_molecule` returns the private copy that NAGL charges and
+  `kekule-openff` parameterizes, with RDKit-compatible cleanup of neutral
+  valence-five nitrogen and phosphorus. `kekule-openff` keeps no copy of
+  this code, so its license no longer includes RDKit's BSD-3-Clause, which
+  `kekule-nagl` carries.
 - `kekule-openff`: `ParameterizedTopology::to_partial_charges` returns the
   charges as checked `kekule::charges::PartialCharges`, each instance's
   origin named `openff.library` with its `ChargeSource` as detail, or

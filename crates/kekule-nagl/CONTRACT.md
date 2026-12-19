@@ -68,9 +68,10 @@ kind, detail, atoms, path, limit, and source.
 ## Lookup and normalization semantics
 
 Private copies receive RDKit-compatible neutral valence-five nitrogen and
-phosphorus cleanup, preserving total charge. NAGL then uses its own pinned
-normalization, resonance averaging, and selected SSSR ring features. This is
-not a general RDKit sanitization port.
+phosphorus cleanup, preserving total charge; `prepare_molecule` returns this
+copy, and `kekule-openff` parameterizes the same one. NAGL then uses its own
+pinned normalization, resonance averaging, and selected SSSR ring features.
+This is not a general RDKit sanitization port.
 
 Lookup selects an entry when the prepared input is exactly that entry's
 molecule (elements, connectivity, formal charges, bond orders and stereo;

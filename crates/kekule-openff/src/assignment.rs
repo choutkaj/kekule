@@ -1,6 +1,5 @@
 use crate::{
     error::{article, atom_list, capitalized, counted},
-    explicit,
     offxml::{parameter_name, ForceField, Rule, Sourced},
     parameters::*,
     ChargeAssignment, ChargeSource, Error, ErrorKind, Result,
@@ -135,7 +134,7 @@ struct Assigned {
 }
 impl ForceField {
     fn assign(&self, input: &Molecule) -> Result<Assigned> {
-        let mut molecule = explicit(input)?;
+        let mut molecule = kekule_nagl::prepare_molecule(input)?;
         aromaticity::perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, Default::default())
             .map_err(|e| Error::chemistry("Cannot perceive the aromaticity of the molecule.", e))?;
         let target = PreparedTarget::new(&molecule);

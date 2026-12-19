@@ -16,11 +16,10 @@ materials retain their own licenses; the package license does not relicense them
   checkpoints from [openff-nagl-models](https://github.com/openforcefield/openff-nagl-models)
   (CC BY 4.0), with checkpoint/bundle fingerprints and package versions also
   in `tools/openff/models.lock.json`.
-* **Greg Landrum and other RDKit contributors**: private nitrogen and phosphorus
-  preparation follows
-  [RDKit Release_2026_03_3](https://github.com/rdkit/rdkit/tree/Release_2026_03_3),
-  especially `Code/GraphMol/MolOps.cpp`.
-  BSD license included at `data/LICENSE-rdkit`; RDKit itself is reference-only.
+* **RDKit**: the private nitrogen and phosphorus preparation that
+  parameterization uses is `kekule_nagl::prepare_molecule`, which follows
+  RDKit and carries its attribution and BSD license in the `kekule-nagl`
+  crate and its `THIRD_PARTY.md`; this crate ships no RDKit-derived code.
 * SMIRNOFF handler semantics follow the OpenFF Toolkit 0.19.0 and Interchange
   0.5.5 reference implementations. Rust code uses Kekule's existing graph and
   SMARTS engine. No InChI implementation is linked or copied.

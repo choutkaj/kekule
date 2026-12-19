@@ -46,7 +46,7 @@ fn complete_ash_features_match_pinned_external_reference() {
         let m = kekule::smiles::to_molecules(r["mapped_smiles"].as_str().unwrap())
             .unwrap()
             .remove(0);
-        let m = crate::explicit(&m).unwrap();
+        let m = crate::prepare_molecule(&m).unwrap();
         let specs = r["features"]["values"]
             .as_array()
             .unwrap()
