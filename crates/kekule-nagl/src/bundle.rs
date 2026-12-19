@@ -1,5 +1,5 @@
 //! Data-only model import; no checkpoint deserialization or network access.
-use super::{
+use crate::{
     config::Config,
     network::{Network, Tensor},
     ModelIdentity,

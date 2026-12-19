@@ -1,6 +1,6 @@
 # Releasing
 
-The workspace publishes six crates to crates.io. Five share the workspace
+The workspace publishes seven crates to crates.io. Six share the workspace
 version; `kekule-openff-ash` carries its own version and is released only when
 its model data changes. Publishing is done by a maintainer from a clean
 checkout of `main`; nothing in CI publishes.
@@ -23,8 +23,8 @@ next release; then only check the sites below.
 
 | Site | What changes |
 | --- | --- |
-| `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-openff`, `kekule-uff` and the unpublished benchmark observer |
-| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm` and `kekule-uff`, kept equal to the workspace version |
+| `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-nagl`, `kekule-openff`, `kekule-uff` and the unpublished benchmark observer |
+| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-nagl` and `kekule-uff`, kept equal to the workspace version |
 | `crates/kekule-openff-ash/Cargo.toml` `version` | Only when the Ash model data changes |
 | `Cargo.toml` `[workspace.dependencies] kekule-openff-ash` | Only when a new Ash version is released |
 | `Cargo.lock` and `fuzz/Cargo.lock` | Regenerated: `cargo update -w` and `cargo update --manifest-path fuzz/Cargo.toml -p kekule` |
@@ -99,25 +99,30 @@ requirement, is visible on crates.io:
 
 1. `kekule`, and `kekule-openff-ash` only if its version changed. Publishing an
    unchanged Ash version fails, because crates.io does not accept a version
-   twice; skip it.
+   twice; skip it. The published `kekule-openff-ash` 0.3.x documentation
+   still names `kekule_openff::NaglModel::ash()`; the loader is now
+   `kekule_nagl::NaglModel::ash()`, which its next data release documents.
 2. `kekule-potentials`, which depends only on `kekule`.
 3. `kekule-mm`, which depends on `kekule` and `kekule-potentials`.
-4. `kekule-openff` and `kekule-uff`, which depend on `kekule-mm` and
-   dev-depend on `kekule-potentials`.
+4. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.
+5. `kekule-uff` and `kekule-openff`, which depend on `kekule-mm`, and for
+   `kekule-openff` on `kekule-nagl`, and dev-depend on `kekule-potentials`.
 
 ```bash
 cargo publish -p kekule --locked
 cargo publish -p kekule-potentials --locked
 cargo publish -p kekule-mm --locked
-cargo publish -p kekule-openff --locked
+cargo publish -p kekule-nagl --locked
 cargo publish -p kekule-uff --locked
+cargo publish -p kekule-openff --locked
 ```
 
 If a publish fails partway, fix the cause in a new patch version; a published
 version cannot be replaced, only yanked.
 
 After a crate's first release, remove it from the semver job's `exclude` in
-`.github/workflows/ci.yml` (currently `kekule-uff` and `kekule-mm`).
+`.github/workflows/ci.yml` (currently `kekule-uff`, `kekule-mm` and
+`kekule-nagl`).
 
 ## 7. Tag and announce
 

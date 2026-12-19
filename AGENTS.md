@@ -20,15 +20,18 @@ cargo fmt --all -- --check
 cargo check --workspace --all-targets --all-features --locked
 cargo check --manifest-path fuzz/Cargo.toml --bins --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo clippy -p kekule-nagl --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p kekule-openff --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p kekule-openff --all-targets --no-default-features --features mm --locked -- -D warnings
 cargo clippy -p kekule-openff --all-targets --no-default-features --features ash --locked -- -D warnings
 cargo clippy -p kekule-uff --all-targets --no-default-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
+cargo test -p kekule-nagl --no-default-features --locked
 cargo test -p kekule-openff --no-default-features --locked
 cargo test -p kekule-openff --no-default-features --features mm --locked
 cargo test -p kekule-uff --no-default-features --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
+RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-nagl --no-default-features --no-deps --locked
 RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-openff --no-default-features --no-deps --locked
 RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-openff --no-default-features --features mm --no-deps --locked
 RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-uff --no-default-features --no-deps --locked

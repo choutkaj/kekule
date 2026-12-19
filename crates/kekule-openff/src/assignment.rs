@@ -3,7 +3,7 @@ use crate::{
     explicit,
     offxml::{parameter_name, ForceField, Rule, Sourced},
     parameters::*,
-    ChargeAssignment, ChargeSource, Error, ErrorKind, NaglModel, Result,
+    ChargeAssignment, ChargeSource, Error, ErrorKind, Result,
 };
 use kekule::{
     molecule::{AtomId, Molecule},
@@ -15,6 +15,7 @@ use kekule::{
     topology::{InstanceAtomId, Topology},
     units::{Quantity, ELEMENTARY_CHARGE},
 };
+use kekule_nagl::NaglModel;
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -325,7 +326,8 @@ impl ForceField {
     /// - [`ErrorKind::Charges`] if charges cannot be assigned, for example
     ///   [`ChargeMethod::LibraryOnly`] without complete library coverage.
     /// - Any error of [`Self::label_molecule`] or [`NaglModel::assign_charges`]
-    ///   for one definition, which [`Error::definition`] names.
+    ///   for one definition, which [`Error::definition`] names; a NAGL
+    ///   failure keeps its kind, detail, and atoms.
     pub fn parameterize<'a>(
         &self,
         topology: impl Into<Arc<Topology>>,
@@ -356,7 +358,9 @@ impl ForceField {
                         ))
                     }
                 }
-                self.parameterize_with(topology, |m| self.charges(m, |m| model.assign_charges(m)))
+                self.parameterize_with(topology, |m| {
+                    self.charges(m, |m| Ok(model.assign_charges(m)?.into()))
+                })
             }
             ChargeMethod::LibraryOnly => self.parameterize_with(topology, |m| {
                 self.charges(m, |_| {

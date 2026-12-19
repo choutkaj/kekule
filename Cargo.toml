@@ -4,6 +4,7 @@ members = [
     "crates/kekule",
     "crates/kekule-potentials",
     "crates/kekule-mm",
+    "crates/kekule-nagl",
     "crates/kekule-openff",
     "crates/kekule-openff-ash",
     "crates/kekule-uff",
@@ -22,15 +23,16 @@ keywords = ["chemistry", "cheminformatics", "bioinformatics", "molecular-modelin
 categories = ["science", "data-structures", "parser-implementations"]
 
 # Requirements that several members share, declared once. Every published
-# crate shares the workspace version except `kekule-openff-ash`, which is
-# versioned on its own and released only when its model data changes (see
-# RELEASING.md).
+# crate shares the workspace version except `kekule-openff-ash`, the Ash
+# model data that `kekule-nagl` bundles, which is versioned on its own and
+# released only when that data changes (see RELEASING.md).
 [workspace.dependencies]
 kekule = { version = "0.5.0", path = "crates/kekule" }
 kekule-openff-ash = { version = "0.3", path = "crates/kekule-openff-ash" }
 kekule-uff = { version = "0.5.0", path = "crates/kekule-uff" }
 kekule-potentials = { version = "0.5.0", path = "crates/kekule-potentials" }
 kekule-mm = { version = "0.5.0", path = "crates/kekule-mm" }
+kekule-nagl = { version = "0.5.0", path = "crates/kekule-nagl", default-features = false }
 flate2 = "1"
 serde_json = "1"
 sha2 = "0.10"

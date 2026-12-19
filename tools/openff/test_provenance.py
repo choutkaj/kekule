@@ -15,7 +15,7 @@ class ShippedDataProvenance(unittest.TestCase):
 
     def test_normalizations_match_the_recorded_export(self):
         self.assertEqual(
-            digest(ROOT / "crates/kekule-openff/data/normalizations.json"),
+            digest(ROOT / "crates/kekule-nagl/data/normalizations.json"),
             "06dcbb613e5cfe75441c09b8b3b6fdc10f47b78430928a0ac835487d3d3be22c",
         )
 

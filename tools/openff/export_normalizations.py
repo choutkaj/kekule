@@ -25,5 +25,5 @@ for reaction in ast.literal_eval(assignment.value):
     bonds = [[b.GetBeginAtom().GetAtomMapNum(), b.GetEndAtom().GetAtomMapNum(),
               None if b.GetIsAromatic() else int(b.GetBondTypeAsDouble())] for b in molecule.GetBonds()]
     rules.append(dict(reaction=reaction, query=reactant, charges=charges, bonds=bonds))
-(ROOT / "crates/kekule-openff/data/normalizations.json").write_text(
+(ROOT / "crates/kekule-nagl/data/normalizations.json").write_text(
     json.dumps(rules, indent=2) + "\n", encoding="utf-8", newline="\n")

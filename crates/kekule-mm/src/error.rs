@@ -144,13 +144,22 @@ pub enum MmSystemError {
     /// pairs.
     DuplicatePair([TopologyAtomIndex; 2]),
     /// Charges were replaced, with [`MmSystem::with_charges`], on a system
-    /// that has no electrostatics. Replacing charges keeps a system's terms,
-    /// so it cannot add electrostatics to a system built without
-    /// [`MmSystemBuilder::with_charges`].
+    /// that has no electrostatics. Replacing charges keeps a system's terms;
+    /// add electrostatics to a system built without
+    /// [`MmSystemBuilder::with_charges`] with
+    /// [`MmSystem::with_electrostatics`] instead.
     ///
     /// [`MmSystem::with_charges`]: crate::MmSystem::with_charges
+    /// [`MmSystem::with_electrostatics`]: crate::MmSystem::with_electrostatics
     /// [`MmSystemBuilder::with_charges`]: crate::MmSystemBuilder::with_charges
     NoElectrostatics,
+    /// Electrostatics were added, with [`MmSystem::with_electrostatics`], to
+    /// a system that already has charges. Replace them with
+    /// [`MmSystem::with_charges`], which keeps the system's pair scales.
+    ///
+    /// [`MmSystem::with_charges`]: crate::MmSystem::with_charges
+    /// [`MmSystem::with_electrostatics`]: crate::MmSystem::with_electrostatics
+    ElectrostaticsPresent,
 }
 
 impl fmt::Display for MmSystemError {
@@ -192,6 +201,9 @@ impl fmt::Display for MmSystemError {
             }
             Self::NoElectrostatics => {
                 f.write_str("Cannot replace the charges. The system has no electrostatics.")
+            }
+            Self::ElectrostaticsPresent => {
+                f.write_str("Cannot add electrostatics. The system already has charges.")
             }
         }
     }

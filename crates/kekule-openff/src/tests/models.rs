@@ -1,7 +1,8 @@
-//! Tests against independently generated OpenFF observations, including the
-//! model internals they compare (lookup keys, features, and network charges).
-use crate::{ChargeSource, ForceField, NaglModel, ParameterizedTopology};
+//! Tests against independently generated OpenFF observations of complete
+//! parameterizations; `kekule-nagl` compares the model internals.
+use crate::{ChargeSource, ForceField, ParameterizedTopology};
 use kekule::{molecule::Molecule, smiles};
+use kekule_nagl::NaglModel;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -218,10 +219,6 @@ fn both_models_reproduce_complete_openff_parameterization() {
         let model = NaglModel::load(&directory).unwrap();
         let ff = ForceField::from_file(directory.join("force-field.offxml")).unwrap();
         assert_eq!(ff.charge_model(), Some(model.identity()));
-        assert_eq!(
-            model.lookup_entry_count(),
-            reference["lookup_entries"].as_u64().unwrap() as usize
-        );
         for r in reference["records"].as_array().unwrap() {
             let molecule = smiles::to_molecules(r["smiles"].as_str().unwrap())
                 .unwrap()
@@ -250,38 +247,6 @@ fn both_models_reproduce_complete_openff_parameterization() {
                     counts[2] += 1;
                 }
             }
-            if r["inference"]["status"] == "ok" {
-                charges(
-                    model.infer_charges(&molecule).unwrap().charges.value(),
-                    &r["inference"]["charges"],
-                    &molecule,
-                    1e-6,
-                );
-                let f = model.atom_features(&molecule).unwrap();
-                for (i, (_, atom)) in molecule.atoms().enumerate() {
-                    let expected = r["inference"]["features"]
-                        [atom.atom_map().unwrap().get() as usize - 1]
-                        .as_array()
-                        .unwrap();
-                    assert_eq!(f[i].len(), expected.len());
-                    for (&a, b) in f[i].iter().zip(expected) {
-                        close(f64::from(a), b.as_f64().unwrap(), 1e-6);
-                    }
-                }
-            } else {
-                assert!(model.infer_charges(&molecule).is_err());
-                assert!(model.atom_features(&molecule).is_err());
-            }
-            if r["assignment"]["status"] == "ok" {
-                charges(
-                    model.assign_charges(&molecule).unwrap().charges.value(),
-                    &r["assignment"]["charges"],
-                    &molecule,
-                    5e-5,
-                );
-            } else {
-                assert!(model.assign_charges(&molecule).is_err());
-            }
             assert_eq!(molecule, before);
         }
         assert_eq!(reference["records"].as_array().unwrap().len(), 66);
@@ -306,75 +271,11 @@ fn both_models_reproduce_complete_openff_parameterization() {
     );
 }
 
-struct Scratch(PathBuf);
-impl Scratch {
-    fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("kekule-nagl-contract-{}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 #[ignore = "requires externally exported models; set KEKULE_OPENFF_MODELS (see tools/openff/README.md)"]
-fn bundle_validation_and_model_binding_fail_before_parameterization() {
+fn model_binding_fails_before_parameterization() {
     let directory = bundles().join("openff-gnn-am1bcc-0.1.0-rc.2");
-    let scratch = Scratch::new();
-    let manifest: Value =
-        serde_json::from_slice(&std::fs::read(directory.join("model.json")).unwrap()).unwrap();
-    std::fs::copy(directory.join("weights.bin"), scratch.0.join("weights.bin")).unwrap();
-    let cases = [
-        ("/schema", json!(99)),
-        ("/preparation", json!("unknown")),
-        ("/checkpoint_sha256", json!("bad")),
-        ("/weights_sha256", json!("0".repeat(64))),
-        ("/config/convolution/architecture", json!("GATConv")),
-        (
-            "/config/convolution/layers/0/aggregator_type",
-            json!("pool"),
-        ),
-        (
-            "/config/convolution/layers/0/hidden_feature_size",
-            json!(4096),
-        ),
-        ("/config/atom_features/0/name", json!("unknown_feature")),
-        ("/config/atom_features/0/categories", json!(["C", "C"])),
-        (
-            "/config/readouts/am1bcc_charges/postprocess",
-            json!("compute_partial_charges"),
-        ),
-        (
-            "/tensors/convolution_module.gcn_layers.0.fc_self.weight/shape",
-            json!([512, 22]),
-        ),
-        (
-            "/tensors/convolution_module.gcn_layers.0.fc_self.weight/offset",
-            json!(usize::MAX),
-        ),
-        ("/lookup_tables", json!({"wrong_readout":[]})),
-    ];
-    for (pointer, value) in cases {
-        let mut changed = manifest.clone();
-        *changed.pointer_mut(pointer).unwrap() = value;
-        std::fs::write(
-            scratch.0.join("model.json"),
-            serde_json::to_vec(&changed).unwrap(),
-        )
-        .unwrap();
-        assert!(NaglModel::load(&scratch.0).is_err(), "{pointer}");
-    }
-    std::fs::write(
-        scratch.0.join("model.json"),
-        serde_json::to_vec(&manifest).unwrap(),
-    )
-    .unwrap();
-    let model = NaglModel::load(&scratch.0).unwrap();
+    let model = NaglModel::load(&directory).unwrap();
     let ff = ForceField::from_file(directory.join("force-field.offxml")).unwrap();
     let molecule = smiles::to_molecules(
         reference()["models"][1]["records"][0]["smiles"]
@@ -404,122 +305,4 @@ fn bundle_validation_and_model_binding_fail_before_parameterization() {
             .charges(),
         expected.charges()
     );
-    // Reorder an external model's element vocabulary and matching tensor columns.
-    // This represents the same learned function and catches implicit feature ordering.
-    let mut permuted = manifest.clone();
-    permuted["config"]["atom_features"][0]["categories"]
-        .as_array_mut()
-        .unwrap()
-        .reverse();
-    let mut bytes = std::fs::read(directory.join("weights.bin")).unwrap();
-    for suffix in ["fc_self.weight", "fc_neigh.weight"] {
-        let tensor = &manifest["tensors"][format!("convolution_module.gcn_layers.0.{suffix}")];
-        let offset = tensor["offset"].as_u64().unwrap() as usize * 4;
-        let rows = tensor["shape"][0].as_u64().unwrap() as usize;
-        let columns = tensor["shape"][1].as_u64().unwrap() as usize;
-        for row in 0..rows {
-            let start = offset + row * columns * 4;
-            let original = bytes[start..start + 40].to_vec();
-            for column in 0..10 {
-                bytes[start + 4 * column..start + 4 * column + 4]
-                    .copy_from_slice(&original[4 * (9 - column)..4 * (9 - column) + 4]);
-            }
-        }
-    }
-    permuted["weights_sha256"] = json!(format!("{:x}", Sha256::digest(&bytes)));
-    std::fs::write(scratch.0.join("weights.bin"), bytes).unwrap();
-    std::fs::write(
-        scratch.0.join("model.json"),
-        serde_json::to_vec(&permuted).unwrap(),
-    )
-    .unwrap();
-    let permuted = NaglModel::load(&scratch.0).unwrap();
-    let p = ff
-        .parameterize_molecule(molecule.clone(), &permuted)
-        .unwrap();
-    for (&a, &b) in p.charges().value().iter().zip(expected.charges().value()) {
-        close(a, b, 1e-6);
-    }
-    // A malformed lookup must fail, rather than silently discard surplus charges.
-    std::fs::copy(directory.join("weights.bin"), scratch.0.join("weights.bin")).unwrap();
-    let ash: Value = serde_json::from_slice(
-        &std::fs::read(bundles().join("openff-gnn-am1bcc-1.0.0/model.json")).unwrap(),
-    )
-    .unwrap();
-    let report = reference();
-    let case = report["models"][0]["records"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["id"] == "methane")
-        .unwrap();
-    let methane = smiles::to_molecules(case["smiles"].as_str().unwrap())
-        .unwrap()
-        .remove(0);
-    let ash_model = NaglModel::load(bundles().join("openff-gnn-am1bcc-1.0.0")).unwrap();
-    let key = ash_model.lookup_key(&methane).unwrap().unwrap();
-    let mut entry = ash["lookup_tables"]["am1bcc_charges"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["inchi"] == key)
-        .unwrap()
-        .clone();
-    entry["charges"].as_array_mut().unwrap().push(json!(0.0));
-    let mut changed = manifest.clone();
-    changed["lookup_tables"] = json!({"am1bcc_charges": [entry]});
-    std::fs::write(
-        scratch.0.join("model.json"),
-        serde_json::to_vec(&changed).unwrap(),
-    )
-    .unwrap();
-    let broken_lookup = NaglModel::load(&scratch.0).unwrap();
-    assert!(
-        ff.parameterize_molecule(methane.clone(), &broken_lookup)
-            .unwrap_err()
-            .kind()
-            == crate::ErrorKind::Model
-    );
-    // Match the checksum so truncated float32 storage reaches the decoder.
-    let truncated = [0u8; 3];
-    changed["weights_sha256"] = json!(format!("{:x}", Sha256::digest(truncated)));
-    std::fs::write(
-        scratch.0.join("model.json"),
-        serde_json::to_vec(&changed).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(scratch.0.join("weights.bin"), truncated).unwrap();
-    let error = NaglModel::load(&scratch.0).unwrap_err();
-    assert_eq!(error.kind(), crate::ErrorKind::Model);
-    assert!(error
-        .to_string()
-        .contains("not a whole number of float32 values"));
-    assert_eq!(error.path(), Some(scratch.0.as_path()));
-    std::fs::remove_file(scratch.0.join("weights.bin")).unwrap();
-    let missing = NaglModel::load(&scratch.0).unwrap_err();
-    assert_eq!(missing.kind(), crate::ErrorKind::Io);
-    assert_eq!(
-        missing.path(),
-        Some(scratch.0.join("weights.bin").as_path())
-    );
-    assert_eq!(
-        missing.to_string(),
-        format!(
-            "Cannot read \"{}\".",
-            scratch.0.join("weights.bin").display()
-        )
-    );
-    assert!(std::error::Error::source(&missing)
-        .unwrap()
-        .downcast_ref::<std::io::Error>()
-        .is_some());
-    std::fs::File::create(scratch.0.join("model.json"))
-        .unwrap()
-        .set_len(64 * 1024 * 1024 + 1)
-        .unwrap();
-    let error = NaglModel::load(&scratch.0).unwrap_err();
-    assert_eq!(error.kind(), crate::ErrorKind::Model);
-    assert!(error
-        .to_string()
-        .contains("not a regular file of at most 64 MiB"));
 }

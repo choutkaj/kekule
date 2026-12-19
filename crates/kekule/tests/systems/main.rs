@@ -3,6 +3,7 @@
 
 mod atom_order;
 mod build;
+mod charges;
 mod classification;
 mod classification_edits;
 mod column_periods;

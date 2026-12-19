@@ -36,6 +36,38 @@ impl UffParameters {
     /// The system has no charges, so it has no electrostatics, and its masses
     /// are the topology's standard atomic weights.
     ///
+    /// UFF defines no electrostatics. To add vacuum Coulomb interactions with
+    /// charges from any `kekule::charges` model, pass them to
+    /// [`MmSystem::with_electrostatics`]: excluded 1-2 and 1-3 pairs then
+    /// have none, and every other pair, 1-4 pairs included, interacts at full
+    /// strength, as UFF's 1-4 van der Waals pairs do. This pairing is the
+    /// caller's choice and is validated against no reference: RDKit's UFF
+    /// has no electrostatics, and the UFF paper pairs the force field with
+    /// QEq charges, not Gasteiger's.
+    ///
+    /// ```
+    /// use kekule::charges::{self, Gasteiger};
+    /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
+    /// use kekule::units::{Quantity, NANOMETER};
+    /// use kekule_mm::MmPotential;
+    /// use kekule_potentials::{ComponentKey, Potential};
+    ///
+    /// // Hydrogen fluoride, H0 F1, at 0.092 nm.
+    /// let topology = smiles::to_topology("[H]F")?;
+    /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.092, 0.0, 0.0)];
+    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    ///
+    /// let parameters = kekule_uff::parameterize(structure.as_structure_view())?;
+    /// let q = charges::assign(&Gasteiger::default(), structure.shared_topology())?;
+    /// let system = parameters.to_mm_system()?.with_electrostatics(q.to_quantity())?;
+    /// let potential = MmPotential::new(system);
+    /// assert_eq!(potential.component_keys().len(), 6);
+    /// // The one pair is bonded, so excluded: no Coulomb energy.
+    /// let energy = potential.energy(structure.as_structure_view())?;
+    /// assert_eq!(energy.component(&ComponentKey::ELECTROSTATICS).unwrap().into_value(), 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`MmSystemError::InvalidParameter`] for a parameter that is not
