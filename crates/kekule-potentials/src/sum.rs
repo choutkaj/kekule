@@ -43,19 +43,35 @@ use crate::workspace::Workspace;
 ///
 /// # Example
 ///
-/// A UFF potential plus a constant offset:
+/// A harmonic tether of every atom to the origin plus a constant offset:
 ///
 /// ```
-/// # #[cfg(feature = "uff")]
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use std::sync::Arc;
 ///
 /// use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
 /// use kekule::topology::Topology;
 /// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
-/// use kekule_potentials::{
-///     uff::UffPotential, ComponentKey, Energy, Evaluation, EvaluationError, Potential, Sum,
-/// };
+/// use kekule_potentials::{ComponentKey, Energy, Evaluation, EvaluationError, Potential, Sum};
+///
+/// /// `1/2 |x|^2` kJ/mol per atom, with `x` in nm.
+/// struct Tether(Arc<Topology>);
+///
+/// impl Potential for Tether {
+///     fn topology(&self) -> &Topology {
+///         &self.0
+///     }
+///
+///     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+///         let points = structure.positions().values().into_value();
+///         let energy = points.iter().map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z)).sum();
+///         let gradient = points.iter().map(|p| Vector3::new(p.x, p.y, p.z)).collect();
+///         Evaluation::new(
+///             structure,
+///             Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
+///             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+///         )
+///     }
+/// }
 ///
 /// /// A constant energy of 1 kJ/mol.
 /// struct Offset(Arc<Topology>);
@@ -76,24 +92,22 @@ use crate::workspace::Workspace;
 /// }
 ///
 /// let topology = smiles::to_topology("[H][H]")?;
-/// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
+/// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0)];
 /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
-/// let uff = UffPotential::new(&kekule_uff::parameterize(structure.as_structure_view())?);
 ///
+/// let tether = ComponentKey::new("example.tether")?;
 /// let offset = ComponentKey::new("example.offset")?;
 /// let sum = Sum::builder(structure.shared_topology())
-///     .with_part(ComponentKey::new("example.uff")?, uff)
+///     .with_part(tether.clone(), Tether(structure.shared_topology()))
 ///     .with_part(offset.clone(), Offset(structure.shared_topology()))
 ///     .build()?;
-/// assert_eq!(sum.component_keys().len(), 6);
-/// assert!(sum.component_keys()[0] == ComponentKey::BONDS);
+/// assert!(sum.component_keys() == [tether.clone(), offset.clone()]);
 ///
 /// let energy = sum.energy(structure.as_structure_view())?;
+/// assert_eq!(energy.component(&tether).unwrap().into_value(), 2.0);
 /// assert_eq!(energy.component(&offset).unwrap().into_value(), 1.0);
-/// # Ok(())
-/// # }
-/// # #[cfg(not(feature = "uff"))]
-/// # fn main() {}
+/// assert_eq!(energy.total().into_value(), 3.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]
 pub struct Sum {

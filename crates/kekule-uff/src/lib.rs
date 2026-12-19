@@ -3,7 +3,9 @@
 //! [`parameterize`] types every atom of a structure's topology and assigns the
 //! UFF bond, angle, torsion, inversion and van der Waals parameters of Rappé
 //! et al. (J. Am. Chem. Soc. 1992, 114, 10024), as RDKit implements them.
-//! Energies, gradients and minimization live in `kekule-potentials`.
+//! With the default `mm` feature, `UffParameters::to_mm_system` lowers the
+//! parameters to a `kekule-mm` system, whose `MmPotential` evaluates UFF
+//! energies and gradients for minimization with `kekule-potentials`.
 //!
 //! ```
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
@@ -71,6 +73,8 @@
 
 mod atom_types;
 mod error;
+#[cfg(feature = "mm")]
+mod mm;
 mod parameterize;
 mod parameters;
 mod preparation;

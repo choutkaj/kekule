@@ -1,6 +1,7 @@
-//! UFF potential energies and gradients against an independent evaluation of
-//! the public parameterization, layout binding, and minimization.
-#![cfg(feature = "uff")]
+//! UFF energies and gradients of the lowered molecular-mechanics system
+//! against an independent evaluation of the public parameterization, the
+//! lowering's order contract, layout binding, and minimization.
+#![cfg(feature = "mm")]
 
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{Topology, TopologyBuilder};
 use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER};
-use kekule_potentials::uff::UffPotential;
+use kekule_mm::MmPotential;
 use kekule_potentials::{
     minimize, ComponentKey, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
     SingularGeometry, TermKey, Workspace,
@@ -170,7 +171,7 @@ fn energy_components_match_an_independent_uff_reference() {
         .any(|a| a.periodicity() == Some(3)));
     assert_eq!(parameters.torsions().len(), 2 * 6);
     assert_eq!(parameters.inversions().len(), 2 * 3);
-    let energy = UffPotential::new(&parameters)
+    let energy = MmPotential::new(parameters.to_mm_system().unwrap())
         .energy(structure.as_structure_view())
         .unwrap();
     let reference = reference_energy(&parameters, &structure);
@@ -204,7 +205,7 @@ fn energy_components_match_an_independent_uff_reference() {
 fn gradient_differentiates_energy_and_components_add_up() {
     let topology = topology(2);
     let structure = structure(&topology);
-    let potential = UffPotential::new(&parameterize(&structure));
+    let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let gradient = evaluation.gradient().into_value();
     let points = structure.positions().values().into_value().to_vec();
@@ -261,7 +262,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
 fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let topology = topology(2);
     let structure = structure(&topology);
-    let potential = UffPotential::new(&parameterize(&structure));
+    let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     let reference = potential.evaluate(structure.as_structure_view()).unwrap();
     let net = reference
         .gradient()
@@ -299,7 +300,7 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
 fn potential_binds_its_layout_and_rejects_periodic_cells() {
     let topology = topology(1);
     let structure = structure(&topology);
-    let potential = UffPotential::new(&parameterize(&structure));
+    let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     assert!(Arc::ptr_eq(&potential.shared_topology(), &topology));
     let other = self::structure(&self::topology(1));
     assert_eq!(
@@ -325,7 +326,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
 fn singular_coordinates_name_the_qualified_atoms() {
     let topology = topology(2);
     let mut structure = structure(&topology);
-    let potential = UffPotential::new(&parameterize(&structure));
+    let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     let ids = structure.topology().atom_ids().to_vec();
     // Place one instance's oxygen onto the other instance's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
@@ -381,7 +382,7 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
     let topology = topology(1);
     let structure = structure(&topology);
     let parameters = parameterize(&structure);
-    let potential = UffPotential::new(&parameters);
+    let potential = MmPotential::new(parameters.to_mm_system().unwrap());
     let options = MinimizeOptions::default()
         .with_gradient_tolerance(Quantity::new(1e-3, KILOJOULE_PER_MOLE_PER_NANOMETER))
         .unwrap()
@@ -409,7 +410,7 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
 fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let topology = topology(2);
     let structure = structure(&topology);
-    let potential = UffPotential::new(&parameterize(&structure));
+    let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     assert_eq!(
         potential.component_keys(),
         [
@@ -425,7 +426,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
 
     let other_topology = self::topology(1);
     let other = self::structure(&other_topology);
-    let other_potential = UffPotential::new(&parameterize(&other));
+    let other_potential = MmPotential::new(parameterize(&other).to_mm_system().unwrap());
     let mut displaced = structure.clone();
     let ids = displaced.topology().atom_ids().to_vec();
     let shifted =
@@ -472,10 +473,12 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
 #[test]
 fn potentials_are_shareable_trait_objects() {
     fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<UffPotential>();
+    assert_send_sync::<MmPotential>();
     let topology = topology(1);
     let structure = structure(&topology);
-    let potential: Box<dyn Potential> = Box::new(UffPotential::new(&parameterize(&structure)));
+    let potential: Box<dyn Potential> = Box::new(MmPotential::new(
+        parameterize(&structure).to_mm_system().unwrap(),
+    ));
     let view: StructureView<'_> = structure.as_structure_view();
     let result = minimize(potential.as_ref(), view, &MinimizeOptions::default()).unwrap();
     assert!(result.iterations() > 0);
@@ -504,7 +507,7 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
             Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
         )
         .unwrap();
-        let potential = UffPotential::new(&parameterize(&structure));
+        let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
         let components = potential
             .evaluate_components(structure.as_structure_view())
             .unwrap();
@@ -592,7 +595,7 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     )
     .unwrap();
     let parameters = parameterize(&structure);
-    let potential = UffPotential::new(&parameters);
+    let potential = MmPotential::new(parameters.to_mm_system().unwrap());
     let options = MinimizeOptions::default()
         .with_gradient_tolerance(Quantity::new(1e-3, KILOJOULE_PER_MOLE_PER_NANOMETER))
         .unwrap()
@@ -682,4 +685,105 @@ fn a_ligand_beside_a_free_ion_minimizes() {
     ]);
     assert_eq!(parameters.atom_types().last().unwrap().label(), "Zn3+2");
     assert_eq!(parameters.approximated_atoms(), []);
+}
+
+#[test]
+fn lowering_keeps_the_order_of_every_term_list() {
+    use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
+    use kekule_mm::{CosineAngleForm, SigmaMixing, VdwCutoff};
+
+    let topology = topology(2);
+    let structure = structure(&topology);
+    let parameters = parameterize(&structure);
+    let system = parameters.to_mm_system().unwrap();
+    let dense = |atoms: &[InstanceAtomId]| -> Vec<TopologyAtomIndex> {
+        atoms
+            .iter()
+            .map(|&atom| topology.atom_index(atom).unwrap())
+            .collect()
+    };
+    assert!(Arc::ptr_eq(&system.shared_topology(), &topology));
+
+    assert_eq!(system.bonds().len(), parameters.bonds().len());
+    for (lowered, bond) in system.bonds().iter().zip(parameters.bonds()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&bond.atoms()));
+        assert_eq!(lowered.k(), bond.k());
+        assert_eq!(lowered.length(), bond.length());
+    }
+    assert!(system.harmonic_angles().is_empty());
+    assert_eq!(system.cosine_angles().len(), parameters.angles().len());
+    for (lowered, angle) in system.cosine_angles().iter().zip(parameters.angles()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&angle.atoms()));
+        assert_eq!(lowered.k(), angle.k());
+        match (lowered.form(), angle.periodicity()) {
+            (CosineAngleForm::Periodic { n, theta0 }, Some(periodicity)) => {
+                assert_eq!(n, periodicity);
+                assert_eq!(theta0, angle.angle());
+            }
+            (CosineAngleForm::General { coefficients }, None) => {
+                // The form has its minimum at the natural angle.
+                let theta0 = angle.angle().into_value();
+                let [c0, c1, c2] = coefficients;
+                let slope = -c1 * theta0.sin() - 2.0 * c2 * (2.0 * theta0).sin();
+                assert!(slope.abs() < 1e-9 * (1.0 + c0.abs()), "{slope}");
+            }
+            (form, periodicity) => panic!("{form:?} lowered from {periodicity:?}"),
+        }
+    }
+    assert_eq!(system.proper_torsions().len(), parameters.torsions().len());
+    for (lowered, torsion) in system.proper_torsions().iter().zip(parameters.torsions()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&torsion.atoms()));
+        let [term] = lowered.terms() else {
+            panic!("a UFF torsion lowers to one Fourier term");
+        };
+        assert_eq!(term.k(), torsion.k());
+        assert_eq!(term.periodicity(), u32::from(torsion.periodicity()));
+        assert_eq!(term.phase(), torsion.phase());
+    }
+    assert!(system.improper_torsions().is_empty());
+    assert_eq!(system.inversions().len(), parameters.inversions().len());
+    for (lowered, inversion) in system.inversions().iter().zip(parameters.inversions()) {
+        assert_eq!(lowered.atoms().to_vec(), dense(&inversion.atoms()));
+        assert_eq!(lowered.k(), inversion.k());
+        assert_eq!(lowered.coefficients(), inversion.coefficients());
+    }
+
+    // The exclusions are the excluded pairs sorted by dense index, duplicates
+    // removed.
+    let mut expected = parameters
+        .excluded_pairs()
+        .iter()
+        .map(|pair| {
+            let mut pair = dense(pair);
+            pair.sort_unstable();
+            pair
+        })
+        .collect::<Vec<_>>();
+    expected.sort_unstable();
+    expected.dedup();
+    let lowered = system
+        .exclusions()
+        .iter()
+        .map(|pair| pair.to_vec())
+        .collect::<Vec<_>>();
+    assert_eq!(lowered, expected);
+    assert!(system.scaled_pairs().is_empty());
+    assert!(system.constraints().is_empty());
+    assert_eq!(system.sigma_mixing(), Some(SigmaMixing::Geometric));
+    assert!(
+        matches!(system.vdw_cutoff(), VdwCutoff::SigmaMultiple(m) if (m - 11.2246).abs() < 1e-4)
+    );
+    let sigma = system.sigma().unwrap().into_value();
+    let epsilon = system.epsilon().unwrap().into_value();
+    for ((s, e), kind) in sigma.iter().zip(epsilon).zip(parameters.atom_types()) {
+        let minimum = kind.vdw_distance().into_value();
+        assert!((s * 2f64.powf(1.0 / 6.0) - minimum).abs() < 1e-15);
+        assert_eq!(*e, kind.vdw_depth().into_value());
+    }
+    // No charges, so no electrostatics: UFF keeps five components.
+    assert!(system.charges().is_none());
+    assert_eq!(MmPotential::new(system.clone()).component_keys().len(), 5);
+    let masses = system.masses().unwrap().into_value();
+    assert_eq!(masses.len(), topology.atom_count());
+    assert!((masses[1] - 12.011).abs() < 1e-3, "carbon {}", masses[1]);
 }

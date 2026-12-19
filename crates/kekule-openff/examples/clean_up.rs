@@ -2,7 +2,7 @@
 //! molecule fixed.
 //!
 //! ```text
-//! cargo run --release -p kekule-potentials --example clean_up -- ligand.sdf [environment.cif] [--whole]
+//! cargo run --release -p kekule-openff --example clean_up -- ligand.sdf [environment.cif] [--whole]
 //! ```
 //!
 //! The first SDF record must contain explicit hydrogens with 3D coordinates.
@@ -25,10 +25,9 @@ use kekule::structure::Structure;
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
 use kekule::units::{Quantity, CANONICAL_LENGTH_UNIT, NANOMETER};
 use kekule::{mmcif, sdf};
+use kekule_mm::MmPotential;
 use kekule_openff::{ForceField, NaglModel};
-use kekule_potentials::{
-    minimize_scoped_with, openff::OpenFfPotential, MinimizationScope, MinimizeOptions, Potential,
-};
+use kekule_potentials::{minimize_scoped_with, MinimizationScope, MinimizeOptions, Potential};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut paths = Vec::new();
@@ -134,7 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let clock = Instant::now();
     let parameters = force_field.parameterize(molecule.shared_topology(), &nagl)?;
-    let potential = OpenFfPotential::new(&parameters)?;
+    let potential = MmPotential::new(parameters.to_mm_system()?);
     let parameter_time = clock.elapsed();
     let charge: f64 = parameters.charges().value().iter().sum();
     println!("net partial charge: {charge:+.6} e");
@@ -202,10 +201,7 @@ fn bits(position: Quantity<Point3>) -> [u64; 3] {
 }
 
 /// Compares the analytic gradient with central differences.
-fn check_gradient(
-    potential: &OpenFfPotential,
-    structure: &Structure,
-) -> Result<(), Box<dyn Error>> {
+fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), Box<dyn Error>> {
     let analytic = potential.evaluate(structure.as_structure_view())?;
     let h = 1e-6;
     let mut worst: f64 = 0.0;

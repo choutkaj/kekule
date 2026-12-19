@@ -25,6 +25,7 @@ security fixes; older minor versions are not patched.
 | Crate | Supported |
 | --- | --- |
 | `kekule`, `kekule-openff`, `kekule-potentials` | Latest 0.x minor (currently 0.4) |
+| `kekule-uff`, `kekule-mm` | Latest 0.x minor, from their first release |
 | `kekule-openff-ash` (model data only) | Latest release (currently 0.3) |
 
 ## Scope

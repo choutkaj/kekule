@@ -21,8 +21,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Coordinates are read only to choose the axis of trigonal-bipyramidal centers.
-Every hydrogen must be an explicit atom. Energies, gradients and minimization
-live in `kekule-potentials` behind its `uff` feature. The crate documentation
+Every hydrogen must be an explicit atom. With the default `mm` feature,
+`UffParameters::to_mm_system` lowers the parameters to a `kekule-mm` system,
+whose `MmPotential` evaluates energies and gradients for minimization with
+`kekule-potentials`. The crate documentation
 lists where the parameterization departs from RDKit.
 
 The atom typing and the parameter table are ported from RDKit (BSD-3-Clause);

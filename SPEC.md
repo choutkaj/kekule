@@ -1435,11 +1435,13 @@ OFFXML keeps the required checkpoint identity, which parameterization checks
 against the supplied model. The converted Ash model the bundled Rosemary preset
 requires ships as data in the separate `kekule-openff-ash` crate, behind the
 default `ash` feature, so the preset works without external files while the
-main crate stays within the crates.io size limit. Dependents within the
-workspace disable `kekule-openff`'s default features and enable `ash` through
-a feature of their own. Every failure is one typed error with a stable
+main crate stays within the crates.io size limit. A dependent that needs
+neither the Ash model nor the lowering disables `kekule-openff`'s default
+features. Every failure is one typed error with a stable
 kind, the failing molecule definition, and every atom it concerns. Checkpoint
-conversion and the provenance of shipped data live in `tools/openff`.
+conversion and the provenance of shipped data live in `tools/openff`. The
+default `mm` feature lowers a `ParameterizedTopology` to a `kekule-mm`
+system; without it, the crate does not depend on `kekule-mm`.
 
 `kekule-uff` owns UFF atom typing and typed `UffParameters` results keeping
 the caller's `Arc<Topology>`. Like `kekule-openff`, it types a private,
@@ -1453,31 +1455,43 @@ as approximated; only an element without a row fails. Hybridization comes
 from the core's `perception::hybridization`; the crate owns only the
 UFF-specific rules. A failure is one typed
 error naming the molecule definition and every atom it concerns. Parameters
-carry canonical units. The crate is pure Rust.
+carry canonical units. The crate is pure Rust. The default `mm` feature
+lowers `UffParameters` to a `kekule-mm` system.
 
-`kekule-potentials` owns energy evaluation and geometry optimization; the
-foundational crate owns no potential. A prepared `Potential` binds one topology
-layout, does not change during evaluation, and accepts any `StructureView`
-sharing that layout; an independently equal topology is incompatible. Energies
-and gradients are separate result objects in canonical units, not geometry
-properties. The contract is open to potentials in other crates: energy
-components and singular terms are named by validated, namespaced
-`ComponentKey`s and `TermKey`s beside a fixed set of well-known ones, a
-potential declares its component keys and `Capabilities` for its whole life,
-and `Sum` composes potentials of one layout, keying each undecomposed part by
-its label. Buffers and coordinate-dependent caches that repeated evaluations
-reuse live in a caller-owned `Workspace`, never in the potential, and never
-change a result. Backends lower explicit parameters, an OpenFF
-`ParameterizedTopology` or `UffParameters`, into private kernels that use only
-the public contract. Unsupported geometry state, such
-as a periodic cell, is rejected rather than ignored. Gradients are exact and
-never capped. Minimization reads a borrowed view and returns new positions
-without changing chemistry, topology, cell, or properties; fixed atoms keep
-their input coordinates bit for bit, and position restraints add to the
-minimized energy without becoming part of a potential. See the
+`kekule-potentials` owns the evaluation contract and geometry optimization;
+the foundational crate owns no potential, and this crate owns no force field.
+A prepared `Potential` binds one topology layout, does not change during
+evaluation, and accepts any `StructureView` sharing that layout; an
+independently equal topology is incompatible. Energies and gradients are
+separate result objects in canonical units, not geometry properties. The
+contract is open to potentials in other crates: energy components and
+singular terms are named by validated, namespaced `ComponentKey`s and
+`TermKey`s beside a fixed set of well-known ones, a potential declares its
+component keys and `Capabilities` for its whole life, and `Sum` composes
+potentials of one layout, keying each undecomposed part by its label. Buffers
+and coordinate-dependent caches that repeated evaluations reuse live in a
+caller-owned `Workspace`, never in the potential, and never change a result.
+Unsupported geometry state, such as a periodic cell, is rejected rather than
+ignored. Gradients are exact and never capped. Minimization reads a borrowed
+view and returns new positions without changing chemistry, topology, cell, or
+properties; fixed atoms keep their input coordinates bit for bit, and position
+restraints add to the minimized energy without becoming part of a potential.
+The crate depends only on `kekule`. See the
 [potential contract](crates/kekule-potentials/src/lib.rs),
 [keys](crates/kekule-potentials/src/key.rs),
-[sums](crates/kekule-potentials/src/sum.rs),
-[workspaces](crates/kekule-potentials/src/workspace.rs),
-[OpenFF backend](crates/kekule-potentials/src/openff.rs), and
-[UFF backend](crates/kekule-potentials/src/uff.rs).
+[sums](crates/kekule-potentials/src/sum.rs), and
+[workspaces](crates/kekule-potentials/src/workspace.rs).
+
+`kekule-mm` owns classical molecular-mechanics systems and their evaluation.
+An `MmSystem` is a validated, immutable description of one topology
+snapshot's terms, nonbonded parameters, exclusions and scaled pairs,
+constraints, and masses, in canonical units and dense atom indices, keeping
+the caller's `Arc<Topology>`; it knows no force-field rules and holds no rule
+provenance. Force fields lower to it, preserving the order of every term list
+so that provenance stays readable by index in their own results, and
+exporters read it. `MmPotential` prepares a system once and evaluates it
+through the `kekule-potentials` contract with private kernels; it reports
+electrostatics only for a system with charges, and ignores constraints and
+masses. The crate depends on `kekule` and `kekule-potentials` and never, even
+for tests, on a force-field crate. See the
+[system and its evaluation](crates/kekule-mm/src/lib.rs).
