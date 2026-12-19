@@ -27,7 +27,8 @@
 //! conjugation rules, its atom labels, and its special cases for small rings,
 //! trigonal bipyramids, group 6 torsions and group 15 inversions. Typing runs
 //! on a private copy perceived with Kekule's RDKit-like valence, ring,
-//! aromaticity and conjugation models, so it inherits their documented
+//! aromaticity and conjugation models, and reads hybridization from
+//! [`kekule::perception::hybridization`], so it inherits their documented
 //! differences from RDKit. Beyond those, the parameterization differs from
 //! RDKit's force field builder only where this crate chooses:
 //!
