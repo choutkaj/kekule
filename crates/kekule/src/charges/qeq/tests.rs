@@ -104,3 +104,24 @@ fn a_diatomic_of_two_elements_with_one_electronegativity_is_not_symmetric() {
     };
     assert!(difference.abs() < 1e-10, "{difference}");
 }
+
+/// Eight atoms, one lane block of the dot product, whose line search needs
+/// every component of the slope.
+#[test]
+fn eight_atoms_reach_equilibrium() {
+    let hydrogens = [
+        [0.2, 0.5, 0.4],
+        [1.2, 0.2, 0.7],
+        [0.5, 1.3, 1.9],
+        [1.5, 1.1, 0.4],
+        [2.0, 0.1, 1.9],
+        [1.5, 1.5, 1.3],
+        [1.0, 0.1, 1.6],
+    ];
+    let mut atoms: Vec<_> = hydrogens.map(|position| placed(1, position)).into();
+    atoms.insert(3, placed(8, [1.4, 2.0, 0.5]));
+    let charges = equilibrate(&atoms, 2.0).unwrap();
+    for difference in reduced_gradient(&atoms, &repulsions(&atoms), &charges) {
+        assert!(difference.abs() < 1e-10, "{difference}");
+    }
+}

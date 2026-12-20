@@ -296,10 +296,11 @@ fn equilibrate(atoms: &[PlacedAtom], total: f64) -> Option<Vec<f64>> {
     })?;
     let mut gradient = reduced_gradient(atoms, &repulsion, &charges);
     for _ in 0..MAX_STEPS {
-        let mut step: Vec<f64> = gradient.iter().map(|g| -g).collect();
-        factor.solve(&mut step);
-        let slope = dot(&gradient, &step);
-        step.push(-step.iter().sum::<f64>());
+        let mut reduced_step: Vec<f64> = gradient.iter().map(|g| -g).collect();
+        factor.solve(&mut reduced_step);
+        let slope = dot(&gradient, &reduced_step);
+        let mut step = reduced_step.clone();
+        step.push(-reduced_step.iter().sum::<f64>());
         let moved = |scale: f64| -> Vec<f64> {
             charges
                 .iter()
@@ -315,7 +316,7 @@ fn equilibrate(atoms: &[PlacedAtom], total: f64) -> Option<Vec<f64>> {
         (charges, gradient, factor) = (0..MAX_HALVINGS).find_map(|halvings| {
             let trial = moved(0.5_f64.powi(halvings));
             let gradient = reduced_gradient(atoms, &repulsion, &trial);
-            if dot(&gradient, &step).abs() >= slope.abs() {
+            if dot(&gradient, &reduced_step).abs() >= slope.abs() {
                 return None;
             }
             let factor = Cholesky::new(reduced_hessian(atoms, &repulsion, &trial))?;
@@ -490,8 +491,10 @@ impl Cholesky {
     }
 }
 
-/// The dot product, summed in eight lanes so that it vectorizes.
+/// The dot product of vectors of one length, summed in eight lanes so that it
+/// vectorizes.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
+    assert_eq!(a.len(), b.len());
     let (a_chunks, a_tail) = a.as_chunks::<8>();
     let (b_chunks, b_tail) = b.as_chunks::<8>();
     let mut lanes = [0.0; 8];
