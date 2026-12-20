@@ -207,8 +207,9 @@ Currently not accepting contributions.
 
 Bundled third-party code and data keep their own licences, which each crate's
 `license` field declares: `kekule` contains RDKit-derived code
-([BSD-3-Clause](https://github.com/choutkaj/kekule/blob/main/crates/kekule/LICENSE-RDKit))
-and the OpenMM TIP3P water box (MIT); `kekule-nagl` and `kekule-uff`
+([BSD-3-Clause](https://github.com/choutkaj/kekule/blob/main/crates/kekule/LICENSE-RDKit)),
+the OpenMM TIP3P water box (MIT) and cheq's QEq parameters (MIT);
+`kekule-nagl` and `kekule-uff`
 contain RDKit-derived code (BSD-3-Clause); `kekule-nagl` ports
 openff-nagl (MIT); and `kekule-openff`, `kekule-nagl` and `kekule-openff-ash`
 bundle OpenFF data under CC BY 4.0.

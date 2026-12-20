@@ -546,8 +546,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `ChargeError::model` builds one naming no definition);
   `PartialCharges::from_values` and `from_instances`, with one origin per
   instance, run the same checks on charges from elsewhere. A model that
-  transfers charge between molecules, such as QEq over an ion pair, fails
-  the per-instance sum.
+  transfers charge between molecules fails the per-instance sum.
   `diagnostics::Countable::ChargeOrigin` counts origins.
 - `charges::FormalCharges` (`kekule.formal`) and `charges::Gasteiger`
   (`kekule.gasteiger`): Gasteiger-Marsili charges ported from RDKit
@@ -561,6 +560,14 @@ the main branch migrates by the table under "From the SampleSet API".
   RDKit. The model rejects implicit hydrogens. As in RDKit, an atom that formal-charge sharing reaches twice
   breaks charge conservation, which `assign` reports as `ChargeError::Sum`.
   `LICENSE-RDKit` credits the port.
+- `charges::Qeq` (`kekule.qeq`): the charge equilibration of Rappé and
+  Goddard, the model the UFF paper pairs with that force field. It reads
+  coordinates, so `assign_for_structure` runs it, and covers hydrogen to
+  lawrencium with the parameters and conventions of cheq 0.5.1 (MIT, credited
+  in `LICENSE-CHEQ`), whose published charges it reproduces. Each instance is
+  equilibrated on its own, in vacuum, to its formal charge. `QeqError` names
+  atoms without parameters, atoms with implicit hydrogens, and an instance
+  whose energy has no minimum, such as an alkali hydride.
 - The `kekule-nagl` crate: native OpenFF NAGL charges, moved out of
   `kekule-openff`. `NaglModel` (`load`, `ash` with the default `ash`
   feature, `identity`, `elements`, `supports_element`, `assign_charges`)
@@ -585,7 +592,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - `kekule-mm`: `MmSystem::with_electrostatics(charges)` adds vacuum Coulomb
   electrostatics to a system built without charges, keeping its exclusions
   and scaled pairs; `MmSystemError::ElectrostaticsPresent` refuses a system
-  that has charges. UFF with, for example, Gasteiger charges is then the
+  that has charges. UFF with, for example, QEq or Gasteiger charges is then the
   caller's choice, validated against no reference: RDKit's UFF has no
   electrostatics.
 - The `kekule-alpb` crate: the ALPB implicit-water model, with generalized
