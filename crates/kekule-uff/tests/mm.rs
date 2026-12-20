@@ -484,6 +484,34 @@ fn potentials_are_shareable_trait_objects() {
     assert!(result.iterations() > 0);
 }
 
+/// Zinc, which UFF types and Gasteiger has no parameters for.
+#[test]
+fn qeq_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
+    use kekule::charges::{self, Gasteiger, Qeq};
+
+    let topology = kekule::smiles::to_topology("Cl[Zn]Cl.Cl[Zn]Cl").unwrap();
+    assert!(charges::assign(&Gasteiger::default(), Arc::clone(&topology)).is_err());
+    let points = [0.0, 0.4]
+        .iter()
+        .flat_map(|&y| [-0.207, 0.0, 0.207].map(|x| Point3::new(x + y / 2.0, y, 0.0)))
+        .collect::<Vec<_>>();
+    let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+    let structure = Structure::new(topology, positions).unwrap();
+    let view = structure.as_structure_view();
+
+    let q = charges::assign_for_structure(&Qeq, view).unwrap();
+    let system = kekule_uff::parameterize(view)
+        .unwrap()
+        .to_mm_system()
+        .unwrap()
+        .with_electrostatics(q.to_quantity())
+        .unwrap();
+    let energy = MmPotential::new(system).energy(view).unwrap();
+    // Each zinc lies nearest a chlorine of the other molecule.
+    let coulomb = energy.component(&ComponentKey::ELECTROSTATICS).unwrap();
+    assert!(coulomb.into_value() < 0.0);
+}
+
 #[test]
 fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     use kekule::charges::{self, Gasteiger};
