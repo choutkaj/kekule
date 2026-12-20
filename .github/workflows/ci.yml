@@ -70,7 +70,7 @@ jobs:
       - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-uff --no-default-features --no-deps --locked
       - name: Check packaged license copies
         run: |
-          for package in kekule kekule-potentials kekule-mm kekule-nagl kekule-openff kekule-openff-ash kekule-uff; do
+          for package in kekule kekule-potentials kekule-mm kekule-nagl kekule-openff kekule-openff-ash kekule-uff kekule-alpb; do
             cmp LICENSE-APACHE "crates/$package/LICENSE-APACHE"
             cmp LICENSE-MIT "crates/$package/LICENSE-MIT"
           done
@@ -124,7 +124,7 @@ jobs:
       # it is published.
       - uses: obi1kenobi/cargo-semver-checks-action@v2
         with:
-          exclude: kekule-uff,kekule-mm,kekule-nagl
+          exclude: kekule-uff,kekule-mm,kekule-nagl,kekule-alpb
 
   windows:
     name: Windows checks

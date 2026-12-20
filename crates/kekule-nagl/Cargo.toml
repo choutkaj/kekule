@@ -43,7 +43,7 @@ ash = ["dep:kekule-openff-ash", "dep:flate2"]
 kekule.workspace = true
 kekule-openff-ash = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 ndarray = "0.16"
