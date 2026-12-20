@@ -39,7 +39,7 @@
 
 use kekule::math::{Point3, Vector3};
 
-use super::{reset, SINGULAR_DISTANCE};
+use super::{length, reset, SINGULAR_DISTANCE};
 
 /// The parameters of the Born radii, one entry per atom in each list.
 #[derive(Debug, Clone)]
@@ -215,7 +215,7 @@ pub(crate) fn radii(
                 }
                 continue;
             }
-            let r = (x[i] - x[j]).norm();
+            let r = length(x[i] - x[j]);
             if r < SINGULAR_DISTANCE {
                 return Err([i, j]);
             }
@@ -264,7 +264,7 @@ pub(crate) fn chain(
             let (ij, ji) = if kept {
                 (state.pairs[i * n + j], state.pairs[j * n + i])
             } else {
-                let r = d.norm();
+                let r = length(d);
                 let slope = |a: usize, s: usize| {
                     descreening::<true>(r, parameters.reduced[a], parameters.screening[s]).1
                 };

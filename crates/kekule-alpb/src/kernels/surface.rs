@@ -20,6 +20,7 @@ use kekule::math::{Point3, Vector3};
 
 use super::cells::Cells;
 use super::lebedev::LebedevGrid;
+use super::length;
 use super::switch::switch;
 
 /// Partners tested at a time; one branch per block is faster than one each.
@@ -131,7 +132,7 @@ fn atom_area<const GRADIENT: bool>(
     partners.clear();
     cells.partners(i, x, spheres.radius, w, |j| {
         let position = x[j] - x[i];
-        let d = position.norm();
+        let d = length(position);
         let inner = spheres.radius[j] - w;
         partners.push(Partner {
             atom: j,

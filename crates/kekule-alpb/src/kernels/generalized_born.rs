@@ -7,6 +7,8 @@
 
 use kekule::math::{Point3, Vector3};
 
+use super::length;
+
 /// The gradient buffers of [`energy`], added to.
 pub(crate) struct Adjoints<'a> {
     /// `dE/dx` at fixed Born radii, kJ/(mol nm).
@@ -40,7 +42,7 @@ pub(crate) fn energy(
         let mut row_born = -0.5 * q[i] / (born[i] * born[i]);
         for j in i + 1..x.len() {
             let d = x[i] - x[j];
-            let r = d.norm();
+            let r = length(d);
             let a = (born[i] * born[j]).sqrt();
             let t = 1.0 + zeta * r / (16.0 * a);
             let t2 = t * t;
