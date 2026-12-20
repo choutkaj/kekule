@@ -46,9 +46,10 @@ use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 /// # Known limit
 ///
 /// Every molecule instance's charges must sum to that instance's formal
-/// charge. A model that transfers charge between molecules, such as QEq or
+/// charge. A model that transfers charge between molecules, such as
 /// machine-learned charges over an ion pair, fails with [`ChargeError::Sum`]
-/// unless it gives each instance an integer total.
+/// unless it gives each instance an integer total. [`Qeq`](super::Qeq)
+/// equilibrates each instance on its own.
 pub trait ChargeModel {
     /// The model's name, such as `kekule.gasteiger`.
     fn name(&self) -> ChargeModelName;

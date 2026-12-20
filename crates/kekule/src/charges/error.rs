@@ -192,14 +192,7 @@ impl fmt::Display for GasteigerError {
                 let verb = if atoms.len() == 1 { "has" } else { "have" };
                 write!(f, "{} {verb} no Gasteiger parameters.", AtomList(atoms))
             }
-            Self::ImplicitHydrogens { atoms } => {
-                let verb = if atoms.len() == 1 { "has" } else { "have" };
-                write!(
-                    f,
-                    "{} {verb} implicit hydrogens. Add them as explicit atoms.",
-                    AtomList(atoms)
-                )
-            }
+            Self::ImplicitHydrogens { atoms } => write_implicit_hydrogens(f, atoms),
             Self::Perception(_) => f.write_str("Cannot perceive the molecule."),
         }
     }
@@ -215,6 +208,15 @@ impl std::error::Error for GasteigerError {
     }
 }
 
+fn write_implicit_hydrogens(f: &mut fmt::Formatter<'_>, atoms: &[AtomId]) -> fmt::Result {
+    let verb = if atoms.len() == 1 { "has" } else { "have" };
+    write!(
+        f,
+        "{} {verb} implicit hydrogens. Add them as explicit atoms.",
+        AtomList(atoms)
+    )
+}
+
 /// `Atom 3`, or `Atoms 3, 5 and 7`, starting a sentence.
 struct AtomList<'a>(&'a [AtomId]);
 
@@ -228,3 +230,48 @@ impl fmt::Display for AtomList<'_> {
         }
     }
 }
+
+/// Why QEq charges cannot be computed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum QeqError {
+    /// The QEq parameter table, hydrogen to lawrencium, lacks the atoms'
+    /// elements.
+    Unparameterized {
+        /// The atoms, in ID order.
+        atoms: Box<[AtomId]>,
+    },
+    /// Atoms have implicit hydrogens. The [`Qeq`](super::Qeq) model charges
+    /// every hydrogen as an atom with a position; add them with
+    /// [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens)
+    /// or, with coordinates, [`structure::placement`](crate::structure::placement).
+    ImplicitHydrogens {
+        /// The atoms, in ID order.
+        atoms: Box<[AtomId]>,
+    },
+    /// The instance's QEq energy has no minimum at its coordinates. Only a
+    /// molecule with hydrogens can fail so, when one of them draws charge
+    /// without limit: an alkali hydride, a molecule whose hydrogens clash
+    /// with other atoms, or some large polyanions such as RNA.
+    NoEquilibrium {
+        /// The instance.
+        instance: MoleculeInstanceId,
+    },
+}
+
+impl fmt::Display for QeqError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unparameterized { atoms } => {
+                let verb = if atoms.len() == 1 { "has" } else { "have" };
+                write!(f, "{} {verb} no QEq parameters.", AtomList(atoms))
+            }
+            Self::ImplicitHydrogens { atoms } => write_implicit_hydrogens(f, atoms),
+            Self::NoEquilibrium { instance } => {
+                write!(f, "The atoms of {instance} have no equilibrium charges.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for QeqError {}

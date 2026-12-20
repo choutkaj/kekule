@@ -43,7 +43,8 @@ impl UffParameters {
     /// strength, as UFF's 1-4 van der Waals pairs do. This pairing is the
     /// caller's choice and is validated against no reference: RDKit's UFF
     /// has no electrostatics, and the UFF paper pairs the force field with
-    /// QEq charges, not Gasteiger's.
+    /// QEq charges (`kekule::charges::Qeq`), not Gasteiger's. `Qeq` covers
+    /// every element that UFF does; Gasteiger covers 15.
     ///
     /// ```
     /// use kekule::charges::{self, Gasteiger};

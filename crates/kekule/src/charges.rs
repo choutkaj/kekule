@@ -10,9 +10,11 @@
 //!
 //! A [`ChargeModel`] computes charges, and [`assign`] and
 //! [`assign_for_structure`] run one and check its result. Kekule provides
-//! two models: [`FormalCharges`], which gives every atom its formal charge,
-//! and [`Gasteiger`], the iterative equalization of orbital
-//! electronegativity of Gasteiger and Marsili as RDKit implements it.
+//! three models: [`FormalCharges`], which gives every atom its formal charge;
+//! [`Gasteiger`], the iterative equalization of orbital electronegativity of
+//! Gasteiger and Marsili as RDKit implements it, for molecules of 15 mostly
+//! main-group elements; and [`Qeq`], the charge equilibration of Rappé and
+//! Goddard, which reads coordinates and covers hydrogen to lawrencium.
 //! Companion crates implement the trait for theirs, such as the NAGL models
 //! of `kekule-nagl`.
 //!
@@ -42,8 +44,9 @@ mod formal;
 mod gasteiger;
 mod model;
 mod partial;
+mod qeq;
 
-pub use error::{ChargeError, ChargeModelNameError, GasteigerError};
+pub use error::{ChargeError, ChargeModelNameError, GasteigerError, QeqError};
 pub use formal::FormalCharges;
 pub use gasteiger::{gasteiger_charges, Gasteiger, GasteigerCharges, GasteigerOptions};
 pub use model::{
@@ -51,6 +54,7 @@ pub use model::{
     DefinitionCharges,
 };
 pub use partial::{assign, assign_for_structure, PartialCharges, CHARGE_SUM_TOLERANCE};
+pub use qeq::Qeq;
 
 #[cfg(test)]
 mod tests;

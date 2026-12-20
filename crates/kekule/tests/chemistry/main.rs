@@ -14,6 +14,7 @@ mod gasteiger;
 mod hybridization;
 mod hydrogens;
 mod identity;
+mod qeq;
 mod resonance;
 mod sequence_alignment;
 mod stereo_edits;
