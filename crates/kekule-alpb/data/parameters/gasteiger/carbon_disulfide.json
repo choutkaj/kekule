@@ -1,0 +1,110 @@
+{
+  "format": "alpb-ff/parameters",
+  "version": 4,
+  "name": "alpb-ff-gasteiger-carbon_disulfide",
+  "description": "alpb-ff parameters for carbon_disulfide and kekule.gasteiger charges, fitted with alpbff_train from alpb-ff-initial. Elements not in the fit data keep the starting values.",
+  "solvent": "carbon_disulfide",
+  "charge_model": "kekule.gasteiger",
+  "provenance": {
+    "created": "2026-12-21",
+    "method": "fit",
+    "sources": [
+      "fit: alpbff_train fit --solvent carbon_disulfide --charges gasteiger (exact variable-projection fit, alpbff_train.vpfit), code 2f62d1d6945abff3d2daf63329213c896fc1db26",
+      "start: params/alpb-ff-initial.json, born_scale started at 1.25",
+      "fitted: per element H, C, N, O, F, P, S, Cl, Br, I: descreening, surface tension, H-bond strength; globals born_scale, born_offset_nm, probe_radius_nm, energy_shift_kj_per_mol; fixed: radii (D3), dielectric 2.6105 (spec/solvents.json), alpha, zeta, obc, smoothing, grid",
+      "objective: sum_g lambda_g mean-weighted squared residuals + L2 prior toward the start (alpbff_train.fit); lambda_exp 1, lambda_cosmors 1, lambda_xtb 1, lambda_force 1, lambda_ion 1; prior weight 0.01 (chosen on validation); s_c 2 kJ/mol; xtb target False",
+      "selection on validation, final values refitted on train + validation; test data never used",
+      "data: solvents-carbon_disulfide (solvents-carbon_disulfide.jsonl.gz, sha256 29b4c547904f4c11..., lowered from data/prepared/solvents-carbon_disulfide.jsonl.gz): train 2965 molecules, validation 371 molecules, split carbon_disulfide.json"
+    ],
+    "parent": "alpb-ff-initial",
+    "notes": "probe 0 nm; final loss 5.33698 License: under the licenses of the data sources above (docs/DATA.md)."
+  },
+  "globals": {
+    "solvent_dielectric": 2.6105,
+    "alpb_alpha": 0.571412,
+    "p16_zeta": 1.028,
+    "obc": [
+      1.0,
+      0.8,
+      4.85
+    ],
+    "born_scale": 2.4040848980794753,
+    "born_offset_nm": 0.019344835924557484,
+    "probe_radius_nm": 0.0,
+    "sasa_smoothing_nm": 0.03,
+    "lebedev_points": 194,
+    "energy_shift_kj_per_mol": 0.8557269045535407
+  },
+  "elements": {
+    "Br": {
+      "born_radius_nm": 0.16831,
+      "descreening": 0.8168434862231498,
+      "sasa_radius_nm": 0.16831,
+      "surface_tension_kj_per_mol_nm2": -25.097125176217336,
+      "hbond_strength_kj_per_mol_e2": -45.14442952470976
+    },
+    "C": {
+      "born_radius_nm": 0.145515,
+      "descreening": 1.6597795322304325,
+      "sasa_radius_nm": 0.145515,
+      "surface_tension_kj_per_mol_nm2": -36.28535622184397,
+      "hbond_strength_kj_per_mol_e2": 38.879150234778315
+    },
+    "Cl": {
+      "born_radius_nm": 0.15523,
+      "descreening": 1.104086859365942,
+      "sasa_radius_nm": 0.15523,
+      "surface_tension_kj_per_mol_nm2": -17.84498153860742,
+      "hbond_strength_kj_per_mol_e2": -118.42757255305182
+    },
+    "F": {
+      "born_radius_nm": 0.11498,
+      "descreening": 1.0801607573332463,
+      "sasa_radius_nm": 0.11498,
+      "surface_tension_kj_per_mol_nm2": 0.8923891131240475,
+      "hbond_strength_kj_per_mol_e2": -22.467646311212956
+    },
+    "H": {
+      "born_radius_nm": 0.109115,
+      "descreening": 0.5142731948948597,
+      "sasa_radius_nm": 0.109115,
+      "surface_tension_kj_per_mol_nm2": -5.364629090097147,
+      "hbond_strength_kj_per_mol_e2": -31.929409978799033
+    },
+    "I": {
+      "born_radius_nm": 0.1869,
+      "descreening": 0.7768408869837139,
+      "sasa_radius_nm": 0.1869,
+      "surface_tension_kj_per_mol_nm2": -21.384035881191636,
+      "hbond_strength_kj_per_mol_e2": 9.26912357719767
+    },
+    "N": {
+      "born_radius_nm": 0.131125,
+      "descreening": 1.8440638275380008,
+      "sasa_radius_nm": 0.131125,
+      "surface_tension_kj_per_mol_nm2": -24.20398546796901,
+      "hbond_strength_kj_per_mol_e2": -101.06407927501989
+    },
+    "O": {
+      "born_radius_nm": 0.124085,
+      "descreening": 1.923576189758149,
+      "sasa_radius_nm": 0.124085,
+      "surface_tension_kj_per_mol_nm2": -33.37413563168546,
+      "hbond_strength_kj_per_mol_e2": 1.9937063632532348
+    },
+    "P": {
+      "born_radius_nm": 0.175085,
+      "descreening": 0.3105419755260126,
+      "sasa_radius_nm": 0.175085,
+      "surface_tension_kj_per_mol_nm2": -10.036548900386093,
+      "hbond_strength_kj_per_mol_e2": -17.067918815050408
+    },
+    "S": {
+      "born_radius_nm": 0.165535,
+      "descreening": 1.7179456049783055,
+      "sasa_radius_nm": 0.165535,
+      "surface_tension_kj_per_mol_nm2": -31.95823180360379,
+      "hbond_strength_kj_per_mol_e2": -21.174164834571613
+    }
+  }
+}

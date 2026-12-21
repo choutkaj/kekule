@@ -1,0 +1,10 @@
+SPDX-FileCopyrightText: 2026 Jan Choutka
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+data/parameters/gasteiger/water.json is a placeholder, not a fitted set:
+alpb-ff's starting set, params/alpb-ff-initial.json of the alpb-ff
+repository (commit 2f62d1d), with its name, description and charge_model
+changed. It holds literature values only (D3 van der Waals radii, HCT/OBC
+screening factors, the OpenMM GBSA surface tension; see its provenance) and
+is licensed MIT OR Apache-2.0, like the crate's code. The fitted water sets
+replace it.

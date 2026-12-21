@@ -6,12 +6,13 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/kekule-alpb"
-# The bundled parameter sets are CC BY-SA 4.0, like the data they are fitted
-# to; see THIRD_PARTY.md and data/parameters.
-license = "(MIT OR Apache-2.0) AND CC-BY-SA-4.0"
+# The bundled parameter sets keep the licenses of the data they are fitted to
+# (the .license file beside each); see THIRD_PARTY.md. tools/install_parameters.py
+# keeps this line in step with them.
+license = "(MIT OR Apache-2.0) AND CC-BY-4.0"
 keywords.workspace = true
 categories.workspace = true
-description = "ALPB implicit water (generalized Born and surface terms) for Kekule."
+description = "ALPB implicit solvents (generalized Born and surface terms) for Kekule."
 readme = "README.md"
 # Integration tests (tests/) are not shipped.
 include = [

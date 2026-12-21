@@ -1,18 +1,27 @@
 //! Failures to read parameters or to prepare a potential.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use kekule::molecule::AtomId;
+use kekule::molecule::{AtomId, Element};
 use kekule::perception::PerceptionError;
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
 
 use crate::kernels::lebedev;
+use crate::AlpbChargeModel;
 
 /// A parameter file that cannot be read.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum AlpbParametersError {
+    /// The file cannot be read; see the source.
+    Io {
+        /// The file.
+        path: PathBuf,
+        /// The failure to read it.
+        source: Arc<std::io::Error>,
+    },
     /// The text is not JSON, or has a missing, unknown or repeated field or
     /// one of the wrong type; see the source.
     Invalid {
@@ -28,7 +37,8 @@ pub enum AlpbParametersError {
         /// The file's `format`.
         found: Box<str>,
     },
-    /// The file has another version of the format.
+    /// The file has another version of the format. Version 3 keyed the
+    /// values by atom type; version 4 keys them by element.
     UnsupportedVersion {
         /// The file's `version`.
         found: u64,
@@ -40,15 +50,21 @@ pub enum AlpbParametersError {
         /// Its key in the file.
         key: Box<str>,
     },
-    /// An atom type is not an element symbol with qualifiers of letters and
-    /// digits after dots, such as `N.plus`.
-    InvalidAtomType {
-        /// The type's key in the file.
+    /// A key of `elements` is not the symbol of an element, such as `Cl`.
+    InvalidElement {
+        /// The key.
         key: Box<str>,
+    },
+    /// A value that must be positive is 0 or less.
+    NotPositive {
+        /// Its key in the file, such as `elements.C.sasa_radius_nm`.
+        key: Box<str>,
+        /// The value.
+        value: f64,
     },
     /// A value lies outside the range the model is defined for.
     OutOfRange {
-        /// Its key in the file, such as `types.C.ar.born_radius_nm`. The key
+        /// Its key in the file, such as `elements.C.born_radius_nm`. The key
         /// ends in the value's unit, if it has one.
         key: Box<str>,
         /// The value.
@@ -68,6 +84,11 @@ pub enum AlpbParametersError {
 impl fmt::Display for AlpbParametersError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Io { path, .. } => write!(
+                f,
+                "Cannot read the ALPB parameters from \"{}\".",
+                path.display()
+            ),
             Self::Invalid { line, column, .. } => write!(
                 f,
                 "Cannot read the ALPB parameters at line {line}, column {column}."
@@ -76,6 +97,14 @@ impl fmt::Display for AlpbParametersError {
                 f,
                 "The file has the format \"{found}\", not \"alpb-ff/parameters\"."
             ),
+            Self::UnsupportedVersion {
+                found: 3,
+                supported,
+            } => write!(
+                f,
+                "The ALPB parameters have version 3, with values per atom type. Only version \
+                 {supported}, with values per element, is supported."
+            ),
             Self::UnsupportedVersion { found, supported } => write!(
                 f,
                 "The ALPB parameters have version {found}. Only version {supported} is supported."
@@ -83,7 +112,15 @@ impl fmt::Display for AlpbParametersError {
             Self::EmptyText { key } => {
                 write!(f, "\"{key}\" is empty in the ALPB parameters.")
             }
-            Self::InvalidAtomType { key } => write!(f, "\"{key}\" is not an ALPB atom type."),
+            Self::InvalidElement { key } => {
+                write!(
+                    f,
+                    "\"{key}\" in the ALPB parameters is not an element symbol."
+                )
+            }
+            Self::NotPositive { key, value } => {
+                write!(f, "\"{key}\" is {value}. It must be greater than 0.")
+            }
             Self::OutOfRange {
                 key,
                 value,
@@ -109,6 +146,7 @@ impl fmt::Display for AlpbParametersError {
 impl std::error::Error for AlpbParametersError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Io { source, .. } => Some(source.as_ref()),
             Self::Invalid { source, .. } => Some(source.as_ref()),
             _ => None,
         }
@@ -136,12 +174,19 @@ pub enum AlpbError {
         /// The charge model of the parameters.
         parameters: Box<str>,
     },
-    /// No shipped parameter set is for the model that charged an instance.
+    /// No bundled parameter set is for the model that charged an instance.
     NoParameters {
         /// The instance that decided.
         instance: MoleculeInstanceId,
         /// The model of its charges.
         charge_model: Box<str>,
+    },
+    /// No bundled parameter set is for this charge model and solvent.
+    NoBundledSet {
+        /// The charge model asked for.
+        charge_model: AlpbChargeModel,
+        /// The solvent asked for, as given.
+        solvent: Box<str>,
     },
     /// Perceiving a molecule definition failed; see the source.
     Perception {
@@ -158,15 +203,12 @@ pub enum AlpbError {
         /// The atoms with implicit hydrogens, in ID order.
         atoms: Box<[AtomId]>,
     },
-    /// The parameter set lacks a value for an atom's type, and for the types
-    /// it falls back to.
+    /// The parameter set has no values for the element of an atom.
     MissingParameter {
         /// The first such atom.
         atom: InstanceAtomId,
-        /// Its atom type.
-        atom_type: Box<str>,
-        /// The missing value's key in a parameter file.
-        key: &'static str,
+        /// Its element.
+        element: Element,
     },
 }
 
@@ -190,6 +232,14 @@ impl fmt::Display for AlpbError {
                 "There are no ALPB parameters for \"{charge_model}\", the charge model of \
                  {instance}."
             ),
+            Self::NoBundledSet {
+                charge_model,
+                solvent,
+            } => write!(
+                f,
+                "No bundled ALPB parameters are for \"{charge_model}\" charges in the solvent \
+                 \"{solvent}\"."
+            ),
             Self::Perception { definition, .. } => write!(f, "Cannot perceive {definition}."),
             Self::ImplicitHydrogens { definition, atoms } => {
                 match atoms.as_ref() {
@@ -198,14 +248,9 @@ impl fmt::Display for AlpbError {
                 }
                 f.write_str(" implicit hydrogens. Add them as explicit atoms.")
             }
-            Self::MissingParameter {
-                atom,
-                atom_type,
-                key,
-            } => write!(
+            Self::MissingParameter { atom, element } => write!(
                 f,
-                "The ALPB parameters have no \"{key}\" for {atom}, which has the type \
-                 \"{atom_type}\"."
+                "The ALPB parameters have no values for {element}, the element of {atom}."
             ),
         }
     }

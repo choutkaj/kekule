@@ -1,27 +1,36 @@
-//! Parameter sets: the model's constants and its values per atom type.
+//! Parameter sets: the model's constants and the values of each element.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::path::Path;
+use std::sync::Arc;
 
 use kekule::charges::{ChargeOrigin, PartialCharges};
+use kekule::molecule::Element;
 use kekule_nagl::NaglOrigin;
 
 use crate::kernels::lebedev::LebedevGrid;
-use crate::{AlpbError, AlpbParametersError};
+use crate::{AlpbError, AlpbParametersError, AlpbSolvent};
 
+mod bundled;
 mod file;
 
-/// A set of ALPB parameters, fitted for one partial-charge model.
+pub use bundled::AlpbChargeModel;
+
+/// A set of ALPB parameters, fitted for one solvent and one partial-charge
+/// model.
 ///
-/// Two sets ship with the crate: [`AlpbParameters::ash`] for the Ash NAGL
-/// model and [`AlpbParameters::gasteiger`] for Kekule's Gasteiger charges.
-/// [`AlpbParameters::for_charges`] picks the one that fits given charges, and
-/// [`AlpbParameters::from_json`] reads a set fitted for any other model.
+/// The crate ships a set for every pair of an [`AlpbSolvent`] and an
+/// [`AlpbChargeModel`]; [`AlpbParameters::bundled`] gives it.
+/// [`AlpbParameters::for_charges_in`] picks the one that fits given charges,
+/// and [`AlpbParameters::from_json`] and [`AlpbParameters::from_file`] read a
+/// set fitted for any other solvent or charge model.
 ///
 /// Solvation energies depend strongly on the charges, so a set names its
 /// [charge model](Self::charge_model), and
-/// [`AlpbPotential::new`](crate::AlpbPotential::new) checks it.
+/// [`AlpbPotential::new`](crate::AlpbPotential::new) checks it. The model
+/// reads only the solvent's permittivity, which the set holds, so a set is
+/// for exactly one solvent.
 ///
 /// Cloning a set is cheap: clones share its values.
 #[derive(Clone)]
@@ -30,11 +39,26 @@ pub struct AlpbParameters(Arc<Set>);
 struct Set {
     name: String,
     description: Option<String>,
+    solvent: String,
     charge_model: String,
+    status: AlpbSetStatus,
     sources: Vec<String>,
     license: Option<&'static str>,
     globals: Globals,
-    types: BTreeMap<String, TypeValues>,
+    /// The values of each element, by atomic number.
+    elements: BTreeMap<u8, AtomValues>,
+}
+
+/// Whether a parameter set was fitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AlpbSetStatus {
+    /// Fitted to solvation data for its solvent and charge model.
+    Fitted,
+    /// Values from the literature or a starting point, not fitted and not
+    /// validated. The bundled water sets are such placeholders until their
+    /// fits are installed.
+    Unfitted,
 }
 
 /// The model's constants, in nm, kJ/mol and e.
@@ -62,23 +86,8 @@ pub(crate) struct Globals {
     pub(crate) shift: f64,
 }
 
-/// The values of one atom type; an absent one falls back to the next type
-/// along the chain.
-#[derive(Debug, Clone, Copy)]
-struct TypeValues([Option<f64>; FIELDS.len()]);
-
-/// The names of a type's values in a parameter file, in the order of
-/// [`AtomValues`]'s fields.
-const FIELDS: [&str; 5] = [
-    "born_radius_nm",
-    "descreening",
-    "sasa_radius_nm",
-    "surface_tension_kj_per_mol_nm2",
-    "hbond_strength_kj_per_mol_e2",
-];
-
-/// The resolved values of one atom type.
-#[derive(Debug, Clone, Copy)]
+/// The values of one element.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AtomValues {
     /// The intrinsic radius of the Born and shape terms, nm.
     pub(crate) born_radius: f64,
@@ -92,75 +101,80 @@ pub(crate) struct AtomValues {
     pub(crate) hydrogen_bond: f64,
 }
 
-/// A set that ships with the crate.
-struct Bundled {
-    json: &'static str,
-    license: &'static str,
-    set: OnceLock<AlpbParameters>,
-}
-
-impl Bundled {
-    const fn new(json: &'static str, license: &'static str) -> Self {
-        Self {
-            json,
-            license,
-            set: OnceLock::new(),
-        }
-    }
-
-    fn get(&self) -> AlpbParameters {
-        self.set
-            .get_or_init(|| {
-                let set = file::parse(self.json).expect("the bundled parameter sets are valid");
-                AlpbParameters(Arc::new(Set {
-                    license: Some(self.license),
-                    ..set
-                }))
-            })
-            .clone()
-    }
-}
-
-static ASH: Bundled = Bundled::new(
-    include_str!("../data/parameters/ash.json"),
-    include_str!("../data/parameters/ash.json.license"),
-);
-
-static GASTEIGER: Bundled = Bundled::new(
-    include_str!("../data/parameters/gasteiger.json"),
-    include_str!("../data/parameters/gasteiger.json.license"),
-);
-
 impl AlpbParameters {
-    /// The set fitted for the charges of OpenFF's Ash NAGL model,
+    /// The bundled set for `charge_model` and `solvent`.
+    ///
+    /// `solvent` is anything [`AlpbSolvent::find`] takes: the identifier,
+    /// such as `octanol_wet`, the name, or a name xtb uses, such as `woctanol`.
+    ///
+    /// ```
+    /// use kekule_alpb::{AlpbChargeModel, AlpbParameters};
+    ///
+    /// let chloroform = AlpbParameters::bundled(AlpbChargeModel::Ash, "chcl3")?;
+    /// assert_eq!(chloroform.solvent(), "chloroform");
+    /// assert_eq!(chloroform.dielectric(), 4.7113);
+    /// # Ok::<(), kekule_alpb::AlpbError>(())
+    /// ```
+    ///
+    /// Each set has a [license](Self::license) apart from the crate's code.
+    ///
+    /// # Errors
+    ///
+    /// [`AlpbError::NoBundledSet`] if no bundled set is for that pair, as for
+    /// a solvent that is none of [`AlpbSolvent::all`].
+    pub fn bundled(charge_model: AlpbChargeModel, solvent: &str) -> Result<Self, AlpbError> {
+        AlpbSolvent::find(solvent)
+            .and_then(|found| bundled::find(charge_model, found.id()))
+            .map(bundled::Entry::get)
+            .ok_or_else(|| AlpbError::NoBundledSet {
+                charge_model,
+                solvent: solvent.into(),
+            })
+    }
+
+    /// The bundled set for water and the charges of OpenFF's Ash NAGL model,
     /// `kekule_nagl::NaglModel::ash()`, which are also those of the Rosemary
     /// force field.
-    ///
-    /// Licensed under CC BY-SA 4.0; see [`Self::license`].
     pub fn ash() -> Self {
-        ASH.get()
+        Self::water(AlpbChargeModel::Ash)
     }
 
-    /// The set fitted for Kekule's Gasteiger charges with their default
-    /// options, [`kekule::charges::Gasteiger::default`].
-    ///
-    /// Licensed under CC BY-SA 4.0; see [`Self::license`].
+    /// The bundled set for water and Kekule's Gasteiger charges with their
+    /// default options, [`kekule::charges::Gasteiger::default`].
     pub fn gasteiger() -> Self {
-        GASTEIGER.get()
+        Self::water(AlpbChargeModel::Gasteiger)
     }
 
-    /// The shipped set that was fitted for the model of `charges`.
+    fn water(charge_model: AlpbChargeModel) -> Self {
+        bundled::find(charge_model, AlpbSolvent::water().id())
+            .expect("every charge model has a water set")
+            .get()
+    }
+
+    /// The bundled water set that was fitted for the model of `charges`:
+    /// [`Self::for_charges_in`] with water.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::for_charges_in`].
+    pub fn for_charges(charges: &PartialCharges) -> Result<Self, AlpbError> {
+        Self::for_charges_in(charges, AlpbSolvent::water().id())
+    }
+
+    /// The bundled set for `solvent` that was fitted for the model of
+    /// `charges`.
     ///
     /// The first molecule instance with more than one atom decides, because
     /// the charge of a lone atom is the same in every model.
     /// [`AlpbPotential::new`](crate::AlpbPotential::new) then checks all
-    /// instances.
+    /// instances. `solvent` is anything [`AlpbSolvent::find`] takes.
     ///
     /// # Errors
     ///
-    /// [`AlpbError::NoParameters`] if no shipped set is for that model. Read
-    /// a set fitted for it with [`Self::from_json`].
-    pub fn for_charges(charges: &PartialCharges) -> Result<Self, AlpbError> {
+    /// - [`AlpbError::NoParameters`] if no bundled set is for that charge
+    ///   model. Read a set fitted for it with [`Self::from_file`].
+    /// - [`AlpbError::NoBundledSet`] if none is for that solvent.
+    pub fn for_charges_in(charges: &PartialCharges, solvent: &str) -> Result<Self, AlpbError> {
         let mut instances = charges.topology().instances();
         let instance = instances
             .find(|instance| instance.molecule().atom_count() > 1)
@@ -168,24 +182,38 @@ impl AlpbParameters {
             .expect("a topology has at least one instance");
         let origin = &charges.origins()[instance.id().index()];
         let model = charge_model(origin);
-        [Self::ash(), Self::gasteiger()]
-            .into_iter()
-            .find(|set| set.charge_model() == model)
-            .ok_or_else(|| AlpbError::NoParameters {
-                instance: instance.id(),
-                charge_model: model.into(),
-            })
+        let model = AlpbChargeModel::from_name(model).ok_or_else(|| AlpbError::NoParameters {
+            instance: instance.id(),
+            charge_model: model.into(),
+        })?;
+        Self::bundled(model, solvent)
     }
 
-    /// Reads a parameter set in version 3 of the `alpb-ff/parameters` format,
+    /// Reads a parameter set in version 4 of the `alpb-ff/parameters` format,
     /// which the crate's `MODEL.md` describes.
     ///
     /// # Errors
     ///
     /// [`AlpbParametersError`] if the text is not such a file, or a value is
-    /// out of range.
+    /// out of range. A file of version 3, whose values belong to atom types,
+    /// is [`AlpbParametersError::UnsupportedVersion`].
     pub fn from_json(text: &str) -> Result<Self, AlpbParametersError> {
         file::parse(text).map(|set| Self(Arc::new(set)))
+    }
+
+    /// Reads a parameter file as [`Self::from_json`] does.
+    ///
+    /// # Errors
+    ///
+    /// [`AlpbParametersError::Io`] if the file cannot be read, otherwise as
+    /// [`Self::from_json`].
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self, AlpbParametersError> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path).map_err(|error| AlpbParametersError::Io {
+            path: path.into(),
+            source: Arc::new(error),
+        })?;
+        Self::from_json(&text)
     }
 
     /// The name of the set.
@@ -198,6 +226,18 @@ impl AlpbParameters {
         self.0.description.as_deref()
     }
 
+    /// The solvent the set was fitted for, as its file names it: for the
+    /// bundled sets an [identifier](AlpbSolvent::id) such as `octanol_wet`.
+    pub fn solvent(&self) -> &str {
+        &self.0.solvent
+    }
+
+    /// The relative permittivity of the solvent, the only property of the
+    /// solvent that the model reads.
+    pub fn dielectric(&self) -> f64 {
+        self.0.globals.dielectric
+    }
+
     /// The model whose charges the set was fitted for.
     ///
     /// This is the [name](kekule::charges::ChargeModelName) of the charge
@@ -208,18 +248,31 @@ impl AlpbParameters {
         &self.0.charge_model
     }
 
+    /// Whether the set was fitted, as its provenance says.
+    pub fn status(&self) -> AlpbSetStatus {
+        self.0.status
+    }
+
     /// The data and literature the set is based on.
     pub fn sources(&self) -> &[String] {
         &self.0.sources
     }
 
-    /// The license and attribution of a shipped set, or `None` for one read
+    /// The elements the set has values for, by atomic number.
+    pub fn elements(&self) -> impl Iterator<Item = Element> + '_ {
+        self.0
+            .elements
+            .keys()
+            .map(|&z| Element::from_atomic_number(z).expect("keys are elements"))
+    }
+
+    /// The license and attribution of a bundled set, or `None` for one read
     /// from a file.
     ///
-    /// The shipped sets are licensed under CC BY-SA 4.0, apart from the
-    /// crate's code, because they are fitted to data under that license.
-    /// Software that redistributes them keeps this text available to its
-    /// users.
+    /// The bundled sets are licensed apart from the crate's code: fitted
+    /// sets under CC BY 4.0, or CC BY-SA 4.0 if they are fitted to data under
+    /// that license, as this text says. Software that redistributes them
+    /// keeps it available to its users.
     pub fn license(&self) -> Option<&'static str> {
         self.0.license
     }
@@ -228,27 +281,9 @@ impl AlpbParameters {
         &self.0.globals
     }
 
-    /// The values of `atom_type`, each from the first type along
-    /// `H.N.plus`, `H.N`, `H` that has it.
-    ///
-    /// # Errors
-    ///
-    /// The name of the first value that no type along the chain has.
-    pub(crate) fn resolve(&self, atom_type: &str) -> Result<AtomValues, &'static str> {
-        let mut values = [0.0; FIELDS.len()];
-        for (field, value) in values.iter_mut().enumerate() {
-            *value = fallbacks(atom_type)
-                .find_map(|key| self.0.types.get(key)?.0[field])
-                .ok_or(FIELDS[field])?;
-        }
-        let [born_radius, descreening, surface_radius, surface_tension, hydrogen_bond] = values;
-        Ok(AtomValues {
-            born_radius,
-            descreening,
-            surface_radius,
-            surface_tension,
-            hydrogen_bond,
-        })
+    /// The values of `element`, if the set has them.
+    pub(crate) fn values(&self, element: Element) -> Option<AtomValues> {
+        self.0.elements.get(&element.atomic_number()).copied()
     }
 }
 
@@ -256,16 +291,10 @@ impl fmt::Debug for AlpbParameters {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AlpbParameters")
             .field("name", &self.name())
+            .field("solvent", &self.solvent())
             .field("charge_model", &self.charge_model())
             .finish_non_exhaustive()
     }
-}
-
-/// The type itself, then without its last qualifier, down to the element.
-fn fallbacks(atom_type: &str) -> impl Iterator<Item = &str> {
-    std::iter::successors(Some(atom_type), |key| {
-        key.rsplit_once('.').map(|(head, _)| head)
-    })
 }
 
 /// The charge model of `origin`, as [`AlpbParameters::charge_model`] names it.

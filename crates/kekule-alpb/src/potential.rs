@@ -5,11 +5,9 @@ use std::sync::Arc;
 use kekule::charges::PartialCharges;
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
-use kekule::molecule::AtomId;
-use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
-use kekule::perception::PerceptionError;
+use kekule::molecule::{AtomId, Element};
 use kekule::structure::StructureView;
-use kekule::topology::{MoleculeDefinition, Topology, TopologyAtomIndex};
+use kekule::topology::{MoleculeDefinition, Topology};
 use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
 use kekule_potentials::{
     Capabilities, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, Evaluation,
@@ -17,7 +15,7 @@ use kekule_potentials::{
 };
 
 use crate::model::{Gradients, Model, Scratch, TERMS};
-use crate::{parameters, typing, AlpbError, AlpbParameters};
+use crate::{parameters, AlpbError, AlpbParameters};
 
 /// The components in the order of the model's terms.
 static KEYS: [ComponentKey; TERMS] = [
@@ -54,13 +52,14 @@ impl AlpbOptions {
     }
 }
 
-/// The free energy of solvation in implicit water of one charged topology, as
-/// a [`Potential`].
+/// The free energy of solvation in an implicit solvent of one charged
+/// topology, as a [`Potential`].
 ///
 /// The potential binds the topology of its charges and evaluates any
 /// [`StructureView`] sharing it. The energy is the work of moving the solute
-/// at fixed coordinates from vacuum into water; add it to the potential of
-/// the solute in vacuum with [`kekule_potentials::Sum`]. All molecules of the
+/// at fixed coordinates from vacuum into the solvent of its
+/// [parameters](AlpbParameters::solvent); add it to the potential of the
+/// solute in vacuum with [`kekule_potentials::Sum`]. All molecules of the
 /// topology form one solute.
 ///
 /// See the crate documentation for the terms and limits of the model.
@@ -68,7 +67,6 @@ impl AlpbOptions {
 pub struct AlpbPotential {
     topology: Arc<Topology>,
     parameters: AlpbParameters,
-    atom_types: Vec<Arc<str>>,
     model: Model,
 }
 
@@ -87,9 +85,9 @@ impl AlpbPotential {
 
     /// Prepares the solvation model of the topology that `charges` belong to.
     ///
-    /// Atom types come from a private, perceived copy of each molecule
-    /// definition, so the topology needs no installed perception and is not
-    /// changed.
+    /// Each atom takes the values of its element. A private, perceived copy
+    /// of each molecule definition shows whether it has implicit hydrogens,
+    /// so the topology needs no installed perception and is not changed.
     ///
     /// # Errors
     ///
@@ -99,8 +97,8 @@ impl AlpbPotential {
     ///   charge is its formal charge.
     /// - [`AlpbError::Perception`] if a definition cannot be perceived, and
     ///   [`AlpbError::ImplicitHydrogens`] if it has implicit hydrogens.
-    /// - [`AlpbError::MissingParameter`] if `parameters` do not cover an atom,
-    ///   such as one of an element they were not fitted for.
+    /// - [`AlpbError::MissingParameter`] if `parameters` have no values for
+    ///   the element of an atom.
     pub fn new(
         charges: &PartialCharges,
         parameters: &AlpbParameters,
@@ -112,26 +110,19 @@ impl AlpbPotential {
         let topology = charges.shared_topology();
         let definitions = topology
             .definitions()
-            .map(atom_types)
+            .map(elements)
             .collect::<Result<Vec<_>, _>>()?;
-        let mut types = Vec::with_capacity(topology.atom_count());
         let mut values = Vec::with_capacity(topology.atom_count());
         for &atom in topology.atom_ids() {
             let definition = topology
                 .instance(atom.instance())
                 .expect("a topology's atoms belong to its instances")
                 .definition_id();
-            let atom_type = &definitions[definition.index()][atom.atom().index()];
-            let resolved =
-                parameters
-                    .resolve(atom_type)
-                    .map_err(|key| AlpbError::MissingParameter {
-                        atom,
-                        atom_type: atom_type.as_ref().into(),
-                        key,
-                    })?;
-            types.push(Arc::clone(atom_type));
-            values.push(resolved);
+            let element = definitions[definition.index()][atom.atom().index()];
+            let found = parameters
+                .values(element)
+                .ok_or(AlpbError::MissingParameter { atom, element })?;
+            values.push(found);
         }
         let model = Model::new(
             charges.to_quantity().into_value(),
@@ -141,7 +132,6 @@ impl AlpbPotential {
         Ok(Self {
             topology,
             parameters: parameters.clone(),
-            atom_types: types,
             model,
         })
     }
@@ -154,15 +144,6 @@ impl AlpbPotential {
     /// Clones the handle to the bound snapshot, without copying topology data.
     pub fn shared_topology(&self) -> Arc<Topology> {
         Arc::clone(&self.topology)
-    }
-
-    /// The atom type given to the atom at a dense index, such as `N.plus`, or
-    /// `None` past the last atom.
-    ///
-    /// The crate's `MODEL.md` lists the types. The parameters may lack a type
-    /// and supply the values of one it falls back to.
-    pub fn atom_type_at(&self, index: TopologyAtomIndex) -> Option<&str> {
-        self.atom_types.get(index.index()).map(AsRef::as_ref)
     }
 
     /// Evaluates every component's energy and gradient separately.
@@ -300,8 +281,9 @@ fn check_charge_model(
     Ok(())
 }
 
-/// The type of every atom of a definition, by atom ID.
-fn atom_types(definition: &MoleculeDefinition) -> Result<Vec<Arc<str>>, AlpbError> {
+/// The element of every atom of a definition, by atom ID, which must have no
+/// implicit hydrogens.
+fn elements(definition: &MoleculeDefinition) -> Result<Vec<Element>, AlpbError> {
     let perception = |error| AlpbError::Perception {
         definition: definition.id(),
         source: Box::new(error),
@@ -318,8 +300,5 @@ fn atom_types(definition: &MoleculeDefinition) -> Result<Vec<Arc<str>>, AlpbErro
             atoms: implicit.into_boxed_slice(),
         });
     }
-    let options = AromaticityOptions::for_molecule(&molecule);
-    perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, options)
-        .map_err(|error| perception(PerceptionError::Aromaticity(error)))?;
-    Ok(typing::atom_types(&molecule))
+    Ok(molecule.atoms().map(|(_, atom)| atom.element()).collect())
 }

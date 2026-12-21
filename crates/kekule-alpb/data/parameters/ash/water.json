@@ -1,0 +1,107 @@
+{
+  "format": "alpb-ff/parameters",
+  "version": 4,
+  "name": "placeholder-ash-water",
+  "description": "PLACEHOLDER, NOT FITTED: alpb-ff's starting set alpb-ff-initial (literature values for water) standing in for the fitted water set of this charge model, with charge_model set to 'openff-gnn-am1bcc-1.0.0'. Starting values of the alpb-ff fits for H, C, N, O, F, P, S, Cl, Br and I in water, from the literature: D3 van der Waals radii as Born and SASA radii, HCT/OBC screening factors and the OpenMM GBSA surface tension. Not fitted and not a validated model.",
+  "solvent": "water",
+  "charge_model": "openff-gnn-am1bcc-1.0.0",
+  "provenance": {
+    "created": "2026-12-20",
+    "method": "literature",
+    "sources": [
+      "Born and SASA radii: D3 van der Waals radii, half the homonuclear pair radii of Grimme, Antony, Ehrlich, Krieg, J. Chem. Phys. 132, 154104 (2010), as tabulated in mctc-lib src/mctc/data/vdwrad.f90 (revision f73f46a, Apache-2.0); spec/constants.json d3_vdw_radius",
+      "Descreening factors: HCT/OBC screening parameters (Hawkins, Cramer, Truhlar, J. Phys. Chem. 100, 19824 (1996)), the OpenMM customgbforces.py defaults; Cl, Br and I take OpenMM's default 0.8",
+      "Surface tension: 0.0054 kcal/mol/A^2 = 2.25936 kJ/mol/nm^2, the OpenMM GBSA surface-area default, with the 1.4 A probe",
+      "ALPB and P16: Sigalov, Fenley, Onufriev 2006; Lange and Herbert 2012; Ehlert et al. 2021; OBC-II: Onufriev, Bashford, Case 2004"
+    ],
+    "notes": "No values were taken from xtb or tblite parameter tables. H-bond strengths and the energy shift are 0 until fitted. See params/README.md."
+  },
+  "globals": {
+    "solvent_dielectric": 78.5,
+    "alpb_alpha": 0.571412,
+    "p16_zeta": 1.028,
+    "obc": [
+      1.0,
+      0.8,
+      4.85
+    ],
+    "born_scale": 1.0,
+    "born_offset_nm": 0.009,
+    "probe_radius_nm": 0.14,
+    "sasa_smoothing_nm": 0.03,
+    "lebedev_points": 194,
+    "energy_shift_kj_per_mol": 0.0
+  },
+  "elements": {
+    "Br": {
+      "born_radius_nm": 0.16831,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.16831,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "C": {
+      "born_radius_nm": 0.145515,
+      "descreening": 0.72,
+      "sasa_radius_nm": 0.145515,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "Cl": {
+      "born_radius_nm": 0.15523,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.15523,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "F": {
+      "born_radius_nm": 0.11498,
+      "descreening": 0.88,
+      "sasa_radius_nm": 0.11498,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "H": {
+      "born_radius_nm": 0.109115,
+      "descreening": 0.85,
+      "sasa_radius_nm": 0.109115,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "I": {
+      "born_radius_nm": 0.1869,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.1869,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "N": {
+      "born_radius_nm": 0.131125,
+      "descreening": 0.79,
+      "sasa_radius_nm": 0.131125,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "O": {
+      "born_radius_nm": 0.124085,
+      "descreening": 0.85,
+      "sasa_radius_nm": 0.124085,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "P": {
+      "born_radius_nm": 0.175085,
+      "descreening": 0.86,
+      "sasa_radius_nm": 0.175085,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    },
+    "S": {
+      "born_radius_nm": 0.165535,
+      "descreening": 0.96,
+      "sasa_radius_nm": 0.165535,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "hbond_strength_kj_per_mol_e2": 0.0
+    }
+  }
+}
