@@ -2,8 +2,9 @@
 
 Units are nm, kJ/mol and e throughout. Atoms are indexed by `i` and `j`, `x_i`
 is a position and `r` the distance of a pair. The model is the one the
-parameter sets were fitted with; changing an equation or a typing rule
-invalidates them.
+parameter sets were fitted with, version 3 of the specification of
+[alpb-ff](https://github.com/choutkaj/alpb-ff) (its `docs/MODEL.md`), whose
+fitting code made the sets; changing an equation invalidates them.
 
 ## Energy
 
@@ -83,74 +84,74 @@ With `eps = 78.5`, `alpha = 0.571412`, `zeta = 1.028`, `c = 1`, `o = 0.009`,
 
 An isolated sphere with `P = 0.31` and `w = 0.03` has the area 1.20989016275.
 
-## Atom types
+## Parameters per element
 
-Types follow from elements, bonds, formal charges and aromaticity; nothing is
-assigned by hand. Aromatic bonds are those of Kekule's MDL model, in which the
-five-membered rings of pyrrole, furan, imidazole or indole are not aromatic.
-An aromatic bond is neither double nor triple, and neither is a bond of an order
-other than 2 or 3. For each atom, the first rule that applies decides.
+Every atom takes the five values of its element: the intrinsic radius `R_i`,
+the descreening factor `s_i`, the surface radius `rho_i`, the surface tension
+`gamma_i` and the hydrogen-bond strength `h_i`. Nothing else decides them:
+no bond, formal charge, aromaticity or hybridization enters, apart from what
+the partial charges carry. A set without the element of an atom cannot
+prepare a potential for it (`AlpbError::MissingParameter`, which names the
+atom and the element). The other constants of the equations are globals of
+the set.
 
-| Element | Type | Rule |
-| --- | --- | --- |
-| H | `H.C`, `H.N`, `H.O`, `H.S` | Bonded to one atom, which is C, N, O or S |
-| | `H` | Otherwise |
-| C | `C.ar` | Has an aromatic bond |
-| | `C` | Otherwise |
-| N | `N.plus` | Formal charge +1, or shares such a charge (below) |
-| | `N.minus.am` | Formal charge -1, and bonded to a C or S with a double bond to a terminal O |
-| | `N.minus` | Formal charge -1 |
-| | `N.sp1` | Has a triple bond |
-| | `N.ar` | Has an aromatic bond |
-| | `N.dbl` | Has a double bond |
-| | `N.conj` | A neighbor has an aromatic, double or triple bond |
-| | `N` | Otherwise |
-| O | `O.minus.zw` | Terminal, carries or shares a charge -1 (below), on an atom of charge +1 |
-| | `O.minus.loc` | Terminal, charge -1, on a neutral atom without another terminal O that is charged -1 or doubly bonded |
-| | `O.minus` | Terminal, carries or shares a charge -1 |
-| | `O.dbl.am` | Terminal, neutral, double bond to a C or S that is bonded to an N of charge -1 |
-| | `O.dbl` | Terminal, double bond |
-| | `O.oh` | Neutral, bonded to H |
-| | `O` | Otherwise |
-| Other | Symbol, such as `Cl` | |
+The bundled sets keep `R_i = rho_i`, the D3 van der Waals radius of the
+element (Grimme et al., J. Chem. Phys. 132, 154104 (2010)), and fit, per
+solvent and charge model, `s_i`, `gamma_i` and `h_i` of every element and the
+globals `c`, `o`, `p` and `E_shift`, as xTB does (Ehlert et al. 2021). The
+code reads all values from the file.
 
-- A nitrogen shares a positive charge when it is neutral, has no double or
-  triple bond, is not a two-connected aromatic atom, and is bonded to a carbon
-  that has a double or aromatic bond to another nitrogen of charge +1. All
-  nitrogens of amidinium, guanidinium and imidazolium are thus `N.plus`.
-- A terminal oxygen has one bond. It shares a negative charge when it is
-  neutral, doubly bonded, and its neighbor has another terminal oxygen of
-  charge -1. All oxygens of a carboxylate or sulfonate are thus `O.minus`, and
-  both of a nitro group `O.minus.zw`, whichever way they are drawn.
-- Atoms other than H and N with a formal charge of exactly +1 or -1 get `.plus`
-  or `.minus` at the end of their type, unless it has one already: `C.minus`,
-  `O.plus`, `S.minus`, `Cl.minus`.
-- A hydrogen bonded to a C, N, O or S whose type contains `.plus` or `.minus`
-  takes that part and what follows: `H.N.plus`, `H.N.minus.am`,
-  `H.O.minus.loc`.
+## Solvents
 
-A parameter set need not know every type. Each value comes from the first entry
-that has it, along the type and its shortened forms: `H.N.plus`, `H.N`, `H`.
+A set belongs to one solvent, and the model reads only its permittivity
+`eps`, a global of the set. The bundled sets cover the 25 solvents of xtb's
+ALPB model, `AlpbSolvent::all`, each with its permittivity at 298 K from
+alpb-ff's `spec/solvents.json`. `AlpbSolvent::find` takes the identifier, the
+name or a name xtb uses:
 
-| Molecule | Types |
-| --- | --- |
-| `O` | `O.oh`, `H.O` |
-| `CC(=O)[O-]` | `C`, `C`, `O.minus`, `O.minus`, `H.C` |
-| `CC(=O)NC` | `C`, `C`, `O.dbl`, `N.conj`, `C`, `H.N`, `H.C` |
-| `C[NH3+]` | `C`, `N.plus`, `H.N.plus`, `H.C` |
-| `c1ccccc1[O-]` | `C.ar`, `O.minus.loc`, `H.C` |
-| `C[N+](=O)[O-]` | `C`, `N.plus`, `O.minus.zw`, `O.minus.zw`, `H.C` |
-| `[nH]1cncc1` | `N.conj`, `C`, `N.dbl`, `C`, `C`, `H.N`, `H.C` |
+| Identifier | Name | xtb names | `eps` |
+| --- | --- | --- | --- |
+| `acetone` | acetone | `acetone` | 20.493 |
+| `acetonitrile` | acetonitrile | `acetonitrile` | 35.688 |
+| `aniline` | aniline | `aniline` | 6.8882 |
+| `benzaldehyde` | benzaldehyde | `benzaldehyde` | 18.22 |
+| `benzene` | benzene | `benzene` | 2.2706 |
+| `dichloromethane` | dichloromethane | `ch2cl2`, `dichloromethane` | 8.93 |
+| `chloroform` | chloroform | `chcl3`, `chloroform` | 4.7113 |
+| `carbon_disulfide` | carbon disulfide | `cs2`, `carbondisulfide` | 2.6105 |
+| `dioxane` | 1,4-dioxane | `dioxane` | 2.2099 |
+| `dmf` | N,N-dimethylformamide | `dmf`, `dimethylformamide` | 37.219 |
+| `dmso` | dimethyl sulfoxide | `dmso`, `dimethylsulfoxide` | 46.826 |
+| `ethanol` | ethanol | `ethanol` | 24.852 |
+| `ether` | diethyl ether | `ether`, `diethylether` | 4.24 |
+| `ethyl_acetate` | ethyl acetate | `ethylacetate` | 5.9867 |
+| `furan` | furan | `furan`, `furane` | 2.94 |
+| `hexadecane` | n-hexadecane | `hexadecane` | 2.0402 |
+| `hexane` | n-hexane | `hexane`, `n-hexane` | 1.8819 |
+| `methanol` | methanol | `methanol` | 32.613 |
+| `nitromethane` | nitromethane | `nitromethane` | 36.562 |
+| `octanol` | 1-octanol | `octanol` | 9.8629 |
+| `octanol_wet` | water-saturated 1-octanol | `woctanol`, `octanol(wet)` | 9.8629 |
+| `phenol` | phenol | `phenol` | 12.4 |
+| `toluene` | toluene | `toluene` | 2.3741 |
+| `thf` | tetrahydrofuran | `thf`, `tetrahydrofuran` | 7.4257 |
+| `water` | water | `water`, `h2o` | 78.5 |
+
+Water-saturated 1-octanol has no measured permittivity; that of dry 1-octanol
+stands in. Phenol's is that of the supercooled liquid at 303 K.
 
 ## Parameter files
 
-A set is a JSON object. Unknown and repeated fields are errors.
+A set is a JSON object, version 4 of alpb-ff's `alpb-ff/parameters` format.
+Unknown, missing and repeated fields are errors. Files of version 3, which
+held values per atom type, are rejected as such.
 
 ```json
 {
   "format": "alpb-ff/parameters",
-  "version": 3,
+  "version": 4,
   "name": "example",
+  "solvent": "water",
   "charge_model": "kekule.gasteiger",
   "provenance": {"created": "2026-12-20", "method": "literature", "sources": ["..."]},
   "globals": {
@@ -159,30 +160,33 @@ A set is a JSON object. Unknown and repeated fields are errors.
     "probe_radius_nm": 0.14, "sasa_smoothing_nm": 0.03, "lebedev_points": 194,
     "energy_shift_kj_per_mol": 0.0
   },
-  "types": {
-    "C": {"born_radius_nm": 0.17, "descreening": 0.72, "sasa_radius_nm": 0.17,
-          "surface_tension_kj_per_mol_nm2": 2.3, "hbond_strength_kj_per_mol_e2": 0.0},
-    "H": {"born_radius_nm": 0.12, "descreening": 0.85, "sasa_radius_nm": 0.12,
-          "surface_tension_kj_per_mol_nm2": 2.3, "hbond_strength_kj_per_mol_e2": 0.0},
-    "H.N": {"born_radius_nm": 0.13}
+  "elements": {
+    "C": {"born_radius_nm": 0.145515, "descreening": 0.72, "sasa_radius_nm": 0.145515,
+          "surface_tension_kj_per_mol_nm2": 2.25936, "hbond_strength_kj_per_mol_e2": 0.0},
+    "H": {"born_radius_nm": 0.109115, "descreening": 0.85, "sasa_radius_nm": 0.109115,
+          "surface_tension_kj_per_mol_nm2": 2.25936, "hbond_strength_kj_per_mol_e2": 0.0}
   }
 }
 ```
 
-`charge_model` is the name of the model in the charges' `ChargeOrigin`, such as
-`kekule.gasteiger`. NAGL models share one name, so a set for one of them gives
-its model file without `.pt`, such as `openff-gnn-am1bcc-1.0.0`. The set may have
-a `description`, `provenance` may have a `parent` and `notes`, and a type a
-`source`. `energy_shift_kj_per_mol` is 0 when absent. A type is an element symbol
-with any qualifiers of letters and digits after dots; one that no rule above
-gives is never used.
+`solvent` names the solvent, for the bundled sets by its identifier above;
+any other text is accepted for a set read from a file, and only
+`solvent_dielectric` enters the model. `charge_model` is the name of the
+model in the charges' `ChargeOrigin`, such as `kekule.gasteiger`. NAGL models
+share one name, so a set for one of them gives its model file without `.pt`,
+such as `openff-gnn-am1bcc-1.0.0`. The keys of `elements` are element symbols
+with their usual capitals, such as `Cl`; each element has all five values
+and may have a `source`. The set may have a `description`, `provenance` may
+have a `parent` and `notes`, and `energy_shift_kj_per_mol` is 0 when absent.
+A set whose `provenance.method` is `fit` is fitted (`AlpbSetStatus::Fitted`);
+any other is not.
 
 | Value | Symbol | Range |
 | --- | --- | --- |
 | `solvent_dielectric` | `eps` | 1 to 10000 |
 | `alpb_alpha` | `alpha` | 0 to 10 |
-| `p16_zeta` | `zeta` | 0 to 100 |
-| `obc` | `alpha_o`, `beta_o`, `gamma_o` | 0 to 100; -100 to `2 sqrt(alpha_o gamma_o)`; 0 to 100 |
+| `p16_zeta` | `zeta` | above 0, to 100 |
+| `obc` | `alpha_o`, `beta_o`, `gamma_o` | 0 to 100; -100 to 100 and at most `2 sqrt(alpha_o gamma_o)`; 0 to 100 |
 | `born_scale` | `c` | 0.1 to 10 |
 | `born_offset_nm` | `o` | 0.0001 to 1 |
 | `probe_radius_nm` | `p` | 0 to 1 |
@@ -191,31 +195,55 @@ gives is never used.
 | `energy_shift_kj_per_mol` | `E_shift` | -10000 to 10000 |
 | `born_radius_nm` | `R_i` | `o + 0.001` to 1 |
 | `descreening` | `s_i` | 0 to 100 |
-| `sasa_radius_nm` | `rho_i` | `w + 0.001 - p`, but at least 0, to 1 |
+| `sasa_radius_nm` | `rho_i` | above 0 and at least `w + 0.001 - p`, to 1 |
 | `surface_tension_kj_per_mol_nm2` | `gamma_i` | -1000 to 1000 |
 | `hbond_strength_kj_per_mol_e2` | `h_i` | -10000 to 10000 |
 
 Within these ranges, energies and gradients are finite for all distinct atoms at
 molecular distances.
 
-## Accuracy
+## Bundled sets
 
-Errors on molecules that the fits did not see, each set with its own charges:
+The crate ships one set per solvent and charge model, 50 in all, as
+`data/parameters/<charges>/<solvent>.json`, where `<charges>` is `ash`
+(`AlpbChargeModel::Ash`, `openff-gnn-am1bcc-1.0.0`) or `gasteiger`
+(`AlpbChargeModel::Gasteiger`, `kekule.gasteiger`). The `.license` file
+beside each names its license and the data it was fitted to;
+`AlpbParameters::license` returns it.
 
-| Test data | Measure | Ash | Gasteiger |
-| --- | --- | --- | --- |
-| FreeSolv, 128 molecules | mean absolute error, kJ/mol | 3.8 | 5.3 |
-| FlexiSol, 290 drug-like molecules | mean absolute error, kJ/mol | 8.7 | 11.1 |
-| Ions, 764, nearly all anions | mean absolute error, kJ/mol | 19.7 | 25.3 |
-| Mean solvent forces, 1,000 molecules | relative root-mean-square error | 0.34 | 0.64 |
-| Mean solvent forces, 1,000 molecules | size along the reference | 0.80 | 0.49 |
+For now:
 
-Prefer Ash charges where they are available, above all for minimization and
-dynamics: with Gasteiger charges the solvent forces are about half as large as
-the reference forces. Charges of one model with the set of another are much
-worse. Gasteiger charges with the Ash set give 13.9, 22.6 and 51.9 kJ/mol and a
-force error of 0.84.
+- The 48 sets of the solvents other than water are provisional fits of
+  alpb-ff (fit runs of 2026-12-21 at its commit 2f62d1d), to be replaced by
+  its final sets. They are fitted to solvation free energies in the solvent:
+  measured and COSMO-RS values of SolProp v1.2, and for DMSO, acetonitrile,
+  methanol, DMF and ethanol also ion solvation free energies (DISSOLVE,
+  DISSOLVE2-ANIONS). Benzaldehyde, furan, phenol and water-saturated octanol
+  have no such data; their sets are fitted to GFN2-xTB/ALPB values that
+  alpb-ff computed with tblite for the solutes of 1-octanol, so they follow
+  xtb's model rather than experiment. All 48 are licensed CC BY 4.0.
+- The two water sets are placeholders, not fits (`AlpbSetStatus::Unfitted`):
+  alpb-ff's starting set `alpb-ff-initial` of literature values (D3 radii,
+  HCT/OBC descreening factors, the OpenMM GBSA surface tension, no hydrogen
+  bonds and no shift), under the license of the code. The fitted water sets,
+  which use mean solvent forces under CC BY-SA 4.0, replace them.
 
-The reference energies are experimental, except those of most anions, which are
-computed. The reference forces are averages over explicit-water simulations. Ion
-energies assume a hydration free energy of the proton of -265.9 kcal/mol.
+On held-out test molecules, the provisional sets for Ash charges have mean
+absolute errors of 1.3 to 5.9 kJ/mol against measured values (4 to 40
+molecules per solvent) and 2.2 to 5.8 kJ/mol against COSMO-RS values, and 10
+to 51 kJ/mol on ions; the Gasteiger sets are similar, except in octanol (9.2
+kJ/mol against COSMO-RS). The sets fitted to xtb reproduce it to 2.0 to 6.0
+kJ/mol. Use charges of the set's own model: charges of one model with the set
+of another are much worse.
+
+`tools/install_parameters.py` installs new sets from alpb-ff. From the
+repository root, the final sets (`params/<charges>/<solvent>.json` of alpb-ff)
+are installed with
+
+```text
+python crates/kekule-alpb/tools/install_parameters.py <alpb-ff>/params --require-all
+```
+
+It copies the files, checks their format, solvent and charge model, writes
+each `.license` file from the data sources the set's provenance names, and
+sets the crate's `license` field to match.
