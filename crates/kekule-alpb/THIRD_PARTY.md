@@ -24,20 +24,21 @@ files from the provenance of each set.
   DMF and ethanol, ion solvation free energies of DISSOLVE v1 (Nevolianis et
   al., Fluid Phase Equilib. (2023), doi:10.22000/883) and DISSOLVE2-ANIONS
   data v2a (Nevolianis, Zheng et al., J. Am. Chem. Soc. 147, 30626 (2025),
-  doi:10.5281/zenodo.15604045). They are provisional fits.
+  doi:10.5281/zenodo.15604045).
 - The sets of benzaldehyde, furan, phenol and water-saturated octanol, for
   which SolProp has no data, are fitted to GFN2-xTB/ALPB solvation free
   energies that alpb-ff computed with tblite 0.7.0 (LGPL-3.0), linked as a
   library at run time, for the solutes of 1-octanol in SolProp. Only the
   program's outputs were used, as fitting targets; no code or parameter table
   of xtb or tblite was copied. Their `.license` files say so.
-- The two water sets are, for now, placeholders: alpb-ff's starting set
-  `params/alpb-ff-initial.json` of literature values (D3 van der Waals radii
-  of mctc-lib, Apache-2.0; HCT/OBC screening factors and the GBSA surface
-  tension of OpenMM), licensed MIT OR Apache-2.0 like the code. The fitted
-  water sets will be CC BY-SA 4.0, because they are fitted to the mean
-  solvent forces of P. Katzberger and S. Riniker (doi:10.3929/ethz-b-000667722,
-  CC BY-SA 4.0), besides FreeSolv and aqueous ion data under CC BY 4.0.
+- The two water sets are licensed under the
+  [Creative Commons Attribution-ShareAlike 4.0 International License](https://creativecommons.org/licenses/by-sa/4.0/)
+  (CC BY-SA 4.0), because they are fitted to the mean solvent forces of
+  P. Katzberger and S. Riniker (Chem. Sci. 2024, doi:10.1039/D4SC02432J;
+  data doi:10.3929/ethz-b-000667722, CC BY-SA 4.0), besides SolProp v1.2,
+  FreeSolv v0.52 and the aqueous ion data of IonSolv-Aq, DISSOLVE and
+  DISSOLVE2-ANIONS, all under CC BY 4.0. Their `.license` files list every
+  source.
 
 ## Model
 

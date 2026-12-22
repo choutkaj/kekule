@@ -1,10 +1,47 @@
 SPDX-FileCopyrightText: 2026 Jan Choutka
-SPDX-License-Identifier: MIT OR Apache-2.0
+SPDX-License-Identifier: CC-BY-SA-4.0
 
-data/parameters/gasteiger/water.json is a placeholder, not a fitted set:
-alpb-ff's starting set, params/alpb-ff-initial.json of the alpb-ff
-repository (commit 2f62d1d), with its name, description and charge_model
-changed. It holds literature values only (D3 van der Waals radii, HCT/OBC
-screening factors, the OpenMM GBSA surface tension; see its provenance) and
-is licensed MIT OR Apache-2.0, like the crate's code. The fitted water sets
-replace it.
+data/parameters/gasteiger/water.json is licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International License, CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/), because one of the data
+below is under that license (ShareAlike). It is not covered by the MIT OR
+Apache-2.0 license of the crate's code. It is a copy of
+params/gasteiger/water.json of the alpb-ff repository (commit c670ad9).
+
+The set is fitted for the solvent 'water' and the charge model
+'kekule.gasteiger'. It contains fitted model parameters only; it contains
+none of the data it was fitted to, which are:
+
+- Ion solvation free energies: IonSolv-Aq v1.0, J. W. Zheng, W. H. Green, J.
+  Phys. Chem. A 127, 10268 (2023); Zenodo doi:10.5281/zenodo.10081239;
+  licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Values
+  converted to one proton scale and to kJ/mol.
+- Ion solvation free energies: DISSOLVE v1, Nevolianis et al., Fluid Phase
+  Equilib. (2023), doi:10.1016/j.fluid.2023.113801; RADAR4Chem
+  doi:10.22000/883; licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Values converted to one
+  proton scale and to kJ/mol.
+- Ion solvation free energies: DISSOLVE2-ANIONS data v2a, Nevolianis, Zheng
+  et al., J. Am. Chem. Soc. 147, 30626 (2025); Zenodo
+  doi:10.5281/zenodo.15604045; licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Values converted to one
+  proton scale and to kJ/mol.
+- Mean solvent forces: P. Katzberger and S. Riniker, dataset in the ETH
+  Zurich Research Collection, doi:10.3929/ethz-b-000667722, licensed CC
+  BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); paper: P.
+  Katzberger, S. Riniker, Chem. Sci. (2024), doi:10.1039/D4SC02432J. Used
+  with the partial charges replaced by those of the set's charge model.
+- Solvation free energies in the solvent: SolProp v1.2, F. H. Vermeire, Y.
+  Chung, W. H. Green, J. Am. Chem. Soc. 144, 10785 (2022),
+  doi:10.1021/jacs.2c01768; F. H. Vermeire, W. H. Green, Chem. Eng. J. 418,
+  129307 (2021), doi:10.1016/j.cej.2021.129307; data
+  doi:10.5281/zenodo.5970538; licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Used: the experimental
+  values of CombiSolv-Exp and the COSMO-RS values of CombiSolv-QM, converted
+  from kcal/mol to kJ/mol, filtered and averaged per solute.
+
+The fit started from alpb-ff's params/alpb-ff-initial.json (literature
+values, MIT OR Apache-2.0). The provenance in the JSON file lists every
+source and the fit's settings. The licensors of the data above do not
+endorse this parameter set. It is provided as is, without warranties of any
+kind.

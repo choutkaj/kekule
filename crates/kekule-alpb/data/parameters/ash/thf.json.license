@@ -5,9 +5,8 @@ data/parameters/ash/thf.json is licensed under the Creative Commons
 Attribution 4.0 International License, CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/), the license of the data
 below. It is not covered by the MIT OR Apache-2.0 license of the crate's
-code. It is a copy of runs/solvents/v3/ash/thf/params.json, an uncommitted
-file in the alpb-ff repository (at commit 2f62d1d). It is a provisional fit,
-to be replaced by the final set.
+code. It is a copy of params/ash/thf.json of the alpb-ff repository (commit
+c670ad9).
 
 The set is fitted for the solvent 'thf' and the charge model
 'openff-gnn-am1bcc-1.0.0'. It contains fitted model parameters only; it

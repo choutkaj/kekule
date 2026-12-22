@@ -65,9 +65,8 @@
 //! charge model or solvent, fit a set and read it with
 //! [`AlpbParameters::from_file`].
 //!
-//! The bundled water sets are, for now, unfitted placeholders
-//! ([`AlpbSetStatus::Unfitted`]) and the sets of the other solvents are
-//! provisional fits; `MODEL.md` says which.
+//! Every bundled set is fitted ([`AlpbSetStatus::Fitted`]); `MODEL.md`
+//! gives their data, accuracy and licenses.
 //!
 //! # Limits
 //!

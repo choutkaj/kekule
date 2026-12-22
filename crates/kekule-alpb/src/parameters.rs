@@ -56,8 +56,8 @@ pub enum AlpbSetStatus {
     /// Fitted to solvation data for its solvent and charge model.
     Fitted,
     /// Values from the literature or a starting point, not fitted and not
-    /// validated. The bundled water sets are such placeholders until their
-    /// fits are installed.
+    /// validated, such as a set read from a file whose provenance is not a
+    /// fit.
     Unfitted,
 }
 

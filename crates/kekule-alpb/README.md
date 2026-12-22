@@ -29,9 +29,8 @@ for every solvent and each of two charge models, OpenFF's Ash NAGL model
 parameters match, and reads sets fitted for other solvents or models from
 JSON files.
 
-The bundled sets are provisional: those of the 24 solvents other than water
-are first fits, and the two water sets are unfitted placeholders until their
-fits are installed.
+The bundled sets are alpb-ff's fitted sets; MODEL.md gives their accuracy.
+Use charges of the set's own model.
 
 [MODEL.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-alpb/MODEL.md)
 specifies the equations, the solvents, the file format and the bundled sets.

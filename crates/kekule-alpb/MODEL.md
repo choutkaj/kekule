@@ -211,30 +211,45 @@ The crate ships one set per solvent and charge model, 50 in all, as
 beside each names its license and the data it was fitted to;
 `AlpbParameters::license` returns it.
 
-For now:
+The sets are alpb-ff's fitted sets (its commit c670ad9; fit runs of
+2026-12-21 and 2026-12-22, `docs/REPORT.md` of alpb-ff). Each is fitted to
+data in its own solvent:
 
-- The 48 sets of the solvents other than water are provisional fits of
-  alpb-ff (fit runs of 2026-12-21 at its commit 2f62d1d), to be replaced by
-  its final sets. They are fitted to solvation free energies in the solvent:
-  measured and COSMO-RS values of SolProp v1.2, and for DMSO, acetonitrile,
-  methanol, DMF and ethanol also ion solvation free energies (DISSOLVE,
-  DISSOLVE2-ANIONS). Benzaldehyde, furan, phenol and water-saturated octanol
-  have no such data; their sets are fitted to GFN2-xTB/ALPB values that
-  alpb-ff computed with tblite for the solutes of 1-octanol, so they follow
-  xtb's model rather than experiment. All 48 are licensed CC BY 4.0.
-- The two water sets are placeholders, not fits (`AlpbSetStatus::Unfitted`):
-  alpb-ff's starting set `alpb-ff-initial` of literature values (D3 radii,
-  HCT/OBC descreening factors, the OpenMM GBSA surface tension, no hydrogen
-  bonds and no shift), under the license of the code. The fitted water sets,
-  which use mean solvent forces under CC BY-SA 4.0, replace them.
+- In every solvent with SolProp v1.2 data: its measured and COSMO-RS
+  solvation free energies.
+- For DMSO, acetonitrile, methanol, DMF and ethanol, also ion solvation free
+  energies (DISSOLVE, DISSOLVE2-ANIONS). Outside water these ions are almost
+  all anions. In DMF and ethanol the data sit on DISSOLVE2-ANIONS' own
+  proton scale, which has no outside reference, so the absolute solvation
+  of anions there is not validated.
+- In water: measured and COSMO-RS values, FreeSolv, single-ion data
+  (IonSolv-Aq, DISSOLVE, DISSOLVE2-ANIONS) and the explicit-water mean
+  solvent forces of Katzberger and Riniker 2024.
+- Benzaldehyde, furan, phenol and water-saturated octanol have no such
+  data. Their sets are fitted to GFN2-xTB/ALPB values that alpb-ff computed
+  with tblite for the solutes of 1-octanol, so they follow xtb's model, not
+  experiment.
 
-On held-out test molecules, the provisional sets for Ash charges have mean
-absolute errors of 1.3 to 5.9 kJ/mol against measured values (4 to 40
-molecules per solvent) and 2.2 to 5.8 kJ/mol against COSMO-RS values, and 10
-to 51 kJ/mol on ions; the Gasteiger sets are similar, except in octanol (9.2
-kJ/mol against COSMO-RS). The sets fitted to xtb reproduce it to 2.0 to 6.0
-kJ/mol. Use charges of the set's own model: charges of one model with the set
-of another are much worse.
+The water sets are licensed CC BY-SA 4.0, the other 48 CC BY 4.0.
+
+Mean absolute errors on held-out test molecules, in kJ/mol:
+
+| test set | Ash | Gasteiger |
+|---|---|---|
+| measured, per solvent (4 to 213 molecules) | 1.3 to 5.7 | 1.4 to 6.0 |
+| COSMO-RS, per solvent (300 to 382 molecules) | 2.2 to 6.2 | 2.1 to 8.2 |
+| water: FreeSolv (128) | 4.5 | 6.6 |
+| water: FlexiSol ensembles (290) | 8.6 | 10.3 |
+| ions, water (764) | 22 | 28 |
+| ions, DMSO, acetonitrile, methanol | 15 to 23 | 19 to 23 |
+| sets fitted to xtb, against xtb (380 each) | 2.0 to 4.1 | 2.4 to 6.0 |
+
+- GFN2-xTB/ALPB itself has larger errors on the same molecules (water,
+  measured: 8.0).
+- In water the relative RMSE of the mean solvent forces is 0.53 with Ash
+  charges and 0.89 with Gasteiger charges (1 for zero forces).
+- Use charges of the set's own model: charges of one model with the set of
+  another are much worse.
 
 `tools/install_parameters.py` installs new sets from alpb-ff. From the
 repository root, the final sets (`params/<charges>/<solvent>.json` of alpb-ff)

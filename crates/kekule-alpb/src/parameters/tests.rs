@@ -142,13 +142,27 @@ fn charge_models_are_named_as_in_the_sets() {
 }
 
 #[test]
-fn the_water_sets_are_placeholders_until_fitted() {
-    for set in [AlpbParameters::ash(), AlpbParameters::gasteiger()] {
-        assert_eq!(set.status(), AlpbSetStatus::Unfitted);
-        assert!(set.description().unwrap().starts_with("PLACEHOLDER"));
+fn every_bundled_set_is_fitted_and_water_is_share_alike() {
+    for &model in AlpbChargeModel::all() {
+        for solvent in AlpbSolvent::all() {
+            let set = AlpbParameters::bundled(model, solvent.id()).unwrap();
+            let what = format!("{model} {}", solvent.id());
+            assert_eq!(set.status(), AlpbSetStatus::Fitted, "{what}");
+            let spdx = if solvent.id() == "water" {
+                "SPDX-License-Identifier: CC-BY-SA-4.0"
+            } else {
+                "SPDX-License-Identifier: CC-BY-4.0"
+            };
+            assert!(
+                set.license().unwrap().lines().any(|line| line == spdx),
+                "{what}"
+            );
+        }
     }
-    let octanol = AlpbParameters::bundled(AlpbChargeModel::Ash, "octanol").unwrap();
-    assert_eq!(octanol.status(), AlpbSetStatus::Fitted);
+    for set in [AlpbParameters::ash(), AlpbParameters::gasteiger()] {
+        assert_eq!(set.solvent(), "water");
+        assert_eq!(set.status(), AlpbSetStatus::Fitted);
+    }
 }
 
 #[test]

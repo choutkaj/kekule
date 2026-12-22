@@ -9,7 +9,7 @@
     "created": "2026-12-21",
     "method": "fit",
     "sources": [
-      "fit: alpbff_train fit --solvent chloroform --charges ash (exact variable-projection fit, alpbff_train.vpfit), code 2f62d1d6945abff3d2daf63329213c896fc1db26",
+      "fit: alpbff_train fit --solvent chloroform --charges ash (exact variable-projection fit, alpbff_train.vpfit), code ea8cda9f47ba5b13fccc60aa25a8840fb574a5f3",
       "start: params/alpb-ff-initial.json, born_scale started at 1.25",
       "fitted: per element H, C, N, O, F, P, S, Cl, Br, I: descreening, surface tension, H-bond strength; globals born_scale, born_offset_nm, probe_radius_nm, energy_shift_kj_per_mol; fixed: radii (D3), dielectric 4.7113 (spec/solvents.json), alpha, zeta, obc, smoothing, grid",
       "objective: sum_g lambda_g mean-weighted squared residuals + L2 prior toward the start (alpbff_train.fit); lambda_exp 1, lambda_cosmors 1, lambda_xtb 1, lambda_force 1, lambda_ion 1; prior weight 0.01 (chosen on validation); s_c 2.854 kJ/mol; xtb target False",
