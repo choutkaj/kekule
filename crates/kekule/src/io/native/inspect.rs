@@ -42,11 +42,11 @@ impl NativeInspection {
     }
 
     /// The kind the header states, or `None` for a kind code this Kekule
-    /// does not know. An interpreted structure or structure set shares the
-    /// code of one without reports, so this is never
-    /// [`NativeKind::StructureInterpretation`] or
-    /// [`NativeKind::StructureSetInterpretation`]: only decoding tells them
-    /// apart, since a structure set of no geometries states its reports in
+    /// does not know. A structure or structure set with provenance shares the
+    /// code of one without, so this is never
+    /// [`NativeKind::SourcedStructure`] or
+    /// [`NativeKind::SourcedStructureSet`]: only decoding tells them
+    /// apart, since a structure set of no geometries states its provenance in
     /// a flag inside its `SSET` chunk.
     pub const fn kind(&self) -> Option<NativeKind> {
         NativeKind::from_code(self.kind_code)

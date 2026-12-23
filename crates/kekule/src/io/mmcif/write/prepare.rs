@@ -86,7 +86,7 @@ pub(super) struct PreparedModel {
     pub(super) component_tables: Vec<ComponentTable>,
     /// What the rows leave out, in report order: fixed implicit-hydrogen
     /// counts; the chemistry [`MmcifWriteOptions::chemistry`] omits;
-    /// interpretation-report coordination records that no longer match the
+    /// the provenance's coordination records that no longer match the
     /// structure; and dative bonds between residues, stated as `metalc` rows
     /// that readers record as coordination rather than bonds. Kinds with a
     /// zero count are listed too, and recording drops them.
@@ -200,7 +200,7 @@ pub(super) fn prepare_model(
                 .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    // A sequence continues past the last modelled residue where the report
+    // A sequence continues past the last modelled residue where the provenance
     // says so, or where its linking atom has a gap's fixed hydrogens.
     let mut lengths = sequence_lengths(&atoms, &entities, &known);
     let read_block = |lengths: &BTreeMap<String, i32>| {
@@ -326,7 +326,7 @@ pub(super) fn prepare_model(
                     != residue_key(&atoms[atom_indexes[&connection.right]])
         })
         .count();
-    // Coordination between residues is no bond; the report keeps it and the
+    // Coordination between residues is no bond; the provenance keeps it and the
     // block states it as `metalc`, which readers record the same way.
     connections.extend(coordination.into_iter().map(|[left, right]| ConnectionRow {
         left,
@@ -828,7 +828,7 @@ fn opens_before(
 }
 
 /// The number of monomers of each polymer entity's sequence, by entity ID:
-/// its last numbered residue's, or the report's last monomer's.
+/// its last numbered residue's, or the provenance's last monomer's.
 fn sequence_lengths(
     rows: &[AtomRow],
     entities: &[EntityRow],
@@ -890,7 +890,7 @@ fn open_after(
 }
 
 /// Each polymer entity's monomers: the modelled residue at each number, the
-/// report's monomer where none is modelled, and `UNK` where neither is
+/// provenance's monomer where none is modelled, and `UNK` where neither is
 /// known.
 fn entity_sequences(
     rows: &[AtomRow],

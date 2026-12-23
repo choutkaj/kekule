@@ -46,7 +46,7 @@ fn issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssue> {
 /// Nonzero formal charges by atom name.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())

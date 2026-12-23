@@ -19,7 +19,7 @@ fn interpret(text: &str) -> StructureInterpretation {
 #[test]
 fn modified_nucleotides_take_their_parents_codes() {
     let interpretation = interpret(TRNA);
-    let entities = interpretation.report().polymer_entities();
+    let entities = interpretation.provenance().polymer_entities();
     assert_eq!(entities.len(), 1);
     let trna = &entities[0];
     assert_eq!(trna.id(), "1");
@@ -75,7 +75,7 @@ fn modified_nucleotides_take_their_parents_codes() {
 #[test]
 fn stated_sequences_place_the_observed_residues() {
     let interpretation = interpret(GFP);
-    let gfp = &interpretation.report().polymer_entities()[0];
+    let gfp = &interpretation.provenance().polymer_entities()[0];
     assert_eq!(gfp.polymer_type(), Some(&PolymerType::PolypeptideL));
     assert_eq!(gfp.monomers().len(), 236);
     assert!(gfp.sequence().starts_with("MSKGEELFTG"));
@@ -137,7 +137,7 @@ fn stated_sequences_place_the_observed_residues() {
 
 /// The codes of a polymer entity's observed monomers, joined.
 fn observed_sequence(interpretation: &StructureInterpretation) -> String {
-    let entity = &interpretation.report().polymer_entities()[0];
+    let entity = &interpretation.provenance().polymer_entities()[0];
     entity.instances()[0]
         .positions()
         .iter()
@@ -296,7 +296,7 @@ _atom_site.auth_asym_id
 #[test]
 fn stated_components_and_derived_monomers() {
     let interpretation = interpret(TOY);
-    let entities = interpretation.report().polymer_entities();
+    let entities = interpretation.provenance().polymer_entities();
     assert_eq!(entities.len(), 2);
 
     let first = &entities[0];
@@ -360,7 +360,7 @@ A 1
 ",
     );
     let interpretation = interpret(&text);
-    let entities = interpretation.report().polymer_entities();
+    let entities = interpretation.provenance().polymer_entities();
     assert_eq!(entities[1].monomers_source(), SequenceSource::Stated);
     let instance = &entities[1].instances()[0];
     assert_eq!(instance.asym_id(), "B");
@@ -392,7 +392,7 @@ END
         .expect("parses")
         .interpret(Default::default())
         .expect("interprets");
-    assert!(interpretation.report().polymer_entities().is_empty());
+    assert!(interpretation.provenance().polymer_entities().is_empty());
     // The Cα trace has codes; the free alanine has none.
     let chains = sequence::chain_sequences(interpretation.topology(), &SequenceOptions::default());
     assert_eq!(chains.len(), 1);

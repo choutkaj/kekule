@@ -139,30 +139,25 @@ const FIXTURES: &[Fixture] = &[
     stable("structure", NativeKind::Structure, || {
         write(&structure(), true)
     }),
+    recorded("sourced_structure", NativeKind::SourcedStructure, || {
+        let interpretation = pdb_entry(false).interpret(Default::default()).unwrap();
+        write(&interpretation, true)
+    }),
     recorded(
-        "interpreted_structure",
-        NativeKind::StructureInterpretation,
-        || {
-            let interpretation = pdb_entry(false).interpret(Default::default()).unwrap();
-            write(&interpretation, true)
-        },
-    ),
-    recorded(
-        "interpreted_structure_assemblies",
-        NativeKind::StructureInterpretation,
+        "sourced_structure_assemblies",
+        NativeKind::SourcedStructure,
         || {
             let interpretation = pdb_assemblies_and_alternates()
                 .interpret(Default::default())
                 .unwrap();
-            let report = interpretation.report();
-            assert!(!report.assemblies().is_empty());
-            assert!(!report.alternate_locations().is_empty());
+            assert!(!interpretation.provenance().assemblies().is_empty());
+            assert!(!interpretation.report().alternate_locations().is_empty());
             write(&interpretation, true)
         },
     ),
     Fixture {
-        name: "interpreted_structure_every_issue",
-        kind: NativeKind::StructureInterpretation,
+        name: "sourced_structure_every_code",
+        kind: NativeKind::SourcedStructure,
         perception: true,
         build: Build::Unit,
         reads: Reads::Itself,
@@ -189,8 +184,8 @@ const FIXTURES: &[Fixture] = &[
         write(&structure_set_periods(), true)
     }),
     recorded(
-        "interpreted_structure_set",
-        NativeKind::StructureSetInterpretation,
+        "sourced_structure_set",
+        NativeKind::SourcedStructureSet,
         || {
             let interpretation = pdb_entry(true)
                 .interpret_structure_set(Default::default())
@@ -262,9 +257,9 @@ fn encode(object: &NativeObject, perception: bool) -> Vec<u8> {
         NativeObject::Molecule(value) => write(value.as_ref(), perception),
         NativeObject::Topology(value) => write(value, perception),
         NativeObject::Structure(value) => write(value, perception),
-        NativeObject::StructureInterpretation(value) => write(value.as_ref(), perception),
+        NativeObject::SourcedStructure(value) => write(value.as_ref(), perception),
         NativeObject::StructureSet(value) => write(value, perception),
-        NativeObject::StructureSetInterpretation(value) => write(value.as_ref(), perception),
+        NativeObject::SourcedStructureSet(value) => write(value.as_ref(), perception),
         NativeObject::StructureSetDescription(value) => write(value.as_ref(), perception),
         NativeObject::Weights(value) => write(value.as_ref(), perception),
         NativeObject::Clustering(value) => write(value.as_ref(), perception),
@@ -440,9 +435,9 @@ fn the_newest_generation_covers_every_object_kind() {
         NativeKind::Molecule,
         NativeKind::Topology,
         NativeKind::Structure,
-        NativeKind::StructureInterpretation,
+        NativeKind::SourcedStructure,
         NativeKind::StructureSet,
-        NativeKind::StructureSetInterpretation,
+        NativeKind::SourcedStructureSet,
         NativeKind::Weights,
         NativeKind::Clustering,
     ] {
@@ -469,7 +464,7 @@ fn the_newest_generation_holds_every_chunk() {
         .collect::<Vec<_>>();
     for tag in [
         b"MOLE", b"pval", b"prng", b"paro", b"pcnj", b"pres", b"pcip", b"TOPO", b"GEOM", b"SSET",
-        b"GEXT", b"REPT", b"WGHT", b"CLST", b"KEND",
+        b"GEXT", b"PROV", b"WGHT", b"CLST", b"KEND",
     ] {
         assert!(
             tags.contains(tag),

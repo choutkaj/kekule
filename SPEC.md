@@ -291,7 +291,7 @@ one; a chain's sequence joins the codes of the monomers it holds. The
 alignment of two chain sequences is a result object; the chains' polymer kind
 chooses its scoring. The sequence
 a file states for a polymer entity, including unobserved monomers, is format
-metadata owned by the interpretation report. See
+metadata owned by the structure's provenance. See
 [sequences](crates/kekule/src/sequence.rs),
 [sequence alignment](crates/kekule/src/sequence/alignment.rs),
 [hierarchy](crates/kekule/src/topology/hierarchy.rs), and
@@ -930,7 +930,8 @@ stay generic data trees.
 Interpretation takes a document, explicit options, and optional context —
 external resources a format needs but does not carry, such as component
 templates. It constructs represented chemistry, hierarchy, classification, and
-available geometry once into the richest canonical owner plus a report; it
+available geometry once into the richest canonical owner plus a report, and for
+macromolecular formats the source's provenance; it
 does not run general perception, standardization, or tautomerization.
 Macromolecular residues take the protonation their hydrogens, links, metal
 coordination, and stated charges support. Residues without hydrogens take
@@ -1032,13 +1033,13 @@ no bond joins them. A covalent link to another residue takes the place of as man
 hydrogens as its order, as a disulfide replaces cysteine's `HG`, so it
 charges no atom.
 Metal coordination between residues is not a bond: the
-report keeps it as connection metadata, which writers state again for the
+provenance keeps it as connection metadata, which writers state again for the
 atoms that carry its partners' identity: chain, residue identifiers and
 occurrence among the chain's residues that share them, and atom names, with
 the recorded atom ID deciding between equals.
-`StructureInterpretationReport::follow_edit` re-keys a report through an
+`StructureProvenance::follow_edit` re-keys provenance through an
 edit's correspondence, so renamed chains and residues keep it, and
-`follow_append` re-keys an appended structure's report. Coordination
+`follow_append` re-keys an appended structure's provenance. Coordination
 within one residue is a dative bond, so a metal complex that is one component
 stays one molecule.
 A record that states a bond without its type, such as PDB `CONECT`, states
@@ -1081,6 +1082,13 @@ derive by these same rules. See
 and [structure interpretation](crates/kekule/src/io/macromolecular/mod.rs).
 
 Interpretations own format reports, metadata, and source correspondence.
+A structure interpretation keeps two records apart. `StructureProvenance` is
+what the source states and the canonical owner does not hold: source
+identifiers, metal coordination, polymer entities, and assemblies. It is data
+of the structure: it follows edits, writers state it again, and native files
+store it. `StructureInterpretationReport` is how one reading went: issues,
+choices, and the evidence of each bond. It describes that reading only, so it
+follows no edit and is never stored.
 Borrowed projections reuse canonical owners; consuming projections explicitly
 discard richer information. Document-level reports borrow record reports
 instead of duplicating them. Format-specific constructors and save methods do
@@ -1137,7 +1145,7 @@ the owners' boundaries.
 
 Exact persistence is the `native` format module, the one owner of Kekule's
 binary encoding of molecules, topologies, structures, structure sets,
-weights, clusterings, and interpretation reports. It stores each owner's
+weights, clusterings, and structure provenance. It stores each owner's
 authoritative state. A file is a header and tagged chunks: an unknown
 ancillary chunk is skipped, an unknown critical chunk is refused as written by
 a newer Kekule, and every chunk's fields are append-only. Perception sections
@@ -1162,7 +1170,7 @@ identity. Its residues that store equal labels share one row of them, as do
 its sites. Decoding is bounded before allocation and never trusts the input.
 
 The format has one version, which changes only for a break of the container.
-Additions (chunks, trailing fields, property types, issue kinds, codes) need
+Additions (chunks, trailing fields, property types, codes) need
 no new version, and a break of one chunk gets a new tag with its own decoder
 for the old one. An older reader assumes the default of a trailing field it
 does not know, so a trailing field holds only data whose default it may

@@ -426,10 +426,10 @@ fn write_edit(
     let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
     let followed =
         source
-            .report()
+            .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
     let block = if with_report {
-        mmcif::MmcifBlockSource::structure(&edited).with_reports(std::slice::from_ref(&followed))
+        mmcif::MmcifBlockSource::structure(&edited).with_provenance(std::slice::from_ref(&followed))
     } else {
         mmcif::MmcifBlockSource::structure(&edited)
     };

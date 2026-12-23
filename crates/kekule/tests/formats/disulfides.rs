@@ -115,7 +115,7 @@ fn read_mmcif(text: &str) -> StructureInterpretation {
 /// The evidence of each bond between two `SG` atoms.
 fn disulfides(result: &StructureInterpretation) -> Vec<BondEvidence> {
     let atoms = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -129,9 +129,8 @@ fn disulfides(result: &StructureInterpretation) -> Vec<BondEvidence> {
     };
     result
         .report()
-        .instances()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .filter(|bond| bond.atoms().map(name) == ["SG", "SG"])
         .map(|bond| bond.evidence().clone())
         .collect()

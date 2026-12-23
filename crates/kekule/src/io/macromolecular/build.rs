@@ -173,25 +173,29 @@ impl BuiltMoleculeProvenance {
     pub(super) fn qualify(
         self,
         molecule: MoleculeInstanceId,
-    ) -> (InstanceProvenance, QualifiedAtomProperties) {
+    ) -> (
+        InstanceProvenance,
+        Vec<BondProvenance>,
+        QualifiedAtomProperties,
+    ) {
         let mut atom_data = Vec::with_capacity(self.atoms.len());
+        let bonds = self
+            .bonds
+            .into_iter()
+            .map(|([a, b], evidence)| BondProvenance {
+                atoms: [
+                    InstanceAtomId::new(molecule, a),
+                    InstanceAtomId::new(molecule, b),
+                ],
+                evidence,
+            })
+            .collect();
         let provenance = InstanceProvenance {
             molecule,
             coordinate_model_id: self.coordinate_model_id,
             asym_ids: self.asym_ids,
             entity_ids: self.entity_ids,
             entity_kinds: self.entity_kinds,
-            bonds: self
-                .bonds
-                .into_iter()
-                .map(|([a, b], evidence)| BondProvenance {
-                    atoms: [
-                        InstanceAtomId::new(molecule, a),
-                        InstanceAtomId::new(molecule, b),
-                    ],
-                    evidence,
-                })
-                .collect(),
             atoms: self
                 .atoms
                 .into_iter()
@@ -225,7 +229,7 @@ impl BuiltMoleculeProvenance {
                 })
                 .collect(),
         };
-        (provenance, atom_data)
+        (provenance, bonds, atom_data)
     }
 }
 

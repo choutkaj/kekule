@@ -50,8 +50,8 @@ pub enum Countable {
     Ion,
     /// Water molecules to place.
     Water,
-    /// Interpretation reports, one per structure written.
-    Report,
+    /// Provenance records, one per structure written.
+    Provenance,
     /// Values of a property column.
     Value,
     /// Energy gradients, one per atom.
@@ -89,7 +89,7 @@ impl Countable {
             Self::SoluteRadius => "solute radius",
             Self::Ion => "ion",
             Self::Water => "water molecule",
-            Self::Report => "interpretation report",
+            Self::Provenance => "provenance record",
             Self::Value => "value",
             Self::Gradient => "gradient",
             Self::PartialCharge => "partial charge",
@@ -121,7 +121,7 @@ impl Countable {
             Self::SoluteRadius => "solute radii",
             Self::Ion => "ions",
             Self::Water => "water molecules",
-            Self::Report => "interpretation reports",
+            Self::Provenance => "provenance records",
             Self::Value => "values",
             Self::Gradient => "gradients",
             Self::PartialCharge => "partial charges",

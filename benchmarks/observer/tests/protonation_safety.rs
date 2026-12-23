@@ -317,7 +317,7 @@ fn expected_charge(residue: ResidueView<'_>, atoms: &BTreeMap<String, ResidueAto
 fn charge_mismatches(result: &StructureInterpretation) -> Vec<String> {
     let topology: &Topology = result.structure().topology();
     let coordinated = result
-        .report()
+        .provenance()
         .coordination()
         .iter()
         .flat_map(|record| record.atoms())

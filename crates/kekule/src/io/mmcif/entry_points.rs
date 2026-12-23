@@ -38,9 +38,9 @@ pub fn parse_reader(
 /// chose to omit, summed over the blocks.
 ///
 /// Sources convert from structures (one block), structure sets (one
-/// multi-model block), and interpretations (keeping their source reports).
+/// multi-model block), and interpretations (keeping their provenance).
 /// Entity kinds derive from canonical topology classification unless a
-/// source carries explicit classifications or reports
+/// source carries explicit classifications or provenance
 /// ([`MmcifBlockSource`]). Blocks are named by
 /// [`MmcifWriteOptions::block_name`], numbered when there are several,
 /// unless [`MmcifBlockSource::with_block_name`] names them.
@@ -61,12 +61,12 @@ pub fn parse_reader(
 /// order within a molecule. Each partner is selected by label and author
 /// sequence numbers, so that waters of one asym are told apart.
 ///
-/// Metal coordination between residues is no bond of the structure: an
-/// interpretation report keeps it
-/// ([`StructureInterpretationReport::coordination`](crate::macromolecular::StructureInterpretationReport::coordination)).
-/// A block written with its report states it as `metalc` rows; a block
+/// Metal coordination between residues is no bond of the structure: the
+/// source's provenance keeps it
+/// ([`StructureProvenance::coordination`](crate::macromolecular::StructureProvenance::coordination)).
+/// A block written with its provenance states it as `metalc` rows; a block
 /// written from a structure alone has none. A record whose partners the
-/// structure no longer has as the report recorded them is left out and
+/// structure no longer has as the provenance recorded them is left out and
 /// counted as
 /// [`WriteOmission::Coordination`](crate::diagnostics::WriteOmission::Coordination).
 ///
@@ -76,7 +76,7 @@ pub fn parse_reader(
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
 /// when mmCIF cannot hold the content, and `Inconsistent`,
 /// `InvalidReference` or `InvalidValue` when a source's classifications or
-/// reports do not fit its topology, and `InvalidValue` when two blocks
+/// provenance do not fit its topology, and `InvalidValue` when two blocks
 /// would share a name.
 ///
 /// ```no_run

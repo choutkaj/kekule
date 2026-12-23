@@ -648,7 +648,7 @@ fn molecular_dynamics_water_and_ions_are_never_polymer() {
     lines.push(format!("TER   {:>5}       CL I   2", lines.len() + 1));
     let read = read(&entry(&lines));
     let kinds = read
-        .report()
+        .provenance()
         .instances()
         .iter()
         .map(|instance| instance.entity_kinds().to_vec())

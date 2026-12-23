@@ -19,7 +19,7 @@
 //! to form a disulfide. A `LINK` or `CONECT` between a metal and a
 //! non-metal is coordination: within a residue a dative bond, between
 //! residues no bond but a record of the report
-//! ([`StructureInterpretationReport::coordination`](crate::macromolecular::StructureInterpretationReport::coordination)). Atoms
+//! ([`StructureProvenance::coordination`](crate::macromolecular::StructureProvenance::coordination)). Atoms
 //! without an element symbol take the one their name's alignment implies,
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
 //! under the rule mmCIF `_cell` follows; otherwise the report says why not.

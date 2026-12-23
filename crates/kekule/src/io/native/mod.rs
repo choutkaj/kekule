@@ -1,7 +1,6 @@
 //! Kekule's native binary serialization: exact, versioned persistence of one
 //! molecule, topology, structure, structure set, weights, or clustering, and
-//! of a structure or structure set with its structure interpretation
-//! reports.
+//! of a structure or structure set with its source's provenance.
 //!
 //! The byte layout is specified in `docs/native-format.md`; the encoder and
 //! decoder here implement that specification and nothing else.
@@ -20,7 +19,8 @@ use std::fmt;
 use crate::clustering::Clustering;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail};
 use crate::io::{
-    StructureInterpretation, StructureInterpretationReport, StructureSetInterpretation,
+    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
+    StructureSetInterpretation,
 };
 use crate::molecule::Molecule;
 use crate::statistics::Weights;
@@ -56,10 +56,6 @@ pub const NATIVE_FORMAT_VERSION: u32 = 1;
 /// released, it never rises.
 pub const NATIVE_FORMAT_OLDEST: u32 = 1;
 
-/// The template order code of an aromatic or delocalized template bond in
-/// a `BondOrderDiffersFromTemplate` issue.
-const AROMATIC_TEMPLATE_ORDER: u8 = 255;
-
 /// Default [`NativeReadOptions::max_input_bytes`]: 64 GiB.
 pub const DEFAULT_NATIVE_MAX_INPUT_BYTES: usize = 64 << 30;
 /// Default [`NativeReadOptions::max_atoms`].
@@ -81,15 +77,15 @@ pub enum NativeKind {
     Topology,
     /// A [`Structure`].
     Structure,
-    /// A [`Structure`] with the report of its interpretation, a
-    /// [`StructureInterpretation`].
-    StructureInterpretation,
+    /// A [`Structure`] with its source's provenance, a
+    /// [`SourcedStructure`].
+    SourcedStructure,
     /// A [`StructureSet`], with its geometries or with only their number
     /// ([`StructureSetDescription`]).
     StructureSet,
-    /// A [`StructureSet`] with one interpretation report per geometry, a
-    /// [`StructureSetInterpretation`].
-    StructureSetInterpretation,
+    /// A [`StructureSet`] with one provenance per geometry, a
+    /// [`SourcedStructureSet`].
+    SourcedStructureSet,
     /// The [`Weights`] of a structure set's geometries.
     Weights,
     /// A [`Clustering`] of a structure set's geometries.
@@ -97,21 +93,21 @@ pub enum NativeKind {
 }
 
 impl NativeKind {
-    /// The header's object kind. A structure or structure set with reports
-    /// shares the code of one without; its `REPT` chunks tell them apart.
+    /// The header's object kind. A structure or structure set with provenance
+    /// shares the code of one without; its `PROV` chunks tell them apart.
     pub(super) const fn code(self) -> u8 {
         match self {
             Self::Molecule => 1,
             Self::Topology => 2,
-            Self::Structure | Self::StructureInterpretation => 3,
-            Self::StructureSet | Self::StructureSetInterpretation => 4,
+            Self::Structure | Self::SourcedStructure => 3,
+            Self::StructureSet | Self::SourcedStructureSet => 4,
             Self::Weights => 5,
             Self::Clustering => 6,
         }
     }
 
     /// The kind of header code `code`, or `None` for an unknown code. A
-    /// structure or structure set code gives the kind without reports.
+    /// structure or structure set code gives the kind without provenance.
     pub(super) const fn from_code(code: u8) -> Option<Self> {
         Some(match code {
             1 => Self::Molecule,
@@ -128,13 +124,10 @@ impl NativeKind {
     pub(super) const NEWEST_CODE: u8 = 6;
 
     /// The kind as a noun phrase, with an indefinite article where it takes
-    /// one, such as "an interpreted structure" or "weights".
+    /// one, such as "a structure with provenance" or "weights".
     fn with_article(self) -> String {
         match self {
             Self::Weights => self.to_string(),
-            Self::StructureInterpretation | Self::StructureSetInterpretation => {
-                format!("an {self}")
-            }
             _ => format!("a {self}"),
         }
     }
@@ -146,9 +139,9 @@ impl fmt::Display for NativeKind {
             Self::Molecule => "molecule",
             Self::Topology => "topology",
             Self::Structure => "structure",
-            Self::StructureInterpretation => "interpreted structure",
+            Self::SourcedStructure => "structure with provenance",
             Self::StructureSet => "structure set",
-            Self::StructureSetInterpretation => "interpreted structure set",
+            Self::SourcedStructureSet => "structure set with provenance",
             Self::Weights => "weights",
             Self::Clustering => "clustering",
         })
@@ -159,10 +152,11 @@ impl fmt::Display for NativeKind {
 ///
 /// Converts from a borrowed [`Molecule`], [`Topology`], [`Structure`],
 /// [`StructureSet`], [`StructureSetDescription`], [`Weights`],
-/// [`Clustering`], [`StructureInterpretation`], or
-/// [`StructureSetInterpretation`].
-/// [`Self::interpreted_structure`] and [`Self::interpreted_structure_set`]
-/// pair a structure or structure set with reports held apart from it.
+/// [`Clustering`], [`SourcedStructure`], [`SourcedStructureSet`],
+/// [`StructureInterpretation`], or [`StructureSetInterpretation`]. The report
+/// of an interpretation is not stored.
+/// [`Self::sourced_structure`] and [`Self::sourced_structure_set`]
+/// pair a structure or structure set with provenance held apart from it.
 #[derive(Debug, Clone, Copy)]
 pub struct NativeSource<'a> {
     pub(super) content: NativeContent<'a>,
@@ -173,39 +167,39 @@ pub(super) enum NativeContent<'a> {
     Molecule(&'a Molecule),
     Topology(&'a Topology),
     Structure(&'a Structure),
-    InterpretedStructure(&'a Structure, &'a StructureInterpretationReport),
+    SourcedStructure(&'a Structure, &'a StructureProvenance),
     StructureSet(&'a StructureSet),
-    InterpretedStructureSet(&'a StructureSet, &'a [StructureInterpretationReport]),
+    SourcedStructureSet(&'a StructureSet, &'a [StructureProvenance]),
     StructureSetDescription(&'a StructureSetDescription),
     Weights(&'a Weights),
     Clustering(&'a Clustering),
 }
 
 impl<'a> NativeSource<'a> {
-    /// A structure with the report of its interpretation.
+    /// A structure with its source's provenance.
     ///
-    /// The report is stored as it is. Its IDs name atoms, chains, and
-    /// residues of the structure it was interpreted with.
-    pub const fn interpreted_structure(
+    /// The provenance is stored as it is. Its IDs name atoms, chains, and
+    /// residues of the structure.
+    pub const fn sourced_structure(
         structure: &'a Structure,
-        report: &'a StructureInterpretationReport,
+        provenance: &'a StructureProvenance,
     ) -> Self {
         Self {
-            content: NativeContent::InterpretedStructure(structure, report),
+            content: NativeContent::SourcedStructure(structure, provenance),
         }
     }
 
-    /// A structure set with one interpretation report per geometry, in geometry
-    /// order, as [`StructureSetInterpretation::reports`] gives them.
+    /// A structure set with one provenance per geometry, in geometry order, as
+    /// [`SourcedStructureSet::provenance`] gives them.
     ///
     /// Writing fails with [`DiagnosticKind::Inconsistent`] unless there is
-    /// one report per geometry.
-    pub const fn interpreted_structure_set(
+    /// one provenance per geometry.
+    pub const fn sourced_structure_set(
         set: &'a StructureSet,
-        reports: &'a [StructureInterpretationReport],
+        provenance: &'a [StructureProvenance],
     ) -> Self {
         Self {
-            content: NativeContent::InterpretedStructureSet(set, reports),
+            content: NativeContent::SourcedStructureSet(set, provenance),
         }
     }
 
@@ -215,11 +209,11 @@ impl<'a> NativeSource<'a> {
             NativeContent::Molecule(_) => NativeKind::Molecule,
             NativeContent::Topology(_) => NativeKind::Topology,
             NativeContent::Structure(_) => NativeKind::Structure,
-            NativeContent::InterpretedStructure(..) => NativeKind::StructureInterpretation,
+            NativeContent::SourcedStructure(..) => NativeKind::SourcedStructure,
             NativeContent::StructureSet(_) | NativeContent::StructureSetDescription(_) => {
                 NativeKind::StructureSet
             }
-            NativeContent::InterpretedStructureSet(..) => NativeKind::StructureSetInterpretation,
+            NativeContent::SourcedStructureSet(..) => NativeKind::SourcedStructureSet,
             NativeContent::Weights(_) => NativeKind::Weights,
             NativeContent::Clustering(_) => NativeKind::Clustering,
         }
@@ -248,15 +242,31 @@ native_source_from!(
     Clustering
 );
 
+/// Stores the structure and its provenance; the report of its interpretation
+/// is not stored.
 impl<'a> From<&'a StructureInterpretation> for NativeSource<'a> {
     fn from(value: &'a StructureInterpretation) -> Self {
-        Self::interpreted_structure(value.structure(), value.report())
+        Self::sourced_structure(value.structure(), value.provenance())
     }
 }
 
+/// Stores the structure set and its provenance; the reports of its
+/// interpretation are not stored.
 impl<'a> From<&'a StructureSetInterpretation> for NativeSource<'a> {
     fn from(value: &'a StructureSetInterpretation) -> Self {
-        Self::interpreted_structure_set(value.structure_set(), value.reports())
+        Self::sourced_structure_set(value.structure_set(), value.provenance())
+    }
+}
+
+impl<'a> From<&'a SourcedStructure> for NativeSource<'a> {
+    fn from(value: &'a SourcedStructure) -> Self {
+        Self::sourced_structure(value.structure(), value.provenance())
+    }
+}
+
+impl<'a> From<&'a SourcedStructureSet> for NativeSource<'a> {
+    fn from(value: &'a SourcedStructureSet) -> Self {
+        Self::sourced_structure_set(value.structure_set(), value.provenance())
     }
 }
 
@@ -273,13 +283,12 @@ pub enum NativeObject {
     Topology(Topology),
     /// A structure with its topology.
     Structure(Structure),
-    /// A structure with its topology and the report of its interpretation.
-    StructureInterpretation(Box<StructureInterpretation>),
+    /// A structure with its topology and its source's provenance.
+    SourcedStructure(Box<SourcedStructure>),
     /// A structure set with its topology and geometries.
     StructureSet(StructureSet),
-    /// A structure set with its topology and one interpretation report per
-    /// geometry.
-    StructureSetInterpretation(Box<StructureSetInterpretation>),
+    /// A structure set with its topology and one provenance per geometry.
+    SourcedStructureSet(Box<SourcedStructureSet>),
     /// A structure set record that stores the number of its geometries, not the
     /// geometries: its topology, properties, and order.
     StructureSetDescription(Box<StructureSetDescription>),
@@ -296,9 +305,9 @@ impl NativeObject {
             Self::Molecule(_) => NativeKind::Molecule,
             Self::Topology(_) => NativeKind::Topology,
             Self::Structure(_) => NativeKind::Structure,
-            Self::StructureInterpretation(_) => NativeKind::StructureInterpretation,
+            Self::SourcedStructure(_) => NativeKind::SourcedStructure,
             Self::StructureSet(_) | Self::StructureSetDescription(_) => NativeKind::StructureSet,
-            Self::StructureSetInterpretation(_) => NativeKind::StructureSetInterpretation,
+            Self::SourcedStructureSet(_) => NativeKind::SourcedStructureSet,
             Self::Weights(_) => NativeKind::Weights,
             Self::Clustering(_) => NativeKind::Clustering,
         }
@@ -344,8 +353,8 @@ impl NativeObject {
         }
     }
 
-    /// The decoded structure, of a structure or of an interpreted structure,
-    /// whose report it drops.
+    /// The decoded structure, of a structure or of one with provenance,
+    /// which it drops.
     ///
     /// # Errors
     ///
@@ -354,27 +363,27 @@ impl NativeObject {
     pub fn into_structure(self) -> Result<Structure, FormatError> {
         match self {
             Self::Structure(value) => Ok(value),
-            Self::StructureInterpretation(value) => Ok(value.into_structure()),
+            Self::SourcedStructure(value) => Ok(value.into_structure()),
             other => Err(other.kind_error(NativeKind::Structure)),
         }
     }
 
-    /// The decoded structure with the report of its interpretation.
+    /// The decoded structure with its source's provenance.
     ///
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
     /// [`FormatErrorDetail::NativeKind`] when the object is of another kind,
-    /// such as a structure stored without a report.
-    pub fn into_interpretation(self) -> Result<StructureInterpretation, FormatError> {
+    /// such as a structure stored without provenance.
+    pub fn into_sourced_structure(self) -> Result<SourcedStructure, FormatError> {
         match self {
-            Self::StructureInterpretation(value) => Ok(*value),
-            other => Err(other.kind_error(NativeKind::StructureInterpretation)),
+            Self::SourcedStructure(value) => Ok(*value),
+            other => Err(other.kind_error(NativeKind::SourcedStructure)),
         }
     }
 
-    /// The decoded structure set, of a structure set or of an interpreted
-    /// structure set, whose reports it drops.
+    /// The decoded structure set, of a structure set or of one with
+    /// provenance, which it drops.
     ///
     /// # Errors
     ///
@@ -385,7 +394,7 @@ impl NativeObject {
     pub fn into_structure_set(self) -> Result<StructureSet, FormatError> {
         match self {
             Self::StructureSet(value) => Ok(value),
-            Self::StructureSetInterpretation(value) => Ok(value.into_structure_set()),
+            Self::SourcedStructureSet(value) => Ok(value.into_structure_set()),
             Self::StructureSetDescription(description) => Err(external_geometries(&description)),
             other => Err(other.kind_error(NativeKind::StructureSet)),
         }
@@ -417,25 +426,23 @@ impl NativeObject {
         }
     }
 
-    /// The decoded structure set with one interpretation report per geometry.
+    /// The decoded structure set with one provenance per geometry.
     ///
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
     /// [`FormatErrorDetail::NativeKind`] when the object is of another kind,
-    /// such as a structure set stored without reports.
-    pub fn into_structure_set_interpretation(
-        self,
-    ) -> Result<StructureSetInterpretation, FormatError> {
+    /// such as a structure set stored without provenance.
+    pub fn into_sourced_structure_set(self) -> Result<SourcedStructureSet, FormatError> {
         match self {
-            Self::StructureSetInterpretation(value) => Ok(*value),
-            other => Err(other.kind_error(NativeKind::StructureSetInterpretation)),
+            Self::SourcedStructureSet(value) => Ok(*value),
+            other => Err(other.kind_error(NativeKind::SourcedStructureSet)),
         }
     }
 
     /// What the decoded structure set states besides its geometries: of a record
     /// that stores only their number, or of any structure set, whose geometries
-    /// and reports it drops.
+    /// and provenance it drops.
     ///
     /// # Errors
     ///
@@ -445,7 +452,7 @@ impl NativeObject {
         match self {
             Self::StructureSetDescription(value) => Ok(*value),
             Self::StructureSet(set) => Ok(StructureSetDescription::of(&set)),
-            Self::StructureSetInterpretation(value) => {
+            Self::SourcedStructureSet(value) => {
                 Ok(StructureSetDescription::of(value.structure_set()))
             }
             other => Err(other.kind_error(NativeKind::StructureSet)),
@@ -615,8 +622,7 @@ impl NativeReadOptions {
         with_max_items
     );
     native_limit!(
-        /// Maximum bytes of one stored string. It does not bound the fields
-        /// of an unrecognized issue; the input limit does.
+        /// Maximum bytes of one stored string.
         max_string_bytes,
         with_max_string_bytes
     );
