@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::SMILES_WRITE;
 use crate::molecule::{AtomId, Molecule};
-use crate::stereo::{StereoElementKind, StereoGroupKind};
+use crate::molecule::{StereoElementKind, StereoGroupKind};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Emission {

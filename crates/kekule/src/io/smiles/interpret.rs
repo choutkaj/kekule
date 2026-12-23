@@ -14,12 +14,12 @@ use crate::io::{
     SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
-    MoleculeEditor, SlotLiveness,
-};
-use crate::stereo::{
     AlleneStereo, AxisOrientation, StereoCarrier, StereoElement, StereoElementId,
     StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+};
+use crate::molecule::{
+    Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
+    MoleculeEditor, SlotLiveness,
 };
 use crate::topology::{InstanceAtomId, Topology, TopologyBuildError, TopologyBuilder};
 

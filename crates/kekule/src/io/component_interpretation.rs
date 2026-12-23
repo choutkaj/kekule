@@ -9,19 +9,18 @@ use crate::algorithms::{assign_cip_descriptors, PerceptionError, ValenceError};
 use crate::diagnostics::{DiagnosticKind, FormatError};
 use crate::math::Point3;
 use crate::molecule::{Atom, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor};
+use crate::molecule::{StereoDescriptor, StereoElementKind};
 use crate::stereo::coordinates::materialize_coordinate_stereo;
-use crate::stereo::{StereoDescriptor, StereoElementKind};
 use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology};
 use crate::units::{Quantity, ANGSTROM};
 
-use super::super::element_symbol::structure_element_symbol;
-use super::super::macromolecular::connectivity::{
+use super::macromolecular::connectivity::{
     reader_protonation, template_bond_order, AtomEvidence, Protonation, ResidueEvidence,
 };
-use super::super::staged_coordinates::StagedCoordinates;
-use super::super::{canonicalize_molecule_for_publication, localize_source_aromatic_bonds};
-use super::{component_error, Component, ComponentCoordinates};
+use super::staged_coordinates::StagedCoordinates;
+use super::{canonicalize_molecule_for_publication, localize_source_aromatic_bonds};
+use crate::ccd::{component_error, structure_element_symbol, Component, ComponentCoordinates};
 
 /// Which coordinates [`Component::interpret`] gives the structure.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -284,7 +283,26 @@ impl ComponentInterpretation {
 /// The chain that holds the component's residue.
 const CHAIN: &str = "A";
 
-pub(super) fn interpret_component(
+impl Component {
+    /// Builds the component as a structure at the coordinates `options`
+    /// chooses; see [`ComponentInterpretation`].
+    ///
+    /// # Errors
+    ///
+    /// An interpretation [`FormatError`] of kind
+    /// [`InvalidValue`](DiagnosticKind::InvalidValue) when an atom lacks a
+    /// position in the chosen coordinates, and
+    /// [`Chemistry`](DiagnosticKind::Chemistry) when the atoms and bonds do
+    /// not form a valid molecule, as when aromatic bonds do not localize.
+    pub fn interpret(
+        &self,
+        options: ComponentInterpretOptions,
+    ) -> Result<ComponentInterpretation, FormatError> {
+        interpret_component(self, options)
+    }
+}
+
+fn interpret_component(
     component: &Component,
     options: ComponentInterpretOptions,
 ) -> Result<ComponentInterpretation, FormatError> {

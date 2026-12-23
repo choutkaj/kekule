@@ -3,12 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::algorithms::canonicalize_represented_chemistry;
+use crate::molecule::StereoElementId;
 use crate::molecule::StereoViolation;
 use crate::molecule::{
     Atom, AtomId, BondId, BondOrder, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError,
     SlotLiveness,
 };
-use crate::stereo::StereoElementId;
 
 use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,

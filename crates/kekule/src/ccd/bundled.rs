@@ -1,12 +1,12 @@
 //! Templates bundled with Kekule. Their provenance, selection, and checksums
 //! are recorded in `tools/components`.
 
-use super::super::{parse_mmcif_str, MmcifParseOptions};
 use super::{Component, ComponentBondOrder, ComponentLibrary};
+use crate::cif::{parse_mmcif_str, MmcifParseOptions};
 
 macro_rules! bundled_components {
     [$($id:literal),* $(,)?] => {
-        &[$(($id, include_str!(concat!("../../../data/components/", $id, ".cif")))),*]
+        &[$(($id, include_str!(concat!("../../data/components/", $id, ".cif")))),*]
     };
 }
 

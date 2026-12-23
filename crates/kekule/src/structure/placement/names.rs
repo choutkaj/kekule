@@ -2,7 +2,7 @@
 //! next free number in a residue; for a fragment placed alone, its ring
 //! locants.
 use super::Fragment;
-use crate::components::{Component, ComponentLibrary};
+use crate::ccd::{Component, ComponentLibrary};
 use crate::molecule::Element;
 use crate::topology::edit::{EditAtomId, EditResidueId, TopologyEditor};
 use std::collections::{BTreeMap, BTreeSet};

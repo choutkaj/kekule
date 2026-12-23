@@ -1,6 +1,6 @@
 //! CIF/mmCIF data documents: data blocks of scalar items and loops, parsed
-//! without molecular meaning, and the entry points that interpret them as
-//! macromolecular structures.
+//! without molecular meaning. Structure interpretation and the dictionary of
+//! chemical components both read them.
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
@@ -10,12 +10,8 @@ use crate::diagnostics::{
     Resource, SourceLocation,
 };
 
-use crate::io::macromolecular::{
-    interpret_mmcif, interpret_mmcif_block, interpret_mmcif_conformations,
-    interpret_mmcif_conformations_block, interpret_mmcif_structure_set,
-    interpret_mmcif_structure_set_block, StructureInterpretOptions, StructureInterpretation,
-    StructureSetInterpretOptions, StructureSetInterpretation,
-};
+mod category;
+pub(crate) use category::MmcifCategory;
 
 /// Number of `_atom_site` columns in a typical wwPDB entry, used to keep the
 /// default token budget consistent with the default atom-site row limit.
@@ -141,6 +137,18 @@ impl Span {
     }
 }
 
+/// A macromolecular interpretation failure, located at the source line it
+/// concerns when it concerns one. The pipeline is shared, so errors start as
+/// mmCIF errors and PDB entry points relabel them.
+pub(crate) fn structure_error(
+    kind: DiagnosticKind,
+    line: Option<usize>,
+    message: impl Into<String>,
+) -> FormatError {
+    FormatError::interpret(Format::Mmcif, kind, message)
+        .with_location(line.map(SourceLocation::at_line))
+}
+
 /// A parsed CIF/mmCIF document: its data blocks as parsed, without
 /// molecular meaning.
 ///
@@ -157,97 +165,12 @@ impl MmcifDocument {
         &self.blocks
     }
 
-    /// Interprets caller-supplied selections as an unordered structure set, one
-    /// geometry per selection in the supplied order. Repeated selections
-    /// are retained. Exactly one atom-site
-    /// block is required; atom identities, chemistry and topology layout must
-    /// agree between selections. No combinations or statistical weights are inferred.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::interpret`] for each selection, with
-    /// [`FormatErrorDetail::Conformation`](crate::diagnostics::FormatErrorDetail::Conformation)
-    /// naming the failing one, and
-    /// [`Inconsistent`](DiagnosticKind::Inconsistent) errors whose
-    /// [`detail`](FormatError::detail) is
-    /// [`EmptyConformationSelection`](crate::diagnostics::FormatErrorDetail::EmptyConformationSelection)
-    /// for no selections,
-    /// [`NoCoordinateModels`](crate::diagnostics::FormatErrorDetail::NoCoordinateModels)
-    /// or
-    /// [`MultipleAtomSiteBlocks`](crate::diagnostics::FormatErrorDetail::MultipleAtomSiteBlocks)
-    /// without exactly one atom-site block, or, when selections disagree,
-    /// [`InconsistentAtomSet`](crate::diagnostics::FormatErrorDetail::InconsistentAtomSet),
-    /// [`InconsistentDenseAtomOrder`](crate::diagnostics::FormatErrorDetail::InconsistentDenseAtomOrder),
-    /// or [`InconsistentTopology`](crate::diagnostics::FormatErrorDetail::InconsistentTopology).
-    pub fn interpret_conformations(
-        &self,
-        selections: &[StructureInterpretOptions],
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_mmcif_conformations(self, selections)
-    }
-
     /// The block named `name` (without `data_`), compared case-insensitively;
     /// `None` when there is none.
     pub fn block(&self, name: &str) -> Option<&MmcifBlock> {
         self.blocks
             .iter()
             .find(|block| block.name.eq_ignore_ascii_case(name))
-    }
-
-    /// Interprets the exactly one structural block as one selected coordinate
-    /// model under the model, alternate-location, and connectivity policy of
-    /// `options`.
-    ///
-    /// # Errors
-    ///
-    /// An interpretation [`FormatError`] of kind
-    /// [`Inconsistent`](DiagnosticKind::Inconsistent) when no block or more
-    /// than one block has `_atom_site` rows, when the model or
-    /// alternate-location selection does not match the source, or when
-    /// records contradict each other;
-    /// [`InvalidValue`](DiagnosticKind::InvalidValue) or
-    /// [`InvalidReference`](DiagnosticKind::InvalidReference) for malformed or
-    /// dangling atom-site, entity, or connection fields;
-    /// [`Unsupported`](DiagnosticKind::Unsupported) for content outside the
-    /// supported model, such as alternate locations under
-    /// [`AltLocPolicy::ErrorOnAlternateLocations`](crate::io::AltLocPolicy::ErrorOnAlternateLocations)
-    /// or a residue without bond evidence when distance inference is off;
-    /// [`Limit`](DiagnosticKind::Limit) for coordinates outside the supported
-    /// range; and [`Chemistry`](DiagnosticKind::Chemistry) when the molecules
-    /// cannot be published.
-    pub fn interpret(
-        &self,
-        options: StructureInterpretOptions,
-    ) -> Result<StructureInterpretation, FormatError> {
-        interpret_mmcif(self, options)
-    }
-
-    /// Interprets the coordinate models that `options` selects, by default
-    /// all of them, in the exactly one structural block as an unordered
-    /// structure set with one provenance and one report per geometry. The set has no weights or
-    /// clusters; [`Weights::equal`](crate::statistics::Weights::equal) weighs
-    /// its models the same.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::interpret`] for each geometry, with
-    /// [`FormatErrorDetail::Model`](crate::diagnostics::FormatErrorDetail::Model)
-    /// naming the failing model, and
-    /// [`Inconsistent`](DiagnosticKind::Inconsistent) errors whose
-    /// [`detail`](FormatError::detail) is
-    /// [`NoCoordinateModels`](crate::diagnostics::FormatErrorDetail::NoCoordinateModels),
-    /// [`MultipleAtomSiteBlocks`](crate::diagnostics::FormatErrorDetail::MultipleAtomSiteBlocks),
-    /// [`UnknownRequestedModel`](crate::diagnostics::FormatErrorDetail::UnknownRequestedModel),
-    /// [`DuplicateRequestedModel`](crate::diagnostics::FormatErrorDetail::DuplicateRequestedModel),
-    /// or, when geometries disagree,
-    /// [`InconsistentAtomSet`](crate::diagnostics::FormatErrorDetail::InconsistentAtomSet),
-    /// [`InconsistentDenseAtomOrder`](crate::diagnostics::FormatErrorDetail::InconsistentDenseAtomOrder),
-    /// or [`InconsistentTopology`](crate::diagnostics::FormatErrorDetail::InconsistentTopology).
-    pub fn interpret_structure_set(
-        &self,
-        options: StructureSetInterpretOptions,
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_mmcif_structure_set(self, options)
     }
 }
 
@@ -314,22 +237,6 @@ impl MmcifBlock {
         &self.name
     }
 
-    /// Interprets explicit selections from this block as a structure set, as
-    /// [`MmcifDocument::interpret_conformations`] does.
-    /// See [`MmcifDocument::interpret_conformations`] for compatibility
-    /// requirements.
-    ///
-    /// # Errors
-    ///
-    /// As [`MmcifDocument::interpret_conformations`], except that this block
-    /// is interpreted whatever the other blocks contain.
-    pub fn interpret_conformations(
-        &self,
-        selections: &[StructureInterpretOptions],
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_mmcif_conformations_block(self, selections)
-    }
-
     /// Scalar items and loops in source order.
     pub fn entries(&self) -> impl ExactSizeIterator<Item = MmcifEntry<'_>> {
         self.entries.iter().map(|entry| match entry {
@@ -342,20 +249,6 @@ impl MmcifBlock {
                 data,
             }),
         })
-    }
-
-    /// Inventories alternate labels and stable residue identities without
-    /// selecting coordinates or changing the source document. Identities can be
-    /// used in [`crate::io::AltLocSelection`] overrides and residue groups.
-    ///
-    /// # Errors
-    ///
-    /// As [`MmcifDocument::interpret`] for reading the block's atom sites,
-    /// entities, and declared alternate-location combinations; a block
-    /// without `_atom_site` rows is
-    /// [`Inconsistent`](DiagnosticKind::Inconsistent).
-    pub fn alternate_locations(&self) -> Result<Vec<crate::io::AltLocResidue>, FormatError> {
-        crate::io::macromolecular::alternate_location_inventory(self)
     }
 
     /// The value of one scalar item, matching the tag case-insensitively.
@@ -372,35 +265,6 @@ impl MmcifBlock {
             MmcifEntry::Loop(table) if table.column_index(tag).is_some() => Some(table),
             _ => None,
         })
-    }
-
-    /// Interprets one selected coordinate model of this block under the
-    /// policy of `options`.
-    ///
-    /// # Errors
-    ///
-    /// As [`MmcifDocument::interpret`], except that this block is
-    /// interpreted whatever the other blocks contain.
-    pub fn interpret(
-        &self,
-        options: StructureInterpretOptions,
-    ) -> Result<StructureInterpretation, FormatError> {
-        interpret_mmcif_block(self, options)
-    }
-
-    /// Interprets the coordinate models that `options` selects, by default
-    /// all of them, in this block as a structure set, as
-    /// [`MmcifDocument::interpret_structure_set`] does.
-    ///
-    /// # Errors
-    ///
-    /// As [`MmcifDocument::interpret_structure_set`], except that this block is
-    /// interpreted whatever the other blocks contain.
-    pub fn interpret_structure_set(
-        &self,
-        options: StructureSetInterpretOptions,
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_mmcif_structure_set_block(self, options)
     }
 }
 
@@ -667,7 +531,7 @@ fn parse_blocks(
         // as a one-row loop. Other category semantics belong to interpretation.
         if max_atom_site_rows == 0 {
             if let Some(item) = entries.iter().find_map(|entry| match entry {
-                EntryData::Item(item) if super::category::in_category(&item.tag, "_atom_site") => {
+                EntryData::Item(item) if category::in_category(&item.tag, "_atom_site") => {
                     Some(item)
                 }
                 _ => None,

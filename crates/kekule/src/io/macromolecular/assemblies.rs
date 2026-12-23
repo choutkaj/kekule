@@ -17,8 +17,8 @@ use crate::diagnostics::{Cancellation, Cancelled, FormatError};
 use crate::math::{Matrix3, Point3, Vector3};
 use crate::molecule::valence_model::is_s_block_metal;
 use crate::molecule::{AtomId, BondOrder, Element, Molecule};
+use crate::molecule::{StereoCarrier, StereoElement, StereoElementKind};
 use crate::parallel::Run;
-use crate::stereo::{StereoCarrier, StereoElement, StereoElementKind};
 use crate::structure::{Structure, StructureEditError, StructureEditor, StructureError};
 use crate::topology::edit::EditAtomId;
 use crate::topology::{
@@ -26,14 +26,14 @@ use crate::topology::{
 };
 use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT};
 
-use super::super::MmcifBlock;
 use super::atom_site::optional;
 use super::connectivity::{
     covalent_bonding_radius, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
 };
 use super::disulfides::CYSTEINES;
 use super::types::{AssemblyOmissionReason, StructureInterpretIssue};
-use crate::io::mmcif::category::MmcifCategory;
+use crate::cif::MmcifBlock;
+use crate::cif::MmcifCategory;
 use crate::io::pdb::document::PdbBiomolecule;
 
 /// The most operator uses the assemblies of one source hold together: an

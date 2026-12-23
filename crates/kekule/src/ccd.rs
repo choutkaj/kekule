@@ -6,19 +6,16 @@
 //! Templates are the interpretation context that supplies them.
 
 mod bundled;
-mod ccd;
 mod charges;
 mod codes;
+mod dictionary;
+mod element_symbol;
 mod force_field;
-mod interpret;
 
-pub(crate) use ccd::parent_ids;
 pub use charges::{DictionaryAtomCharge, DictionaryCharges};
 pub(crate) use codes::dictionary_code;
-pub use interpret::{
-    ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
-    ComponentInterpretation, ComponentInterpretationReport,
-};
+pub(crate) use dictionary::parent_ids;
+pub(crate) use element_symbol::{parse_structure_element_symbol, structure_element_symbol};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -26,10 +23,10 @@ use std::sync::{Arc, OnceLock};
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
 use crate::math::Point3;
 use crate::molecule::Element;
-use crate::stereo::StereoDescriptor;
+use crate::molecule::StereoDescriptor;
 use crate::units::{Quantity, ANGSTROM};
 
-use super::MmcifDocument;
+use crate::cif::{MmcifBlock, MmcifDocument};
 
 /// Polymer linkage a component takes part in, from its dictionary type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,7 +107,7 @@ pub enum ComponentCoordinates {
 }
 
 impl ComponentCoordinates {
-    const fn index(self) -> usize {
+    pub(crate) const fn index(self) -> usize {
         match self {
             Self::Ideal => 0,
             Self::Model => 1,
@@ -365,23 +362,6 @@ impl Component {
                 .all(|atom| atom.positions[coordinates.index()].is_some())
     }
 
-    /// Builds the component as a structure at the coordinates `options`
-    /// chooses; see [`ComponentInterpretation`].
-    ///
-    /// # Errors
-    ///
-    /// An interpretation [`FormatError`] of kind
-    /// [`InvalidValue`](DiagnosticKind::InvalidValue) when an atom lacks a
-    /// position in the chosen coordinates, and
-    /// [`Chemistry`](DiagnosticKind::Chemistry) when the atoms and bonds do
-    /// not form a valid molecule, as when aromatic bonds do not localize.
-    pub fn interpret(
-        &self,
-        options: ComponentInterpretOptions,
-    ) -> Result<ComponentInterpretation, FormatError> {
-        interpret::interpret_component(self, options)
-    }
-
     /// Whether `atoms`, by name and element, are distinct atoms of the
     /// component, except for hydrogens it does not name, such as the `H1`
     /// and `H3` of an N-terminal residue. Readers bond those to the nearest
@@ -436,14 +416,14 @@ impl Component {
     /// for a bond naming an unknown atom, and
     /// [`Inconsistent`](DiagnosticKind::Inconsistent) for duplicate atoms or
     /// bonds, self bonds, or rows of another component.
-    pub fn from_mmcif_block(block: &super::MmcifBlock) -> Result<Self, FormatError> {
-        ccd::component_from_block(block)
+    pub fn from_mmcif_block(block: &MmcifBlock) -> Result<Self, FormatError> {
+        dictionary::component_from_block(block)
     }
 }
 
 /// A failure to read a component definition from a chemical component
 /// dictionary block, or to add one to a library.
-pub(super) fn component_error(
+pub(crate) fn component_error(
     kind: DiagnosticKind,
     location: Option<SourceLocation>,
     message: impl Into<String>,

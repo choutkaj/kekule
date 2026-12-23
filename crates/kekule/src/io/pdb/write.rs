@@ -26,8 +26,11 @@ use std::io::Write;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::algorithms::is_metal;
 use crate::algorithms::{metal_bond_reading, MetalBondReading};
-use crate::components::ComponentLinking;
+use crate::ccd::structure_element_symbol;
+use crate::ccd::ComponentLinking;
+use crate::ccd::{Component, ComponentBondOrder, ComponentLibrary};
 use crate::diagnostics::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail,
 };
@@ -35,7 +38,6 @@ use crate::diagnostics::{
     Omissions, PdbWriteErrorKind, UnrepresentablePolicy, WriteOmission, WriteReport,
     MAX_ATOM_SERIAL,
 };
-use crate::io::element_symbol::structure_element_symbol;
 use crate::io::macromolecular::connectivity::{
     dictionary_template, hydrogen_sites, is_coordination, link_sides, link_valence,
     reader_protonation, reader_template, standard_link, true_ends, within_bonding_distance,
@@ -46,7 +48,7 @@ use crate::io::macromolecular::pdb::{
     linking_role, polymer_linking, polymer_template, segment_starts, Segment,
 };
 use crate::io::macromolecular::{
-    is_metal, SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
+    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
     StructureSetInterpretation,
 };
 use crate::io::mmcif::write::cell_values;
@@ -54,7 +56,6 @@ use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
 };
-use crate::io::{Component, ComponentBondOrder, ComponentLibrary};
 use crate::math::{PeriodicCell, PeriodicCellError, Point3};
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};

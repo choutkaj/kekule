@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use super::ComponentLinking;
 
-const TABLE: &str = include_str!("../../../data/components/codes.tsv");
+const TABLE: &str = include_str!("../../data/components/codes.tsv");
 
 /// One dictionary component that links into a polypeptide or a
 /// polynucleotide.

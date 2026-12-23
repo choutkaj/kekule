@@ -2,6 +2,7 @@
 //! evidence: the source's own component bond table or connection records,
 //! component templates, polymer and branch linkage, and, for residues nothing
 //! else covers, covalent radii.
+use crate::cif::structure_error;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use crate::algorithms::{
     implied_charges, incomplete_metal_valence, is_metal_donor, metal_bond_reading, onium_hydrogens,
     ImpliedCharges, MetalBondReading,
 };
-use crate::components::{
+use crate::ccd::{
     Component, ComponentBond as TemplateBond, ComponentBondOrder as TemplateOrder,
     ComponentLibrary, ComponentLinking, DictionaryCharges,
 };
@@ -19,9 +20,9 @@ use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 
+use crate::cif::MmcifBlock;
+use crate::cif::MmcifCategory;
 use crate::io::macromolecular as raw;
-use crate::io::mmcif::category::MmcifCategory;
-use crate::io::MmcifBlock;
 
 mod protonation;
 pub(crate) use protonation::{AtomEvidence, Protonation, ResidueEvidence};
@@ -2169,7 +2170,7 @@ impl<'r> Resolver<'r, '_> {
     /// distance, when the caller allows it.
     fn infer_residue_bonds(&mut self, residue: &ResidueAtoms) -> Result<(), FormatError> {
         if !self.catalog.infer_bonds_from_distance {
-            return Err(raw::structure_error(
+            return Err(structure_error(
                 DiagnosticKind::Unsupported,
                 residue.sites.first().map(|site| site.line),
                 format!(
@@ -2603,7 +2604,7 @@ impl<'r> Resolver<'r, '_> {
                 return self.assign_implied_charges(residue);
             }
             ReaderState::Unfit => {
-                return Err(raw::structure_error(
+                return Err(structure_error(
                         DiagnosticKind::Inconsistent,
                         residue.sites.first().map(|site| site.line),
                         format!(
@@ -3053,7 +3054,7 @@ fn match_template(
     for site in &residue.sites {
         let failure = |message: String| {
             if strict {
-                Err(raw::structure_error(
+                Err(structure_error(
                     DiagnosticKind::Inconsistent,
                     Some(site.line),
                     message,
@@ -3254,7 +3255,7 @@ fn row_error(
     kind: DiagnosticKind,
     message: impl Into<String>,
 ) -> FormatError {
-    raw::structure_error(kind, table.row_line(row), message)
+    structure_error(kind, table.row_line(row), message)
 }
 
 /// Molecule construction failed with `source` as the cause.
@@ -3263,7 +3264,7 @@ fn interpret_error(source: impl std::error::Error + Send + Sync + 'static) -> Fo
 }
 
 fn chemistry_error(message: impl Into<String>) -> FormatError {
-    raw::structure_error(DiagnosticKind::Chemistry, None, message)
+    structure_error(DiagnosticKind::Chemistry, None, message)
 }
 
 #[cfg(test)]

@@ -1,11 +1,11 @@
 //! Native round trips of provenance that holds every variant of every field,
 //! and rejection of corrupt provenance.
 
-use crate::diagnostics::{DiagnosticKind, Format};
+use crate::diagnostics::{DiagnosticKind, EntityKind, Format};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityKind, EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
-    PolymerType, SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance,
+    EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance, PolymerType,
+    SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance,
 };
 use crate::math::{Matrix3, Vector3};
 use crate::molecule::AtomId;

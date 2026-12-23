@@ -3,7 +3,7 @@ use crate::diagnostics::{DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::atom_site::{required, row_error, AtomRow};
-use crate::io::MmcifBlock;
+use crate::cif::MmcifBlock;
 
 pub(in crate::io::macromolecular) fn conformations(
     block: &MmcifBlock,

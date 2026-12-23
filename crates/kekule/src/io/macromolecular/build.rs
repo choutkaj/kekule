@@ -1,6 +1,7 @@
 //! Builds molecules, provenance, and the topology hierarchy from the selected
 //! atom rows of one coordinate model.
-use super::types::{poll, poll_every, structure_error};
+use super::types::{poll, poll_every};
+use crate::cif::structure_error;
 use crate::diagnostics::EntityKind;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,7 +14,6 @@ use crate::topology::{AtomSiteMetadata, HierarchyBuilder};
 use crate::topology::{InstanceAtomId, MoleculeInstanceId};
 use crate::units::{Quantity, ANGSTROM};
 
-use super::super::element_symbol::structure_element_symbol;
 use super::super::staged_coordinates::StagedCoordinates;
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, InstanceUnion};
@@ -25,6 +25,7 @@ use super::types::{
     AtomProvenance, BondEvidence, BondProvenance, InstanceProvenance, StructureInterpretIssue,
     StructureInterpretationReport,
 };
+use crate::ccd::structure_element_symbol;
 
 #[derive(Debug)]
 pub(super) struct MoleculeGroup {

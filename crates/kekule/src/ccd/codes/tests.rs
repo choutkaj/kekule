@@ -1,5 +1,5 @@
 use super::*;
-use crate::io::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 
 #[test]
 fn table_is_sorted_and_unique() {

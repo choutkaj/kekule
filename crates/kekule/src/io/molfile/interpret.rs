@@ -21,7 +21,7 @@ use crate::molecule::{
     Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
     MoleculeEditor, SlotLiveness,
 };
-use crate::stereo::{
+use crate::molecule::{
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
     TetrahedralOrientation, TetrahedralStereo,
 };
@@ -1316,12 +1316,12 @@ fn install_v3000_atom_cfg(
             MolfileAtomParity::Even => Some(TetrahedralOrientation::Clockwise),
             MolfileAtomParity::Either => None,
         };
-        let is_hydrogen = |carrier: &crate::stereo::StereoCarrier| match carrier {
-            crate::stereo::StereoCarrier::Atom(atom) => molecule
+        let is_hydrogen = |carrier: &crate::molecule::StereoCarrier| match carrier {
+            crate::molecule::StereoCarrier::Atom(atom) => molecule
                 .atom(*atom)
                 .is_some_and(|atom| atom.element.symbol() == "H"),
-            crate::stereo::StereoCarrier::ImplicitHydrogen => true,
-            crate::stereo::StereoCarrier::ImplicitLonePair => false,
+            crate::molecule::StereoCarrier::ImplicitHydrogen => true,
+            crate::molecule::StereoCarrier::ImplicitLonePair => false,
         };
         let hydrogen_swaps = carriers
             .iter()

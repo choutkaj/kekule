@@ -1,10 +1,7 @@
 //! Borrowed semantic category access for interpretation. The public document
 //! retains scalar items and loops exactly as parsed; no coordinate table is copied.
-use crate::diagnostics::DiagnosticKind;
-
-use crate::diagnostics::FormatError;
-use crate::io::macromolecular::structure_error;
-use crate::io::{MmcifBlock, MmcifEntry, MmcifItem, MmcifLoopTable, MmcifValue};
+use super::{structure_error, MmcifBlock, MmcifEntry, MmcifItem, MmcifLoopTable, MmcifValue};
+use crate::diagnostics::{DiagnosticKind, FormatError};
 
 pub(crate) enum MmcifCategory<'a> {
     Scalars(Vec<MmcifItem<'a>>),

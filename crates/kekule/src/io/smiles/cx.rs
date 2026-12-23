@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::diagnostics::{DiagnosticKind, UnsupportedContent};
 use crate::molecule::{AtomId, AtomRadical, MoleculeEditor};
-use crate::stereo::{StereoElementKind, StereoGroup, StereoGroupKind};
+use crate::molecule::{StereoElementKind, StereoGroup, StereoGroupKind};
 
 use super::interpret::interpret_error;
 use super::parse::{parse_error, SmilesDocument};

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::altloc::{AltLocDecision, AltLocPolicy, SourceResidueId};
 use super::assemblies::Assembly;
 use super::sequences::PolymerEntity;
-use crate::components::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 use crate::diagnostics::{
     counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
     FormatError, FormatErrorDetail, SourceLocation,
@@ -2640,18 +2640,6 @@ impl StructureInterpretation {
     ) {
         (self.structure, self.provenance, self.report)
     }
-}
-
-/// A macromolecular interpretation failure, located at the source line it
-/// concerns when it concerns one. The pipeline is shared, so errors start as
-/// mmCIF errors and PDB entry points relabel them.
-pub(in crate::io) fn structure_error(
-    kind: DiagnosticKind,
-    line: Option<usize>,
-    message: impl Into<String>,
-) -> FormatError {
-    FormatError::interpret(Format::Mmcif, kind, message)
-        .with_location(line.map(SourceLocation::at_line))
 }
 
 /// Interpretation stopped because its cancellation was requested.

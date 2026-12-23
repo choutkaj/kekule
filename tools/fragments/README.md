@@ -1,7 +1,7 @@
 # Bundled builder fragments
 
-`crates/kekule/src/structure/placement/fragments.sdf` holds the fragment
-library of `kekule::structure::placement::fragments`: one SDF record per
+`crates/kekule/src/build/fragments/fragments.sdf` holds the fragment
+library of `kekule::build::fragments`: one SDF record per
 fragment, the PubChem computed 3D conformer (MMFF94s-optimized, from OpenEye
 OMEGA) of the fragment's capped parent compound, with explicit hydrogens.
 PubChem data are in the public domain.
@@ -11,7 +11,7 @@ PubChem data are in the public domain.
 (retrieved 2026-10-26; cyclopentadiene 2026-11-24):
 
 ```
-python -I tools/fragments/build_fragments.py <directory of downloaded records> crates/kekule/src/structure/placement/fragments.sdf
+python -I tools/fragments/build_fragments.py <directory of downloaded records> crates/kekule/src/build/fragments/fragments.sdf
 ```
 
 Each record keeps PubChem's coordinates and bonds, with the atoms reordered:

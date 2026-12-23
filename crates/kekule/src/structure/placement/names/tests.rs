@@ -13,8 +13,9 @@ fn only_symbol_and_digits_are_numbered() {
 
 #[test]
 fn fragments_placed_alone_take_their_locants_and_distinct_names() {
-    use super::super::{fragment, fragments, FragmentKind};
+    use super::super::FragmentKind;
     use super::fragment_names;
+    use crate::build::{fragment, fragments};
     let names = |name: &str| fragment_names(fragment(name).unwrap()).join(" ");
     assert_eq!(names("benzene"), "C1 C2 C3 C4 C5 C6 H1 H2 H3 H4 H5 H6");
     assert_eq!(names("pyridine"), "N1 C2 C3 C4 C5 C6 H2 H3 H4 H5 H6");
@@ -58,7 +59,7 @@ fn fragments_placed_alone_take_their_locants_and_distinct_names() {
 #[test]
 fn new_atoms_never_take_a_name_the_template_places_elsewhere() {
     use super::ResidueNames;
-    use crate::components::ComponentLibrary;
+    use crate::ccd::ComponentLibrary;
     use crate::molecule::Element;
     let library = ComponentLibrary::bundled();
     let templates = Some((
@@ -81,7 +82,7 @@ fn new_atoms_never_take_a_name_the_template_places_elsewhere() {
 #[test]
 fn a_template_atom_taken_by_its_alternate_name_is_taken() {
     use super::ResidueNames;
-    use crate::components::ComponentLibrary;
+    use crate::ccd::ComponentLibrary;
     use crate::molecule::Element;
     let library = ComponentLibrary::bundled();
     let templates = Some((

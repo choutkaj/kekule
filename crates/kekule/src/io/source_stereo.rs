@@ -167,7 +167,7 @@ pub(crate) fn keeps_source_stereo(
 pub(crate) fn remove_unkept_source_stereo(
     editor: &mut MoleculeEditor,
     e_z_double_bonds: &BTreeSet<BondId>,
-    created: &mut Vec<crate::stereo::StereoElementId>,
+    created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<BondId> {
     let unkept = editor
         .stereo_elements()
@@ -211,7 +211,7 @@ pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph
 /// element order.
 pub(crate) fn remove_nonstereogenic_source_stereo(
     editor: &mut MoleculeEditor,
-    created: &mut Vec<crate::stereo::StereoElementId>,
+    created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<StereoElement> {
     let specified = |element: &StereoElement| match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => stereo.orientation.is_some(),

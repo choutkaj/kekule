@@ -1,7 +1,8 @@
 //! The public mmCIF entry points that `crate::mmcif` re-exports.
 
+use crate::cif::{MmcifDocument, MmcifParseOptions};
 use crate::diagnostics::FormatError;
-use crate::io::{MmcifBlockSource, MmcifDocument, MmcifParseOptions, MmcifWriteOptions};
+use crate::io::{MmcifBlockSource, MmcifWriteOptions};
 
 /// Parses a structural mmCIF data document without assigning molecular
 /// meaning. `options` sets the syntax and resource limits.
@@ -16,7 +17,7 @@ use crate::io::{MmcifBlockSource, MmcifDocument, MmcifParseOptions, MmcifWriteOp
 /// [`DiagnosticKind::Inconsistent`](crate::diagnostics::DiagnosticKind::Inconsistent)
 /// for contradictory structure, such as a repeated block or item.
 pub fn parse_str(input: &str, options: MmcifParseOptions) -> Result<MmcifDocument, FormatError> {
-    crate::io::parse_mmcif_str(input, options)
+    crate::cif::parse_mmcif_str(input, options)
 }
 
 /// Reads and parses CIF/mmCIF text from `reader`.
@@ -30,7 +31,7 @@ pub fn parse_reader(
     reader: impl std::io::Read,
     options: MmcifParseOptions,
 ) -> Result<MmcifDocument, FormatError> {
-    crate::io::parse_mmcif_reader(reader, options)
+    crate::cif::parse_mmcif_reader(reader, options)
 }
 
 /// Writes one data block per source and returns the text with a

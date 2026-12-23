@@ -9,13 +9,14 @@ mod connections;
 pub(super) mod connectivity;
 pub(super) mod disulfides;
 mod follow_edit;
-pub(crate) use connections::is_metal;
+use crate::algorithms::is_metal;
 mod mmcif;
 pub(super) mod pdb;
 mod sequences;
 mod structure_set;
 mod types;
 
+use crate::cif::structure_error;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
@@ -53,7 +54,7 @@ pub use sequences::{
     EntityMonomer, PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition,
     SequenceSource,
 };
-pub(in crate::io) use types::{poll, poll_every, structure_error};
+pub(in crate::io) use types::{poll, poll_every};
 pub use types::{
     AssemblyOmissionReason, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,

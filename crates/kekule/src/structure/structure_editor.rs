@@ -135,7 +135,7 @@ impl StructureEditor {
     pub fn replace_source_instance_stereo(
         &mut self,
         instance: MoleculeInstanceId,
-        elements: &[crate::stereo::StereoElement],
+        elements: &[crate::molecule::StereoElement],
     ) -> Result<(), StructureEditError> {
         self.structural(|topology| topology.replace_source_instance_stereo(instance, elements))
     }
@@ -146,7 +146,10 @@ impl StructureEditor {
     pub fn replace_source_instance_stereo_elements(
         &mut self,
         instance: MoleculeInstanceId,
-        replacements: &[(crate::stereo::StereoElementId, crate::stereo::StereoElement)],
+        replacements: &[(
+            crate::molecule::StereoElementId,
+            crate::molecule::StereoElement,
+        )],
     ) -> Result<(), StructureEditError> {
         self.structural(|topology| {
             topology.replace_source_instance_stereo_elements(instance, replacements)

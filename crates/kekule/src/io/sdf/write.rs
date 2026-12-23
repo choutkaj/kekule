@@ -6,7 +6,6 @@ use crate::properties::{PropertyValueRef, MAX_PROPERTY_KEY_LEN};
 use crate::structure::{
     AsStructureView, GeometryView, Place, RowView, Structure, StructureKind, StructureView,
 };
-use crate::traj::FrameView;
 use crate::units::{named_unit, DIMENSIONLESS};
 
 use super::document::{SdfDataField, SdfRecordInterpretation};
@@ -117,7 +116,7 @@ impl<'a> SdfRecordSource<'a> {
         Self::view(structure.as_structure_view())
     }
 
-    const fn view(structure: StructureView<'a>) -> Self {
+    pub(crate) const fn view(structure: StructureView<'a>) -> Self {
         Self {
             structure,
             title: "",
@@ -148,12 +147,6 @@ impl<'a> SdfRecordSource<'a> {
 impl<'a> From<&'a Structure> for SdfRecordSource<'a> {
     fn from(structure: &'a Structure) -> Self {
         Self::structure(structure)
-    }
-}
-
-impl<'a> From<FrameView<'a>> for SdfRecordSource<'a> {
-    fn from(frame: FrameView<'a>) -> Self {
-        Self::view(frame.as_structure_view())
     }
 }
 

@@ -6,9 +6,8 @@
 //! interpretation, writer, and entry points. Plumbing shared by several
 //! formats stays at this level.
 
-mod components;
+mod component_interpretation;
 mod definition_reuse;
-mod element_symbol;
 mod lines;
 mod macromolecular;
 pub(crate) mod mmcif;
@@ -23,14 +22,10 @@ mod staged_coordinates;
 pub(crate) mod write_policy;
 pub(crate) mod xyz;
 
-pub(crate) use components::dictionary_code;
-pub use components::{
-    Component, ComponentAtom, ComponentBond, ComponentBondOrder, ComponentCoordinatePreference,
-    ComponentCoordinates, ComponentInterpretIssue, ComponentInterpretOptions,
-    ComponentInterpretation, ComponentInterpretationReport, ComponentLibrary, ComponentLinking,
-    DictionaryAtomCharge, DictionaryCharges,
+pub use component_interpretation::{
+    ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
+    ComponentInterpretation, ComponentInterpretationReport,
 };
-pub(crate) use macromolecular::is_metal;
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCut, AssemblyError, AssemblyGenerator,
@@ -44,11 +39,8 @@ pub use macromolecular::{
     StructureInterpretationReport, StructureProvenance, StructureSetInterpretOptions,
     StructureSetInterpretation,
 };
-pub(crate) use mmcif::{parse_mmcif_reader, parse_mmcif_str, write_mmcif, write_mmcif_to};
-pub use mmcif::{
-    MmcifBlock, MmcifBlockSource, MmcifDocument, MmcifEntityClassifications, MmcifEntry, MmcifItem,
-    MmcifLoopTable, MmcifParseOptions, MmcifValue, MmcifWriteOptions,
-};
+pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
+pub use mmcif::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
 pub(crate) use molfile::{
     parse_molfile_document, parse_molfile_reader, write_molfile, write_molfile_to,
 };

@@ -1,5 +1,5 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
-use crate::components::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::diagnostics::{

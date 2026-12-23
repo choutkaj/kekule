@@ -1,14 +1,5 @@
 use super::*;
-use crate::structure::placement::fragment;
-
-/// The sorted locants of the fusion bond's atoms of the fragment `name`.
-fn fusion_locants(name: &str) -> Option<[String; 2]> {
-    let fragment = fragment(name).unwrap();
-    let bond = fragment.molecule().bond(fragment.fusion_bond()?).unwrap();
-    let mut locants = [bond.a(), bond.b()].map(|atom| fragment.locant(atom).unwrap().to_owned());
-    locants.sort();
-    Some(locants)
-}
+use crate::build::fragment;
 
 fn end(hydrogens: usize) -> FusionEnd {
     FusionEnd {
@@ -31,28 +22,6 @@ fn doubles(orders: &FusionOrders) -> usize {
         .values()
         .filter(|order| **order == BondOrder::Double)
         .count()
-}
-
-#[test]
-fn the_fusion_bond_joins_two_ring_carbons_away_from_heteroatoms() {
-    for (name, locants) in [
-        ("benzene", ["1", "2"]),
-        ("cyclohexane", ["1", "2"]),
-        ("cyclopentadiene", ["1", "2"]),
-        ("pyridine", ["2", "3"]),
-        ("pyrimidine", ["4", "5"]),
-        ("pyrrole", ["2", "3"]),
-        ("thiophene", ["2", "3"]),
-        ("indole", ["2", "3"]),
-    ] {
-        assert_eq!(
-            fusion_locants(name),
-            Some(locants.map(str::to_owned)),
-            "{name}"
-        );
-    }
-    assert_eq!(fusion_locants("methyl"), None);
-    assert_eq!(fusion_locants("phenyl"), None);
 }
 
 #[test]

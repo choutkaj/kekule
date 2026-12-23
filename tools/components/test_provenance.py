@@ -24,7 +24,7 @@ class BundledComponentProvenance(unittest.TestCase):
         self.assertEqual(shipped, sorted(locked))
 
     def test_rust_bundle_lists_the_locked_selection(self):
-        source = (ROOT / "crates/kekule/src/io/components/bundled.rs").read_text(encoding="utf-8")
+        source = (ROOT / "crates/kekule/src/ccd/bundled.rs").read_text(encoding="utf-8")
         listed = re.search(r"bundled_components!\[(.*?)\]", source, re.DOTALL)
         self.assertIsNotNone(listed)
         rust = re.findall(r'"([A-Z0-9]+)"', listed.group(1))

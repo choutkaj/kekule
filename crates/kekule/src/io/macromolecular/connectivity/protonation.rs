@@ -32,9 +32,7 @@
 //! field with zero.
 use std::collections::BTreeMap;
 
-use crate::components::{
-    Component, ComponentBond, ComponentBondOrder as TemplateOrder, ComponentLinking,
-};
+use crate::ccd::{Component, ComponentBond, ComponentBondOrder as TemplateOrder, ComponentLinking};
 use crate::molecule::valence_model::allowed_valences_with_charge;
 use crate::molecule::{BondOrder, Element};
 

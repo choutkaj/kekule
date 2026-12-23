@@ -1,12 +1,12 @@
 //! Reads an mmCIF data block into the source-neutral interpretation input.
+use crate::cif::structure_error;
 use std::collections::BTreeMap;
 
-use super::types::{poll, structure_error};
+use super::types::poll;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError, FormatErrorDetail};
 use crate::math::PeriodicCell;
 use crate::molecule::BondOrder;
 
-use super::super::{MmcifBlock, MmcifDocument};
 use super::altloc::{inventory, source::conformations};
 use super::assemblies::read_mmcif_assemblies;
 use super::atom_site::{
@@ -27,7 +27,8 @@ use super::types::{
     StructureSetInterpretation,
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
-use crate::io::mmcif::category::MmcifCategory;
+use crate::cif::MmcifCategory;
+use crate::cif::{MmcifBlock, MmcifDocument};
 
 pub(crate) fn interpret_mmcif(
     document: &MmcifDocument,

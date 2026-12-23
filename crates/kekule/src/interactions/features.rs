@@ -6,10 +6,10 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::algorithms::is_metal;
 use crate::algorithms::{
     default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
 };
-use crate::io::is_metal;
 use crate::math::{Point3, Vector3};
 use crate::molecule::{AtomId, BondOrder, Element, Molecule};
 use crate::structure::AsStructureView;

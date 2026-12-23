@@ -211,3 +211,9 @@ impl AsStructureView for FrameView<'_> {
         FrameView::as_structure_view(*self)
     }
 }
+
+impl<'a> From<FrameView<'a>> for crate::io::SdfRecordSource<'a> {
+    fn from(frame: FrameView<'a>) -> Self {
+        Self::view(frame.as_structure_view())
+    }
+}

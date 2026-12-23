@@ -66,7 +66,7 @@ mod alignment;
 pub(crate) use alignment::scores_alike;
 pub use alignment::{align, SequenceAlignment, SequenceScoring};
 
-use crate::io::{dictionary_code, ComponentLibrary, ComponentLinking};
+use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking};
 use crate::topology::{
     ChainId, InstanceView, MoleculeInstanceId, ResidueClass, ResidueId, ResidueView, Topology,
 };

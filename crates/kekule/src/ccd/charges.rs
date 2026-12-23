@@ -3,10 +3,10 @@
 
 use std::sync::OnceLock;
 
-use crate::io::element_symbol::parse_structure_element_symbol;
+use super::element_symbol::parse_structure_element_symbol;
 use crate::molecule::Element;
 
-const TABLE: &str = include_str!("../../../data/components/charges.tsv");
+const TABLE: &str = include_str!("../../data/components/charges.tsv");
 const RELEASE: &str = "# Release: entries modified up to ";
 
 /// The formal charges the complete wwPDB Chemical Component Dictionary
