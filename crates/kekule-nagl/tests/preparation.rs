@@ -2,7 +2,7 @@
 //! RDKit-compatible nitrogen and phosphorus cleanup, without changing the
 //! input or its atom IDs.
 
-use kekule::molecule::Molecule;
+use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule_nagl::{prepare_molecule, NaglErrorKind};
 
@@ -67,4 +67,40 @@ fn implicit_hydrogens_and_radicals_name_their_atoms() {
         error.to_string(),
         "Atom 1 is a radical. Radicals are not supported."
     );
+}
+
+#[test]
+fn a_nitrogen_that_rdkit_separates_twice_is_refused() {
+    // RDKit makes O=N#N [O-][N+]=[N-], which has a net charge.
+    let error = prepare_molecule(&molecule("O=N#N")).unwrap_err();
+    assert_eq!(error.kind(), NaglErrorKind::Chemistry);
+    assert_eq!(
+        error.to_string(),
+        "Normalizing the valences changed the molecule's total charge."
+    );
+}
+
+#[test]
+fn a_nitrogen_counts_its_bonds_and_hydrogens_as_rdkit_does() {
+    // The fixed hydrogen makes nitrogen 0 five-valent, so the molecule is
+    // perceived and that hydrogen is named.
+    let error = prepare_molecule(&molecule("[NH](=O)=O")).unwrap_err();
+    assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+    assert_eq!(
+        error.to_string(),
+        "Atom 0 has implicit hydrogens. Add them as explicit atoms."
+    );
+    // H0 C1 H2 H3 N4 O5 O6 Fe7: a donated pair and a zero-order bond are no
+    // valence of the nitrogen.
+    let nitro = molecule("[H]C([H])([H])N(=O)(=O)[Fe]");
+    for order in [BondOrder::Dative, BondOrder::Zero] {
+        let mut editor = nitro.to_editor();
+        let bond = nitro
+            .bond_between(AtomId::new(4), AtomId::new(7))
+            .expect("bonded");
+        editor.bond_mut(bond).unwrap().set_order(order);
+        let prepared = prepare_molecule(&editor.finish().unwrap()).unwrap();
+        let charges: Vec<_> = prepared.atoms().map(|(_, a)| a.formal_charge()).collect();
+        assert_eq!(charges, [0, 0, 0, 0, 1, -1, 0, 0], "{order:?}");
+    }
 }

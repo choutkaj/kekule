@@ -8,6 +8,8 @@ Adapted conjugation and hybridization perception: Copyright (C) 2001-2024
 Greg Landrum and other RDKit contributors.
 Adapted aromatic seed preparation: Copyright (C) 2001-2021 Greg Landrum and
 other RDKit contributors.
+Adapted cleanup of pentavalent nitrogen and phosphorus: Copyright (C)
+2001-2023 Greg Landrum and other RDKit contributors.
 Adapted canonical partition refinement: Copyright (C) 2014 Greg Landrum,
 adapted from pseudo-code by Roger Sayle.
 Adapted Gasteiger charges and their parameters: Copyright Greg Landrum,

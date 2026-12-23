@@ -62,7 +62,7 @@ pub(crate) use delocalization::{
     ConjugationModel, ConjugationPerception, ResonanceGroup, ResonanceModel, ResonancePerception,
 };
 pub(crate) use editor::{stereo_violations, validate_represented_stereo};
-pub use editor::{AtomMut, BondMut, MoleculeCorrespondence, MoleculeEditor};
+pub use editor::{AtomMut, BondMut, MoleculeCorrespondence, MoleculeEditor, RepeatedSeparation};
 pub use element::{Element, ElementError};
 pub use element_reference::VanDerWaalsRadiusSource;
 pub(crate) use error::UnknownHydrogenCount;

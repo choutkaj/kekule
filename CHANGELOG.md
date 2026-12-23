@@ -663,6 +663,11 @@ the main branch migrates by the table under "From the SampleSet API".
   `InteractionKind`, `InteractionRole`, `TrajectoryFormat`, and
   `DsspBackboneAtom` have all four; the texts that existed are unchanged, and
   the classes take the words of the selection language.
+- `MoleculeEditor::normalize_pnictogens` separates the charges of neutral
+  nitrogen and phosphorus drawn with five bonds, as RDKit's sanitization
+  does. `kekule-nagl`, `kekule-openff` and `kekule-uff` now share it, and its
+  `molecule::RepeatedSeparation` states their one difference: whether the
+  nitrogen of `O=N#N` is separated twice, as RDKit does, or once.
 
 ### Changed
 
@@ -1354,6 +1359,12 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- `kekule_nagl::prepare_molecule` counts a nitrogen's or phosphorus' valence
+  as RDKit does: fixed hydrogens count, and dative and zero-order bonds count
+  nothing. A nitro group on an atom that also has such a bond is
+  charge-separated, and a five-bonded nitrogen with an implicit hydrogen is
+  reported for that hydrogen; both failed with "Cannot perceive the
+  molecule."
 - A standalone Molfile keeps SDF data items after `M  END` in
   `MolfileDocument::data_fields` instead of failing interpretation, so the
   molfiles ChEMBL publishes, whose last item ends the input without a blank

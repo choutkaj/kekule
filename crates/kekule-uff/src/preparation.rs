@@ -1,9 +1,9 @@
 //! A perceived private copy of a definition's molecule, normalized as RDKit's
 //! sanitization normalizes it, ready for atom typing.
 //!
-//! Follows `cleanUp` in RDKit Release_2026_03_3 `Code/GraphMol/MolOps.cpp`;
-//! see THIRD_PARTY.md.
-use kekule::molecule::{AtomId, BondId, BondOrder, Molecule, MoleculePublicationError};
+//! The cleanup is `MoleculeEditor::normalize_pnictogens`, which follows
+//! `cleanUp` in RDKit Release_2026_03_3 `Code/GraphMol/MolOps.cpp`.
+use kekule::molecule::{AtomId, BondOrder, Molecule, MoleculePublicationError, RepeatedSeparation};
 use kekule::topology::MoleculeDefinitionId;
 
 use crate::error::{UffError, UnsupportedBond};
@@ -23,7 +23,7 @@ pub(crate) fn prepare(
 ) -> Result<Prepared, UffError> {
     let acceptors = dative_acceptors(source, definition)?;
     let mut molecule =
-        clean_up(source, &acceptors).map_err(|error| UffError::normalization(definition, error))?;
+        clean_up(source).map_err(|error| UffError::normalization(definition, error))?;
     molecule
         .perceive()
         .map_err(|error| UffError::perception(definition, error))?;
@@ -95,7 +95,8 @@ fn dative_acceptors(
 }
 
 /// The valence an atom's bonds and declared hydrogens give it, as RDKit's
-/// `calcExplicitValence` counts it: a dative bond counts one at its acceptor.
+/// `calcExplicitValence` counts it: a bond counts its order, and a dative
+/// bond one at its acceptor and zero at its donor.
 pub(crate) fn bond_valence(
     molecule: &Molecule,
     acceptors: &[Option<AtomId>],
@@ -104,7 +105,10 @@ pub(crate) fn bond_valence(
     let bonds: usize = molecule
         .incident_bonds(atom)
         .expect("atom IDs come from this molecule")
-        .map(|(id, bond)| contribution(bond.order(), acceptors[id.index()], atom))
+        .map(|(id, bond)| match bond.order() {
+            BondOrder::Dative => usize::from(acceptors[id.index()] == Some(atom)),
+            order => usize::from(order.valence()),
+        })
         .sum();
     let declared = molecule
         .atom(atom)
@@ -115,153 +119,15 @@ pub(crate) fn bond_valence(
     bonds + declared
 }
 
-/// The valence a bond contributes at `atom`: its order, and for a dative
-/// bond one at its acceptor and zero at its donor.
-fn contribution(order: BondOrder, acceptor: Option<AtomId>, atom: AtomId) -> usize {
-    match order {
-        BondOrder::Dative => usize::from(acceptor == Some(atom)),
-        order => usize::from(order.valence()),
-    }
-}
-
 /// RDKit's `nitrogensCleanup` and `phosphorusCleanup`. Its `halogenCleanup`
 /// has nothing to do: Kekule molecules hold halogen oxides charge-separated.
-fn clean_up(
-    source: &Molecule,
-    acceptors: &[Option<AtomId>],
-) -> Result<Molecule, MoleculePublicationError> {
-    let mut charges: Vec<i8> = source
-        .atoms()
-        .map(|(_, atom)| atom.formal_charge())
-        .collect();
-    let mut orders: Vec<BondOrder> = source.bonds().map(|(_, bond)| bond.order()).collect();
-    let element = |atom: AtomId| {
-        source
-            .atom(atom)
-            .expect("atom IDs come from this molecule")
-            .element()
-            .atomic_number()
-    };
-    let bond = |a: AtomId, b: AtomId| -> BondId {
-        source.bond_between(a, b).expect("neighbors share a bond")
-    };
-    // Valence as the edits so far leave it; only charges and orders change.
-    let valence = |atom: AtomId, orders: &[BondOrder]| -> usize {
-        let declared = source
-            .atom(atom)
-            .expect("atom IDs come from this molecule")
-            .hydrogens()
-            .fixed_count()
-            .map_or(0, usize::from);
-        source
-            .incident_bonds(atom)
-            .expect("atom IDs come from this molecule")
-            .map(|(id, _)| contribution(orders[id.index()], acceptors[id.index()], atom))
-            .sum::<usize>()
-            + declared
-    };
-
-    // Neutral five-valent nitrogens: N=O becomes [N+]-[O-], then N#N becomes
-    // [N+]=[N-], each at most once per nitrogen.
-    let nitrogens: Vec<AtomId> = source
-        .atom_ids()
-        .filter(|&id| element(id) == 7 && charges[id.index()] == 0 && valence(id, &orders) == 5)
-        .collect();
-    for &n in &nitrogens {
-        let found = source
-            .neighbors(n)
-            .expect("atom IDs come from this molecule")
-            .find(|&next| {
-                element(next) == 8
-                    && charges[next.index()] == 0
-                    && orders[bond(n, next).index()] == BondOrder::Double
-            });
-        if let Some(o) = found {
-            orders[bond(n, o).index()] = BondOrder::Single;
-            charges[n.index()] = 1;
-            charges[o.index()] = -1;
-        }
-    }
-    // RDKit also revisits a nitrogen whose N=O it just separated, so O=N#N
-    // gains a net charge and a hydrogen; such a nitrogen is left alone here.
-    for &n in &nitrogens {
-        if charges[n.index()] != 0 {
-            continue;
-        }
-        let found = source
-            .neighbors(n)
-            .expect("atom IDs come from this molecule")
-            .find(|&next| {
-                element(next) == 7
-                    && charges[next.index()] == 0
-                    && orders[bond(n, next).index()] == BondOrder::Triple
-            });
-        if let Some(other) = found {
-            orders[bond(n, other).index()] = BondOrder::Double;
-            charges[n.index()] = 1;
-            charges[other.index()] = -1;
-        }
-    }
-
-    // [P](=O)(=C/N)... with valence five and three neighbors becomes
-    // [P+]([O-])=C/N.
-    for atom in source.atom_ids().filter(|&atom| element(atom) == 15) {
-        let neighbors: Vec<AtomId> = source
-            .neighbors(atom)
-            .expect("atom IDs come from this molecule")
-            .collect();
-        if charges[atom.index()] != 0 || valence(atom, &orders) != 5 || neighbors.len() != 3 {
-            continue;
-        }
-        let mut oxygen = None;
-        let mut double_to_carbon_or_nitrogen = false;
-        for &next in &neighbors {
-            let double = orders[bond(atom, next).index()] == BondOrder::Double;
-            if element(next) == 8 && charges[next.index()] == 0 && double {
-                oxygen = Some(next);
-            } else if matches!(element(next), 6 | 7)
-                && source
-                    .neighbors(next)
-                    .expect("atom IDs come from this molecule")
-                    .len()
-                    >= 2
-                && double
-            {
-                double_to_carbon_or_nitrogen = true;
-            }
-        }
-        if let (true, Some(o)) = (double_to_carbon_or_nitrogen, oxygen) {
-            orders[bond(atom, o).index()] = BondOrder::Single;
-            charges[o.index()] = -1;
-            charges[atom.index()] = 1;
-        }
-    }
-
-    let changed_atoms: Vec<AtomId> = source
-        .atoms()
-        .filter(|(id, atom)| atom.formal_charge() != charges[id.index()])
-        .map(|(id, _)| id)
-        .collect();
-    let changed_bonds: Vec<BondId> = source
-        .bonds()
-        .filter(|(id, bond)| bond.order() != orders[id.index()])
-        .map(|(id, _)| id)
-        .collect();
-    if changed_atoms.is_empty() && changed_bonds.is_empty() {
-        return Ok(source.clone());
-    }
+fn clean_up(source: &Molecule) -> Result<Molecule, MoleculePublicationError> {
     let mut editor = source.to_editor();
-    for atom in changed_atoms {
-        editor
-            .atom_mut(atom)
-            .expect("atom IDs come from this molecule")
-            .set_formal_charge(charges[atom.index()]);
-    }
-    for id in changed_bonds {
-        editor
-            .bond_mut(id)
-            .expect("bond IDs come from this molecule")
-            .set_order(orders[id.index()]);
+    // RDKit separates the nitrogen of O=N#N twice, which adds a hydrogen
+    // that no atom of the topology stands for; here it stays nitrous oxide.
+    let rewritten = editor.normalize_pnictogens(RepeatedSeparation::Skip);
+    if rewritten.is_empty() {
+        return Ok(source.clone());
     }
     editor.finish()
 }

@@ -789,3 +789,87 @@ fn mutable_atom_and_bond_guards_debug_as_their_id_and_current_value() {
         format!("BondMut {{ id: {bond:?}, bond: {expected_bond:?}, .. }}")
     );
 }
+
+/// The formal charges and bond orders that `normalize_pnictogens` leaves, and
+/// the atoms it reports.
+fn normalized_pnictogens(
+    smiles: &str,
+    repeated: RepeatedSeparation,
+) -> (Vec<i8>, Vec<BondOrder>, Vec<u32>) {
+    let mut editor = kekule::smiles::to_molecules(smiles)
+        .unwrap()
+        .remove(0)
+        .to_editor();
+    let rewritten = editor.normalize_pnictogens(repeated);
+    let molecule = editor.finish().unwrap();
+    (
+        molecule.atoms().map(|(_, a)| a.formal_charge()).collect(),
+        molecule.bonds().map(|(_, bond)| bond.order()).collect(),
+        rewritten.into_iter().map(|atom| atom.raw()).collect(),
+    )
+}
+
+// Expected forms are read off RDKit 2026.03.3 `MolOps.cpp`.
+#[test]
+fn pentavalent_nitrogen_and_phosphorus_are_charge_separated() {
+    use BondOrder::{Double, Single};
+    for repeated in [RepeatedSeparation::Skip, RepeatedSeparation::LikeRdkit] {
+        for (smiles, charges, orders, rewritten) in [
+            // The first oxygen of a nitro group takes the charge.
+            (
+                "CN(=O)=O",
+                vec![0, 1, -1, 0],
+                vec![Single, Single, Double],
+                vec![1],
+            ),
+            (
+                "CN=N#N",
+                vec![0, 0, 1, -1],
+                vec![Single, Double, Double],
+                vec![2],
+            ),
+            // Fixed hydrogens count.
+            ("[NH](=O)=O", vec![1, -1, 0], vec![Single, Double], vec![0]),
+            // The ylide bond of phosphorus stays double.
+            (
+                "CP(=O)=CC",
+                vec![0, 1, -1, 0, 0],
+                vec![Single, Single, Double, Single],
+                vec![1],
+            ),
+            // Not a phosphate, a terminal ylide or a charged nitrogen.
+            (
+                "CP(=O)(O)O",
+                vec![0; 5],
+                vec![Single, Double, Single, Single],
+                vec![],
+            ),
+            ("CP(=O)=C", vec![0; 4], vec![Single, Double, Double], vec![]),
+            (
+                "C[N+](=O)[O-]",
+                vec![0, 1, 0, -1],
+                vec![Single, Double, Single],
+                vec![],
+            ),
+        ] {
+            assert_eq!(
+                normalized_pnictogens(smiles, repeated),
+                (charges, orders, rewritten),
+                "{smiles} {repeated:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_nitrogen_with_both_oxygen_and_nitrogen_is_separated_as_asked() {
+    use BondOrder::{Double, Single, Triple};
+    assert_eq!(
+        normalized_pnictogens("O=N#N", RepeatedSeparation::Skip),
+        (vec![-1, 1, 0], vec![Single, Triple], vec![1])
+    );
+    assert_eq!(
+        normalized_pnictogens("O=N#N", RepeatedSeparation::LikeRdkit),
+        (vec![-1, 1, -1], vec![Single, Double], vec![1])
+    );
+}
