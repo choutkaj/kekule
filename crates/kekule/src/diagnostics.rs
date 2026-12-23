@@ -33,17 +33,26 @@
 
 mod format;
 mod input;
+pub(crate) mod vocabulary;
+pub(crate) mod write_error;
+mod write_report;
 
 pub use self::format::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage,
     GeometryField, SourceLocation, UnsupportedContent,
 };
+pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::failure::{
     Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,
     LengthMismatch, LimitExceeded, Resource, TopologyMismatch,
 };
-pub use crate::io::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::molecule::error::UnknownHydrogenCount;
 
 pub(crate) use self::input::{normalize_line_endings, read_bounded};
+pub(crate) use self::vocabulary::{EntityKind, MmcifSharedCategory, NativeKind};
+pub(crate) use self::write_error::{
+    unrepresentable_state, MmcifWriteErrorKind, PdbWriteErrorKind, Signed, MAX_ATOM_SERIAL,
+    MAX_COORDINATE_PRECISION,
+};
+pub(crate) use self::write_report::Omissions;
 pub(crate) use crate::failure::{counted, listed, Capitalized, Count};

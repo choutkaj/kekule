@@ -12,6 +12,7 @@ use crate::diagnostics::{
     counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
     FormatError, FormatErrorDetail, SourceLocation,
 };
+use crate::diagnostics::{EntityKind, Signed};
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::{InstanceAtomId, MoleculeInstanceId, ResidueId, Topology};
@@ -241,24 +242,6 @@ impl Default for StructureInterpretOptions {
     }
 }
 
-/// The kind of an mmCIF entity, the `_entity.type` of a structural instance.
-///
-/// Matching of source values is case-insensitive.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
-pub enum EntityKind {
-    /// `polymer`: a polypeptide or polynucleotide chain.
-    Polymer,
-    /// `branched`: a branched oligosaccharide.
-    Branched,
-    /// `non-polymer`: a ligand, ion, or other small molecule.
-    NonPolymer,
-    /// `water`.
-    Water,
-    /// Any other `_entity.type` value, as written in the source.
-    Other(String),
-}
-
 impl EntityKind {
     pub(super) fn from_mmcif(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
@@ -272,19 +255,6 @@ impl EntityKind {
 
     pub(super) fn is_macro(&self) -> bool {
         matches!(self, Self::Polymer | Self::Branched)
-    }
-}
-
-/// Writes the `_entity.type` value, such as `non-polymer`.
-impl fmt::Display for EntityKind {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Polymer => "polymer",
-            Self::Branched => "branched",
-            Self::NonPolymer => "non-polymer",
-            Self::Water => "water",
-            Self::Other(value) => value,
-        })
     }
 }
 
@@ -1718,18 +1688,6 @@ impl fmt::Display for Charged<'_> {
         match self.1 {
             0 => write!(formatter, "{:?} (0)", self.0),
             charge => write!(formatter, "{:?} ({charge:+})", self.0),
-        }
-    }
-}
-
-/// A formal charge in e with its sign, such as `+1`; zero is `0`.
-pub(in crate::io) struct Signed(pub(in crate::io) i8);
-
-impl fmt::Display for Signed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            0 => formatter.write_str("0"),
-            charge => write!(formatter, "{charge:+}"),
         }
     }
 }

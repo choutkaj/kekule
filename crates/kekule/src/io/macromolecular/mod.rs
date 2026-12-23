@@ -53,12 +53,12 @@ pub use sequences::{
     EntityMonomer, PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition,
     SequenceSource,
 };
-pub(in crate::io) use types::{poll, poll_every, structure_error, Signed};
+pub(in crate::io) use types::{poll, poll_every, structure_error};
 pub use types::{
     AssemblyOmissionReason, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
-    EntityKind, EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField,
-    SourcedStructure, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField, SourcedStructure,
+    SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
     StructureInterpretation, StructureInterpretationReport, StructureProvenance,
     StructureSetInterpretOptions, StructureSetInterpretation,
 };

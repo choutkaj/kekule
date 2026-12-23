@@ -1,8 +1,9 @@
 //! Entity classification and source-provenance planning before row preparation.
 use super::one_based_serial;
-use super::{fail, invalid_structure, MmcifEntityClassifications, MmcifWriteErrorKind};
+use super::{fail, invalid_structure, MmcifEntityClassifications};
 use crate::diagnostics::{AtomField, FormatError};
-use crate::io::macromolecular::{EntityKind, StructureProvenance};
+use crate::diagnostics::{EntityKind, MmcifWriteErrorKind};
+use crate::io::macromolecular::StructureProvenance;
 use crate::structure::StructureView;
 use crate::topology::{
     AtomSiteView, ChainView, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass,

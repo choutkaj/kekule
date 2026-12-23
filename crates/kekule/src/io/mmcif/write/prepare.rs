@@ -6,13 +6,15 @@ use super::implied::{
     mark_implied, residue_key, unstated_disulfides, ComponentTable, Implications, ReadBlock,
 };
 use super::one_based_serial;
-use super::{fail, invalid_structure, MmcifSharedCategory, MmcifWriteErrorKind, MmcifWriteOptions};
+use super::{fail, invalid_structure, MmcifWriteOptions};
 use crate::components::ComponentLibrary;
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, FormatError};
+use crate::diagnostics::{
+    MmcifSharedCategory, MmcifWriteErrorKind, UnrepresentablePolicy, WriteOmission,
+};
 use crate::io::element_symbol::structure_element_symbol;
 use crate::io::macromolecular::connectivity::{dictionary_template, link_sides};
-use crate::io::{UnrepresentablePolicy, WriteOmission};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondOrder, ImplicitHydrogens};
 use crate::structure::placement::ResidueNames;

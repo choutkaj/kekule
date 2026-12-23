@@ -5,15 +5,16 @@
 //! and source provenance live here, and only here; the format modules [`mmcif`](crate::mmcif)
 //! and [`pdb`](crate::pdb) take and return them.
 
+pub use crate::diagnostics::vocabulary::EntityKind;
 pub use crate::io::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCut, AssemblyError, AssemblyGenerator,
     AssemblyOmissionReason, AssemblyOperation, AssemblyReport, AssemblyStereoLoss,
     AssemblyStructure, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
-    EntityKind, EntityMetadataPolicy, EntityMonomer, InstanceProvenance, ModelSelection,
-    NumberField, PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition,
-    SequenceSource, SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureSet,
+    EntityMetadataPolicy, EntityMonomer, InstanceProvenance, ModelSelection, NumberField,
+    PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition, SequenceSource,
+    SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureSet,
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
     StructureInterpretationReport, StructureProvenance, StructureSetInterpretOptions,
     StructureSetInterpretation,

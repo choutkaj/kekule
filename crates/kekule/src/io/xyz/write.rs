@@ -2,13 +2,14 @@
 
 use std::io::Write;
 
+use crate::diagnostics::{unrepresentable_state, Omissions};
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField, LimitExceeded, Resource,
     UnrepresentablePolicy, WriteOmission, WriteReport,
 };
 use crate::io::write_policy::{
     check_geometry_state, geometries_with_cells, record_multi_model_structure_set, set_fields,
-    unrepresentable_state, Carries, Omissions, StatePolicies,
+    Carries, StatePolicies,
 };
 use crate::math::Point3;
 use crate::structure::{

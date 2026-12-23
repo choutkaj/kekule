@@ -10,7 +10,8 @@ use crate::molecule::Element;
 
 use super::super::element_symbol::parse_structure_element_symbol;
 use super::super::{MmcifBlock, MmcifValue};
-use super::types::{EntityKind, StructureInterpretIssue, StructureInterpretationReport};
+use super::types::{StructureInterpretIssue, StructureInterpretationReport};
+use crate::diagnostics::EntityKind;
 use crate::io::mmcif::category::MmcifCategory;
 
 /// A tag whose column is resolved once per table, for reads in row loops.

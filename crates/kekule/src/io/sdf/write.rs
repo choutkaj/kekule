@@ -11,9 +11,10 @@ use crate::units::{named_unit, DIMENSIONLESS};
 
 use super::document::{SdfDataField, SdfRecordInterpretation};
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField};
+use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::io::molfile::write::render_structure;
-use crate::io::write_policy::{check_geometry_state, Carries, Omissions};
-use crate::io::{MolfileWriteOptions, UnrepresentablePolicy, WriteOmission, WriteReport};
+use crate::io::write_policy::{check_geometry_state, Carries};
+use crate::io::MolfileWriteOptions;
 
 /// Options of SDF writing: the [`MolfileWriteOptions`] each record's CTAB is
 /// written with. The policies apply per record, and the report counts the

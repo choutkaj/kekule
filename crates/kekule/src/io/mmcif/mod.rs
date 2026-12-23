@@ -11,10 +11,7 @@ pub use document::{
     MmcifBlock, MmcifDocument, MmcifEntry, MmcifItem, MmcifLoopTable, MmcifParseOptions, MmcifValue,
 };
 pub(crate) use write::{write_mmcif, write_mmcif_to};
-pub use write::{
-    MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
-    MmcifWriteOptions,
-};
+pub use write::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
 
 #[cfg(test)]
 mod tests;

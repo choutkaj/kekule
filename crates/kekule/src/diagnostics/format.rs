@@ -232,9 +232,9 @@ pub enum FormatErrorDetail {
         name: String,
     },
     /// A failure specific to the mmCIF writer.
-    MmcifWrite(crate::io::MmcifWriteErrorKind),
+    MmcifWrite(super::MmcifWriteErrorKind),
     /// A failure specific to the PDB writer.
-    PdbWrite(crate::io::PdbWriteErrorKind),
+    PdbWrite(super::PdbWriteErrorKind),
     /// The written structure, geometry, or trajectory frame has this state,
     /// which the format cannot carry, and the writer's policy for it is
     /// [`UnrepresentablePolicy::Fail`](super::UnrepresentablePolicy::Fail).
@@ -279,9 +279,9 @@ pub enum FormatErrorDetail {
     /// requested; the kind is [`DiagnosticKind::Inconsistent`].
     NativeKind {
         /// The kind the projection requires.
-        expected: crate::io::NativeKind,
+        expected: super::NativeKind,
         /// The kind the input holds.
-        found: crate::io::NativeKind,
+        found: super::NativeKind,
     },
     /// A native structure set record stores its geometries elsewhere, so it has
     /// none to give; the kind is [`DiagnosticKind::Inconsistent`].
@@ -335,6 +335,26 @@ pub enum GeometryField {
     OrderStep,
     /// A geometry's coordinate in a coordinate order.
     OrderCoordinate,
+}
+
+impl GeometryField {
+    /// The verb for the field as the subject: "have" for a plural field,
+    /// "has" otherwise.
+    pub(crate) const fn verb(self) -> &'static str {
+        match self {
+            GeometryField::Velocities
+            | GeometryField::Forces
+            | GeometryField::AtomProperties
+            | GeometryField::BondProperties
+            | GeometryField::Properties
+            | GeometryField::SetProperties
+            | GeometryField::SetColumns
+            | GeometryField::SetPeriods
+            | GeometryField::Occupancies
+            | GeometryField::BFactors => "have",
+            _ => "has",
+        }
+    }
 }
 
 impl fmt::Display for GeometryField {

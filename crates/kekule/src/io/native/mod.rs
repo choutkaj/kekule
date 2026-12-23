@@ -14,10 +14,8 @@ pub(crate) mod entry_points;
 mod inspect;
 mod restore;
 
-use std::fmt;
-
 use crate::clustering::Clustering;
-use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail};
+use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, NativeKind};
 use crate::io::{
     SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
     StructureSetInterpretation,
@@ -67,31 +65,6 @@ pub const DEFAULT_NATIVE_MAX_ITEMS: usize = 100_000_000;
 /// Default [`NativeReadOptions::max_string_bytes`]: 1 MiB.
 pub const DEFAULT_NATIVE_MAX_STRING_BYTES: usize = 1 << 20;
 
-/// The kind of object a native input holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum NativeKind {
-    /// A [`Molecule`].
-    Molecule,
-    /// A [`Topology`].
-    Topology,
-    /// A [`Structure`].
-    Structure,
-    /// A [`Structure`] with its source's provenance, a
-    /// [`SourcedStructure`].
-    SourcedStructure,
-    /// A [`StructureSet`], with its geometries or with only their number
-    /// ([`StructureSetDescription`]).
-    StructureSet,
-    /// A [`StructureSet`] with one provenance per geometry, a
-    /// [`SourcedStructureSet`].
-    SourcedStructureSet,
-    /// The [`Weights`] of a structure set's geometries.
-    Weights,
-    /// A [`Clustering`] of a structure set's geometries.
-    Clustering,
-}
-
 impl NativeKind {
     /// The header's object kind. A structure or structure set with provenance
     /// shares the code of one without; its `PROV` chunks tell them apart.
@@ -130,21 +103,6 @@ impl NativeKind {
             Self::Weights => self.to_string(),
             _ => format!("a {self}"),
         }
-    }
-}
-
-impl fmt::Display for NativeKind {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Molecule => "molecule",
-            Self::Topology => "topology",
-            Self::Structure => "structure",
-            Self::SourcedStructure => "structure with provenance",
-            Self::StructureSet => "structure set",
-            Self::SourcedStructureSet => "structure set with provenance",
-            Self::Weights => "weights",
-            Self::Clustering => "clustering",
-        })
     }
 }
 

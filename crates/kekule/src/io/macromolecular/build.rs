@@ -1,6 +1,7 @@
 //! Builds molecules, provenance, and the topology hierarchy from the selected
 //! atom rows of one coordinate model.
 use super::types::{poll, poll_every, structure_error};
+use crate::diagnostics::EntityKind;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -21,8 +22,8 @@ use super::connectivity::{
     COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
 use super::types::{
-    AtomProvenance, BondEvidence, BondProvenance, EntityKind, InstanceProvenance,
-    StructureInterpretIssue, StructureInterpretationReport,
+    AtomProvenance, BondEvidence, BondProvenance, InstanceProvenance, StructureInterpretIssue,
+    StructureInterpretationReport,
 };
 
 #[derive(Debug)]

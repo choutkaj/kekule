@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::types::{poll, poll_every, structure_error};
+use crate::diagnostics::EntityKind;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use crate::molecule::{BondOrder, Element};
 
@@ -35,7 +36,7 @@ use super::connectivity::{within_bonding_distance, ConnectivityCatalog};
 use super::sequences::sequence_entities;
 use super::structure_set::{interpret_conformations, interpret_models};
 use super::types::{
-    CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, EntityKind, NumberField,
+    CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, NumberField,
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
     StructureSetInterpretOptions, StructureSetInterpretation,
 };

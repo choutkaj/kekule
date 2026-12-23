@@ -47,9 +47,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub use crate::diagnostics::vocabulary::MmcifSharedCategory;
+pub use crate::diagnostics::write_error::MmcifWriteErrorKind;
 pub use crate::io::mmcif::entry_points::{parse_reader, parse_str, write, write_to};
 pub use crate::io::{
     MmcifBlock, MmcifBlockSource, MmcifDocument, MmcifEntityClassifications, MmcifEntry, MmcifItem,
-    MmcifLoopTable, MmcifParseOptions, MmcifSharedCategory, MmcifValue, MmcifWriteErrorKind,
-    MmcifWriteOptions,
+    MmcifLoopTable, MmcifParseOptions, MmcifValue, MmcifWriteOptions,
 };
