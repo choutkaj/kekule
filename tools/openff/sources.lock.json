@@ -4,14 +4,14 @@
   "sources": [
     {
       "path": "crates/kekule-openff/data/rosemary.offxml",
-      "url": "https://raw.githubusercontent.com/openforcefield/openff-forcefields/e2b6c5c778db03c3c6b4436fb597f2e66db43b95/openforcefields/offxml/openff_no_water-3.0.0-alpha2b.offxml",
-      "revision": "e2b6c5c778db03c3c6b4436fb597f2e66db43b95",
-      "sha256": "13040a7d2dd0e993010e2ec9da8ca2ee21cd8b141ce369b4300d74f2b7a31d57"
+      "url": "https://raw.githubusercontent.com/openforcefield/openff-forcefields/1a4063b18a16636833a0f0f0a119a9d741cf3c61/openforcefields/offxml/openff-3.0.0-rc1.offxml",
+      "revision": "1a4063b18a16636833a0f0f0a119a9d741cf3c61",
+      "sha256": "e9fc46e05019ee03514529931494f2079eccb436becfd0f5b164f35f8f6f5c62"
     },
     {
       "path": "crates/kekule-openff/data/LICENSE-forcefields",
-      "url": "https://raw.githubusercontent.com/openforcefield/openff-forcefields/e2b6c5c778db03c3c6b4436fb597f2e66db43b95/LICENSE",
-      "revision": "e2b6c5c778db03c3c6b4436fb597f2e66db43b95",
+      "url": "https://raw.githubusercontent.com/openforcefield/openff-forcefields/1a4063b18a16636833a0f0f0a119a9d741cf3c61/LICENSE",
+      "revision": "1a4063b18a16636833a0f0f0a119a9d741cf3c61",
       "sha256": "8e0281df4b7dd386c0b660f7476a74e486036d6d2f2372779e5561961a36e7b7"
     },
     {

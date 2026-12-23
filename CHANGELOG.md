@@ -1253,6 +1253,12 @@ the main branch migrates by the table under "From the SampleSet API".
     decomposed energy must declare those keys, in order, in
     `Potential::component_keys`; `Sum` rejects a part whose energy has
     undeclared components.
+- **Breaking:** `ForceField::rosemary` compiles `openff-3.0.0-rc1.offxml`, not
+  `openff_no_water-3.0.0-alpha2b.offxml`. It adds rigid OPC3 water and xenon,
+  gives the nine monatomic ions their OPC3 parameters, and keeps every other
+  rule. Water gets library charges, three constraints and the generic hydroxyl
+  bond and angle terms. Rules of another water model appended to it conflict
+  with OPC3's H–H constraint unless they set one of their own.
 
 ### Removed
 

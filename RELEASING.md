@@ -56,8 +56,8 @@ git grep -n '<old version>' -- '*.toml' '*.md' ':!CHANGELOG.md'
 
 ## 4. Run the gates
 
-Run every gate from `AGENTS.md` on the release branch, plus the dependency
-audits from `SECURITY.md`:
+On the release branch, run every check of `.github/workflows/ci.yml` and the
+dependency audits from `SECURITY.md`, at least:
 
 ```bash
 cargo fmt --all -- --check

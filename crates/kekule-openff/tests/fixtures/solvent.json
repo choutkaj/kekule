@@ -1,0 +1,908 @@
+{
+ "schema": 1,
+ "versions": {
+  "openff-toolkit": "0.19.0",
+  "openff-interchange": "0.5.5"
+ },
+ "source_sha256": "e9fc46e05019ee03514529931494f2079eccb436becfd0f5b164f35f8f6f5c62",
+ "records": [
+  {
+   "id": "water",
+   "mapped_smiles": "[O:1]([H:2])[H:3]",
+   "labels": {
+    "Bonds": [
+     {
+      "atoms": [
+       0,
+       1
+      ],
+      "id": "b88",
+      "smirks": "[#8:1]-[#1:2]"
+     },
+     {
+      "atoms": [
+       0,
+       2
+      ],
+      "id": "b88",
+      "smirks": "[#8:1]-[#1:2]"
+     }
+    ],
+    "Angles": [
+     {
+      "atoms": [
+       1,
+       0,
+       2
+      ],
+      "id": "a28",
+      "smirks": "[*:1]-[#8:2]-[*:3]"
+     }
+    ],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [
+     {
+      "atoms": [
+       0,
+       1
+      ],
+      "id": "c-opc3-H-O",
+      "smirks": "[#1:1]-[#8X2H2+0:2]-[#1]"
+     },
+     {
+      "atoms": [
+       0,
+       2
+      ],
+      "id": "c-opc3-H-O",
+      "smirks": "[#1:1]-[#8X2H2+0:2]-[#1]"
+     },
+     {
+      "atoms": [
+       1,
+       2
+      ],
+      "id": "c-opc3-H-O-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1:2]"
+     }
+    ],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-opc3-O",
+      "smirks": "[#1]-[#8X2H2+0:1]-[#1]"
+     },
+     {
+      "atoms": [
+       1
+      ],
+      "id": "n-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     },
+     {
+      "atoms": [
+       2
+      ],
+      "id": "n-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-opc3-O",
+      "smirks": "[#1]-[#8X2H2+0:1]-[#1]"
+     },
+     {
+      "atoms": [
+       1
+      ],
+      "id": "q-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     },
+     {
+      "atoms": [
+       2
+      ],
+      "id": "q-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     }
+    ]
+   },
+   "charges": [
+    -0.89517,
+    0.447585,
+    0.447585
+   ],
+   "parameters": {
+    "Bonds": [
+     {
+      "maps": [
+       1,
+       2
+      ],
+      "parameters": {
+       "k": 447950.8067221945,
+       "length": 0.09926972186123999
+      }
+     },
+     {
+      "maps": [
+       1,
+       3
+      ],
+      "parameters": {
+       "k": 447950.8067221945,
+       "length": 0.09926972186123999
+      }
+     }
+    ],
+    "Angles": [
+     {
+      "maps": [
+       2,
+       1,
+       3
+      ],
+      "parameters": {
+       "k": 985.271616332088,
+       "angle": 1.953427004874672
+      }
+     }
+    ],
+    "Constraints": [
+     {
+      "maps": [
+       1,
+       2
+      ],
+      "parameters": {
+       "distance": 0.0978882
+      }
+     },
+     {
+      "maps": [
+       1,
+       3
+      ],
+      "parameters": {
+       "distance": 0.0978882
+      }
+     },
+     {
+      "maps": [
+       2,
+       3
+      ],
+      "parameters": {
+       "distance": 0.15985069999999998
+      }
+     }
+    ],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.3174270350936592,
+       "epsilon": 0.683690704
+      }
+     },
+     {
+      "maps": [
+       2
+      ],
+      "parameters": {
+       "sigma": 0.17817974362806785,
+       "epsilon": 0.0
+      }
+     },
+     {
+      "maps": [
+       3
+      ],
+      "parameters": {
+       "sigma": 0.17817974362806785,
+       "epsilon": 0.0
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "water-hydrogens-first",
+   "mapped_smiles": "[H:1][O:3][H:2]",
+   "labels": {
+    "Bonds": [
+     {
+      "atoms": [
+       0,
+       2
+      ],
+      "id": "b88",
+      "smirks": "[#8:1]-[#1:2]"
+     },
+     {
+      "atoms": [
+       1,
+       2
+      ],
+      "id": "b88",
+      "smirks": "[#8:1]-[#1:2]"
+     }
+    ],
+    "Angles": [
+     {
+      "atoms": [
+       0,
+       2,
+       1
+      ],
+      "id": "a28",
+      "smirks": "[*:1]-[#8:2]-[*:3]"
+     }
+    ],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [
+     {
+      "atoms": [
+       0,
+       1
+      ],
+      "id": "c-opc3-H-O-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1:2]"
+     },
+     {
+      "atoms": [
+       0,
+       2
+      ],
+      "id": "c-opc3-H-O",
+      "smirks": "[#1:1]-[#8X2H2+0:2]-[#1]"
+     },
+     {
+      "atoms": [
+       1,
+       2
+      ],
+      "id": "c-opc3-H-O",
+      "smirks": "[#1:1]-[#8X2H2+0:2]-[#1]"
+     }
+    ],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     },
+     {
+      "atoms": [
+       1
+      ],
+      "id": "n-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     },
+     {
+      "atoms": [
+       2
+      ],
+      "id": "n-opc3-O",
+      "smirks": "[#1]-[#8X2H2+0:1]-[#1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       2
+      ],
+      "id": "q-opc3-O",
+      "smirks": "[#1]-[#8X2H2+0:1]-[#1]"
+     },
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     },
+     {
+      "atoms": [
+       1
+      ],
+      "id": "q-opc3-H",
+      "smirks": "[#1:1]-[#8X2H2+0]-[#1]"
+     }
+    ]
+   },
+   "charges": [
+    0.447585,
+    0.447585,
+    -0.89517
+   ],
+   "parameters": {
+    "Bonds": [
+     {
+      "maps": [
+       1,
+       3
+      ],
+      "parameters": {
+       "k": 447950.8067221945,
+       "length": 0.09926972186123999
+      }
+     },
+     {
+      "maps": [
+       2,
+       3
+      ],
+      "parameters": {
+       "k": 447950.8067221945,
+       "length": 0.09926972186123999
+      }
+     }
+    ],
+    "Angles": [
+     {
+      "maps": [
+       1,
+       3,
+       2
+      ],
+      "parameters": {
+       "k": 985.271616332088,
+       "angle": 1.953427004874672
+      }
+     }
+    ],
+    "Constraints": [
+     {
+      "maps": [
+       1,
+       2
+      ],
+      "parameters": {
+       "distance": 0.15985069999999998
+      }
+     },
+     {
+      "maps": [
+       1,
+       3
+      ],
+      "parameters": {
+       "distance": 0.0978882
+      }
+     },
+     {
+      "maps": [
+       2,
+       3
+      ],
+      "parameters": {
+       "distance": 0.0978882
+      }
+     }
+    ],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.17817974362806785,
+       "epsilon": 0.0
+      }
+     },
+     {
+      "maps": [
+       2
+      ],
+      "parameters": {
+       "sigma": 0.17817974362806785,
+       "epsilon": 0.0
+      }
+     },
+     {
+      "maps": [
+       3
+      ],
+      "parameters": {
+       "sigma": 0.3174270350936592,
+       "epsilon": 0.683690704
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "lithium",
+   "mapped_smiles": "[Li+:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-Li+",
+      "smirks": "[#3X0+1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-Li+",
+      "smirks": "[#3X0+1:1]"
+     }
+    ]
+   },
+   "charges": [
+    1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.22628827440764615,
+       "epsilon": 0.013625196
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "sodium",
+   "mapped_smiles": "[Na+:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-Na+",
+      "smirks": "[#11X0+1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-Na+",
+      "smirks": "[#11X0+1:1]"
+     }
+    ]
+   },
+   "charges": [
+    1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.2617460433896317,
+       "epsilon": 0.1260287744
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "potassium",
+   "mapped_smiles": "[K+:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-K+",
+      "smirks": "[#19X0+1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-K+",
+      "smirks": "[#19X0+1:1]"
+     }
+    ]
+   },
+   "charges": [
+    1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.30344010339859956,
+       "epsilon": 0.58667223752
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "rubidium",
+   "mapped_smiles": "[Rb+:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-Rb+",
+      "smirks": "[#37X0+1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-Rb+",
+      "smirks": "[#37X0+1:1]"
+     }
+    ]
+   },
+   "charges": [
+    1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.3207235385305221,
+       "epsilon": 0.89173069
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "cesium",
+   "mapped_smiles": "[Cs+:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-Cs+",
+      "smirks": "[#55X0+1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-Cs+",
+      "smirks": "[#55X0+1:1]"
+     }
+    ]
+   },
+   "charges": [
+    1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.3501231962291533,
+       "epsilon": 1.4963237108
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "fluoride",
+   "mapped_smiles": "[F-:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-F-",
+      "smirks": "[#9X0-1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-F-",
+      "smirks": "[#9X0-1:1]"
+     }
+    ]
+   },
+   "charges": [
+    -1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.32393077391582736,
+       "epsilon": 0.9537620464000001
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "chloride",
+   "mapped_smiles": "[Cl-:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-Cl-",
+      "smirks": "[#17X0-1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-Cl-",
+      "smirks": "[#17X0-1:1]"
+     }
+    ]
+   },
+   "charges": [
+    -1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.41088248880632444,
+       "epsilon": 2.68724395648
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "bromide",
+   "mapped_smiles": "[Br-:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-Br-",
+      "smirks": "[#35X0-1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-Br-",
+      "smirks": "[#35X0-1:1]"
+     }
+    ]
+   },
+   "charges": [
+    -1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.44562753881379763,
+       "epsilon": 3.18294026032
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "iodide",
+   "mapped_smiles": "[I-:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n-ionslm-126-opc3-I-",
+      "smirks": "[#53X0-1:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "q-ionslm-126-opc3-I-",
+      "smirks": "[#53X0-1:1]"
+     }
+    ]
+   },
+   "charges": [
+    -1.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.49533968728602856,
+       "epsilon": 3.64743605776
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "xenon",
+   "mapped_smiles": "[Xe:1]",
+   "labels": {
+    "Bonds": [],
+    "Angles": [],
+    "ProperTorsions": [],
+    "ImproperTorsions": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "n36",
+      "smirks": "[#54:1]"
+     }
+    ],
+    "LibraryCharges": [
+     {
+      "atoms": [
+       0
+      ],
+      "id": "Xe",
+      "smirks": "[#54:1]"
+     }
+    ]
+   },
+   "charges": [
+    0.0
+   ],
+   "parameters": {
+    "Bonds": [],
+    "Angles": [],
+    "Constraints": [],
+    "vdW": [
+     {
+      "maps": [
+       1
+      ],
+      "parameters": {
+       "sigma": 0.4363,
+       "epsilon": 2.347224
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL">
     <Author>The Open Force Field Initiative</Author>
-    <Date>2026-09-11</Date>
+    <Date>2026-11-02</Date>
     <Constraints version="0.3">
         <Constraint smirks="[#1:1]-[*:2]" id="c1"></Constraint>
+        <Constraint smirks="[#1:1]-[#8X2H2+0:2]-[#1]" id="c-opc3-H-O" distance="0.978882 * angstrom ** 1"></Constraint>
+        <Constraint smirks="[#1:1]-[#8X2H2+0]-[#1:2]" id="c-opc3-H-O-H" distance="1.598507 * angstrom ** 1"></Constraint>
     </Constraints>
     <Bonds version="0.4" potential="harmonic" fractional_bondorder_method="AM1-Wiberg" fractional_bondorder_interpolation="linear">
         <Bond smirks="[#6X4:1]-[#6X4:2]" id="b1" length="1.531957686471 * angstrom ** 1" k="432.3741230113 * angstrom ** -2 * kilocalorie_per_mole ** 1"></Bond>
@@ -366,27 +368,33 @@
         <Atom smirks="[#17:1]" epsilon="0.2656001046527 * kilocalorie ** 1 * mole ** -1" id="n24" rmin_half="1.85628721824 * angstrom ** 1"></Atom>
         <Atom smirks="[#35:1]" epsilon="0.3218986365974 * kilocalorie ** 1 * mole ** -1" id="n25" rmin_half="1.969806594135 * angstrom ** 1"></Atom>
         <Atom smirks="[#53:1]" epsilon="0.4 * kilocalorie ** 1 * mole ** -1" id="n26" rmin_half="2.35 * angstrom ** 1"></Atom>
-        <Atom smirks="[#3+1:1]" epsilon="0.0279896 * kilocalorie ** 1 * mole ** -1" id="n27" rmin_half="1.025 * angstrom ** 1"></Atom>
-        <Atom smirks="[#11+1:1]" epsilon="0.0874393 * kilocalorie ** 1 * mole ** -1" id="n28" rmin_half="1.369 * angstrom ** 1"></Atom>
-        <Atom smirks="[#19+1:1]" epsilon="0.1936829 * kilocalorie ** 1 * mole ** -1" id="n29" rmin_half="1.705 * angstrom ** 1"></Atom>
-        <Atom smirks="[#37+1:1]" epsilon="0.3278219 * kilocalorie ** 1 * mole ** -1" id="n30" rmin_half="1.813 * angstrom ** 1"></Atom>
-        <Atom smirks="[#55+1:1]" epsilon="0.4065394 * kilocalorie ** 1 * mole ** -1" id="n31" rmin_half="1.976 * angstrom ** 1"></Atom>
-        <Atom smirks="[#9X0-1:1]" epsilon="0.003364 * kilocalorie ** 1 * mole ** -1" id="n32" rmin_half="2.303 * angstrom ** 1"></Atom>
-        <Atom smirks="[#17X0-1:1]" epsilon="0.035591 * kilocalorie ** 1 * mole ** -1" id="n33" rmin_half="2.513 * angstrom ** 1"></Atom>
-        <Atom smirks="[#35X0-1:1]" epsilon="0.0586554 * kilocalorie ** 1 * mole ** -1" id="n34" rmin_half="2.608 * angstrom ** 1"></Atom>
-        <Atom smirks="[#53X0-1:1]" epsilon="0.0536816 * kilocalorie ** 1 * mole ** -1" id="n35" rmin_half="2.86 * angstrom ** 1"></Atom>
+        <Atom smirks="[#54:1]" epsilon="0.561 * kilocalorie ** 1 * mole ** -1" id="n36" sigma="4.363 * angstrom ** 1"></Atom>
+        <Atom smirks="[#1]-[#8X2H2+0:1]-[#1]" epsilon="0.163406 * kilocalorie_per_mole ** 1" id="n-opc3-O" rmin_half="1.781499 * angstrom ** 1"></Atom>
+        <Atom smirks="[#1:1]-[#8X2H2+0]-[#1]" epsilon="0.0 * kilocalorie_per_mole ** 1" id="n-opc3-H" rmin_half="1.0 * angstrom ** 1"></Atom>
+        <Atom smirks="[#3X0+1:1]" epsilon="0.0032565 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-Li+" rmin_half="1.27 * angstrom ** 1"></Atom>
+        <Atom smirks="[#11X0+1:1]" epsilon="0.0301216 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-Na+" rmin_half="1.469 * angstrom ** 1"></Atom>
+        <Atom smirks="[#19X0+1:1]" epsilon="0.14021803 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-K+" rmin_half="1.703 * angstrom ** 1"></Atom>
+        <Atom smirks="[#37X0+1:1]" epsilon="0.21312875 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-Rb+" rmin_half="1.8 * angstrom ** 1"></Atom>
+        <Atom smirks="[#55X0+1:1]" epsilon="0.35762995 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-Cs+" rmin_half="1.965 * angstrom ** 1"></Atom>
+        <Atom smirks="[#9X0-1:1]" epsilon="0.2279546 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-F-" rmin_half="1.818 * angstrom ** 1"></Atom>
+        <Atom smirks="[#17X0-1:1]" epsilon="0.64226672 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-Cl-" rmin_half="2.306 * angstrom ** 1"></Atom>
+        <Atom smirks="[#35X0-1:1]" epsilon="0.76074098 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-Br-" rmin_half="2.501 * angstrom ** 1"></Atom>
+        <Atom smirks="[#53X0-1:1]" epsilon="0.87175814 * kilocalorie_per_mole ** 1" id="n-ionslm-126-opc3-I-" rmin_half="2.78 * angstrom ** 1"></Atom>
     </vdW>
     <Electrostatics version="0.4" scale12="0.0" scale13="0.0" scale14="0.8333333333" scale15="1.0" cutoff="9.0 * angstrom ** 1" switch_width="0.0 * angstrom ** 1" periodic_potential="Ewald3D-ConductingBoundary" nonperiodic_potential="Coulomb" exception_potential="Coulomb"></Electrostatics>
-    <LibraryCharges version="0.3">
-        <LibraryCharge smirks="[#3+1:1]" charge1="1.0 * elementary_charge ** 1" id="Li+"></LibraryCharge>
-        <LibraryCharge smirks="[#11+1:1]" charge1="1.0 * elementary_charge ** 1" id="Na+"></LibraryCharge>
-        <LibraryCharge smirks="[#19+1:1]" charge1="1.0 * elementary_charge ** 1" id="K+"></LibraryCharge>
-        <LibraryCharge smirks="[#37+1:1]" charge1="1.0 * elementary_charge ** 1" id="Rb+"></LibraryCharge>
-        <LibraryCharge smirks="[#55+1:1]" charge1="1.0 * elementary_charge ** 1" id="Cs+"></LibraryCharge>
-        <LibraryCharge smirks="[#9X0-1:1]" charge1="-1.0 * elementary_charge ** 1" id="F-"></LibraryCharge>
-        <LibraryCharge smirks="[#17X0-1:1]" charge1="-1.0 * elementary_charge ** 1" id="Cl-"></LibraryCharge>
-        <LibraryCharge smirks="[#35X0-1:1]" charge1="-1.0 * elementary_charge ** 1" id="Br-"></LibraryCharge>
-        <LibraryCharge smirks="[#53X0-1:1]" charge1="-1.0 * elementary_charge ** 1" id="I-"></LibraryCharge>
-    </LibraryCharges>
     <NAGLCharges version="0.3" model_file="openff-gnn-am1bcc-1.0.0.pt" model_file_hash="7981e7f5b0b1e424c9e10a40d9e7606d96dcd3dd2b095cb4eeff6829f92238ee"></NAGLCharges>
+    <LibraryCharges version="0.3">
+        <LibraryCharge smirks="[#54:1]" charge1="0.0 * elementary_charge ** 1" id="Xe"></LibraryCharge>
+        <LibraryCharge smirks="[#1]-[#8X2H2+0:1]-[#1]" charge1="-0.89517 * elementary_charge ** 1" id="q-opc3-O"></LibraryCharge>
+        <LibraryCharge smirks="[#1:1]-[#8X2H2+0]-[#1]" charge1="0.447585 * elementary_charge ** 1" id="q-opc3-H"></LibraryCharge>
+        <LibraryCharge smirks="[#3X0+1:1]" charge1="1 * elementary_charge ** 1" id="q-ionslm-126-opc3-Li+"></LibraryCharge>
+        <LibraryCharge smirks="[#11X0+1:1]" charge1="1 * elementary_charge ** 1" id="q-ionslm-126-opc3-Na+"></LibraryCharge>
+        <LibraryCharge smirks="[#19X0+1:1]" charge1="1 * elementary_charge ** 1" id="q-ionslm-126-opc3-K+"></LibraryCharge>
+        <LibraryCharge smirks="[#37X0+1:1]" charge1="1 * elementary_charge ** 1" id="q-ionslm-126-opc3-Rb+"></LibraryCharge>
+        <LibraryCharge smirks="[#55X0+1:1]" charge1="1 * elementary_charge ** 1" id="q-ionslm-126-opc3-Cs+"></LibraryCharge>
+        <LibraryCharge smirks="[#9X0-1:1]" charge1="-1 * elementary_charge ** 1" id="q-ionslm-126-opc3-F-"></LibraryCharge>
+        <LibraryCharge smirks="[#17X0-1:1]" charge1="-1 * elementary_charge ** 1" id="q-ionslm-126-opc3-Cl-"></LibraryCharge>
+        <LibraryCharge smirks="[#35X0-1:1]" charge1="-1 * elementary_charge ** 1" id="q-ionslm-126-opc3-Br-"></LibraryCharge>
+        <LibraryCharge smirks="[#53X0-1:1]" charge1="-1 * elementary_charge ** 1" id="q-ionslm-126-opc3-I-"></LibraryCharge>
+    </LibraryCharges>
 </SMIRNOFF>
