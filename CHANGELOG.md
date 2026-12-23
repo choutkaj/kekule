@@ -631,6 +631,11 @@ the main branch migrates by the table under "From the SampleSet API".
 - The mmCIF reader reads an atom site that states no chain in a blank chain,
   as the PDB reader does, and reports it
   (`StructureInterpretIssue::ChainIdentifierMissing`).
+- `units::HARTREE` (CODATA 2018), `units::ELECTRONVOLT`, and `units::DEBYE`.
+  The two energies are molecular, as `JOULE` is: they convert to each other,
+  and to kJ/mol only after multiplying by `units::constants::AVOGADRO`.
+  Native files, frame tables, and SDF data fields keep their symbols
+  (`hartree`, `eV`, `D`).
 
 ### Changed
 

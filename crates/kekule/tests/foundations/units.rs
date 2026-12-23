@@ -248,3 +248,64 @@ fn bar_is_the_canonical_pressure_and_pressure_volume_work_is_molar_energy() {
         .unwrap();
     assert!((work - 0.060_221_407_6).abs() < 1e-15, "{work}");
 }
+
+#[test]
+fn atomic_energy_units_are_molecular_and_reach_molar_units_through_avogadro() {
+    use kekule::units::constants::AVOGADRO;
+    use kekule::units::{ELECTRONVOLT, HARTREE, JOULE, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE};
+
+    for unit in [HARTREE, ELECTRONVOLT] {
+        assert!(unit.is_compatible(JOULE));
+        assert!(matches!(
+            Quantity::new(1.0, unit).value_in(KILOJOULE_PER_MOLE),
+            Err(UnitError::IncompatibleUnits { .. })
+        ));
+    }
+    // CODATA 2018 (Tiesinga et al., Rev. Mod. Phys. 2021, 93, 025010): the
+    // Hartree energy in eV, 27.211 386 245 988(53).
+    let hartree = Quantity::new(1.0, HARTREE).value_in(ELECTRONVOLT).unwrap();
+    assert!((hartree - 27.211_386_245_988).abs() < 5.3e-11, "{hartree}");
+    let molar = |unit, target| {
+        Quantity::new(1.0, unit)
+            .try_mul(AVOGADRO)
+            .and_then(|energy| energy.value_in(target))
+            .unwrap()
+    };
+    // 1 eV per particle is the Faraday constant in kJ/mol, exactly
+    // 96.485 332 123 310 0184 in the 2019 SI (e times the Avogadro constant).
+    let faraday = molar(ELECTRONVOLT, KILOJOULE_PER_MOLE);
+    assert!((faraday - 96.485_332_123_310_02).abs() < 1e-12, "{faraday}");
+    // The product of the CODATA 2018 Hartree energy and Avogadro constant.
+    let joules = molar(HARTREE, KILOJOULE_PER_MOLE);
+    assert!((joules - 2_625.499_639_479_9).abs() < 1e-8, "{joules}");
+    let calories = molar(HARTREE, KILOCALORIE_PER_MOLE);
+    assert!((calories - 627.509_474_063).abs() < 1e-8, "{calories}");
+}
+
+#[test]
+fn a_debye_measures_charge_times_length() {
+    use kekule::units::{BOHR, COULOMB, DEBYE, ELEMENTARY_CHARGE};
+
+    // The debye is 1e-18 statC cm, or 3.335 640 951 98e-30 C m.
+    let coulomb_meter = COULOMB.try_mul(METER).unwrap();
+    let debye = Quantity::new(1.0, DEBYE).value_in(coulomb_meter).unwrap();
+    assert!((debye / 3.335_640_951_98e-30 - 1.0).abs() < 1e-11);
+    // CODATA 2018: the atomic unit of electric dipole moment, e times the
+    // bohr radius, is 8.478 353 6255(13)e-30 C m.
+    let atomic = ELEMENTARY_CHARGE.try_mul(BOHR).unwrap();
+    let moment = Quantity::new(1.0, atomic);
+    let si = moment.value_in(coulomb_meter).unwrap();
+    assert!((si / 8.478_353_625_5e-30 - 1.0).abs() < 2e-10);
+    let debyes = moment.value_in(DEBYE).unwrap();
+    assert!((debyes - 2.541_746_473).abs() < 1e-9, "{debyes}");
+    assert!(DEBYE.conversion_factor_to(ELEMENTARY_CHARGE).is_err());
+}
+
+#[test]
+fn atomic_unit_symbols_name_their_units() {
+    use kekule::units::{DEBYE, ELECTRONVOLT, HARTREE};
+
+    assert_eq!(HARTREE.symbol(), Some("hartree"));
+    assert_eq!(ELECTRONVOLT.symbol(), Some("eV"));
+    assert_eq!(DEBYE.symbol(), Some("D"));
+}

@@ -10,6 +10,12 @@
 //! (for example nm for length and kJ/mol for energy), and [`constants`] holds
 //! exact SI constants as quantities.
 //!
+//! Energies are molecular or molar, and the two do not convert into each
+//! other: [`JOULE`], [`HARTREE`] and [`ELECTRONVOLT`] measure the energy of one
+//! molecule, [`KILOJOULE_PER_MOLE`] and [`KILOCALORIE_PER_MOLE`] that of a mole
+//! of them. Multiply a molecular energy by [`constants::AVOGADRO`] to compare
+//! it with a molar one.
+//!
 //! # Example
 //!
 //! ```
@@ -19,6 +25,13 @@
 //! assert_eq!(CANONICAL_LENGTH_UNIT, NANOMETER);
 //! assert_eq!(bond.value_in(NANOMETER)?, 0.15);
 //! assert!(bond.value_in(KELVIN).is_err());
+//!
+//! // The energy of one molecule, as quantum chemistry gives it, per mole.
+//! use kekule::units::{constants::AVOGADRO, HARTREE, KILOJOULE_PER_MOLE};
+//! let barrier = Quantity::new(0.01, HARTREE);
+//! assert!(barrier.value_in(KILOJOULE_PER_MOLE).is_err());
+//! let molar = barrier.try_mul(AVOGADRO)?.value_in(KILOJOULE_PER_MOLE)?;
+//! assert!((molar - 26.255).abs() < 1.0e-3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -752,6 +765,14 @@ pub const COULOMB: Unit = Unit::named(Dimension::CHARGE, 1.0, "C");
 /// The elementary charge `e`, exactly `1.602 176 634e-19 C`.
 pub const ELEMENTARY_CHARGE: Unit = Unit::named(Dimension::CHARGE, 1.602_176_634e-19, "e");
 
+/// The debye, `1e-18 statC cm`, which is `1e-21 / 299 792 458 C m`: the usual
+/// unit of molecular dipole moments. A dipole in e nm or e Å converts to it.
+pub const DEBYE: Unit = Unit::named(
+    Dimension::from_exponents([1, 0, 0, 0, 0, 1, 0]),
+    1.0e-21 / 299_792_458.0,
+    "D",
+);
+
 /// The radian, the reference angle unit.
 pub const RADIAN: Unit = Unit::named(Dimension::ANGLE, 1.0, "rad");
 /// The degree, `pi/180 rad`, with symbol `deg`.
@@ -763,6 +784,12 @@ pub const JOULE: Unit = Unit::named(Dimension::from_exponents([2, 1, -2, 0, 0, 0
 pub const KILOJOULE: Unit = Unit::named(JOULE.dimension, 1.0e3, "kJ");
 /// The thermochemical kilocalorie, exactly `4.184 kJ`.
 pub const KILOCALORIE: Unit = Unit::named(JOULE.dimension, 4.184e3, "kcal");
+/// The electronvolt, exactly `1.602 176 634e-19 J`: a molecular energy, not a
+/// molar one. A mole of them is this times [`constants::AVOGADRO`].
+pub const ELECTRONVOLT: Unit = Unit::named(JOULE.dimension, ELEMENTARY_CHARGE.scale, "eV");
+/// The hartree, the atomic unit of energy (CODATA 2018): a molecular energy,
+/// not a molar one. A mole of them is this times [`constants::AVOGADRO`].
+pub const HARTREE: Unit = Unit::named(JOULE.dimension, 4.359_744_722_207_1e-18, "hartree");
 /// Molar energy in kJ/mol.
 pub const KILOJOULE_PER_MOLE: Unit = Unit::named(
     Dimension::from_exponents([2, 1, -2, 0, -1, 0, 0]),
@@ -841,7 +868,7 @@ pub const CANONICAL_FORCE_CONSTANT_UNIT: Unit = KILOJOULE_PER_MOLE_PER_SQUARE_NA
 
 // Every named unit constant, for restoring a unit or a symbol that was
 // stored as text.
-const NAMED_UNITS: [Unit; 33] = [
+const NAMED_UNITS: [Unit; 36] = [
     DIMENSIONLESS,
     METER,
     NANOMETER,
@@ -862,11 +889,14 @@ const NAMED_UNITS: [Unit; 33] = [
     MOLE,
     COULOMB,
     ELEMENTARY_CHARGE,
+    DEBYE,
     RADIAN,
     DEGREE,
     JOULE,
     KILOJOULE,
     KILOCALORIE,
+    ELECTRONVOLT,
+    HARTREE,
     KILOJOULE_PER_MOLE,
     KILOCALORIE_PER_MOLE,
     KILOJOULE_PER_MOLE_PER_ANGSTROM,
