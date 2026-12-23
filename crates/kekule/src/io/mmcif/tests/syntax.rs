@@ -7,61 +7,6 @@ use crate::test_fixtures::{error_detail, singleton_loops_as_scalars, token};
 const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
 
 #[test]
-fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
-    let looped = mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap();
-    let scalar =
-        mmcif::parse_str(&singleton_loops_as_scalars(SINGLE_SITE), Default::default()).unwrap();
-    assert!(scalar.blocks()[0]
-        .loop_with_tag("_atom_site.type_symbol")
-        .is_none());
-    assert!(scalar.blocks()[0].item("_atom_site.type_symbol").is_some());
-    let expected = looped.interpret(Default::default()).unwrap();
-    for actual in [
-        scalar.interpret(Default::default()).unwrap(),
-        scalar.blocks()[0].interpret(Default::default()).unwrap(),
-    ] {
-        assert!(expected.topology().same_layout(actual.topology()));
-        assert_eq!(
-            expected.structure().positions(),
-            actual.structure().positions()
-        );
-        assert_eq!(actual.structure().atom_count(), 1);
-        assert_eq!(actual.provenance().entity_definitions(), 1);
-        assert_eq!(actual.provenance().solvent_molecules(), 1);
-        assert_eq!(actual.structure().topology().residues().count(), 1);
-    }
-    let interpreted = scalar.interpret_structure_set(Default::default()).unwrap();
-    // The one water oxygen at (1, 2, 3) Å.
-    assert_eq!(
-        crate::test_fixtures::geometry_atoms(interpreted.structure_set()),
-        [vec![("O", [1.0, 2.0, 3.0])]]
-    );
-    assert_eq!(interpreted.reports().len(), 1);
-    assert_eq!(interpreted.provenance()[0].solvent_molecules(), 1);
-    assert_eq!(interpreted.structure_set().len(), 1);
-    assert!(interpreted.topology().same_layout(expected.topology()));
-    assert_eq!(
-        interpreted
-            .structure_set()
-            .get(0)
-            .unwrap()
-            .as_structure_view()
-            .positions(),
-        expected.structure().positions()
-    );
-    let options = MmcifParseOptions::default().with_max_atom_site_rows(0);
-    for input in [
-        SINGLE_SITE.to_owned(),
-        singleton_loops_as_scalars(SINGLE_SITE),
-    ] {
-        assert!(mmcif::parse_str(&input, options)
-            .unwrap_err()
-            .message()
-            .contains("row limit"));
-    }
-}
-
-#[test]
 fn mmcif_present_categories_missing_required_fields_reject_in_both_encodings() {
     // Every currently consumed category is discovered by category, even when
     // the old identifying column is absent. No malformed category vanishes.

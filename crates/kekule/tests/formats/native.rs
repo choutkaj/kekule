@@ -1978,3 +1978,25 @@ fn empty_hierarchy_nodes_count_against_items_not_atoms() {
         Some(Resource::Residues)
     );
 }
+
+#[test]
+fn an_empty_sourced_structure_set_reads_back_sourced() {
+    let topology = kekule::smiles::to_topology("O").unwrap();
+    let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
+    let bytes = native::write(
+        NativeSource::sourced_structure_set(&set, &[]),
+        NativeWriteOptions::default(),
+    )
+    .unwrap();
+    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
+    assert!(
+        matches!(&decoded, NativeObject::SourcedStructureSet(sourced)
+            if sourced.provenance().is_empty() && sourced.structure_set().is_empty()),
+        "{decoded:?}"
+    );
+    let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
+    assert!(matches!(
+        native::read(plain.as_slice(), NativeReadOptions::default()).unwrap(),
+        NativeObject::StructureSet(_)
+    ));
+}

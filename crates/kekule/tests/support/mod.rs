@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use kekule::{
     math::Point3,
-    structure::Positions,
+    structure::{Positions, StructureSet},
     units::{Quantity, ANGSTROM},
 };
 use kekule::{
@@ -436,4 +436,105 @@ impl kekule::parallel::Executor for Interleaved {
             }
         });
     }
+}
+
+/// The typed detail of a failed format operation.
+pub(crate) fn error_detail<T>(
+    result: Result<T, kekule::diagnostics::FormatError>,
+) -> Option<kekule::diagnostics::FormatErrorDetail> {
+    result.err()?.detail().cloned()
+}
+
+/// Each geometry of `set` as its atoms in topology order: the element symbol
+/// and the position in Å, rounded to 1e-9 Å so that coordinates read from
+/// text compare equal to their decimal literals.
+pub(crate) fn geometry_atoms(set: &StructureSet) -> Vec<Vec<(&'static str, [f64; 3])>> {
+    let angstroms = |nanometers: f64| (nanometers * 1.0e10).round() / 1.0e9;
+    set.iter()
+        .map(|geometry| {
+            geometry
+                .as_structure_view()
+                .atoms()
+                .map(|atom| {
+                    let position = atom.position().into_value();
+                    (
+                        atom.element().symbol(),
+                        [position.x, position.y, position.z].map(angstroms),
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub(crate) fn deterministic_text_mutations(seed: &str) -> Vec<String> {
+    let mut mutations = vec![String::new(), seed.to_owned()];
+    for index in 0..=seed.len().min(128) {
+        for inserted in ["\0", "\n", "%", "[", "]", "é"] {
+            let mut value = seed.to_owned();
+            value.insert_str(index, inserted);
+            mutations.push(value);
+        }
+        if index < seed.len() {
+            let mut removed = seed.to_owned();
+            removed.remove(index);
+            mutations.push(removed);
+
+            let mut replaced = seed.to_owned();
+            replaced.replace_range(index..index + 1, "\u{7f}");
+            mutations.push(replaced);
+        }
+    }
+    mutations
+}
+
+// Test-only re-encoding of focused source fixtures. No chemistry is generated.
+pub(crate) fn token(value: kekule::mmcif::MmcifValue<'_>) -> String {
+    let text = value.text();
+    if value.is_missing() {
+        text.to_owned()
+    } else if text.is_empty()
+        || text.chars().any(char::is_whitespace)
+        || text.starts_with(['_', '#', ';', '\'', '"', '$', '[', ']'])
+        || matches!(text, "." | "?")
+    {
+        assert!(
+            !text.contains('\'') && !text.contains('\n'),
+            "focused fixture token"
+        );
+        format!("'{text}'")
+    } else {
+        text.to_owned()
+    }
+}
+
+pub(crate) fn singleton_loops_as_scalars(input: &str) -> String {
+    let doc = kekule::mmcif::parse_str(input, Default::default()).unwrap();
+    let mut output = String::new();
+    for block in doc.blocks() {
+        output.push_str(&format!("data_{}\n", block.name()));
+        for entry in block.entries() {
+            match entry {
+                kekule::mmcif::MmcifEntry::Item(item) => {
+                    output.push_str(&format!("{} {}\n", item.tag(), token(item.value())))
+                }
+                kekule::mmcif::MmcifEntry::Loop(table) if table.row_count() == 1 => {
+                    for tag in table.tags() {
+                        output
+                            .push_str(&format!("{tag} {}\n", token(table.value(0, tag).unwrap())));
+                    }
+                }
+                kekule::mmcif::MmcifEntry::Loop(table) => {
+                    output.push_str(&format!("loop_\n{}\n", table.tags().join("\n")));
+                    for row in 0..table.row_count() {
+                        for value in table.row(row).unwrap() {
+                            output.push_str(&format!("{}\n", token(value)));
+                        }
+                    }
+                }
+                other => unimplemented!("support cannot rewrite {other:?}"),
+            }
+        }
+    }
+    output
 }

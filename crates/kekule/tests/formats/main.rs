@@ -4,6 +4,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod altlocs;
 mod aromatic_sources;
 mod assemblies;
 mod assembly_bonds;
@@ -21,6 +22,7 @@ mod export;
 mod issue_texts;
 mod mmcif;
 mod mmcif_chains;
+mod mmcif_contents;
 mod mmcif_write;
 mod molfile_stereo;
 mod molfile_valence;
@@ -32,6 +34,7 @@ mod pdb_conventions;
 mod pdb_write;
 mod protonation;
 mod residue_charges;
+mod residue_links;
 mod sequences;
 mod smiles_stereo;
 mod structure_sets;

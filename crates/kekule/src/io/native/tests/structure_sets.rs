@@ -6,9 +6,7 @@ use super::provenance::{find, parts, provenance, read, resealed};
 use crate::clustering::Clustering;
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::Point3;
-use crate::native::{
-    self, NativeObject, NativeSource, NativeWriteOptions, StructureSetDescription,
-};
+use crate::native::{self, NativeSource, NativeWriteOptions, StructureSetDescription};
 use crate::statistics::Weights;
 use crate::structure::{Geometry, Order, Positions, StructureSet, TimeAxis};
 use crate::units::{Quantity, DEGREE, KELVIN, NANOMETER, PICOSECOND};
@@ -281,28 +279,6 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     extra.extend_from_slice(one);
     extra.extend_from_slice(&bytes[bytes.len() - 8..]);
     assert_eq!(read(&resealed(extra)).unwrap_err().format(), Format::Native);
-}
-
-#[test]
-fn an_empty_sourced_structure_set_reads_back_sourced() {
-    let topology = crate::smiles::to_topology("O").unwrap();
-    let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
-    let bytes = native::write(
-        NativeSource::sourced_structure_set(&set, &[]),
-        NativeWriteOptions::default(),
-    )
-    .unwrap();
-    let decoded = read(&bytes).unwrap();
-    assert!(
-        matches!(&decoded, NativeObject::SourcedStructureSet(sourced)
-            if sourced.provenance.is_empty() && sourced.set.is_empty()),
-        "{decoded:?}"
-    );
-    let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
-    assert!(matches!(
-        read(&plain).unwrap(),
-        NativeObject::StructureSet(_)
-    ));
 }
 
 /// Every prefix of `bytes` fails, and no single-byte corruption panics,

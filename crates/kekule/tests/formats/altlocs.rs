@@ -1,9 +1,12 @@
+//! Alternate locations of mmCIF atom sites: which are selected, and what the
+//! report says of them.
+
 use std::collections::BTreeMap;
 
-use crate::diagnostics::{FormatError, FormatErrorDetail};
-use crate::macromolecular::*;
-use crate::mmcif::*;
-use crate::test_fixtures::{error_detail, geometry_atoms};
+use crate::support::{error_detail, geometry_atoms};
+use kekule::diagnostics::{FormatError, FormatErrorDetail};
+use kekule::macromolecular::*;
+use kekule::mmcif::*;
 
 fn document(rows: &str) -> MmcifDocument {
     parse_str(
@@ -49,7 +52,7 @@ fn choices(result: &StructureInterpretation) -> Vec<Vec<String>> {
         .report()
         .alternate_locations()
         .iter()
-        .map(|choice| choice.selected_labels.clone())
+        .map(|choice| choice.selected_labels().to_vec())
         .collect()
 }
 
@@ -84,8 +87,8 @@ fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
     let points = values.value();
     assert!((points[1].x - 0.12).abs() < 1e-12);
     let report = &result.report().alternate_locations()[0];
-    assert_eq!(report.selected_source_lines.len(), 3);
-    assert_eq!(report.omitted_source_lines.len(), 2);
+    assert_eq!(report.selected_source_lines().len(), 3);
+    assert_eq!(report.omitted_source_lines().len(), 2);
 }
 
 #[test]
@@ -94,21 +97,21 @@ fn mmcif_altloc_exact_and_preferred_selection_are_distinct() {
     let exact = selected(&source, AltLocPolicy::SelectLabel("B".into())).unwrap();
     assert_eq!(choices(&exact), [vec!["B"]]);
     assert_eq!(
-        exact.report().alternate_locations()[0].reason,
-        AltLocSelectionReason::ExactSelection
+        exact.report().alternate_locations()[0].reason(),
+        &AltLocSelectionReason::ExactSelection
     );
     assert!(selected(&source, AltLocPolicy::SelectLabel("Z".into())).is_err());
     let preferred = selected(&source, AltLocPolicy::PreferLabel("B".into())).unwrap();
     assert_eq!(choices(&preferred), [vec!["B"]]);
     assert_eq!(
-        preferred.report().alternate_locations()[0].reason,
-        AltLocSelectionReason::PreferredLabel
+        preferred.report().alternate_locations()[0].reason(),
+        &AltLocSelectionReason::PreferredLabel
     );
     let fallback = selected(&source, AltLocPolicy::PreferLabel("Z".into())).unwrap();
     assert_eq!(choices(&fallback), [vec!["A"]]);
     assert_eq!(
-        fallback.report().alternate_locations()[0].reason,
-        AltLocSelectionReason::PreferredLabelUnavailable
+        fallback.report().alternate_locations()[0].reason(),
+        &AltLocSelectionReason::PreferredLabelUnavailable
     );
 }
 
@@ -122,7 +125,7 @@ fn mmcif_altloc_ties_and_unknown_occupancies_are_reported() {
     assert_eq!(
         result
             .structure()
-            .occupancy(crate::topology::TopologyAtomIndex::new(0)),
+            .occupancy(kekule::topology::TopologyAtomIndex::new(0)),
         None
     );
 }
@@ -150,7 +153,7 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue)
+        .map(|residue| residue.residue().clone())
         .collect::<Vec<_>>();
     assert_eq!(
         choices(&source.interpret(Default::default()).unwrap()),
@@ -192,10 +195,14 @@ fn mmcif_altloc_invalid_selectors_and_groups_fail() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue)
+        .map(|residue| residue.residue().clone())
         .collect::<Vec<_>>();
-    let mut unknown = ids[0].clone();
-    unknown.insertion_code = Some("A".into());
+    let unknown = SourceResidueId::from_parts(
+        ids[0].model_id(),
+        ids[0].asym_id(),
+        ids[0].position().clone(),
+        Some("A".into()),
+    );
     for selection in [
         AltLocSelection::default().with_overrides(BTreeMap::from([(unknown.clone(), "A".into())])),
         AltLocSelection::default().with_groups(vec![vec![]]),
@@ -213,24 +220,24 @@ fn mmcif_altloc_residue_identity_preserves_namespaces_and_insertion_codes() {
     let inventory = source.blocks()[0].alternate_locations().unwrap();
     assert_eq!(inventory.len(), 5);
     assert_eq!(
-        inventory[0].residue.position,
-        SourceResiduePosition::Label(7)
+        inventory[0].residue().position(),
+        &SourceResiduePosition::Label(7)
     );
-    assert_eq!(inventory[1].residue.insertion_code.as_deref(), Some("I"));
+    assert_eq!(inventory[1].residue().insertion_code(), Some("I"));
     assert_eq!(
-        inventory[2].residue.position,
-        SourceResiduePosition::Author("17".into())
+        inventory[2].residue().position(),
+        &SourceResiduePosition::Author("17".into())
     );
     assert_eq!(
-        inventory[3].residue.position,
-        SourceResiduePosition::Occurrence {
+        inventory[3].residue().position(),
+        &SourceResiduePosition::Occurrence {
             component_id: "LIG".into(),
             index: 0
         }
     );
     assert_eq!(
-        inventory[4].residue.position,
-        SourceResiduePosition::Occurrence {
+        inventory[4].residue().position(),
+        &SourceResiduePosition::Occurrence {
             component_id: "LIG".into(),
             index: 1
         }
@@ -295,8 +302,8 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["C"]]);
     assert_eq!(
-        result.report().alternate_locations()[0].reason,
-        AltLocSelectionReason::SourceConformation { id: "first".into() }
+        result.report().alternate_locations()[0].reason(),
+        &AltLocSelectionReason::SourceConformation { id: "first".into() }
     );
     let second = selected(
         &source,
@@ -309,8 +316,8 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
     assert_eq!(source, original);
     let ids = source.blocks()[0].alternate_locations().unwrap();
     let conflict = AltLocSelection::default().with_overrides(BTreeMap::from([
-        (ids[0].residue.clone(), "A".into()),
-        (ids[1].residue.clone(), "D".into()),
+        (ids[0].residue().clone(), "A".into()),
+        (ids[1].residue().clone(), "D".into()),
     ]));
     assert!(selected(&source, AltLocPolicy::Configured(conflict)).is_err());
     let interpreted = source.interpret_structure_set(Default::default()).unwrap();
@@ -325,15 +332,15 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
         report
             .alternate_locations()
             .iter()
-            .map(|choice| choice.selected_labels.clone())
+            .map(|choice| choice.selected_labels().to_vec())
             .collect::<Vec<_>>(),
         [vec!["A"], vec!["C"]]
     );
     assert!(report
         .alternate_locations()
         .iter()
-        .all(|choice| choice.reason
-            == AltLocSelectionReason::SourceConformation { id: "first".into() }));
+        .all(|choice| choice.reason()
+            == &AltLocSelectionReason::SourceConformation { id: "first".into() }));
 }
 
 #[test]
@@ -397,17 +404,17 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         ]
     );
     assert_eq!(
-        result.reports()[0].alternate_locations()[0].selected_labels,
+        result.reports()[0].alternate_locations()[0].selected_labels(),
         ["A"]
     );
     assert_eq!(
-        result.reports()[1].alternate_locations()[0].selected_labels,
+        result.reports()[1].alternate_locations()[0].selected_labels(),
         ["B"]
     );
     for (index, report) in result.reports().iter().enumerate() {
         assert_eq!(report.alternate_locations().len(), 1);
         assert_eq!(
-            report.alternate_locations()[0].residue.model_id,
+            report.alternate_locations()[0].residue().model_id(),
             (index + 1).to_string()
         );
         assert!(report
@@ -417,13 +424,13 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
                 StructureInterpretIssue::AlternateLocationOmitted { residue, .. } => Some(residue),
                 _ => None,
             })
-            .all(|residue| residue.model_id == (index + 1).to_string()));
+            .all(|residue| residue.model_id() == (index + 1).to_string()));
     }
     let ids = source.blocks()[0]
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue)
+        .map(|residue| residue.residue().clone())
         .collect::<Vec<_>>();
     let result = source
         .interpret_structure_set(
@@ -434,7 +441,7 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         )
         .unwrap();
     assert_eq!(
-        result.reports()[1].alternate_locations()[0].selected_labels,
+        result.reports()[1].alternate_locations()[0].selected_labels(),
         ["A"]
     );
     // The override selects model 2's A sites, at 10 and 11.2 Å.
@@ -515,7 +522,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         result
             .reports()
             .iter()
-            .map(|report| report.alternate_locations()[0].selected_labels[0].as_str())
+            .map(|report| report.alternate_locations()[0].selected_labels()[0].as_str())
             .collect::<Vec<_>>(),
         ["B", "A", "B"]
     );
@@ -596,7 +603,7 @@ fn mmcif_altloc_source_combinations_respect_user_group_constraints() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue)
+        .map(|residue| residue.residue().clone())
         .collect();
     assert!(selected(
         &source,
@@ -612,7 +619,7 @@ fn mmcif_altloc_overlapping_groups_are_transitive() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue)
+        .map(|residue| residue.residue().clone())
         .collect::<Vec<_>>();
     let result = selected(
         &source,
