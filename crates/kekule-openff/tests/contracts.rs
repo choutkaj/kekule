@@ -53,6 +53,11 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
     .unwrap();
     let ff = ForceField::rosemary().unwrap();
     for r in report["records"].as_array().unwrap() {
+        // The audit used 3.0.0-alpha2b, which gave chloride, sodium and water
+        // other rules; `solvent.rs` checks theirs.
+        if ["cid_312", "cid_923", "cid_962"].contains(&r["input"]["id"].as_str().unwrap()) {
+            continue;
+        }
         let m = molecule(r["mapped_smiles"].as_str().unwrap());
         let before = m.clone();
         let labels = ff.label_molecule(&m).unwrap();
@@ -132,6 +137,6 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
 fn unassigned_chemistry_fails() {
     assert!(ForceField::rosemary()
         .unwrap()
-        .label_molecule(&molecule("[Xe]"))
+        .label_molecule(&molecule("[Zn+2]"))
         .is_err());
 }
