@@ -1,5 +1,6 @@
 //! Builder placement on structure drafts: hydrogens with coordinates, ideal
 //! geometry, attaching atoms, and names.
+use kekule::build::{fragment, fragments};
 use kekule::hydrogens::{AddHydrogensOptions, AddHydrogensScope, RetainedHydrogenReason};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
@@ -7,8 +8,7 @@ use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::smiles;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
 use kekule::structure::placement::{
-    atom_domains, fragment, fragments, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind,
-    PlacementError,
+    atom_domains, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind, PlacementError,
 };
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};

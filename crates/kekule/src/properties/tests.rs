@@ -1,84 +1,8 @@
 use super::*;
-use crate::molecule::AtomId;
 use crate::units::{ANGSTROM, DIMENSIONLESS, KELVIN, NANOMETER};
 
 fn key(value: &str) -> PropertyKey {
     PropertyKey::new(value).unwrap()
-}
-
-#[test]
-fn detached_structure_bond_rows_bind_once_and_then_must_match() {
-    let score = key("score");
-    let mut properties = GeometryProperties::new(3);
-    properties
-        .owner_mut()
-        .insert(score.clone(), PropertyValue::Int(9))
-        .unwrap();
-    assert_eq!(properties.atoms().len(), 3);
-    assert!(properties.bonds().is_empty());
-    assert!(properties.validate_bond_rows(2).is_ok());
-    properties.bind_bond_rows(2);
-    GeometryPropertiesMut::new(&mut properties)
-        .bonds_mut()
-        .set_value(
-            score.clone(),
-            TopologyBondIndex::new(1),
-            Some(PropertyValue::Int(3)),
-        )
-        .unwrap();
-    assert_eq!(
-        properties.validate_bond_rows(1),
-        Err(PropertyError::LengthMismatch(LengthMismatch::new(
-            Countable::Value,
-            1,
-            2
-        )))
-    );
-    let projected = properties.project(&[2, 0], &[1]).unwrap();
-    assert!(projected.owner().is_empty());
-    assert_eq!(
-        projected
-            .bonds()
-            .value(&score, TopologyBondIndex::new(0))
-            .unwrap(),
-        Some(PropertyValue::Int(3))
-    );
-    assert_eq!(properties.owner().get(&score), Some(&PropertyValue::Int(9)));
-}
-
-#[test]
-fn typed_tables_address_rows_and_batch_updates_are_transactional() {
-    let tag = key("tag");
-    let mut properties = MoleculeProperties::new(3, 0);
-    let mut guard = MoleculePropertiesMut::new(&mut properties, LiveRows::All, LiveRows::All);
-    guard
-        .atoms_mut()
-        .set_values(
-            tag.clone(),
-            [
-                (AtomId::new(0), Some(PropertyValue::Int(1))),
-                (AtomId::new(2), Some(PropertyValue::Int(3))),
-            ],
-        )
-        .unwrap();
-    let before = guard.atoms().clone();
-    assert!(matches!(
-        guard.atoms_mut().set_values(
-            tag.clone(),
-            [
-                (AtomId::new(1), Some(PropertyValue::Int(2))),
-                (AtomId::new(3), Some(PropertyValue::Int(4))),
-            ],
-        ),
-        Err(PropertyError::InvalidIndex(payload)) if payload == IndexOutOfRange::new(Countable::Row, 3, 3)
-    ));
-    assert_eq!(guard.atoms(), &before);
-    assert_eq!(
-        properties.atoms().value(&tag, AtomId::new(2)).unwrap(),
-        Some(PropertyValue::Int(3))
-    );
-    assert!(!properties.atoms().row_has_data(AtomId::new(1)).unwrap());
-    assert_eq!(properties.atoms().keys().collect::<Vec<_>>(), [&tag]);
 }
 
 #[test]

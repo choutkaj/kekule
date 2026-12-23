@@ -1,5 +1,5 @@
 use super::*;
-use crate::stereo::{AxisOrientation, AxisStereo, StereoCarrier};
+use crate::molecule::{AxisOrientation, AxisStereo, StereoCarrier};
 
 #[test]
 fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {

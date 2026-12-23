@@ -1,5 +1,5 @@
 use super::*;
-use crate::structure::placement::fragment;
+use crate::build::fragment;
 
 fn candidate(deviation: f64, clearance: f64, crowding: f64) -> Candidate {
     Candidate {

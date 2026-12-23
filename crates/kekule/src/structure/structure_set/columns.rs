@@ -44,7 +44,7 @@ impl GeometryIndex {
 /// geometry's own scalars, such as its energy or bias.
 ///
 /// A geometry held by a set keeps its scalars here and not in its
-/// [`GeometryProperties`](crate::properties::GeometryProperties) owner
+/// [`GeometryProperties`](crate::structure::GeometryProperties) owner
 /// values. Reads skip missing cells.
 #[derive(Clone, Copy)]
 pub struct RowView<'a> {

@@ -4,12 +4,13 @@
 //! bonds its paths reach, so neutral regions of a large molecule cost one scan
 //! of the formal charges.
 use super::super::rings::compute_ring_membership;
-use super::super::valence::{allowed_valences_with_charge, explicit_valence};
 use super::ResonancePerceptionError;
-use crate::diagnostics::{Cancellation, LimitExceeded, Resource, UnknownHydrogenCount};
+use crate::failure::{Cancellation, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
 use crate::molecule::{
     AromaticityPerception, AtomId, BondId, BondOrder, Molecule, ResonanceGroup, RingMembership,
+    UnknownHydrogenCount,
 };
 use std::borrow::Cow;
 

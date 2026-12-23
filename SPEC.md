@@ -1210,7 +1210,9 @@ lists. Its implementation, entry-point functions included, lives in private
 child or sibling modules named for what they hold. Format implementations live
 in the private `io` module, one directory per format holding its parser,
 document types, interpretation, writer, and entry points; plumbing shared by
-several formats stays at the `io` level.
+several formats stays at the `io` level. CIF syntax (`cif`) and the chemical
+component dictionary (`ccd`) are modules of their own, because `structure` and
+`sequence` read component templates.
 
 The public modules of `kekule`, by domain:
 
@@ -1223,6 +1225,33 @@ The public modules of `kekule`, by domain:
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
+
+The top-level modules, private ones included, form layers, and a module uses
+only layers below its own. From the bottom:
+
+1. Foundations: `units`, `math`, `properties`, `parallel`, and the private
+   `failure` (payloads and wording that errors of every area share), `draft`
+   and `fixed_u32_id`.
+2. `molecule`, then what is derived from one molecule: `algorithms`, `query`,
+   `perception`, `hydrogens`, `descriptors`; then `topology`.
+3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
+4. `sequence` and `structure`, then what analyzes them: `stereo` (which infers
+   from coordinates), `alignment`, `statistics`, `clustering`, `charges`,
+   `dssp`, `interactions`, `select`.
+5. `io`, and above it the format modules, `build`, `traj` and `prelude`.
+
+The `module_layers` test holds the exact list and names the file and line of a
+reference that points up or sideways. When it fails, move the item to the
+module that owns it; do not add a re-export or raise a module. An inherent
+method may be implemented in a higher module than its type: `molecule` defines
+`MoleculeEditor`, and `algorithms` implements its `finish`, which checks stereo
+by perceiving it. The test reads paths, not method calls, so code below such a
+method must not call it.
+
+A public path can lie above the implementation: `molecule` implements the
+represented stereo that `stereo` publishes, and `diagnostics` every term
+`FormatError` names, such as `mmcif::MmcifWriteErrorKind`, which the format
+modules publish.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
@@ -1419,10 +1448,11 @@ The integration tests of `kekule` build one binary per public domain of the
 table above: `tests/<domain>/main.rs` (`foundations`, `chemistry`, `queries`,
 `systems`, `analysis`, `formats`, `traj`) with one file per topic, sharing
 `tests/support/`. Two binaries stand apart: `invariants`, which checks
-cross-domain invariants over the external corpus, and `reading_threads`, whose
-counting global allocator must not see other tests' allocations. A test that
-needs only the public API is an integration test; a unit test is for behaviour
-that needs crate internals. A topic can therefore have tests in both trees.
+cross-domain invariants over the external corpus and the module layers, and
+`reading_threads`, whose counting global allocator must not see other tests'
+allocations. A test that needs only the public API is an integration test; a
+unit test is for behaviour that needs crate internals. A topic can therefore
+have tests in both trees.
 
 ### Companion packages
 

@@ -1,12 +1,13 @@
-use crate::diagnostics::{CapacityExceeded, Countable, LengthMismatch};
 use crate::draft::{Draft, DraftError};
+use crate::failure::{CapacityExceeded, Countable, LengthMismatch};
 use crate::fixed_u32_id::{checked_id, checked_len, FixedId};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
 use crate::molecule::Molecule;
-use crate::properties::{PropertyError, TopologyProperties, TopologyPropertiesMut};
+use crate::properties::PropertyError;
+use crate::topology::{TopologyProperties, TopologyPropertiesMut};
 
 use super::dense_order::{DenseOrder, OrderError};
 use super::hierarchy_index::HierarchyIndex;
@@ -1049,7 +1050,7 @@ pub enum TopologyBuildError {
 
 impl fmt::Display for TopologyBuildError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
+        use crate::failure::Capitalized;
         match self {
             Self::NoMoleculeInstances => {
                 formatter.write_str("The topology has no molecule instances.")

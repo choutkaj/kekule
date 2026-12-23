@@ -32,7 +32,7 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
     }
 }
 
-use crate::components::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 use crate::macromolecular::{
     BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,

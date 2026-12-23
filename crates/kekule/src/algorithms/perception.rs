@@ -8,7 +8,7 @@ use crate::algorithms::{
     perceive_conjugation, perceive_resonance_cancellable, ConjugationError,
     ResonancePerceptionError,
 };
-use crate::diagnostics::Cancelled;
+use crate::failure::Cancelled;
 use crate::molecule::{AromaticityModel, Molecule, Perception, RingBasisModel, RingSet};
 use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel, ValenceValidation};
 use crate::parallel::{Progress, Run};
@@ -56,6 +56,33 @@ impl std::error::Error for PerceptionError {
             Self::Aromaticity(error) => Some(error),
             Self::Cancelled(cancelled) => Some(cancelled),
         }
+    }
+}
+
+impl Molecule {
+    /// Install default valence, rings, aromaticity, conjugation and resonance
+    /// delocalization transactionally.
+    ///
+    /// This derives perception from the canonical represented chemistry and
+    /// never rewrites atoms, bonds, or represented stereochemistry.
+    ///
+    /// Interpretation publishes canonical represented chemistry directly;
+    /// there is no separate public normalization step before perception.
+    pub fn perceive(&mut self) -> Result<(), PerceptionError> {
+        perceive_molecule(self)
+    }
+
+    /// [`Self::perceive`] under a [`Run`], on the calling thread. Its
+    /// cancellation is also polled during ring and resonance perception,
+    /// which dominate on large molecules. Progress counts the stages done,
+    /// of five: valence, rings, aromaticity, conjugation, and resonance.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::perceive`], and [`PerceptionError::Cancelled`] once `run`'s
+    /// cancellation is requested.
+    pub fn perceive_with(&mut self, run: Run<'_>) -> Result<(), PerceptionError> {
+        perceive_molecule_with(self, run)
     }
 }
 

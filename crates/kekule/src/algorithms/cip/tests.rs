@@ -1,8 +1,8 @@
-use crate::diagnostics::UnknownHydrogenCount;
 use crate::molecule::{
     AtomId, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
     Molecule, MoleculeEditor, Perception, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo, ValenceModel,
+    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    UnknownHydrogenCount, ValenceModel,
 };
 use crate::perception::valence as valence_api;
 use crate::test_fixtures::{
@@ -350,7 +350,7 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
         error.failures.as_slice(),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(0)
-                && limit.resource() == crate::diagnostics::Resource::DigraphDepth
+                && limit.resource() == crate::failure::Resource::DigraphDepth
                 && limit.limit() == 32
     ));
     assert_eq!(molecule.perception(), &previous);
@@ -392,7 +392,7 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
             error.failures.as_slice(),
             [CipAssignmentFailure::LimitExceeded { element, limit }]
                 if *element == StereoElementId::new(0)
-                    && limit.resource() == crate::diagnostics::Resource::DigraphNodes
+                    && limit.resource() == crate::failure::Resource::DigraphNodes
                     && limit.limit() == 9
         ));
         assert_eq!(molecule.perception(), &previous);
@@ -423,7 +423,7 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
             error.failures.as_slice(),
             [CipAssignmentFailure::LimitExceeded { element, limit }]
                 if *element == StereoElementId::new(0)
-                    && limit.resource() == crate::diagnostics::Resource::DigraphDepth
+                    && limit.resource() == crate::failure::Resource::DigraphDepth
                     && limit.limit() == 0
         ));
         assert_eq!(molecule.perception(), &previous);
@@ -1947,7 +1947,7 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
         error.failures.as_slice(),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(0)
-                && limit.resource() == crate::diagnostics::Resource::DigraphNodes
+                && limit.resource() == crate::failure::Resource::DigraphNodes
                 && limit.limit() == 1
     ));
     assert_eq!(installed_cip_descriptors(&molecule), before);
@@ -2005,7 +2005,7 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
         error.failures.as_slice(),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(1)
-                && limit.resource() == crate::diagnostics::Resource::DigraphNodes
+                && limit.resource() == crate::failure::Resource::DigraphNodes
                 && limit.limit() == 1
     ));
     assert!(installed_cip_descriptors(&molecule).is_empty());

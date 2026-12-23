@@ -48,21 +48,24 @@ pub(crate) mod delocalization;
 mod editor;
 mod element;
 mod element_reference;
-mod error;
+pub(crate) mod error;
 mod graph;
 pub(crate) mod ids;
 mod owner;
 pub(crate) mod perception;
+mod properties;
 pub(crate) mod stereo;
+pub(crate) mod valence_model;
 
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};
 pub(crate) use delocalization::{
     ConjugationModel, ConjugationPerception, ResonanceGroup, ResonanceModel, ResonancePerception,
 };
-pub(crate) use editor::{canonicalize_represented_chemistry, validate_represented_stereo};
+pub(crate) use editor::{stereo_violations, validate_represented_stereo};
 pub use editor::{AtomMut, BondMut, MoleculeCorrespondence, MoleculeEditor};
 pub use element::{Element, ElementError};
 pub use element_reference::VanDerWaalsRadiusSource;
+pub(crate) use error::UnknownHydrogenCount;
 pub use error::{MoleculeError, MoleculePublicationError};
 pub use graph::{Dense, DraftGraph, Graph, SlotLiveness, Sparse};
 pub(crate) use graph::{SlotCompaction, Slots};
@@ -76,6 +79,7 @@ pub(crate) use perception::{
     RingPerception, RingSet, ValenceModel, ValencePerception, ValenceValidation,
 };
 pub(crate) use perception::{CipPerception, Perception, PerceptionInstallError, PerceptionSection};
+pub use properties::{MoleculeProperties, MoleculePropertiesMut};
 use std::num::{NonZeroU16, NonZeroU32};
 pub(crate) use stereo::{
     has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
@@ -83,7 +87,8 @@ pub(crate) use stereo::{
 pub(crate) use stereo::{
     AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
     StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroup,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    StereoGroupKind, StereoValidationError, StereoViolation, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 
 #[cfg(test)]

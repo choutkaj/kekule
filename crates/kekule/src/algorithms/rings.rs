@@ -1,4 +1,4 @@
-use crate::diagnostics::{Cancellation, Cancelled, LimitExceeded, Resource};
+use crate::failure::{Cancellation, Cancelled, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt;
 

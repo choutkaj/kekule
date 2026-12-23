@@ -3,11 +3,11 @@
 use std::io::Read;
 
 use super::{Decoder, Result};
-use crate::diagnostics::Resource;
+use crate::diagnostics::{EntityKind, Resource};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityKind, EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
-    PolymerType, SequencePosition, SequenceSource, StructureProvenance,
+    EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance, PolymerType,
+    SequencePosition, SequenceSource, StructureProvenance,
 };
 use crate::math::{Matrix3, Vector3};
 use crate::molecule::AtomId;

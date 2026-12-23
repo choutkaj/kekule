@@ -293,7 +293,7 @@ fn ring_topology_signatures(mol: &Molecule, atoms: &[AtomId]) -> Vec<RingTopolog
 fn ring_topology_signature(
     mol: &Molecule,
     root: AtomId,
-    membership: &super::RingMembership,
+    membership: &crate::molecule::RingMembership,
 ) -> RingTopologySignature {
     let mut signature = RingTopologySignature::default();
     let mut visited = vec![false; mol.graph.atom_slot_count()];

@@ -5,7 +5,7 @@ use crate::fixed_u32_id::FixedId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::io::is_metal;
+use crate::algorithms::is_metal;
 use crate::math::{Point3, PointGrid, Vector3};
 use crate::molecule::{AtomId, Element};
 use crate::structure::{AsStructureView, StructureView};

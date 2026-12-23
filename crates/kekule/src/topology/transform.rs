@@ -3,7 +3,7 @@
 //! [`Topology::subset`] returns the subset together with its narrow
 //! dense-state correspondence.
 
-use crate::diagnostics::TopologyMismatch;
+use crate::failure::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -338,7 +338,7 @@ fn project_topology_properties(
     atom_targets: &BTreeMap<InstanceAtomId, InstanceAtomId>,
     bond_targets: &BTreeMap<InstanceBondId, InstanceBondId>,
     hierarchy: &HierarchyProjection,
-) -> Result<crate::properties::TopologyProperties, PropertyError> {
+) -> Result<crate::topology::TopologyProperties, PropertyError> {
     let atom_sources = atom_targets
         .iter()
         .map(|(source, target)| (*target, *source))

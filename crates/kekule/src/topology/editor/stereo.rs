@@ -2,7 +2,7 @@
 //! hydrogen or a bond that takes an implicit hydrogen's place, and the
 //! elements edits remove, reported by handle.
 use super::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor};
-use crate::stereo::{
+use crate::molecule::{
     DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation,
 };
 

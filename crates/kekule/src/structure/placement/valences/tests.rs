@@ -1,5 +1,5 @@
 use super::*;
-use crate::algorithms::allowed_valences_with_charge;
+use crate::molecule::valence_model::allowed_valences_with_charge;
 
 #[test]
 fn every_builder_state_is_a_valence_the_model_accepts() {

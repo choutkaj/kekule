@@ -7,10 +7,10 @@ use std::sync::Arc;
 use super::altloc::{AltLocDecision, AltLocPolicy, SourceResidueId};
 use super::assemblies::Assembly;
 use super::sequences::PolymerEntity;
-use crate::components::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 use crate::diagnostics::{
-    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
-    FormatError, FormatErrorDetail, SourceLocation,
+    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
+    Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
@@ -241,24 +241,6 @@ impl Default for StructureInterpretOptions {
     }
 }
 
-/// The kind of an mmCIF entity, the `_entity.type` of a structural instance.
-///
-/// Matching of source values is case-insensitive.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
-pub enum EntityKind {
-    /// `polymer`: a polypeptide or polynucleotide chain.
-    Polymer,
-    /// `branched`: a branched oligosaccharide.
-    Branched,
-    /// `non-polymer`: a ligand, ion, or other small molecule.
-    NonPolymer,
-    /// `water`.
-    Water,
-    /// Any other `_entity.type` value, as written in the source.
-    Other(String),
-}
-
 impl EntityKind {
     pub(super) fn from_mmcif(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
@@ -272,19 +254,6 @@ impl EntityKind {
 
     pub(super) fn is_macro(&self) -> bool {
         matches!(self, Self::Polymer | Self::Branched)
-    }
-}
-
-/// Writes the `_entity.type` value, such as `non-polymer`.
-impl fmt::Display for EntityKind {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Polymer => "polymer",
-            Self::Branched => "branched",
-            Self::NonPolymer => "non-polymer",
-            Self::Water => "water",
-            Self::Other(value) => value,
-        })
     }
 }
 
@@ -1722,18 +1691,6 @@ impl fmt::Display for Charged<'_> {
     }
 }
 
-/// A formal charge in e with its sign, such as `+1`; zero is `0`.
-pub(in crate::io) struct Signed(pub(in crate::io) i8);
-
-impl fmt::Display for Signed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            0 => formatter.write_str("0"),
-            charge => write!(formatter, "{charge:+}"),
-        }
-    }
-}
-
 /// A kind of number that PDB coordinate records state in fixed columns.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2682,18 +2639,6 @@ impl StructureInterpretation {
     ) {
         (self.structure, self.provenance, self.report)
     }
-}
-
-/// A macromolecular interpretation failure, located at the source line it
-/// concerns when it concerns one. The pipeline is shared, so errors start as
-/// mmCIF errors and PDB entry points relabel them.
-pub(in crate::io) fn structure_error(
-    kind: DiagnosticKind,
-    line: Option<usize>,
-    message: impl Into<String>,
-) -> FormatError {
-    FormatError::interpret(Format::Mmcif, kind, message)
-        .with_location(line.map(SourceLocation::at_line))
 }
 
 /// Interpretation stopped because its cancellation was requested.

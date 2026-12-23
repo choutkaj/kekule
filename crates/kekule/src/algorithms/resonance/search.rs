@@ -1,8 +1,10 @@
 // Rust adaptation of RDKit 2026.03.3 Resonance.cpp, Copyright (C) 2015
 // Paolo Tosco. BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use super::*;
-use crate::algorithms::{aromaticity::rdkit_outer_electrons, valence::explicit_valence};
-use crate::diagnostics::{LimitExceeded, Resource, UnknownHydrogenCount};
+use crate::algorithms::aromaticity::rdkit_outer_electrons;
+use crate::failure::{LimitExceeded, Resource};
+use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::UnknownHydrogenCount;
 use std::collections::VecDeque;
 
 pub(super) struct Work {

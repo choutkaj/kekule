@@ -140,6 +140,7 @@ pub mod measure;
 mod owned;
 pub mod placement;
 mod positions;
+mod properties;
 pub(crate) mod sampling;
 pub(crate) mod scalars;
 mod structure_editor;
@@ -156,6 +157,7 @@ pub use geometry::{Geometry, GeometryError, GeometryMut};
 pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
 pub use owned::{Structure, StructureError};
 pub use positions::{DenseArrayError, Positions};
+pub use properties::{GeometryProperties, GeometryPropertiesMut};
 pub use sampling::Sampling;
 pub use structure_editor::{
     StructureAppend, StructureAppendReport, StructureEditError, StructureEditor,

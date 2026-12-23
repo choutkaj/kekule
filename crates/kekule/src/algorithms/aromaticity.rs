@@ -1,9 +1,13 @@
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::ControlFlow;
 
 use super::*;
+use crate::molecule::valence_model::{
+    explicit_valence, rdkit_charge_adjusted_default_valence, rdkit_default_valence,
+    rdkit_inferred_hydrogen_count,
+};
 use crate::molecule::*;
 
 // RDKit's default model searches combinations of up to six candidate rings.
@@ -703,11 +707,8 @@ fn atom_aromatic_candidate_degree(mol: &Molecule, atom_id: AtomId, atom: &Atom) 
 }
 
 fn aromaticity_implicit_hydrogen_count(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
-    mol.implicit_hydrogens(atom_id).unwrap_or_else(|| {
-        usize::from(super::valence::rdkit_inferred_hydrogen_count(
-            mol, atom_id, atom,
-        ))
-    })
+    mol.implicit_hydrogens(atom_id)
+        .unwrap_or_else(|| usize::from(rdkit_inferred_hydrogen_count(mol, atom_id, atom)))
 }
 
 fn atom_rdkit_aromatic_total_valence(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {

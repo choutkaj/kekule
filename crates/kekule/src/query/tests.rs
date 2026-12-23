@@ -1,4 +1,5 @@
-use crate::diagnostics::{DiagnosticKind, LimitExceeded, Resource, SourceLocation};
+use crate::diagnostics::{DiagnosticKind, SourceLocation};
+use crate::failure::{LimitExceeded, Resource};
 use crate::query::*;
 use crate::smarts::{self, SmartsParseOptions};
 use crate::substructure::{self, *};

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::diagnostics::Capitalized;
+use crate::failure::Capitalized;
 use crate::fixed_u32_id::ids_fit;
 
 use super::{AtomId, BondId, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};

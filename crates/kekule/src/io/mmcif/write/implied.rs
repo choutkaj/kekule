@@ -7,15 +7,14 @@
 //! Each test mirrors the reader's connectivity resolution, so a bond is
 //! left unstated only when reading the block gives it back with its order.
 use super::prepare::{AtomRow, ConnectionRow, Implied};
-use crate::components::ComponentLinking;
-use crate::components::{Component, ComponentLibrary};
+use crate::algorithms::is_metal;
+use crate::ccd::{Component, ComponentLibrary, ComponentLinking};
 use crate::io::macromolecular::connectivity::{
     dictionary_template, hydrogen_sites, is_coordination, link_valence, reader_protonation,
     reader_state, reader_template, standard_link, within_bonding_distance, AtomEvidence,
     PolymerLink, Protonation, ReaderState, ResidueEvidence, StandardLink,
 };
 use crate::io::macromolecular::disulfides::{is_cysteine, pair_sulfurs, Sulfur};
-use crate::io::macromolecular::is_metal;
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Element};
 use crate::topology::InstanceAtomId;

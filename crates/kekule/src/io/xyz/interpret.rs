@@ -16,7 +16,7 @@ use crate::units::{Quantity, Unit, ANGSTROM};
 
 use super::atom_line::element_of_token;
 use super::{XyzAtom, XyzDocument, XyzFrame};
-use crate::io::is_metal;
+use crate::algorithms::is_metal;
 use crate::io::macromolecular::connectivity::{
     covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
@@ -1006,7 +1006,9 @@ fn largest_valence(element: Element) -> Option<usize> {
         .filter_map(|charge| {
             let mut atom = Atom::new(element);
             atom.formal_charge = charge;
-            crate::algorithms::allowed_valences(&atom)?.last().copied()
+            crate::molecule::valence_model::allowed_valences(&atom)?
+                .last()
+                .copied()
         })
         .max()
         .map(usize::from)

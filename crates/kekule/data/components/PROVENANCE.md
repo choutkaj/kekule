@@ -42,4 +42,4 @@ dictionary, entries modified up to 2026-11-13, whose checksum
 records. `kekule::components::DictionaryCharges` reads it.
 
 The neutral histidine tautomers are derived in code
-(`src/io/components/bundled.rs`) and are not dictionary entries.
+(`src/ccd/bundled.rs`) and are not dictionary entries.

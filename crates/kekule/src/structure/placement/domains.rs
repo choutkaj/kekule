@@ -2,7 +2,7 @@
 //! counts that placement reads.
 
 use super::lengths;
-use crate::algorithms::rdkit_inferred_hydrogen_count;
+use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::topology::AtomView;
 use crate::units::{Quantity, ANGSTROM};

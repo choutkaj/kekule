@@ -60,7 +60,7 @@ pub enum AltLocPreference {
 
 /// Exact choices and optional correlation constraints for one source block.
 ///
-/// Obtain source identities from [`super::super::MmcifBlock::alternate_locations`].
+/// Obtain source identities from [`crate::mmcif::MmcifBlock::alternate_locations`].
 /// Overrides take precedence over the default preference. Every override and group member must
 /// identify a residue with alternatives. Unknown identities and conflicting group
 /// choices are errors, including those in unselected source coordinate models.

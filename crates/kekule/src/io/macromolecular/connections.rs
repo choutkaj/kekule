@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
-pub(crate) use crate::algorithms::is_metal;
+use crate::algorithms::is_metal;
 use crate::diagnostics::{Cancellation, FormatError};
 use crate::molecule::BondOrder;
 

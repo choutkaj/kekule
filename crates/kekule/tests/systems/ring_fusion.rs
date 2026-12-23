@@ -1,10 +1,9 @@
 //! Fusing ring fragments onto bonds of structure drafts.
+use kekule::build::{fragment, fragments};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{BondOrder, ImplicitHydrogens, Molecule};
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::structure::placement::{
-    fragment, fragments, ideal_bond_length, FragmentKind, PlacementError,
-};
+use kekule::structure::placement::{ideal_bond_length, FragmentKind, PlacementError};
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditBondId, PrunedStereo};
 use kekule::units::{Quantity, ANGSTROM, NANOMETER};
@@ -994,4 +993,35 @@ fn a_ring_fused_at_a_flat_center_takes_the_side_its_stereo_requires() {
         );
     }
     assert_ne!(heights[0], heights[1]);
+}
+
+/// The sorted locants of the fusion bond's atoms of the fragment `name`.
+fn fusion_locants(name: &str) -> Option<[String; 2]> {
+    let fragment = fragment(name).unwrap();
+    let bond = fragment.molecule().bond(fragment.fusion_bond()?).unwrap();
+    let mut locants = [bond.a(), bond.b()].map(|atom| fragment.locant(atom).unwrap().to_owned());
+    locants.sort();
+    Some(locants)
+}
+
+#[test]
+fn the_fusion_bond_joins_two_ring_carbons_away_from_heteroatoms() {
+    for (name, locants) in [
+        ("benzene", ["1", "2"]),
+        ("cyclohexane", ["1", "2"]),
+        ("cyclopentadiene", ["1", "2"]),
+        ("pyridine", ["2", "3"]),
+        ("pyrimidine", ["4", "5"]),
+        ("pyrrole", ["2", "3"]),
+        ("thiophene", ["2", "3"]),
+        ("indole", ["2", "3"]),
+    ] {
+        assert_eq!(
+            fusion_locants(name),
+            Some(locants.map(str::to_owned)),
+            "{name}"
+        );
+    }
+    assert_eq!(fusion_locants("methyl"), None);
+    assert_eq!(fusion_locants("phenyl"), None);
 }

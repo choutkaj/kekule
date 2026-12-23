@@ -1,6 +1,6 @@
 //! Exact lattice geometry. Cartesian inputs and outputs are length quantities.
 use super::{PeriodicCell, PeriodicCellError, Point3, Vector3};
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 /// Maximum lattice images an exact nearest-image search examines.

@@ -1,10 +1,9 @@
 //! V3000 CTAB rendering of a prepared record.
-use crate::algorithms::explicit_valence;
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::SourceStereoBondMarkKind;
-use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens};
-use crate::stereo::StereoGroupKind;
+use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens, StereoGroupKind};
 
 use super::record::stated_inferred_hydrogens;
 use super::MolfileRecord;

@@ -4,7 +4,7 @@
 //! Hydrogen expansion is detached and preserves the owner's IDs and declarations.
 use super::eligibility::{interchangeable_chalcogen, AtomIdentity};
 use super::*;
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNMAPPED: usize = usize::MAX;

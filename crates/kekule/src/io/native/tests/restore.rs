@@ -13,17 +13,16 @@ use crate::io::native::restore::{self, DefinitionParts, MoleculeParts, TopologyP
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
-    StereoCarrier, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
-    TetrahedralOrientation, TetrahedralStereo,
+    MoleculeProperties, StereoCarrier, StereoElementId, StereoElementKind, StereoGroup,
+    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::native::{self, NativeWriteOptions};
 use crate::perception::Perception;
-use crate::properties::{MoleculeProperties, TopologyProperties};
 use crate::test_fixtures::{chain_text, perceive, read_smiles};
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass,
-    ResidueId, ResidueLabels, Topology,
+    ResidueId, ResidueLabels, Topology, TopologyProperties,
 };
 
 /// The name of each check. The match is exhaustive, so a new check needs a

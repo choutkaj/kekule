@@ -37,7 +37,7 @@ pub use periodic::{Lattice, MAX_LATTICE_IMAGES};
 use std::fmt;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-use crate::diagnostics::LimitExceeded;
+use crate::failure::LimitExceeded;
 use crate::units::{
     Quantity, ScaleValue, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT, CUBIC_NANOMETER, DEGREE,
 };

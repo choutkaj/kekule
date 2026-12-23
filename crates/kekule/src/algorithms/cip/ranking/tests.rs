@@ -1,5 +1,5 @@
 use super::*;
-use crate::diagnostics::Resource;
+use crate::failure::Resource;
 use std::num::NonZeroU16;
 
 fn node_priority(atomic_number: u8, rule1b: u32, isotope: u16) -> NodePriority {

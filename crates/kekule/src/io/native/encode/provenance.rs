@@ -5,9 +5,10 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Write;
 
 use super::{Encoder, Result};
+use crate::diagnostics::EntityKind;
 use crate::io::{
-    Assembly, AtomProvenance, EntityKind, InstanceProvenance, PolymerEntity, PolymerType,
-    SequenceSource, StructureProvenance,
+    Assembly, AtomProvenance, InstanceProvenance, PolymerEntity, PolymerType, SequenceSource,
+    StructureProvenance,
 };
 use crate::math::Vector3;
 use crate::sequence::CodeOrigin;

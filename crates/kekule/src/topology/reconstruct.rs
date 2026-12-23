@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::Molecule;
-use crate::properties::TopologyProperties;
+use crate::topology::TopologyProperties;
 
 use super::dense_order::DenseOrder;
 use super::hierarchy_index::HierarchyIndex;

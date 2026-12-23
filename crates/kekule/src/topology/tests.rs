@@ -1,6 +1,6 @@
 use super::builder::TopologyHierarchyError;
 use super::*;
-use crate::diagnostics::{CapacityExceeded, Countable, TopologyMismatch};
+use crate::failure::{CapacityExceeded, Countable, TopologyMismatch};
 use std::sync::Arc;
 
 use crate::molecule::{Atom, BondOrder, Element};
@@ -1334,7 +1334,7 @@ fn compact_subset_projects_properties_bonds_and_structure_positions() {
 #[test]
 fn compact_subset_remaps_stereo_and_splits_absolute_groups_while_pruning_lost_carriers() {
     use crate::molecule::MoleculeEditor;
-    use crate::stereo::{
+    use crate::molecule::{
         AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
         StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId,
         StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
