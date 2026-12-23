@@ -4,8 +4,7 @@ use std::io::Write;
 use crate::molecule::Molecule;
 use crate::structure::{AsStructureView, Structure, StructureView};
 
-use crate::diagnostics::{DiagnosticKind, Format, FormatError};
-use crate::diagnostics::{UnrepresentablePolicy, WriteReport};
+use crate::diagnostics::{DiagnosticKind, Format, FormatError, UnrepresentablePolicy, WriteReport};
 use crate::io::write_policy::{check_geometry_state, Carries, StatePolicies, MOLFILE_WRITE};
 use crate::io::MolfileVersion;
 

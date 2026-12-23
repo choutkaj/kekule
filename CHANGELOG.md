@@ -646,6 +646,18 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** The modules of `kekule` form layers without cycles, which a
+  test enforces (`SPEC.md`, "Publication and module layout"). Items that
+  belonged to another layer moved; behaviour is unchanged:
+
+  | Before | Now |
+  | --- | --- |
+  | `properties::{MoleculeProperties, MoleculePropertiesMut}` | `molecule` |
+  | `properties::{TopologyProperties, TopologyPropertiesMut}` | `topology` |
+  | `properties::{GeometryProperties, GeometryPropertiesMut}` | `structure` |
+  | `structure::placement::{fragments, fragment}` | `build` |
+
+  `Fragment` and `FragmentKind` stay in `structure::placement`.
 - **Breaking:** What a source states about a structure is
   `macromolecular::StructureProvenance`, apart from the
   `StructureInterpretationReport` of how reading it went.

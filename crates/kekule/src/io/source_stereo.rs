@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::algorithms::{
     allene_orientation_at, atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint,
     compute_ring_membership, coordinates_are_planar, double_bond_geometry_is_supported,
-    tetrahedral_orientation_from_points,
+    tetrahedral_orientation_from_points, AtomPositionSource,
 };
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
@@ -13,7 +13,6 @@ use super::normalization::{
     NormalizationReport, NormalizationWarning, SourceStereoNormalizationError,
     SourceStereoNormalizationIssue, UnrepresentableStereoReason,
 };
-use crate::algorithms::AtomPositionSource;
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::MOLFILE_WRITE;
 

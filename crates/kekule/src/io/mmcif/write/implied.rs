@@ -8,8 +8,7 @@
 //! left unstated only when reading the block gives it back with its order.
 use super::prepare::{AtomRow, ConnectionRow, Implied};
 use crate::algorithms::is_metal;
-use crate::ccd::ComponentLinking;
-use crate::ccd::{Component, ComponentLibrary};
+use crate::ccd::{Component, ComponentLibrary, ComponentLinking};
 use crate::io::macromolecular::connectivity::{
     dictionary_template, hydrogen_sites, is_coordination, link_valence, reader_protonation,
     reader_state, reader_template, standard_link, within_bonding_distance, AtomEvidence,

@@ -10,8 +10,9 @@ use crate::algorithms::{
     RetainedHydrogenReason,
 };
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
-use crate::molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens};
-use crate::molecule::{StereoCarrier, StereoElementKind};
+use crate::molecule::{
+    Atom, AtomId, BondOrder, Element, ImplicitHydrogens, StereoCarrier, StereoElementKind,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The explicit hydrogens

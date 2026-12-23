@@ -1,8 +1,8 @@
 //! Reads mmCIF `_atom_site`, `_entity`, and `_struct_asym` rows into typed
 //! atom rows, the source-neutral input of interpretation.
 use super::types::poll_every;
-use crate::cif::structure_error;
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::cif::{structure_error, MmcifBlock, MmcifCategory, MmcifValue};
+use crate::diagnostics::{Cancellation, DiagnosticKind, EntityKind, FormatError};
 use crate::topology::{is_ion, is_water};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,9 +11,6 @@ use crate::molecule::Element;
 
 use super::types::{StructureInterpretIssue, StructureInterpretationReport};
 use crate::ccd::parse_structure_element_symbol;
-use crate::cif::MmcifCategory;
-use crate::cif::{MmcifBlock, MmcifValue};
-use crate::diagnostics::EntityKind;
 
 /// A tag whose column is resolved once per table, for reads in row loops.
 #[derive(Debug, Clone, Copy)]

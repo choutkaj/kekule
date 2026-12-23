@@ -9,10 +9,9 @@ use super::assemblies::Assembly;
 use super::sequences::PolymerEntity;
 use crate::ccd::ComponentLibrary;
 use crate::diagnostics::{
-    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
-    FormatError, FormatErrorDetail, SourceLocation,
+    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
+    Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
 };
-use crate::diagnostics::{EntityKind, Signed};
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::{InstanceAtomId, MoleculeInstanceId, ResidueId, Topology};

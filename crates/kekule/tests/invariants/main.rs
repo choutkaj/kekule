@@ -1,4 +1,5 @@
-//! Cross-cutting invariants over externally supplied molecules and structures.
+//! Cross-cutting invariants over externally supplied molecules and structures,
+//! and the layering of the crate's modules.
 
 #[path = "../support/smiles_contract.rs"]
 mod contract;
@@ -6,6 +7,7 @@ mod contract;
 mod support;
 
 mod corpus;
+mod module_layers;
 mod molfile;
 mod perception;
 mod smiles;

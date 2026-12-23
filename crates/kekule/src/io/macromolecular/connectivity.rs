@@ -2,7 +2,7 @@
 //! evidence: the source's own component bond table or connection records,
 //! component templates, polymer and branch linkage, and, for residues nothing
 //! else covers, covalent radii.
-use crate::cif::structure_error;
+use crate::cif::{structure_error, MmcifBlock, MmcifCategory};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -20,8 +20,6 @@ use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 
-use crate::cif::MmcifBlock;
-use crate::cif::MmcifCategory;
 use crate::io::macromolecular as raw;
 
 mod protonation;

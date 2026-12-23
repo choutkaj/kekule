@@ -33,12 +33,11 @@ use crate::diagnostics::{
 use crate::fixed_u32_id::FixedId;
 use crate::io::{SourcedStructure, SourcedStructureSet};
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::molecule::MoleculeProperties;
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
-    PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId, StereoElementKind,
-    StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    MoleculeProperties, PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId,
+    StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::perception::{
     aromaticity::AromaticityModel,
@@ -53,16 +52,14 @@ use crate::properties::{
     RawPropertyTable,
 };
 use crate::statistics::{WeightSource, Weights};
-use crate::structure::GeometryProperties;
 use crate::structure::{
-    Forces, Geometry, Order, Periods, Positions, Sampling, Structure, StructureSet,
-    ThermodynamicState, TimeAxis, Velocities,
+    Forces, Geometry, GeometryProperties, Order, Periods, Positions, Sampling, Structure,
+    StructureSet, ThermodynamicState, TimeAxis, Velocities,
 };
-use crate::topology::TopologyProperties;
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
-    ResidueLabels, Topology,
+    ResidueLabels, Topology, TopologyProperties,
 };
 use crate::units::{
     unit_with_symbol, Dimension, Quantity, Unit, CANONICAL_FORCE_UNIT, CANONICAL_LENGTH_UNIT,

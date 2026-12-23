@@ -22,8 +22,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
 use crate::math::Point3;
-use crate::molecule::Element;
-use crate::molecule::StereoDescriptor;
+use crate::molecule::{Element, StereoDescriptor};
 use crate::units::{Quantity, ANGSTROM};
 
 use crate::cif::{MmcifBlock, MmcifDocument};

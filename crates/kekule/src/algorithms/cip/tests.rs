@@ -1,8 +1,8 @@
-use crate::molecule::UnknownHydrogenCount;
 use crate::molecule::{
     AtomId, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
     Molecule, MoleculeEditor, Perception, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo, ValenceModel,
+    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    UnknownHydrogenCount, ValenceModel,
 };
 use crate::perception::valence as valence_api;
 use crate::test_fixtures::{

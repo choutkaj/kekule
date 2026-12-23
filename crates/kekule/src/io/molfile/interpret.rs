@@ -19,11 +19,8 @@ use crate::io::{
 use crate::math::Point3;
 use crate::molecule::{
     Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
-    MoleculeEditor, SlotLiveness,
-};
-use crate::molecule::{
-    StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
-    TetrahedralOrientation, TetrahedralStereo,
+    MoleculeEditor, SlotLiveness, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
+    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::structure::{Positions, Structure, StructureBuildError, StructureBuilder};
 use crate::topology::Topology;

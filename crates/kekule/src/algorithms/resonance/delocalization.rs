@@ -8,9 +8,9 @@ use super::ResonancePerceptionError;
 use crate::failure::{Cancellation, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
-use crate::molecule::UnknownHydrogenCount;
 use crate::molecule::{
     AromaticityPerception, AtomId, BondId, BondOrder, Molecule, ResonanceGroup, RingMembership,
+    UnknownHydrogenCount,
 };
 use std::borrow::Cow;
 

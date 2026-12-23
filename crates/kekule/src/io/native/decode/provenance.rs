@@ -3,8 +3,7 @@
 use std::io::Read;
 
 use super::{Decoder, Result};
-use crate::diagnostics::EntityKind;
-use crate::diagnostics::Resource;
+use crate::diagnostics::{EntityKind, Resource};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
     EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance, PolymerType,

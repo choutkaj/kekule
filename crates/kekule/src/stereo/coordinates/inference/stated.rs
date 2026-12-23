@@ -166,6 +166,3 @@ fn inverted_kind(kind: &StereoElementKind) -> Option<StereoElementKind> {
     }
     Some(kind)
 }
-
-#[cfg(test)]
-mod tests;

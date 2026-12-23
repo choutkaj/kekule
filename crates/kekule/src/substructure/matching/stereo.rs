@@ -1,5 +1,4 @@
-use crate::molecule::{AtomId, Molecule};
-use crate::molecule::{StereoCarrier, StereoElementKind};
+use crate::molecule::{AtomId, Molecule, StereoCarrier, StereoElementKind};
 use crate::query::{QueryGraph, QueryStereoConstraint};
 
 /// Test inclusion of the query's correlated configuration choices in the target's.

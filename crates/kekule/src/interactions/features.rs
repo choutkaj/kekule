@@ -6,9 +6,8 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::is_metal;
 use crate::algorithms::{
-    default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
+    default_ring_set, has_default_aromaticity, has_default_valence, is_metal, perceive_molecule,
 };
 use crate::math::{Point3, Vector3};
 use crate::molecule::{AtomId, BondOrder, Element, Molecule};

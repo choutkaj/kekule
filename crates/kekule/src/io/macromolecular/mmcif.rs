@@ -1,5 +1,5 @@
 //! Reads an mmCIF data block into the source-neutral interpretation input.
-use crate::cif::structure_error;
+use crate::cif::{structure_error, MmcifBlock, MmcifCategory, MmcifDocument};
 use std::collections::BTreeMap;
 
 use super::types::poll;
@@ -27,8 +27,6 @@ use super::types::{
     StructureSetInterpretation,
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
-use crate::cif::MmcifCategory;
-use crate::cif::{MmcifBlock, MmcifDocument};
 
 pub(crate) fn interpret_mmcif(
     document: &MmcifDocument,

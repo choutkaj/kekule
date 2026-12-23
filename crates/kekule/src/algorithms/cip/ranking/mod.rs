@@ -1,9 +1,8 @@
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::UnknownHydrogenCount;
+use crate::molecule::{validate_represented_stereo, UnknownHydrogenCount};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use crate::molecule::validate_represented_stereo;
 use crate::molecule::*;
 
 use super::super::{atom_hydrogen_count, double_bond_endpoint_carriers};

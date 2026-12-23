@@ -27,10 +27,9 @@ use crate::perception::{
 use crate::properties::{
     OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow, PropertyTable, PropertyValue,
 };
-use crate::structure::GeometryProperties;
 use crate::structure::{
-    Geometry, GeometryIndex, GeometryView, Order, Sampling, Structure, StructureSet,
-    ThermodynamicState,
+    Geometry, GeometryIndex, GeometryProperties, GeometryView, Order, Sampling, Structure,
+    StructureSet, ThermodynamicState,
 };
 
 use super::StructureSetDescription;

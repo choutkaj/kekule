@@ -26,11 +26,10 @@ use std::io::Write;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::is_metal;
-use crate::algorithms::{metal_bond_reading, MetalBondReading};
-use crate::ccd::structure_element_symbol;
-use crate::ccd::ComponentLinking;
-use crate::ccd::{Component, ComponentBondOrder, ComponentLibrary};
+use crate::algorithms::{is_metal, metal_bond_reading, MetalBondReading};
+use crate::ccd::{
+    structure_element_symbol, Component, ComponentBondOrder, ComponentLibrary, ComponentLinking,
+};
 use crate::diagnostics::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail,
 };

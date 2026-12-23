@@ -2,14 +2,11 @@ use crate::failure::{Capitalized, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::molecule::MoleculeProperties;
 use crate::molecule::{
-    implicit_hydrogen_count, Atom, AtomId, BondId, BondOrder, Element, Graph, ImplicitHydrogens,
-    Molecule, MoleculeCorrespondence, MoleculeEditor, MoleculeError, MoleculePublicationError,
-    Perception, SlotLiveness,
-};
-use crate::molecule::{
-    AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind,
+    implicit_hydrogen_count, AlleneStereo, Atom, AtomId, BondId, BondOrder, DoubleBondStereo,
+    Element, Graph, ImplicitHydrogens, Molecule, MoleculeCorrespondence, MoleculeEditor,
+    MoleculeError, MoleculeProperties, MoleculePublicationError, Perception, SlotLiveness,
+    StereoCarrier, StereoElementId, StereoElementKind,
 };
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;

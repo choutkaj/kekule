@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::diagnostics::{DiagnosticKind, SourceLocation};
+use crate::diagnostics::{DiagnosticKind, FormatError, SourceLocation};
 use crate::math::Point3;
 use crate::molecule::StereoDescriptor;
 
@@ -12,7 +12,6 @@ use super::{
     ComponentCoordinates,
 };
 use crate::cif::{MmcifBlock, MmcifCategory, MmcifValue};
-use crate::diagnostics::FormatError;
 
 /// The coordinate columns of each set, `x`, `y`, and `z`.
 const COORDINATE_TAGS: [(ComponentCoordinates, [&str; 3]); 2] = [

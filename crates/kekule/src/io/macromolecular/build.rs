@@ -2,8 +2,7 @@
 //! atom rows of one coordinate model.
 use super::types::{poll, poll_every};
 use crate::cif::structure_error;
-use crate::diagnostics::EntityKind;
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, EntityKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::io::canonicalize_molecule_for_publication;

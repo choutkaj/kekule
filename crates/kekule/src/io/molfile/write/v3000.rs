@@ -3,8 +3,7 @@ use crate::diagnostics::FormatError;
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::SourceStereoBondMarkKind;
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::StereoGroupKind;
-use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens};
+use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens, StereoGroupKind};
 
 use super::record::stated_inferred_hydrogens;
 use super::MolfileRecord;

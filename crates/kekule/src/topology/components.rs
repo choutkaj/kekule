@@ -1,12 +1,11 @@
 //! Shared connected-component publication for subsets and structural editors.
 use super::editor::fixed_counts::{bond_valence, settle};
 use super::TopologyBuilder;
-use crate::molecule::MoleculeProperties;
 use crate::molecule::{
-    AtomId, BondId, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError,
-    MoleculePublicationError, SlotLiveness,
+    AtomId, BondId, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError, MoleculeProperties,
+    MoleculePublicationError, SlotLiveness, StereoCarrier, StereoElement, StereoElementKind,
+    StereoGroup,
 };
-use crate::molecule::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup};
 use crate::properties::PropertyError;
 use std::collections::{BTreeMap, VecDeque};
 

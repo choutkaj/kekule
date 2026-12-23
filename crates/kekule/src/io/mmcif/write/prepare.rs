@@ -7,8 +7,7 @@ use super::implied::{
 };
 use super::one_based_serial;
 use super::{fail, invalid_structure, MmcifWriteOptions};
-use crate::ccd::structure_element_symbol;
-use crate::ccd::ComponentLibrary;
+use crate::ccd::{structure_element_symbol, ComponentLibrary};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, FormatError};
 use crate::diagnostics::{

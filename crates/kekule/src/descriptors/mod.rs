@@ -60,13 +60,12 @@ pub(crate) fn mass_difference_reference(element: Element) -> Option<u16> {
     data::most_abundant_isotope(element)
 }
 
-use crate::molecule::UnknownHydrogenCount;
+use crate::molecule::{AtomId, Element, Molecule, UnknownHydrogenCount};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
-use crate::molecule::{AtomId, Element, Molecule};
 use crate::units::{Quantity, DALTON};
 
 use data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};

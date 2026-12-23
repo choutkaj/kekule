@@ -1,8 +1,7 @@
 use crate::failure::LimitExceeded;
-use crate::molecule::UnknownHydrogenCount;
+use crate::molecule::{StereoViolation, UnknownHydrogenCount};
 use std::fmt;
 
-use crate::molecule::StereoViolation;
 use crate::molecule::*;
 
 mod ranking;

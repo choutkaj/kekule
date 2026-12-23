@@ -20,8 +20,7 @@ use crate::cif::structure_error;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::types::{poll, poll_every};
-use crate::diagnostics::EntityKind;
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, EntityKind, FormatError};
 use crate::molecule::{BondOrder, Element};
 
 use super::super::{PdbAtom, PdbAtomKind, PdbConect, PdbDocument, PdbPartner};
@@ -41,8 +40,7 @@ use super::types::{
     StructureSetInterpretOptions, StructureSetInterpretation,
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
-use crate::ccd::parse_structure_element_symbol;
-use crate::ccd::{ComponentLibrary, ComponentLinking};
+use crate::ccd::{parse_structure_element_symbol, ComponentLibrary, ComponentLinking};
 use crate::math::Point3;
 use crate::topology::{is_ion, is_water};
 

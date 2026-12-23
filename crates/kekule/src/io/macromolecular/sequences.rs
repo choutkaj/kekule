@@ -4,15 +4,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::ccd::{ComponentLibrary, ComponentLinking};
+use crate::ccd::{parent_ids, ComponentLibrary, ComponentLinking};
 use crate::diagnostics::{DiagnosticKind, FormatError};
 use crate::sequence::{CodeOrigin, CodeSources, ResidueCode, StatedComponent};
 use crate::topology::{ChainId, ResidueId, Topology};
 
 use super::atom_site::{optional, optional_i32, required, row_error, AtomRow, Field, FieldKey};
-use crate::ccd::parent_ids;
-use crate::cif::MmcifBlock;
-use crate::cif::MmcifCategory;
+use crate::cif::{MmcifBlock, MmcifCategory};
 
 /// The type of a polymer entity, its `_entity_poly.type`.
 ///

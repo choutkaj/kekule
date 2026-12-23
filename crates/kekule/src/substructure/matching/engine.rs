@@ -1,8 +1,9 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{BondId, RingBasisState, RingPerception};
-use crate::molecule::{DoubleBondOrientation, StereoElementKind};
+use crate::molecule::{
+    BondId, DoubleBondOrientation, RingBasisState, RingPerception, StereoElementKind,
+};
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};

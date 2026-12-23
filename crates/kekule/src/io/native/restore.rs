@@ -13,16 +13,16 @@ use std::sync::Arc;
 
 use crate::diagnostics::{Capitalized, DiagnosticKind};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::MoleculeProperties;
 use crate::molecule::{
-    Atom, AtomId, Bond, BondId, BondOrder, Graph, ImplicitHydrogens, Molecule, Slots,
-    StereoCarrier, StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId,
+    Atom, AtomId, Bond, BondId, BondOrder, Graph, ImplicitHydrogens, Molecule, MoleculeProperties,
+    Slots, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
+    StereoGroupId,
 };
 use crate::perception::Perception;
-use crate::topology::TopologyProperties;
 use crate::topology::{
     AtomSiteId, HierarchyBuilder, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, Topology,
+    TopologyProperties,
 };
 
 /// One check of the restore path that stored parts fail.
