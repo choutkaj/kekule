@@ -502,7 +502,9 @@ moves its cell with its coordinates, origin included, so every atom keeps its
 fractional coordinates; selection edits keep the cell. Prepared
 distance, angle, and dihedral edits bind references and moving selections to a
 layout, never to cached coordinates, and perform no ring closure, relaxation,
-or periodic imaging. See
+or periodic imaging. Making molecules whole across the periodic boundary is
+an explicit edit of a structure (`Structure::make_molecules_whole`), and the
+periodic operations of `traj` run its kernel on many geometries. See
 [positions](crates/kekule/src/structure/positions.rs),
 [structures](crates/kekule/src/structure/owned.rs),
 [measurements](crates/kekule/src/structure/measure.rs), and the

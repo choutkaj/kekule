@@ -3,7 +3,8 @@
 //! Setters choose a connected moving fragment; prepared edits resolve that
 //! fragment once for repeated absolute targets. Preparation stores no geometry.
 //! All operations retain the exact shared topology, properties, and cell. Cells
-//! are ignored: image or reconstruct periodic molecules explicitly beforehand.
+//! are ignored: make periodic molecules whole explicitly beforehand
+//! ([`Structure::make_molecules_whole`]).
 //! These are geometric operations, not relaxation or chemical rotatability tests.
 //!
 //! See [`super`] for editing and scan examples.
@@ -376,7 +377,11 @@ fn stage(
         .collect()
 }
 
-fn publish(structure: &mut Structure, staged: &[(usize, Point3)]) -> Result<(), CoordinateError> {
+/// Moves the staged atoms, all of them or, when a point is not finite, none.
+pub(super) fn publish(
+    structure: &mut Structure,
+    staged: &[(usize, Point3)],
+) -> Result<(), CoordinateError> {
     if staged.is_empty() {
         return Ok(());
     }

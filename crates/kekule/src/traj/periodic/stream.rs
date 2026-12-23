@@ -3,10 +3,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::structure::{AsStructureView, Positions, StructureSetError, StructureView};
+use crate::structure::{
+    AsStructureView, MoleculePlan, Positions, StructureSetError, StructureView,
+};
 use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
 
-use super::imaging::{cell_error, checked_image, frame_lattice, positions, MoleculePlan};
+use super::imaging::{cell_error, checked_image, frame_lattice, positions, whole_error};
 use super::PeriodicError;
 use crate::traj::{FrameBuffer, FrameView};
 
@@ -189,9 +191,10 @@ impl MoleculeImager {
             )));
         }
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
-        let mut points =
-            self.plan
-                .make_whole(source.positions().values().value(), &lattice, frame_index)?;
+        let mut points = source.positions().values().value().to_vec();
+        self.plan
+            .make_whole(&mut points, &lattice)
+            .map_err(|error| whole_error(error, frame_index))?;
         if let Some(anchors) = anchors {
             self.plan
                 .image(&mut points, &lattice, frame_index, anchors)?;
@@ -213,7 +216,8 @@ impl MoleculeImager {
     ) -> Result<(), PeriodicError> {
         let lattice = frame_lattice(Some(cell), frame_index)?;
         self.plan
-            .make_whole_in_place(points, &lattice, frame_index)?;
+            .make_whole(points, &lattice)
+            .map_err(|error| whole_error(error, frame_index))?;
         if let Some(anchors) = anchors {
             self.plan.image(points, &lattice, frame_index, anchors)?;
         }

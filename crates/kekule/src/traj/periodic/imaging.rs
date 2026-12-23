@@ -2,14 +2,14 @@
 //! the periodic error type.
 
 use crate::diagnostics::TopologyMismatch;
-use std::collections::VecDeque;
 use std::fmt;
 
 use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::structure::{
-    AsStructureView, DenseArrayError, Place, Positions, StructureSet, StructureSetError,
+    AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, Place, Positions,
+    StructureSet, StructureSetError,
 };
-use crate::topology::{AtomSelection, InstanceBondId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, InstanceBondId, TopologyAtomIndex};
 use crate::traj::FrameView;
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
@@ -144,6 +144,8 @@ impl std::error::Error for PeriodicError {
 /// are placed using shortest Cartesian bond images. All bonds, including ring
 /// closures, must agree with the reconstruction. Molecules are neither centered
 /// nor joined to other molecules. This does not establish continuity across time.
+/// [`Structure::make_molecules_whole`](crate::structure::Structure::make_molecules_whole)
+/// does the same to one structure.
 ///
 /// # Errors
 ///
@@ -312,111 +314,9 @@ pub(super) fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, 
     })
 }
 
-pub(super) struct MoleculePlan {
-    pub(super) groups: Vec<Vec<usize>>,
-    pub(super) atom_group: Vec<usize>,
-    tree: Vec<(usize, usize, usize)>,
-    bonds: Vec<(InstanceBondId, usize, usize)>,
-}
-
+/// Imaging whole molecules. The frame of an operation only names the one its
+/// errors report.
 impl MoleculePlan {
-    pub(super) fn new(topology: &Topology) -> Self {
-        let mut adjacency = vec![Vec::new(); topology.atom_count()];
-        let mut bonds = Vec::with_capacity(topology.bond_count());
-        for bond in topology.bonds() {
-            let id = bond.id();
-            let [a, b] = bond.atoms().map(|atom| atom.index().index());
-            adjacency[a].push((b, bonds.len()));
-            adjacency[b].push((a, bonds.len()));
-            bonds.push((id, a, b));
-        }
-        let mut groups = Vec::with_capacity(topology.instance_count());
-        let mut atom_group = vec![0; topology.atom_count()];
-        let mut tree = Vec::new();
-        let mut visited = vec![false; topology.atom_count()];
-        for molecule in topology.instances() {
-            let atoms: Vec<_> = molecule.atoms().map(|atom| atom.index().index()).collect();
-            for &atom in &atoms {
-                atom_group[atom] = groups.len();
-            }
-            let root = atoms[0]; // Published molecules are nonempty and connected.
-            visited[root] = true;
-            let mut queue = VecDeque::from([root]);
-            while let Some(parent) = queue.pop_front() {
-                for &(child, bond) in &adjacency[parent] {
-                    if !visited[child] {
-                        visited[child] = true;
-                        tree.push((parent, child, bond));
-                        queue.push_back(child);
-                    }
-                }
-            }
-            groups.push(atoms);
-        }
-        Self {
-            groups,
-            atom_group,
-            tree,
-            bonds,
-        }
-    }
-
-    pub(super) fn make_whole(
-        &self,
-        source: &[Point3],
-        lattice: &Lattice,
-        frame: usize,
-    ) -> Result<Vec<Point3>, PeriodicError> {
-        let mut points = source.to_vec();
-        self.make_whole_in_place(&mut points, lattice, frame)?;
-        Ok(points)
-    }
-
-    /// Makes every molecule of `points` whole in place. Every image is
-    /// chosen and checked before any point moves, so failure changes
-    /// nothing.
-    pub(super) fn make_whole_in_place(
-        &self,
-        points: &mut [Point3],
-        lattice: &Lattice,
-        frame: usize,
-    ) -> Result<(), PeriodicError> {
-        let mut atom_images = vec![[0_i64; 3]; points.len()];
-        // Choose each bond image once, in its authoritative endpoint order. Tree
-        // traversal may reverse a bond; reusing its image also makes ties consistent.
-        let bond_images = self
-            .bonds
-            .iter()
-            .map(|&(_, a, b)| {
-                lattice
-                    .nearest_image_canonical(points[b] - points[a])
-                    .map(|(_, images)| images)
-                    .map_err(|error| cell_error(error, frame))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for &(parent, child, bond) in &self.tree {
-            let direction = if parent == self.bonds[bond].1 { 1 } else { -1 };
-            let images = bond_images[bond];
-            for axis in 0..3 {
-                let image = atom_images[parent][axis] + direction * images[axis];
-                checked_image(image as f64, frame)?;
-                atom_images[child][axis] = image;
-            }
-        }
-        for (&(bond, a, b), images) in self.bonds.iter().zip(bond_images) {
-            // Check closure in integer lattice space, without a length tolerance
-            // that could conceal a winding cycle in a short cell direction.
-            if (0..3).any(|axis| atom_images[b][axis] - atom_images[a][axis] != images[axis]) {
-                return Err(PeriodicError::InconsistentBondImages { frame, bond });
-            }
-        }
-        for &(_, child, _) in &self.tree {
-            points[child] =
-                points[child] - lattice.cartesian_canonical(atom_images[child].map(|n| n as f64));
-        }
-        Ok(())
-    }
-
     /// Adds each atom of `points`, its molecule moved to the periodic image
     /// nearest the same molecule in `reference` as [`Self::image_onto`]
     /// moves it, to the atom's entry of `sum`. An imaged atom that is not
@@ -558,6 +458,17 @@ pub(super) fn frame_lattice(
 pub(super) fn cell_error(error: PeriodicCellError, frame: usize) -> PeriodicError {
     match error {
         PeriodicCellError::LimitExceeded(limit) => PeriodicError::LimitExceeded { frame, limit },
+        _ => PeriodicError::NumericalFailure { frame },
+    }
+}
+
+/// A failure to make the molecules of frame `frame` whole.
+pub(super) fn whole_error(error: CoordinateError, frame: usize) -> PeriodicError {
+    match error {
+        CoordinateError::InconsistentBondImages(bond) => {
+            PeriodicError::InconsistentBondImages { frame, bond }
+        }
+        CoordinateError::LimitExceeded(limit) => PeriodicError::LimitExceeded { frame, limit },
         _ => PeriodicError::NumericalFailure { frame },
     }
 }
