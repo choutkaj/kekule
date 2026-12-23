@@ -1,7 +1,7 @@
 //! Atoms whose fixed hydrogen counts leave valence open.
 use crate::molecule::{AtomId, ImplicitHydrogens, Molecule};
 
-use super::rdkit_inferred_hydrogen_count;
+use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
 /// An atom whose fixed implicit-hydrogen count is below what its bonds,
 /// charge and declared radical electrons allow.

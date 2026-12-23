@@ -12,9 +12,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::algorithms::{is_metal, is_s_block_metal};
+use crate::algorithms::is_metal;
 use crate::diagnostics::{Cancellation, Cancelled, FormatError};
 use crate::math::{Matrix3, Point3, Vector3};
+use crate::molecule::valence_model::is_s_block_metal;
 use crate::molecule::{AtomId, BondOrder, Element, Molecule};
 use crate::parallel::Run;
 use crate::stereo::{StereoCarrier, StereoElement, StereoElementKind};

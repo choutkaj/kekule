@@ -1,7 +1,7 @@
-use super::publication::{validate_graph, GraphValidationError};
+use super::storage::{validate_graph, GraphValidationError};
 use super::*;
-use crate::stereo::StereoViolation;
-use crate::stereo::{
+use crate::molecule::StereoViolation;
+use crate::molecule::{
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
 };
 

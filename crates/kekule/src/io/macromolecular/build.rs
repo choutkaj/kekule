@@ -419,7 +419,7 @@ impl BuiltMolecule {
                 .map(|(id, _)| id.index())
                 .collect::<Vec<_>>();
             let mut properties =
-                crate::properties::MoleculeProperties::new(component.len(), bond_sources.len());
+                crate::molecule::MoleculeProperties::new(component.len(), bond_sources.len());
             *properties.atoms_mut() = working
                 .properties()
                 .atoms()

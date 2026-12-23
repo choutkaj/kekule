@@ -16,7 +16,7 @@
 //! conjugation: its atom is not mancude and its duplicate keeps the real atomic
 //! number.
 
-use crate::algorithms::RingMembership;
+use crate::molecule::RingMembership;
 use crate::molecule::*;
 
 use super::super::super::atom_hydrogen_count;

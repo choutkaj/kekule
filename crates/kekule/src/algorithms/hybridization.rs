@@ -5,8 +5,8 @@
 use std::fmt;
 
 use super::aromaticity::rdkit_outer_electrons;
-use crate::diagnostics::UnknownHydrogenCount;
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::UnknownHydrogenCount;
 use crate::molecule::{AtomId, Bond, BondId, BondOrder, ConjugationPerception, Molecule};
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs

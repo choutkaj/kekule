@@ -2,7 +2,7 @@
 //! property row counts.
 
 use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
-use crate::properties::GeometryProperties;
+use crate::structure::GeometryProperties;
 use crate::topology::{Topology, TopologyAtomIndex};
 
 use super::{DenseArrayError, GeometryError};

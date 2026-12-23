@@ -71,9 +71,10 @@ pub use crate::molecule::perception::{
 pub mod valence {
     pub use crate::algorithms::{
         open_valences, perceive_valence, represented_valence, OpenValence, ValenceError,
-        ValenceOptions, ValenceViolation,
+        ValenceOptions,
     };
     pub use crate::molecule::perception::{ValenceModel, ValencePerception, ValenceValidation};
+    pub use crate::molecule::valence_model::ValenceViolation;
 }
 
 /// Ring membership and deterministic ring-basis perception.

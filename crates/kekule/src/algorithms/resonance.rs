@@ -3,9 +3,8 @@
 //!
 //! The enumeration search follows RDKit 2026.03.3 (Paolo Tosco, 2015), distributed under
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
-use crate::diagnostics::{
-    Cancellation, Cancelled, Countable, IndexOutOfRange, LimitExceeded, UnknownHydrogenCount,
-};
+use crate::failure::{Cancellation, Cancelled, Countable, IndexOutOfRange, LimitExceeded};
+use crate::molecule::UnknownHydrogenCount;
 use crate::molecule::{
     AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeError,
     MoleculePublicationError, ResonanceGroup, ResonanceModel, ResonancePerception,

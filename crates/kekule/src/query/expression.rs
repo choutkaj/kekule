@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 
 use super::QueryGraph;
 use crate::molecule::{BondOrder, Element};

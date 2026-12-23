@@ -33,6 +33,7 @@ use crate::diagnostics::{
 use crate::fixed_u32_id::FixedId;
 use crate::io::{SourcedStructure, SourcedStructureSet};
 use crate::math::{PeriodicCell, Point3, Vector3};
+use crate::molecule::MoleculeProperties;
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
@@ -48,14 +49,16 @@ use crate::perception::{
     Perception,
 };
 use crate::properties::{
-    GeometryProperties, MoleculeProperties, OwnerProperties, Period, PropertyColumn, PropertyKey,
-    PropertyTable, PropertyValue, RawPropertyTable, TopologyProperties,
+    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue,
+    RawPropertyTable,
 };
 use crate::statistics::{WeightSource, Weights};
+use crate::structure::GeometryProperties;
 use crate::structure::{
     Forces, Geometry, Order, Periods, Positions, Sampling, Structure, StructureSet,
     ThermodynamicState, TimeAxis, Velocities,
 };
+use crate::topology::TopologyProperties;
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,

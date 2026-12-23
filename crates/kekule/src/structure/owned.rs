@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::math::{PeriodicCell, Point3};
 use crate::molecule::Molecule;
 use crate::parallel::Run;
-use crate::properties::TopologyPropertiesMut;
+use crate::topology::TopologyPropertiesMut;
 use crate::topology::TopologySubsetError;
 use crate::topology::{
     AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex, TopologyPerceptionError,

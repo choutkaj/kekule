@@ -5,9 +5,9 @@ use crate::diagnostics::{CapacityExceeded, Countable, LengthMismatch};
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, RigidTransform};
-use crate::properties::GeometryProperties;
 use crate::structure::geometry_validation::{is_bound, validate_binding};
 use crate::structure::scalars::AtomScalars;
+use crate::structure::GeometryProperties;
 use crate::structure::{DenseArrayError, Forces, GeometryError, Positions, Velocities};
 use crate::topology::{Topology, TopologySubset};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};

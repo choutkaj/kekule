@@ -1,4 +1,5 @@
-use crate::diagnostics::{LimitExceeded, Resource, UnknownHydrogenCount};
+use crate::failure::{LimitExceeded, Resource};
+use crate::molecule::UnknownHydrogenCount;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 

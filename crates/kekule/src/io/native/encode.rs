@@ -25,9 +25,9 @@ use crate::perception::{
     rings::RingBasisModel, valence::ValenceModel, valence::ValenceValidation, Perception,
 };
 use crate::properties::{
-    GeometryProperties, OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow,
-    PropertyTable, PropertyValue,
+    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow, PropertyTable, PropertyValue,
 };
+use crate::structure::GeometryProperties;
 use crate::structure::{
     Geometry, GeometryIndex, GeometryView, Order, Sampling, Structure, StructureSet,
     ThermodynamicState,

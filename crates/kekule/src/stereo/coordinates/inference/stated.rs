@@ -3,9 +3,10 @@
 //! together, and the foci the molecule leaves unasserted take the
 //! configurations the coordinates give.
 use super::{
-    coordinates_contradict, infer_coordinate_stereo, materialize_coordinate_stereo,
-    CoordinateStereoError, CoordinateStereoOptions, MoleculePositions,
+    infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoError,
+    CoordinateStereoOptions, MoleculePositions,
 };
+use crate::algorithms::coordinates_contradict;
 use crate::molecule::*;
 use crate::structure::Positions;
 
@@ -165,3 +166,6 @@ fn inverted_kind(kind: &StereoElementKind) -> Option<StereoElementKind> {
     }
     Some(kind)
 }
+
+#[cfg(test)]
+mod tests;

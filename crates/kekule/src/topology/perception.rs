@@ -4,7 +4,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::algorithms::{perceive_molecule_with, PerceptionError};
-use crate::diagnostics::Cancellation;
+use crate::failure::Cancellation;
 use crate::parallel::{map_weighted_ranges, FirstFailure, Progress, Run, Stop};
 
 use crate::molecule::perception::PerceptionWarning;

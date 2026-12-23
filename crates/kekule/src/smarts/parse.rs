@@ -1,14 +1,14 @@
+//! The SMARTS parser.
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::diagnostics::{
-    DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
-};
+use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
+use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::{BondOrder, Element};
 
-use super::{
+use crate::query::{
     AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryAtomId,
     QueryExpressionError, QueryGraph, QueryGraphBuilder, QueryGraphError,
 };
@@ -344,7 +344,7 @@ fn install_cx_groups(
     if fields.trim().is_empty() {
         return Ok(query);
     }
-    use crate::stereo::StereoGroupKind as K;
+    use crate::molecule::StereoGroupKind as K;
     let fail = |message| syntax_error(span.clone(), message);
     let mut groups = BTreeMap::<(u8, usize), (K, Vec<QueryAtomId>)>::new();
     let mut current = None;
@@ -413,7 +413,7 @@ fn install_cx_groups(
     let mut builder = query.to_builder();
     for (_, (kind, members)) in groups {
         builder
-            .add_stereo_group(super::QueryStereoGroup { kind, members })
+            .add_stereo_group(crate::query::QueryStereoGroup { kind, members })
             .map_err(|e| syntax_error(span.clone(), "").with_source(e))?;
     }
     builder
@@ -1313,7 +1313,7 @@ impl<'a> BracketParser<'a> {
                 let limit = self
                     .options
                     .max_recursive_depth
-                    .min(super::MAX_QUERY_RECURSION_DEPTH);
+                    .min(crate::query::MAX_QUERY_RECURSION_DEPTH);
                 if depth > limit {
                     return Err(limit_error(
                         self.absolute(start..self.cursor),
@@ -1356,8 +1356,8 @@ impl<'a> BracketParser<'a> {
             }
             b'@' => {
                 let (mut stereo, end) = AtomStereo::parse(self.source, self.cursor, self.base)?;
-                let same = stereo.orientation == crate::stereo::TetrahedralOrientation::Clockwise;
-                stereo.orientation = crate::stereo::TetrahedralOrientation::Clockwise;
+                let same = stereo.orientation == crate::molecule::TetrahedralOrientation::Clockwise;
+                stereo.orientation = crate::molecule::TetrahedralOrientation::Clockwise;
                 if let Some(existing) = &self.stereo {
                     if existing.inline_hydrogen != stereo.inline_hydrogen {
                         return Err(

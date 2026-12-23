@@ -1,5 +1,5 @@
 use super::graph::QueryStereoViolation;
-use crate::stereo::{DoubleBondOrientation, TetrahedralOrientation};
+use crate::molecule::{DoubleBondOrientation, TetrahedralOrientation};
 
 use super::{QueryAtomId, QueryBond, QueryBondId, QueryGraphError};
 
@@ -9,7 +9,7 @@ use super::{QueryAtomId, QueryBond, QueryBondId, QueryGraphError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryStereoGroup {
     /// How the members' configurations are related.
-    pub kind: crate::stereo::StereoGroupKind,
+    pub kind: crate::molecule::StereoGroupKind,
     /// The tetrahedral query centers in the group.
     pub members: Vec<QueryAtomId>,
 }

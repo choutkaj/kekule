@@ -1,7 +1,7 @@
 //! Read-only CIP reference selection; atom IDs resolve only complete ties.
 
 use super::*;
-use crate::diagnostics::UnknownHydrogenCount;
+use crate::molecule::UnknownHydrogenCount;
 
 /// The caller supplies a live bond. Missing coordinate-bearing neighbors are
 /// normal absence; implicit hydrogens and phantom atoms are never references.

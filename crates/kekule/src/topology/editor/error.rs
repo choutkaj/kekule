@@ -69,7 +69,7 @@ pub enum TopologyEditError {
 
 impl fmt::Display for TopologyEditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
+        use crate::failure::Capitalized;
         match self {
             Self::EmptyTopology => f.write_str("The edited topology has no atoms."),
             Self::InvalidAtom(id) => deleted_or_foreign(f, id),
@@ -116,7 +116,7 @@ fn deleted_or_foreign(f: &mut fmt::Formatter<'_>, id: &dyn fmt::Display) -> fmt:
     write!(
         f,
         "{} is deleted or belongs to another editor.",
-        crate::diagnostics::Capitalized(id)
+        crate::failure::Capitalized(id)
     )
 }
 
@@ -124,7 +124,7 @@ fn no_live_handle(f: &mut fmt::Formatter<'_>, id: &dyn fmt::Display) -> fmt::Res
     write!(
         f,
         "{} of the source topology is deleted in the editor.",
-        crate::diagnostics::Capitalized(id)
+        crate::failure::Capitalized(id)
     )
 }
 

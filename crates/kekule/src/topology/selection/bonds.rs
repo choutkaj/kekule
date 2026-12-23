@@ -1,4 +1,4 @@
-use crate::diagnostics::TopologyMismatch;
+use crate::failure::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
 use std::sync::Arc;
 

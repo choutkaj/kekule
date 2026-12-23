@@ -1,5 +1,5 @@
 use super::*;
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 
 #[test]
 fn counted_nouns_agree_with_their_count() {

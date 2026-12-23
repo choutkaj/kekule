@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::algorithms::{
     implied_charges, incomplete_metal_valence, is_metal_donor, metal_bond_reading, onium_hydrogens,
-    rdkit_valence_violation, ImpliedCharges, MetalBondReading,
+    ImpliedCharges, MetalBondReading,
 };
 use crate::components::{
     Component, ComponentBond as TemplateBond, ComponentBondOrder as TemplateOrder,
@@ -16,6 +16,7 @@ use crate::components::{
 };
 use crate::io::localize_source_aromatic_bonds;
 use crate::math::Point3;
+use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 
 use crate::io::macromolecular as raw;

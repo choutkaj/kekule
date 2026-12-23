@@ -29,14 +29,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::algorithms::{
-    StereoSearchError, StereoSearchOptions, StereoValidationError, StereoViolation,
-};
+pub use crate::algorithms::{StereoSearchError, StereoSearchOptions};
 pub use crate::molecule::ids::{StereoElementId, StereoGroupId};
 pub use crate::molecule::stereo::{
     AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
     StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroup,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    StereoGroupKind, StereoValidationError, StereoViolation, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 
 /// CIP descriptor assignment and its installed perception state.
@@ -54,16 +53,7 @@ pub mod cip {
     pub use crate::molecule::perception::CipPerception;
 }
 
-/// Read-only stereo inference from coordinates, its explicit
-/// materialization into represented stereo, and represented stereo restated
-/// as the coordinates show it.
-pub mod coordinates {
-    pub use crate::algorithms::{
-        infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
-        CoordinateStereoError, CoordinateStereoMaterializationReport, CoordinateStereoOptions,
-        CoordinateStereoResult, CoordinateStereoStatement,
-    };
-}
+pub mod coordinates;
 
 /// Stereogenic candidate detection and chemical cleanup of represented
 /// stereo assertions.

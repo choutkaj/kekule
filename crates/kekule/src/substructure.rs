@@ -22,7 +22,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::algorithms::{
+mod matching;
+
+pub use matching::{
     MatchCompletion, PreparedTarget, PreparedTopologyTarget, QueryMatch, QueryPerception,
     SubstructureMatchError, SubstructureMatchOptions, SubstructureMatchWork, TaggedMatchError,
     TaggedQuery, TopologyQueryMatch, TupleMode, MAX_SUBSTRUCTURE_QUERY_ATOMS,

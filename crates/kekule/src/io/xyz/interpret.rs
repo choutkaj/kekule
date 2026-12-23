@@ -1006,7 +1006,9 @@ fn largest_valence(element: Element) -> Option<usize> {
         .filter_map(|charge| {
             let mut atom = Atom::new(element);
             atom.formal_charge = charge;
-            crate::algorithms::allowed_valences(&atom)?.last().copied()
+            crate::molecule::valence_model::allowed_valences(&atom)?
+                .last()
+                .copied()
         })
         .max()
         .map(usize::from)

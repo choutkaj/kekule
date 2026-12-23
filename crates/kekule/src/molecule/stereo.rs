@@ -1,5 +1,9 @@
 use super::*;
 
+mod violation;
+
+pub use violation::{StereoValidationError, StereoViolation};
+
 /// A canonical local stereochemical assertion.
 ///
 /// Absence of an element means stereo is not asserted. A present element whose

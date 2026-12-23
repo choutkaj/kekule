@@ -170,8 +170,8 @@ impl<'a> PreparedTopologyTarget<'a> {
                 if count > options.max_matches {
                     work.matches = count;
                     return Err(SubstructureMatchError::LimitExceeded {
-                        limit: crate::diagnostics::LimitExceeded::new(
-                            crate::diagnostics::Resource::Matches,
+                        limit: crate::failure::LimitExceeded::new(
+                            crate::failure::Resource::Matches,
                             options.max_matches,
                             count,
                         ),

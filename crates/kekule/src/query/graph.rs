@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::diagnostics::{Capitalized, Countable, LimitExceeded, Resource};
+use crate::failure::{Capitalized, Countable, LimitExceeded, Resource};
 use crate::fixed_u32_id::checked_id;
 
 /// Why a query stereo constraint or group is invalid.

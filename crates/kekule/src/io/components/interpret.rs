@@ -5,12 +5,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::algorithms::{
-    assign_cip_descriptors, materialize_coordinate_stereo, PerceptionError, ValenceError,
-};
+use crate::algorithms::{assign_cip_descriptors, PerceptionError, ValenceError};
 use crate::diagnostics::{DiagnosticKind, FormatError};
 use crate::math::Point3;
 use crate::molecule::{Atom, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor};
+use crate::stereo::coordinates::materialize_coordinate_stereo;
 use crate::stereo::{StereoDescriptor, StereoElementKind};
 use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology};

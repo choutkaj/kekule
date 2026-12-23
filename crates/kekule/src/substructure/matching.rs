@@ -1,14 +1,18 @@
-use crate::diagnostics::{LimitExceeded, Resource};
+//! Matching options, results and failures, and the matcher over one molecule
+//! or a topology.
 use std::fmt;
+
+use crate::failure::{LimitExceeded, Resource};
+use crate::molecule::{AtomId, Molecule};
+use crate::query::{QueryAtomId, QueryGraph};
+
 mod engine;
 mod prepared;
+mod selection;
 mod stereo;
 mod topology;
 pub use prepared::{PreparedTarget, TaggedMatchError, TaggedQuery, TupleMode};
 pub use topology::{PreparedTopologyTarget, TopologyQueryMatch};
-
-use crate::molecule::{AtomId, Molecule};
-use crate::query::{QueryAtomId, QueryGraph};
 
 /// Absolute query-size ceiling for the recursive bounded matcher.
 pub const MAX_SUBSTRUCTURE_QUERY_ATOMS: usize = 256;

@@ -580,7 +580,7 @@ impl<L: SlotLiveness> Graph<L> {
         };
         let (graph, compaction) = draft.into_dense();
         let properties =
-            crate::properties::MoleculeProperties::new(graph.atom_count(), graph.bond_count());
+            crate::molecule::MoleculeProperties::new(graph.atom_count(), graph.bond_count());
         let molecule = super::Molecule {
             graph,
             perception: super::Perception::default(),

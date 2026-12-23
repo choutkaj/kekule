@@ -13,17 +13,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
-use crate::diagnostics::Countable;
+use crate::failure::Countable;
 use crate::fixed_u32_id::checked_id;
-use crate::properties::{LiveRows, MoleculeProperties, MoleculePropertiesMut};
+use crate::molecule::{MoleculeProperties, MoleculePropertiesMut};
+use crate::properties::LiveRows;
 
 use super::*;
 
-mod publication;
 mod stereo;
+mod storage;
 
-pub(crate) use publication::canonicalize_represented_chemistry;
-pub(crate) use stereo::validate_represented_stereo;
+pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 
 /// Transactional construction and structural editing state.
 ///
@@ -589,7 +589,7 @@ impl MoleculeEditor {
             let implicit = match value.hydrogens {
                 ImplicitHydrogens::Fixed(count) => count,
                 ImplicitHydrogens::Inferred => {
-                    crate::algorithms::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+                    valence_model::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
                 }
             };
             implicit == 1
@@ -701,13 +701,21 @@ impl MoleculeEditor {
         &self.pruned_stereo
     }
 
-    /// Runs [`Self::prune_ineligible_stereo`], then returns
-    /// [`Self::pruned_stereo_elements`] and clears the record, so a caller can
-    /// check one edit at a time.
-    pub fn take_pruned_stereo_elements(&mut self) -> Vec<StereoElementId> {
-        self.prune_ineligible_stereo();
+    /// [`Self::pruned_stereo_elements`], clearing the record without a check.
+    pub(crate) fn take_pruned_record(&mut self) -> Vec<StereoElementId> {
         self.pruned_values.clear();
         std::mem::take(&mut self.pruned_stereo)
+    }
+
+    /// The draft graph before the first chemistry edit since stored stereo
+    /// was last checked, when it held stereo.
+    pub(crate) fn stereo_baseline(&self) -> Option<&DraftGraph> {
+        self.baseline.as_deref()
+    }
+
+    /// Records that stored stereo was checked.
+    pub(crate) fn clear_stereo_baseline(&mut self) {
+        self.baseline = None;
     }
 
     /// The elements [`Self::take_pruned_stereo_elements`] would return, as

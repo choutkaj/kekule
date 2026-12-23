@@ -2,8 +2,8 @@
 // Copyright (C) 2001-2024 Greg Landrum and other RDKit contributors.
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use super::aromaticity::{count_rdkit_like_atom_pi_electrons, rdkit_outer_electrons};
-use super::valence::{explicit_valence, rdkit_default_valence};
-use crate::diagnostics::UnknownHydrogenCount;
+use crate::molecule::valence_model::{explicit_valence, rdkit_default_valence};
+use crate::molecule::UnknownHydrogenCount;
 use crate::molecule::*;
 use std::collections::BTreeSet;
 use std::fmt;

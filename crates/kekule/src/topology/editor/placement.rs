@@ -5,12 +5,13 @@
 use super::{EditAtomId, EditBondId, GroupGraph, Location, TopologyEditError, TopologyEditor};
 use crate::algorithms::{
     assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
-    materialize_stereo_hydrogen_carriers, rdkit_inferred_hydrogen_count, rdkit_valence_violation,
-    removable_hydrogen, stereo_hydrogen_bindings, stereo_hydrogen_is_collapsible,
-    stereo_hydrogen_parents, AddedHydrogenOrigin, RetainedHydrogenReason,
+    materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
+    stereo_hydrogen_is_collapsible, stereo_hydrogen_parents, AddedHydrogenOrigin,
+    RetainedHydrogenReason,
 };
+use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens};
-use crate::stereo::{StereoCarrier, StereoElementKind};
+use crate::molecule::{StereoCarrier, StereoElementKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The explicit hydrogens
@@ -142,7 +143,7 @@ struct GroupCollapse {
     totals: BTreeMap<AtomId, usize>,
     by_parent: BTreeMap<AtomId, Vec<AtomId>>,
     fixed: BTreeSet<AtomId>,
-    bindings: BTreeMap<AtomId, Vec<crate::stereo::StereoElementId>>,
+    bindings: BTreeMap<AtomId, Vec<crate::molecule::StereoElementId>>,
     handles: BTreeMap<AtomId, EditAtomId>,
 }
 

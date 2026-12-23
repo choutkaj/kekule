@@ -3,8 +3,8 @@
 //! neighbors, and ideal bond lengths.
 use super::stereo::{configuration, contradicts, neighbor_plane, reflect};
 use super::{bond_length, draft_error, DomainChange, StructureEditor};
-use crate::algorithms::rdkit_hydrogens_at_valence;
 use crate::math::{Point3, Vector3};
+use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{BondOrder, Element};
 use crate::structure::placement::{
     builder_charges, builder_hydrogen_count, clearance, clearest_sites, fit_shape, free_sites,

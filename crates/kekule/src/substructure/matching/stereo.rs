@@ -1,6 +1,6 @@
 use crate::molecule::{AtomId, Molecule};
+use crate::molecule::{StereoCarrier, StereoElementKind};
 use crate::query::{QueryGraph, QueryStereoConstraint};
-use crate::stereo::{StereoCarrier, StereoElementKind};
 
 /// Test inclusion of the query's correlated configuration choices in the target's.
 /// Each target group supplies one shared inversion variable. Distinct query
@@ -8,7 +8,7 @@ use crate::stereo::{StereoCarrier, StereoElementKind};
 #[derive(Default)]
 pub(super) struct GroupMatches {
     target_variables:
-        std::collections::BTreeMap<(usize, crate::stereo::StereoGroupId), (Option<usize>, bool)>,
+        std::collections::BTreeMap<(usize, crate::molecule::StereoGroupId), (Option<usize>, bool)>,
 }
 
 impl GroupMatches {
@@ -21,7 +21,7 @@ impl GroupMatches {
         query_center: crate::query::QueryAtomId,
         inverted: Option<bool>,
     ) -> bool {
-        use crate::stereo::StereoGroupKind as K;
+        use crate::molecule::StereoGroupKind as K;
         let Some(element) = target.stereo_elements().find_map(|(_, e)| match &e.kind {
             StereoElementKind::Tetrahedral(s) if s.center == center && s.orientation.is_some() => {
                 Some(e)

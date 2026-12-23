@@ -10,9 +10,8 @@ pub use error::GeometryError;
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
-use crate::properties::{
-    GeometryProperties, GeometryPropertiesMut, LiveRows, OwnerProperties, PropertyTableMut,
-};
+use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
+use crate::structure::{GeometryProperties, GeometryPropertiesMut};
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
 use crate::units::Quantity;
 

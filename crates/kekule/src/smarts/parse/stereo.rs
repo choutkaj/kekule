@@ -2,8 +2,8 @@ use super::{
     default_bond_expression, syntax_error, unsupported_error, BondExpression, FormatError,
 };
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::TetrahedralOrientation;
 use crate::query::{QueryAtomId, QueryBondId, QueryGraphBuilder, QueryStereoConstraint};
-use crate::stereo::TetrahedralOrientation;
 use std::ops::Range;
 
 pub(super) struct BondSyntax {

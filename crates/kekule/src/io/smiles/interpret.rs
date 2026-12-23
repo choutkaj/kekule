@@ -617,9 +617,9 @@ fn interpret_smiles_program_component(
         let molecule = editor.graph();
         let atom = molecule.atom(atom_id).expect("source atom is live");
         if let ImplicitHydrogens::Fixed(hydrogens) = atom.hydrogens {
-            let electrons = crate::algorithms::rdkit_bracket_radical_electrons(
+            let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
                 atom,
-                crate::algorithms::explicit_valence(molecule, atom_id),
+                crate::molecule::valence_model::explicit_valence(molecule, atom_id),
                 molecule
                     .incident_bonds(atom_id)
                     .expect("source atom is live")
@@ -1045,7 +1045,9 @@ fn add_smiles_allene_element(
                 PendingStereoCarrier::ImplicitHydrogens => {
                     let graph = editor.graph();
                     let atom = graph.atom(end).expect("allene ends are live");
-                    let count = crate::algorithms::rdkit_inferred_hydrogen_count(graph, end, atom);
+                    let count = crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
+                        graph, end, atom,
+                    );
                     carriers.extend((0..count).map(|_| StereoCarrier::ImplicitHydrogen));
                 }
                 PendingStereoCarrier::Ring { .. } => {

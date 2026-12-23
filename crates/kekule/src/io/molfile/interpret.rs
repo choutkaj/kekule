@@ -1293,7 +1293,7 @@ fn install_v3000_atom_cfg(
     molecule: &mut MoleculeEditor,
     atom_map: &BTreeMap<AtomId, AtomId>,
     declarations: &[(AtomId, MolfileAtomParity, SourceLocation)],
-    geometry: &dyn crate::io::AtomPositionSource,
+    geometry: &dyn crate::algorithms::AtomPositionSource,
     contradicted: &mut Vec<(AtomId, SourceLocation)>,
     stray: &mut Vec<(AtomId, SourceLocation)>,
 ) -> Result<Vec<StereoElementId>, FormatError> {
@@ -1503,7 +1503,8 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
         // No installed perception or unmarked coordinate inference is involved.
         if !atom.hydrogens.is_inferred()
             || molecule.incident_bonds(center).map(Iterator::count) != Some(3)
-            || crate::algorithms::rdkit_inferred_hydrogen_count(molecule, center, atom) != 1
+            || crate::molecule::valence_model::rdkit_inferred_hydrogen_count(molecule, center, atom)
+                != 1
         {
             continue;
         }
@@ -1524,7 +1525,7 @@ pub(super) fn molfile_coordinates_are_flat(points: &[Point3]) -> bool {
 
 fn molfile_points<L: SlotLiveness>(
     molecule: &Graph<L>,
-    geometry: &dyn crate::io::AtomPositionSource,
+    geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Vec<Point3>, FormatError> {
     molecule
         .atom_ids()
@@ -1553,7 +1554,7 @@ fn molfile_points<L: SlotLiveness>(
 /// and writer planning share it.
 pub(super) fn molfile_coordinate_double_bonds(
     molecule: &Molecule,
-    geometry: &dyn crate::io::AtomPositionSource,
+    geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Option<BTreeSet<BondId>>, FormatError> {
     let flat = molfile_coordinates_are_flat(&molfile_points(molecule, geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
@@ -1578,20 +1579,20 @@ pub(super) fn molfile_coordinate_double_bonds(
 /// which no configuration is inferred.
 pub(super) fn molfile_coordinate_stereo(
     molecule: &Molecule,
-    geometry: &dyn crate::io::AtomPositionSource,
+    geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Result<Vec<StereoElement>, ValenceError>, FormatError> {
     let points = molfile_points(molecule, geometry)?;
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
     }
     let positions = Positions::from_vec(Quantity::new(points, ANGSTROM)).map_err(chemistry)?;
-    let inferred = match crate::algorithms::infer_coordinate_stereo(
+    let inferred = match crate::stereo::coordinates::infer_coordinate_stereo(
         molecule,
         &positions,
         Default::default(),
     ) {
         Ok(inferred) => inferred,
-        Err(crate::algorithms::CoordinateStereoError::Perception(
+        Err(crate::stereo::coordinates::CoordinateStereoError::Perception(
             crate::algorithms::StereoSearchError::Perception(
                 crate::algorithms::PerceptionError::Valence(error),
             ),
@@ -1661,7 +1662,7 @@ fn partition_molfile_staging(
             bond_map.insert(old, new);
         }
         let mut properties =
-            crate::properties::MoleculeProperties::new(atom_map.len(), bond_map.len());
+            crate::molecule::MoleculeProperties::new(atom_map.len(), bond_map.len());
         *properties.atoms_mut() = graph
             .properties()
             .atoms()

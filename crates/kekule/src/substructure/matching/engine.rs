@@ -1,9 +1,9 @@
 use super::*;
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{BondId, RingBasisState, RingPerception};
+use crate::molecule::{DoubleBondOrientation, StereoElementKind};
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
-use crate::stereo::{DoubleBondOrientation, StereoElementKind};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -71,8 +71,9 @@ impl<'a> TargetData<'a> {
                             nongraph_hydrogens,
                             hydrogens: nongraph_hydrogens
                                 + molecule.explicit_hydrogens(local).expect("valid atom"),
-                            valence: crate::algorithms::valence::explicit_valence(molecule, local)
-                                + nongraph_hydrogens,
+                            valence: crate::molecule::valence_model::explicit_valence(
+                                molecule, local,
+                            ) + nongraph_hydrogens,
                             ring_count: rings.len(),
                             ring_size: rings.iter().map(|r| r.atoms.len()).min().unwrap_or(0),
                             ring_bonds: molecule

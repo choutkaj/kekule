@@ -7,7 +7,6 @@
 //! formats stays at this level.
 
 mod components;
-mod coordinate_source;
 mod definition_reuse;
 mod element_symbol;
 mod lines;
@@ -31,7 +30,6 @@ pub use components::{
     ComponentInterpretation, ComponentInterpretationReport, ComponentLibrary, ComponentLinking,
     DictionaryAtomCharge, DictionaryCharges,
 };
-pub(crate) use coordinate_source::AtomPositionSource;
 pub(crate) use macromolecular::is_metal;
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,

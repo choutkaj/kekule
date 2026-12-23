@@ -46,8 +46,8 @@ use crate::molecule::{
 };
 use crate::properties::{
     OwnerProperties, PropertyColumn, PropertyError, PropertyKey, PropertyValue, RawPropertyTable,
-    TopologyProperties,
 };
+use crate::topology::TopologyProperties;
 pub(crate) use append::{AppendMapping, ChainIds};
 pub use error::TopologyEditError;
 use fixed_counts::ValenceChanges;
@@ -122,7 +122,7 @@ impl<'a> GroupGraph<'a> {
         }
     }
 
-    fn properties(self) -> &'a crate::properties::MoleculeProperties {
+    fn properties(self) -> &'a crate::molecule::MoleculeProperties {
         match self {
             Self::Published(molecule) => molecule.properties(),
             Self::Draft(editor) => editor.properties(),
@@ -157,8 +157,8 @@ impl<'a> GroupGraph<'a> {
         self,
     ) -> impl Iterator<
         Item = (
-            crate::stereo::StereoElementId,
-            &'a crate::stereo::StereoElement,
+            crate::molecule::StereoElementId,
+            &'a crate::molecule::StereoElement,
         ),
     > {
         match self {
@@ -1203,7 +1203,7 @@ impl TopologyEditor {
     pub fn replace_source_instance_stereo(
         &mut self,
         instance: MoleculeInstanceId,
-        elements: &[crate::stereo::StereoElement],
+        elements: &[crate::molecule::StereoElement],
     ) -> Result<(), TopologyEditError> {
         let group = self.intact_source_group(instance)?;
         let mut draft = self.molecule(group).to_editor();
@@ -1253,7 +1253,10 @@ impl TopologyEditor {
     pub fn replace_source_instance_stereo_elements(
         &mut self,
         instance: MoleculeInstanceId,
-        replacements: &[(crate::stereo::StereoElementId, crate::stereo::StereoElement)],
+        replacements: &[(
+            crate::molecule::StereoElementId,
+            crate::molecule::StereoElement,
+        )],
     ) -> Result<(), TopologyEditError> {
         let group = self.intact_source_group(instance)?;
         if replacements.is_empty() {
@@ -1316,11 +1319,11 @@ impl TopologyEditor {
         }
         let mut added = std::collections::BTreeMap::new();
         for (id, element) in molecule.stereo_elements() {
-            let element = crate::stereo::StereoElement::new(element.kind.clone());
+            let element = crate::molecule::StereoElement::new(element.kind.clone());
             added.insert(id, draft.add_stereo_element(element)?);
         }
         for (_, stereo_group) in molecule.stereo_groups() {
-            draft.add_stereo_group(crate::stereo::StereoGroup {
+            draft.add_stereo_group(crate::molecule::StereoGroup {
                 kind: stereo_group.kind,
                 members: stereo_group.members.iter().map(|id| added[id]).collect(),
             })?;
