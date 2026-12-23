@@ -13,8 +13,8 @@
 //!
 //! Facts that errors of several areas report are shared payloads, each with
 //! one message: an [`IndexOutOfRange`], a [`LengthMismatch`] or a
-//! [`CapacityExceeded`] of a [`Countable`] item, a [`TopologyMismatch`], and
-//! an [`UnknownHydrogenCount`].
+//! [`CapacityExceeded`] of a [`Countable`] item, a [`TopologyMismatch`],
+//! an [`UnknownHydrogenCount`], and an [`UnknownName`].
 //!
 //! Long-running operations that accept a [`Cancellation`] stop when its check
 //! turns true and report [`Cancelled`]; in a [`FormatError`] the kind is
@@ -44,7 +44,7 @@ pub use self::format::{
 pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::failure::{
     Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,
-    LengthMismatch, LimitExceeded, Resource, TopologyMismatch,
+    LengthMismatch, LimitExceeded, Resource, TopologyMismatch, UnknownName,
 };
 pub use crate::molecule::error::UnknownHydrogenCount;
 

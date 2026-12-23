@@ -16,7 +16,13 @@ use std::path::{Path, PathBuf};
 const LAYERS: &[&[&str]] = &[
     // Foundations.
     &["draft", "failure", "units"],
-    &["fixed_u32_id", "math", "parallel", "properties"],
+    &[
+        "fixed_u32_id",
+        "math",
+        "named_enum",
+        "parallel",
+        "properties",
+    ],
     // Molecules and what is derived from one.
     &["molecule"],
     &["algorithms", "query"],
@@ -265,9 +271,10 @@ impl Scan {
                         scan.uses.append(&mut tree.leaves);
                     }
                 }
-                // The crate's textual macro has the name of its module.
+                // The crate's textual macros have the names of their modules.
                 Kind::Word(word)
-                    if word == "fixed_u32_id" && next == Some(&Kind::Punctuation('!')) =>
+                    if matches!(word.as_str(), "fixed_u32_id" | "named_enum")
+                        && next == Some(&Kind::Punctuation('!')) =>
                 {
                     scan.paths.push(SourcePath {
                         line: tokens[at].line,
@@ -600,6 +607,7 @@ fn the_scan_reads_every_form_of_path() {
         }
         mod child;
         fixed_u32_id!(Id);
+        named_enum! { Order, "order", { One => "one" } }
     "##;
     let scan = Scan::text(text, &module);
     let found = (scan.paths.iter())
@@ -622,6 +630,7 @@ fn the_scan_reads_every_form_of_path() {
         (23, "iota::Eleven"),
         (34, "kappa::Twelve"),
         (37, "fixed_u32_id"),
+        (38, "named_enum"),
     ]
     .map(|(line, path)| (line, path.to_owned()));
     assert_eq!(found, expected);

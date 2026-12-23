@@ -12,6 +12,6 @@ pub use cancellation::{Cancellation, Cancelled};
 pub use chain::ErrorChain;
 pub use limits::{LimitExceeded, Resource};
 pub use payloads::{
-    CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch,
+    CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch, UnknownName,
 };
 pub(crate) use wording::{counted, listed, Capitalized, Count};

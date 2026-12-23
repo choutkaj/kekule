@@ -6,7 +6,6 @@ use super::ast::{
     DistanceUnit, Field, Flag, HostTermKind, Level, Literal, Node, NodeKind, ValueMatch,
 };
 use super::syntax::{is_property_range, is_unit, property_number, KEYWORDS};
-use crate::topology::{MoleculeClass, ResidueClass};
 
 /// Binding strength: an operand weaker than its position requires is
 /// parenthesized.
@@ -188,8 +187,8 @@ fn literal(formatter: &mut fmt::Formatter<'_>, literal: &Literal) -> fmt::Result
             }
             Ok(())
         }
-        Literal::ResidueClass(class) => formatter.write_str(residue_class_name(*class)),
-        Literal::MoleculeClass(class) => formatter.write_str(molecule_class_name(*class)),
+        Literal::ResidueClass(class) => formatter.write_str(class.name()),
+        Literal::MoleculeClass(class) => formatter.write_str(class.name()),
         Literal::Property { text, number, unit } => {
             // Bare text reads back as a number, a range such as `1-2`, or,
             // after a number, its unit; such text stays quoted.
@@ -240,29 +239,4 @@ fn quoted(formatter: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
         formatter.write_char(character)?;
     }
     formatter.write_char('"')
-}
-
-pub(crate) const fn residue_class_name(class: ResidueClass) -> &'static str {
-    match class {
-        ResidueClass::AminoAcid => "amino_acid",
-        ResidueClass::DnaNucleotide => "dna",
-        ResidueClass::RnaNucleotide => "rna",
-        ResidueClass::Carbohydrate => "carbohydrate",
-        ResidueClass::Water => "water",
-        ResidueClass::Ion => "ion",
-        ResidueClass::Other => "other",
-    }
-}
-
-pub(crate) const fn molecule_class_name(class: MoleculeClass) -> &'static str {
-    match class {
-        MoleculeClass::Protein => "protein",
-        MoleculeClass::Dna => "dna",
-        MoleculeClass::Rna => "rna",
-        MoleculeClass::Carbohydrate => "carbohydrate",
-        MoleculeClass::Water => "water",
-        MoleculeClass::Ion => "ion",
-        MoleculeClass::SmallMolecule => "small_molecule",
-        MoleculeClass::Other => "other",
-    }
 }

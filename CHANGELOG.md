@@ -656,6 +656,13 @@ the main branch migrates by the table under "From the SampleSet API".
   descriptor installed is the one a complete assignment gives.
   `assign_cip_descriptors` still installs all or nothing.
   `CipAssignmentFailure::element` gives the element of a failure.
+- One convention for the text names of enums that applications show or store:
+  `ALL`, `name()`, a `Display` that writes the name, and a `FromStr` that
+  reads it and fails with the new `diagnostics::UnknownName`. `BondOrder`,
+  `StereoDescriptor`, `Hybridization`, `MoleculeClass`, `ResidueClass`,
+  `InteractionKind`, `InteractionRole`, `TrajectoryFormat`, and
+  `DsspBackboneAtom` have all four; the texts that existed are unchanged, and
+  the classes take the words of the selection language.
 
 ### Changed
 

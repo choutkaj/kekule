@@ -1234,8 +1234,8 @@ The top-level modules, private ones included, form layers, and a module uses
 only layers below its own. From the bottom:
 
 1. Foundations: `units`, `math`, `properties`, `parallel`, and the private
-   `failure` (payloads and wording that errors of every area share), `draft`
-   and `fixed_u32_id`.
+   `failure` (payloads and wording that errors of every area share), `draft`,
+   `fixed_u32_id` and `named_enum`.
 2. `molecule`, then what is derived from one molecule: `algorithms`, `query`,
    `perception`, `hydrogens`, `descriptors`; then `topology`.
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
@@ -1288,6 +1288,14 @@ crate has no optional features.
   taking a dense index is named `*_at` when a twin takes the semantic ID
   (`atom` and `atom_at`). Frame indices are `usize`; `u64` is used only for
   byte offsets. Identifiers display in one style.
+
+- **Enum names.** A data-less enum whose values applications show or store
+  gets its texts from `named_enum!`: `ALL`, a `name()` that `Display` writes,
+  and a `FromStr` that reads exactly the name and fails with
+  `diagnostics::UnknownName`. Released names do not change. They are the
+  field's own notation (`seqCis`, `sp2`, `XTC`), the selection language's word
+  where it has one, or else lowercase words. Enums only a program chooses,
+  such as policies, have none.
 
 ### Entry points
 

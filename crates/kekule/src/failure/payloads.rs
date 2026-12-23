@@ -203,6 +203,37 @@ impl fmt::Display for IndexOutOfRange {
 
 impl std::error::Error for IndexOutOfRange {}
 
+/// A text is not the name of any value of an enum.
+///
+/// Writes `There is no bond order "triplet".`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownName {
+    what: &'static str,
+    name: String,
+}
+
+impl UnknownName {
+    pub(crate) fn new(what: &'static str, name: &str) -> Self {
+        Self {
+            what,
+            name: name.to_owned(),
+        }
+    }
+
+    /// The rejected text.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl fmt::Display for UnknownName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "There is no {} {:?}.", self.what, self.name)
+    }
+}
+
+impl std::error::Error for UnknownName {}
+
 /// A number of items differs from the number required.
 ///
 /// Writes `There are 4 weights instead of 5.`

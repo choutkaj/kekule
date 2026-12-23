@@ -33,6 +33,19 @@ pub enum Hybridization {
     Sp3d2,
 }
 
+named_enum! {
+    /// The orbitals in lowercase, such as `sp2`, or `unspecified`.
+    Hybridization, "hybridization", {
+        Unspecified => "unspecified",
+        S => "s",
+        Sp => "sp",
+        Sp2 => "sp2",
+        Sp3 => "sp3",
+        Sp3d => "sp3d",
+        Sp3d2 => "sp3d2",
+    }
+}
+
 /// The rules that assign hybridization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

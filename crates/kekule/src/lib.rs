@@ -114,6 +114,8 @@
 
 #[macro_use]
 mod fixed_u32_id;
+#[macro_use]
+mod named_enum;
 
 mod algorithms;
 pub mod alignment;
