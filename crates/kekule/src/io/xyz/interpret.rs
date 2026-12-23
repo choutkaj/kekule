@@ -8,7 +8,7 @@ use crate::diagnostics::{
     SourceLocation, UnsupportedContent,
 };
 use crate::fixed_u32_id::FixedId;
-use crate::math::{bounding_box, Point3, PointGrid};
+use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 use crate::structure::{Geometry, Positions, Structure, StructureBuilder, StructureSet};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
@@ -932,26 +932,15 @@ fn dense_index(row: usize) -> TopologyAtomIndex {
 /// Atom lines grouped into connected components, each in line order, ordered
 /// by their first line.
 fn components(atom_count: usize, bonds: &[XyzInferredBond]) -> Vec<Vec<usize>> {
-    let mut parent = (0..atom_count).collect::<Vec<_>>();
-    fn root(parent: &mut [usize], mut atom: usize) -> usize {
-        while parent[atom] != atom {
-            parent[atom] = parent[parent[atom]];
-            atom = parent[atom];
-        }
-        atom
-    }
+    let mut joined = DisjointSets::new(atom_count);
     for bond in bonds {
         let [a, b] = bond.atoms.map(TopologyAtomIndex::index);
-        let (a, b) = (root(&mut parent, a), root(&mut parent, b));
-        if a != b {
-            parent[a.max(b)] = a.min(b);
-        }
+        joined.union(a, b);
     }
     let mut slot = HashMap::new();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for atom in 0..atom_count {
-        let root = root(&mut parent, atom);
-        let index = *slot.entry(root).or_insert_with(|| {
+        let index = *slot.entry(joined.find(atom)).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
         });

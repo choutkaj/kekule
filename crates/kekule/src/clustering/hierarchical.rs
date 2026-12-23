@@ -3,6 +3,7 @@
 use crate::alignment::{
     best_kabsch, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy,
 };
+use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::statistics::Weights;
 use crate::structure::{GeometryStorage, StructureSet, StructureSetRead};
@@ -823,35 +824,6 @@ fn nearest_neighbor_chain(
         active[high] = false;
     }
     joins
-}
-
-/// Union-find over members with path halving.
-struct DisjointSets {
-    parent: Vec<usize>,
-}
-
-impl DisjointSets {
-    fn new(members: usize) -> Self {
-        Self {
-            parent: (0..members).collect(),
-        }
-    }
-
-    fn find(&mut self, mut member: usize) -> usize {
-        while self.parent[member] != member {
-            self.parent[member] = self.parent[self.parent[member]];
-            member = self.parent[member];
-        }
-        member
-    }
-
-    /// Joins two sets and returns the root of the union, the lower root.
-    fn union(&mut self, first: usize, second: usize) -> usize {
-        let (a, b) = (self.find(first), self.find(second));
-        let (root, child) = if a < b { (a, b) } else { (b, a) };
-        self.parent[child] = root;
-        root
-    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use crate::algorithms::is_metal;
 use crate::diagnostics::{Cancellation, FormatError};
+use crate::math::DisjointSets;
 use crate::molecule::BondOrder;
 
 use super::atom_site::AtomRow;
@@ -653,7 +654,7 @@ fn resolve_partner<'a>(
 pub(super) struct InstanceUnion {
     indices: HashMap<String, usize>,
     keys: Vec<String>,
-    parents: Vec<usize>,
+    sets: DisjointSets,
 }
 
 impl InstanceUnion {
@@ -661,7 +662,7 @@ impl InstanceUnion {
         let mut union = Self {
             indices: HashMap::new(),
             keys: Vec::new(),
-            parents: Vec::new(),
+            sets: DisjointSets::default(),
         };
         for key in keys {
             union.index(key);
@@ -673,27 +674,15 @@ impl InstanceUnion {
         if let Some(&index) = self.indices.get(key) {
             return index;
         }
-        let index = self.keys.len();
+        let index = self.sets.add();
         self.indices.insert(key.to_owned(), index);
         self.keys.push(key.to_owned());
-        self.parents.push(index);
         index
     }
 
     fn root(&mut self, key: &str) -> usize {
-        let mut current = self.index(key);
-        let start = current;
-        while self.parents[current] != current {
-            current = self.parents[current];
-        }
-        let root = current;
-        let mut current = start;
-        while self.parents[current] != root {
-            let next = self.parents[current];
-            self.parents[current] = root;
-            current = next;
-        }
-        root
+        let index = self.index(key);
+        self.sets.find(index)
     }
 
     /// The root key of `key`'s set.
@@ -705,13 +694,10 @@ impl InstanceUnion {
     pub(super) fn union(&mut self, left: &str, right: &str) {
         let left_root = self.root(left);
         let right_root = self.root(right);
-        if left_root != right_root {
-            let (root, child) = if self.keys[left_root] < self.keys[right_root] {
-                (left_root, right_root)
-            } else {
-                (right_root, left_root)
-            };
-            self.parents[child] = root;
+        if self.keys[left_root] < self.keys[right_root] {
+            self.sets.union_into(left_root, right_root);
+        } else {
+            self.sets.union_into(right_root, left_root);
         }
     }
 }

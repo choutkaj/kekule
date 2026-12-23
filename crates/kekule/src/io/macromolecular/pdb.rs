@@ -41,7 +41,7 @@ use super::types::{
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
 use crate::ccd::{parse_structure_element_symbol, ComponentLibrary, ComponentLinking};
-use crate::math::Point3;
+use crate::math::{DisjointSets, Point3};
 use crate::topology::{is_ion, is_water};
 
 pub(crate) fn interpret_pdb(
@@ -1229,41 +1229,32 @@ fn connection_records(document: &PdbDocument) -> Result<Vec<ConnectionRecord>, F
 /// The groups of atoms `CONECT` records bond to each other, directly or
 /// through others, by atom serial.
 struct ConectGroups {
-    parent: BTreeMap<u32, u32>,
+    indices: BTreeMap<u32, usize>,
+    sets: DisjointSets,
 }
 
 impl ConectGroups {
     fn of(pairs: impl IntoIterator<Item = (u32, u32)>) -> Self {
         let mut groups = Self {
-            parent: BTreeMap::new(),
+            indices: BTreeMap::new(),
+            sets: DisjointSets::default(),
         };
         for (left, right) in pairs {
-            let (left, right) = (groups.root(left), groups.root(right));
-            if left != right {
-                groups.parent.insert(left.max(right), left.min(right));
-            }
+            let (left, right) = (groups.index(left), groups.index(right));
+            groups.sets.union(left, right);
         }
         groups
     }
 
-    /// The serial that stands for the group of `serial`.
-    fn root(&mut self, serial: u32) -> u32 {
-        let mut root = serial;
-        while let Some(&parent) = self.parent.get(&root) {
-            root = parent;
-        }
-        // Later lookups go straight to the root.
-        let mut current = serial;
-        while let Some(parent) = self.parent.insert(current, root) {
-            if parent == root {
-                break;
-            }
-            current = parent;
-        }
-        if current == root {
-            self.parent.remove(&root);
-        }
-        root
+    fn index(&mut self, serial: u32) -> usize {
+        let Self { indices, sets } = self;
+        *indices.entry(serial).or_insert_with(|| sets.add())
+    }
+
+    /// What stands for the group of `serial`.
+    fn root(&mut self, serial: u32) -> usize {
+        let index = self.index(serial);
+        self.sets.find(index)
     }
 }
 

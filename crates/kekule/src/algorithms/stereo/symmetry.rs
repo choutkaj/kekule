@@ -5,6 +5,7 @@
 use super::eligibility::{interchangeable_chalcogen, AtomIdentity};
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
+use crate::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNMAPPED: usize = usize::MAX;
@@ -513,27 +514,19 @@ fn cage_components(mol: &Molecule, candidates: &[StereoCandidate]) -> Vec<Option
             _ => None,
         })
         .collect();
-    let mut component: Vec<_> = (0..candidates.len()).collect();
-    fn root(component: &mut [usize], mut i: usize) -> usize {
-        while component[i] != i {
-            component[i] = component[component[i]];
-            i = component[i];
-        }
-        i
-    }
+    let mut cages = DisjointSets::new(candidates.len());
     let mut caged = vec![false; candidates.len()];
     for (k, &(i, a)) in bridgeheads.iter().enumerate() {
         for &(j, b) in &bridgeheads[k + 1..] {
             if cage_pair(mol, a, b) {
                 caged[i] = true;
                 caged[j] = true;
-                let (ri, rj) = (root(&mut component, i), root(&mut component, j));
-                component[ri] = rj;
+                cages.union_into(j, i);
             }
         }
     }
     (0..candidates.len())
-        .map(|i| caged[i].then(|| root(&mut component, i)))
+        .map(|i| caged[i].then(|| cages.find(i)))
         .collect()
 }
 
