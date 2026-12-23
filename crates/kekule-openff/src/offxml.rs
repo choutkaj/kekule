@@ -93,8 +93,8 @@ pub(crate) fn parameter_name(identity: &ParameterIdentity) -> String {
 /// A compiled SMIRNOFF force field supporting the functional forms in Rosemary.
 ///
 /// Unsupported handlers, units, interpolation, or potentials fail explicitly.
-/// The packaged Rosemary release is `openff_no_water-3.0.0-alpha2b` (2026-09-11).
-/// It has no water model or virtual sites. NAGL weights are loaded separately.
+/// The packaged Rosemary release is `openff-3.0.0-rc1` (2026-11-02), with rigid
+/// OPC3 water and its ions. NAGL weights are loaded separately.
 #[derive(Debug, Clone)]
 pub struct ForceField {
     pub(crate) bonds: Vec<Rule<BondParameter>>,

@@ -10,6 +10,8 @@ dependencies only, never Rust runtime dependencies.
 | `export_model.py` | Converts a checksum-verified NAGL checkpoint to JSON metadata and float32 weights |
 | `package_ash.py` | Stores the exported Ash weights as zlib-compressed byte planes in `crates/kekule-openff-ash/data` |
 | `export_normalizations.py` | Extracts `crates/kekule-nagl/data/normalizations.json` from the pinned NAGL source in `upstream/` |
+| `export_offxml_reference.py` | Records the OpenFF Toolkit's reading of the bundled force field and its variants, `offxml-generalization.json.gz` |
+| `export_solvent_reference.py` | Records OpenFF's assignment of the force field's water, ions and xenon, `solvent.json` |
 | `export_test_bundles.py` | Exports the two bundles that the ignored `kekule-nagl` and `kekule-openff` model tests read |
 | `sources.lock.json` | URL, revision and SHA-256 of each upstream source and shipped licence |
 | `models.lock.json` | Checkpoint and bundle fingerprints of both NAGL models |
@@ -28,6 +30,8 @@ micromamba create -y -p target/openff-reference -f tools/openff/environment.yml
 micromamba run -p target/openff-reference python tools/openff/export_model.py target/ash-export
 python tools/openff/package_ash.py target/ash-export crates/kekule-openff-ash/data
 micromamba run -p target/openff-reference python tools/openff/export_normalizations.py
+micromamba run -p target/openff-reference python tools/openff/export_offxml_reference.py
+micromamba run -p target/openff-reference python tools/openff/export_solvent_reference.py
 python -m unittest discover -s tools/openff -p "test_*.py"
 ```
 

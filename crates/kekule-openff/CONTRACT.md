@@ -1,10 +1,16 @@
 # SMIRNOFF parameterization and the Rosemary preset
 
 `ForceField::rosemary()` compiles the packaged
-`openff_no_water-3.0.0-alpha2b.offxml` (2026-09-11). This is the pinned Rosemary
-prerelease, not a promise to track future releases. The supported SMIRNOFF
+`openff-3.0.0-rc1.offxml` (2026-11-02). This is the pinned Rosemary
+release candidate, not a promise to track future releases. The supported SMIRNOFF
 handlers are Bonds, Angles, ProperTorsions, ImproperTorsions, Constraints, vdW,
-Electrostatics, LibraryCharges and NAGLCharges. It does not include a water model.
+Electrostatics, LibraryCharges and NAGLCharges.
+
+The file includes OPC3 water, Li⁺, Na⁺, K⁺, Rb⁺, Cs⁺, F⁻, Cl⁻, Br⁻ and I⁻ with
+parameters for OPC3, and xenon, all with library charges. Water is rigid: three
+constraints hold its O–H and H–H distances. Its bond and angle terms are the
+generic hydroxyl ones, whose equilibrium geometry is not OPC3's, so a consumer
+takes water's geometry from the constraints and leaves these terms out.
 
 `ForceField::from_file(path)` reads a user-supplied UTF-8 OFFXML file;
 `ForceField::from_offxml(xml)` compiles a string. Paths are literal, without
@@ -259,6 +265,9 @@ energy parity as evidence of general force-evaluation robustness.
 
 Native regression tests use an unchanged, externally sourced 23-molecule audit
 fixture: all rule labels, fixed-H identifiers and all 22 NAGL feature columns.
+It was recorded with Rosemary 3.0.0-alpha2b, whose rules for water, sodium and
+chloride differ; `tests/fixtures/solvent.json` holds OpenFF's labels, charges and
+parameters of the bundled release's water, ions and xenon.
 Focused tests cover precedence, constraints, library charge fallback, repeated
 instances, topology identity and improper expansion. An optional model test
 also checks charges against the archived official observations:

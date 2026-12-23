@@ -4,9 +4,9 @@ Original Rust integration is licensed under MIT OR Apache-2.0. Bundled upstream
 materials retain their own licenses; the package license does not relicense them.
 
 * **Open Force Field Initiative / Open Forcefield Group**: Rosemary
-  `openff_no_water-3.0.0-alpha2b.offxml`, copied unchanged from
-  [openff-forcefields](https://github.com/openforcefield/openff-forcefields/blob/e2b6c5c778db03c3c6b4436fb597f2e66db43b95/openforcefields/offxml/openff_no_water-3.0.0-alpha2b.offxml).
-  SHA-256 `13040a7d2dd0e993010e2ec9da8ca2ee21cd8b141ce369b4300d74f2b7a31d57`.
+  `openff-3.0.0-rc1.offxml`, copied unchanged from
+  [openff-forcefields](https://github.com/openforcefield/openff-forcefields/blob/1a4063b18a16636833a0f0f0a119a9d741cf3c61/openforcefields/offxml/openff-3.0.0-rc1.offxml).
+  SHA-256 `e9fc46e05019ee03514529931494f2079eccb436becfd0f5b164f35f8f6f5c62`.
   Licensed under **CC BY 4.0**, included at `data/LICENSE-forcefields`.
 * **OpenFF NAGL and the Ash model**: native NAGL inference, its normalization
   data, and the Ash model's attribution live in the `kekule-nagl` crate and
@@ -38,4 +38,10 @@ fields; original native observations and failures remain unmodified.
 The two-model fixture contains independent OpenFF observations on the
 original 23 cases and ten additional PubChem cases; their source locks are in
 the retired [`benchmarks/openff`](https://github.com/choutkaj/kekule/tree/ead90ca94f66e6b4f3082e5db49d6ddc042cc32c/benchmarks/openff).
-Both fixtures are byte-identical to the copies in `kekule-nagl`.
+Both fixtures are byte-identical to the copies in `kekule-nagl`. They used
+Rosemary `openff_no_water-3.0.0-alpha2b.offxml`, which gives the same rules to
+every molecule in them but water, sodium and chloride.
+
+`tests/fixtures/solvent.json` holds OpenFF's observations of the bundled force
+field's water, ions and xenon, and `tests/fixtures/offxml-generalization.json.gz`
+the Toolkit's reading of the whole file. `tools/openff` generates both.
