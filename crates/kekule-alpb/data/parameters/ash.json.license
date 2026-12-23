@@ -42,11 +42,8 @@ model parameters only; it contains none of the data.
   splits/ions.json (2743 ions, 305 more for validation).
 
 The fit started from params/alpb-ff-initial.json (literature values,
-MIT OR Apache-2.0) with born_scale set to 1.25: first a fit to the
-neutral-molecule data above (the
-mean solvent forces and FreeSolv), then the ion stages, which refitted the
-charged type keys and the charge-qualified keys on the ion data. The
-provenance in the JSON file lists every source.
+MIT OR Apache-2.0) of the alpb-ff repository; params/recipe.json there
+holds its three stages.
 
 The licensors of the data above do not endorse this parameter set. It is
 provided as is, without warranties of any kind (CC BY-SA 4.0, section 5).

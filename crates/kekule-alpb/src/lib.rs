@@ -36,11 +36,11 @@
 //! [`AlpbPotential`]: the generalized Born energy of the charges, with the
 //! Born radii of Onufriev, Bashford and Case and the P16 kernel of Lange and
 //! Herbert; the analytical linearized Poisson–Boltzmann (ALPB) correction for
-//! the solute's shape and net charge; a surface tension and a term in
-//! the squared charge on a smooth solvent-accessible surface; and a constant. xTB uses this
-//! form for water (Ehlert et al., J. Chem. Theory Comput. 2021, 17, 4250).
-//! `MODEL.md` in the crate gives the equations, the rules for atom types, the
-//! parameter file format and the accuracy of the shipped set.
+//! the solute's shape and net charge; a surface tension and a term in the
+//! squared charge on a smooth solvent-accessible surface; and a constant. xTB
+//! uses this form for water (Ehlert et al., J. Chem. Theory Comput. 2021, 17,
+//! 4250). `MODEL.md` in the crate gives the equations, the rules for atom
+//! types and the parameter file format, and its readme the accuracy.
 //!
 //! # Charges and parameters
 //!
@@ -55,9 +55,13 @@
 //! # Limits
 //!
 //! - The solvent is water. The shipped set covers H, C, N, O, F, P, S, Cl, Br
-//!   and I, in neutral molecules and ions.
+//!   and I, in neutral molecules and singly charged ions. Fluoride and ions
+//!   with several charges are outside the data it was fitted to.
 //! - Every hydrogen must be an atom. Formal charges and bonds are read as
-//!   they are drawn; protonation states are never changed.
+//!   they are drawn; protonation states are never changed. For delocalized
+//!   ions other than carboxylates, sulfonates, amidinium and the like, the
+//!   energy depends on the resonance form drawn: put the charge of an amide
+//!   anion on nitrogen.
 //! - All molecules of a topology form one solute. The constant is added once,
 //!   so it cancels between conformations, but not between a complex and its
 //!   separate parts.

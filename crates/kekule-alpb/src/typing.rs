@@ -1,6 +1,6 @@
 //! Atom types from elements, bonds, formal charges and MDL aromaticity.
 //!
-//! The rules and their reasons are in the crate's `MODEL.md`. They read the
+//! The rules are in the crate's `MODEL.md`. They read the
 //! molecule as it is drawn: protonation states are never changed.
 
 use std::sync::Arc;

@@ -8,8 +8,9 @@ the parameters.
 
 `W(x)` is the free energy of moving a solute at fixed coordinates `x` from vacuum
 into water, 1 mol/L in both phases. Units are nm, kJ/mol and e throughout, in
-double precision. Atoms are indexed by `i` and `j`, `x_i` is a position and `r`
-the distance of a pair.
+double precision. Atoms are indexed by `i` and `j`, `x_i` is a position, `q_i` a
+partial charge and `r` the distance of a pair. `W` is not defined when two atoms
+coincide.
 
 ## Energy
 
@@ -44,7 +45,7 @@ B_i   = c / (1/a_i - tanh(Phi_i)/R_i)
 ### Electrostatics
 
 `k = 138.93545764438198` is the Coulomb constant, `eps` the permittivity of the
-solvent, and `Q` the net charge. The sums include bonded pairs and, as
+solvent, and `Q` the sum of the partial charges. The sums include bonded pairs and, as
 `f_ii = B_i`, every atom with itself.
 
 ```text
@@ -58,7 +59,7 @@ The electrostatic size `A` comes from the inertia tensor of spheres with the
 radii `R_i`:
 
 ```text
-V = sum_i R_i^3,   c = sum_i R_i^3 x_i / V,   v_i = x_i - c
+V = sum_i R_i^3,   m = sum_i R_i^3 x_i / V,   v_i = x_i - m
 I = sum_i R_i^3 [(|v_i|^2 + (2/5) R_i^2) 1 - v_i v_i^T]
 A = sqrt(det(I)^(1/3) / ((2/5) V))
 ```
@@ -101,14 +102,17 @@ An isolated sphere with `P = 0.31` and `w = 0.03` has the area 1.20989016275.
   where a branch of `g_ij` or of the switch begins.
 - The energy does not change under translation or a permutation of atoms.
   The electrostatic terms do not change under rotation either. The surface term
-  does slightly, because the grid keeps its orientation: @ROT@
+  does slightly, because the grid keeps its orientation: for the shipped set
+  and molecules of 12 to 32 atoms, by less than 0.05 kJ/mol (standard deviation).
 - `E_shift` is added once per solute. It cancels between conformations, but not
   between a complex and its parts.
 
 ## Atom types
 
 Types follow from elements, bonds, formal charges and aromaticity; nothing is
-assigned by hand. Aromatic bonds are those of Kekule's MDL model, in which the
+assigned by hand. Aromatic bonds are those of the MDL model as RDKit and Kekule
+implement it: rings and fused ring systems of C and N in which every atom gives one
+electron from a double bond in the ring, `4n + 2` in total over at least six atoms. The
 five-membered rings of pyrrole, furan, imidazole or indole are not aromatic.
 An aromatic bond is neither double nor triple, and neither is a bond of an order
 other than 2 or 3. For each atom, the first rule that applies decides.
@@ -143,13 +147,18 @@ other than 2 or 3. For each atom, the first rule that applies decides.
 - A terminal oxygen has one bond. It shares a negative charge when it is
   neutral, doubly bonded, and its neighbor has another terminal oxygen of
   charge -1. All oxygens of a carboxylate or sulfonate are thus `O.minus`, and
-  both of a nitro group `O.minus.zw`, whichever way they are drawn.
+  both of a nitro group `O.minus.zw`, whichever of the two carries the charge.
 - Atoms other than H and N with a formal charge of exactly +1 or -1 get `.plus`
   or `.minus` at the end of their type, unless it has one already: `C.minus`,
   `O.plus`, `S.minus`, `Cl.minus`.
 - A hydrogen bonded to a C, N, O or S whose type contains `.plus` or `.minus`
   takes that part and what follows: `H.N.plus`, `H.N.minus.am`,
   `H.O.minus.loc`.
+
+No other resonance is recognized, so types and energy can depend on which form of a
+delocalized ion is drawn. Moving the charge of an amide anion from N to O changes the
+energy by 4 to 11 kJ/mol; equivalent nitrogens of an azole anion get different
+types. Draw amide-like anions with the charge on N, as most of the fitted ones are.
 
 A parameter set need not know every type. An atom without an entry for its type
 takes the entry of the shortened form: `H.N.plus`, then `H.N`, then `H`. An atom
@@ -217,8 +226,8 @@ molecular distances.
 
 ## Reference values
 
-`golden.json` holds molecules and ions that cover every atom type of the fitting
-data, each with its graph, charges and one geometry, and the types, energies and
+`golden.json` holds molecules and ions that use every entry of the shipped set that
+a fit has changed, each with its graph, charges and one geometry, and the types, energies and
 gradient that the PyTorch implementation gives with the shipped set. The Rust
 implementation must reproduce the types exactly, and the energies and the gradient
 to a relative difference of 1e-10 (absolute below 1).

@@ -1,39 +1,20 @@
 {
   "format": "alpb-ff/parameters",
   "version": 5,
-  "name": "alpb-ff",
-  "description": "alpb-ff parameters (generalized Born with OBC-II radii, the P16 kernel and the ALPB shape correction, per-type surface tension and the xTB-style hydrogen-bond correction) for neutral molecules and singly charged ions, fitted to FreeSolv, the Katzberger and Riniker 2024 mean solvent forces and aqueous ion hydration free energies (IonSolv-Aq, DISSOLVE, DISSOLVE2-ANIONS) with OpenFF NAGL (Ash) AM1-BCC charges: a fit to the neutral data, then the charged type keys and the charge-qualified keys refitted to the ions. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), because the set is fitted to the Katzberger and Riniker 2024 data (CC BY-SA 4.0); the ion data (IonSolv-Aq, DISSOLVE, DISSOLVE2-ANIONS) are CC BY 4.0. See params/alpb-ff.json.license and params/README.md.",
+  "name": "alpb-ff-water-1",
+  "description": "Water with OpenFF NAGL Ash charges, for neutral molecules and singly charged ions of H, C, N, O, F, P, S, Cl, Br and I. Licensed CC BY-SA 4.0.",
   "charge_model": "openff-gnn-am1bcc-1.0.0",
   "provenance": {
-    "created": "2026-12-08",
-    "method": "fit",
+    "created": "2026-12-23",
+    "parent": "alpb-ff-initial",
+    "method": "params/recipe.json, the three stages in order",
     "sources": [
-      "fit: alpbff_train fit, charges ash, optimizer lbfgs, seed 0, weights dg 1.0 force 1.0 prior 0.1",
-      "model selection: validation score sum_c w_c L_c/L_c(start) with weights force 0.2, dg 0.2, ion 1 (renormalised over the components with validation data), checked every 5 iterations, patience 4",
-      "data: FreeSolv v0.52 (Mobley and Guthrie 2014; Duarte Ramos Matos et al. 2017; CC BY 4.0), dg_exp, train part of splits/freesolv.json minus a 0.1 validation hold-out: 463 molecules (validation 51)",
-      "data: Katzberger and Riniker 2024 mean solvent forces (ETH RC 10.3929/ethz-b-000667722, CC BY-SA 4.0), riniker-train subsample of splits/riniker.json: 600 molecules x <= 2 conformers (1200 conformers); validation 200 molecules (400 conformers)",
-      "data: aqueous single-ion hydration free energies dg_exp (proton hydration free energy -265.9 kcal/mol = -1112.5256 kJ/mol assumed by the sources): DISSOLVE2-ANIONS (CC BY 4.0): 2535 ions; DISSOLVE (CC BY 4.0): 23 ions; IonSolv-Aq (CC BY 4.0): 185 ions; train part of splits/ions.json minus a 0.1 validation hold-out: 2743 ions (validation 305); prediction W + z delta with a fixed ion offset delta = 0 kJ/mol per unit charge, which is not part of this parameter set; residual weights (sigma_ref/sigma_i)^2, sigma_ref = 12.552 kJ/mol (median dg_exp_unc); loss weight 1.0",
-      "trainable (12): born_radius: H.N.minus.am, N.minus.am, O.dbl.am; descreening: H.N.minus.am, N.minus.am, O.dbl.am; surface_tension: H.N.minus.am, N.minus.am, O.dbl.am; charge_surface: H.N.minus.am, N.minus.am, O.dbl.am",
-      "parent source: fit: alpbff_train fit, charges ash, optimizer lbfgs, seed 0, weights dg 1.0 force 1.0 prior 0.01",
-      "parent source: model selection: validation score sum_c w_c L_c/L_c(start) with weights force 0.2, dg 0.2, ion 1 (renormalised over the components with validation data), checked every 5 iterations, patience 4",
-      "parent source: data: FreeSolv v0.52 (Mobley and Guthrie 2014; Duarte Ramos Matos et al. 2017; CC BY 4.0), dg_exp, train part of splits/freesolv.json minus a 0.1 validation hold-out: 463 molecules (validation 51)",
-      "parent source: data: Katzberger and Riniker 2024 mean solvent forces (ETH RC 10.3929/ethz-b-000667722, CC BY-SA 4.0), riniker-train subsample of splits/riniker.json: 600 molecules x <= 2 conformers (1200 conformers); validation 200 molecules (400 conformers)",
-      "parent source: data: aqueous single-ion hydration free energies dg_exp (proton hydration free energy -265.9 kcal/mol = -1112.5256 kJ/mol assumed by the sources): DISSOLVE (CC BY 4.0): 23 ions; IonSolv-Aq (CC BY 4.0): 189 ions; train part of splits/ions.json minus a 0.1 validation hold-out: 212 ions (validation 24); prediction W + z delta with a fixed ion offset delta = 0 kJ/mol per unit charge, which is not part of this parameter set; residual weights (sigma_ref/sigma_i)^2, sigma_ref = 10.46 kJ/mol (median dg_exp_unc); loss weight 1.0",
-      "parent source: trainable (57): born_radius: Br.minus, C.minus, Cl.minus, H.C.minus, H.N.minus, H.N.plus, H.O.plus, I.minus, N.minus, N.plus, O.minus, O.minus.loc, O.minus.zw, O.plus, S.minus; descreening: Br.minus, C.minus, Cl.minus, H.C.minus, H.N.minus, H.N.plus, H.O.plus, I.minus, N.minus, N.plus, O.minus, O.minus.loc, O.minus.zw, O.plus, S.minus; surface_tension: Br.minus, C.minus, Cl.minus, H.C.minus, H.N.minus, H.N.plus, H.O.plus, I.minus, N.minus, N.plus, O.minus, O.minus.loc, O.minus.zw, O.plus, S.minus; charge_surface: Br.minus, C.minus, Cl.minus, H.C.minus, H.N.minus, H.N.plus, H.O.plus, I.minus, N.minus, N.plus, O.plus, S.minus",
-      "parent source: parent source: fit: alpbff_train fit, charges ash, optimizer lbfgs, seed 0, weights dg 1.0 force 1.0 prior 0.1",
-      "parent source: parent source: model selection: validation score sum_c w_c L_c/L_c(start) with weights force 0.8, dg 0.2, ion 0.2 (renormalised over the components with validation data), checked every 5 iterations, patience 4",
-      "parent source: parent source: data: FreeSolv v0.52 (Mobley and Guthrie 2014; Duarte Ramos Matos et al. 2017; CC BY 4.0), dg_exp, train part of splits/freesolv.json minus a 0.1 validation hold-out: 463 molecules (validation 51)",
-      "parent source: parent source: data: Katzberger and Riniker 2024 mean solvent forces (ETH RC 10.3929/ethz-b-000667722, CC BY-SA 4.0), riniker-train subsample of splits/riniker.json: 5000 molecules x <= 2 conformers (10000 conformers); validation 2000 molecules (4000 conformers)",
-      "parent source: parent source: trainable (99): born_radius: Br, C, C.ar, Cl, F, H, H.C, H.N, H.O, H.S, I, N, N.ar, N.conj, N.dbl, N.minus, N.plus, N.sp1, O, O.dbl, O.minus, O.oh, P, S; descreening: Br, C, C.ar, Cl, F, H, H.C, H.N, H.O, H.S, I, N, N.ar, N.conj, N.dbl, N.minus, N.plus, N.sp1, O, O.dbl, O.minus, O.oh, P, S; surface_tension: Br, C, C.ar, Cl, F, H, H.C, H.N, H.O, H.S, I, N, N.ar, N.conj, N.dbl, N.minus, N.plus, N.sp1, O, O.dbl, O.minus, O.oh, P, S; charge_surface: Br, C, C.ar, Cl, F, H, H.C, H.N, H.O, H.S, I, N, N.ar, N.conj, N.dbl, N.minus, N.plus, N.sp1, O, O.dbl, O.minus, O.oh, P, S; born_scale: born_scale; probe_radius: probe_radius; energy_shift: energy_shift",
-      "parent source: parent source: start: alpb-ff-initial with born_scale 1.25 (fit option --start-born-scale)",
-      "parent source: parent source: parent source: Born radii: mbondi2 (Onufriev, Bashford, Case, Proteins 55, 383 (2004)), values as in OpenMM customgbforces.py; Br and I: Bondi 1964",
-      "parent source: parent source: parent source: Descreening factors: HCT/OBC screening parameters (Hawkins, Cramer, Truhlar 1996; Amber/OpenMM defaults; others 0.8)",
-      "parent source: parent source: parent source: SASA radii: Bondi, J. Phys. Chem. 68, 441 (1964)",
-      "parent source: parent source: parent source: Surface tension: 0.0054 kcal/mol/A^2 = 2.25936 kJ/mol/nm^2 (OpenMM GBSA surface-area default), probe 1.4 A",
-      "parent source: parent source: parent source: ALPB and P16: Sigalov, Fenley, Onufriev 2006; Lange and Herbert 2012; Ehlert et al. 2021"
-    ],
-    "parent": "alpb-ff-fit",
-    "notes": "stopped: converged (L-BFGS made no step) after 16 iterations (31 loss evaluations, 297 s); best iteration 10, validation score 0.8904230733759062 final train loss 0.820322. Fitted in three stages from params/alpb-ff-initial.json with born_scale started at 1.25 instead of 1.0 (fit option --start-born-scale 1.25; the OBC constants keep their literature values). The neutral-molecule fit (runs/adopt/neutral, prior 0.1) trained all 99 per-type and global values on FreeSolv and 5000 Riniker training molecules (x 2 conformers). The two ion stages trained only the per-type classes born_radius, descreening, surface_tension and charge_surface of the listed keys: runs/adopt/ions-1 (prior 0.01) trained Br.minus, C.minus, Cl.minus, H.C.minus, H.N.minus, H.N.plus, H.O.plus, I.minus, N.minus, N.plus, O.minus, O.minus.loc, O.minus.zw, O.plus and S.minus on the IonSolv-Aq and DISSOLVE ions, with the H-bond strengths of O.minus, O.minus.loc and O.minus.zw frozen at the neutral-fit O.minus value (F.minus has no training ion and keeps its initial values); this run, runs/adopt/ions-2 (prior 0.1), trained N.minus.am, H.N.minus.am and O.dbl.am on all three ion sources. Both ion stages used 600 of the 5000 Riniker training molecules of the neutral-molecule fit (x 2 conformers). The parent 'alpb-ff-fit' is the first ion stage, which is not committed. Ion predictions use no offset (delta = 0, the sources' proton hydration free energy of -265.9 kcal/mol). The refitted keys also type formal charges in neutral molecules (nitro groups, N-oxides, isocyanides), so those molecules differ from the neutral-molecule fit; molecules without formal charges do not. License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), because the set is fitted to the Katzberger and Riniker 2024 data (CC BY-SA 4.0); the ion data (IonSolv-Aq, DISSOLVE, DISSOLVE2-ANIONS) are CC BY 4.0. See params/alpb-ff.json.license and params/README.md. Fit run: runs/adopt/ions-2 (2026-12-08, code abf13bb); metrics in docs/REPORT.md. Replaces the set of 2026-12-05, fitted the same way from born_scale 1.0."
+      "Mean solvent forces: Katzberger and Riniker 2024, doi:10.3929/ethz-b-000667722, CC BY-SA 4.0",
+      "Hydration free energies: FreeSolv v0.52, doi:10.5281/zenodo.1161245, CC BY 4.0",
+      "Ions: IonSolv-Aq v1.0, doi:10.5281/zenodo.10081239, CC BY 4.0",
+      "Ions: DISSOLVE v1, doi:10.22000/883, CC BY 4.0",
+      "Anions, computed values: DISSOLVE2-ANIONS v2a, doi:10.5281/zenodo.15604045, CC BY 4.0"
+    ]
   },
   "globals": {
     "solvent_dielectric": 78.5,
@@ -44,68 +25,61 @@
       0.8,
       4.85
     ],
-    "born_scale": 1.2623143106458123,
+    "born_scale": 1.3297956082236992,
     "born_offset_nm": 0.009,
-    "probe_radius_nm": 0.14370346956879407,
+    "probe_radius_nm": 0.04594675815994889,
     "sasa_smoothing_nm": 0.03,
-    "energy_shift_kj_per_mol": -2.610758779865982
+    "energy_shift_kj_per_mol": -4.508359652022609
   },
   "types": {
     "Br": {
-      "born_radius_nm": 0.1812329871939921,
-      "descreening": 0.8004509040150044,
+      "born_radius_nm": 0.18245873921503852,
+      "descreening": 0.8088618521934586,
       "sasa_radius_nm": 0.185,
-      "surface_tension_kj_per_mol_nm2": 1.2661159579807073,
-      "charge_surface_kj_per_mol_e2": -1.0932282106936408
+      "surface_tension_kj_per_mol_nm2": 1.980089251927871,
+      "charge_surface_kj_per_mol_e2": -0.828428083770766
     },
     "Br.minus": {
-      "born_radius_nm": 0.20062099631710345,
+      "born_radius_nm": 0.1936047608454722,
       "descreening": 0.8,
       "sasa_radius_nm": 0.185,
-      "surface_tension_kj_per_mol_nm2": 2.3264885420463783,
-      "charge_surface_kj_per_mol_e2": 4.944117397247738
+      "surface_tension_kj_per_mol_nm2": 2.27880655598275,
+      "charge_surface_kj_per_mol_e2": 2.9014099325767684
     },
     "C": {
-      "born_radius_nm": 0.1807800193152655,
-      "descreening": 0.5361330873668579,
+      "born_radius_nm": 0.17579681505293535,
+      "descreening": 0.5426529295979102,
       "sasa_radius_nm": 0.17,
-      "surface_tension_kj_per_mol_nm2": 2.5969936492278376,
-      "charge_surface_kj_per_mol_e2": 13.004665067941147
+      "surface_tension_kj_per_mol_nm2": 3.33941158311577,
+      "charge_surface_kj_per_mol_e2": 38.79268117717537
     },
     "C.ar": {
-      "born_radius_nm": 0.16786473412553687,
-      "descreening": 0.6450173660781973,
+      "born_radius_nm": 0.16327234539422703,
+      "descreening": 0.5946074265863457,
       "sasa_radius_nm": 0.17,
-      "surface_tension_kj_per_mol_nm2": 1.6732885542235176,
-      "charge_surface_kj_per_mol_e2": 6.789347837222907
-    },
-    "C.minus": {
-      "born_radius_nm": 0.14387517756704668,
-      "descreening": 0.5569938376809097,
-      "sasa_radius_nm": 0.17,
-      "surface_tension_kj_per_mol_nm2": 2.8132454965192406,
-      "charge_surface_kj_per_mol_e2": 12.490159424727533
+      "surface_tension_kj_per_mol_nm2": 3.9749775968036913,
+      "charge_surface_kj_per_mol_e2": 28.63834457542929
     },
     "Cl": {
-      "born_radius_nm": 0.18472011470702981,
-      "descreening": 0.9105442947234166,
+      "born_radius_nm": 0.17630297746019397,
+      "descreening": 0.850477200953353,
       "sasa_radius_nm": 0.175,
-      "surface_tension_kj_per_mol_nm2": -0.9748015887243331,
-      "charge_surface_kj_per_mol_e2": 5.009948744040681
+      "surface_tension_kj_per_mol_nm2": -0.4049247338470501,
+      "charge_surface_kj_per_mol_e2": 8.05865605699131
     },
     "Cl.minus": {
-      "born_radius_nm": 0.18345601607426593,
+      "born_radius_nm": 0.17634057759290936,
       "descreening": 0.8,
       "sasa_radius_nm": 0.175,
-      "surface_tension_kj_per_mol_nm2": 2.313544454426639,
-      "charge_surface_kj_per_mol_e2": 4.245132577067916
+      "surface_tension_kj_per_mol_nm2": 2.2724792534752525,
+      "charge_surface_kj_per_mol_e2": 2.138572567124763
     },
     "F": {
-      "born_radius_nm": 0.16471371783472102,
-      "descreening": 1.0037707794256019,
+      "born_radius_nm": 0.16023925626097832,
+      "descreening": 1.000489079059022,
       "sasa_radius_nm": 0.147,
-      "surface_tension_kj_per_mol_nm2": 5.215930337599931,
-      "charge_surface_kj_per_mol_e2": 12.250183042437149
+      "surface_tension_kj_per_mol_nm2": 5.666508064479947,
+      "charge_surface_kj_per_mol_e2": 30.483600885198534
     },
     "F.minus": {
       "born_radius_nm": 0.15,
@@ -115,221 +89,228 @@
       "charge_surface_kj_per_mol_e2": 0.0
     },
     "H": {
-      "born_radius_nm": 0.1199780614364718,
-      "descreening": 0.8496199180790421,
+      "born_radius_nm": 0.11994452730377599,
+      "descreening": 0.8496983382534414,
       "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.259552012310329,
-      "charge_surface_kj_per_mol_e2": 0.0006549476021304986
+      "surface_tension_kj_per_mol_nm2": 2.260120670003703,
+      "charge_surface_kj_per_mol_e2": 0.0065356213505883025
     },
     "H.C": {
-      "born_radius_nm": 0.1441722069274023,
-      "descreening": 0.6342843165960409,
+      "born_radius_nm": 0.12937263448119848,
+      "descreening": 0.6360191590600173,
       "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 3.373248654572765,
-      "charge_surface_kj_per_mol_e2": 1.4832142304951281
-    },
-    "H.C.minus": {
-      "born_radius_nm": 0.13222151189360207,
-      "descreening": 0.5669169039367833,
-      "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.1957466160702896,
-      "charge_surface_kj_per_mol_e2": 0.44812852204746956
+      "surface_tension_kj_per_mol_nm2": 6.749164100394496,
+      "charge_surface_kj_per_mol_e2": 20.628425962572933
     },
     "H.N": {
-      "born_radius_nm": 0.09738578354753975,
-      "descreening": 0.8240652513998282,
+      "born_radius_nm": 0.09868776343237445,
+      "descreening": 0.8006171821620759,
       "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.259957957692944,
-      "charge_surface_kj_per_mol_e2": 3.4877335829132465
-    },
-    "H.N.minus": {
-      "born_radius_nm": 0.09892410555519209,
-      "descreening": 0.7967991298370095,
-      "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.1975299221745157,
-      "charge_surface_kj_per_mol_e2": 2.6434765468008203
-    },
-    "H.N.minus.am": {
-      "born_radius_nm": 0.0991834550739265,
-      "descreening": 0.8001234476055236,
-      "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.205616555759877,
-      "charge_surface_kj_per_mol_e2": 2.8450482000664405
-    },
-    "H.N.plus": {
-      "born_radius_nm": 0.07890181294099635,
-      "descreening": 1.83191323646264,
-      "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.0890425815527807,
-      "charge_surface_kj_per_mol_e2": 13.98707163602935
+      "surface_tension_kj_per_mol_nm2": 1.6741837441889715,
+      "charge_surface_kj_per_mol_e2": -16.173746331379512
     },
     "H.O": {
-      "born_radius_nm": 0.0680143040495648,
-      "descreening": 0.8223465402740583,
+      "born_radius_nm": 0.06814738427551718,
+      "descreening": 0.8046953552732246,
       "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 1.966926640556836,
-      "charge_surface_kj_per_mol_e2": -2.0561618264319037
-    },
-    "H.O.plus": {
-      "born_radius_nm": 0.06829876767222542,
-      "descreening": 0.8400346622032941,
-      "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.030816340077463,
-      "charge_surface_kj_per_mol_e2": -3.213381689531124
+      "surface_tension_kj_per_mol_nm2": 2.070028878106724,
+      "charge_surface_kj_per_mol_e2": -2.2451765160892503
     },
     "H.S": {
-      "born_radius_nm": 0.11960025944506031,
-      "descreening": 0.84891372607216,
+      "born_radius_nm": 0.12011709850661909,
+      "descreening": 0.8448038534812622,
       "sasa_radius_nm": 0.12,
-      "surface_tension_kj_per_mol_nm2": 2.2098523111975754,
-      "charge_surface_kj_per_mol_e2": -0.150806047042932
+      "surface_tension_kj_per_mol_nm2": 2.2777207209594357,
+      "charge_surface_kj_per_mol_e2": 0.37440249124881725
     },
     "I": {
-      "born_radius_nm": 0.19775664869841525,
-      "descreening": 0.7768063122072736,
+      "born_radius_nm": 0.2007663438120193,
+      "descreening": 0.7835966640102253,
       "sasa_radius_nm": 0.198,
-      "surface_tension_kj_per_mol_nm2": 2.2286163964184165,
-      "charge_surface_kj_per_mol_e2": 0.9613168180505861
+      "surface_tension_kj_per_mol_nm2": 2.46950644851859,
+      "charge_surface_kj_per_mol_e2": 2.2541370772373344
     },
     "I.minus": {
-      "born_radius_nm": 0.22151391834296183,
+      "born_radius_nm": 0.21535496837394746,
       "descreening": 0.8,
       "sasa_radius_nm": 0.198,
-      "surface_tension_kj_per_mol_nm2": 2.367678737569056,
-      "charge_surface_kj_per_mol_e2": 7.382355392923379
+      "surface_tension_kj_per_mol_nm2": 2.302509660321218,
+      "charge_surface_kj_per_mol_e2": 5.770021282638529
     },
     "N": {
-      "born_radius_nm": 0.1398599454916618,
-      "descreening": 0.871387931980047,
+      "born_radius_nm": 0.1444619423627786,
+      "descreening": 0.8909089871546715,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.2211892986257427,
-      "charge_surface_kj_per_mol_e2": -7.085307542779687
+      "surface_tension_kj_per_mol_nm2": 2.0743588823286245,
+      "charge_surface_kj_per_mol_e2": -25.346214521626695
     },
     "N.ar": {
-      "born_radius_nm": 0.1555492139041366,
-      "descreening": 0.8584412274121419,
+      "born_radius_nm": 0.1512535248981431,
+      "descreening": 0.8346799366507438,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.0593501036358575,
-      "charge_surface_kj_per_mol_e2": -6.165940631991838
+      "surface_tension_kj_per_mol_nm2": 2.185175162858051,
+      "charge_surface_kj_per_mol_e2": -7.269262167048832
     },
     "N.conj": {
-      "born_radius_nm": 0.15136946737778556,
-      "descreening": 0.7101449338202157,
+      "born_radius_nm": 0.14894135174945228,
+      "descreening": 0.6850630844659696,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.448336857756352,
-      "charge_surface_kj_per_mol_e2": 8.413147919703068
+      "surface_tension_kj_per_mol_nm2": 2.502240615627911,
+      "charge_surface_kj_per_mol_e2": 17.68918554746596
     },
     "N.dbl": {
-      "born_radius_nm": 0.14749604578020348,
-      "descreening": 0.7899743553817731,
+      "born_radius_nm": 0.14523752120212408,
+      "descreening": 0.8127875846992995,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.247357350277574,
-      "charge_surface_kj_per_mol_e2": -1.9544120130774072
+      "surface_tension_kj_per_mol_nm2": 2.3364632150710114,
+      "charge_surface_kj_per_mol_e2": -0.785104544277526
     },
     "N.minus": {
-      "born_radius_nm": 0.14061245777800038,
-      "descreening": 0.7982812045322043,
+      "born_radius_nm": 0.13297785645035243,
+      "descreening": 0.7809504758666299,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.2007161842057803,
-      "charge_surface_kj_per_mol_e2": -5.801849655240651
-    },
-    "N.minus.am": {
-      "born_radius_nm": 0.13316710264040066,
-      "descreening": 0.7849564992871233,
-      "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.165845953769777,
-      "charge_surface_kj_per_mol_e2": -5.551294989470872
+      "surface_tension_kj_per_mol_nm2": 2.18815160675304,
+      "charge_surface_kj_per_mol_e2": -9.750695732872577
     },
     "N.plus": {
-      "born_radius_nm": 0.15799729063937476,
-      "descreening": 0.5434112243316668,
+      "born_radius_nm": 0.14823587859734433,
+      "descreening": 0.5656068326314572,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 1.7943643167892005,
-      "charge_surface_kj_per_mol_e2": 1.1443728952928272
+      "surface_tension_kj_per_mol_nm2": 1.8650958268615643,
+      "charge_surface_kj_per_mol_e2": 8.317475461914626
     },
     "N.sp1": {
-      "born_radius_nm": 0.14961777014826055,
-      "descreening": 0.7920649635322933,
+      "born_radius_nm": 0.14927643264507895,
+      "descreening": 0.7858075612256517,
       "sasa_radius_nm": 0.155,
-      "surface_tension_kj_per_mol_nm2": 2.117979536971383,
-      "charge_surface_kj_per_mol_e2": -1.6529997722976477
+      "surface_tension_kj_per_mol_nm2": 2.345829085137292,
+      "charge_surface_kj_per_mol_e2": 2.2573207855223325
     },
     "O": {
-      "born_radius_nm": 0.14623588182914687,
-      "descreening": 0.9467906112451198,
+      "born_radius_nm": 0.1453577583537926,
+      "descreening": 0.900790874747293,
       "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 2.054729935481897,
-      "charge_surface_kj_per_mol_e2": -2.137520866203368
+      "surface_tension_kj_per_mol_nm2": 2.3472884335403985,
+      "charge_surface_kj_per_mol_e2": 7.154376112002946
     },
     "O.dbl": {
-      "born_radius_nm": 0.14566930621490617,
-      "descreening": 0.9549312796515625,
+      "born_radius_nm": 0.1367020413193789,
+      "descreening": 0.8783248801534763,
       "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 3.6968539605574358,
-      "charge_surface_kj_per_mol_e2": 26.46175417114367
-    },
-    "O.dbl.am": {
-      "born_radius_nm": 0.12916930849885094,
-      "descreening": 0.9615915245895181,
-      "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 3.6494519866167288,
-      "charge_surface_kj_per_mol_e2": 23.9887582334676
+      "surface_tension_kj_per_mol_nm2": 3.1881946391453675,
+      "charge_surface_kj_per_mol_e2": 21.70056938589496
     },
     "O.minus": {
-      "born_radius_nm": 0.14843351847204286,
-      "descreening": 0.778911748232951,
+      "born_radius_nm": 0.14139608709519652,
+      "descreening": 0.7940115922225615,
       "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 0.6891969130410096,
-      "charge_surface_kj_per_mol_e2": -6.364599449530305
-    },
-    "O.minus.loc": {
-      "born_radius_nm": 0.11833622812542918,
-      "descreening": 0.736244804595017,
-      "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": -0.3495209015224905,
-      "charge_surface_kj_per_mol_e2": -6.364599449530305
-    },
-    "O.minus.zw": {
-      "born_radius_nm": 0.13027551057900597,
-      "descreening": 0.8715037975905978,
-      "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 1.3780619403659373,
-      "charge_surface_kj_per_mol_e2": -6.364599449530305
+      "surface_tension_kj_per_mol_nm2": 1.5550114199288891,
+      "charge_surface_kj_per_mol_e2": -5.466544516849846
     },
     "O.oh": {
-      "born_radius_nm": 0.13169560736307048,
-      "descreening": 1.1354613143121879,
+      "born_radius_nm": 0.1261429912773422,
+      "descreening": 1.1682395719012206,
       "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 2.6946613523545926,
-      "charge_surface_kj_per_mol_e2": 25.18389566344252
-    },
-    "O.plus": {
-      "born_radius_nm": 0.13931984299696087,
-      "descreening": 0.7195194443242197,
-      "sasa_radius_nm": 0.152,
-      "surface_tension_kj_per_mol_nm2": 1.9532641878798622,
-      "charge_surface_kj_per_mol_e2": -5.948151956462782
+      "surface_tension_kj_per_mol_nm2": 2.6144607653902705,
+      "charge_surface_kj_per_mol_e2": 32.35779651974298
     },
     "P": {
-      "born_radius_nm": 0.18093744765881126,
-      "descreening": 0.7211289636527332,
+      "born_radius_nm": 0.1741479849392474,
+      "descreening": 0.7292490938393483,
       "sasa_radius_nm": 0.18,
-      "surface_tension_kj_per_mol_nm2": 2.267000897937292,
-      "charge_surface_kj_per_mol_e2": 0.569969320781506
+      "surface_tension_kj_per_mol_nm2": 2.2929095907514303,
+      "charge_surface_kj_per_mol_e2": 4.9723848898717655
     },
     "S": {
-      "born_radius_nm": 0.19968709446666616,
-      "descreening": 0.7379968904848038,
+      "born_radius_nm": 0.2002189810971726,
+      "descreening": 0.722630214866706,
       "sasa_radius_nm": 0.18,
-      "surface_tension_kj_per_mol_nm2": 2.8728077543068657,
-      "charge_surface_kj_per_mol_e2": 23.63094017295017
+      "surface_tension_kj_per_mol_nm2": 2.736384581740996,
+      "charge_surface_kj_per_mol_e2": 20.627152064034526
     },
     "S.minus": {
-      "born_radius_nm": 0.16857933185836266,
-      "descreening": 0.9629491706622061,
+      "born_radius_nm": 0.16334355106123616,
+      "descreening": 0.9641464613586516,
       "sasa_radius_nm": 0.18,
-      "surface_tension_kj_per_mol_nm2": 2.2117910385797166,
-      "charge_surface_kj_per_mol_e2": -2.710657962271086
+      "surface_tension_kj_per_mol_nm2": 2.2147411241121744,
+      "charge_surface_kj_per_mol_e2": -5.028474670400858
+    },
+    "H.N.plus": {
+      "born_radius_nm": 0.08165191577947672,
+      "descreening": 1.7683930738444202,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 1.4244212303973491,
+      "charge_surface_kj_per_mol_e2": -7.4049056438060425
+    },
+    "H.N.minus": {
+      "born_radius_nm": 0.1005779390270744,
+      "descreening": 0.7734955910061334,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 1.622755086098865,
+      "charge_surface_kj_per_mol_e2": -17.752389228102857
+    },
+    "H.C.minus": {
+      "born_radius_nm": 0.11629576636584321,
+      "descreening": 0.5747127251286088,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 5.985824552375591,
+      "charge_surface_kj_per_mol_e2": 18.78923338414863
+    },
+    "C.minus": {
+      "born_radius_nm": 0.14276938468453457,
+      "descreening": 0.5515003001429117,
+      "sasa_radius_nm": 0.17,
+      "surface_tension_kj_per_mol_nm2": 3.2492929454026007,
+      "charge_surface_kj_per_mol_e2": 37.62861919460999
+    },
+    "O.plus": {
+      "born_radius_nm": 0.1468499101316644,
+      "descreening": 0.7369716113457265,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.262682776410731,
+      "charge_surface_kj_per_mol_e2": 0.6204289001163596
+    },
+    "H.O.plus": {
+      "born_radius_nm": 0.06685462823144957,
+      "descreening": 0.8214835609879878,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 2.091626440874508,
+      "charge_surface_kj_per_mol_e2": -4.510100345050491
+    },
+    "O.minus.loc": {
+      "born_radius_nm": 0.11419933901244182,
+      "descreening": 0.7226035892355035,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 0.7999830655840249,
+      "charge_surface_kj_per_mol_e2": -5.466544516849846
+    },
+    "O.minus.zw": {
+      "born_radius_nm": 0.12991948183638757,
+      "descreening": 0.882122850885947,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.491184891790356,
+      "charge_surface_kj_per_mol_e2": -5.466544516849846
+    },
+    "N.minus.am": {
+      "born_radius_nm": 0.129807122029246,
+      "descreening": 0.7700242750154865,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 2.1676397880627736,
+      "charge_surface_kj_per_mol_e2": -7.266986267088468
+    },
+    "H.N.minus.am": {
+      "born_radius_nm": 0.10105233157335965,
+      "descreening": 0.7804859577832408,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 1.6319997898561778,
+      "charge_surface_kj_per_mol_e2": -17.16014933144363
+    },
+    "O.dbl.am": {
+      "born_radius_nm": 0.12489135148958395,
+      "descreening": 0.8949739326249004,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 3.182646633618162,
+      "charge_surface_kj_per_mol_e2": 20.94745855242025
     }
   }
 }
