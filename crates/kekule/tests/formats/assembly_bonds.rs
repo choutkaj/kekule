@@ -225,9 +225,11 @@ fn stereo_across_generators_is_reported_lost() {
         ],
         orientation: Some(AxisOrientation::Clockwise),
     }));
+    let mut draft = topology.instance(instance).unwrap().molecule().to_editor();
+    draft.add_stereo_element(helicity).unwrap();
     let mut editor = structure.to_editor();
     editor
-        .replace_source_instance_stereo(instance, &[helicity])
+        .replace_source_instance_stereo(instance, &draft.finish().unwrap())
         .unwrap();
     let stated = editor.finish().unwrap();
     let assembly = &interpretation.provenance().assemblies()[0];

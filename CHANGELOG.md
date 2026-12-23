@@ -432,18 +432,6 @@ the main branch migrates by the table under "From the SampleSet API".
   `CoordinateStereoStatement` lists the inverted and created elements and the
   relative groups whose relationship the coordinates contradict, which stay
   as stored.
-- `TopologyEditor::replace_source_instance_stereo_from` and
-  `StructureEditor::replace_source_instance_stereo_from` give an intact
-  source instance the stereo elements and enhanced stereo groups of its
-  molecule after a stereo-only edit, such as `state_coordinate_stereo` or
-  `cleanup_stereo`; the molecule's atoms and bonds must be the instance's.
-- `TopologyEditor::replace_source_instance_stereo_elements` and
-  `StructureEditor::replace_source_instance_stereo_elements` replace listed
-  stereo elements of an intact source instance in place, validated as
-  `MoleculeEditor::replace_stereo_element` validates them. Other elements,
-  enhanced stereo groups, element and group IDs, atom and bond IDs and order,
-  the instance's class, and its instance properties are kept; the instance
-  gets a definition of its own.
 - `Component::interpret` builds a Chemical Component Dictionary entry, such
   as a downloaded `<ID>.cif`, as a structure: one molecule in one residue
   named by the component, with the dictionary's atom names, every atom it
@@ -646,6 +634,16 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `TopologyEditor::replace_source_instance_stereo` and
+  `StructureEditor::replace_source_instance_stereo` take the molecule whose
+  stereo the instance gets, not a list of elements: its stereo elements and
+  enhanced stereo groups, with their IDs, replace all the instance has.
+  Edit the instance's molecule (`replace_stereo_element`,
+  `state_coordinate_stereo`, `cleanup_stereo`) and pass the result; the
+  atoms and bonds must be the instance's, or the edit fails with
+  `TopologyEditError::StereoSourceMismatch`. The replacement may be repeated
+  and keeps the instance's class and instance properties, and stereo the
+  instance already has changes nothing.
 - **Breaking:** The modules of `kekule` form layers without cycles, which a
   test enforces (`SPEC.md`, "Publication and module layout"). Items that
   belonged to another layer moved; behaviour is unchanged:

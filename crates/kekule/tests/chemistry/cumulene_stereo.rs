@@ -359,7 +359,7 @@ fn a_structure_instance_takes_allene_stereo_stated_from_its_coordinates() {
     let stated = draft.finish().unwrap();
     let mut editor = structure.to_editor();
     editor
-        .replace_source_instance_stereo_from(instance, &stated)
+        .replace_source_instance_stereo(instance, &stated)
         .unwrap();
     let edited = editor.finish().unwrap();
     let molecule = edited.topology().instance(instance).unwrap().molecule();

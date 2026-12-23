@@ -1188,116 +1188,50 @@ impl TopologyEditor {
         Ok(())
     }
 
-    /// Replaces stereo on one intact source instance. Elements use that
-    /// instance's molecule-local IDs. Call on a fresh editor before structural
-    /// edits to this instance; other instances may still be edited normally.
-    /// Existing enhanced stereo groups are deliberately removed. Atomic on error.
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyEditError::InvalidSourceInstance`] when the draft has no source,
-    /// `instance` is not a source instance, or it was already
-    /// edited; [`TopologyEditError::InvalidSourceAtom`] when its atoms were
-    /// deleted; [`TopologyEditError::Molecule`] or
-    /// [`TopologyEditError::Publication`] when the stereo elements are invalid.
-    pub fn replace_source_instance_stereo(
-        &mut self,
-        instance: MoleculeInstanceId,
-        elements: &[crate::molecule::StereoElement],
-    ) -> Result<(), TopologyEditError> {
-        let group = self.intact_source_group(instance)?;
-        let mut draft = self.molecule(group).to_editor();
-        let groups = draft.stereo_groups().map(|(id, _)| id).collect::<Vec<_>>();
-        for id in groups {
-            draft.remove_stereo_group(id)?;
-        }
-        let ids = draft.stereo_element_ids().collect::<Vec<_>>();
-        for id in ids {
-            draft.remove_stereo_element(id)?;
-        }
-        for element in elements {
-            draft.add_stereo_element(element.clone())?;
-        }
-        draft.validate()?;
-        self.group_mut(group).chemistry = GroupChemistry::Draft(Box::new(draft));
-        self.mark_group_changed(group);
-        self.changed();
-        Ok(())
-    }
-
-    /// Replaces the listed stereo elements of one intact source instance in
-    /// place, in order. IDs and elements use that instance's molecule-local
-    /// IDs, and each replacement is validated as
-    /// [`MoleculeEditor::replace_stereo_element`] validates it, so it must
-    /// name the group its element belongs to. Every other element, every
-    /// enhanced stereo group, and every element and group ID are kept.
-    ///
-    /// The instance keeps its instance ID, atom and bond IDs, dense atom and
-    /// bond order, class, and instance properties. It is published with a
-    /// definition of its own, so the result does not have the source's
-    /// layout ([`Topology::same_layout`]): its definitions change, and
-    /// definition IDs may too. An empty list changes nothing.
-    ///
-    /// Call on a fresh editor before structural edits to this instance; this
-    /// replacement keeps local IDs, so it may be repeated, and other
-    /// instances may still be edited normally. Atomic on error.
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyEditError::InvalidSourceInstance`] when the draft has no source,
-    /// `instance` is not a source instance, or it was already
-    /// edited; [`TopologyEditError::InvalidSourceAtom`] when its atoms were
-    /// deleted; [`TopologyEditError::Molecule`] when an ID names no element or
-    /// a replacement is invalid; [`TopologyEditError::Publication`] when the
-    /// resulting stereo is invalid.
-    pub fn replace_source_instance_stereo_elements(
-        &mut self,
-        instance: MoleculeInstanceId,
-        replacements: &[(
-            crate::molecule::StereoElementId,
-            crate::molecule::StereoElement,
-        )],
-    ) -> Result<(), TopologyEditError> {
-        let group = self.intact_source_group(instance)?;
-        if replacements.is_empty() {
-            return Ok(());
-        }
-        let mut draft = self.molecule(group).to_editor();
-        for (id, element) in replacements {
-            draft.replace_stereo_element(*id, element.clone())?;
-        }
-        draft.validate()?;
-        // Stereo leaves the graph, so the class and instance properties stay
-        // (the group is not marked changed).
-        self.group_mut(group).chemistry = GroupChemistry::Draft(Box::new(draft));
-        self.changed();
-        Ok(())
-    }
-
-    /// Replaces the stereo of one intact source instance with `molecule`'s:
-    /// its stereo elements and its enhanced stereo groups, with their
-    /// members. `molecule` must have the instance molecule's atoms and bonds,
-    /// in the same order and with the same IDs: typically that molecule after
-    /// a stereo-only edit such as
-    /// [`state_coordinate_stereo`](crate::stereo::coordinates::state_coordinate_stereo)
+    /// Gives one intact source instance the stereo of `molecule`: its stereo
+    /// elements and its enhanced stereo groups, replacing all the instance
+    /// has. `molecule` must have the instance molecule's atoms and bonds, in
+    /// the same order and with the same IDs: typically that molecule after a
+    /// stereo-only edit, such as replaced or removed elements,
+    /// [`state_coordinate_stereo`](crate::stereo::coordinates::state_coordinate_stereo),
     /// or [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo).
     ///
-    /// The instance keeps what
-    /// [`replace_source_instance_stereo_elements`](Self::replace_source_instance_stereo_elements)
-    /// keeps, except stereo element and group IDs, which follow `molecule`'s
-    /// order. Call on a fresh editor before structural edits to this
-    /// instance; it may be repeated, and other instances may still be edited
-    /// normally. Atomic on error.
+    /// The published instance has `molecule`'s stereo element and group IDs,
+    /// and keeps its instance ID, atom and bond IDs, dense atom and bond
+    /// order, class, and instance properties. It gets a definition of its
+    /// own, so the result does not have the source's layout
+    /// ([`Topology::same_layout`]): its definitions change, and definition
+    /// IDs may too. Stereo the instance already has changes nothing.
+    ///
+    /// Call before structural edits to this instance; it may be repeated, and
+    /// other instances may be edited in any order. Atomic on error.
+    ///
+    /// ```
+    /// use kekule::smiles;
+    ///
+    /// let topology = smiles::to_topology("F[C@](Cl)(Br)I")?;
+    /// let instance = topology.instances().next().unwrap();
+    /// let mut draft = instance.molecule().to_editor();
+    /// for id in draft.stereo_element_ids().collect::<Vec<_>>() {
+    ///     draft.remove_stereo_element(id)?;
+    /// }
+    /// let mut editor = topology.to_editor();
+    /// editor.replace_source_instance_stereo(instance.id(), &draft.finish()?)?;
+    /// let edited = editor.finish()?;
+    /// let molecule = edited.instance(instance.id()).unwrap().molecule();
+    /// assert_eq!(molecule.stereo_elements().count(), 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
     /// [`TopologyEditError::InvalidSourceInstance`] when the draft has no
-    /// source, `instance` is not a source instance, it was already edited, or
-    /// `molecule`'s atoms or bonds differ from it;
+    /// source, `instance` is not a source instance, or it was already edited;
     /// [`TopologyEditError::InvalidSourceAtom`] when its atoms were deleted;
-    /// [`TopologyEditError::Molecule`] or [`TopologyEditError::Publication`]
-    /// when the stereo is invalid.
-    pub fn replace_source_instance_stereo_from(
+    /// [`TopologyEditError::StereoSourceMismatch`] when `molecule`'s atoms or
+    /// bonds differ from the instance's; [`TopologyEditError::Molecule`] or
+    /// [`TopologyEditError::Publication`] when the stereo is invalid.
+    pub fn replace_source_instance_stereo(
         &mut self,
         instance: MoleculeInstanceId,
         molecule: &Molecule,
@@ -1307,7 +1241,12 @@ impl TopologyEditor {
         if !draft.graph().atoms().eq(molecule.atoms())
             || !draft.graph().bonds().eq(molecule.bonds())
         {
-            return Err(TopologyEditError::InvalidSourceInstance(instance));
+            return Err(TopologyEditError::StereoSourceMismatch(instance));
+        }
+        if draft.stereo_elements().eq(molecule.stereo_elements())
+            && draft.stereo_groups().eq(molecule.stereo_groups())
+        {
+            return Ok(());
         }
         let groups = draft.stereo_groups().map(|(id, _)| id).collect::<Vec<_>>();
         for id in groups {
