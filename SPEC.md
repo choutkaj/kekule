@@ -215,7 +215,9 @@ changes.
 valence. Explicit/implicit conversion
 preserves composition and stereo. CIP assignment is transactional, respects
 represented stereo, and reports unsupported or exhausted ranking rather than
-treating unfinished work as a tie.
+treating unfinished work as a tie. A separate function installs the
+descriptors that can be ranked and reports the elements that cannot; no
+descriptor it installs rests on the unknown one of an unranked element.
 
 Perception runs once per reusable definition and publishes atomically: a
 definition whose installed default perception is unchanged since perception

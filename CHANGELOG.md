@@ -649,6 +649,13 @@ the main branch migrates by the table under "From the SampleSet API".
   each `AssemblyCopy` its generator and `AssemblyOperation`.
   `AssemblyStructure::into_parts` returns the structure, the report, and the
   correspondence.
+- `stereo::cip::assign_rankable_cip_descriptors` installs the CIP
+  descriptors that can be ranked and reports the other elements, with the
+  reason, in `CipAssignmentReport::unranked`. An element whose ranking rests
+  on the unknown descriptor of an unranked one is reported too, so every
+  descriptor installed is the one a complete assignment gives.
+  `assign_cip_descriptors` still installs all or nothing.
+  `CipAssignmentFailure::element` gives the element of a failure.
 
 ### Changed
 
