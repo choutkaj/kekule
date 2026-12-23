@@ -636,6 +636,10 @@ the main branch migrates by the table under "From the SampleSet API".
   and to kJ/mol only after multiplying by `units::constants::AVOGADRO`.
   Native files, frame tables, and SDF data fields keep their symbols
   (`hartree`, `eV`, `D`).
+- `math::RigidTransform::compose` and `inverse`. `a.compose(b)` applies `b`
+  first, as `Matrix3::multiply` does. A composed rotation is orthonormal to
+  machine precision, so chains of any length stay rigid; both fail with
+  `RigidTransformError::NonFinite` when the translation overflows.
 
 ### Changed
 

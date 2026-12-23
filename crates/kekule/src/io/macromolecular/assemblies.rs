@@ -61,20 +61,6 @@ fn is_rotation(rotation: Matrix3, tolerance: f64) -> bool {
     orthonormal && (rotation.determinant() - 1.0).abs() <= tolerance
 }
 
-/// The rotation nearest `rotation`, one that [`is_rotation`] accepted: its
-/// orthogonal polar factor, by Newton-Schulz steps X <- X(3I - XᵀX)/2. Four
-/// steps take a matrix within the tolerance to machine precision, and the
-/// identity stays exactly the identity.
-fn orthonormalized(mut rotation: Matrix3) -> Matrix3 {
-    let identity = Matrix3::identity().columns();
-    for _ in 0..4 {
-        let gram = rotation.transpose().multiply(rotation).columns();
-        let [a, b, c] = [0, 1, 2].map(|i| (identity[i] * 3.0 - gram[i]) / 2.0);
-        rotation = rotation.multiply(Matrix3::from_columns(a, b, c));
-    }
-    rotation
-}
-
 /// One biological assembly a source states: copies of its chains, each
 /// placed by an operation, such as a virus capsid from 60 point-symmetry
 /// operators or a dimer from a crystal's two-fold axis.
@@ -971,7 +957,7 @@ pub(super) fn operator(
         .expect("lengths convert");
     Ok(AssemblyOperation {
         operators: vec![id.to_owned()],
-        rotation: orthonormalized(rotation),
+        rotation: rotation.nearest_rotation(),
         translation: Vector3::new(vector[0], vector[1], vector[2]) * scale,
     })
 }
