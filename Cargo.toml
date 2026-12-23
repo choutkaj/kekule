@@ -29,6 +29,7 @@ categories = ["science", "data-structures", "parser-implementations"]
 # released only when that data changes (see RELEASING.md).
 [workspace.dependencies]
 kekule = { version = "0.5.0", path = "crates/kekule" }
+kekule-openff = { version = "0.5.0", path = "crates/kekule-openff" }
 kekule-openff-ash = { version = "0.3", path = "crates/kekule-openff-ash" }
 kekule-uff = { version = "0.5.0", path = "crates/kekule-uff" }
 kekule-potentials = { version = "0.5.0", path = "crates/kekule-potentials" }

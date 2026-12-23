@@ -1,41 +1,37 @@
 # kekule-alpb
 
-Implicit solvents for [`kekule`](https://crates.io/crates/kekule): the ALPB
-solvation model (generalized Born, shape correction, surface tension and
-hydrogen bonds) with parameters per element, fitted for fixed partial charges,
-in water and the 24 other solvents of xtb's ALPB model. It gives the free
-energy of solvation of a solute and its gradient as a
-[`kekule-potentials`](https://crates.io/crates/kekule-potentials) `Potential`,
-to be added to a vacuum force field.
+Implicit water for [`kekule`](https://crates.io/crates/kekule): the ALPB solvation
+model (generalized Born, shape correction and surface terms) with parameters
+fitted for fixed partial charges. It gives the free energy of solvation of a solute
+and its gradient as a
+[`kekule-potentials`](https://crates.io/crates/kekule-potentials) `Potential`, to be
+added to a vacuum force field for minimization or dynamics.
 
 ```rust
-use kekule::charges::{assign, Gasteiger};
+use kekule::charges::assign;
 use kekule::structure::StructureView;
 use kekule_alpb::{AlpbParameters, AlpbPotential};
+use kekule_nagl::NaglModel;
 use kekule_potentials::Potential;
 
 fn solvation(structure: StructureView<'_>) -> Result<f64, Box<dyn std::error::Error>> {
-    let charges = assign(&Gasteiger::default(), structure.shared_topology())?;
-    // Any of the 25 solvents, also by its xtb name, such as "woctanol".
-    let parameters = AlpbParameters::for_charges_in(&charges, "chloroform")?;
-    let solvent = AlpbPotential::new(&charges, &parameters, Default::default())?;
-    Ok(solvent.energy(structure)?.total().into_value()) // kJ/mol
+    let charges = assign(&NaglModel::ash()?, structure.shared_topology())?;
+    let water = AlpbPotential::new(&charges, &AlpbParameters::ash(), Default::default())?;
+    Ok(water.energy(structure)?.total().into_value()) // kJ/mol
 }
 ```
 
-Parameters belong to one solvent and one charge model. The crate ships a set
-for every solvent and each of two charge models, OpenFF's Ash NAGL model
-(`kekule-nagl`) and Kekule's Gasteiger charges, checks that charges and
-parameters match, and reads sets fitted for other solvents or models from
-JSON files.
+The parameters belong to one charge model, OpenFF's Ash NAGL model (`kekule-nagl`),
+whose charges the Rosemary force field also uses. The crate checks that charges and
+parameters match, and reads sets fitted for other models from JSON files.
 
-The bundled sets are alpb-ff's fitted sets; MODEL.md gives their accuracy.
-Use charges of the set's own model.
+@ACCURACY@
 
 [MODEL.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-alpb/MODEL.md)
-specifies the equations, the solvents, the file format and the bundled sets.
+specifies the equations, the atom types and the file format. The `alpb-ff`
+repository holds the fit, the validation protocol and the full report.
 
-The crate is pure Rust. The code is MIT OR Apache-2.0. The parameter sets in
-`data/parameters` keep the licenses of the data they are fitted to, CC BY 4.0
-for the sets fitted so far, and each has a `.license` file; see
+The crate is pure Rust. The code is MIT OR Apache-2.0. The parameter set in
+`data/parameters` is CC BY-SA 4.0, because it is fitted to data under that license;
+see
 [THIRD_PARTY.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-alpb/THIRD_PARTY.md).

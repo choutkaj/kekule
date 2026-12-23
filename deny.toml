@@ -20,7 +20,7 @@ allow = [
     "MIT",
     "BSD-3-Clause",
     "CC-BY-4.0",
-    # The parameter sets in kekule-alpb, which are data beside MIT/Apache code.
+    # The parameter set in kekule-alpb, which is data beside MIT/Apache code.
     "CC-BY-SA-4.0",
     "Unicode-3.0",
     "Zlib",

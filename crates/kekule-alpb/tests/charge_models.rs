@@ -5,11 +5,11 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{charges, parameters, samples, structure};
+use common::{charges, golden, structure};
 use kekule::charges::{assign, Gasteiger, PartialCharges};
-use kekule::molecule::{AtomId, Element, Molecule};
+use kekule::molecule::{AtomId, Molecule};
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
-use kekule_alpb::{AlpbChargeModel, AlpbError, AlpbOptions, AlpbParameters, AlpbPotential};
+use kekule_alpb::{AlpbError, AlpbOptions, AlpbParameters, AlpbPotential};
 use kekule_nagl::NaglModel;
 use kekule_potentials::Potential;
 
@@ -37,72 +37,31 @@ fn prepare(
 }
 
 #[test]
-fn shipped_sets_are_chosen_by_and_checked_against_the_charge_model() {
+fn charges_must_come_from_the_model_of_the_parameters() {
     // Chloride comes first, but its charge is the same in every model.
     let topology = topology("[Cl-].CC(=O)[O-]", true);
-    let acetate = MoleculeInstanceId::new(1);
+    let ash = AlpbParameters::ash();
     let nagl = assign(&NaglModel::ash().unwrap(), Arc::clone(&topology)).unwrap();
-    let gasteiger = assign(&Gasteiger::default(), Arc::clone(&topology)).unwrap();
-    for (charges, fitted, other) in [
-        (&nagl, AlpbParameters::ash(), AlpbParameters::gasteiger()),
-        (
-            &gasteiger,
-            AlpbParameters::gasteiger(),
-            AlpbParameters::ash(),
-        ),
-    ] {
-        let chosen = AlpbParameters::for_charges(charges).unwrap();
-        assert_eq!(chosen.name(), fitted.name());
-        assert_eq!(chosen.solvent(), "water");
-        let wet = AlpbParameters::for_charges_in(charges, "woctanol").unwrap();
-        assert_eq!(wet.solvent(), "octanol_wet");
-        assert_eq!(wet.charge_model(), fitted.charge_model());
-        assert_eq!(
-            AlpbParameters::for_charges_in(charges, "ammonia").unwrap_err(),
-            AlpbError::NoBundledSet {
-                charge_model: AlpbChargeModel::from_name(fitted.charge_model()).unwrap(),
-                solvent: "ammonia".into(),
-            }
-        );
-        let error = prepare(charges, &other).unwrap_err();
-        assert_eq!(
-            error,
-            AlpbError::ChargeModel {
-                instance: acetate,
-                charges: fitted.charge_model().into(),
-                parameters: other.charge_model().into(),
-            }
-        );
-        let options = AlpbOptions::default().with_any_charge_model(true);
-        assert!(!matches!(
-            AlpbPotential::new(charges, &other, options),
-            Err(AlpbError::ChargeModel { .. })
-        ));
-    }
+    assert!(prepare(&nagl, &ash).is_ok());
+    let gasteiger = assign(&Gasteiger::default(), topology).unwrap();
+    assert_eq!(
+        prepare(&gasteiger, &ash).unwrap_err(),
+        AlpbError::ChargeModel {
+            instance: MoleculeInstanceId::new(1),
+            charges: "kekule.gasteiger".into(),
+            parameters: "openff-gnn-am1bcc-1.0.0".into(),
+        }
+    );
+    let options = AlpbOptions::default().with_any_charge_model(true);
+    assert!(AlpbPotential::new(&gasteiger, &ash, options).is_ok());
 }
 
 #[test]
-fn charges_of_an_unknown_model_have_no_shipped_set() {
+fn a_set_read_from_a_file_takes_the_charges_it_names() {
     let topology = topology("O", true);
     let charges = charges(&topology, vec![-0.8, 0.4, 0.4], "example.charges");
-    assert_eq!(
-        AlpbParameters::for_charges(&charges).unwrap_err(),
-        AlpbError::NoParameters {
-            instance: MoleculeInstanceId::new(0),
-            charge_model: "example.charges".into(),
-        }
-    );
-    assert!(matches!(
-        AlpbParameters::for_charges_in(&charges, "dmso"),
-        Err(AlpbError::NoParameters { .. })
-    ));
-    // A set that names the model is accepted.
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/data/parameters/ash/dmso.json");
-    let ash = AlpbParameters::from_file(path).unwrap();
-    assert_eq!(ash.name(), parameters().name());
-    assert_eq!(ash.license(), None);
-    let text = std::fs::read_to_string(path).unwrap();
-    let own = text.replace("\"openff-gnn-am1bcc-1.0.0\"", "\"example.charges\"");
+    let ash = include_str!("../data/parameters/ash.json");
+    let own = ash.replace("\"openff-gnn-am1bcc-1.0.0\"", "\"example.charges\"");
     let own = AlpbParameters::from_json(&own).unwrap();
     assert_eq!(own.charge_model(), "example.charges");
     assert!(prepare(&charges, &own).is_ok());
@@ -111,24 +70,21 @@ fn charges_of_an_unknown_model_have_no_shipped_set() {
 /// The whole path from a molecule: charges from the model itself give the
 /// energies of the stored ones.
 #[test]
-fn charges_from_the_model_reproduce_the_stored_ones() {
+fn charges_from_the_model_reproduce_the_reference() {
     let ash = NaglModel::ash().unwrap();
-    for sample in &samples()[..12] {
-        let topology = sample.topology();
+    for golden in &golden()[..12] {
+        let topology = golden.topology();
         let charges = assign(&ash, Arc::clone(&topology)).unwrap();
-        let parameters = AlpbParameters::for_charges_in(&charges, "dmso").unwrap();
-        let potential = prepare(&charges, &parameters).unwrap();
-        let structure = structure(&topology, sample.points.clone());
+        let potential = prepare(&charges, &AlpbParameters::ash()).unwrap();
+        let structure = structure(&topology, golden.points.clone());
         let energy = potential.energy(structure.as_structure_view()).unwrap();
-        let (stored, own) = sample.prepare();
-        let expected = stored.energy(own.as_structure_view()).unwrap();
-        let expected = expected.total().into_value();
+        let expected: f64 = golden.energies.iter().sum();
         let found = energy.total().into_value();
         // Inference is single precision.
         assert!(
             (found - expected).abs() < 1e-2,
             "{}: {found} {expected}",
-            sample.id
+            golden.id
         );
     }
 }
@@ -154,7 +110,7 @@ fn molecules_the_model_cannot_take_are_named() {
         AlpbPotential::new(&values, &ash, options).unwrap_err(),
         AlpbError::MissingParameter {
             atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0)),
-            element: Element::from_symbol("Si").unwrap(),
+            atom_type: "Si".into(),
         }
     );
 }

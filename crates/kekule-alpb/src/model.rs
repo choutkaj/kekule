@@ -7,7 +7,7 @@ use kekule::math::{Point3, Vector3};
 
 use crate::kernels::born::{self, BornParameters, BornState};
 use crate::kernels::generalized_born::{self, Adjoints};
-use crate::kernels::lebedev::LebedevGrid;
+use crate::kernels::lebedev;
 use crate::kernels::shape::shape;
 use crate::kernels::surface::{self, Spheres, SurfaceScratch};
 use crate::parameters::{AtomValues, Globals};
@@ -17,7 +17,7 @@ pub(crate) const TERMS: usize = 5;
 pub(crate) const GENERALIZED_BORN: usize = 0;
 pub(crate) const SHAPE: usize = 1;
 pub(crate) const SURFACE_TENSION: usize = 2;
-pub(crate) const HYDROGEN_BOND: usize = 3;
+pub(crate) const CHARGE_SURFACE: usize = 3;
 pub(crate) const SHIFT: usize = 4;
 
 /// The Coulomb constant `1/(4 pi eps_0)`, kJ/mol nm e^-2.
@@ -37,8 +37,7 @@ pub(crate) struct Model {
     /// Sphere radii, the probe included.
     sphere: Vec<f64>,
     smoothing: f64,
-    grid: &'static LebedevGrid,
-    /// Energy per area of the surface tension and of the hydrogen bonds,
+    /// Energy per area of the surface tension and of the charge-surface term,
     /// kJ/(mol nm^2).
     per_area: Vec<[f64; 2]>,
     shift: f64,
@@ -87,8 +86,8 @@ impl Model {
             .iter()
             .zip(charge.iter().zip(&sphere))
             .map(|(atom, (q, radius))| {
-                let hydrogen_bond = atom.hydrogen_bond * q * q / (4.0 * PI * radius * radius);
-                [atom.surface_tension, hydrogen_bond]
+                let charge_surface = atom.charge_surface * q * q / (4.0 * PI * radius * radius);
+                [atom.surface_tension, charge_surface]
             })
             .collect();
         let net_charge: f64 = charge.iter().sum();
@@ -112,7 +111,6 @@ impl Model {
             shape_prefactor: born_prefactor * shape_weight * net_charge * net_charge,
             sphere,
             smoothing: globals.smoothing,
-            grid: globals.grid,
             per_area,
             shift: globals.shift,
             charge,
@@ -140,7 +138,7 @@ impl Model {
             self.shape_prefactor,
             gradients.of(SHAPE),
         );
-        [energies[SURFACE_TENSION], energies[HYDROGEN_BOND]] =
+        [energies[SURFACE_TENSION], energies[CHARGE_SURFACE]] =
             self.surface_terms(x, &mut scratch.surface, gradients);
         energies[SHIFT] = self.shift;
         Ok(energies)
@@ -183,7 +181,7 @@ impl Model {
         Ok(energy)
     }
 
-    /// Surface tension and hydrogen bonds, from one pass over the surface.
+    /// Surface tension and charge-surface term, from one pass over the surface.
     fn surface_terms(
         &self,
         x: &[Point3],
@@ -193,7 +191,7 @@ impl Model {
         let spheres = Spheres {
             radius: &self.sphere,
             smoothing: self.smoothing,
-            grid: self.grid,
+            grid: lebedev::grid(),
         };
         let mut energies = [0.0; 2];
         let mut add = |i: usize, area: f64| {
@@ -208,16 +206,16 @@ impl Model {
             Gradients::Total(total) => {
                 surface::areas::<true>(x, spheres, scratch, |i, area, slopes| {
                     add(i, area);
-                    let [tension, hydrogen_bond] = self.per_area[i];
-                    scatter(total, i, slopes, tension + hydrogen_bond);
+                    let [tension, charge_surface] = self.per_area[i];
+                    scatter(total, i, slopes, tension + charge_surface);
                 });
             }
             Gradients::Terms(terms) => {
                 surface::areas::<true>(x, spheres, scratch, |i, area, slopes| {
                     add(i, area);
-                    let [tension, hydrogen_bond] = self.per_area[i];
+                    let [tension, charge_surface] = self.per_area[i];
                     scatter(&mut terms[SURFACE_TENSION], i, slopes, tension);
-                    scatter(&mut terms[HYDROGEN_BOND], i, slopes, hydrogen_bond);
+                    scatter(&mut terms[CHARGE_SURFACE], i, slopes, charge_surface);
                 });
             }
         }

@@ -14,7 +14,7 @@ fn spheres(radius: &[f64]) -> Spheres<'_> {
     Spheres {
         radius,
         smoothing: W,
-        grid: grid(194).unwrap(),
+        grid: grid(),
     }
 }
 

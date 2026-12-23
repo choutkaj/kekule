@@ -4,36 +4,28 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{assert_close, charges, norm, parameters, samples, structure, Sample};
+use common::{assert_close, charges, golden, norm, structure, Golden};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::AtomId;
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 use kekule::units::{Quantity, NANOMETER};
-use kekule_alpb::{AlpbOptions, AlpbPotential};
+use kekule_alpb::{AlpbOptions, AlpbParameters, AlpbPotential};
 use kekule_potentials::{
     ComponentKey, EvaluationError, Potential, SingularGeometry, Sum, TermKey, Workspace,
 };
 
-fn find(id: &str) -> &'static Sample {
-    samples().iter().find(|sample| sample.id == id).unwrap()
+fn find(id: &str) -> &'static Golden {
+    golden().iter().find(|golden| golden.id == id).unwrap()
 }
 
-/// The largest ion of the molecules: every term is nonzero.
-fn ion() -> &'static Sample {
-    samples()
+/// The largest ion of the golden set: every term is nonzero.
+fn ion() -> &'static Golden {
+    golden()
         .iter()
-        .filter(|sample| sample.net_charge != 0)
-        .max_by_key(|sample| sample.charges.len())
+        .filter(|golden| golden.energies[1] != 0.0)
+        .max_by_key(|golden| golden.charges.len())
         .unwrap()
-}
-
-/// The energy of every component of a molecule alone, kJ/mol.
-fn energies(sample: &Sample) -> Vec<f64> {
-    let (potential, structure) = sample.prepare();
-    let energy = potential.energy(structure.as_structure_view()).unwrap();
-    let components = energy.components().iter();
-    components.map(|c| c.energy().into_value()).collect()
 }
 
 fn total(potential: &AlpbPotential, topology: &Arc<Topology>, points: Vec<Point3>) -> f64 {
@@ -50,7 +42,7 @@ fn components_have_their_keys_and_sum_to_the_total() {
         "alpb.generalized_born",
         "alpb.shape",
         "alpb.surface_tension",
-        "alpb.hydrogen_bond",
+        "alpb.charge_surface",
         "alpb.shift",
     ];
     let found: Vec<_> = potential.component_keys().iter().collect();
@@ -66,7 +58,6 @@ fn components_have_their_keys_and_sum_to_the_total() {
         }
     }
     assert_eq!(components.len(), keys.len());
-    assert!(components.iter().all(|c| c.energy().into_value() != 0.0));
     let gradient = evaluation.gradient().into_value();
     let difference: Vec<Vector3> = sum.iter().zip(gradient).map(|(&a, &b)| a - b).collect();
     assert!(norm(&difference) < 1e-12 * norm(gradient));
@@ -80,7 +71,7 @@ fn energies_do_not_depend_on_the_route() {
     let evaluation = potential.evaluate(view).unwrap();
     assert_eq!(&potential.energy(view).unwrap(), evaluation.energy());
     let mut workspace = Workspace::new();
-    let (other, other_structure) = samples()[0].prepare();
+    let (other, other_structure) = golden()[0].prepare();
     other
         .evaluate_into(other_structure.as_structure_view(), &mut workspace)
         .unwrap();
@@ -96,15 +87,15 @@ fn energies_do_not_depend_on_the_route() {
 #[test]
 fn gradients_match_finite_differences() {
     const STEP: f64 = 1e-6;
-    let sample = ion();
-    let (potential, structure) = sample.prepare();
+    let golden = ion();
+    let (potential, structure) = golden.prepare();
     let topology = potential.shared_topology();
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let gradient = evaluation.gradient().into_value();
     for (i, &analytic) in gradient.iter().enumerate() {
         let direction = Vector3::new(0.6, -0.64, 0.48);
         let moved = |step: f64| {
-            let mut points = sample.points.clone();
+            let mut points = golden.points.clone();
             points[i] = points[i] + direction * step;
             total(&potential, &topology, points)
         };
@@ -115,20 +106,20 @@ fn gradients_match_finite_differences() {
 
 #[test]
 fn rigid_motions_leave_the_energy_almost_unchanged() {
-    let sample = ion();
-    let (potential, _) = sample.prepare();
+    let golden = ion();
+    let (potential, _) = golden.prepare();
     let topology = potential.shared_topology();
-    let reference = total(&potential, &topology, sample.points.clone());
-    let shifted = sample.points.iter();
+    let reference = total(&potential, &topology, golden.points.clone());
+    let shifted = golden.points.iter();
     let shifted = shifted.map(|&p| p + Vector3::new(3.0, -2.0, 7.0));
     let translated = total(&potential, &topology, shifted.collect());
     assert_close(translated, reference, 1e-11, "translation");
     // A quarter turn maps the grid to itself; other turns change areas.
-    let quarter = sample.points.iter().map(|p| Point3::new(-p.y, p.x, p.z));
+    let quarter = golden.points.iter().map(|p| Point3::new(-p.y, p.x, p.z));
     let rotated = total(&potential, &topology, quarter.collect());
     assert_close(rotated, reference, 1e-11, "quarter turn");
     let (sin, cos) = 0.7_f64.sin_cos();
-    let turned = sample.points.iter();
+    let turned = golden.points.iter();
     let turned = turned.map(|p| Point3::new(p.x, cos * p.y - sin * p.z, sin * p.y + cos * p.z));
     let rotated = total(&potential, &topology, turned.collect());
     assert!((rotated - reference).abs() < 0.5, "{rotated} {reference}");
@@ -138,24 +129,24 @@ fn rigid_motions_leave_the_energy_almost_unchanged() {
 /// electrostatics still couple.
 #[test]
 fn instances_form_one_solute() {
-    let sample = find("mobley_5631798");
+    let golden = find("mobley_5631798");
     let topology = Arc::new(
-        Topology::from_molecules([sample.molecule.clone(), sample.molecule.clone()]).unwrap(),
+        Topology::from_molecules([golden.molecule.clone(), golden.molecule.clone()]).unwrap(),
     );
-    let values = [sample.charges.clone(), sample.charges.clone()].concat();
+    let values = [golden.charges.clone(), golden.charges.clone()].concat();
     let charges = charges(&topology, values, "test.stored");
     let options = AlpbOptions::default().with_any_charge_model(true);
-    let potential = AlpbPotential::new(&charges, &parameters(), options).unwrap();
-    let mut points = sample.points.clone();
+    let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+    let mut points = golden.points.clone();
     points.extend(
-        sample
+        golden
             .points
             .iter()
             .map(|&p| p + Vector3::new(1e4, 0.0, 0.0)),
     );
     let structure = structure(&topology, points);
     let energy = potential.energy(structure.as_structure_view()).unwrap();
-    for (component, &single) in energy.components().iter().zip(&energies(sample)) {
+    for (component, &single) in energy.components().iter().zip(&golden.energies) {
         let copies = if component.key() == &AlpbPotential::SHIFT {
             1.0
         } else {
@@ -175,32 +166,31 @@ fn instances_form_one_solute() {
 /// cells; copies of a molecule on a lattice have its energy and gradient.
 #[test]
 fn large_solutes_agree_with_their_parts() {
-    let sample = find("mobley_5631798");
-    let n = sample.charges.len();
+    let golden = find("mobley_5631798");
+    let n = golden.charges.len();
     let copies = 140;
     let topology =
-        Arc::new(Topology::from_molecules(vec![sample.molecule.clone(); copies]).unwrap());
+        Arc::new(Topology::from_molecules(vec![golden.molecule.clone(); copies]).unwrap());
     assert!(topology.atom_count() > 512);
     let offset = |copy: usize| {
         let [x, y, z] = [copy % 5, copy / 5 % 5, copy / 25].map(|i| 2e3 * i as f64);
         Vector3::new(x, y, z)
     };
-    let points = (0..copies).flat_map(|copy| sample.points.iter().map(move |&p| p + offset(copy)));
-    let charges = charges(&topology, sample.charges.repeat(copies), "test.stored");
+    let points = (0..copies).flat_map(|copy| golden.points.iter().map(move |&p| p + offset(copy)));
+    let charges = charges(&topology, golden.charges.repeat(copies), "test.stored");
     let options = AlpbOptions::default().with_any_charge_model(true);
-    let potential = AlpbPotential::new(&charges, &parameters(), options).unwrap();
+    let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
     let structure = structure(&topology, points.collect());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let surface = |key: &ComponentKey| evaluation.energy().component(key).unwrap().into_value();
-    let single = energies(sample);
     for (key, single) in [
-        (AlpbPotential::GENERALIZED_BORN, single[0]),
-        (AlpbPotential::SURFACE_TENSION, single[2]),
-        (AlpbPotential::HYDROGEN_BOND, single[3]),
+        (AlpbPotential::GENERALIZED_BORN, golden.energies[0]),
+        (AlpbPotential::SURFACE_TENSION, golden.energies[2]),
+        (AlpbPotential::CHARGE_SURFACE, golden.energies[3]),
     ] {
         assert_close(surface(&key), copies as f64 * single, 1e-7, key.as_str());
     }
-    let (single, alone) = sample.prepare();
+    let (single, alone) = golden.prepare();
     let expected = single.evaluate(alone.as_structure_view()).unwrap();
     let expected = expected.gradient().into_value();
     for chunk in evaluation.gradient().into_value().chunks(n) {
@@ -211,8 +201,8 @@ fn large_solutes_agree_with_their_parts() {
 
 #[test]
 fn sums_with_another_potential_keep_the_components() {
-    let sample = ion();
-    let (potential, structure) = sample.prepare();
+    let golden = ion();
+    let (potential, structure) = golden.prepare();
     let expected = potential.energy(structure.as_structure_view()).unwrap();
     let sum = Sum::builder(potential.shared_topology())
         .with_part(ComponentKey::from_static("test.solvent"), potential)
@@ -224,8 +214,8 @@ fn sums_with_another_potential_keep_the_components() {
 
 #[test]
 fn unsupported_structures_are_rejected() {
-    let sample = find("mobley_5631798");
-    let (potential, structure) = sample.prepare();
+    let golden = find("mobley_5631798");
+    let (potential, structure) = golden.prepare();
 
     let (_, other) = ion().prepare();
     assert!(matches!(
@@ -235,7 +225,7 @@ fn unsupported_structures_are_rejected() {
         ))
     ));
 
-    let mut points = sample.points.clone();
+    let mut points = golden.points.clone();
     points[3] = points[1];
     let coincident = common::structure(&potential.shared_topology(), points);
     let atom = |i| InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(i));

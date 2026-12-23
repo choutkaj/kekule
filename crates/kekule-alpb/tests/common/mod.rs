@@ -9,35 +9,46 @@ use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
 use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
-use kekule_alpb::{AlpbChargeModel, AlpbOptions, AlpbParameters, AlpbPotential};
+use kekule_alpb::{AlpbOptions, AlpbParameters, AlpbPotential};
 use serde_json::Value;
 
-/// A molecule of `fixtures/molecules.json`: a structure with NAGL Ash
-/// charges.
-pub struct Sample {
+/// A molecule of `fixtures/golden.json`, as the reference implementation
+/// evaluated it.
+pub struct Golden {
     pub id: String,
     pub molecule: Molecule,
-    /// Ash charges, e.
     pub charges: Vec<f64>,
     pub points: Vec<Point3>,
-    /// The net formal charge.
-    pub net_charge: i64,
+    pub atom_types: Vec<String>,
+    /// Energies of the components in the potential's order, kJ/mol.
+    pub energies: Vec<f64>,
+    /// The total gradient, kJ/(mol nm).
+    pub gradient: Vec<Vector3>,
 }
+
+/// The components' names in the file, in the potential's order.
+const TERMS: [&str; 5] = [
+    "generalized_born",
+    "alpb_shape",
+    "surface_tension",
+    "charge_surface",
+    "shift",
+];
 
 pub fn floats(value: &Value) -> Vec<f64> {
     let values = value.as_array().unwrap().iter();
     values.map(|v| v.as_f64().unwrap()).collect()
 }
 
-pub fn samples() -> &'static [Sample] {
-    static SAMPLES: OnceLock<Vec<Sample>> = OnceLock::new();
-    SAMPLES.get_or_init(|| {
-        let file: Value = serde_json::from_str(include_str!("../fixtures/molecules.json")).unwrap();
+pub fn golden() -> &'static [Golden] {
+    static GOLDEN: OnceLock<Vec<Golden>> = OnceLock::new();
+    GOLDEN.get_or_init(|| {
+        let file: Value = serde_json::from_str(include_str!("../fixtures/golden.json")).unwrap();
         file.as_array().unwrap().iter().map(read).collect()
     })
 }
 
-fn read(value: &Value) -> Sample {
+fn read(value: &Value) -> Golden {
     let mut editor = MoleculeEditor::new();
     let formal = value["formal_charges"].as_array().unwrap();
     let mut atoms = Vec::new();
@@ -57,40 +68,44 @@ fn read(value: &Value) -> Sample {
         };
         editor.add_bond(end(0), end(1), order).unwrap();
     }
-    let positions = value["positions_nm"].as_array().unwrap();
-    Sample {
+    let rows = |key: &str| -> Vec<Vec<f64>> {
+        let rows = value[key].as_array().unwrap();
+        rows.iter().map(floats).collect()
+    };
+    let energies = value["energies_kj_per_mol"].as_object().unwrap();
+    assert_eq!(energies.len(), TERMS.len());
+    let strings = value["atom_types"].as_array().unwrap().iter();
+    Golden {
         id: value["id"].as_str().unwrap().to_owned(),
         molecule: editor.finish().unwrap(),
         charges: floats(&value["charges"]),
-        points: positions
+        points: rows("positions_nm")
             .iter()
-            .map(floats)
             .map(|p| Point3::new(p[0], p[1], p[2]))
             .collect(),
-        net_charge: formal.iter().map(|f| f.as_i64().unwrap()).sum(),
+        atom_types: strings.map(|s| s.as_str().unwrap().to_owned()).collect(),
+        energies: TERMS.map(|term| energies[term].as_f64().unwrap()).into(),
+        gradient: rows("gradient_kj_per_mol_nm")
+            .iter()
+            .map(|g| Vector3::new(g[0], g[1], g[2]))
+            .collect(),
     }
 }
 
-impl Sample {
+impl Golden {
     pub fn topology(&self) -> Arc<Topology> {
         Arc::new(Topology::from_molecule(self.molecule.clone()).unwrap())
     }
 
-    /// The potential of this molecule with [`parameters`], and its structure.
+    /// The Ash potential of this molecule and its structure.
     pub fn prepare(&self) -> (AlpbPotential, Structure) {
         let topology = self.topology();
         // The stored charges are Ash's, but only its own origin says so.
         let charges = charges(&topology, self.charges.clone(), "test.stored");
         let options = AlpbOptions::default().with_any_charge_model(true);
-        let potential = AlpbPotential::new(&charges, &parameters(), options).unwrap();
+        let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
         (potential, structure(&topology, self.points.clone()))
     }
-}
-
-/// The set of the tests of the potential's contract: Ash charges in DMSO, a
-/// fitted set whose every component is nonzero.
-pub fn parameters() -> AlpbParameters {
-    AlpbParameters::bundled(AlpbChargeModel::Ash, "dmso").unwrap()
 }
 
 /// Charges in e said to come from the model `name`.

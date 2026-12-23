@@ -8,12 +8,11 @@ use kekule::molecule::Element;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
-use super::{AlpbSetStatus, AtomValues, Globals, Set};
-use crate::kernels::lebedev;
+use super::{AtomValues, Globals, Set};
 use crate::AlpbParametersError;
 
 const FORMAT: &str = "alpb-ff/parameters";
-const VERSION: u64 = 4;
+const VERSION: u64 = 5;
 
 /// The least that an intrinsic radius exceeds the Born offset, and a sphere
 /// radius the switch's half-width, in nm: it keeps reduced radii and the
@@ -36,12 +35,11 @@ struct File {
     _version: u64,
     name: String,
     description: Option<String>,
-    solvent: String,
     charge_model: String,
     provenance: Provenance,
     globals: GlobalsFile,
-    #[serde(deserialize_with = "unique_elements")]
-    elements: BTreeMap<String, ElementFile>,
+    #[serde(deserialize_with = "unique_types")]
+    types: BTreeMap<String, TypeFile>,
 }
 
 #[derive(Deserialize)]
@@ -49,7 +47,8 @@ struct File {
 struct Provenance {
     #[serde(rename = "created")]
     _created: String,
-    method: String,
+    #[serde(rename = "method")]
+    _method: String,
     sources: Vec<String>,
     #[serde(rename = "parent")]
     _parent: Option<String>,
@@ -68,21 +67,17 @@ struct GlobalsFile {
     born_offset_nm: f64,
     probe_radius_nm: f64,
     sasa_smoothing_nm: f64,
-    lebedev_points: usize,
-    #[serde(default)]
     energy_shift_kj_per_mol: f64,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ElementFile {
+struct TypeFile {
     born_radius_nm: f64,
     descreening: f64,
     sasa_radius_nm: f64,
     surface_tension_kj_per_mol_nm2: f64,
-    hbond_strength_kj_per_mol_e2: f64,
-    #[serde(rename = "source")]
-    _source: Option<String>,
+    charge_surface_kj_per_mol_e2: f64,
 }
 
 /// Reads and checks a parameter file.
@@ -100,43 +95,28 @@ pub(super) fn parse(text: &str) -> Result<Set, AlpbParametersError> {
         });
     }
     let file: File = serde_json::from_str(text).map_err(invalid)?;
-    for (key, value) in [
-        ("name", &file.name),
-        ("solvent", &file.solvent),
-        ("charge_model", &file.charge_model),
-    ] {
+    for (key, value) in [("name", &file.name), ("charge_model", &file.charge_model)] {
         if value.trim().is_empty() {
             return Err(AlpbParametersError::EmptyText { key: key.into() });
         }
     }
     let globals = file.globals.check()?;
-    let elements = file
-        .elements
+    let types = file
+        .types
         .into_iter()
         .map(|(key, values)| {
-            let element = Element::from_symbol(&key)
-                .filter(|element| element.symbol() == key)
-                .ok_or_else(|| AlpbParametersError::InvalidElement {
-                    key: key.as_str().into(),
-                })?;
-            Ok((element.atomic_number(), values.check(&key, &globals)?))
+            let values = values.check(&key, &globals)?;
+            Ok((key, values))
         })
         .collect::<Result<_, AlpbParametersError>>()?;
-    let status = if file.provenance.method == "fit" {
-        AlpbSetStatus::Fitted
-    } else {
-        AlpbSetStatus::Unfitted
-    };
     Ok(Set {
         name: file.name,
         description: file.description,
-        solvent: file.solvent,
         charge_model: file.charge_model,
-        status,
         sources: file.provenance.sources,
         license: None,
         globals,
-        elements,
+        types,
     })
 }
 
@@ -150,13 +130,7 @@ impl GlobalsFile {
         within("obc[2]", gamma, 0.0, 100.0)?;
         // At most 2 sqrt(alpha gamma), so that descreening never shrinks a
         // Born radius.
-        within(
-            "obc[1]",
-            beta,
-            -100.0,
-            (2.0 * (alpha * gamma).sqrt()).min(100.0),
-        )?;
-        positive(|| "globals.p16_zeta".to_owned(), self.p16_zeta)?;
+        within("obc[1]", beta, -100.0, 2.0 * (alpha * gamma).sqrt())?;
         Ok(Globals {
             dielectric: within("solvent_dielectric", self.solvent_dielectric, 1.0, 1e4)?,
             alpha: within("alpb_alpha", self.alpb_alpha, 0.0, 10.0)?,
@@ -166,11 +140,6 @@ impl GlobalsFile {
             born_offset: within("born_offset_nm", self.born_offset_nm, 1e-4, 1.0)?,
             probe_radius: within("probe_radius_nm", self.probe_radius_nm, 0.0, 1.0)?,
             smoothing: within("sasa_smoothing_nm", self.sasa_smoothing_nm, 1e-3, 1.0)?,
-            grid: lebedev::grid(self.lebedev_points).ok_or(
-                AlpbParametersError::UnsupportedGrid {
-                    points: self.lebedev_points,
-                },
-            )?,
             shift: within(
                 "energy_shift_kj_per_mol",
                 self.energy_shift_kj_per_mol,
@@ -181,35 +150,38 @@ impl GlobalsFile {
     }
 }
 
-impl ElementFile {
+impl TypeFile {
     fn check(&self, key: &str, globals: &Globals) -> Result<AtomValues, AlpbParametersError> {
-        let name = |field: &str| format!("elements.{key}.{field}");
-        positive(|| name("sasa_radius_nm"), self.sasa_radius_nm)?;
+        let mut parts = key.split('.');
+        let element = parts.next().unwrap_or_default();
+        let named =
+            |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric());
+        if Element::from_symbol(element).is_none_or(|e| e.symbol() != element) || !parts.all(named)
+        {
+            return Err(AlpbParametersError::InvalidAtomType { key: key.into() });
+        }
+        let within = |field: &str, value, minimum, maximum| {
+            check(|| format!("types.{key}.{field}"), value, minimum, maximum)
+        };
+        let smallest_surface = (globals.smoothing + GAP - globals.probe_radius).max(0.0);
         Ok(AtomValues {
-            born_radius: check(
-                || name("born_radius_nm"),
+            born_radius: within(
+                "born_radius_nm",
                 self.born_radius_nm,
                 globals.born_offset + GAP,
                 1.0,
             )?,
-            descreening: check(|| name("descreening"), self.descreening, 0.0, 100.0)?,
-            // A sphere, the probe included, must exceed the switch's
-            // half-width.
-            surface_radius: check(
-                || name("sasa_radius_nm"),
-                self.sasa_radius_nm,
-                (globals.smoothing + GAP - globals.probe_radius).max(0.0),
-                1.0,
-            )?,
-            surface_tension: check(
-                || name("surface_tension_kj_per_mol_nm2"),
+            descreening: within("descreening", self.descreening, 0.0, 100.0)?,
+            surface_radius: within("sasa_radius_nm", self.sasa_radius_nm, smallest_surface, 1.0)?,
+            surface_tension: within(
+                "surface_tension_kj_per_mol_nm2",
                 self.surface_tension_kj_per_mol_nm2,
                 -1e3,
                 1e3,
             )?,
-            hydrogen_bond: check(
-                || name("hbond_strength_kj_per_mol_e2"),
-                self.hbond_strength_kj_per_mol_e2,
+            charge_surface: within(
+                "charge_surface_kj_per_mol_e2",
+                self.charge_surface_kj_per_mol_e2,
                 -1e4,
                 1e4,
             )?,
@@ -236,18 +208,6 @@ fn check(
     }
 }
 
-/// Nothing, if `value` exceeds 0.
-fn positive(key: impl FnOnce() -> String, value: f64) -> Result<(), AlpbParametersError> {
-    if value > 0.0 {
-        Ok(())
-    } else {
-        Err(AlpbParametersError::NotPositive {
-            key: key().into(),
-            value,
-        })
-    }
-}
-
 fn invalid(error: serde_json::Error) -> AlpbParametersError {
     AlpbParametersError::Invalid {
         line: error.line(),
@@ -256,30 +216,30 @@ fn invalid(error: serde_json::Error) -> AlpbParametersError {
     }
 }
 
-/// Reads the elements, rejecting a repeated one instead of keeping the last.
-fn unique_elements<'de, D: Deserializer<'de>>(
+/// Reads the types, rejecting a repeated one instead of keeping the last.
+fn unique_types<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<BTreeMap<String, ElementFile>, D::Error> {
-    struct Elements;
+) -> Result<BTreeMap<String, TypeFile>, D::Error> {
+    struct Types;
 
-    impl<'de> Visitor<'de> for Elements {
-        type Value = BTreeMap<String, ElementFile>;
+    impl<'de> Visitor<'de> for Types {
+        type Value = BTreeMap<String, TypeFile>;
 
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("an object of elements")
+            f.write_str("an object of atom types")
         }
 
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut elements = BTreeMap::new();
-            while let Some((key, values)) = map.next_entry::<String, ElementFile>()? {
-                if elements.contains_key(&key) {
-                    return Err(de::Error::custom(format_args!("repeated element {key:?}")));
+            let mut types = BTreeMap::new();
+            while let Some((key, values)) = map.next_entry::<String, TypeFile>()? {
+                if types.contains_key(&key) {
+                    return Err(de::Error::custom(format_args!("repeated type {key:?}")));
                 }
-                elements.insert(key, values);
+                types.insert(key, values);
             }
-            Ok(elements)
+            Ok(types)
         }
     }
 
-    deserializer.deserialize_map(Elements)
+    deserializer.deserialize_map(Types)
 }

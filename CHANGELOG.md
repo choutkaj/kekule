@@ -595,32 +595,15 @@ the main branch migrates by the table under "From the SampleSet API".
   that has charges. UFF with, for example, QEq or Gasteiger charges is then the
   caller's choice, validated against no reference: RDKit's UFF has no
   electrostatics.
-- The `kekule-alpb` crate: the ALPB implicit-solvent model of alpb-ff's spec
-  version 3, with generalized Born, shape, surface-tension, hydrogen-bond and
-  constant components, and parameters per element for water and the 24 other
-  solvents of xtb's ALPB model (`AlpbSolvent::all`; `AlpbSolvent::find` also
-  takes xtb's names, such as `ch2cl2` or `woctanol`).
-  `AlpbPotential::new(&charges, &parameters, options)` prepares a `Potential`
-  for checked `kekule::charges::PartialCharges`, to add to a force field in a
-  `Sum`; each atom takes the values of its element, an element without values
-  is an `AlpbError::MissingParameter` naming the atom, and
-  `evaluate_components` gives each component's gradient.
-  `AlpbParameters::bundled(AlpbChargeModel, solvent)` gives the bundled set of
-  a charge model (Ash NAGL or Gasteiger) and a solvent, or
-  `AlpbError::NoBundledSet`; `for_charges_in(&charges, solvent)` picks it for
-  given charges, and `ash()`, `gasteiger()` and `for_charges` give the water
-  sets. `from_json` and `from_file` read version 4 of the
-  `alpb-ff/parameters` format and reject version 3, whose values belonged to
-  atom types. Charges of another model than the parameters' are an
-  `AlpbError::ChargeModel`, unless `AlpbOptions::with_any_charge_model`
-  accepts them. The bundled sets are provisional: the 48 of the solvents
-  other than water are first fits, licensed CC BY 4.0 like their data
-  (SolProp, DISSOLVE, DISSOLVE2-ANIONS; four solvents are fitted to
-  GFN2-xTB/ALPB values), and the two water sets are unfitted placeholders
-  (`AlpbSetStatus::Unfitted`) from alpb-ff's literature starting set.
-  `AlpbParameters::license` gives each set's notice, and the crate's
-  `tools/install_parameters.py` installs new sets from alpb-ff. Energies and
-  gradients match alpb-ff's parity fixtures.
+- The `kekule-alpb` crate: the ALPB implicit-water model as a `Potential` to add
+  to a force field in a `Sum`. `AlpbPotential::new(&charges, &parameters,
+  options)` takes checked `kekule::charges::PartialCharges` and types atoms from
+  the molecular graph; `evaluate_components` gives each component's gradient.
+  `AlpbParameters::ash()` is fitted for the charges of the Ash NAGL model, and
+  `from_json` reads a set fitted for another one. Charges of another model than
+  the parameters' are an `AlpbError::ChargeModel`, unless
+  `AlpbOptions::with_any_charge_model` accepts them. The parameter set is licensed
+  CC BY-SA 4.0; `AlpbParameters::license` gives its notice.
 - `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in
   other crates, such as implicit solvent models.

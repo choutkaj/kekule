@@ -1,10 +1,9 @@
 use kekule::math::{Point3, Vector3};
 
 use super::{
-    Gradients, Model, Scratch, GENERALIZED_BORN, HYDROGEN_BOND, SHAPE, SHIFT, SURFACE_TENSION,
+    Gradients, Model, Scratch, CHARGE_SURFACE, GENERALIZED_BORN, SHAPE, SHIFT, SURFACE_TENSION,
     TERMS,
 };
-use crate::kernels::lebedev;
 use crate::kernels::test_support::{
     assert_gradients_close, assert_relative, cluster, numerical_gradient,
 };
@@ -21,7 +20,6 @@ fn globals() -> Globals {
         born_offset: 0.009,
         probe_radius: 0.14,
         smoothing: 0.03,
-        grid: lebedev::grid(194).unwrap(),
         shift: -2.5,
     }
 }
@@ -31,7 +29,7 @@ const ATOM: AtomValues = AtomValues {
     descreening: 0.8,
     surface_radius: 0.17,
     surface_tension: 2.259_36,
-    hydrogen_bond: -30.0,
+    charge_surface: -30.0,
 };
 
 fn energies(model: &Model, x: &[Point3]) -> [f64; TERMS] {
@@ -49,7 +47,7 @@ fn a_single_ion_matches_the_worked_example() {
     assert_relative(found[SURFACE_TENSION], 2.733_577_438_11, 1e-11);
     // The strength times q^2, times A / (4 pi P^2).
     let exposed = 1.0 + 0.03 * 0.03 / (5.0 * 0.31 * 0.31);
-    assert_relative(found[HYDROGEN_BOND], -30.0 * exposed, 1e-11);
+    assert_relative(found[CHARGE_SURFACE], -30.0 * exposed, 1e-11);
     assert_eq!(found[SHIFT], -2.5);
 }
 
@@ -86,7 +84,7 @@ fn every_terms_gradient_matches_finite_differences() {
         .map(|i| AtomValues {
             born_radius: 0.12 + 0.006 * i as f64,
             surface_tension: 3.0 - 0.4 * i as f64,
-            hydrogen_bond: -20.0 - i as f64,
+            charge_surface: -20.0 - i as f64,
             ..ATOM
         })
         .collect();
@@ -103,7 +101,7 @@ fn every_terms_gradient_matches_finite_differences() {
         .unwrap();
     assert_eq!(by_term, energies(&model, &x));
     assert_eq!(by_term, summed);
-    for term in [GENERALIZED_BORN, SHAPE, SURFACE_TENSION, HYDROGEN_BOND] {
+    for term in [GENERALIZED_BORN, SHAPE, SURFACE_TENSION, CHARGE_SURFACE] {
         let expected = numerical_gradient(&x, |x| energies(&model, x)[term]);
         assert_gradients_close(&terms[term], &expected, 1e-6);
     }
@@ -118,96 +116,4 @@ fn every_terms_gradient_matches_finite_differences() {
 fn no_atoms_have_only_the_shift() {
     let model = Model::new(Vec::new(), &[], &globals());
     assert_eq!(energies(&model, &[]), [0.0, 0.0, 0.0, 0.0, -2.5]);
-}
-
-/// The Born radii and areas of alpb-ff's parity fixtures, which the public
-/// API does not show; `tests/alpb_ff_fixtures.rs` compares the energies and
-/// gradients. Tolerances of alpb-ff's `MODEL.md` §10.3.
-#[test]
-fn born_radii_and_areas_match_the_alpb_ff_fixtures() {
-    use serde_json::Value;
-
-    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/alpb-ff");
-    let floats = |value: &Value| -> Vec<f64> {
-        let values = value.as_array().unwrap().iter();
-        values.map(|v| v.as_f64().unwrap()).collect()
-    };
-    let mut count = 0;
-    for entry in std::fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "json") {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap();
-        let fixture: Value = serde_json::from_str(&text).unwrap();
-        let (g, atoms) = (&fixture["globals"], &fixture["atoms"]);
-        let number = |key: &str| g[key].as_f64().unwrap();
-        let globals = Globals {
-            dielectric: number("solvent_dielectric"),
-            alpha: number("alpb_alpha"),
-            zeta: number("p16_zeta"),
-            obc: [number("obc_alpha"), number("obc_beta"), number("obc_gamma")],
-            born_scale: number("born_scale"),
-            born_offset: number("born_offset"),
-            probe_radius: number("probe_radius"),
-            smoothing: number("sasa_smoothing"),
-            grid: lebedev::grid(g["lebedev_points"].as_u64().unwrap() as usize).unwrap(),
-            shift: number("energy_shift"),
-        };
-        let column = |key: &str| floats(&atoms[key]);
-        let [born, descreening, surface, tension, hydrogen_bond] = [
-            "born_radius",
-            "descreening",
-            "sasa_radius",
-            "surface_tension",
-            "hbond_strength",
-        ]
-        .map(column);
-        let values: Vec<AtomValues> = (0..born.len())
-            .map(|i| AtomValues {
-                born_radius: born[i],
-                descreening: descreening[i],
-                surface_radius: surface[i],
-                surface_tension: tension[i],
-                hydrogen_bond: hydrogen_bond[i],
-            })
-            .collect();
-        let model = Model::new(column("charge"), &values, &globals);
-        for conformer in fixture["conformers"].as_array().unwrap() {
-            let x: Vec<Point3> = conformer["coordinates"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|p| {
-                    let p = floats(p);
-                    Point3::new(p[0], p[1], p[2])
-                })
-                .collect();
-            let expected = &conformer["expected"];
-            let mut state = crate::kernels::born::BornState::default();
-            crate::kernels::born::radii(&x, &model.born, false, &mut state).unwrap();
-            for (&found, b) in state.radii.iter().zip(floats(&expected["born_radii"])) {
-                assert!(
-                    (found - b).abs() <= 1e-12 * b.abs().max(0.1),
-                    "{path:?}: {found} {b}"
-                );
-            }
-            let spheres = crate::kernels::surface::Spheres {
-                radius: &model.sphere,
-                smoothing: model.smoothing,
-                grid: model.grid,
-            };
-            let sasa = floats(&expected["sasa"]);
-            let mut scratch = crate::kernels::surface::SurfaceScratch::default();
-            crate::kernels::surface::areas::<false>(&x, spheres, &mut scratch, |i, area, _| {
-                let b = sasa[i];
-                assert!(
-                    (area - b).abs() <= 1e-10 * b.abs().max(0.01),
-                    "{path:?}: {area} {b}"
-                );
-            });
-            count += 1;
-        }
-    }
-    assert_eq!(count, 20);
 }
