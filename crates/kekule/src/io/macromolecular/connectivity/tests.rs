@@ -312,9 +312,9 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
     ] {
         let text = two_branch_copies(&rows);
         let interpretation = interpret(&text);
-        let report = interpretation.report();
         let asym_of = |atom| {
-            report
+            interpretation
+                .provenance()
                 .instances()
                 .iter()
                 .flat_map(|instance| instance.atoms())
@@ -323,10 +323,10 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
                 .asym_id()
                 .to_owned()
         };
-        let mut actual = report
-            .instances()
+        let mut actual = interpretation
+            .report()
+            .bonds()
             .iter()
-            .flat_map(|instance| instance.bonds())
             .filter(|bond| *bond.evidence() == BondEvidence::BranchLink)
             .map(|bond| bond.atoms().map(asym_of))
             .collect::<Vec<_>>();
@@ -336,7 +336,8 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
             .map(|(left, right)| [left.to_string(), right.to_string()])
             .collect::<Vec<_>>();
         assert_eq!(actual, expected, "{rows}");
-        let actual_breaks = report
+        let actual_breaks = interpretation
+            .report()
             .issues()
             .iter()
             .filter(|issue| matches!(issue, StructureInterpretIssue::ChainBreak { .. }))
@@ -429,7 +430,7 @@ fn line_of(text: &str, needle: &str) -> usize {
 fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, BondEvidence)> {
     let name = |atom| {
         result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -440,9 +441,8 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     };
     result
         .report()
-        .instances()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .map(|bond| {
             let [a, b] = bond.atoms();
             let order = result
@@ -478,7 +478,7 @@ fn order_between(result: &StructureInterpretation, a: &str, b: &str) -> BondOrde
 /// Nonzero formal charges by atom name.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -637,16 +637,16 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
             assumed(&[("CYS", 1)]),
         ]
     );
-    let [record] = zinc.report().coordination() else {
+    let [record] = zinc.provenance().coordination() else {
         panic!("one coordination record");
     };
     let names = |result: &StructureInterpretation| {
-        let [record] = result.report().coordination() else {
+        let [record] = result.provenance().coordination() else {
             panic!("one coordination record");
         };
         record.atoms().map(|atom| {
             result
-                .report()
+                .provenance()
                 .instances()
                 .iter()
                 .flat_map(|instance| instance.atoms())
@@ -664,23 +664,23 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     );
     assert_eq!(zinc.report().applied_connections(), 1);
 
-    // Written with its report, the coordination is a `metalc` row again;
+    // Written with its provenance, the coordination is a `metalc` row again;
     // a record naming an atom the structure lacks is left out and reported.
-    let written = |report: &crate::macromolecular::StructureInterpretationReport| {
+    let written = |provenance: &crate::macromolecular::StructureProvenance| {
         crate::mmcif::write(
             [crate::mmcif::MmcifBlockSource::structure(zinc.structure())
-                .with_reports(std::slice::from_ref(report))],
+                .with_provenance(std::slice::from_ref(provenance))],
             Default::default(),
         )
         .unwrap()
     };
-    let (text, write_report) = written(zinc.report());
+    let (text, write_report) = written(zinc.provenance());
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert!(write_report.omissions().is_empty());
     let reread = interpret(&text);
     assert_eq!(reread.topology().instance_count(), 2);
     assert_eq!(names(&reread), ["SG", "ZN"]);
-    let mut dangling = zinc.report().clone();
+    let mut dangling = zinc.provenance().clone();
     let ion = dangling.coordination[0].atoms[1];
     dangling.coordination[0].atoms[1] =
         crate::topology::InstanceAtomId::new(ion.instance(), crate::molecule::AtomId::new(99));
@@ -694,7 +694,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     // A structure's own dative bond between residues is written as
     // coordination, which reads back as a record, and is reported so.
     let mut editor = zinc.structure().to_editor();
-    let [sulfur, ion] = zinc.report().coordination()[0]
+    let [sulfur, ion] = zinc.provenance().coordination()[0]
         .atoms()
         .map(|atom| editor.topology().atom_handle(atom).unwrap());
     editor.add_bond(sulfur, ion, BondOrder::Dative).unwrap();

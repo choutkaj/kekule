@@ -73,7 +73,7 @@ fn read_pdb(text: &str) -> StructureInterpretation {
 /// The formal charge of each named atom of `component`.
 fn charge(result: &StructureInterpretation, component: &str, name: &str) -> i8 {
     let atom = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())

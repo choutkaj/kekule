@@ -26,7 +26,7 @@ use super::types::{
     StructureInterpretation, StructureInterpretationReport, StructureSetInterpretOptions,
     StructureSetInterpretation,
 };
-use super::{interpret_source, stated_cell, AltLocResidue, StructureSource};
+use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
 use crate::io::mmcif::category::MmcifCategory;
 
 pub(crate) fn interpret_mmcif(
@@ -160,7 +160,7 @@ fn mmcif_source(
     strict_entity_metadata: bool,
     connectivity: &ConnectivityOptions,
     cancellation: Option<&Cancellation>,
-) -> Result<StructureSource, FormatError> {
+) -> Result<SourceContent, FormatError> {
     poll(cancellation)?;
     let entities = read_entity_types(block)?;
     let asym_entities = read_asym_entities(block)?;
@@ -198,7 +198,8 @@ fn mmcif_source(
     let polymer_entities =
         read_polymer_entities(block, &rows, connectivity.components().map(AsRef::as_ref))?;
     poll(cancellation)?;
-    Ok(StructureSource {
+    let (cell, space_group) = read_cell(block, &mut report.issues)?;
+    Ok(SourceContent {
         name: block.name().to_owned(),
         entity_definitions: entities.len(),
         conformations,
@@ -206,7 +207,8 @@ fn mmcif_source(
         polymer_order,
         connections,
         catalog,
-        cell: read_cell(block, &mut report.issues)?,
+        cell,
+        space_group,
         assemblies: read_mmcif_assemblies(block, &mut report.issues)?,
         issues: report.issues,
         polymer_entities,
@@ -215,13 +217,13 @@ fn mmcif_source(
 
 /// The periodic cell of the block's coordinates: `_cell` when it is a whole
 /// unit cell under [`stated_cell`]'s rule. Stated parameters that are not the
-/// cell are reported, not dropped.
+/// cell are reported, not dropped, with the space group that made them so.
 fn read_cell(
     block: &MmcifBlock,
     issues: &mut Vec<StructureInterpretIssue>,
-) -> Result<Option<PeriodicCell>, FormatError> {
+) -> Result<(Option<PeriodicCell>, Option<String>), FormatError> {
     let Some(table) = block.category("_cell")? else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let mut parameters = [None; 6];
     let mut stated = None;
@@ -256,7 +258,7 @@ fn read_cell(
     }
     // A `_cell` that states no lengths or angles omits nothing.
     let Some(mut location) = stated else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let mut space_groups = Vec::new();
     for tag in [
@@ -276,9 +278,11 @@ fn read_cell(
         .map(|(name, _)| name.as_str())
         .collect::<Vec<_>>();
     match stated_cell(parameters, &names) {
-        Ok(Ok(cell)) => Ok(Some(cell)),
+        Ok(Ok(cell)) => Ok((Some(cell), None)),
         Ok(Err(reason)) => {
+            let mut space_group = None;
             if let CellOmissionReason::SpaceGroup { name } = &reason {
+                space_group = Some(name.clone());
                 location = space_groups
                     .iter()
                     .find(|(candidate, _)| candidate == name)
@@ -286,7 +290,7 @@ fn read_cell(
                     .1;
             }
             issues.push(StructureInterpretIssue::CellOmitted { reason, location });
-            Ok(None)
+            Ok((None, space_group))
         }
         Err(error) => Err(row_error(
             &table,

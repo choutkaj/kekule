@@ -35,11 +35,11 @@ use super::connectivity::{within_bonding_distance, ConnectivityCatalog};
 use super::sequences::sequence_entities;
 use super::structure_set::{interpret_conformations, interpret_models};
 use super::types::{
-    ConnectionResolutionReason, ConnectivityOptions, EntityKind, NumberField,
+    CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, EntityKind, NumberField,
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
     StructureSetInterpretOptions, StructureSetInterpretation,
 };
-use super::{interpret_source, stated_cell, AltLocResidue, StructureSource};
+use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
 use crate::components::{ComponentLibrary, ComponentLinking};
 use crate::math::Point3;
 use crate::topology::{is_ion, is_water};
@@ -103,7 +103,7 @@ fn pdb_source(
     strict_entity_metadata: bool,
     connectivity: &ConnectivityOptions,
     cancellation: Option<&Cancellation>,
-) -> Result<StructureSource, FormatError> {
+) -> Result<SourceContent, FormatError> {
     if strict_entity_metadata {
         return Err(structure_error(
             DiagnosticKind::Inconsistent,
@@ -134,6 +134,7 @@ fn pdb_source(
         let next = polymer_order.len();
         polymer_order.entry(row.asym_id.clone()).or_insert(next);
     }
+    let mut space_group = None;
     let cell = match document.cryst1() {
         None => None,
         Some(record) => {
@@ -143,6 +144,9 @@ fn pdb_source(
             match stated_cell([a, b, c, alpha, beta, gamma], &space_groups) {
                 Ok(Ok(cell)) => Some(cell),
                 Ok(Err(reason)) => {
+                    if let CellOmissionReason::SpaceGroup { name } = &reason {
+                        space_group = Some(name.clone());
+                    }
                     issues.push(StructureInterpretIssue::CellOmitted {
                         reason,
                         location: record.location(),
@@ -164,7 +168,7 @@ fn pdb_source(
     let connections = connection_records(document)?;
     let assemblies = read_pdb_assemblies(document.biomolecules(), &mut issues);
     poll(cancellation)?;
-    Ok(StructureSource {
+    Ok(SourceContent {
         name: document.id_code().unwrap_or_default().to_owned(),
         entity_definitions: 0,
         rows,
@@ -173,6 +177,7 @@ fn pdb_source(
         connections,
         catalog: ConnectivityCatalog::new(connectivity).with_chain_lengths(chain_lengths),
         cell,
+        space_group,
         issues,
         polymer_entities,
         assemblies,

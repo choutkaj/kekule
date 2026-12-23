@@ -77,7 +77,7 @@ fn read_mmcif(text: &str) -> StructureInterpretation {
 fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, BondEvidence)> {
     let name = |atom| {
         result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -88,9 +88,8 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     };
     let mut bonds = result
         .report()
-        .instances()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .map(|bond| {
             let [a, b] = bond.atoms();
             let molecule = result.topology().instance(a.instance()).unwrap().molecule();
@@ -115,7 +114,7 @@ fn orders(result: &StructureInterpretation) -> Vec<(String, String, BondOrder)> 
 /// Nonzero formal charges by atom name, in instance order.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())

@@ -2,7 +2,7 @@
 //! 4, 5, and 6: every stored log weight, cluster, representative, order
 //! value, and tag is checked, and no truncation or corruption panics.
 
-use super::reports::{find, parts, read, report, resealed};
+use super::provenance::{find, parts, provenance, read, resealed};
 use crate::clustering::Clustering;
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::Point3;
@@ -214,15 +214,15 @@ fn stored_order_values_and_positions_are_finite() {
 }
 
 #[test]
-fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
+fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     let (_, mut set) = parts();
     set.set_order(Some(Order::Step(STEPS[..2].to_vec())))
         .unwrap();
     assert_eq!(set.len(), 2);
     assert_eq!(set.order(), Some(&Order::Step(STEPS[..2].to_vec())));
-    let reports = vec![report(false), report(false)];
+    let provenances = vec![provenance(false), provenance(false)];
     let bytes = native::write(
-        NativeSource::interpreted_structure_set(&set, &reports),
+        NativeSource::sourced_structure_set(&set, &provenances),
         NativeWriteOptions::default(),
     )
     .unwrap();
@@ -232,7 +232,7 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
     assert_eq!(plain[12], 4);
 
     // An empty column table follows the two steps, the absent sampling
-    // record's tag follows it, the reports flag ends the set record, and the
+    // record's tag follows it, the provenance flag ends the set record, and the
     // set chunk ends. The first geometry's chunk follows, its positions
     // first.
     let steps = find(&bytes, &STEPS[0].to_le_bytes());
@@ -240,7 +240,7 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
     assert_eq!(bytes[steps + 16..steps + 20], 2u32.to_le_bytes(), "rows");
     assert_eq!(bytes[steps + 20..steps + 24], 0u32.to_le_bytes(), "columns");
     assert_eq!(bytes[steps + 24], 0, "no sampling record");
-    assert_eq!((bytes[steps + 25], plain[steps + 25]), (1, 0), "reports");
+    assert_eq!((bytes[steps + 25], plain[steps + 25]), (1, 0), "provenance");
     assert_eq!(bytes[steps + 26..steps + 30], 0u32.to_le_bytes(), "the end");
     let flag = steps + 25;
     assert_eq!(bytes[..flag], plain[..flag]);
@@ -256,25 +256,25 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
         .flat_map(|value| value.to_le_bytes())
         .collect::<Vec<_>>();
     assert_eq!(bytes[geometry + 8..geometry + 32], stored);
-    // A description has no reports.
+    // A description has no provenance.
     let error = read(&patched(&bytes, geometry, b"GEXT")).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
     assert!(
         error
             .to_string()
-            .contains("A structure set description states reports."),
+            .contains("A structure set description states provenance."),
         "{error}"
     );
-    // A plain set does not take reports.
+    // A plain set does not take provenance.
     let mut unflagged = bytes.clone();
     unflagged[flag] = 0;
     let error = read(&resealed(unflagged)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Syntax, "{error}");
 
-    // A report fewer or more than the geometries.
-    let reported = &bytes[plain.len() - 8..bytes.len() - 8];
-    let one = &reported[..reported.len() / 2];
-    assert_eq!(one, &reported[one.len()..]);
+    // A record fewer or more than the geometries.
+    let stored_provenance = &bytes[plain.len() - 8..bytes.len() - 8];
+    let one = &stored_provenance[..stored_provenance.len() / 2];
+    assert_eq!(one, &stored_provenance[one.len()..]);
     let short = cut(&bytes, bytes.len() - 8 - one.len());
     assert_eq!(read(&short).unwrap_err().format(), Format::Native);
     let mut extra = bytes[..bytes.len() - 8].to_vec();
@@ -284,18 +284,18 @@ fn interpreted_structure_sets_store_their_geometries_and_one_report_each() {
 }
 
 #[test]
-fn an_empty_interpreted_structure_set_reads_back_interpreted() {
+fn an_empty_sourced_structure_set_reads_back_sourced() {
     let topology = crate::smiles::to_topology("O").unwrap();
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
     let bytes = native::write(
-        NativeSource::interpreted_structure_set(&set, &[]),
+        NativeSource::sourced_structure_set(&set, &[]),
         NativeWriteOptions::default(),
     )
     .unwrap();
     let decoded = read(&bytes).unwrap();
     assert!(
-        matches!(&decoded, NativeObject::StructureSetInterpretation(interpreted)
-            if interpreted.reports.is_empty() && interpreted.set.is_empty()),
+        matches!(&decoded, NativeObject::SourcedStructureSet(sourced)
+            if sourced.provenance.is_empty() && sourced.set.is_empty()),
         "{decoded:?}"
     );
     let plain = native::write(&set, NativeWriteOptions::default()).unwrap();

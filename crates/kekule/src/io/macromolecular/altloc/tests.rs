@@ -68,7 +68,7 @@ fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
     );
     assert_eq!(choices(&result), [vec!["A"]]);
     let atoms = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -244,7 +244,7 @@ fn mmcif_altloc_microheterogeneity_selects_one_component() {
     assert_eq!(choices(&result), [vec!["B"]]);
     assert_eq!(result.structure().atom_count(), 2);
     assert!(result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -477,7 +477,7 @@ fn mmcif_altloc_structure_set_rejects_changed_chemistry_and_keeps_single_plain_m
     );
     assert_eq!(interpreted.reports().len(), 1);
     assert!(interpreted.reports()[0].alternate_locations().is_empty());
-    assert_eq!(interpreted.reports()[0].selected_model(), Some("1"));
+    assert_eq!(interpreted.provenance()[0].selected_model(), Some("1"));
 }
 
 #[test]
@@ -520,9 +520,9 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         ["B", "A", "B"]
     );
     assert!(result
-        .reports()
+        .provenance()
         .iter()
-        .all(|report| report.selected_model() == Some("1")));
+        .all(|provenance| provenance.selected_model() == Some("1")));
     let block = source.blocks()[0]
         .interpret_conformations(&options)
         .unwrap();
@@ -645,7 +645,7 @@ fn mmcif_altloc_selection_does_not_change_first_source_model() {
     let result = source
         .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
         .unwrap();
-    assert_eq!(result.report().selected_model(), Some("7"));
+    assert_eq!(result.provenance().selected_model(), Some("7"));
     let other = source
         .interpret(
             StructureInterpretOptions::default()

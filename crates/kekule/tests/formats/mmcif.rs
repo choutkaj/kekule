@@ -110,6 +110,19 @@ fn mmcif_cell_is_the_structure_cell_only_for_a_whole_unit_cell() {
         let text = MINIMAL_MMCIF.replacen("data_demo\n", &format!("data_demo\n{header}"), 1);
         let (actual, actual_omissions) = orthorhombic_cell(&text);
         assert_eq!(actual_omissions, omissions, "{header}");
+        // The provenance states the space group that left the cell out.
+        let stated = omissions.iter().find_map(|issue| match issue {
+            StructureInterpretIssue::CellOmitted {
+                reason: CellOmissionReason::SpaceGroup { name },
+                ..
+            } => Some(name.as_str()),
+            _ => None,
+        });
+        let interpreted = mmcif::parse_str(&text, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        assert_eq!(interpreted.provenance().space_group(), stated, "{header}");
         match (actual, expected) {
             (Some(actual), Some(expected)) => {
                 for (actual, expected) in actual.into_iter().zip(expected) {
@@ -169,7 +182,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     let method_explicit = block.interpret(StructureInterpretOptions::default())?;
 
     assert_eq!(document.blocks().len(), 1);
-    assert_eq!(interpreted.report().block_name(), "demo");
+    assert_eq!(interpreted.provenance().block_name(), "demo");
     assert_eq!(block_interpreted.report(), interpreted.report());
     assert_eq!(method_default.report(), method_explicit.report());
     assert_eq!(
@@ -287,9 +300,9 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
             two_blocks.interpret(Default::default()).unwrap_err()
         )
     );
-    assert_eq!(interpreted.report().selected_model(), Some("1"));
-    assert_eq!(interpreted.report().instances().len(), 1);
-    let provenance = &interpreted.report().instances()[0];
+    assert_eq!(interpreted.provenance().selected_model(), Some("1"));
+    assert_eq!(interpreted.provenance().instances().len(), 1);
+    let provenance = &interpreted.provenance().instances()[0];
     assert_eq!(provenance.coordinate_model_id(), "1");
     assert_eq!(provenance.atoms().len(), 2);
     assert_eq!(provenance.atoms()[0].atom_name(), "C1");
@@ -304,7 +317,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     );
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_reports(std::slice::from_ref(interpreted.report()))],
+            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)?;
@@ -312,7 +325,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert!(mmcif::parse_str(&written, Default::default()).is_ok());
     let custom_written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_reports(std::slice::from_ref(interpreted.report()))],
+            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
         MmcifWriteOptions::default()
             .with_block_name("custom".to_owned())
             .unwrap(),
@@ -519,8 +532,12 @@ fn mmcif_connectivity_matches_an_independent_reference() {
                 "{case}"
             );
             assert_eq!(signs.0 + signs.1, charges.len(), "{case}");
-            assert!(interpreted.report().instances().iter().all(|instance| {
-                instance.bonds().len()
+            let mut bonds = std::collections::BTreeMap::<_, usize>::new();
+            for bond in interpreted.report().bonds() {
+                *bonds.entry(bond.atoms()[0].instance()).or_default() += 1;
+            }
+            assert!(interpreted.provenance().instances().iter().all(|instance| {
+                bonds.get(&instance.instance()).copied().unwrap_or(0)
                     == topology
                         .instance(instance.instance())
                         .unwrap()
@@ -568,30 +585,30 @@ fn mmcif_connectivity_matches_an_independent_reference() {
 
 /// The atom name and component of an interpreted atom.
 fn atom_label(
-    report: &kekule::macromolecular::StructureInterpretationReport,
+    provenance: &kekule::macromolecular::StructureProvenance,
     atom: kekule::topology::InstanceAtomId,
 ) -> (String, String) {
-    let provenance = report
+    let source = provenance
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
         .find(|candidate| candidate.atom() == atom)
         .expect("every interpreted atom has provenance");
     (
-        provenance.component_id().to_owned(),
-        provenance.atom_name().to_owned(),
+        source.component_id().to_owned(),
+        source.atom_name().to_owned(),
     )
 }
 
-/// The coordination records of a report as their partners' components and
+/// The coordination records of a source as their partners' components and
 /// atom names.
 fn coordination_labels(
-    report: &kekule::macromolecular::StructureInterpretationReport,
+    provenance: &kekule::macromolecular::StructureProvenance,
 ) -> Vec<[(String, String); 2]> {
-    report
+    provenance
         .coordination()
         .iter()
-        .map(|record| record.atoms().map(|atom| atom_label(report, atom)))
+        .map(|record| record.atoms().map(|atom| atom_label(provenance, atom)))
         .collect()
 }
 
@@ -608,7 +625,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let report = interpreted.report();
+    let provenance = interpreted.provenance();
     let expected = [
         [
             ("SER".to_owned(), "OG".to_owned()),
@@ -619,9 +636,9 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
             ("MG".to_owned(), "MG".to_owned()),
         ],
     ];
-    assert_eq!(coordination_labels(report), expected);
+    assert_eq!(coordination_labels(provenance), expected);
     assert_eq!(
-        report
+        provenance
             .coordination()
             .iter()
             .map(|record| (record.connection_id(), record.connection_type()))
@@ -633,7 +650,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     let mut structure = interpreted.structure().clone();
     structure.perceive().unwrap();
     let molecule_of = |component: &str| {
-        let instances = report
+        let instances = provenance
             .instances()
             .iter()
             .filter(|instance| {
@@ -684,7 +701,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(coordination_labels(reread.report()), expected);
+    assert_eq!(coordination_labels(reread.provenance()), expected);
     assert_eq!(
         reread.topology().instance_count(),
         interpreted.topology().instance_count()
@@ -716,10 +733,10 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let report = interpreted.report();
+    let provenance = interpreted.provenance();
     let topology = interpreted.topology();
     let component = |instance: kekule::topology::MoleculeInstanceId| {
-        report
+        provenance
             .instances()
             .iter()
             .find(|candidate| candidate.instance() == instance)
@@ -764,7 +781,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         .filter(|instance| component(instance.id()) == "HOH")
         .map(|instance| instance.id())
         .collect::<Vec<_>>();
-    for instance in report
+    for instance in provenance
         .instances()
         .iter()
         .filter(|instance| water_instances.contains(&instance.instance()))

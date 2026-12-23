@@ -190,7 +190,7 @@ fn has_issue(result: &StructureInterpretation, matches: impl Fn(&Issue) -> bool)
 fn charges(result: &StructureInterpretation) -> Vec<(String, String, i8)> {
     let topology = result.structure().topology();
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -224,7 +224,7 @@ fn hydrogens(result: &StructureInterpretation, asym: &str, name: &str) -> usize 
     let mut structure = result.structure().clone();
     structure.perceive().unwrap();
     let atom = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -247,9 +247,9 @@ fn bond(
     a: &str,
     b: &str,
 ) -> (BondOrder, BondEvidence) {
-    let report = result.report();
     let find = |name: &str| {
-        report
+        result
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -258,10 +258,10 @@ fn bond(
             .atom()
     };
     let (left, right) = (find(a), find(b));
-    let evidence = report
-        .instances()
+    let evidence = result
+        .report()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .find(|bond| bond.atoms() == [left, right] || bond.atoms() == [right, left])
         .unwrap_or_else(|| panic!("{a} and {b} are bonded"))
         .evidence()
@@ -360,7 +360,7 @@ fn terminal_hydrogen_names_keep_the_fixed_counts_a_writer_needs() {
         let mut structure = result.structure().clone();
         structure.perceive().unwrap();
         let atom = result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -785,7 +785,7 @@ fn state_at(
     let mut structure = result.structure().clone();
     structure.perceive().unwrap();
     let atom = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -1453,7 +1453,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
             let mut structure = result.structure().clone();
             structure.perceive().unwrap();
             let amines = result
-                .report()
+                .provenance()
                 .instances()
                 .iter()
                 .flat_map(|instance| instance.atoms())
@@ -1671,7 +1671,7 @@ fn a_lone_first_residue_takes_its_last_place_before_the_next_segment() {
         .interpret(Default::default())
         .unwrap();
     let places = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -1729,7 +1729,7 @@ fn pdb_state_at(result: &StructureInterpretation, number: i32, name: &str) -> (i
     structure.perceive().unwrap();
     let number = number.to_string();
     let atom = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -1900,7 +1900,7 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
         let mut structure = result.structure().clone();
         structure.perceive().unwrap();
         let amines = result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -2294,7 +2294,7 @@ fn a_capped_chain_ends_after_its_cap() {
     ] {
         let source = read_pdb(&capped_crambin(cap, atoms));
         let carbon = source
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -2353,7 +2353,7 @@ fn a_chain_without_its_first_residues_keeps_its_places() {
         + "\n";
     let places = |result: &StructureInterpretation| {
         result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -2520,7 +2520,7 @@ fn perceived_atoms(result: &StructureInterpretation) -> Vec<(String, i8, Option<
     structure.perceive().unwrap();
     let topology = structure.topology();
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())

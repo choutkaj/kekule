@@ -204,7 +204,7 @@ fn water(offset: f64) -> Vec<String> {
 fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, BondEvidence)> {
     let name = |atom| {
         result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -215,9 +215,8 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     };
     let mut bonds = result
         .report()
-        .instances()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .map(|bond| {
             let [a, b] = bond.atoms();
             let molecule = result.topology().instance(a.instance()).unwrap().molecule();
@@ -240,7 +239,7 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
 fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str, &str)> {
     let name = |atom| {
         result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -249,7 +248,7 @@ fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str, &str)> {
             .atom_name()
     };
     result
-        .report()
+        .provenance()
         .coordination()
         .iter()
         .map(|record| {
@@ -283,7 +282,7 @@ fn record_issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssu
 
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -567,6 +566,12 @@ fn cryst1_is_the_structure_cell_only_for_a_whole_unit_cell() {
             .filter(|issue| matches!(issue, StructureInterpretIssue::CellOmitted { .. }))
             .cloned()
             .collect::<Vec<_>>();
+        // The provenance states the space group that left the cell out.
+        let stated = match &omission {
+            Some(CellOmissionReason::SpaceGroup { name }) => Some(name.as_str()),
+            _ => None,
+        };
+        assert_eq!(interpreted.provenance().space_group(), stated, "{record:?}");
         let expected = omission
             .map(|reason| StructureInterpretIssue::CellOmitted {
                 reason,
@@ -629,7 +634,7 @@ fn ter_records_end_the_polymer_of_their_chain() {
     for lines in [terminated, unterminated] {
         let interpreted = interpret(&entry(&lines));
         let instances = interpreted
-            .report()
+            .provenance()
             .instances()
             .iter()
             .map(|instance| (instance.atoms().len(), instance.entity_kinds().to_vec()))
@@ -642,12 +647,12 @@ fn ter_records_end_the_polymer_of_their_chain() {
                 (1, vec![EntityKind::NonPolymer]),
             ]
         );
-        let report = interpreted.report();
+        let provenance = interpreted.provenance();
         assert_eq!(
             (
-                report.macromolecules(),
-                report.small_molecules(),
-                report.solvent_molecules()
+                provenance.macromolecules(),
+                provenance.small_molecules(),
+                provenance.solvent_molecules()
             ),
             (1, 2, 1)
         );
@@ -936,7 +941,7 @@ fn dative_bonds_between_residues_write_as_coordination() {
     assert_eq!(interpreted.topology().instance_count(), 2);
     let atom = |name: &str| {
         interpreted
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -991,8 +996,8 @@ fn coordinate_models_become_geometries() {
                 .with_model_selection(ModelSelection::Select("2".to_owned())),
         )
         .unwrap();
-    assert_eq!(second.report().selected_model(), Some("2"));
-    assert_eq!(second.report().ignored_coordinate_models(), ["1"]);
+    assert_eq!(second.provenance().selected_model(), Some("2"));
+    assert_eq!(second.provenance().ignored_coordinate_models(), ["1"]);
     assert_eq!(second.topology().atom_count(), 3);
     assert_eq!(second.topology().bond_count(), 2);
 
@@ -1022,9 +1027,9 @@ fn coordinate_models_become_geometries() {
         }
     }
     let models = set
-        .reports()
+        .provenance()
         .iter()
-        .map(|report| report.selected_model())
+        .map(|provenance| provenance.selected_model())
         .collect::<Vec<_>>();
     assert_eq!(models, [Some("1"), Some("2")]);
 }
@@ -1094,7 +1099,7 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
         assert_eq!(decision.residue(), &repeated);
         assert_eq!(decision.selected_labels(), [label]);
         let mut residues = interpreted
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -1180,7 +1185,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
     for (lines, kind, expected, peptide_bonds) in cases {
         let interpreted = interpret(&entry(&lines));
         let instances = interpreted
-            .report()
+            .provenance()
             .instances()
             .iter()
             .map(|instance| {
@@ -1263,10 +1268,10 @@ fn a_ter_record_ends_the_residue_it_follows() {
         );
     }
     let occurrences = set
-        .reports()
+        .provenance()
         .iter()
-        .map(|report| {
-            report
+        .map(|provenance| {
+            provenance
                 .instances()
                 .iter()
                 .flat_map(|instance| instance.atoms())
@@ -1299,7 +1304,7 @@ fn atom_names_imply_elements_without_element_columns() {
     ]);
     let interpreted = interpret(&text);
     let elements = interpreted
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -1337,7 +1342,7 @@ fn atom_names_imply_elements_without_element_columns() {
 /// Atom names, element symbols, and mass numbers, in instance order.
 fn isotopes(result: &StructureInterpretation) -> Vec<(String, &'static str, Option<u16>)> {
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -1469,7 +1474,7 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
     // Residues by component, label asym, author asym, entity, and kind.
     let residues = |result: &StructureInterpretation| {
         let mut atoms = result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -2193,9 +2198,8 @@ fn pdb_connectivity_matches_an_independent_reference() {
 fn bonds_with_evidence(result: &StructureInterpretation, evidence: &BondEvidence) -> usize {
     result
         .report()
-        .instances()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .filter(|bond| bond.evidence() == evidence)
         .count()
 }

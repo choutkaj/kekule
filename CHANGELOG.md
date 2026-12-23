@@ -156,8 +156,9 @@ the main branch migrates by the table under "From the SampleSet API".
   revision they would perceive, and `Topology::perceived()` perceives
   restored definitions again.
   `NativeWriteOptions::with_perception(false)` still stores valence.
-- Native files keep interpretation reports (`NativeSource::interpreted_structure`,
-  `NativeObject::into_interpretation`) and sets described without their
+- Native files keep a structure's provenance (`SourcedStructure`,
+  `SourcedStructureSet`, `NativeSource::sourced_structure`,
+  `NativeObject::into_sourced_structure`) and sets described without their
   geometries (`StructureSetDescription`).
 - Native weights and clustering records (`NativeKind::Weights`, `Clustering`;
   `NativeObject::into_weights`, `into_clustering`) store a set's weights and
@@ -205,8 +206,8 @@ the main branch migrates by the table under "From the SampleSet API".
   stereo.
 - `PdbWriteOptions::with_chain_ids(PdbChainIdPolicy::SegmentId)` writes chain
   identifiers of up to four characters as segment identifiers.
-- The PDB writer states reports' metal coordination as `LINK` records
-  (`PdbSource::with_reports`, `WriteOmission::Coordination`).
+- The PDB writer states metal coordination as `LINK` records
+  (`PdbSource::with_provenance`, `WriteOmission::Coordination`).
 - `diagnostics::Cancellation` (`from_flag`, `check`) cancels mmCIF and PDB
   interpretation (`with_cancellation`, `DiagnosticKind::Cancelled`) and
   perception (`perceive_with`, `PerceptionError::Cancelled`).
@@ -331,10 +332,10 @@ the main branch migrates by the table under "From the SampleSet API".
 - `sequence::align` aligns two chain sequences with affine gaps and free end
   gaps, by BLOSUM62 for two peptides and by match and mismatch otherwise
   (`SequenceAlignment`, `SequenceScoring`).
-- `StructureInterpretationReport::polymer_entities` lists mmCIF polymer
+- `StructureProvenance::polymer_entities` lists mmCIF polymer
   entities (`PolymerEntity`); `Component::one_letter_code` and `parent_ids`
   read the dictionary.
-- Biological assemblies: `StructureInterpretationReport::assemblies` reads
+- Biological assemblies: `StructureProvenance::assemblies` reads
   mmCIF and PDB assemblies (`macromolecular::Assembly`), and
   `Assembly::to_structure` builds one.
 - `diagnostics::ErrorChain` writes an error and its sources as one message;
@@ -645,6 +646,23 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** What a source states about a structure is
+  `macromolecular::StructureProvenance`, apart from the
+  `StructureInterpretationReport` of how reading it went.
+  - The provenance holds the block name, coordinate models, space group,
+    `instances`, `coordination`, `polymer_entities`, and `assemblies`:
+    `StructureInterpretation::provenance`, and
+    `StructureSetInterpretation::provenance` per geometry. The report keeps
+    the issues, alternate-location decisions, connection counts, and the
+    evidence of each bond, now `StructureInterpretationReport::bonds` instead
+    of `InstanceProvenance::bonds`.
+  - `into_parts` of both interpretations returns the provenance too, and
+    `into_sourced` drops the reports (`SourcedStructure`,
+    `SourcedStructureSet`).
+  - Writers take provenance: `MmcifBlockSource::with_provenance` replaces
+    `with_reports`, and `MmcifWriteErrorKind::ProvenanceCountMismatch`
+    `ReportCountMismatch`.
+  - Native files store the provenance and no report.
 - **Breaking:** Allenes and cumulenes have stereo
   ([stereo support](docs/stereo-support.md)). A cumulene with an odd number
   of double bonds (`C/C=C=C=C/C`) has E/Z, stored as a `DoubleBondStereo`
@@ -920,9 +938,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureEditor::append_structure` give identical molecules one definition;
   count instances, not definitions. An instance's hierarchy edits stay its own.
 - **Breaking:** Metal coordination between residues no longer joins molecules;
-  it is reported as `CoordinationProvenance` in
-  `StructureInterpretationReport::coordination`.
-- The mmCIF writer states a report's coordination as `metalc` rows, leaving
+  it is kept as `CoordinationProvenance` in
+  `StructureProvenance::coordination`.
+- The mmCIF writer states provenance's coordination as `metalc` rows, leaving
   out stale records (`WriteOmission::Coordination`, `CoordinationBonds`).
 - mmCIF interpretation treats an unstated `pdbx_metal_coordination_flag` as
   coordination when the component template flags the bond.
@@ -1290,7 +1308,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `DcdWriter::finalize`; `finish` and `TrajectoryWriter::flush`
   write the frame count.
 - **Breaking:** `MmcifWriteErrorKind::MissingAtomProvenance`; the mmCIF
-  writer writes atoms without provenance as it does without a report.
+  writer writes atoms without provenance as it does unsourced structures.
 
 ### Fixed
 
@@ -1335,8 +1353,8 @@ the main branch migrates by the table under "From the SampleSet API".
     writes `SEQRES` for a chain whose sequence has residues the model
     lacks or that a chain break opens inside, with the residues' names
     where known and `UNK` elsewhere. PDB
-    `SEQRES` chains are polymer entities of the report
-    (`StructureInterpretationReport::polymer_entities`).
+    `SEQRES` chains are polymer entities of the provenance
+    (`StructureProvenance::polymer_entities`).
   - The PDB writer writes `TER` after the last polymer residue of each
     hierarchy chain holding amino acids or nucleotides, so polymer chains
     that share a letter stay apart. A ligand bonded to the polymer, such as
@@ -1442,19 +1460,19 @@ the main branch migrates by the table under "From the SampleSet API".
 - The mmCIF writer gives a residue an edit added to a chain an asym of its
   own, as an instance of its kind: a sodium added to rubredoxin's iron asym
   is no longer written as part of the iron's asym and entity, and a ligand
-  added to a protein chain read from mmCIF no longer fails. With the source
-  report, an added residue or water of a source entity's component and
+  added to a protein chain read from mmCIF no longer fails. With the source's
+  provenance, an added residue or water of a source entity's component and
   chemistry is an instance of that entity, also outside the hierarchy.
-  Only the source's polymer takes the report's sequence; a peptide added to
+  Only the source's polymer takes the provenance's sequence; a peptide added to
   its chain is numbered by its own residues, not extended by the source's.
-- The mmCIF writer writes structures it failed on without their reports:
+- The mmCIF writer writes structures it failed on without their provenance:
   a residue of an amino acid that a chain break leaves alone stays in its
   polymer asym (7LPM), a saccharide of several residues is a branched
   entity (7X9L), and waters whose author numbers repeat in a chain take a
   second asym rather than failing with `DuplicateAtomIdentity`. A free
   residue that states a polymer's asym but no place in its sequence fails
   with `ConflictingAsymEntityClassifications` instead of joining it.
-- Without a report, the mmCIF writer makes only the monomers of a chain's
+- Without provenance, the mmCIF writer makes only the monomers of a chain's
   sequence polymer residues. A ligand bound to a polymer, as sotorasib to
   KRas (6OIM) or retinal to its opsin (6G7L), was written into the polymer
   asym without a `label_seq_id`; it is a non-polymer instance of its own.
@@ -1463,21 +1481,21 @@ the main branch migrates by the table under "From the SampleSet API".
   that a chain break splits, numbered by one `SEQRES` sequence, are one
   polymer asym. Partly modelled instances of one component, as 6G7L's
   seven monooleins read from PDB, are one entity rather than seven.
-- Without a report, the mmCIF writer no longer loses the links of a chain
+- Without provenance, the mmCIF writer no longer loses the links of a chain
   whose monomers no residue class names. Residues that state their places
   and bond each other are polymer residues in a molecule of any class, so
   the D-peptide of 7B3K and the modified DNA strand of 1K1H are polymers.
   They were non-polymer asyms, and their peptide and phosphodiester bonds
   did not read back. Only polymer rows state a `label_seq_id`, and every
   bond between residues of other entities is written.
-- With a PDB reader's report, the mmCIF writer writes a glycan as a
-  branched entity, as it does without the report, rather than a
+- With a PDB reader's provenance, the mmCIF writer writes a glycan as a
+  branched entity, as it does without it, rather than a
   non-polymer entity per saccharide (7UKO, 7X9L).
 - The mmCIF writer writes a structure an edit added atoms to with its
-  followed report (`follow_edit`, `follow_append`), instead of failing. Atoms
+  followed provenance (`follow_edit`, `follow_append`), instead of failing. Atoms
   without provenance, such as added hydrogens, join their residues' rows, and
-  a residue or molecule of such atoms alone is written as without a report.
-  The report's coordination and entities still apply, so hydrogens added to
+  a residue or molecule of such atoms alone is written as without provenance.
+  The provenance's coordination and entities still apply, so hydrogens added to
   rubredoxin keep its four `metalc` rows.
 - A double or triple bond the source states between aromatic atoms is their
   pi bond: `c1=cc=cc=c1`, `c1=ccccc1`, and a Molfile ring of bond types 2
@@ -1651,11 +1669,11 @@ the main branch migrates by the table under "From the SampleSet API".
   sites' chain identifiers, so writers name the chain as it is.
   `StructureAppendReport::colliding_chains` lists appended chains whose
   identifiers the draft already has.
-- Writers state a report's coordination for the atoms that carry its
+- Writers state provenance's coordination for the atoms that carry its
   partners' identity, chain and residue occurrence included, instead of the
   atoms that took the recorded IDs after an edit, so segments that share
-  residue numbers keep it. `StructureInterpretationReport::follow_edit`
-  re-keys a report through an edit, and `follow_append` through an append.
+  residue numbers keep it. `StructureProvenance::follow_edit`
+  re-keys provenance through an edit, and `follow_append` through an append.
 - Assembly disulfides skip sulfurs within bonding distance of a transition or
   post-transition metal.
 - A PDB atom without an element symbol takes its element from the template

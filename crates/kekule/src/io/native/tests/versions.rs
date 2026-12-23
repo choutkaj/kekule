@@ -1,6 +1,6 @@
 //! The newest fixture generation covers every header kind.
 
-use super::reports::newest_generation;
+use super::provenance::newest_generation;
 use crate::io::native::NativeKind;
 
 #[test]

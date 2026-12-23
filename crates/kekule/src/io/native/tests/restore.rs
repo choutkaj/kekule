@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use super::reports::{find, read, resealed};
+use super::provenance::{find, read, resealed};
 use crate::diagnostics::DiagnosticKind;
 use crate::io::native::restore::{self, DefinitionParts, MoleculeParts, TopologyParts, Violation};
 use crate::molecule::{

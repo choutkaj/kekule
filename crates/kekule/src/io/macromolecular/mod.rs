@@ -58,8 +58,9 @@ pub use types::{
     AssemblyOmissionReason, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
     EntityKind, EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField,
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    SourcedStructure, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
+    StructureSetInterpretOptions, StructureSetInterpretation,
 };
 
 /// The cell PDB records for structures without a crystal lattice, such as
@@ -103,8 +104,8 @@ fn stated_cell(
 
 /// Everything interpretation reads from one source, an mmCIF data block or a
 /// PDB entry, typed once before any coordinate model or alternative is chosen.
-struct StructureSource {
-    /// The data block name or PDB entry code, for the report.
+struct SourceContent {
+    /// The data block name or PDB entry code.
     name: String,
     entity_definitions: usize,
     rows: Vec<AtomRow>,
@@ -116,6 +117,8 @@ struct StructureSource {
     catalog: ConnectivityCatalog,
     /// The periodic cell of every coordinate model, if the source has one.
     cell: Option<PeriodicCell>,
+    /// The space group whose asymmetric unit the coordinates are.
+    space_group: Option<String>,
     /// Issues found while reading the source.
     issues: Vec<StructureInterpretIssue>,
     /// The polymer entities the source states, not yet placed in a structure.
@@ -125,7 +128,7 @@ struct StructureSource {
 }
 
 fn interpret_source(
-    source: StructureSource,
+    source: SourceContent,
     options: &StructureInterpretOptions,
 ) -> Result<StructureInterpretation, FormatError> {
     let mut prepared = PreparedSource::new(
@@ -165,6 +168,7 @@ struct ModelRows {
 struct PreparedSource {
     models: BTreeMap<String, ModelRows>,
     model_sizes: Vec<(String, usize)>,
+    provenance: StructureProvenance,
     report: StructureInterpretationReport,
     polymer_order: BTreeMap<String, usize>,
     connections: Vec<ConnectionRecord>,
@@ -176,11 +180,11 @@ struct PreparedSource {
 
 impl PreparedSource {
     fn new(
-        source: StructureSource,
+        source: SourceContent,
         altloc_policy: &AltLocPolicy,
         cancellation: Option<Cancellation>,
     ) -> Result<Self, FormatError> {
-        let StructureSource {
+        let SourceContent {
             name,
             entity_definitions,
             rows,
@@ -189,15 +193,13 @@ impl PreparedSource {
             connections,
             catalog,
             cell,
+            space_group,
             issues,
             polymer_entities,
             assemblies,
         } = source;
         let mut report = StructureInterpretationReport {
-            block_name: name,
-            entity_definitions,
             issues,
-            assemblies,
             ..StructureInterpretationReport::default()
         };
         // Alternate-location validation still covers the complete source,
@@ -259,10 +261,18 @@ impl PreparedSource {
             .into_iter()
             .zip(model_rows)
             .collect::<BTreeMap<_, _>>();
-        report.coordinate_models = model_sizes.len();
+        let provenance = StructureProvenance {
+            block_name: name,
+            entity_definitions,
+            coordinate_models: model_sizes.len(),
+            space_group,
+            assemblies,
+            ..StructureProvenance::default()
+        };
         Ok(Self {
             models,
             model_sizes,
+            provenance,
             report,
             polymer_order,
             connections,
@@ -297,8 +307,9 @@ impl PreparedSource {
                 ),
             ));
         }
+        let mut provenance = self.provenance.clone();
+        provenance.selected_model = Some(model_id.to_owned());
         let mut report = self.report.clone();
-        report.selected_model = Some(model_id.to_owned());
         report
             .alternate_locations
             .retain(|choice| choice.residue.model_id == model_id);
@@ -317,7 +328,7 @@ impl PreparedSource {
         });
         for (ignored, count) in &self.model_sizes {
             if ignored != model_id {
-                report.ignored_coordinate_models.push(ignored.clone());
+                provenance.ignored_coordinate_models.push(ignored.clone());
                 report
                     .issues
                     .push(StructureInterpretIssue::CoordinateModelIgnored {
@@ -326,17 +337,8 @@ impl PreparedSource {
                     });
             }
         }
-        publish_structure(
-            &self.connections,
-            rows,
-            &self.polymer_order,
-            &self.catalog,
-            self.cell,
-            report,
-            self.cancellation.as_ref(),
-        )
-        .map(|mut interpretation| {
-            interpretation.report.polymer_entities = sequences::place_polymer_entities(
+        publish_structure(self, rows, provenance, report).map(|mut interpretation| {
+            interpretation.provenance.polymer_entities = sequences::place_polymer_entities(
                 &self.polymer_entities,
                 interpretation.structure.topology(),
             );
@@ -409,20 +411,27 @@ fn omit_unobserved_hydrogens(
     selected
 }
 
+/// Builds the structure of one coordinate model's `rows`, which are taken
+/// out of `source`, and completes its provenance and report.
 fn publish_structure(
-    connections: &[ConnectionRecord],
+    source: &PreparedSource,
     rows: ModelRows,
-    polymer_asym_order: &BTreeMap<String, usize>,
-    catalog: &ConnectivityCatalog,
-    cell: Option<PeriodicCell>,
+    mut provenance: StructureProvenance,
     mut report: StructureInterpretationReport,
-    cancellation: Option<&Cancellation>,
 ) -> Result<StructureInterpretation, FormatError> {
+    let PreparedSource {
+        polymer_order: polymer_asym_order,
+        connections,
+        catalog,
+        cell,
+        ..
+    } = source;
+    let cancellation = source.cancellation.as_ref();
     let ModelRows {
         all: rows,
         selected,
     } = rows;
-    let selected_model = report
+    let selected_model = provenance
         .selected_model
         .as_deref()
         .expect("selected model is recorded")
@@ -514,21 +523,22 @@ fn publish_structure(
                 .add_instance(definition, &built.positions)
                 .map_err(graph_error)?;
             poll(cancellation)?;
-            let (provenance, atom_data) = built.provenance.qualify(id);
-            report.instances.push(provenance);
+            let (instance, bonds, atom_data) = built.provenance.qualify(id);
+            provenance.instances.push(instance);
+            report.bonds.extend(bonds);
             qualified_atom_data.extend(atom_data);
         }
     }
     poll(cancellation)?;
     if !coordination.is_empty() {
-        let atoms = report
+        let atoms = provenance
             .instances
             .iter()
             .flat_map(|instance| instance.atoms.iter())
             .filter(|atom| coordinated.contains_key(&atom.source_order))
             .map(|atom| (atom.source_order, atom.atom))
             .collect::<HashMap<_, _>>();
-        report.coordination = coordination
+        provenance.coordination = coordination
             .into_iter()
             .map(|record| CoordinationProvenance {
                 atoms: record.rows.map(|row| {
@@ -545,7 +555,7 @@ fn publish_structure(
     poll(cancellation)?;
     // Dense atom order follows the selected atom-site rows, so coordinate
     // files in this row order address the same atoms.
-    let mut rows = report
+    let mut rows = provenance
         .instances
         .iter()
         .flat_map(|instance| instance.atoms.iter())
@@ -557,11 +567,11 @@ fn publish_structure(
         .map_err(graph_error)?;
     poll(cancellation)?;
     *builder.topology_mut().hierarchy_mut() =
-        build_topology_hierarchy(&report.instances, polymer_asym_order, cancellation)?;
+        build_topology_hierarchy(&provenance.instances, polymer_asym_order, cancellation)?;
     poll(cancellation)?;
     let mut structure = builder.build().map_err(graph_error)?;
     poll(cancellation)?;
-    structure.geometry_mut().set_cell(cell);
+    structure.geometry_mut().set_cell(*cell);
     let mut occupancies = vec![None; structure.atom_count()];
     let mut b_factors = vec![None; structure.atom_count()];
     let b_factor_scale = SQUARE_ANGSTROM
@@ -589,8 +599,11 @@ fn publish_structure(
             SQUARE_NANOMETER,
         )))
         .map_err(graph_error)?;
-    report.count_instances();
-    Ok(StructureInterpretation { structure, report })
+    Ok(StructureInterpretation {
+        structure,
+        provenance,
+        report,
+    })
 }
 
 #[cfg(test)]

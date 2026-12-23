@@ -26,8 +26,8 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
             actual.structure().positions()
         );
         assert_eq!(actual.structure().atom_count(), 1);
-        assert_eq!(actual.report().entity_definitions(), 1);
-        assert_eq!(actual.report().solvent_molecules(), 1);
+        assert_eq!(actual.provenance().entity_definitions(), 1);
+        assert_eq!(actual.provenance().solvent_molecules(), 1);
         assert_eq!(actual.structure().topology().residues().count(), 1);
     }
     let interpreted = scalar.interpret_structure_set(Default::default()).unwrap();
@@ -37,7 +37,7 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
         [vec![("O", [1.0, 2.0, 3.0])]]
     );
     assert_eq!(interpreted.reports().len(), 1);
-    assert_eq!(interpreted.reports()[0].solvent_molecules(), 1);
+    assert_eq!(interpreted.provenance()[0].solvent_molecules(), 1);
     assert_eq!(interpreted.structure_set().len(), 1);
     assert!(interpreted.topology().same_layout(expected.topology()));
     assert_eq!(

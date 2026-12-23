@@ -4,8 +4,8 @@
 //! - `SEQRES` for chains whose sequence has residues the structure lacks
 //!   or that a chain break opens inside, with the residues' names where the source's entity gives them and
 //!   `UNK` elsewhere;
-//! - `LINK` for the metal coordination of interpretation reports, when the
-//!   source has them ([`PdbSource::with_reports`]);
+//! - `LINK` for the metal coordination the source's provenance states, when the
+//!   source has them ([`PdbSource::with_provenance`]);
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set, none
 //!   for a single structure;
@@ -44,8 +44,8 @@ use crate::io::macromolecular::pdb::{
     linking_role, polymer_linking, polymer_template, segment_starts, Segment,
 };
 use crate::io::macromolecular::{
-    is_metal, Signed, StructureInterpretation, StructureInterpretationReport,
-    StructureSetInterpretation,
+    is_metal, Signed, SourcedStructure, SourcedStructureSet, StructureInterpretation,
+    StructureProvenance, StructureSetInterpretation,
 };
 use crate::io::mmcif::write::{bond_order_name, cell_values};
 use crate::io::write_policy::{
@@ -427,19 +427,21 @@ pub enum PdbWriteErrorKind {
     },
     /// The structure set has no geometries.
     EmptyStructureSet,
-    /// The number of interpretation reports does not match the number of
+    /// The number of provenance records does not match the number of
     /// structures: one for a structure, one per geometry or item.
-    ReportCountMismatch(LengthMismatch),
+    ProvenanceCountMismatch(LengthMismatch),
 }
 
 impl PdbWriteErrorKind {
     /// The diagnostic kind of a write error with this detail:
     /// [`DiagnosticKind::Inconsistent`] for an empty structure set and for
-    /// reports that do not match the structures, and
+    /// provenance that does not match the structures, and
     /// [`DiagnosticKind::Unsupported`] otherwise.
     pub const fn kind(&self) -> DiagnosticKind {
         match self {
-            Self::EmptyStructureSet | Self::ReportCountMismatch(_) => DiagnosticKind::Inconsistent,
+            Self::EmptyStructureSet | Self::ProvenanceCountMismatch(_) => {
+                DiagnosticKind::Inconsistent
+            }
             _ => DiagnosticKind::Unsupported,
         }
     }
@@ -553,7 +555,7 @@ impl fmt::Display for PdbWriteErrorKind {
                 f.write_str(&unrepresentable_state("PDB", *field, Some(*geometry)))
             }
             Self::EmptyStructureSet => f.write_str("The structure set has no geometries."),
-            Self::ReportCountMismatch(error) => error.fmt(f),
+            Self::ProvenanceCountMismatch(error) => error.fmt(f),
         }
     }
 }
@@ -564,18 +566,19 @@ fn fail(issue: PdbWriteErrorKind) -> FormatError {
 }
 
 /// One PDB entry to write: a structure or a structure set, and the
-/// interpretation reports whose metal coordination it states.
+/// provenance whose metal coordination it states.
 ///
 /// Convert from `&Structure`, `&StructureSet`, [`GeometryView`],
-/// `&StructureInterpretation`, or `&StructureSetInterpretation`;
-/// interpretations keep their source reports. [`Self::structure`] accepts
+/// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
+/// or `&StructureSetInterpretation`; all but the first three keep their
+/// source's provenance. [`Self::structure`] accepts
 /// any borrowed structure view, such as a geometry of a structure set or a
 /// trajectory frame, whose own state fails to write unless the write
 /// options omit it.
 #[derive(Debug, Clone, Copy)]
 pub struct PdbSource<'a> {
     content: Content<'a>,
-    reports: Option<&'a [StructureInterpretationReport]>,
+    provenance: Option<&'a [StructureProvenance]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -589,7 +592,7 @@ impl<'a> PdbSource<'a> {
     pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
         Self {
             content: Content::Structure(structure.as_structure_view()),
-            reports: None,
+            provenance: None,
         }
     }
 
@@ -599,26 +602,26 @@ impl<'a> PdbSource<'a> {
     pub fn structure_set(set: &'a StructureSet) -> Self {
         Self {
             content: Content::StructureSet(set),
-            reports: None,
+            provenance: None,
         }
     }
 
-    /// States the metal coordination of interpretation reports as `LINK`
-    /// records: one report for a structure, one per geometry for a structure
+    /// States the metal coordination of the source's provenance as `LINK`
+    /// records: one record of it for a structure, one per geometry for a structure
     /// set. Coordination between residues is no bond of the
-    /// structure, so without reports the entry has no `LINK` records.
+    /// structure, so without provenance the entry has no `LINK` records.
     ///
     /// Each record names both partners as their atom records do, with blank
     /// alternate locations, the identity symmetry operator `1555`, and the
     /// partners' distance in the first structure. `LINK` records belong to
     /// the entry rather than to a model, so a structure set states the
-    /// coordination every report states. Each pair of atoms is stated once.
+    /// coordination every provenance states. Each pair of atoms is stated once.
     /// A record is left out and counted as [`WriteOmission::Coordination`]
     /// when:
-    /// - the structure no longer matches the report: a partner is missing,
+    /// - the structure no longer matches the provenance: a partner is missing,
     ///   or its atom site has other names or another component than the
-    ///   report recorded;
-    /// - another report of the structure set does not state it;
+    ///   provenance recorded;
+    /// - another provenance of the structure set does not state it;
     /// - a partner's chain is written as a segment identifier, which the
     ///   `LINK` chain column cannot hold;
     /// - the partners are not one metal and one non-metal, such as two metal
@@ -628,8 +631,8 @@ impl<'a> PdbSource<'a> {
     ///   chain or insertion code in a `LINK` for any, so residue `10` also
     ///   names residue `10A`.
     #[must_use]
-    pub fn with_reports(mut self, reports: &'a [StructureInterpretationReport]) -> Self {
-        self.reports = Some(reports);
+    pub fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
+        self.provenance = Some(provenance);
         self
     }
 }
@@ -650,21 +653,35 @@ impl<'a, R: ?Sized> From<GeometryView<'a, R>> for PdbSource<'a> {
     fn from(geometry: GeometryView<'a, R>) -> Self {
         Self {
             content: Content::Structure(geometry.as_structure_view()),
-            reports: None,
+            provenance: None,
         }
+    }
+}
+
+impl<'a> From<&'a SourcedStructureSet> for PdbSource<'a> {
+    fn from(sourced: &'a SourcedStructureSet) -> Self {
+        Self::structure_set(sourced.structure_set()).with_provenance(sourced.provenance())
+    }
+}
+
+impl<'a> From<&'a SourcedStructure> for PdbSource<'a> {
+    fn from(sourced: &'a SourcedStructure) -> Self {
+        Self::structure(sourced.structure())
+            .with_provenance(std::slice::from_ref(sourced.provenance()))
     }
 }
 
 impl<'a> From<&'a StructureSetInterpretation> for PdbSource<'a> {
     fn from(interpretation: &'a StructureSetInterpretation) -> Self {
-        Self::structure_set(interpretation.structure_set()).with_reports(interpretation.reports())
+        Self::structure_set(interpretation.structure_set())
+            .with_provenance(interpretation.provenance())
     }
 }
 
 impl<'a> From<&'a StructureInterpretation> for PdbSource<'a> {
     fn from(interpretation: &'a StructureInterpretation) -> Self {
         Self::structure(interpretation.structure())
-            .with_reports(std::slice::from_ref(interpretation.report()))
+            .with_provenance(std::slice::from_ref(interpretation.provenance()))
     }
 }
 
@@ -728,20 +745,20 @@ pub(crate) fn write_pdb_to<'a>(
         .collect::<Vec<_>>();
     let mut plan = Plan::new(views[0].topology(), &positions, &options, &mut omissions)?;
 
-    let links = match source.reports {
-        Some(reports) if reports.len() != views.len() => {
-            return Err(fail(PdbWriteErrorKind::ReportCountMismatch(
-                LengthMismatch::new(Countable::Report, views.len(), reports.len()),
+    let links = match source.provenance {
+        Some(provenance) if provenance.len() != views.len() => {
+            return Err(fail(PdbWriteErrorKind::ProvenanceCountMismatch(
+                LengthMismatch::new(Countable::Provenance, views.len(), provenance.len()),
             )));
         }
-        Some(reports) => plan.links(&views, reports, &mut omissions),
+        Some(provenance) => plan.links(&views, provenance, &mut omissions),
         None => Vec::new(),
     };
     plan.check_reader(
         views[0],
         &positions,
         &links,
-        source.reports.and_then(<[_]>::first),
+        source.provenance.and_then(<[_]>::first),
         &options,
         &mut omissions,
     )?;
@@ -1445,13 +1462,13 @@ impl<'o> Plan<'o> {
         Ok(())
     }
 
-    /// The coordination of the reports that the entry states, as pairs of
-    /// dense indices in the first report's record order; see
-    /// [`PdbSource::with_reports`] for what is left out.
+    /// The coordination of the provenance that the entry states, as pairs of
+    /// dense indices in the first one's record order; see
+    /// [`PdbSource::with_provenance`] for what is left out.
     fn links(
         &self,
         views: &[StructureView<'_>],
-        reports: &[StructureInterpretationReport],
+        provenance: &[StructureProvenance],
         omissions: &mut Omissions,
     ) -> Vec<[usize; 2]> {
         let pair = |[left, right]: [InstanceAtomId; 2]| {
@@ -1461,15 +1478,15 @@ impl<'o> Plan<'o> {
                 [right, left]
             }
         };
-        let stated = reports
+        let stated = provenance
             .iter()
-            .flat_map(|report| report.coordination())
+            .flat_map(StructureProvenance::coordination)
             .map(|record| pair(record.atoms()))
             .collect::<BTreeSet<_>>();
         let mut matched = views
             .iter()
-            .zip(reports)
-            .map(|(view, report)| report.coordination_in(view.topology()).records);
+            .zip(provenance)
+            .map(|(view, provenance)| provenance.coordination_in(view.topology()).records);
         let first = matched.next().unwrap_or_default();
         let others = matched
             .map(|records| records.into_iter().map(pair).collect::<BTreeSet<_>>())
@@ -1887,18 +1904,18 @@ fn templated_residues<'c>(
         .collect()
 }
 
-/// The residue names of the polymer sequence `report` gives the chain of a
+/// The residue names of the polymer sequence `provenance` gives the chain of a
 /// residue, by place.
-fn report_sequence<'r>(
+fn source_sequence<'r>(
     topology: &Topology,
-    report: Option<&'r StructureInterpretationReport>,
+    provenance: Option<&'r StructureProvenance>,
     residue: &ResidueKey,
 ) -> Option<BTreeMap<i32, &'r str>> {
     let ResidueKey::Hierarchy(residue) = residue else {
         return None;
     };
     let chain = topology.hierarchy().residue_chain(*residue);
-    let entity = report?.polymer_entities().iter().find(|entity| {
+    let entity = provenance?.polymer_entities().iter().find(|entity| {
         entity
             .instances()
             .iter()
@@ -1996,7 +2013,7 @@ impl<'o> Plan<'o> {
     /// sequence (`label_seq_id`) leave residues out, or when a residue's
     /// linking atom has the fixed hydrogens of a gap: at the chain's first
     /// or last polymer residue, or at a chain break inside it. They name
-    /// the modelled residues, the residues `report`'s sequence names
+    /// the modelled residues, the residues `provenance`'s sequence names
     /// elsewhere, and `UNK` where none is known, or wherever names a reader
     /// could align elsewhere. Readers key `SEQRES` by chain letter, so a
     /// letter that several chains share gets none. Without
@@ -2008,7 +2025,7 @@ impl<'o> Plan<'o> {
         view: StructureView<'_>,
         structures: &[Vec<Option<Point3>>],
         links: &[[usize; 2]],
-        report: Option<&StructureInterpretationReport>,
+        provenance: Option<&StructureProvenance>,
         options: &PdbWriteOptions,
         omissions: &mut Omissions,
     ) -> Result<(), FormatError> {
@@ -2188,7 +2205,7 @@ impl<'o> Plan<'o> {
                 .filter(|places| places.windows(2).all(|pair| pair[0] < pair[1]));
             let known = labelled
                 .as_ref()
-                .and_then(|_| report_sequence(topology, report, residues[0].0))
+                .and_then(|_| source_sequence(topology, provenance, residues[0].0))
                 .unwrap_or_default();
             let mut places = labelled.unwrap_or_else(|| (1..).take(residues.len()).collect());
             let edge = |at: usize| templated_of.get(residues[at].0).copied();

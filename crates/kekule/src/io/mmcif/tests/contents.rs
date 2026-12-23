@@ -2,7 +2,7 @@ use crate::diagnostics::{FormatErrorDetail, GeometryField};
 use crate::io::{UnrepresentablePolicy, WriteOmission};
 use crate::macromolecular::{
     self, AltLocPolicy, EntityKind, InstanceProvenance, ModelSelection, StructureInterpretOptions,
-    StructureInterpretationReport,
+    StructureProvenance,
 };
 use crate::math::Point3;
 use crate::mmcif::{
@@ -347,7 +347,7 @@ fn connection_atom(
     insertion_code: Option<&str>,
 ) -> crate::topology::InstanceAtomId {
     interpretation
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -468,8 +468,8 @@ fn sibling_blocks_are_interpreted_independently() {
         .interpret(Default::default())
         .expect("second block interprets");
 
-    assert_eq!(first.report().block_name(), "FIRST");
-    assert_eq!(second.report().block_name(), "SECOND");
+    assert_eq!(first.provenance().block_name(), "FIRST");
+    assert_eq!(second.provenance().block_name(), "SECOND");
     assert_eq!(first.structure().atom_count(), 1);
     assert_eq!(second.structure().atom_count(), 2);
     assert_eq!(first.structure().topology().instance_count(), 1);
@@ -587,7 +587,7 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(result.structure())
-            .with_reports(std::slice::from_ref(result.report()))],
+            .with_provenance(std::slice::from_ref(result.provenance()))],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -674,24 +674,27 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
             .atom_count()
             > 0
     );
-    assert_eq!(interpreted.report().selected_model.as_deref(), Some("1"));
-    assert_eq!(interpreted.report().instances.len(), 3);
+    assert_eq!(
+        interpreted.provenance().selected_model.as_deref(),
+        Some("1")
+    );
+    assert_eq!(interpreted.provenance().instances.len(), 3);
     assert_eq!(
         interpreted
-            .report()
+            .provenance()
             .instances
             .iter()
             .map(|instance| instance.atoms.len())
             .sum::<usize>(),
         4
     );
-    assert!(interpreted.report().instances[0]
+    assert!(interpreted.provenance().instances[0]
         .entity_kinds()
         .contains(&EntityKind::Polymer));
-    assert!(interpreted.report().instances[1]
+    assert!(interpreted.provenance().instances[1]
         .entity_kinds()
         .contains(&EntityKind::NonPolymer));
-    assert!(interpreted.report().instances[2]
+    assert!(interpreted.provenance().instances[2]
         .entity_kinds()
         .contains(&EntityKind::Water));
     for definition in structure.topology().definitions() {
@@ -703,7 +706,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
             .iter()
             .all(|(key, _)| !key.as_str().starts_with("mmcif.")));
     }
-    let first_provenance = &interpreted.report().instances[0];
+    let first_provenance = &interpreted.provenance().instances[0];
     assert_eq!(first_provenance.coordinate_model_id, "1");
     assert_eq!(first_provenance.asym_ids, vec!["A"]);
     assert_eq!(first_provenance.entity_ids, vec!["1"]);
@@ -711,7 +714,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     // The glycine template bonds N-CA; nothing is left as a bare candidate.
     assert_eq!(structure.topology().bonds().count(), 1);
     assert_eq!(
-        first_provenance.bonds()[0].evidence(),
+        interpreted.report().bonds()[0].evidence(),
         &macromolecular::BondEvidence::Template {
             component_id: "GLY".to_owned(),
             variant: None,
@@ -799,7 +802,7 @@ _atom_site.Cartn_z
 ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
 "#;
     let interpreted = (parse(input)).interpret(Default::default()).unwrap();
-    let atom = &interpreted.report().instances()[0].atoms()[0];
+    let atom = &interpreted.provenance().instances()[0].atoms()[0];
     assert_eq!(atom.label_asym_id(), None);
     assert_eq!(atom.auth_asym_id(), Some("X"));
     assert_eq!(atom.label_atom_name(), None);
@@ -818,13 +821,13 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_reports(std::slice::from_ref(interpreted.report()))],
+            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
     .unwrap();
     let normalized = (parse(&written)).interpret(Default::default()).unwrap();
-    let atom = &normalized.report().instances()[0].atoms()[0];
+    let atom = &normalized.provenance().instances()[0].atoms()[0];
     assert_eq!(atom.label_asym_id(), Some("X"));
     assert_eq!(atom.label_atom_name(), Some("CAX"));
     assert_eq!(atom.label_component_id(), Some("GLC"));
@@ -1014,7 +1017,7 @@ HETATM 2 O O HOH W 1 5.0 0.0 0.0
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(result.structure())
-            .with_reports(std::slice::from_ref(result.report()))],
+            .with_provenance(std::slice::from_ref(result.provenance()))],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -1023,7 +1026,7 @@ HETATM 2 O O HOH W 1 5.0 0.0 0.0
     assert_eq!(round_trip.topology().instance_count(), 2);
     assert_eq!(round_trip.topology().chains().count(), 1);
     assert!(round_trip
-        .report()
+        .provenance()
         .instances()
         .iter()
         .all(|instance| instance.entity_kinds() == [EntityKind::Water]));
@@ -1098,15 +1101,15 @@ fn multiple_coordinate_models_require_explicit_selection() {
                 .with_model_selection(ModelSelection::Select("2".into())),
         )
         .unwrap();
-    assert_eq!(selected.report().selected_model.as_deref(), Some("2"));
+    assert_eq!(selected.provenance().selected_model.as_deref(), Some("2"));
     assert_eq!(selected.structure().atom_count(), 1);
     assert!((selected.structure().positions().values().value()[0].x - 0.8).abs() < 1.0e-15);
-    assert_eq!(selected.report().ignored_coordinate_models, vec!["1"]);
+    assert_eq!(selected.provenance().ignored_coordinate_models, vec!["1"]);
 
     let first = document
         .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
         .unwrap();
-    assert_eq!(first.report().selected_model.as_deref(), Some("1"));
+    assert_eq!(first.provenance().selected_model.as_deref(), Some("1"));
 }
 
 #[test]
@@ -1219,8 +1222,8 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
     assert!((first_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((first_positions[1] - 0.5).abs() < 1.0e-15);
 
-    assert_eq!(interpreted.reports()[0].selected_model(), Some("1"));
-    assert_eq!(interpreted.reports()[1].selected_model(), Some("2"));
+    assert_eq!(interpreted.provenance()[0].selected_model(), Some("1"));
+    assert_eq!(interpreted.provenance()[1].selected_model(), Some("2"));
     let member_properties = set.iter().collect::<Vec<_>>();
     for (member, expected_occupancies, expected_b_factors) in [
         (member_properties[0], [0.4, 0.5], [0.1, 0.11]),
@@ -1282,7 +1285,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
                 )
                 .unwrap();
             assert_eq!(report, single.report());
-            assert_eq!(report.coordinate_models(), 2);
+            assert_eq!(single.provenance().coordinate_models(), 2);
             assert_eq!(member.positions(), single.structure().positions());
             assert_eq!(member.properties(), single.structure().properties());
             assert!(interpreted.topology().same_layout(single.topology()));
@@ -1348,7 +1351,7 @@ fn structure_set_identity_distinguishes_repeated_residues_and_insertion_codes() 
 
     assert_eq!(interpreted.structure_set().len(), 2);
     assert_eq!(interpreted.structure_set().topology().atom_count(), 3);
-    let atoms = interpreted.reports()[0]
+    let atoms = interpreted.provenance()[0]
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -1385,8 +1388,8 @@ fn structure_set_identity_preserves_repeated_nonpolymer_occurrences() {
 
     assert_eq!(interpreted.structure_set().len(), 2);
     assert_eq!(interpreted.structure_set().topology().instance_count(), 2);
-    for report in interpreted.reports() {
-        let occurrences = report
+    for provenance in interpreted.provenance() {
+        let occurrences = provenance
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -1495,8 +1498,8 @@ ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
     assert!((selected_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((selected_positions[1] - 1.1).abs() < 1.0e-15);
     assert_eq!(
-        interpreted.reports()[0].instances()[0].atoms()[0].atom(),
-        interpreted.reports()[1].instances()[0].atoms()[0].atom()
+        interpreted.provenance()[0].instances()[0].atoms()[0].atom(),
+        interpreted.provenance()[1].instances()[0].atoms()[0].atom()
     );
     assert_eq!(
         set.get(0).unwrap().occupancy(TopologyAtomIndex::new(0)),
@@ -1507,10 +1510,10 @@ ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
         Some(0.9)
     );
     let selected_altlocs = interpreted
-        .reports()
+        .provenance()
         .iter()
-        .map(|report| {
-            report.instances()[0].atoms()[0]
+        .map(|provenance| {
+            provenance.instances()[0].atoms()[0]
                 .selected_alternate_location()
                 .unwrap()
         })
@@ -1914,7 +1917,7 @@ hydrog A N 1 W O .
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.structure().topology().instance_count(), 2);
     let merged = result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .find(|instance| {
@@ -1935,13 +1938,13 @@ hydrog A N 1 W O .
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(result.structure())
-            .with_reports(std::slice::from_ref(result.report()))],
+            .with_provenance(std::slice::from_ref(result.provenance()))],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
     .expect("one connected molecule may span distinct source entities and asymmetries");
     let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
-    assert!(round_trip.report().instances().iter().any(|instance| {
+    assert!(round_trip.provenance().instances().iter().any(|instance| {
         instance.entity_kinds().contains(&EntityKind::Polymer)
             && instance.entity_kinds().contains(&EntityKind::NonPolymer)
     }));
@@ -2038,7 +2041,7 @@ _struct_conn.ptnr2_label_seq_id
 _struct_conn.pdbx_value_order
 covale A N 1 A CA 1 doub
 "#;
-    let (mut original, report) = (parse(&format!("{MIXED}\n{connection}")))
+    let (mut original, provenance, _) = (parse(&format!("{MIXED}\n{connection}")))
         .interpret(Default::default())
         .unwrap()
         .into_parts();
@@ -2063,28 +2066,27 @@ covale A N 1 A CA 1 doub
             },
         )
         .unwrap();
-    let written =
-        mmcif::write(
-            [mmcif::MmcifBlockSource::structure(&original)
-                .with_reports(std::slice::from_ref(&report))],
-            MmcifWriteOptions::default()
-                .with_block_name("round_trip".to_owned())
-                .unwrap()
-                .with_coordinate_precision(4)
-                .unwrap()
-                .with_properties(UnrepresentablePolicy::Omit),
-        )
-        .map(|(text, report)| {
-            assert_eq!(
-                report.omissions(),
-                [WriteOmission::GeometryState {
-                    field: GeometryField::AtomProperties,
-                    geometries: 1,
-                }]
-            );
-            text
-        })
-        .expect("supported structure should write");
+    let written = mmcif::write(
+        [mmcif::MmcifBlockSource::structure(&original)
+            .with_provenance(std::slice::from_ref(&provenance))],
+        MmcifWriteOptions::default()
+            .with_block_name("round_trip".to_owned())
+            .unwrap()
+            .with_coordinate_precision(4)
+            .unwrap()
+            .with_properties(UnrepresentablePolicy::Omit),
+    )
+    .map(|(text, report)| {
+        assert_eq!(
+            report.omissions(),
+            [WriteOmission::GeometryState {
+                field: GeometryField::AtomProperties,
+                geometries: 1,
+            }]
+        );
+        text
+    })
+    .expect("supported structure should write");
     assert!(written.starts_with("data_round_trip\n"));
     assert!(written.contains("_struct_conn.pdbx_value_order"));
     assert!(written.contains("doub"));
@@ -2120,7 +2122,7 @@ covale A N 1 A CA 1 doub
         .instance(first_id)
         .unwrap()
         .definition();
-    assert!(round_trip.report().instances()[0]
+    assert!(round_trip.provenance().instances()[0]
         .entity_kinds()
         .contains(&EntityKind::Polymer));
     assert_eq!(
@@ -2143,7 +2145,7 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     assert_eq!(interpreted.topology().instance_count(), 2);
     assert_eq!(interpreted.topology().chains().count(), 1);
     assert!(interpreted
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -2153,7 +2155,7 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_reports(std::slice::from_ref(interpreted.report()))],
+            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -2184,7 +2186,7 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     assert_eq!(round_trip.topology().chains().count(), 1);
     assert_eq!(round_trip.topology().bond_count(), 0);
     assert!(round_trip
-        .report()
+        .provenance()
         .instances()
         .iter()
         .all(|instance| { instance.entity_kinds() == [EntityKind::Polymer] }));
@@ -2230,10 +2232,10 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
         }) if asym_id == "A"
     ));
 
-    let mut contradictory_report = interpreted.report().clone();
-    contradictory_report.instances[1].atoms[0].entity_id = Some("8".to_owned());
+    let mut contradictory = interpreted.provenance().clone();
+    contradictory.instances[1].atoms[0].entity_id = Some("8".to_owned());
     assert!(matches!(
-        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure()).with_reports(std::slice::from_ref(&contradictory_report))], MmcifWriteOptions::default()).map(|(text, _)| text)),
+        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure()).with_provenance(std::slice::from_ref(&contradictory))], MmcifWriteOptions::default()).map(|(text, _)| text)),
         Some(MmcifWriteErrorKind::ConflictingAsymEntityIds { asym_id, .. })
             if asym_id == "A"
     ));
@@ -2315,12 +2317,12 @@ fn mmcif_writer_rejects_ambiguous_atom_identity() {
             .unwrap();
     }
     let structure = builder.build().unwrap();
-    let report = report_with_entity_kinds(&structure, &[EntityKind::NonPolymer]);
+    let provenance = provenance_with_entity_kinds(&structure, &[EntityKind::NonPolymer]);
     assert!(matches!(
         mmcif_issue(
             mmcif::write(
                 [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_reports(std::slice::from_ref(&report))],
+                    .with_provenance(std::slice::from_ref(&provenance))],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -2333,7 +2335,7 @@ fn mmcif_writer_rejects_ambiguous_atom_identity() {
 fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
     enum Source {
         Inferred,
-        Report(EntityKind),
+        Provenance(EntityKind),
         Explicit(EntityKind),
     }
     use EntityKind::{Branched, NonPolymer, Polymer, Water};
@@ -2361,7 +2363,7 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
         (
             "bare carbon",
             &carbon,
-            Source::Report(NonPolymer),
+            Source::Provenance(NonPolymer),
             "non-polymer",
         ),
         // A neutral oxygen atom is not inferred to be water.
@@ -2373,17 +2375,17 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
             "non-polymer",
         ),
         ("bare oxygen", &oxygen, Source::Explicit(Water), "water"),
-        ("bare oxygen", &oxygen, Source::Report(Water), "water"),
+        ("bare oxygen", &oxygen, Source::Provenance(Water), "water"),
         (
             "glycine residue",
             &glycine,
-            Source::Report(Polymer),
+            Source::Provenance(Polymer),
             "polymer",
         ),
         (
             "NAG residue",
             &sugar_atom,
-            Source::Report(Branched),
+            Source::Provenance(Branched),
             "branched",
         ),
         (
@@ -2421,11 +2423,11 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
             Source::Inferred => {
                 mmcif::write([structure], MmcifWriteOptions::default()).map(|(text, _)| text)
             }
-            Source::Report(kind) => {
-                let report = report_with_entity_kinds(structure, &[kind]);
+            Source::Provenance(kind) => {
+                let provenance = provenance_with_entity_kinds(structure, &[kind]);
                 mmcif::write(
                     [mmcif::MmcifBlockSource::structure(structure)
-                        .with_reports(std::slice::from_ref(&report))],
+                        .with_provenance(std::slice::from_ref(&provenance))],
                     MmcifWriteOptions::default(),
                 )
                 .map(|(text, _)| text)
@@ -2449,21 +2451,22 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
 fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classifications() {
     let structure = hierarchical_single_atom_structure("NAG", "C1", "C");
     let molecule = structure.topology().instance_records().next().unwrap().0;
-    let report = report_with_entity_kinds(&structure, &[EntityKind::Polymer, EntityKind::Branched]);
+    let provenance =
+        provenance_with_entity_kinds(&structure, &[EntityKind::Polymer, EntityKind::Branched]);
     assert!(matches!(
-        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(&structure).with_reports(std::slice::from_ref(&report))], MmcifWriteOptions::default()).map(|(text, _)| text)),
+        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(&structure).with_provenance(std::slice::from_ref(&provenance))], MmcifWriteOptions::default()).map(|(text, _)| text)),
         Some(MmcifWriteErrorKind::ConflictingEntityClassifications {
             molecule: conflicted,
             ..
         }) if conflicted == molecule
     ));
 
-    let report = report_with_entity_kinds(&structure, &[]);
+    let provenance = provenance_with_entity_kinds(&structure, &[]);
     assert_eq!(
         mmcif_issue(
             mmcif::write(
                 [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_reports(std::slice::from_ref(&report))],
+                    .with_provenance(std::slice::from_ref(&provenance))],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -2471,7 +2474,7 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
         Some(MmcifWriteErrorKind::MissingEntityClassification(molecule))
     );
 
-    let report = report_with_entity_kinds(
+    let provenance = provenance_with_entity_kinds(
         &structure,
         &[EntityKind::Other("unsupported-kind".to_owned())],
     );
@@ -2479,7 +2482,7 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
         mmcif_issue(
             mmcif::write(
                 [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_reports(std::slice::from_ref(&report))],
+                    .with_provenance(std::slice::from_ref(&provenance))],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -2490,13 +2493,13 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
         })
     );
 
-    let mut report = report_with_entity_kinds(&structure, &[EntityKind::Branched]);
-    report.instances.push(report.instances[0].clone());
+    let mut provenance = provenance_with_entity_kinds(&structure, &[EntityKind::Branched]);
+    provenance.instances.push(provenance.instances[0].clone());
     assert_eq!(
         mmcif_issue(
             mmcif::write(
                 [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_reports(std::slice::from_ref(&report))],
+                    .with_provenance(std::slice::from_ref(&provenance))],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -2553,11 +2556,11 @@ fn classifications_for(structure: &Structure, kind: EntityKind) -> MmcifEntityCl
     classifications
 }
 
-fn report_with_entity_kinds(
+fn provenance_with_entity_kinds(
     structure: &Structure,
     kinds: &[EntityKind],
-) -> StructureInterpretationReport {
-    StructureInterpretationReport {
+) -> StructureProvenance {
+    StructureProvenance {
         instances: structure
             .topology()
             .instance_records()
@@ -2568,10 +2571,9 @@ fn report_with_entity_kinds(
                 entity_ids: Vec::new(),
                 entity_kinds: kinds.to_vec(),
                 atoms: Vec::new(),
-                bonds: Vec::new(),
             })
             .collect(),
-        ..StructureInterpretationReport::default()
+        ..StructureProvenance::default()
     }
 }
 

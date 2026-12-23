@@ -9,8 +9,7 @@ use kekule::diagnostics::{
     WriteOmission,
 };
 use kekule::macromolecular::{
-    ModelSelection, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport,
+    ModelSelection, StructureInterpretOptions, StructureInterpretation, StructureProvenance,
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{AtomId, BondOrder};
@@ -749,11 +748,11 @@ fn sink_failures_are_io_errors_after_validation() {
 /// component, and atom name.
 type Partner = (String, String, String, String);
 
-/// The coordination a report states, each pair of partners once and in
+/// The coordination a source states, each pair of partners once and in
 /// sorted order.
-fn coordination(report: &StructureInterpretationReport) -> BTreeSet<[Partner; 2]> {
+fn coordination(provenance: &StructureProvenance) -> BTreeSet<[Partner; 2]> {
     let partner = |atom| {
-        let source = report
+        let source = provenance
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -772,7 +771,7 @@ fn coordination(report: &StructureInterpretationReport) -> BTreeSet<[Partner; 2]
                 .to_owned(),
         )
     };
-    report
+    provenance
         .coordination()
         .iter()
         .map(|record| {
@@ -800,10 +799,10 @@ fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 fn metal_coordination_round_trips_as_link_records() {
     // Rubredoxin's iron is bound to four cysteines by LINK records.
     let source = interpretation(RUBREDOXIN);
-    let iron = coordination(source.report());
+    let iron = coordination(source.provenance());
     assert_eq!(iron.len(), 4);
     // The reader records each pair once, though LINK and CONECT both list it.
-    assert_eq!(source.report().coordination().len(), 4);
+    assert_eq!(source.provenance().coordination().len(), 4);
     assert!(iron.iter().all(|pair| {
         pair.iter().any(|partner| partner.3 == "SG") && pair.iter().any(|partner| partner.2 == "FE")
     }));
@@ -828,15 +827,15 @@ fn metal_coordination_round_trips_as_link_records() {
     assert!(written.find("LINK") < written.find("ATOM"));
     assert!(written.find("SEQRES") < written.find("LINK"));
     let reread = interpretation(&written);
-    assert_eq!(coordination(reread.report()), iron);
+    assert_eq!(coordination(reread.provenance()), iron);
     // PDB -> interpretation -> PDB is a fixed point.
     assert_eq!(pdb::write(&reread, Default::default()).unwrap().0, written);
 
-    // Without reports the entry states no coordination and no sequence.
+    // Without provenance the entry states no coordination and no sequence.
     let (bare, report) = pdb::write(source.structure(), Default::default()).unwrap();
     assert!(report.omissions().is_empty());
     assert!(records(&bare, "LINK").is_empty());
-    assert!(coordination(interpretation(&bare).report()).is_empty());
+    assert!(coordination(interpretation(&bare).provenance()).is_empty());
     assert_eq!(
         written
             .lines()
@@ -853,12 +852,12 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let stated = coordination(source.report());
+    let stated = coordination(source.provenance());
     assert_eq!(stated.len(), 2);
     // PDB's three residue-name columns cannot hold the inhibitor's code,
     // A1L9E, so it is written as the unknown ligand UNL.
     let inhibitor = source
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -884,19 +883,19 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
         .unwrap();
     let structure = editor.finish().unwrap();
     let source =
-        PdbSource::structure(&structure).with_reports(std::slice::from_ref(source.report()));
+        PdbSource::structure(&structure).with_provenance(std::slice::from_ref(source.provenance()));
     let (written, report) = pdb::write(source, Default::default()).unwrap();
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     assert_eq!(records(&written, "LINK").len(), 2);
-    assert_eq!(coordination(interpretation(&written).report()), stated);
+    assert_eq!(coordination(interpretation(&written).provenance()), stated);
 }
 
 #[test]
 fn coordination_the_entry_cannot_state_is_reported() {
     let source = interpretation(RUBREDOXIN);
-    let reports = std::slice::from_ref(source.report());
+    let provenance = std::slice::from_ref(source.provenance());
     let iron = source
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -904,7 +903,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
         .unwrap()
         .atom();
     let cysteine_6 = source
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -918,7 +917,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     editor.delete_atom(handle).unwrap();
     let without_iron = editor.finish().unwrap();
     let (written, report) = pdb::write(
-        PdbSource::structure(&without_iron).with_reports(reports),
+        PdbSource::structure(&without_iron).with_provenance(provenance),
         Default::default(),
     )
     .unwrap();
@@ -945,7 +944,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     editor.set_atom_site_metadata(site, metadata).unwrap();
     let renamed = editor.finish().unwrap();
     let (written, report) = pdb::write(
-        PdbSource::structure(&renamed).with_reports(reports),
+        PdbSource::structure(&renamed).with_provenance(provenance),
         Default::default(),
     )
     .unwrap();
@@ -971,7 +970,7 @@ fn coordination_the_entry_cannot_state_is_reported() {
     let segmented = editor.finish().unwrap();
     let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
     let (written, report) = pdb::write(
-        PdbSource::structure(&segmented).with_reports(reports),
+        PdbSource::structure(&segmented).with_provenance(provenance),
         options,
     )
     .unwrap();
@@ -1020,7 +1019,7 @@ metalc1 metalc A ZN ZN B ZN ZN
     .unwrap()
     .interpret(Default::default())
     .unwrap();
-    assert_eq!(ions.report().coordination().len(), 1);
+    assert_eq!(ions.provenance().coordination().len(), 1);
     let (written, report) = pdb::write(&ions, Default::default()).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
@@ -1031,18 +1030,22 @@ metalc1 metalc A ZN ZN B ZN ZN
 
     // One report per structure.
     let error = pdb::write(
-        PdbSource::structure(source.structure()).with_reports(&[]),
+        PdbSource::structure(source.structure()).with_provenance(&[]),
         Default::default(),
     )
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         issue(&error),
-        &PdbWriteErrorKind::ReportCountMismatch(LengthMismatch::new(Countable::Report, 1, 0))
+        &PdbWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
+            Countable::Provenance,
+            1,
+            0
+        ))
     );
     assert_eq!(
         error.message(),
-        "There are 0 interpretation reports instead of 1."
+        "There are 0 provenance records instead of 1."
     );
 }
 
@@ -1065,7 +1068,7 @@ fn coordination_link_records_would_not_select_is_reported() {
     ]
     .concat();
     let source = interpretation(&text);
-    assert_eq!(source.report().coordination().len(), 1);
+    assert_eq!(source.provenance().coordination().len(), 1);
     let (written, report) = pdb::write(&source, Default::default()).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
@@ -1084,8 +1087,8 @@ fn coordination_link_records_would_not_select_is_reported() {
     assert_eq!(records(&written, "LINK").len(), 1);
     assert!(report.omissions().is_empty());
     assert_eq!(
-        coordination(interpretation(&written).report()),
-        coordination(source.report())
+        coordination(interpretation(&written).provenance()),
+        coordination(source.provenance())
     );
 }
 
@@ -1107,7 +1110,7 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
             .map(|(_, line)| format!("{line}\n"))
             .collect::<String>(),
     );
-    assert_eq!(coordination(partial.report()).len(), 3);
+    assert_eq!(coordination(partial.provenance()).len(), 3);
     assert_eq!(
         partial.structure().atom_count(),
         full.structure().atom_count()
@@ -1121,9 +1124,9 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     let options = PdbWriteOptions::default();
 
     // LINK records belong to the entry, so geometries that agree keep them all.
-    let agreeing = [full.report().clone(), full.report().clone()];
+    let agreeing = [full.provenance().clone(), full.provenance().clone()];
     let (written, report) = pdb::write(
-        PdbSource::structure_set(&set).with_reports(&agreeing),
+        PdbSource::structure_set(&set).with_provenance(&agreeing),
         options.clone(),
     )
     .unwrap();
@@ -1143,9 +1146,9 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
         .any(|omission| matches!(omission, WriteOmission::Coordination { .. })));
 
     // A record one geometry does not state is left out of the entry.
-    let differing = [full.report().clone(), partial.report().clone()];
+    let differing = [full.provenance().clone(), partial.provenance().clone()];
     let (written, report) = pdb::write(
-        PdbSource::structure_set(&set).with_reports(&differing),
+        PdbSource::structure_set(&set).with_provenance(&differing),
         options.clone(),
     )
     .unwrap();
@@ -1163,13 +1166,13 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     for (geometry, source) in reread.structure_set().iter().zip(&set) {
         assert_eq!(geometry.positions(), source.positions());
     }
-    for report in reread.reports() {
-        assert_eq!(coordination(report), coordination(partial.report()));
+    for provenance in reread.provenance() {
+        assert_eq!(coordination(provenance), coordination(partial.provenance()));
     }
-    // The order of the reports does not matter.
-    let reversed = [partial.report().clone(), full.report().clone()];
+    // The order of the provenance does not matter.
+    let reversed = [partial.provenance().clone(), full.provenance().clone()];
     let written = pdb::write(
-        PdbSource::structure_set(&set).with_reports(&reversed),
+        PdbSource::structure_set(&set).with_provenance(&reversed),
         options.clone(),
     )
     .unwrap()
@@ -1178,12 +1181,16 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     assert_eq!(written, differing_written);
 
     let error = pdb::write(
-        PdbSource::structure_set(&set).with_reports(std::slice::from_ref(full.report())),
+        PdbSource::structure_set(&set).with_provenance(std::slice::from_ref(full.provenance())),
         options,
     )
     .unwrap_err();
     assert_eq!(
         issue(&error),
-        &PdbWriteErrorKind::ReportCountMismatch(LengthMismatch::new(Countable::Report, 2, 1))
+        &PdbWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
+            Countable::Provenance,
+            2,
+            1
+        ))
     );
 }

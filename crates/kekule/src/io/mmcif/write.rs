@@ -6,8 +6,8 @@ use crate::diagnostics::{
 };
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::io::macromolecular::{
-    EntityKind, Signed, StructureInterpretation, StructureInterpretationReport,
-    StructureSetInterpretation,
+    EntityKind, Signed, SourcedStructure, SourcedStructureSet, StructureInterpretation,
+    StructureProvenance, StructureSetInterpretation,
 };
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
@@ -29,7 +29,7 @@ mod implied;
 mod prepare;
 use emit::{render_model_to, write_atom_rows, write_block_end, write_block_start};
 use entities::{
-    entity_plan_from_report, generic_entity_plan, multi_model_entity_plan,
+    entity_plan_from_provenance, generic_entity_plan, multi_model_entity_plan,
     normalize_entity_classifications,
 };
 use prepare::{prepare_model, validate_geometry};
@@ -334,10 +334,9 @@ pub enum MmcifWriteErrorKind {
     },
     /// An atom duplicates another atom's identity within one residue.
     DuplicateAtomIdentity(InstanceAtomId),
-    /// Interpretation reports carry atom-level provenance for this atom twice.
+    /// The provenance names this atom twice.
     DuplicateAtomProvenance(InstanceAtomId),
-    /// Interpretation reports carry provenance for an atom the structure does
-    /// not have.
+    /// The provenance names an atom the structure does not have.
     UnknownAtomProvenance(InstanceAtomId),
     /// An atom has state mmCIF cannot carry, with
     /// [`MmcifWriteOptions::implicit_hydrogens`] (for
@@ -405,9 +404,9 @@ pub enum MmcifWriteErrorKind {
         /// `_atom_site.label_atom_id`.
         item: String,
     },
-    /// The number of interpretation reports does not match the number of
+    /// The number of provenance records does not match the number of
     /// structures written.
-    ReportCountMismatch(LengthMismatch),
+    ProvenanceCountMismatch(LengthMismatch),
     /// The 1-based geometry `geometry` differs from the first geometry in a
     /// part one mmCIF block shares between models.
     IncompatibleGeometry {
@@ -496,7 +495,7 @@ impl MmcifWriteErrorKind {
             | Self::DuplicateAtomIdentity(_)
             | Self::DuplicateAtomProvenance(_)
             | Self::EmptyStructureSet
-            | Self::ReportCountMismatch(_)
+            | Self::ProvenanceCountMismatch(_)
             | Self::IncompatibleGeometry { .. } => DiagnosticKind::Inconsistent,
         }
     }
@@ -595,11 +594,11 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::DuplicateAtomProvenance(atom) => write!(
                 f,
-                "The interpretation reports have two source records of {atom}."
+                "The provenance has two source records of {atom}."
             ),
             Self::UnknownAtomProvenance(atom) => write!(
                 f,
-                "The interpretation reports have a source record of {atom}. The structure has no such atom."
+                "The provenance has a source record of {atom}. The structure has no such atom."
             ),
             Self::UnsupportedAtomField { atom, field } => write!(
                 f,
@@ -649,7 +648,7 @@ impl fmt::Display for MmcifWriteErrorKind {
             Self::UnsupportedTextValue { item } => {
                 write!(f, "A value of {item} does not fit one mmCIF token.")
             }
-            Self::ReportCountMismatch(error) => error.fmt(f),
+            Self::ProvenanceCountMismatch(error) => error.fmt(f),
             Self::IncompatibleGeometry { geometry, category } => write!(
                 f,
                 "Geometry {geometry} has a different {category} from the first geometry."
@@ -817,8 +816,9 @@ impl MmcifEntityClassifications {
 /// entity semantics used for its `_entity` and asymmetry assignments.
 ///
 /// Convert from `&Structure`, `&StructureSet`, [`GeometryView`],
-/// `&StructureInterpretation`, or `&StructureSetInterpretation`;
-/// interpretations keep their source reports. [`Self::structure`] accepts any
+/// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
+/// or `&StructureSetInterpretation`; all but the first three keep their
+/// source's provenance. [`Self::structure`] accepts any
 /// borrowed structure view, such as a geometry or a trajectory frame; a
 /// geometry's place, and the velocities and forces of a geometry or
 /// structure, fail to write unless the write options omit them.
@@ -845,7 +845,7 @@ impl MmcifEntityClassifications {
 /// D-peptide are; only polymer rows state a place. A ligand a polymer
 /// holds by a bond is a non-polymer instance, and its saccharides bonded to
 /// each other are a glycan, branched when it has several, with or without
-/// a PDB reader's report. The residues whose sites state a `label_asym_id`
+/// a PDB reader's provenance. The residues whose sites state a `label_asym_id`
 /// stay the one asym the source names; a residue an edit added to its chain
 /// is an instance by the same rules, joining that asym only as part of its
 /// molecule, its sequence, or water. A residue of a polymer residue class
@@ -858,8 +858,8 @@ impl MmcifEntityClassifications {
 /// of its own. A saccharide of several residues is branched.
 ///
 /// Coordination between residues is no bond of the structure: the
-/// interpretation report holds it, and [`Self::with_reports`] writes it as
-/// `metalc` rows. A structure written without its report has none.
+/// source's provenance holds it, and [`Self::with_provenance`] writes it as
+/// `metalc` rows. A structure written without its provenance has none.
 ///
 /// Every hierarchy chain has asyms of its own, even when chains share a
 /// label, as the copies
@@ -897,7 +897,7 @@ enum BlockContent<'a> {
 enum EntitySemantics<'a> {
     Canonical,
     Classifications(&'a MmcifEntityClassifications),
-    Reports(&'a [StructureInterpretationReport]),
+    Provenance(&'a [StructureProvenance]),
 }
 
 impl<'a> MmcifBlockSource<'a> {
@@ -934,7 +934,7 @@ impl<'a> MmcifBlockSource<'a> {
         self
     }
 
-    /// Preserves interpreted mmCIF entity and asymmetry semantics: one report
+    /// Preserves interpreted mmCIF entity and asymmetry semantics: one record
     /// for a structure block, one per geometry for a structure set block.
     ///
     /// Atom-level provenance keeps one source entity and structural asymmetry
@@ -942,12 +942,12 @@ impl<'a> MmcifBlockSource<'a> {
     /// source identity is rejected. An auth-only source is normalized by
     /// copying author identifiers into the required label fields. Atoms
     /// without provenance, such as those an edit added, join their residues;
-    /// a residue or molecule of such atoms alone is written as without a
-    /// report, as an instance of the source entity of its component, or of
+    /// a residue or molecule of such atoms alone is written as without
+    /// provenance, as an instance of the source entity of its component, or of
     /// the source's water entity, where there is one.
     #[must_use]
-    pub fn with_reports(mut self, reports: &'a [StructureInterpretationReport]) -> Self {
-        self.entities = EntitySemantics::Reports(reports);
+    pub fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
+        self.entities = EntitySemantics::Provenance(provenance);
         self
     }
 
@@ -1000,16 +1000,30 @@ impl<'a, R: ?Sized> From<GeometryView<'a, R>> for MmcifBlockSource<'a> {
     }
 }
 
+impl<'a> From<&'a SourcedStructureSet> for MmcifBlockSource<'a> {
+    fn from(sourced: &'a SourcedStructureSet) -> Self {
+        Self::structure_set(sourced.structure_set()).with_provenance(sourced.provenance())
+    }
+}
+
+impl<'a> From<&'a SourcedStructure> for MmcifBlockSource<'a> {
+    fn from(sourced: &'a SourcedStructure) -> Self {
+        Self::structure(sourced.structure())
+            .with_provenance(std::slice::from_ref(sourced.provenance()))
+    }
+}
+
 impl<'a> From<&'a StructureSetInterpretation> for MmcifBlockSource<'a> {
     fn from(interpretation: &'a StructureSetInterpretation) -> Self {
-        Self::structure_set(interpretation.structure_set()).with_reports(interpretation.reports())
+        Self::structure_set(interpretation.structure_set())
+            .with_provenance(interpretation.provenance())
     }
 }
 
 impl<'a> From<&'a StructureInterpretation> for MmcifBlockSource<'a> {
     fn from(interpretation: &'a StructureInterpretation) -> Self {
         Self::structure(interpretation.structure())
-            .with_reports(std::slice::from_ref(interpretation.report()))
+            .with_provenance(std::slice::from_ref(interpretation.provenance()))
     }
 }
 
@@ -1106,13 +1120,13 @@ fn write_model_block_to(
 ) -> Result<(), FormatError> {
     let omitted = check_geometry_state(Format::Mmcif, view, options.state_policies())?;
     let plan = match entities {
-        EntitySemantics::Reports(reports) => {
-            let [report] = reports else {
-                return Err(fail(MmcifWriteErrorKind::ReportCountMismatch(
-                    LengthMismatch::new(Countable::Report, 1, reports.len()),
+        EntitySemantics::Provenance(provenance) => {
+            let [provenance] = provenance else {
+                return Err(fail(MmcifWriteErrorKind::ProvenanceCountMismatch(
+                    LengthMismatch::new(Countable::Provenance, 1, provenance.len()),
                 )));
             };
-            entity_plan_from_report(view, report)?
+            entity_plan_from_provenance(view, provenance)?
         }
         EntitySemantics::Classifications(classifications) => {
             let normalized = normalize_entity_classifications(
@@ -1184,7 +1198,7 @@ fn block_cell<'a>(
     }
 }
 
-/// Writes one block of `views` as models `1..`. It checks the report count,
+/// Writes one block of `views` as models `1..`. It checks the provenance count,
 /// then the multi-model state the block omits, which `record_state` records
 /// or rejects, then the cell, and fails with `empty` without views. The
 /// state's omissions are recorded once the block has reached the sink.
@@ -1197,16 +1211,16 @@ fn write_multi_model_block_to(
     options: &MmcifWriteOptions,
     omissions: &mut Omissions,
 ) -> Result<(), FormatError> {
-    let (classifications, reports) = match entities {
+    let (classifications, provenance) = match entities {
         EntitySemantics::Canonical => (None, None),
         EntitySemantics::Classifications(classifications) => (Some(classifications), None),
-        EntitySemantics::Reports(reports) => {
-            if reports.len() != views.len() {
-                return Err(fail(MmcifWriteErrorKind::ReportCountMismatch(
-                    LengthMismatch::new(Countable::Report, views.len(), reports.len()),
+        EntitySemantics::Provenance(provenance) => {
+            if provenance.len() != views.len() {
+                return Err(fail(MmcifWriteErrorKind::ProvenanceCountMismatch(
+                    LengthMismatch::new(Countable::Provenance, views.len(), provenance.len()),
                 )));
             }
-            (None, Some(reports))
+            (None, Some(provenance))
         }
     };
     let mut state = Omissions::default();
@@ -1215,7 +1229,7 @@ fn write_multi_model_block_to(
     let mut geometries = views.iter().copied().enumerate();
     let (_, first_view) = geometries.next().ok_or_else(|| fail(empty))?;
     let first_plan =
-        multi_model_entity_plan(first_view, classifications, reports.map(|all| &all[0]))?;
+        multi_model_entity_plan(first_view, classifications, provenance.map(|all| &all[0]))?;
     let mut first = prepare_model(first_view, first_plan, options)?;
 
     write_block_start(writer, &first, cell, options)?;
@@ -1223,7 +1237,8 @@ fn write_multi_model_block_to(
     write_atom_rows(writer, &first.atoms, 1, &mut atom_serial, options)?;
 
     for (index, view) in geometries {
-        let plan = multi_model_entity_plan(view, classifications, reports.map(|all| &all[index]))?;
+        let plan =
+            multi_model_entity_plan(view, classifications, provenance.map(|all| &all[index]))?;
         let candidate = prepare_model(view, plan, options)?;
         validate_geometry(&first, &candidate, index + 1)?;
         first.inferred_bonds.extend(&candidate.inferred_bonds);

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::reports::{read, resealed};
+use super::provenance::{read, resealed};
 use crate::diagnostics::Format;
 use crate::math::Point3;
 use crate::molecule::AtomId;

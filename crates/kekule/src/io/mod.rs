@@ -41,9 +41,10 @@ pub use macromolecular::{
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
     EntityKind, EntityMetadataPolicy, EntityMonomer, InstanceProvenance, ModelSelection,
     NumberField, PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition,
-    SequenceSource, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
-    StructureSetInterpretOptions, StructureSetInterpretation,
+    SequenceSource, SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureSet,
+    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureProvenance, StructureSetInterpretOptions,
+    StructureSetInterpretation,
 };
 pub(crate) use mmcif::{parse_mmcif_reader, parse_mmcif_str, write_mmcif, write_mmcif_to};
 pub use mmcif::{

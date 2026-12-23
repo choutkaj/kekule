@@ -57,8 +57,8 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         assert!(inspection.is_intact(), "{label}: {inspection}");
         assert_eq!(inspection.version(), generation.0, "{label}");
         let stated = match object.kind() {
-            NativeKind::StructureInterpretation => NativeKind::Structure,
-            NativeKind::StructureSetInterpretation => NativeKind::StructureSet,
+            NativeKind::SourcedStructure => NativeKind::Structure,
+            NativeKind::SourcedStructureSet => NativeKind::StructureSet,
             kind => kind,
         };
         assert_eq!(inspection.kind(), Some(stated), "{label}");
@@ -75,19 +75,19 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
 }
 
 #[test]
-fn an_interpreted_set_of_no_geometries_is_a_structure_set_by_its_header() {
+fn a_sourced_set_of_no_geometries_is_a_structure_set_by_its_header() {
     let topology = smiles::to_topology("O").unwrap();
     let set = StructureSet::from_geometries(topology, Vec::new()).unwrap();
     let written = native::write(
-        NativeSource::interpreted_structure_set(&set, &[]),
+        NativeSource::sourced_structure_set(&set, &[]),
         NativeWriteOptions::default(),
     )
     .unwrap();
     let read = native::read(written.as_slice(), NativeReadOptions::default()).unwrap();
-    assert_eq!(read.kind(), NativeKind::StructureSetInterpretation);
+    assert_eq!(read.kind(), NativeKind::SourcedStructureSet);
     let inspection = inspected(&written);
     assert_eq!(inspection.kind(), Some(NativeKind::StructureSet));
-    assert!(!tags(&inspection).contains(&"REPT".to_owned()));
+    assert!(!tags(&inspection).contains(&"PROV".to_owned()));
 }
 
 #[test]

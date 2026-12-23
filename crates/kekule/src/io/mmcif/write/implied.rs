@@ -70,13 +70,13 @@ pub(super) struct ReadBlock<'c> {
     residues: Vec<ReadResidue<'c>>,
     residue_of: Vec<usize>,
     /// Each row's partners, with the connection's index or `None` for
-    /// report coordination.
+    /// the provenance's coordination.
     neighbours: Vec<Vec<(usize, Option<usize>)>>,
 }
 
 impl<'c> ReadBlock<'c> {
     /// Mirrors the reader's templates and protonation states for the rows,
-    /// their elements in row order, the connections, and the report's
+    /// their elements in row order, the connections, and the provenance's
     /// metal coordination, which the block states as `metalc` rows, with
     /// coordinates written to `precision` decimal places and polymer
     /// entities of `lengths` monomers, by entity ID. `library` is the

@@ -112,7 +112,7 @@ fn assert_copies_are_placed(
 fn mmcif_assemblies_list_chains_and_crystal_operators() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
     assert!(assembly_issues(&interpretation).is_empty());
-    let [assembly] = interpretation.report().assemblies() else {
+    let [assembly] = interpretation.provenance().assemblies() else {
         panic!("1IRO states one assembly");
     };
     assert_eq!(assembly.id(), "1");
@@ -143,7 +143,7 @@ fn mmcif_assemblies_list_chains_and_crystal_operators() {
 fn copies_keep_identity_chains_and_name_the_others_by_operation() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
     let structure = interpretation.structure();
-    let built = interpretation.report().assemblies()[0]
+    let built = interpretation.provenance().assemblies()[0]
         .to_structure(structure)
         .unwrap()
         .into_structure();
@@ -179,7 +179,7 @@ fn written_assemblies_name_every_copy() {
     // mmCIF: the trimer's copies keep their names through writing, label and
     // author, so it reads back as built.
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let built = interpretation.report().assemblies()[0]
+    let built = interpretation.provenance().assemblies()[0]
         .to_structure(interpretation.structure())
         .unwrap()
         .into_structure();
@@ -194,7 +194,7 @@ fn written_assemblies_name_every_copy() {
     // PDB: the copies' chains, `A-2` and `A-3`, as segment identifiers,
     // which read back as chains.
     let interpretation = from_pdb(INSULIN_RECEPTOR_KINASE_PDB);
-    let built = interpretation.report().assemblies()[0]
+    let built = interpretation.provenance().assemblies()[0]
         .to_structure(interpretation.structure())
         .unwrap()
         .into_structure();
@@ -214,7 +214,7 @@ fn written_assemblies_name_every_copy() {
 fn assemblies_pick_their_chains() {
     let interpretation = from_mmcif(ADENYLATE_KINASE);
     let structure = interpretation.structure();
-    let assemblies = interpretation.report().assemblies();
+    let assemblies = interpretation.provenance().assemblies();
     assert_eq!(
         assemblies.iter().map(Assembly::id).collect::<Vec<_>>(),
         ["1", "2"]
@@ -241,7 +241,7 @@ fn assemblies_pick_their_chains() {
 fn pdb_biomolecules_read_as_assemblies() {
     let interpretation = from_pdb(INSULIN_RECEPTOR_KINASE_PDB);
     assert!(assembly_issues(&interpretation).is_empty());
-    let [assembly] = interpretation.report().assemblies() else {
+    let [assembly] = interpretation.provenance().assemblies() else {
         panic!("1IRO states one biomolecule");
     };
     assert_eq!(assembly.id(), "1");
@@ -253,7 +253,7 @@ fn pdb_biomolecules_read_as_assemblies() {
     // Six decimals place the copies as the mmCIF entry's ten do, within
     // the coordinates' own precision.
     let reference = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let stated = &reference.report().assemblies()[0].generators()[0].operations()[2];
+    let stated = &reference.provenance().assemblies()[0].generators()[0].operations()[2];
     let rounded = &assembly.generators()[0].operations()[2];
     let [a, b, c] = stated.rotation().columns();
     let [x, y, z] = rounded.rotation().columns();
@@ -282,7 +282,7 @@ END
 ";
     let interpretation = from_pdb(text);
     assert!(assembly_issues(&interpretation).is_empty());
-    let [assembly] = interpretation.report().assemblies() else {
+    let [assembly] = interpretation.provenance().assemblies() else {
         panic!("the file states one biomolecule");
     };
     let chains = assembly
@@ -373,7 +373,7 @@ R 0 -1 0 0 1 0 0 0 0 0 1 0
 #[test]
 fn products_place_one_copy_per_combination() {
     let interpretation = from_mmcif(&block("1 '(1,R)(1,T)' A", ""));
-    let assembly = &interpretation.report().assemblies()[0];
+    let assembly = &interpretation.provenance().assemblies()[0];
     let names = assembly.generators()[0]
         .operations()
         .iter()
@@ -408,7 +408,7 @@ fn unreadable_assemblies_are_reported_not_listed() {
     ));
     assert_eq!(
         interpretation
-            .report()
+            .provenance()
             .assemblies()
             .iter()
             .map(Assembly::id)
@@ -472,7 +472,7 @@ fn unreadable_assemblies_are_reported_not_listed() {
 #[test]
 fn a_chain_copied_twice_under_one_name_is_refused() {
     let interpretation = from_mmcif(&block("1 1 A\n1 1,T A,B", ""));
-    let assembly = &interpretation.report().assemblies()[0];
+    let assembly = &interpretation.provenance().assemblies()[0];
     assert_eq!(assembly.generators().len(), 2);
     let error = assembly
         .to_structure(interpretation.structure())
@@ -490,7 +490,7 @@ fn a_chain_copied_twice_under_one_name_is_refused() {
 #[test]
 fn a_structure_without_the_chains_builds_nothing() {
     let interpretation = from_mmcif(&block("1 1 Z", ""));
-    let error = interpretation.report().assemblies()[0]
+    let error = interpretation.provenance().assemblies()[0]
         .to_structure(interpretation.structure())
         .unwrap_err();
     assert!(matches!(error, AssemblyError::NoAtoms { .. }), "{error:?}");
@@ -500,7 +500,7 @@ fn a_structure_without_the_chains_builds_nothing() {
 fn building_stops_when_cancelled() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
     let cancellation = Cancellation::new(|| true);
-    let error = interpretation.report().assemblies()[0]
+    let error = interpretation.provenance().assemblies()[0]
         .to_structure_with(
             interpretation.structure(),
             Run::new().with_cancellation(&cancellation),
@@ -518,10 +518,10 @@ fn reports_keep_assemblies_through_the_native_format() {
     let bytes = kekule::native::write(&interpretation, Default::default()).unwrap();
     let decoded = kekule::native::read(bytes.as_slice(), Default::default())
         .unwrap()
-        .into_interpretation()
+        .into_sourced_structure()
         .unwrap();
     assert_eq!(
-        decoded.report().assemblies(),
-        interpretation.report().assemblies()
+        decoded.provenance().assemblies(),
+        interpretation.provenance().assemblies()
     );
 }

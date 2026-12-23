@@ -4,7 +4,7 @@
 use std::io::Write;
 
 use super::chunks::{
-    Tag, BLOCK_BYTES, CLST, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PVAL, REPT, SSET,
+    Tag, BLOCK_BYTES, CLST, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL, SSET,
     TOPO, WGHT,
 };
 use super::crc::Crc32;
@@ -13,7 +13,7 @@ use super::{
     NATIVE_MAGIC,
 };
 use crate::diagnostics::{counted, DiagnosticKind, Format, FormatError};
-use crate::io::StructureInterpretationReport;
+use crate::io::StructureProvenance;
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AtomRadical, AxisOrientation, BondOrder, CipPerception, DoubleBondOrientation,
@@ -39,7 +39,7 @@ use crate::statistics::{WeightSource, Weights};
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
 use crate::units::{canonical_symbol, BaseDimension, Unit};
 
-mod report;
+mod provenance;
 
 /// The most bytes the staging buffer holds.
 const BUFFER_BYTES: usize = 128 * 1024;
@@ -58,23 +58,19 @@ pub(crate) fn write_native_to<'a>(
     options: NativeWriteOptions,
 ) -> Result {
     let source = source.into();
-    let reports = match source.content {
-        NativeContent::InterpretedStructureSet(set, reports) => Some((set.len(), reports)),
+    let provenance = match source.content {
+        NativeContent::SourcedStructureSet(set, provenance) => Some((set.len(), provenance)),
         _ => None,
     };
-    if let Some((geometries, reports)) = reports {
-        if reports.len() != geometries {
+    if let Some((geometries, provenance)) = provenance {
+        if provenance.len() != geometries {
             return Err(FormatError::write(
                 Format::Native,
                 DiagnosticKind::Inconsistent,
                 format!(
-                    "The structure set has {} and {}. Give one report per geometry.",
+                    "The structure set has {} and {}. Give one record per geometry.",
                     counted(geometries, "geometry", "geometries"),
-                    counted(
-                        reports.len(),
-                        "interpretation report",
-                        "interpretation reports"
-                    ),
+                    counted(provenance.len(), "provenance record", "provenance records"),
                 ),
             ));
         }
@@ -94,15 +90,15 @@ pub(crate) fn write_native_to<'a>(
         NativeContent::Molecule(molecule) => encoder.molecule(molecule)?,
         NativeContent::Topology(topology) => encoder.topology(topology)?,
         NativeContent::Structure(structure) => encoder.structure(structure)?,
-        NativeContent::InterpretedStructure(structure, report) => {
+        NativeContent::SourcedStructure(structure, provenance) => {
             encoder.structure(structure)?;
-            encoder.report(report)?;
+            encoder.provenance(provenance)?;
         }
         NativeContent::StructureSet(set) => encoder.structure_set(set, false)?,
-        NativeContent::InterpretedStructureSet(set, reports) => {
+        NativeContent::SourcedStructureSet(set, provenance) => {
             encoder.structure_set(set, true)?;
-            for report in reports {
-                encoder.report(report)?;
+            for provenance in provenance {
+                encoder.provenance(provenance)?;
             }
         }
         NativeContent::StructureSetDescription(description) => {
@@ -126,13 +122,13 @@ struct SetHead<'a> {
     order: Option<&'a Order>,
     columns: &'a PropertyTable<GeometryIndex>,
     sampling: Option<&'a Sampling>,
-    /// Whether one report per geometry follows the geometries.
-    reports: bool,
+    /// Whether one provenance per geometry follows the geometries.
+    provenance: bool,
     periods: &'a [(PropertyKey, Period)],
 }
 
 impl<'a> SetHead<'a> {
-    fn of_set(set: &'a StructureSet, reports: bool) -> Self {
+    fn of_set(set: &'a StructureSet, provenance: bool) -> Self {
         Self {
             topology: set.topology(),
             properties: set.properties(),
@@ -140,7 +136,7 @@ impl<'a> SetHead<'a> {
             order: set.order(),
             columns: set.columns(),
             sampling: set.sampling(),
-            reports,
+            provenance,
             periods: set.periods(),
         }
     }
@@ -153,7 +149,7 @@ impl<'a> SetHead<'a> {
             order: description.order(),
             columns: description.columns(),
             sampling: description.sampling(),
-            reports: false,
+            provenance: false,
             periods: description.periods(),
         }
     }
@@ -999,8 +995,8 @@ impl<W: Write> Encoder<'_, W> {
 
     // Structure sets.
 
-    fn structure_set(&mut self, set: &StructureSet, reports: bool) -> Result {
-        self.structure_set_head(SetHead::of_set(set, reports))?;
+    fn structure_set(&mut self, set: &StructureSet, provenance: bool) -> Result {
+        self.structure_set_head(SetHead::of_set(set, provenance))?;
         for geometry in set.iter().map(GeometryView::payload) {
             self.chunk(GEOM, |e| e.geometry(geometry))?;
         }
@@ -1053,7 +1049,7 @@ impl<W: Write> Encoder<'_, W> {
                 self.sampling(sampling)?;
             }
         }
-        self.bool(head.reports)?;
+        self.bool(head.provenance)?;
         // A trailing field, left out without periods.
         if !head.periods.is_empty() {
             self.count(head.periods.len())?;
@@ -1150,9 +1146,9 @@ impl<W: Write> Encoder<'_, W> {
         }
     }
 
-    /// One structure interpretation report as its `REPT` chunk.
-    fn report(&mut self, report: &StructureInterpretationReport) -> Result {
-        self.chunk(REPT, |e| e.report_record(report))
+    /// The provenance of one structure as its `PROV` chunk.
+    fn provenance(&mut self, provenance: &StructureProvenance) -> Result {
+        self.chunk(PROV, |e| e.provenance_record(provenance))
     }
 }
 

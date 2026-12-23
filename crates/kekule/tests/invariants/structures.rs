@@ -21,11 +21,12 @@ fn bonds(structure: &Structure) -> Vec<(usize, usize, String)> {
     bonds
 }
 
-fn interpret(text: &str) -> (Structure, macromolecular::StructureInterpretationReport) {
-    (mmcif::parse_str(text, Default::default()).unwrap())
+fn interpret(text: &str) -> (Structure, macromolecular::StructureProvenance) {
+    let (structure, provenance, _) = (mmcif::parse_str(text, Default::default()).unwrap())
         .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
         .unwrap()
-        .into_parts()
+        .into_parts();
+    (structure, provenance)
 }
 
 /// Atoms, bonds, hierarchy labels, coordinates at the written precision, and
@@ -38,19 +39,20 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
     for path in ["1CRN", "1AKE", "1IRO", "6OIM"].map(|entry| fixture(&format!("mmcif/{entry}.cif")))
     {
         let entry = path.file_name().unwrap().to_string_lossy().into_owned();
-        let (original, report) = interpret(&std::fs::read_to_string(&path).unwrap());
+        let (original, provenance) = interpret(&std::fs::read_to_string(&path).unwrap());
         let written = mmcif::write(
-            [MmcifBlockSource::structure(&original).with_reports(std::slice::from_ref(&report))],
+            [MmcifBlockSource::structure(&original)
+                .with_provenance(std::slice::from_ref(&provenance))],
             MmcifWriteOptions::default(),
         )
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("{entry}: {error}"));
-        let (reread, reread_report) = interpret(&written);
+        let (reread, reread_provenance) = interpret(&written);
         // The written block is a fixed point: the structure read from it writes
         // the same text and reads back with the same layout.
         let rewritten = mmcif::write(
             [MmcifBlockSource::structure(&reread)
-                .with_reports(std::slice::from_ref(&reread_report))],
+                .with_provenance(std::slice::from_ref(&reread_provenance))],
             MmcifWriteOptions::default(),
         )
         .unwrap()
@@ -192,10 +194,11 @@ fn mmcif_states_only_the_bonds_templates_and_polymer_linkage_do_not_imply() {
             vec!["MOV"],
         ),
     ] {
-        let (structure, report) =
+        let (structure, provenance) =
             interpret(&std::fs::read_to_string(fixture(&format!("mmcif/{entry}.cif"))).unwrap());
         let written = mmcif::write(
-            [MmcifBlockSource::structure(&structure).with_reports(std::slice::from_ref(&report))],
+            [MmcifBlockSource::structure(&structure)
+                .with_provenance(std::slice::from_ref(&provenance))],
             MmcifWriteOptions::default(),
         )
         .unwrap()

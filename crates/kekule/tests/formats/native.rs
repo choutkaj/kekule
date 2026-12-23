@@ -51,10 +51,10 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         NativeObject::StructureSetDescription(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
-        NativeObject::StructureInterpretation(value) => {
+        NativeObject::SourcedStructure(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
-        NativeObject::StructureSetInterpretation(value) => {
+        NativeObject::SourcedStructureSet(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
         NativeObject::Weights(value) => {
@@ -563,7 +563,7 @@ fn macromolecular_structures_round_trip_bitwise() {
 }
 
 #[test]
-fn interpreted_structures_keep_their_reports() {
+fn interpreted_structures_keep_their_provenance() {
     let mut unobserved = 0;
     for name in ["mmcif/9UOH.cif", "mmcif/1IRO.cif", "mmcif/1AKE.cif"] {
         let text = std::fs::read_to_string(fixture(name)).unwrap();
@@ -571,12 +571,12 @@ fn interpreted_structures_keep_their_reports() {
             .unwrap()
             .interpret(Default::default())
             .unwrap();
-        let report = interpretation.report();
-        assert!(!report.instances().is_empty(), "{name}");
-        assert!(!report.polymer_entities().is_empty(), "{name}");
+        let provenance = interpretation.provenance();
+        assert!(!provenance.instances().is_empty(), "{name}");
+        assert!(!provenance.polymer_entities().is_empty(), "{name}");
         let coordinated = !name.contains("1AKE");
-        assert_eq!(!report.coordination().is_empty(), coordinated, "{name}");
-        unobserved += report
+        assert_eq!(!provenance.coordination().is_empty(), coordinated, "{name}");
+        unobserved += provenance
             .polymer_entities()
             .iter()
             .flat_map(|entity| entity.instances())
@@ -584,37 +584,50 @@ fn interpreted_structures_keep_their_reports() {
             .filter(|position| position.residue().is_none())
             .count();
 
-        let decoded = round_trip(&interpretation).into_interpretation().unwrap();
-        assert_eq!(decoded.report(), report, "{name}");
+        let decoded = round_trip(&interpretation)
+            .into_sourced_structure()
+            .unwrap();
+        assert_eq!(decoded.provenance(), provenance, "{name}");
         assert_same_structure(decoded.structure(), interpretation.structure());
         // The mmCIF and PDB writers state the same records, metal
-        // coordination and entities included, from the decoded report.
-        let written = |source| {
+        // coordination and entities included, from the decoded provenance.
+        let written = |source: mmcif::MmcifBlockSource<'_>| {
             mmcif::write([source], MmcifWriteOptions::default())
                 .unwrap()
                 .0
         };
-        assert_eq!(written(&decoded), written(&interpretation), "{name}");
+        assert_eq!(
+            written((&decoded).into()),
+            written((&interpretation).into()),
+            "{name}"
+        );
         // 9UOH has a five-character component, which PDB cannot hold.
         if !name.contains("9UOH") {
-            let written = |source| pdb::write(source, PdbWriteOptions::default()).unwrap().0;
-            assert_eq!(written(&decoded), written(&interpretation), "{name}");
+            let written = |source: pdb::PdbSource<'_>| {
+                pdb::write(source, PdbWriteOptions::default()).unwrap().0
+            };
             assert_eq!(
-                written(&decoded).contains("\nLINK  "),
+                written((&decoded).into()),
+                written((&interpretation).into()),
+                "{name}"
+            );
+            assert_eq!(
+                written((&decoded).into()).contains("\nLINK  "),
                 coordinated,
                 "{name}"
             );
         }
 
-        // A structure and its report held apart write the same bytes.
-        let (structure, report) = interpretation.clone().into_parts();
+        // A structure and its provenance held apart write the same bytes, and
+        // so does the interpretation without its report.
+        let (structure, provenance) = interpretation.clone().into_sourced().into_parts();
         let apart = native::write(
-            NativeSource::interpreted_structure(&structure, &report),
+            NativeSource::sourced_structure(&structure, &provenance),
             NativeWriteOptions::default(),
         )
         .unwrap();
         assert!(apart == native::write(&interpretation, NativeWriteOptions::default()).unwrap());
-        // A reader that wants the structure alone drops the report.
+        // A reader that wants the structure alone drops the provenance.
         let structure = native::read(apart.as_slice(), NativeReadOptions::default())
             .unwrap()
             .into_structure()
@@ -626,7 +639,7 @@ fn interpreted_structures_keep_their_reports() {
 }
 
 #[test]
-fn interpreted_conformations_keep_one_report_per_geometry() {
+fn interpreted_conformations_keep_one_provenance_per_geometry() {
     let text = std::fs::read_to_string(fixture("mmcif/1AKE.cif")).unwrap();
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
     let selections = ["A", "B"].map(|label| {
@@ -640,24 +653,32 @@ fn interpreted_conformations_keep_one_report_per_geometry() {
         .iter()
         .all(|report| !report.alternate_locations().is_empty()));
     assert_ne!(interpretation.reports()[0], interpretation.reports()[1]);
+    assert_eq!(interpretation.provenance().len(), 2);
+    assert_ne!(
+        interpretation.provenance()[0],
+        interpretation.provenance()[1]
+    );
     // The conformations are two unordered geometries of one topology.
     assert_eq!(interpretation.structure_set().len(), 2);
     assert_eq!(interpretation.structure_set().order(), None);
 
     let decoded = round_trip(&interpretation)
-        .into_structure_set_interpretation()
+        .into_sourced_structure_set()
         .unwrap();
-    assert_eq!(decoded.reports(), interpretation.reports());
+    assert_eq!(decoded.provenance(), interpretation.provenance());
     assert_same_structure_set(decoded.structure_set(), interpretation.structure_set());
-    let written = |source| {
+    let written = |source: mmcif::MmcifBlockSource<'_>| {
         mmcif::write([source], MmcifWriteOptions::default())
             .unwrap()
             .0
     };
-    assert_eq!(written(&decoded), written(&interpretation));
+    assert_eq!(
+        written((&decoded).into()),
+        written((&interpretation).into())
+    );
     // One block, a coordinate model per conformation, each with every atom
     // once and no alternate location left to state.
-    let text = written(&interpretation);
+    let text = written((&interpretation).into());
     assert_eq!(
         text.matches("\ndata_").count() + usize::from(text.starts_with("data_")),
         1
@@ -687,7 +708,7 @@ fn interpreted_conformations_keep_one_report_per_geometry() {
 }
 
 #[test]
-fn reports_are_stored_only_when_given() {
+fn provenance_is_stored_only_when_given() {
     let text = std::fs::read_to_string(fixture("mmcif/1CRN.cif")).unwrap();
     let interpretation = mmcif::parse_str(&text, Default::default())
         .unwrap()
@@ -695,7 +716,7 @@ fn reports_are_stored_only_when_given() {
         .unwrap();
     let plain = native::write(interpretation.structure(), NativeWriteOptions::default()).unwrap();
     let interpreted = native::write(&interpretation, NativeWriteOptions::default()).unwrap();
-    // Both are structures of format version 1: the report is a chunk after
+    // Both are structures of format version 1: the provenance is a chunk after
     // the structure's.
     assert_eq!(NATIVE_FORMAT_VERSION, 1);
     for bytes in [&plain, &interpreted] {
@@ -704,22 +725,22 @@ fn reports_are_stored_only_when_given() {
     assert_eq!((plain[12], interpreted[12]), (3, 3));
     let end = plain.len() - 8;
     assert_eq!(interpreted[..end], plain[..end]);
-    assert_eq!(&interpreted[end..end + 4], b"REPT");
+    assert_eq!(&interpreted[end..end + 4], b"PROV");
 
     let error = native::read(plain.as_slice(), NativeReadOptions::default())
         .unwrap()
-        .into_interpretation()
+        .into_sourced_structure()
         .unwrap_err();
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::NativeKind {
-            expected: NativeKind::StructureInterpretation,
+            expected: NativeKind::SourcedStructure,
             found: NativeKind::Structure,
         })
     );
     assert_eq!(
         error.to_string(),
-        "Cannot interpret the native input. The input holds a structure, not an interpreted structure."
+        "Cannot interpret the native input. The input holds a structure, not a structure with provenance."
     );
 
     // Kind 0 is no kind; kinds above 6 are a newer Kekule's.
@@ -1073,7 +1094,7 @@ fn clusterings_keep_their_clusters_and_representatives() {
 }
 
 #[test]
-fn interpreted_structure_sets_keep_one_report_per_geometry() {
+fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     let text = std::fs::read_to_string(fixture("mmcif/1AKE.cif")).unwrap();
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
     let selections = ["A", "B"].map(|label| {
@@ -1085,39 +1106,39 @@ fn interpreted_structure_sets_keep_one_report_per_geometry() {
     assert_eq!(bytes[12], 4);
     let interpretation = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
-        .into_structure_set_interpretation()
+        .into_sourced_structure_set()
         .unwrap();
-    assert_eq!(interpretation.reports(), conformations.reports());
+    assert_eq!(interpretation.provenance(), conformations.provenance());
     assert_same_structure_set(
         interpretation.structure_set(),
         conformations.structure_set(),
     );
     let decoded = round_trip(&interpretation)
-        .into_structure_set_interpretation()
+        .into_sourced_structure_set()
         .unwrap();
-    assert_eq!(decoded.reports(), interpretation.reports());
+    assert_eq!(decoded.provenance(), interpretation.provenance());
     assert_same_structure_set(decoded.structure_set(), interpretation.structure_set());
 
-    // A set and its reports held apart write the same bytes; a set needs one
-    // report per geometry.
-    let (set, reports) = interpretation.clone().into_parts();
+    // A set and its provenance held apart write the same bytes; a set needs
+    // one provenance per geometry.
+    let (set, provenance) = interpretation.clone().into_parts();
     let apart = native::write(
-        NativeSource::interpreted_structure_set(&set, &reports),
+        NativeSource::sourced_structure_set(&set, &provenance),
         NativeWriteOptions::default(),
     )
     .unwrap();
     assert!(apart == bytes);
     let error = native::write(
-        NativeSource::interpreted_structure_set(&set, &reports[..1]),
+        NativeSource::sourced_structure_set(&set, &provenance[..1]),
         NativeWriteOptions::default(),
     )
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         error.to_string(),
-        "Cannot write the native output. The structure set has 2 geometries and 1 interpretation report. Give one report per geometry."
+        "Cannot write the native output. The structure set has 2 geometries and 1 provenance record. Give one record per geometry."
     );
-    // A reader that wants the set alone drops the reports.
+    // A reader that wants the set alone drops the provenance.
     let alone = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_structure_set()
@@ -1130,12 +1151,12 @@ fn interpreted_structure_sets_keep_one_report_per_geometry() {
         NativeReadOptions::default(),
     )
     .unwrap()
-    .into_structure_set_interpretation()
+    .into_sourced_structure_set()
     .unwrap_err();
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::NativeKind {
-            expected: NativeKind::StructureSetInterpretation,
+            expected: NativeKind::SourcedStructureSet,
             found: NativeKind::StructureSet,
         })
     );
