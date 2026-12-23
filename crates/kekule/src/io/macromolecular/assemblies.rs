@@ -21,9 +21,10 @@ use crate::molecule::{
 };
 use crate::parallel::Run;
 use crate::structure::{Structure, StructureEditError, StructureEditor, StructureError};
-use crate::topology::edit::EditAtomId;
+use crate::topology::edit::{EditAtomId, EditCorrespondence};
 use crate::topology::{
     AtomSelection, ChainId, InstanceAtomId, InstanceBondId, SelectionError, Topology,
+    TopologyAtomIndex,
 };
 use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT};
 
@@ -147,7 +148,9 @@ impl Assembly {
     /// and author alike, on its chains and atom sites, as wwPDB assembly files
     /// name copies: chain `A` under operator `2` becomes `A-2`, under the
     /// product of `12` and `60` `A-12-60`.
-    /// Atoms come in generator, operation and source dense order.
+    /// Atoms come in generator, operation and source dense order;
+    /// [`AssemblyStructure::correspondence`] gives the source atom and the
+    /// copy of each.
     ///
     /// A bond between chains of two generators joins their copies under each
     /// operation both generators apply. A copy whose chain is bonded to a
@@ -242,8 +245,9 @@ impl Assembly {
             } else {
                 stereo_outside(&topology, &selection, part.topology())
             };
-            // The atoms each copy is tracked by: the ends of bonds that leave
+            // The atoms joining copies tracks each copy by: the ends of bonds that leave
             // the generator's chains, and sulfurs that can form disulfides.
+            let sources = PartSources::new(part.topology(), &selection);
             let listed_ids = chains.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
             let tracked = links.tracked(&listed_ids);
             let in_part = if whole {
@@ -289,6 +293,8 @@ impl Assembly {
                     generator: generator_index,
                     operation: operation_index,
                     chains: listed_ids.clone(),
+                    handles: mapping.atoms.values().copied().collect(),
+                    sources: sources.clone(),
                     atoms: in_part
                         .iter()
                         .map(|(&atom, part_atom)| (atom, mapping.atoms[part_atom]))
@@ -307,16 +313,14 @@ impl Assembly {
             .map_err(edit)?;
         Cancellation::poll(cancellation).map_err(cancelled)?;
         let disulfides = bond_disulfides(&links, &placed, &mut editor).map_err(edit)?;
-        let (structure, correspondence) = editor.finish_with_correspondence().map_err(edit)?;
+        let (structure, published) = editor.finish_with_correspondence().map_err(edit)?;
+        let correspondence =
+            self.correspondence(topology, structure.shared_topology(), &placed, &published);
         let created_bonds = disulfides
             .into_iter()
             .map(|atoms| AssemblyBond {
-                atoms: atoms.map(|atom| {
-                    correspondence
-                        .atom(atom)
-                        .expect("bonded atoms are published")
-                        .0
-                }),
+                atoms: atoms
+                    .map(|atom| published.atom(atom).expect("bonded atoms are published").0),
             })
             .collect();
         Ok(AssemblyStructure {
@@ -326,7 +330,42 @@ impl Assembly {
                 lost_stereo,
                 created_bonds,
             },
+            correspondence,
         })
+    }
+
+    /// Where each published atom of the placed copies came from.
+    fn correspondence(
+        &self,
+        source: Arc<Topology>,
+        target: Arc<Topology>,
+        placed: &[PlacedCopy],
+        published: &EditCorrespondence,
+    ) -> AssemblyCorrespondence {
+        // Every published atom is an atom of one copy, so each entry is set.
+        let mut source_atom_indices = vec![TopologyAtomIndex::new(0); target.atom_count()];
+        let mut atom_copies = vec![0; target.atom_count()];
+        for (index, copy) in placed.iter().enumerate() {
+            for (&handle, &atom) in copy.handles.iter().zip(copy.sources.0.iter()) {
+                let (_, target) = published.atom(handle).expect("copied atoms are published");
+                source_atom_indices[target.index()] = atom;
+                atom_copies[target.index()] = index;
+            }
+        }
+        let copies = placed
+            .iter()
+            .map(|copy| AssemblyCopy {
+                generator: copy.generator,
+                operation: self.generators[copy.generator].operations[copy.operation].clone(),
+            })
+            .collect();
+        AssemblyCorrespondence {
+            source,
+            target,
+            copies,
+            source_atom_indices,
+            atom_copies,
+        }
     }
 
     /// Bonds each copy to the copy under the same operation that holds the
@@ -459,12 +498,36 @@ fn stereo_carriers(element: &StereoElement) -> Vec<AtomId> {
         .collect()
 }
 
-/// One copy an assembly placed, with the draft handles of its tracked atoms.
+/// One copy an assembly placed.
 struct PlacedCopy {
     generator: usize,
     operation: usize,
     chains: HashSet<ChainId>,
+    /// The draft handles of its tracked atoms, by source atom.
     atoms: HashMap<InstanceAtomId, EditAtomId>,
+    /// The draft handles of all its atoms, in the order of `sources`.
+    handles: Vec<EditAtomId>,
+    sources: PartSources,
+}
+
+/// The source atom of each atom of the part of a structure a generator
+/// copies, in the order of the part's atom identifiers. The generator's
+/// copies share it.
+#[derive(Clone)]
+struct PartSources(Arc<[TopologyAtomIndex]>);
+
+impl PartSources {
+    /// `part` holds the atoms of `selection` in the source's dense order.
+    fn new(part: &Topology, selection: &AtomSelection) -> Self {
+        let mut sources = part
+            .atom_ids()
+            .iter()
+            .zip(selection.indices())
+            .map(|(&atom, &source)| (atom, source))
+            .collect::<Vec<_>>();
+        sources.sort_unstable_by_key(|&(atom, _)| atom);
+        Self(sources.into_iter().map(|(_, source)| source).collect())
+    }
 }
 
 /// A bond of the source between two chains.
@@ -624,11 +687,13 @@ fn binds_thiolates(element: Element) -> bool {
     is_metal(element) && !is_s_block_metal(element.atomic_number())
 }
 
-/// An assembly built from a structure, with the bonds the build changed.
+/// An assembly built from a structure, with the bonds the build changed and
+/// where each atom came from.
 #[derive(Debug, Clone)]
 pub struct AssemblyStructure {
     structure: Structure,
     report: AssemblyReport,
+    correspondence: AssemblyCorrespondence,
 }
 
 impl AssemblyStructure {
@@ -645,6 +710,112 @@ impl AssemblyStructure {
     /// The bonds the build cut and created.
     pub fn report(&self) -> &AssemblyReport {
         &self.report
+    }
+
+    /// The source atom and the copy of every atom of the assembly.
+    pub fn correspondence(&self) -> &AssemblyCorrespondence {
+        &self.correspondence
+    }
+
+    /// Splits into the assembly, its report, and its correspondence.
+    pub fn into_parts(self) -> (Structure, AssemblyReport, AssemblyCorrespondence) {
+        (self.structure, self.report, self.correspondence)
+    }
+}
+
+/// Where the atoms of an assembly came from: for each, the atom of the
+/// source structure and the copy, whose operation moved it there.
+///
+/// Copies are per atom, not per molecule instance, because bonds between
+/// copies join them into one molecule. A host carries a column of per-atom
+/// values over in one pass:
+///
+/// ```no_run
+/// use kekule::mmcif;
+///
+/// let document = mmcif::parse_str(&std::fs::read_to_string("4hhb.cif")?, Default::default())?;
+/// let entry = document.interpret(Default::default())?;
+/// let assembly = &entry.provenance().assemblies()[0];
+/// let built = assembly.to_structure(entry.structure())?;
+///
+/// let colors = vec!["gray"; entry.structure().atom_count()];
+/// let correspondence = built.correspondence();
+/// let carried = correspondence
+///     .source_atom_indices()
+///     .iter()
+///     .map(|source| colors[source.index()])
+///     .collect::<Vec<_>>();
+/// for &atom in built.structure().topology().atom_ids() {
+///     let (source, copy) = correspondence.atom(atom).expect("an assembly atom");
+///     println!("{atom} is {source} moved by {}", copy.operation().name());
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct AssemblyCorrespondence {
+    source: Arc<Topology>,
+    target: Arc<Topology>,
+    copies: Vec<AssemblyCopy>,
+    source_atom_indices: Vec<TopologyAtomIndex>,
+    atom_copies: Vec<usize>,
+}
+
+impl AssemblyCorrespondence {
+    /// The topology of the structure the assembly was built from.
+    pub fn source_topology(&self) -> &Topology {
+        &self.source
+    }
+
+    /// The topology of the assembly.
+    pub fn target_topology(&self) -> &Topology {
+        &self.target
+    }
+
+    /// The copies the assembly placed, in generator and operation order. A
+    /// generator none of whose chains has atoms in the source places none.
+    pub fn copies(&self) -> &[AssemblyCopy] {
+        &self.copies
+    }
+
+    /// The source dense atom index of every assembly atom, in the
+    /// assembly's dense order.
+    pub fn source_atom_indices(&self) -> &[TopologyAtomIndex] {
+        &self.source_atom_indices
+    }
+
+    /// The position in [`Self::copies`] of every assembly atom's copy, in
+    /// the assembly's dense order.
+    pub fn copy_indices(&self) -> &[usize] {
+        &self.atom_copies
+    }
+
+    /// The source atom of an assembly atom and the copy it belongs to, or
+    /// `None` when `target` is not in the assembly.
+    pub fn atom(&self, target: InstanceAtomId) -> Option<(InstanceAtomId, &AssemblyCopy)> {
+        let index = self.target.atom_index(target)?.index();
+        Some((
+            self.source.atom_ids()[self.source_atom_indices[index].index()],
+            &self.copies[self.atom_copies[index]],
+        ))
+    }
+}
+
+/// One copy of a generator's chains an assembly placed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssemblyCopy {
+    generator: usize,
+    operation: AssemblyOperation,
+}
+
+impl AssemblyCopy {
+    /// The position of its generator in [`Assembly::generators`].
+    pub const fn generator(&self) -> usize {
+        self.generator
+    }
+
+    /// The operation that placed it.
+    pub const fn operation(&self) -> &AssemblyOperation {
+        &self.operation
     }
 }
 

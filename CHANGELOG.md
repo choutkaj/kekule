@@ -644,6 +644,11 @@ the main branch migrates by the table under "From the SampleSet API".
   periodic boundary in one structure, with the kernel and results of
   `traj::periodic::make_molecules_whole`. `CoordinateError` gains
   `MissingCell`, `InconsistentBondImages`, and `LimitExceeded`.
+- `AssemblyStructure::correspondence` gives the source atom and the copy of
+  every atom of an assembly (`macromolecular::AssemblyCorrespondence`), and
+  each `AssemblyCopy` its generator and `AssemblyOperation`.
+  `AssemblyStructure::into_parts` returns the structure, the report, and the
+  correspondence.
 
 ### Changed
 
