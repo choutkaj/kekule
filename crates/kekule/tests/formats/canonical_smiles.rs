@@ -427,7 +427,7 @@ fn canonical_input_complexity_is_bounded_before_export() {
         error.limit_exceeded(),
         Some(kekule::diagnostics::LimitExceeded::new(
             kekule::diagnostics::Resource::Work,
-            smiles::MAX_CANONICAL_INPUT_COMPLEXITY,
+            50_000_000,
             100_646_912
         ))
     );

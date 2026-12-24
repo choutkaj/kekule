@@ -2489,7 +2489,7 @@ impl StructureProvenance {
 /// Applied connection counts include only uniquely resolved local covalent and
 /// metal-coordination records. [`Self::issues`] retains source-aware unresolved and ambiguous
 /// partner diagnostics.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretationReport {
     pub(crate) applied_connections: usize,
     pub(crate) connectivity_candidates: usize,
@@ -2499,6 +2499,16 @@ pub struct StructureInterpretationReport {
 }
 
 impl StructureInterpretationReport {
+    pub(crate) const fn empty() -> Self {
+        Self {
+            applied_connections: 0,
+            connectivity_candidates: 0,
+            bonds: Vec::new(),
+            alternate_locations: Vec::new(),
+            issues: Vec::new(),
+        }
+    }
+
     /// Returns the number of uniquely resolved covalent and
     /// metal-coordination connection records.
     pub const fn applied_connections(&self) -> usize {

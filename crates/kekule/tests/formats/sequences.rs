@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use kekule::components::ComponentLibrary;
-use kekule::macromolecular::{PolymerType, SequenceSource, StructureInterpretation};
+use kekule::macromolecular::{EntityPolymerType, SequenceSource, StructureInterpretation};
 use kekule::sequence::{self, CodeOrigin, SequenceOptions};
 use kekule::{mmcif, pdb};
 
@@ -23,7 +23,10 @@ fn modified_nucleotides_take_their_parents_codes() {
     assert_eq!(entities.len(), 1);
     let trna = &entities[0];
     assert_eq!(trna.id(), "1");
-    assert_eq!(trna.polymer_type(), Some(&PolymerType::Polyribonucleotide));
+    assert_eq!(
+        trna.polymer_type(),
+        Some(&EntityPolymerType::Polyribonucleotide)
+    );
     assert_eq!(trna.monomers_source(), SequenceSource::Stated);
     assert_eq!(trna.sequence_source(), SequenceSource::Stated);
     assert_eq!(
@@ -76,7 +79,7 @@ fn modified_nucleotides_take_their_parents_codes() {
 fn stated_sequences_place_the_observed_residues() {
     let interpretation = interpret(GFP);
     let gfp = &interpretation.provenance().polymer_entities()[0];
-    assert_eq!(gfp.polymer_type(), Some(&PolymerType::PolypeptideL));
+    assert_eq!(gfp.polymer_type(), Some(&EntityPolymerType::PolypeptideL));
     assert_eq!(gfp.monomers().len(), 236);
     assert!(gfp.sequence().starts_with("MSKGEELFTG"));
 

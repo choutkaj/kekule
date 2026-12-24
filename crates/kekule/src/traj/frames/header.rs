@@ -11,7 +11,7 @@ use crate::units::{named_unit, Unit, CANONICAL_TIME_UNIT};
 use super::error::{FrameTableError, Reason};
 
 /// The version of the frame-table format this crate writes and reads.
-pub const FRAME_TABLE_VERSION: u32 = 1;
+pub(crate) const FRAME_TABLE_VERSION: u32 = 1;
 
 /// The key of a frame table's step column, always its first.
 pub(super) const STEP: &str = "step";

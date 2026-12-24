@@ -7,7 +7,7 @@ use std::io::Write;
 use super::{Encoder, Result};
 use crate::diagnostics::EntityKind;
 use crate::io::{
-    Assembly, AtomProvenance, InstanceProvenance, PolymerEntity, PolymerType, SequenceSource,
+    Assembly, AtomProvenance, EntityPolymerType, InstanceProvenance, PolymerEntity, SequenceSource,
     StructureProvenance,
 };
 use crate::math::Vector3;
@@ -267,7 +267,7 @@ impl<W: Write> Encoder<'_, W> {
             Some(polymer_type) => {
                 self.u8(1)?;
                 self.u8(polymer_type_code(polymer_type))?;
-                if let PolymerType::Other(value) = polymer_type {
+                if let EntityPolymerType::Other(value) = polymer_type {
                     self.str(value)?;
                 }
             }
@@ -414,18 +414,18 @@ fn entity_kind_code(kind: &EntityKind) -> u8 {
     }
 }
 
-fn polymer_type_code(polymer_type: &PolymerType) -> u8 {
+fn polymer_type_code(polymer_type: &EntityPolymerType) -> u8 {
     match polymer_type {
-        PolymerType::PolypeptideL => 0,
-        PolymerType::PolypeptideD => 1,
-        PolymerType::Polydeoxyribonucleotide => 2,
-        PolymerType::Polyribonucleotide => 3,
-        PolymerType::NucleotideHybrid => 4,
-        PolymerType::PeptideNucleicAcid => 5,
-        PolymerType::CyclicPseudoPeptide => 6,
-        PolymerType::PolysaccharideD => 7,
-        PolymerType::PolysaccharideL => 8,
-        PolymerType::Other(_) => 9,
+        EntityPolymerType::PolypeptideL => 0,
+        EntityPolymerType::PolypeptideD => 1,
+        EntityPolymerType::Polydeoxyribonucleotide => 2,
+        EntityPolymerType::Polyribonucleotide => 3,
+        EntityPolymerType::NucleotideHybrid => 4,
+        EntityPolymerType::PeptideNucleicAcid => 5,
+        EntityPolymerType::CyclicPseudoPeptide => 6,
+        EntityPolymerType::PolysaccharideD => 7,
+        EntityPolymerType::PolysaccharideL => 8,
+        EntityPolymerType::Other(_) => 9,
     }
 }
 

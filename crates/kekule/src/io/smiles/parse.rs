@@ -47,7 +47,7 @@ impl SmilesDocument {
     }
 
     /// Tokens of the base SMILES. Record metadata has separate source spans.
-    pub fn tokens(&self) -> &[SmilesDocumentToken] {
+    pub(crate) fn tokens(&self) -> &[SmilesDocumentToken] {
         &self.tokens
     }
 
@@ -78,7 +78,7 @@ impl SmilesDocument {
     /// Kekule does not interpret are [`SmilesCxFieldKind::Unsupported`].
     ///
     /// [`SmilesCxFieldKind::Unsupported`]: super::cx::SmilesCxFieldKind::Unsupported
-    pub fn cx_fields(&self) -> &[SmilesCxField] {
+    pub(crate) fn cx_fields(&self) -> &[SmilesCxField] {
         &self.cx_fields
     }
 
@@ -95,7 +95,7 @@ impl SmilesDocument {
 
     /// Dot-delimited source fragments as index ranges into [`Self::tokens`],
     /// excluding the separators; ring closures may connect fragments.
-    pub fn fragment_token_ranges(&self) -> &[Range<usize>] {
+    pub(crate) fn fragment_token_ranges(&self) -> &[Range<usize>] {
         &self.fragments
     }
 
@@ -210,27 +210,21 @@ pub(super) enum SmilesChiralityClass {
 
 /// One lexical token of the base SMILES and its byte span in the record.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SmilesDocumentToken {
-    kind: SmilesDocumentTokenKind,
+pub(crate) struct SmilesDocumentToken {
+    pub(super) kind: SmilesDocumentTokenKind,
     span: Range<usize>,
 }
 
 impl SmilesDocumentToken {
-    /// What the token is.
-    pub const fn kind(&self) -> SmilesDocumentTokenKind {
-        self.kind
-    }
-
     /// Byte range of the token in [`SmilesDocument::source`].
-    pub fn span(&self) -> Range<usize> {
+    pub(crate) fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 }
 
 /// Lexical class of a [`SmilesDocumentToken`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum SmilesDocumentTokenKind {
+pub(crate) enum SmilesDocumentTokenKind {
     /// An organic-subset or bracket atom, brackets included.
     Atom,
     /// An explicit bond symbol: `-`, `=`, `#`, `$`, `:`, `/`, or `\`.

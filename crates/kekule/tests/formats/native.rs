@@ -18,7 +18,7 @@ use kekule::pdb::PdbWriteOptions;
 use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
 use kekule::statistics::{WeightSource, Weights};
 use kekule::structure::{
-    Forces, Geometry, Order, Place, Positions, Sampling, Structure, StructureSet,
+    Forces, Geometry, Order, OrderPlace, Positions, Sampling, Structure, StructureSet,
     ThermodynamicState, TimeAxis, Velocities,
 };
 use kekule::topology::{
@@ -1468,7 +1468,7 @@ fn time_orders_keep_time_step_velocities_and_forces() {
         .unwrap();
     let decoded = round_trip_set(&untimed);
     assert!(decoded.iter().all(|geometry| geometry.place()
-        == Some(Place::Time {
+        == Some(OrderPlace::Time {
             time: None,
             step: None
         })));
@@ -1511,7 +1511,10 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
         )
         .unwrap();
     let decoded = round_trip_set(&history);
-    assert_eq!(decoded.get(2).unwrap().place(), Some(Place::Step(u64::MAX)));
+    assert_eq!(
+        decoded.get(2).unwrap().place(),
+        Some(OrderPlace::Step(u64::MAX))
+    );
 
     // A relaxed scan in degrees, swept back, with a negative zero.
     let mut scan = StructureSet::from_geometries(
@@ -1525,7 +1528,7 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
     }))
     .unwrap();
     let decoded = round_trip_set(&scan);
-    let Some(Place::Coordinate(first)) = decoded.get(0).unwrap().place() else {
+    let Some(OrderPlace::Coordinate(first)) = decoded.get(0).unwrap().place() else {
         panic!("a coordinate order places its geometries by coordinate");
     };
     assert_eq!(first.value().to_bits(), (-0.0_f64).to_bits());

@@ -9,7 +9,7 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{
-    Forces, Geometry, Order, Place, Positions, StructureSet, StructureSetError, TimeAxis,
+    Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
     Velocities,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyBondIndex};
@@ -31,8 +31,8 @@ fn chain(atoms: usize) -> Arc<Topology> {
     Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap())
 }
 
-fn timed(picoseconds: f64, step: u64) -> Option<Place> {
-    Some(Place::Time {
+fn timed(picoseconds: f64, step: u64) -> Option<OrderPlace> {
+    Some(OrderPlace::Time {
         time: Some(Quantity::new(picoseconds, PICOSECOND)),
         step: Some(step),
     })

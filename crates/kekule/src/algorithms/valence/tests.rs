@@ -685,21 +685,11 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
 }
 
 #[test]
-fn represented_valence_exposes_localized_bonds_and_declared_hydrogens() {
+fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
     let molecule = crate::smiles::to_molecules("C[CH2]O").unwrap().remove(0);
-    assert_eq!(
-        valence_api::represented_valence(&molecule, AtomId::new(0)),
-        Ok(1)
-    );
-    assert_eq!(
-        valence_api::represented_valence(&molecule, AtomId::new(1)),
-        Ok(4)
-    );
-    assert_eq!(
-        valence_api::represented_valence(&molecule, AtomId::new(2)),
-        Ok(1)
-    );
-    assert!(valence_api::represented_valence(&molecule, AtomId::new(99)).is_err());
+    assert_eq!(super::explicit_valence(&molecule, AtomId::new(0)), 1);
+    assert_eq!(super::explicit_valence(&molecule, AtomId::new(1)), 2);
+    assert_eq!(super::explicit_valence(&molecule, AtomId::new(2)), 1);
     assert!(molecule.perception().valence().is_none());
     let mut editor = MoleculeEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
@@ -710,12 +700,6 @@ fn represented_valence_exposes_localized_bonds_and_declared_hydrogens() {
         .unwrap();
     editor.add_bond(left, right, BondOrder::Dative).unwrap();
     let molecule = editor.finish().unwrap();
-    assert_eq!(
-        valence_api::represented_valence(&molecule, AtomId::new(0)),
-        Ok(3)
-    );
-    assert_eq!(
-        valence_api::represented_valence(&molecule, AtomId::new(1)),
-        Ok(0)
-    );
+    assert_eq!(super::explicit_valence(&molecule, AtomId::new(0)), 0);
+    assert_eq!(super::explicit_valence(&molecule, AtomId::new(1)), 0);
 }

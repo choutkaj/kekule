@@ -892,7 +892,7 @@ impl MoleculeEditor {
         properties: &MoleculeProperties,
     ) -> Result<MoleculeCorrespondence, MoleculeError> {
         let mut staged = self.clone();
-        let mut map = MoleculeCorrespondence::default();
+        let mut map = MoleculeCorrespondence::empty();
         for (id, atom) in source.atoms() {
             map.atoms.insert(id, staged.add_atom(atom.clone())?);
         }
@@ -960,7 +960,7 @@ impl MoleculeEditor {
 /// [`MoleculeEditor::append_molecule`] (fragment IDs to draft IDs),
 /// [`MoleculeEditor::finish_with_correspondence`] (draft IDs to published IDs),
 /// and hydrogen removal (input IDs to transformed IDs).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoleculeCorrespondence {
     atoms: BTreeMap<AtomId, AtomId>,
     bonds: BTreeMap<BondId, BondId>,
@@ -969,6 +969,15 @@ pub struct MoleculeCorrespondence {
 }
 
 impl MoleculeCorrespondence {
+    pub(crate) const fn empty() -> Self {
+        Self {
+            atoms: BTreeMap::new(),
+            bonds: BTreeMap::new(),
+            stereo_elements: BTreeMap::new(),
+            stereo_groups: BTreeMap::new(),
+        }
+    }
+
     pub(crate) fn from_compaction(compaction: &SlotCompaction) -> Self {
         fn entries<Id: Copy + Ord>(
             slots: &[Option<Id>],

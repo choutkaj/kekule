@@ -55,12 +55,12 @@ mod stereo;
 
 pub use expression::{
     AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryExpression,
-    QueryExpressionError, MAX_QUERY_EXPRESSION_DEPTH, MAX_QUERY_EXPRESSION_NODES,
+    QueryExpressionError,
 };
+pub(crate) use graph::MAX_QUERY_RECURSION_DEPTH;
 pub use graph::{
     QueryAtom, QueryAtomId, QueryBond, QueryBondId, QueryGraph, QueryGraphBuilder, QueryGraphError,
-    QueryStereoViolation, MAX_QUERY_RECURSION_DEPTH, MAX_QUERY_TOTAL_ATOMS,
-    MAX_QUERY_TOTAL_EXPRESSION_NODES,
+    QueryStereoViolation,
 };
 pub use stereo::{QueryStereoConstraint, QueryStereoGroup};
 

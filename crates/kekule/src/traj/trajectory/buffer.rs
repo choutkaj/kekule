@@ -6,7 +6,7 @@ use crate::properties::OwnerProperties;
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
     DenseArrayError, Forces, Geometry, GeometryError, GeometryMut, GeometryProperties,
-    GeometryPropertiesMut, Place, Positions, StructureSetError, StructureView, Velocities,
+    GeometryPropertiesMut, OrderPlace, Positions, StructureSetError, StructureView, Velocities,
 };
 use crate::topology::Topology;
 use crate::traj::TrajectoryIoErrorKind;
@@ -194,8 +194,8 @@ impl FrameBuffer {
     /// The geometry keeps every field of the buffered frame. Spare velocity
     /// and force allocations are dropped; clear velocities or forces first
     /// to drop those of the frame as well.
-    pub fn into_geometry(self) -> (Geometry, Place) {
-        let place = Place::Time {
+    pub fn into_geometry(self) -> (Geometry, OrderPlace) {
+        let place = OrderPlace::Time {
             time: self.time,
             step: self.step,
         };

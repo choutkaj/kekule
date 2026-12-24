@@ -160,7 +160,7 @@ pub struct SdfRecord {
 impl SdfRecord {
     /// The Molfile title line of the record.
     pub fn title(&self) -> &str {
-        self.molfile.header().title()
+        self.molfile.title()
     }
 
     /// The record's Molfile, located in the SDF input.
@@ -261,7 +261,7 @@ impl SdfRecordInterpretation {
             title: title.into(),
             structure,
             data_fields,
-            report: SdfRecordInterpretationReport::default(),
+            report: SdfRecordInterpretationReport::empty(),
         }
     }
 
@@ -336,7 +336,7 @@ impl SdfRecordInterpretation {
 
 /// Source correspondence of one interpreted SDF record; empty (record 0, no
 /// location) for a record built with [`SdfRecordInterpretation::new`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdfRecordInterpretationReport {
     record: usize,
     location: Option<SourceLocation>,
@@ -345,6 +345,15 @@ pub struct SdfRecordInterpretationReport {
 }
 
 impl SdfRecordInterpretationReport {
+    pub(crate) const fn empty() -> Self {
+        Self {
+            record: 0,
+            location: None,
+            molfile_components: Vec::new(),
+            omitted: Vec::new(),
+        }
+    }
+
     /// The 1-based source record number; 0 for records not produced by parsing.
     pub const fn record(&self) -> usize {
         self.record

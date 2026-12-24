@@ -18,7 +18,7 @@
 //! - [`aligned_rmsd`] fits on one set of pairs and measures another.
 //! - `superpose`, `rmsd`, and `aligned_rmsd` on a
 //!   [`StructureSet`](crate::structure::StructureSet::superpose) apply the same
-//!   kernels to every geometry against a [`Reference`]: a geometry of the set
+//!   kernels to every geometry against an [`AlignmentReference`]: a geometry of the set
 //!   or any external view. `rmsd` and `aligned_rmsd` measure a set of any
 //!   storage, such as a set read from a file; `superpose` changes a set in
 //!   memory.
@@ -94,7 +94,7 @@ mod tests;
 
 pub use collection::{
     geometry_aligned_rmsd, geometry_aligned_rmsd_with, geometry_rmsd, geometry_rmsd_with,
-    AlignedRmsdOptions, Reference, SuperpositionReport,
+    AlignedRmsdOptions, AlignmentReference, SuperpositionReport,
 };
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,

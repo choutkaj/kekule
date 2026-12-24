@@ -5,7 +5,7 @@ use crate::{
     units::{Quantity, CANONICAL_LENGTH_UNIT},
 };
 
-/// The cell shape for [`PeriodicBoxOptions::Padding`]. Every shape has the same
+/// The cell shape for [`BoxSizing::Padding`]. Every shape has the same
 /// minimum image distance, the computed width.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -21,7 +21,7 @@ pub enum BoxShape {
 /// Exactly one sizing mode, so conflicting sizing inputs are unrepresentable.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub enum PeriodicBoxOptions {
+pub enum BoxSizing {
     /// An orthorhombic box with these edge lengths, in any length unit.
     Dimensions(Quantity<Vector3>),
     /// An explicit cell, which must be periodic along all three axes.
@@ -39,7 +39,7 @@ pub enum PeriodicBoxOptions {
 ///
 /// The box is centered on the solute's Cartesian bounding-box midpoint: its
 /// origin is placed there less half the sum of its vectors, an explicit
-/// [`PeriodicBoxOptions::Cell`]'s origin too. Padding uses a sphere centered
+/// [`BoxSizing::Cell`]'s origin too. Padding uses a sphere centered
 /// at that midpoint. For diameter D and padding p, width is max(D + p, 2p). The padding is the minimum
 /// separation guaranteed between solute copies, not a margin on each box face.
 /// Wrapped solutes should be made whole before padding-based sizing. Explicit
@@ -51,18 +51,18 @@ pub enum PeriodicBoxOptions {
 /// and positive, [`SystemBuildError::Unit`] when it is not a length,
 /// [`SystemBuildError::Cell`] when the box vectors form no valid cell or
 /// centering or the cell geometry fails numerically, and
-/// [`SystemBuildError::NotFullyPeriodic`] for a [`PeriodicBoxOptions::Cell`]
+/// [`SystemBuildError::NotFullyPeriodic`] for a [`BoxSizing::Cell`]
 /// that is not periodic along all three axes.
 pub fn add_periodic_box(
     structure: &mut Structure,
-    options: &PeriodicBoxOptions,
+    options: &BoxSizing,
 ) -> Result<(), SystemBuildError> {
     let points = structure.positions().values();
     let center = center(points.value())?;
     let cell = match options {
-        PeriodicBoxOptions::Dimensions(lengths) => PeriodicCell::orthorhombic(*lengths, [true; 3])?,
-        PeriodicBoxOptions::Cell(cell) => *cell,
-        PeriodicBoxOptions::Padding { padding, shape } => {
+        BoxSizing::Dimensions(lengths) => PeriodicCell::orthorhombic(*lengths, [true; 3])?,
+        BoxSizing::Cell(cell) => *cell,
+        BoxSizing::Padding { padding, shape } => {
             let padding = padding.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
             if !padding.is_finite() || padding <= 0.0 {
                 return Err(SystemBuildError::InvalidPadding);

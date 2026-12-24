@@ -6,9 +6,9 @@ use super::QueryGraph;
 use crate::molecule::{BondOrder, Element};
 
 /// Maximum size of one programmatically constructed query expression.
-pub const MAX_QUERY_EXPRESSION_NODES: usize = 4_096;
+pub(crate) const MAX_QUERY_EXPRESSION_NODES: usize = 4_096;
 /// Maximum nesting depth of one programmatically constructed query expression.
-pub const MAX_QUERY_EXPRESSION_DEPTH: usize = 64;
+pub(crate) const MAX_QUERY_EXPRESSION_DEPTH: usize = 64;
 
 /// A syntax-independent boolean expression over query primitives.
 ///
@@ -65,7 +65,7 @@ impl<P> QueryExpression<P> {
     /// # Errors
     ///
     /// [`QueryExpressionError::LimitExceeded`] when the result exceeds
-    /// [`MAX_QUERY_EXPRESSION_NODES`] or [`MAX_QUERY_EXPRESSION_DEPTH`].
+    /// 4,096 nodes or a nesting depth of 64.
     pub fn negate(self) -> Result<Self, QueryExpressionError> {
         let root = match self.root {
             ExpressionNode::Constant(value) => ExpressionNode::Constant(!value),
@@ -83,7 +83,7 @@ impl<P> QueryExpression<P> {
     /// # Errors
     ///
     /// [`QueryExpressionError::LimitExceeded`] when the result exceeds
-    /// [`MAX_QUERY_EXPRESSION_NODES`] or [`MAX_QUERY_EXPRESSION_DEPTH`].
+    /// 4,096 nodes or a nesting depth of 64.
     pub fn all(expressions: impl IntoIterator<Item = Self>) -> Result<Self, QueryExpressionError> {
         let mut terms = Vec::new();
         for expression in expressions {
@@ -109,7 +109,7 @@ impl<P> QueryExpression<P> {
     /// # Errors
     ///
     /// [`QueryExpressionError::LimitExceeded`] when the result exceeds
-    /// [`MAX_QUERY_EXPRESSION_NODES`] or [`MAX_QUERY_EXPRESSION_DEPTH`].
+    /// 4,096 nodes or a nesting depth of 64.
     pub fn any(expressions: impl IntoIterator<Item = Self>) -> Result<Self, QueryExpressionError> {
         let mut terms = Vec::new();
         for expression in expressions {
@@ -128,13 +128,13 @@ impl<P> QueryExpression<P> {
     }
 
     /// The number of expression nodes, counting constants, predicates, and
-    /// each `not`, `and`, and `or`; at most [`MAX_QUERY_EXPRESSION_NODES`].
+    /// each `not`, `and`, and `or`; at most 4,096.
     pub const fn node_count(&self) -> usize {
         self.node_count
     }
 
     /// The nesting depth, 1 for a single constant or predicate; at most
-    /// [`MAX_QUERY_EXPRESSION_DEPTH`].
+    /// 64.
     pub const fn depth(&self) -> usize {
         self.depth
     }
@@ -390,8 +390,7 @@ pub type BondExpression = QueryExpression<BondPredicate>;
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryExpressionError {
-    /// The expression exceeds [`MAX_QUERY_EXPRESSION_NODES`] or
-    /// [`MAX_QUERY_EXPRESSION_DEPTH`].
+    /// The expression exceeds 4,096 nodes or a nesting depth of 64.
     LimitExceeded(LimitExceeded),
 }
 

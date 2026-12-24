@@ -133,11 +133,7 @@ impl<'a> PreparedTopologyTarget<'a> {
     ) -> Result<MatchCompletion, SubstructureMatchError> {
         if query.is_component_local() {
             let mut count = 0usize;
-            let mut work = SubstructureMatchWork {
-                query_atoms: query.atom_count(),
-                target_atoms: self.ids.len(),
-                ..Default::default()
-            };
+            let mut work = SubstructureMatchWork::started(query.atom_count(), self.ids.len());
             for (data, instances) in &self.definitions {
                 let completion = engine::visit_with_work(
                     data,

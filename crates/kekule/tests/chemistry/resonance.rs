@@ -329,10 +329,10 @@ fn detached_group_order_is_canonical_before_and_after_installation() {
     let installed = m.perception().resonance().unwrap();
     assert_eq!(installed, &expected);
     for (index, group) in expected.groups().iter().enumerate() {
-        for &atom in &group.atoms {
+        for &atom in group.atoms() {
             assert_eq!(installed.atom_group(atom), Some(index));
         }
-        for &bond in &group.bonds {
+        for &bond in group.bonds() {
             assert_eq!(installed.bond_group(bond), Some(index));
         }
     }
@@ -345,33 +345,32 @@ fn detached_group_validation_is_structural_and_atomic() {
     let groups = before.resonance().unwrap().groups().to_vec();
     let mut malformed = Vec::new();
     let mut empty = groups.clone();
-    empty.push(ResonanceGroup {
-        atoms: vec![],
-        bonds: vec![],
-    });
+    empty.push(ResonanceGroup::new(vec![], vec![]));
     malformed.push(empty);
-    let mut duplicate = groups.clone();
-    duplicate[0].atoms.push(groups[0].atoms[0]);
-    malformed.push(duplicate);
-    let mut duplicate = groups.clone();
-    duplicate[0].bonds.push(groups[0].bonds[0]);
-    malformed.push(duplicate);
-    let mut ends = groups.clone();
-    ends[0].atoms.pop();
-    malformed.push(ends);
-    let mut stale = groups.clone();
-    stale[0].bonds[0] = BondId::new(999);
-    malformed.push(stale);
-    malformed.push(vec![ResonanceGroup {
-        atoms: groups
+    // Replaces the first group by one with edited atoms and bonds.
+    let edited = |edit: fn(&mut Vec<AtomId>, &mut Vec<BondId>)| {
+        let (mut atoms, mut bonds) = (groups[0].atoms().to_vec(), groups[0].bonds().to_vec());
+        edit(&mut atoms, &mut bonds);
+        let mut groups = groups.clone();
+        groups[0] = ResonanceGroup::new(atoms, bonds);
+        groups
+    };
+    malformed.push(edited(|atoms, _| atoms.push(atoms[0])));
+    malformed.push(edited(|_, bonds| bonds.push(bonds[0])));
+    malformed.push(edited(|atoms, _| {
+        atoms.pop();
+    }));
+    malformed.push(edited(|_, bonds| bonds[0] = BondId::new(999)));
+    malformed.push(vec![ResonanceGroup::new(
+        groups
             .iter()
-            .flat_map(|g| g.atoms.iter().copied())
+            .flat_map(|g| g.atoms().iter().copied())
             .collect(),
-        bonds: groups
+        groups
             .iter()
-            .flat_map(|g| g.bonds.iter().copied())
+            .flat_map(|g| g.bonds().iter().copied())
             .collect(),
-    }]);
+    )]);
     for groups in malformed {
         assert!(m.install_perception(detached(&m, groups)).is_err());
         assert_eq!(m.perception(), &before);
@@ -394,10 +393,10 @@ fn detached_group_validation_is_structural_and_atomic() {
         .next()
         .unwrap();
     let bond = phenolate.bond(ring).unwrap();
-    let aromatic = vec![ResonanceGroup {
-        atoms: vec![bond.a().min(bond.b()), bond.a().max(bond.b())],
-        bonds: vec![ring],
-    }];
+    let aromatic = vec![ResonanceGroup::new(
+        vec![bond.a().min(bond.b()), bond.a().max(bond.b())],
+        vec![ring],
+    )];
     let state = detached(&phenolate, aromatic);
     assert!(phenolate.install_perception(state).is_err());
 }
@@ -638,11 +637,11 @@ fn moving_charges_delocalize_their_paths() {
         assert_eq!(resonance.groups().len(), groups, "{smi}");
         assert_eq!(resonance.bonds().len(), bonds, "{smi}");
         for (index, group) in resonance.groups().iter().enumerate() {
-            for &bond in &group.bonds {
+            for &bond in group.bonds() {
                 assert!(resonance.bond_is_delocalized(bond));
                 assert_eq!(resonance.bond_group(bond), Some(index));
             }
-            for &atom in &group.atoms {
+            for &atom in group.atoms() {
                 assert_eq!(resonance.atom_group(atom), Some(index));
             }
         }

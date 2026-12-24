@@ -16,7 +16,8 @@ use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{
-    Forces, Geometry, Order, Place, Positions, StructureSet, StructureSetRead, TimeAxis, Velocities,
+    Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetRead, TimeAxis,
+    Velocities,
 };
 use kekule::topology::{Topology, TopologyBuilder};
 use kekule::traj::io::dcd::DcdWriteOptions;
@@ -161,7 +162,7 @@ fn trajectory(topology: &Arc<Topology>, with_vectors: bool) -> StructureSet {
                 ))
                 .unwrap();
         }
-        let place = Place::Time {
+        let place = OrderPlace::Time {
             time: Some(Quantity::new(shift, PICOSECOND)),
             step: Some(u64::from(step)),
         };

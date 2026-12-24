@@ -437,30 +437,6 @@ fn conect_multiplicity_counts_within_one_model() {
     );
 }
 
-#[test]
-fn charge_columns_read_explicit_zeros_and_unsigned_digits() {
-    let charged = |charge: &str| {
-        let text = entry(&[record(
-            "HETATM",
-            "1",
-            " N  ",
-            "LIG",
-            'A',
-            "1",
-            [0.0, 0.0, 0.0],
-            "N",
-            charge,
-        )]);
-        pdb::parse_str(&text, Default::default()).unwrap().atoms()[0].formal_charge()
-    };
-    for zero in ["0", " 0", "0+", "0-"] {
-        assert_eq!(charged(zero), Some(0), "{zero:?}");
-    }
-    assert_eq!(charged("1"), Some(1));
-    assert_eq!(charged("1+"), Some(1));
-    assert_eq!(charged(""), None);
-}
-
 /// Lysine without hydrogens, every charge stated 0 in mmCIF.
 const STATED_ZERO_LYSINE: &str = "data_x
 loop_
@@ -562,45 +538,6 @@ fn charges_readers_derive_differently_are_not_written_silently() {
         }),
         "{report:?}"
     );
-}
-
-#[test]
-fn vmd_hexadecimal_numbers_continue_the_decimal_range() {
-    let water = |serial: &str, sequence: &str, x: f64| {
-        record(
-            "HETATM",
-            serial,
-            " O  ",
-            "HOH",
-            'W',
-            sequence,
-            [x, 0.0, 0.0],
-            "O",
-            "",
-        )
-    };
-    let text = entry(&[
-        water("99998", "9998", 0.0),
-        water("99999", "9999", 3.0),
-        water("186a0", "2710", 6.0),
-        water("186a1", "2711", 9.0),
-    ]);
-    let document = pdb::parse_str(&text, Default::default()).unwrap();
-    let serials = document
-        .atoms()
-        .iter()
-        .map(|atom| atom.serial())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        serials,
-        [Some(99_998), Some(99_999), Some(100_000), Some(100_001)]
-    );
-    let numbers = document
-        .atoms()
-        .iter()
-        .map(|atom| atom.residue_sequence())
-        .collect::<Vec<_>>();
-    assert_eq!(numbers, [9998, 9999, 10_000, 10_001]);
 }
 
 #[test]

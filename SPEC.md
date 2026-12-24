@@ -642,7 +642,7 @@ nothing else records the ensemble.
 A geometry is shared through `Arc` and copied on write, so selecting copies
 no coordinates, and editing one geometry copies that geometry alone. Set
 operations fail with one `StructureSetError`, whose `Missing` variant names
-the `Requirement` an operation lacks; a geometry's own edits fail with
+the `SetRequirement` an operation lacks; a geometry's own edits fail with
 `GeometryError`. Weights fail with `WeightsError` and clusterings with
 `ClusteringError`.
 
@@ -1281,8 +1281,9 @@ crate has no optional features.
   returns a new value and leaves the receiver unchanged.
 - **Ownership.** Constructors that take ownership of chemistry accept values
   (`Molecule`, `Structure`), and callers clone explicitly.
-- **Getters.** No `get_` prefix. Counts are `*_count()`; `len()` belongs only
-  to collection types.
+- **Getters.** No `get_` prefix, except `get_ref` and `get_mut` where they mean
+  what they do in the standard library. Counts are `*_count()`; `len()`
+  belongs only to collection types.
 - **Properties.** Use full `properties` names.
 - **Units.** No public name carries a unit (`_angstrom`, `_degrees`).
 - **Identifiers.** Semantic IDs and dense indices are distinct types; dense atom
@@ -1347,7 +1348,9 @@ Every operation has exactly one home.
 - Identity lookups return `Option`.
 - Searches by name or label return `Result`, with typed not-found and
   ambiguous cases.
-- No API returns `Result<Option<_>>`.
+- A lookup that can also fail returns `Result<Option<_>>`, whose `None` means
+  only that the value is absent, and its documentation says what absence
+  means. A lookup that cannot fail does not return `Result`.
 
 **Errors.**
 - Each functional area has one error type with typed payloads, never

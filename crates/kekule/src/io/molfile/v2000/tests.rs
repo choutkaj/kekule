@@ -46,7 +46,7 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
     let molfile_text = "Header title\nprogram line\ncomment line\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nX  UNSUPPORTED\nM  END\n";
     let document =
         molfile::parse_str(molfile_text, Default::default()).expect("Molfile document parses");
-    assert_eq!(document.header().title(), "Header title");
+    assert_eq!(document.title(), "Header title");
     let unsupported = [molfile::MolfileUnsupported::new(
         molfile::MolfileUnsupportedContent::Record("X".to_owned()),
         SourceLocation::at_line(6),
@@ -993,7 +993,7 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
         .unwrap()
         .0;
         let document = molfile::parse_str(&written, Default::default()).unwrap();
-        assert_eq!(document.atoms()[0].atom_map(), Some(atom_map), "{written}");
+        assert_eq!(document.atoms()[0].atom_map, Some(atom_map), "{written}");
         let reread = document.interpret(Default::default()).unwrap();
         let (_, atom) = reread.molecules().next().unwrap().atoms().next().unwrap();
         assert_eq!(atom.atom_map, NonZeroU32::new(atom_map));

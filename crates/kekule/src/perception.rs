@@ -70,8 +70,7 @@ pub use crate::molecule::perception::{
 /// reached.
 pub mod valence {
     pub use crate::algorithms::{
-        open_valences, perceive_valence, represented_valence, OpenValence, ValenceError,
-        ValenceOptions,
+        open_valences, perceive_valence, OpenValence, ValenceError, ValenceOptions,
     };
     pub use crate::molecule::perception::{ValenceModel, ValencePerception, ValenceValidation};
     pub use crate::molecule::valence_model::ValenceViolation;

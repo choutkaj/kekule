@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::{Forces, Place, Positions, StructureSet, Velocities};
+use kekule::structure::{Forces, OrderPlace, Positions, StructureSet, Velocities};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
 use kekule::traj::periodic::{self, PeriodicError};
 use kekule::units::{
@@ -153,7 +153,7 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     assert_eq!(transformed.place(), original.place());
     assert_eq!(
         transformed.place(),
-        Some(Place::Time {
+        Some(OrderPlace::Time {
             time: Some(Quantity::new(2.5, PICOSECOND)),
             step: Some(25)
         })

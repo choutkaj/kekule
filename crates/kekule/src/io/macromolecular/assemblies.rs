@@ -821,7 +821,7 @@ impl AssemblyCopy {
 
 /// The bonds building an assembly cut and created; see
 /// [`Assembly::to_structure`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyReport {
     cut_bonds: Vec<AssemblyCut>,
     lost_stereo: Vec<AssemblyStereoLoss>,

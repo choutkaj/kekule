@@ -16,9 +16,6 @@ fuzz_target!(|data: &[u8]| {
     ) else {
         return;
     };
-    for atom in document.atoms() {
-        let _ = (atom.name(), atom.element(), atom.formal_charge());
-    }
     let _ = document.alternate_locations();
 
     let options = StructureInterpretOptions::default().with_model_selection(ModelSelection::First);

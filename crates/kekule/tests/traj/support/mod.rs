@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{
-    Geometry, GeometryView, Order, Place, Positions, StructureSet, StructureSetError, TimeAxis,
+    Geometry, GeometryView, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
 };
 use kekule::topology::{Topology, TopologyBuilder};
 use kekule::traj::io::dcd::DcdEndian;
@@ -66,7 +66,7 @@ impl Frame {
     /// and its row's cells as owner values.
     pub(crate) fn of_set_geometry(view: GeometryView<'_>) -> Self {
         let (time, step) = match view.place() {
-            Some(Place::Time { time, step }) => (time, step),
+            Some(OrderPlace::Time { time, step }) => (time, step),
             _ => (None, None),
         };
         Self {
@@ -162,7 +162,7 @@ pub(crate) fn time_ordered(
             .unwrap();
             set.set_order(Some(Order::Time(axis))).unwrap();
         }
-        let place = Place::Time {
+        let place = OrderPlace::Time {
             time: frame.time,
             step: frame.step,
         };

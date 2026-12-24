@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission, WriteReport};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::{Forces, Order, Place, Positions, StructureSet, TimeAxis, Velocities};
+use kekule::structure::{Forces, Order, OrderPlace, Positions, StructureSet, TimeAxis, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{DcdReadOptions, DcdReader, DcdTimePolicy, DcdWriteOptions, DcdWriter};
 use kekule::traj::io::trr::{
@@ -1042,7 +1042,7 @@ fn saved_structure_sets_report_occupancies_and_b_factors_once() {
         let mut frame = bare_frame(index);
         set_occupancies(&mut frame);
         set_b_factors(&mut frame);
-        let place = Place::Time {
+        let place = OrderPlace::Time {
             time: None,
             step: Some(index as u64),
         };

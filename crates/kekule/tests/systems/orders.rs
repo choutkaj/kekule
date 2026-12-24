@@ -12,8 +12,8 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 use kekule::structure::{
-    AsStructureView, Geometry, GeometryError, GeometryView, Order, Place, Positions, Structure,
-    StructureKind, StructureSet, StructureSetError,
+    AsStructureView, Geometry, GeometryError, GeometryView, Order, OrderPlace, Positions,
+    Structure, StructureKind, StructureSet, StructureSetError,
 };
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::{
@@ -86,23 +86,27 @@ fn history() -> StructureSet {
             Geometry::new(positions(0.01 * step as f64)),
             -100.0 - step as f64,
         );
-        set.push(geometry, Some(Place::Step(step * 5))).unwrap();
+        set.push(geometry, Some(OrderPlace::Step(step * 5)))
+            .unwrap();
     }
     set
 }
 
-fn places(set: &StructureSet) -> Vec<Option<Place>> {
+fn places(set: &StructureSet) -> Vec<Option<OrderPlace>> {
     set.iter().map(|geometry| geometry.place()).collect()
 }
 
-fn steps(steps: &[u64]) -> Vec<Option<Place>> {
-    steps.iter().map(|step| Some(Place::Step(*step))).collect()
+fn steps(steps: &[u64]) -> Vec<Option<OrderPlace>> {
+    steps
+        .iter()
+        .map(|step| Some(OrderPlace::Step(*step)))
+        .collect()
 }
 
 /// The coordinate of a geometry on a coordinate order.
-fn coordinate(place: Option<Place>) -> Quantity<f64> {
+fn coordinate(place: Option<OrderPlace>) -> Quantity<f64> {
     match place {
-        Some(Place::Coordinate(coordinate)) => coordinate,
+        Some(OrderPlace::Coordinate(coordinate)) => coordinate,
         other => panic!("not a coordinate: {other:?}"),
     }
 }
@@ -135,7 +139,7 @@ fn a_history_keeps_its_geometries_steps_and_values_in_order() {
     assert_eq!(energies, [-100.0, -101.0, -102.0, -103.0]);
     let geometry = set.get(2).unwrap();
     assert_eq!(geometry.index(), 2);
-    assert_eq!(geometry.place(), Some(Place::Step(10)));
+    assert_eq!(geometry.place(), Some(OrderPlace::Step(10)));
     assert!(set.get(4).is_none());
     assert_eq!(set.iter().len(), 4);
 }
@@ -154,7 +158,7 @@ fn a_scan_stores_coordinates_in_its_order_unit_in_any_order() {
     .enumerate()
     {
         let geometry = Geometry::new(positions(0.01 * index as f64));
-        scan.push(geometry, Some(Place::Coordinate(target)))
+        scan.push(geometry, Some(OrderPlace::Coordinate(target)))
             .unwrap();
     }
     let degrees = scan
@@ -176,13 +180,13 @@ fn geometries_must_lie_on_the_order_and_fit_its_topology() {
     let mut steps = ordered(Order::Step(Vec::new()));
     let mut scan = ordered(coordinates(ANGSTROM));
     let geometry = || Geometry::new(positions(0.0));
-    let at = |value, unit| Some(Place::Coordinate(Quantity::new(value, unit)));
+    let at = |value, unit| Some(OrderPlace::Coordinate(Quantity::new(value, unit)));
     assert_eq!(
         steps.push(geometry(), at(1.5, ANGSTROM)),
         Err(StructureSetError::PlaceMismatch { geometry: 0 })
     );
     assert_eq!(
-        scan.push(geometry(), Some(Place::Step(0))),
+        scan.push(geometry(), Some(OrderPlace::Step(0))),
         Err(StructureSetError::PlaceMismatch { geometry: 0 })
     );
     // An angle on a distance order.
@@ -196,7 +200,10 @@ fn geometries_must_lie_on_the_order_and_fit_its_topology() {
     );
     // Too few atoms for the topology.
     assert!(matches!(
-        steps.push(Geometry::new(Positions::zeros(2)), Some(Place::Step(0))),
+        steps.push(
+            Geometry::new(Positions::zeros(2)),
+            Some(OrderPlace::Step(0))
+        ),
         Err(StructureSetError::Geometry(GeometryError::Array(_)))
     ));
     assert!(steps.is_empty() && scan.is_empty());
@@ -222,7 +229,7 @@ fn geometry_views_borrow_as_structures_with_their_place() {
     .unwrap();
     let mut scan = ordered(coordinates(ANGSTROM));
     let geometry = with_energy(Geometry::new(positions(0.0)).with_cell(cell), -3.0);
-    let place = Place::Coordinate(Quantity::new(1.25, ANGSTROM));
+    let place = OrderPlace::Coordinate(Quantity::new(1.25, ANGSTROM));
     scan.push(geometry, Some(place)).unwrap();
     let geometry = scan.get(0).unwrap();
     let view = geometry.as_structure_view();
@@ -283,7 +290,7 @@ fn sets_from_structures_take_a_step_order_and_require_one_layout() {
     set.set_order(Some(Order::Step(vec![0, 1, 2]))).unwrap();
     assert!(Arc::ptr_eq(&set.shared_topology(), &topology));
     for (index, geometry) in set.iter().enumerate() {
-        assert_eq!(geometry.place(), Some(Place::Step(index as u64)));
+        assert_eq!(geometry.place(), Some(OrderPlace::Step(index as u64)));
         assert_eq!(geometry.positions(), structures[index].positions());
         // Geometries keep the structures' crystallographic site values.
         assert_eq!(geometry.occupancies(), structures[index].occupancies());
@@ -307,14 +314,17 @@ fn sets_from_structures_take_a_step_order_and_require_one_layout() {
 #[test]
 fn geometries_move_on_the_order_and_are_selected_with_their_places() {
     let mut set = history();
-    set.set_place(1, Some(Place::Step(6))).unwrap();
+    set.set_place(1, Some(OrderPlace::Step(6))).unwrap();
     assert_eq!(
-        set.set_place(1, Some(Place::Coordinate(Quantity::new(1.0, ANGSTROM)))),
+        set.set_place(
+            1,
+            Some(OrderPlace::Coordinate(Quantity::new(1.0, ANGSTROM)))
+        ),
         Err(StructureSetError::PlaceMismatch { geometry: 1 })
     );
     let origin = Quantity::new([Point3::origin(); 3], NANOMETER);
     set.get_mut(1).unwrap().set_positions(origin).unwrap();
-    assert_eq!(set.get(1).unwrap().place(), Some(Place::Step(6)));
+    assert_eq!(set.get(1).unwrap().place(), Some(OrderPlace::Step(6)));
     // A removed geometry claims no place.
     let removed = set.remove(0).unwrap();
     assert_eq!(removed.positions(), &positions(0.0));
@@ -325,8 +335,8 @@ fn geometries_move_on_the_order_and_are_selected_with_their_places() {
         replaced.positions().values().value(),
         &[Point3::origin(); 3]
     );
-    assert_eq!(set.get(0).unwrap().place(), Some(Place::Step(6)));
-    set.set_place(0, Some(Place::Step(7))).unwrap();
+    assert_eq!(set.get(0).unwrap().place(), Some(OrderPlace::Step(6)));
+    set.set_place(0, Some(OrderPlace::Step(7))).unwrap();
     assert_eq!(
         set.remove(3).unwrap_err(),
         StructureSetError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 3, 3))
@@ -352,16 +362,19 @@ fn geometries_move_on_the_order_and_are_selected_with_their_places() {
 
     // A geometry moves along a coordinate order, in its unit.
     let mut scan = ordered(coordinates(DEGREE));
-    let ten = Place::Coordinate(Quantity::new(10.0, DEGREE));
+    let ten = OrderPlace::Coordinate(Quantity::new(10.0, DEGREE));
     scan.push(Geometry::new(positions(0.0)), Some(ten)).unwrap();
-    let half_turn = Place::Coordinate(Quantity::new(std::f64::consts::PI, RADIAN));
+    let half_turn = OrderPlace::Coordinate(Quantity::new(std::f64::consts::PI, RADIAN));
     scan.set_place(0, Some(half_turn)).unwrap();
     assert!(matches!(
-        scan.set_place(0, Some(Place::Coordinate(Quantity::new(1.0, ANGSTROM)))),
+        scan.set_place(
+            0,
+            Some(OrderPlace::Coordinate(Quantity::new(1.0, ANGSTROM)))
+        ),
         Err(StructureSetError::Unit(_))
     ));
     assert_eq!(
-        scan.set_place(0, Some(Place::Step(1))).unwrap_err(),
+        scan.set_place(0, Some(OrderPlace::Step(1))).unwrap_err(),
         StructureSetError::PlaceMismatch { geometry: 0 }
     );
     let coordinate = coordinate(scan.get(0).unwrap().place());

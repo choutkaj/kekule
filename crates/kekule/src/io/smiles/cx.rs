@@ -14,8 +14,7 @@ use crate::diagnostics::FormatError;
 
 /// Kind and number of a CXSMILES enhanced stereo group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
-pub enum SmilesCxStereoGroupKind {
+pub(crate) enum SmilesCxStereoGroupKind {
     /// `a:`.
     Absolute,
     /// `on:`.
@@ -27,8 +26,7 @@ pub enum SmilesCxStereoGroupKind {
 /// What one CXSMILES field states. Atom indices are zero-based positions in
 /// the base SMILES, as written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum SmilesCxFieldKind {
+pub(crate) enum SmilesCxFieldKind {
     /// `^n:` radical declaration, decoded from its code into an unpaired
     /// electron count and, when the code states one, a spin multiplicity.
     Radical {
@@ -55,21 +53,9 @@ pub enum SmilesCxFieldKind {
 
 /// One field of a CXSMILES extension and its byte span in the record.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SmilesCxField {
-    kind: SmilesCxFieldKind,
-    span: Range<usize>,
-}
-
-impl SmilesCxField {
-    /// What the field states.
-    pub fn kind(&self) -> &SmilesCxFieldKind {
-        &self.kind
-    }
-
-    /// Byte range of the field in the record, excluding separating commas.
-    pub fn span(&self) -> Range<usize> {
-        self.span.clone()
-    }
+pub(crate) struct SmilesCxField {
+    pub(super) kind: SmilesCxFieldKind,
+    pub(super) span: Range<usize>,
 }
 
 /// Parses the fields of the extension at `span`, including its vertical bars.

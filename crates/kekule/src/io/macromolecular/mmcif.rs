@@ -131,7 +131,7 @@ pub(crate) fn alternate_location_inventory(
         &entities,
         &asym,
         false,
-        &mut StructureInterpretationReport::default(),
+        &mut StructureInterpretationReport::empty(),
         None,
     )?;
     conformations(block, &rows)?;
@@ -177,7 +177,7 @@ fn mmcif_source(
             "The _atom_site category has no rows.",
         ));
     }
-    let mut report = StructureInterpretationReport::default();
+    let mut report = StructureInterpretationReport::empty();
     let rows = read_atom_rows(
         &atom_table,
         &entities,

@@ -4,7 +4,7 @@
 use crate::diagnostics::{DiagnosticKind, EntityKind, Format};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance, PolymerType,
+    EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
     SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance,
 };
 use crate::math::{Matrix3, Vector3};
@@ -142,16 +142,16 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
         SequencePosition::default(),
     ];
     let polymer_types = [
-        Some(PolymerType::PolypeptideL),
-        Some(PolymerType::PolypeptideD),
-        Some(PolymerType::Polydeoxyribonucleotide),
-        Some(PolymerType::Polyribonucleotide),
-        Some(PolymerType::NucleotideHybrid),
-        Some(PolymerType::PeptideNucleicAcid),
-        Some(PolymerType::CyclicPseudoPeptide),
-        Some(PolymerType::PolysaccharideD),
-        Some(PolymerType::PolysaccharideL),
-        Some(PolymerType::Other("other".into())),
+        Some(EntityPolymerType::PolypeptideL),
+        Some(EntityPolymerType::PolypeptideD),
+        Some(EntityPolymerType::Polydeoxyribonucleotide),
+        Some(EntityPolymerType::Polyribonucleotide),
+        Some(EntityPolymerType::NucleotideHybrid),
+        Some(EntityPolymerType::PeptideNucleicAcid),
+        Some(EntityPolymerType::CyclicPseudoPeptide),
+        Some(EntityPolymerType::PolysaccharideD),
+        Some(EntityPolymerType::PolysaccharideL),
+        Some(EntityPolymerType::Other("other".into())),
         None,
     ];
     let polymer_entities = polymer_types

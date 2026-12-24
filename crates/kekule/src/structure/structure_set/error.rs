@@ -14,7 +14,7 @@ use crate::units::UnitError;
 /// for example beside an operation a host cannot offer for a set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Requirement {
+pub enum SetRequirement {
     /// An [`Order::Time`](super::Order::Time).
     TimeOrder,
     /// Any [`Order`](super::Order).
@@ -33,7 +33,7 @@ pub enum Requirement {
     Sampling,
 }
 
-impl fmt::Display for Requirement {
+impl fmt::Display for SetRequirement {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::TimeOrder => "needs a time order",
@@ -53,7 +53,7 @@ impl fmt::Display for Requirement {
 #[non_exhaustive]
 pub enum StructureSetError {
     /// The operation needs something the set lacks, such as a time order.
-    Missing(Requirement),
+    Missing(SetRequirement),
     /// A constructor received no structures.
     EmptySource,
     /// A geometry index is outside the set.
@@ -307,8 +307,8 @@ impl std::error::Error for StructureSetError {
     }
 }
 
-impl From<Requirement> for StructureSetError {
-    fn from(requirement: Requirement) -> Self {
+impl From<SetRequirement> for StructureSetError {
+    fn from(requirement: SetRequirement) -> Self {
         Self::Missing(requirement)
     }
 }

@@ -9,7 +9,7 @@ use kekule::properties::{
     PropertyColumn, PropertyKey, PropertyTable, PropertyValue, PropertyValueRef,
 };
 use kekule::structure::{
-    ColumnRef, Geometry, GeometryIndex, GeometryView, Order, Place, Positions, Requirement,
+    ColumnRef, Geometry, GeometryIndex, GeometryView, Order, OrderPlace, Positions, SetRequirement,
     Structure, StructureSet, StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
@@ -270,9 +270,9 @@ fn column_values_read_the_order_and_numeric_columns() {
 
     // Without an order there are no order values.
     for (column, requirement) in [
-        (ColumnRef::Time, Requirement::TimeOrder),
-        (ColumnRef::Step, Requirement::Steps),
-        (ColumnRef::Coordinate, Requirement::CoordinateOrder),
+        (ColumnRef::Time, SetRequirement::TimeOrder),
+        (ColumnRef::Step, SetRequirement::Steps),
+        (ColumnRef::Coordinate, SetRequirement::CoordinateOrder),
     ] {
         assert_eq!(set.column_values(&column), Err(requirement.into()));
     }
@@ -292,7 +292,7 @@ fn column_values_read_the_order_and_numeric_columns() {
     assert_eq!(set.steps(), Some(&[0, 1000, 2000][..]));
     assert_eq!(
         set.column_values(&ColumnRef::Coordinate),
-        Err(Requirement::CoordinateOrder.into())
+        Err(SetRequirement::CoordinateOrder.into())
     );
 
     // A time order without times.
@@ -300,7 +300,7 @@ fn column_values_read_the_order_and_numeric_columns() {
         .unwrap();
     assert_eq!(
         set.column_values(&ColumnRef::Time),
-        Err(Requirement::Times.into())
+        Err(SetRequirement::Times.into())
     );
     assert_eq!(set.steps(), None);
 
@@ -317,7 +317,7 @@ fn column_values_read_the_order_and_numeric_columns() {
     assert_eq!(coordinate.value(), &[Some(-60.0), Some(0.0), Some(60.0)]);
     assert_eq!(
         set.column_values(&ColumnRef::Step),
-        Err(Requirement::Steps.into())
+        Err(SetRequirement::Steps.into())
     );
 }
 
@@ -359,7 +359,7 @@ fn a_description_keeps_the_columns_and_extends_them_with_missing_cells() {
     let description = StructureSetDescription::of(&set);
     assert_eq!(description.columns(), set.columns());
 
-    let place = Place::Time {
+    let place = OrderPlace::Time {
         time: Some(Quantity::new(2.0, PICOSECOND)),
         step: None,
     };

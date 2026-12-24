@@ -1,12 +1,12 @@
+use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
+use super::parse::SmilesDocumentTokenKind;
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::molecule::{
     Atom, AtomId, AtomRadical, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
     ImplicitHydrogens, Molecule, MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement,
     StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
-use crate::smiles::{
-    SmilesCxFieldKind, SmilesCxStereoGroupKind, SmilesInterpretOptions, SmilesParseOptions,
-};
+use crate::smiles::{SmilesInterpretOptions, SmilesParseOptions};
 use crate::test_fixtures::{
     assert_all_stale, byte_offset, canonical_smiles_round_trip, carbon, chain_text, element_atom,
     perceive, read_smiles, read_smiles_components, FailureStage,
@@ -665,7 +665,7 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
     let fields = document
         .cx_fields()
         .iter()
-        .map(|field| (field.kind().clone(), &source[field.span()]))
+        .map(|field| (field.kind.clone(), &source[field.span.clone()]))
         .collect::<Vec<_>>();
     assert_eq!(
         fields,
@@ -697,9 +697,8 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
     let report = SmilesInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
     let interpretation = document.interpret(report).unwrap();
     let omitted = interpretation
-        .omitted_cx_fields()
-        .iter()
-        .map(|field| &source[field.span()])
+        .omitted_cx_field_spans()
+        .map(|span| &source[span])
         .collect::<Vec<_>>();
     assert_eq!(omitted, ["c:1", "t:3", "$_AV:;;x$"]);
     let molecule = interpretation.molecule().unwrap();
@@ -710,7 +709,7 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
     assert_eq!(interpretation.omitted_cx_extension_span(), None);
 
     let base = document.interpret_base().unwrap();
-    assert_eq!(base.omitted_cx_fields(), document.cx_fields());
+    assert_eq!(base.omitted_cx_fields, document.cx_fields());
 }
 
 #[test]
@@ -2229,7 +2228,7 @@ fn smiles_percent_ring_tokens_consume_exactly_two_digits() {
     let rings = document
         .tokens()
         .iter()
-        .filter(|token| token.kind() == smiles_api::SmilesDocumentTokenKind::Ring)
+        .filter(|token| token.kind == SmilesDocumentTokenKind::Ring)
         .map(|token| &source[token.span()])
         .collect::<Vec<_>>();
     assert_eq!(rings, ["%12", "3", "%12", "3"]);

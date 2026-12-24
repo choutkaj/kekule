@@ -9,7 +9,7 @@ use kekule::mmcif::{self, MmcifWriteOptions};
 use kekule::pdb::{self, PdbWriteOptions};
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::structure::{
-    Geometry, Order, Place, Positions, Structure, StructureSet, TimeAxis, Velocities,
+    Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
 use kekule::units::{
@@ -630,7 +630,7 @@ fn water_frames() -> StructureSet {
                 .unwrap(),
             ))
             .unwrap();
-        let place = Place::Time {
+        let place = OrderPlace::Time {
             time: Some(Quantity::new(f64::from(index), PICOSECOND)),
             step: Some(u64::from(index) * 10),
         };

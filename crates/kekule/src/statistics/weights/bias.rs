@@ -2,7 +2,7 @@
 //! [`Weights::from_bias`].
 
 use crate::properties::{PropertyColumn, PropertyKey};
-use crate::structure::{Order, Requirement, StructureSetRead};
+use crate::structure::{Order, SetRequirement, StructureSetRead};
 use crate::units::CANONICAL_ENERGY_UNIT;
 
 use super::{WeightSource, Weights, WeightsError};
@@ -132,7 +132,7 @@ impl Weights {
     pub fn from_bias(set: &(impl StructureSetRead + ?Sized)) -> Result<BiasWeights, WeightsError> {
         let sampling = set
             .sampling()
-            .ok_or(WeightsError::Missing(Requirement::Sampling))?;
+            .ok_or(WeightsError::Missing(SetRequirement::Sampling))?;
         let state = *sampling.state();
         let beta = 1.0 / *state.thermal_energy().value();
         let columns = set.columns();
@@ -156,7 +156,7 @@ impl Weights {
                 Some(Order::Step(steps)) => Some(steps.as_slice()),
                 _ => None,
             };
-            Some(steps.ok_or(WeightsError::Missing(Requirement::Steps))?)
+            Some(steps.ok_or(WeightsError::Missing(SetRequirement::Steps))?)
         };
         let mut log = Vec::with_capacity(set.len());
         let mut left_out = Vec::new();

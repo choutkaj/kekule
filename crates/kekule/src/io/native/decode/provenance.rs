@@ -6,7 +6,7 @@ use super::{Decoder, Result};
 use crate::diagnostics::{EntityKind, Resource};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityMonomer, InstanceProvenance, PolymerEntity, PolymerEntityInstance, PolymerType,
+    EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
     SequencePosition, SequenceSource, StructureProvenance,
 };
 use crate::math::{Matrix3, Vector3};
@@ -428,16 +428,16 @@ impl<R: Read> Decoder<'_, R> {
         let id = self.str()?;
         let polymer_type = if self.tag("polymer type")? {
             Some(match self.u8()? {
-                0 => PolymerType::PolypeptideL,
-                1 => PolymerType::PolypeptideD,
-                2 => PolymerType::Polydeoxyribonucleotide,
-                3 => PolymerType::Polyribonucleotide,
-                4 => PolymerType::NucleotideHybrid,
-                5 => PolymerType::PeptideNucleicAcid,
-                6 => PolymerType::CyclicPseudoPeptide,
-                7 => PolymerType::PolysaccharideD,
-                8 => PolymerType::PolysaccharideL,
-                9 => PolymerType::Other(self.str()?),
+                0 => EntityPolymerType::PolypeptideL,
+                1 => EntityPolymerType::PolypeptideD,
+                2 => EntityPolymerType::Polydeoxyribonucleotide,
+                3 => EntityPolymerType::Polyribonucleotide,
+                4 => EntityPolymerType::NucleotideHybrid,
+                5 => EntityPolymerType::PeptideNucleicAcid,
+                6 => EntityPolymerType::CyclicPseudoPeptide,
+                7 => EntityPolymerType::PolysaccharideD,
+                8 => EntityPolymerType::PolysaccharideL,
+                9 => EntityPolymerType::Other(self.str()?),
                 other => return Err(self.invalid(format!("The polymer type {other} is unknown."))),
             })
         } else {

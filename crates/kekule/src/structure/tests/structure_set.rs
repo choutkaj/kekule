@@ -23,8 +23,8 @@ fn ps(value: f64) -> Quantity<f64> {
     Quantity::new(value, PICOSECOND)
 }
 
-fn timed(time: f64, step: u64) -> Option<Place> {
-    Some(Place::Time {
+fn timed(time: f64, step: u64) -> Option<OrderPlace> {
+    Some(OrderPlace::Time {
         time: Some(ps(time)),
         step: Some(step),
     })
@@ -78,7 +78,7 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     set.set_order(Some(Order::Time(axis))).unwrap();
     assert_eq!(
         set.get(1).unwrap().place(),
-        Some(Place::Time {
+        Some(OrderPlace::Time {
             time: Some(ps(2.0)),
             step: None
         })
@@ -94,7 +94,7 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     assert_eq!(
         set.push(
             geometry(),
-            Some(Place::Time {
+            Some(OrderPlace::Time {
                 time: None,
                 step: None
             })
@@ -106,12 +106,12 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
         Err(StructureSetError::UnexpectedStep { geometry: 2 })
     );
     assert_eq!(
-        set.push(geometry(), Some(Place::Step(2))),
+        set.push(geometry(), Some(OrderPlace::Step(2))),
         Err(StructureSetError::PlaceMismatch { geometry: 2 })
     );
     assert_eq!(set.len(), before.len());
     assert_eq!(set.order(), before.order());
-    let place = Some(Place::Time {
+    let place = Some(OrderPlace::Time {
         time: Some(ps(3.0)),
         step: None,
     });
@@ -127,7 +127,7 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     assert_eq!(
         stepped.push(
             geometry(),
-            Some(Place::Time {
+            Some(OrderPlace::Time {
                 time: None,
                 step: None
             })
@@ -149,7 +149,7 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     .unwrap();
     scan.push(
         Geometry::new(single_position(1.0)),
-        Some(Place::Coordinate(Quantity::new(2.0, ANGSTROM))),
+        Some(OrderPlace::Coordinate(Quantity::new(2.0, ANGSTROM))),
     )
     .unwrap();
     let Some(Order::Coordinate { unit, values }) = scan.order() else {
@@ -160,14 +160,17 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     assert!(matches!(
         scan.push(
             Geometry::new(single_position(1.0)),
-            Some(Place::Coordinate(Quantity::new(2.0, PICOSECOND))),
+            Some(OrderPlace::Coordinate(Quantity::new(2.0, PICOSECOND))),
         ),
         Err(StructureSetError::Unit(_))
     ));
     // An unordered set takes no place.
     let mut unordered = set_at(&[0.0]);
     assert_eq!(
-        unordered.push(Geometry::new(single_position(1.0)), Some(Place::Step(1))),
+        unordered.push(
+            Geometry::new(single_position(1.0)),
+            Some(OrderPlace::Step(1))
+        ),
         Err(StructureSetError::PlaceMismatch { geometry: 1 })
     );
     assert_eq!(unordered.get(0).unwrap().place(), None);
@@ -195,7 +198,7 @@ fn order_values_belong_to_the_set_not_to_its_geometries() {
     set.set_place(1, timed(3.0, 30)).unwrap();
     assert_eq!(set.order(), Some(&time_axis(vec![0.0, 3.0], vec![0, 30])));
     assert_eq!(
-        set.set_place(1, Some(Place::Step(1))),
+        set.set_place(1, Some(OrderPlace::Step(1))),
         Err(StructureSetError::PlaceMismatch { geometry: 1 })
     );
     // A time order without times cannot be checked for monotonic time.
@@ -205,14 +208,14 @@ fn order_values_belong_to_the_set_not_to_its_geometries() {
         .unwrap();
     assert_eq!(
         untimed.validate_monotonic_time(),
-        Err(StructureSetError::Missing(Requirement::Times))
+        Err(StructureSetError::Missing(SetRequirement::Times))
     );
     untimed
         .push(Geometry::new(single_position(1.0)), None)
         .unwrap();
     assert_eq!(
         untimed.get(1).unwrap().place(),
-        Some(Place::Time {
+        Some(OrderPlace::Time {
             time: None,
             step: None
         })
@@ -224,7 +227,7 @@ fn places_are_set_only_on_an_order_and_inside_the_set() {
     let mut set = set_at(&[0.0]);
     assert_eq!(set.set_place(0, None), Ok(()));
     assert_eq!(
-        set.set_place(0, Some(Place::Step(1))),
+        set.set_place(0, Some(OrderPlace::Step(1))),
         Err(StructureSetError::PlaceMismatch { geometry: 0 })
     );
     assert_eq!(
@@ -237,7 +240,7 @@ fn places_are_set_only_on_an_order_and_inside_the_set() {
     );
     set.set_order(Some(Order::Step(vec![0]))).unwrap();
     assert_eq!(
-        set.set_place(3, Some(Place::Step(1))),
+        set.set_place(3, Some(OrderPlace::Step(1))),
         Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
             Countable::Geometry,
             3,

@@ -112,7 +112,7 @@ pub use accumulators::{
 pub(crate) use estimators::log_sum_exp;
 pub use estimators::{CumulantOrder, Estimator};
 pub use landscape::{
-    Binning, Cell, GridAxis, Landscape, LandscapeError, LandscapeOptions, SurfaceQuantity,
+    Binning, GridAxis, Landscape, LandscapeCell, LandscapeError, LandscapeOptions, SurfaceQuantity,
 };
 pub(crate) use weights::{canonical, check_fraction, covered_count, kish};
 pub use weights::{BiasWeights, LeftOut, Unweighable, WeightSource, Weights, WeightsError};

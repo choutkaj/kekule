@@ -32,7 +32,7 @@
 //! ```
 //! use std::sync::Arc;
 //!
-//! use kekule::structure::{Order, Place, Positions, Geometry, StructureSet, TimeAxis};
+//! use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 //! use kekule::units::{Quantity, PICOSECOND};
 //! use kekule::{smiles, topology::Topology};
 //!
@@ -42,7 +42,7 @@
 //! let mut trajectory = StructureSet::new(Arc::clone(&topology));
 //! let times = Quantity::new(Vec::new(), PICOSECOND);
 //! trajectory.set_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
-//! let place = Place::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: None };
+//! let place = OrderPlace::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: None };
 //! trajectory.push(Geometry::new(Positions::zeros(topology.atom_count())), Some(place))?;
 //! assert_eq!(trajectory.len(), 1);
 //! assert_eq!(trajectory.get(0).unwrap().as_structure_view().atom_count(), 2);

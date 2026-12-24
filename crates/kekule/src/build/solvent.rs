@@ -1,7 +1,7 @@
 mod boxes;
 mod neighbors;
 mod packing;
-pub use boxes::{add_periodic_box, BoxShape, PeriodicBoxOptions};
+pub use boxes::{add_periodic_box, BoxShape, BoxSizing};
 
 use crate::diagnostics::{
     CapacityExceeded, Countable, LengthMismatch, LimitExceeded, Resource, TopologyMismatch,
@@ -536,11 +536,11 @@ impl From<HierarchyError> for SystemBuildError {
 /// remaining variants report numerical, capacity or publication failures.
 ///
 /// ```
-/// use kekule::{smiles, build::{self, BoxShape, PeriodicBoxOptions, SolventOptions},
+/// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},
 ///     structure::{Structure, Positions}, units::{Quantity, NANOMETER, MOLAR}};
 /// let mut structure = Structure::from_molecule(smiles::to_molecules("[Na+]")?.remove(0),
 ///     &Positions::zeros(1))?;
-/// build::add_periodic_box(&mut structure, &PeriodicBoxOptions::Padding {
+/// build::add_periodic_box(&mut structure, &BoxSizing::Padding {
 ///     padding: Quantity::new(1.0, NANOMETER), shape: BoxShape::Cube,
 /// })?;
 /// build::solvate(

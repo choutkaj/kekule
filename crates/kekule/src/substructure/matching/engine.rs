@@ -116,11 +116,7 @@ pub(super) fn visit(
     complete: bool,
     visitor: &mut dyn FnMut(&[usize]) -> bool,
 ) -> Result<MatchCompletion, SubstructureMatchError> {
-    let mut work = SubstructureMatchWork {
-        query_atoms: query.atom_count(),
-        target_atoms: data.atoms.len(),
-        ..Default::default()
-    };
+    let mut work = SubstructureMatchWork::started(query.atom_count(), data.atoms.len());
     visit_with_work(data, query, options, complete, visitor, &mut work)
 }
 

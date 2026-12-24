@@ -1,18 +1,23 @@
 use super::*;
 use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::substructure::SubstructureMatchWork;
 use kekule::{smiles, topology::TopologyBuilder};
 
 #[test]
 fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
-    let limit = LimitExceeded::new(Resource::SearchStates, 10, 11);
-    let error = matching(
-        "parameter \"b1\"",
-        TaggedMatchError::Match(SubstructureMatchError::LimitExceeded {
-            limit,
-            work: SubstructureMatchWork::default(),
-        }),
-    );
+    let molecule = smiles::to_molecules("CCCC").unwrap().remove(0);
+    let query = kekule::smarts::parse_str("[#6:1]~[#6:2]", Default::default()).unwrap();
+    let cause = TaggedQuery::new(&query)
+        .unwrap()
+        .find_matches(
+            &PreparedTarget::new(&molecule),
+            SubstructureMatchOptions::default()
+                .with_max_search_states(1)
+                .unwrap(),
+            TupleMode::All,
+        )
+        .unwrap_err();
+    let limit = LimitExceeded::new(Resource::SearchStates, 1, 2);
+    let error = matching("parameter \"b1\"", cause);
     assert_eq!(error.kind(), ErrorKind::ResourceLimit);
     assert_eq!(error.limit_exceeded(), Some(limit));
     assert_eq!(

@@ -326,7 +326,7 @@ pub enum SurfaceQuantity {
 
 /// One cell of a [`Landscape`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Cell {
+pub struct LandscapeCell {
     count: usize,
     effective_count: f64,
     log_population: Option<f64>,
@@ -334,7 +334,7 @@ pub struct Cell {
     representative: Option<usize>,
 }
 
-impl Cell {
+impl LandscapeCell {
     /// The number of samples in the cell.
     pub const fn count(&self) -> usize {
         self.count
@@ -451,7 +451,7 @@ pub struct Landscape {
     value_unit: Unit,
     temperature: Option<Quantity<f64>>,
     fewest: usize,
-    cells: Vec<Cell>,
+    cells: Vec<LandscapeCell>,
     lowest_cell: Option<usize>,
     excluded: usize,
     outside: usize,
@@ -634,7 +634,7 @@ impl Landscape {
                         _ => None,
                     }
                 };
-                Cell {
+                LandscapeCell {
                     count,
                     effective_count: if count == 0 {
                         0.0
@@ -669,7 +669,7 @@ impl Landscape {
     }
 
     /// The cells, the first axis fastest: cell `(i, j)` is at `j·nx + i`.
-    pub fn cells(&self) -> &[Cell] {
+    pub fn cells(&self) -> &[LandscapeCell] {
         &self.cells
     }
 
@@ -814,7 +814,7 @@ fn sample_cell(
 }
 
 /// The index of the cell with the lowest value, the first of equal ones.
-fn find_lowest_cell(cells: &[Cell]) -> Option<usize> {
+fn find_lowest_cell(cells: &[LandscapeCell]) -> Option<usize> {
     let mut lowest: Option<(usize, f64)> = None;
     for (index, cell) in cells.iter().enumerate() {
         if let Some(value) = cell.value {

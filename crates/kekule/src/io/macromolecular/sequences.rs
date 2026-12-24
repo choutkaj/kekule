@@ -17,7 +17,7 @@ use crate::cif::{MmcifBlock, MmcifCategory};
 /// Matching of source values is case-insensitive.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum PolymerType {
+pub enum EntityPolymerType {
     /// `polypeptide(L)`.
     PolypeptideL,
     /// `polypeptide(D)`.
@@ -40,7 +40,7 @@ pub enum PolymerType {
     Other(String),
 }
 
-impl PolymerType {
+impl EntityPolymerType {
     fn from_mmcif(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
             "polypeptide(l)" => Self::PolypeptideL,
@@ -89,7 +89,7 @@ pub enum SequenceSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolymerEntity {
     pub(crate) id: String,
-    pub(crate) polymer_type: Option<PolymerType>,
+    pub(crate) polymer_type: Option<EntityPolymerType>,
     pub(crate) monomers: Vec<EntityMonomer>,
     pub(crate) monomers_source: SequenceSource,
     pub(crate) sequence: String,
@@ -104,7 +104,7 @@ impl PolymerEntity {
     }
 
     /// The polymer type, `None` when the block states none.
-    pub const fn polymer_type(&self) -> Option<&PolymerType> {
+    pub const fn polymer_type(&self) -> Option<&EntityPolymerType> {
         self.polymer_type.as_ref()
     }
 
@@ -263,7 +263,7 @@ pub(super) fn read_polymer_entities(
                 ));
             }
             entities.list[index].polymer_type =
-                optional(&table, row, "_entity_poly.type").map(PolymerType::from_mmcif);
+                optional(&table, row, "_entity_poly.type").map(EntityPolymerType::from_mmcif);
             let sequence = optional(&table, row, "_entity_poly.pdbx_seq_one_letter_code_can")
                 .map(|sequence| sequence.split_whitespace().collect::<String>());
             stated_sequences.insert(index, sequence);

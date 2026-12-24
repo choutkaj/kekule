@@ -3,7 +3,7 @@ use kekule::diagnostics::LengthMismatch;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kekule::build::{self, BoxShape, PeriodicBoxOptions, SolventOptions};
+use kekule::build::{self, BoxShape, BoxSizing, SolventOptions};
 use kekule::diagnostics::{
     AtomField, CellReason, DiagnosticKind, FormatErrorDetail, GeometryField, UnrepresentablePolicy,
     WriteOmission,
@@ -174,7 +174,7 @@ fn solvated() -> Structure {
     .unwrap();
     build::add_periodic_box(
         &mut structure,
-        &PeriodicBoxOptions::Padding {
+        &BoxSizing::Padding {
             padding: Quantity::new(1.5, NANOMETER),
             shape: BoxShape::Cube,
         },

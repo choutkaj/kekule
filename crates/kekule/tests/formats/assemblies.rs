@@ -308,23 +308,6 @@ END
     assert_eq!(labels, ["A", "B-2"]);
 }
 
-#[test]
-fn pdb_biomolecules_stay_in_the_verbatim_records() {
-    let document = pdb::parse_str(INSULIN_RECEPTOR_KINASE_PDB, Default::default()).unwrap();
-    let remarks = document
-        .other_records()
-        .iter()
-        .filter(|record| record.text().starts_with("REMARK 350"))
-        .count();
-    assert_eq!(
-        remarks,
-        INSULIN_RECEPTOR_KINASE_PDB
-            .lines()
-            .filter(|line| line.starts_with("REMARK 350"))
-            .count()
-    );
-}
-
 /// A two-chain block whose assemblies exercise the expression grammar and
 /// every reason an assembly is left out.
 fn block(assemblies: &str, operators: &str) -> String {

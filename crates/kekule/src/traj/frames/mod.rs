@@ -72,7 +72,7 @@ mod write;
 
 pub use append::{append_frame_table, FrameTableAppendReport, KeepRows};
 pub use error::{FrameTableError, FrameTableErrorKind};
-pub use header::{ColumnSpec, ColumnType, FrameTableHeader, FRAME_TABLE_VERSION};
+pub use header::{ColumnSpec, ColumnType, FrameTableHeader};
 pub use join::JoinReport;
 pub use read::{read_frame_table, read_frame_table_from, FrameTable, FrameTableReader};
 pub use row::FrameRow;

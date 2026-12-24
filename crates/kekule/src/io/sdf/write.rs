@@ -4,7 +4,7 @@ use std::io::Write;
 
 use crate::properties::{PropertyValueRef, MAX_PROPERTY_KEY_LEN};
 use crate::structure::{
-    AsStructureView, GeometryView, Place, RowView, Structure, StructureKind, StructureView,
+    AsStructureView, GeometryView, OrderPlace, RowView, Structure, StructureKind, StructureView,
 };
 use crate::units::{named_unit, DIMENSIONLESS};
 
@@ -210,7 +210,7 @@ fn write_record(
     let place = match record.structure.kind() {
         StructureKind::InSet(context) => context
             .place()
-            .filter(|place| matches!(place, Place::Step(_) | Place::Coordinate(_))),
+            .filter(|place| matches!(place, OrderPlace::Step(_) | OrderPlace::Coordinate(_))),
         StructureKind::Standalone => None,
     };
     // Whether a geometry's own data uses the name.
@@ -218,7 +218,7 @@ fn write_record(
     // A coordinate unit travels as the symbol of a unit constant, which the
     // reader turns back into that unit.
     let written_place = match place {
-        Some(Place::Coordinate(coordinate))
+        Some(OrderPlace::Coordinate(coordinate))
             if named_unit(&coordinate.unit().to_string()) != Some(coordinate.unit()) =>
         {
             if options.geometry_metadata() == UnrepresentablePolicy::Fail {
@@ -396,10 +396,10 @@ fn row_fields(
 /// A geometry's step, or its coordinate and the coordinate's unit, as data
 /// fields, the number in the shortest decimal text that reads back to the
 /// same value.
-fn place_fields(place: Place) -> Vec<SdfDataField> {
+fn place_fields(place: OrderPlace) -> Vec<SdfDataField> {
     match place {
-        Place::Step(step) => vec![SdfDataField::new(SDF_STEP_FIELD, step.to_string())],
-        Place::Coordinate(coordinate) => vec![
+        OrderPlace::Step(step) => vec![SdfDataField::new(SDF_STEP_FIELD, step.to_string())],
+        OrderPlace::Coordinate(coordinate) => vec![
             SdfDataField::new(SDF_COORDINATE_FIELD, coordinate.value().to_string()),
             SdfDataField::new(SDF_COORDINATE_UNIT_FIELD, coordinate.unit().to_string()),
         ],

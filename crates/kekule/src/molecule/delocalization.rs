@@ -84,10 +84,26 @@ impl ResonanceModel {
 /// contributor enumeration varies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceGroup {
+    pub(crate) atoms: Vec<AtomId>,
+    pub(crate) bonds: Vec<BondId>,
+}
+
+impl ResonanceGroup {
+    /// A group of `bonds` and their endpoints `atoms`, both in ascending ID
+    /// order, checked when its perception is installed on a molecule.
+    pub const fn new(atoms: Vec<AtomId>, bonds: Vec<BondId>) -> Self {
+        Self { atoms, bonds }
+    }
+
     /// The endpoints of the group's bonds, in ascending ID order.
-    pub atoms: Vec<AtomId>,
+    pub fn atoms(&self) -> &[AtomId] {
+        &self.atoms
+    }
+
     /// The group's bonds, in ascending ID order.
-    pub bonds: Vec<BondId>,
+    pub fn bonds(&self) -> &[BondId] {
+        &self.bonds
+    }
 }
 
 /// Installed resonance delocalization: the bonds whose order differs between

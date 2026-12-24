@@ -304,10 +304,16 @@ fn molfile_v3000_continues_records_past_80_columns() {
         "{text}"
     );
     let reread = molfile::parse_str(&text, Default::default()).unwrap();
-    let atom = &reread.atoms()[0];
-    assert_eq!(atom.formal_charge(), -1);
-    assert_eq!(atom.isotope(), Some(13));
-    assert_eq!(atom.position(), stored);
+    let reread = reread.interpret(Default::default()).unwrap();
+    let atom = reread.topology().atoms().next().unwrap();
+    assert_eq!(atom.atom().formal_charge(), -1);
+    assert_eq!(atom.atom().isotope().map(|mass| mass.get()), Some(13));
+    // Positions convert units when read, so the written numbers do as well.
+    let written = structure("[13CH3-]", &[[stored.x, stored.y, stored.z]]);
+    assert_eq!(
+        reread.structure().positions().get(0),
+        written.positions().get(0)
+    );
 }
 
 #[test]
@@ -528,22 +534,33 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
             "{version:?}\n{text}"
         );
         let document = molfile::parse_str(&text, Default::default()).unwrap();
-        let z = document
-            .atoms()
-            .iter()
-            .map(|atom| atom.position().z)
-            .collect::<Vec<_>>();
-        assert_eq!(z, [0.0; 4], "{version:?}\n{text}");
-        let marked = document
-            .bonds()
-            .iter()
-            .filter(|bond| bond.stereo().is_some())
-            .count();
+        // The bond mark is the fourth V2000 column and `CFG` in V3000.
+        let marked = match version {
+            MolfileWriteVersion::V2000 => text
+                .lines()
+                .skip(4 + layout.len())
+                .take(3)
+                .filter(|bond| bond[9..12].trim() != "0")
+                .count(),
+            _ => text
+                .lines()
+                .skip_while(|line| *line != "M  V30 BEGIN BOND")
+                .take_while(|line| *line != "M  V30 END BOND")
+                .filter(|bond| bond.contains(" CFG="))
+                .count(),
+        };
         assert_eq!(marked, 1, "{version:?}\n{text}");
         let written = document
             .interpret(Default::default())
             .unwrap()
             .into_structure();
+        let z = (0..written.atom_count())
+            .map(|atom| {
+                let position = written.positions().get(atom).unwrap();
+                position.value_in(ANGSTROM).unwrap().z
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(z, [0.0; 4], "{version:?}\n{text}");
         assert_eq!(
             canonical(written.topology()),
             "C[C@H](N)O",
@@ -2398,7 +2415,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
             .unwrap()
             .0;
         let document = molfile::parse_str(&text, Default::default()).unwrap();
-        assert_eq!(document.header().title(), "ethanol 1");
+        assert_eq!(document.title(), "ethanol 1");
         assert_eq!(
             described(molfile::write(source.with_title("a\nb"), Default::default()).unwrap_err()),
             (

@@ -506,7 +506,7 @@ fn sets_read_from_a_reader_are_faithful_copies_reading_each_geometry_once() {
         )))
         .unwrap();
     for index in 0..2 {
-        let place = Place::Time {
+        let place = OrderPlace::Time {
             time: Some(Quantity::new(index as f64, PICOSECOND)),
             step: None,
         };
@@ -618,7 +618,7 @@ fn structure_views_report_which_structure_they_borrow() {
             TimeAxis::new(None, Some(Vec::new())).unwrap(),
         )))
         .unwrap();
-    let place = Place::Time {
+    let place = OrderPlace::Time {
         time: None,
         step: Some(4),
     };

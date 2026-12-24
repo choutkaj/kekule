@@ -8,7 +8,7 @@ use kekule::math::Point3;
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::statistics::{LeftOut, Unweighable, WeightSource, Weights, WeightsError};
 use kekule::structure::{
-    Geometry, Order, Positions, Requirement, Sampling, StructureSet, ThermodynamicState,
+    Geometry, Order, Positions, Sampling, SetRequirement, StructureSet, ThermodynamicState,
 };
 use kekule::units::{
     Quantity, CANONICAL_ENERGY_UNIT, KELVIN, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
@@ -602,7 +602,7 @@ fn a_biased_run_needs_its_record_steps_and_physical_biases() {
     let mut unrecorded = set.clone();
     unrecorded.set_sampling(None).unwrap();
     let error = Weights::from_bias(&unrecorded).unwrap_err();
-    assert_eq!(error, WeightsError::Missing(Requirement::Sampling));
+    assert_eq!(error, WeightsError::Missing(SetRequirement::Sampling));
     assert_eq!(
         error.to_string(),
         "The structure set needs a sampling record."
@@ -611,7 +611,7 @@ fn a_biased_run_needs_its_record_steps_and_physical_biases() {
     let mut unordered = set.clone();
     unordered.set_order(None).unwrap();
     let error = Weights::from_bias(&unordered).unwrap_err();
-    assert_eq!(error, WeightsError::Missing(Requirement::Steps));
+    assert_eq!(error, WeightsError::Missing(SetRequirement::Steps));
     assert_eq!(error.to_string(), "The structure set needs steps.");
     // From step 0 every geometry is sampled, with or without steps.
     let mut from_zero = unordered.clone();

@@ -22,7 +22,7 @@
 //!   ([`StructureEditorPropertiesMut`]) edits structure annotations.
 //! - [`StructureSet`]: many geometries of one shared topology, with an
 //!   optional [`Order`] that places every geometry ([`TimeAxis`], steps, or
-//!   coordinate values; [`Place`]). A trajectory, a scan, and the conformers of
+//!   coordinate values; [`OrderPlace`]). A trajectory, a scan, and the conformers of
 //!   a search are structure sets. Its columns ([`StructureSet::columns`],
 //!   [`SetColumnsMut`]) hold one value per geometry ([`GeometryIndex`]), such
 //!   as a bias energy, and [`ColumnRef`] names one to read as numbers.
@@ -168,8 +168,8 @@ pub use structure_editor::{
 };
 pub(crate) use structure_set::{check_bound, sealed as geometry_storage, visit_geometry, Periods};
 pub use structure_set::{
-    ColumnRef, GeometryIndex, GeometryIter, GeometryStorage, GeometryView, InMemory, Order, Place,
-    Requirement, RowView, SetColumnsMut, SetContext, SetGeometryMut, StructureSet,
+    ColumnRef, GeometryIndex, GeometryIter, GeometryStorage, GeometryView, InMemory, Order,
+    OrderPlace, RowView, SetColumnsMut, SetContext, SetGeometryMut, SetRequirement, StructureSet,
     StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
 };
 pub use thermodynamics::ThermodynamicState;

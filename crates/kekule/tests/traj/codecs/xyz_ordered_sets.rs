@@ -9,7 +9,7 @@ use kekule::diagnostics::{
 };
 use kekule::math::{PeriodicCell, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, GeometryIndex, Order, Place, StructureSet};
+use kekule::structure::{Geometry, GeometryIndex, Order, OrderPlace, StructureSet};
 use kekule::traj::io::xyz::XyzWriter;
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::TrajectoryWriter;
@@ -37,7 +37,7 @@ H -0.24 0.927 0.2
 
 /// The positions of the frames of [`WATERS`] in a set at `order`, each
 /// geometry at the place `place` gives its index.
-fn ordered(order: Order, place: impl Fn(usize) -> Place) -> StructureSet {
+fn ordered(order: Order, place: impl Fn(usize) -> OrderPlace) -> StructureSet {
     let read = kekule::xyz::parse_str(WATERS, Default::default())
         .unwrap()
         .interpret_structure_set(Default::default())
@@ -56,7 +56,7 @@ fn ordered(order: Order, place: impl Fn(usize) -> Place) -> StructureSet {
 /// history.
 fn history() -> StructureSet {
     ordered(Order::Step(Vec::new()), |index| {
-        Place::Step(5 * index as u64)
+        OrderPlace::Step(5 * index as u64)
     })
 }
 
@@ -67,7 +67,7 @@ fn scan() -> StructureSet {
         values: Vec::new(),
     };
     ordered(order, |index| {
-        Place::Coordinate(Quantity::new(0.9 + 0.1 * index as f64, ANGSTROM))
+        OrderPlace::Coordinate(Quantity::new(0.9 + 0.1 * index as f64, ANGSTROM))
     })
 }
 

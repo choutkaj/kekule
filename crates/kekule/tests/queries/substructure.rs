@@ -513,10 +513,6 @@ fn graph_complexity_exhaustion_remains_a_resource_error() {
     // The aggregate query-atom bound trips, not the expression-node bound.
     assert_eq!(
         error.limit_exceeded(),
-        Some(LimitExceeded::new(
-            Resource::Atoms,
-            kekule::query::MAX_QUERY_TOTAL_ATOMS,
-            4097
-        ))
+        Some(LimitExceeded::new(Resource::Atoms, 4_096, 4097))
     );
 }

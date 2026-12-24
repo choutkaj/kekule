@@ -10,11 +10,11 @@ use super::*;
 use crate::diagnostics::{LimitExceeded, Resource};
 
 /// Maximum search states of complete canonical SMILES labeling.
-pub const MAX_CANONICAL_SEARCH_STATES: usize = 100_000;
+pub(crate) const MAX_CANONICAL_SEARCH_STATES: usize = 100_000;
 /// Maximum atom, edge and twin visits of canonical SMILES refinement.
-pub const MAX_CANONICAL_REFINEMENT_WORK: usize = 50_000_000;
+pub(crate) const MAX_CANONICAL_REFINEMENT_WORK: usize = 50_000_000;
 /// Maximum pending atom labels of canonical SMILES labeling.
-pub const MAX_CANONICAL_PENDING_LABELS: usize = 2_000_000;
+pub(crate) const MAX_CANONICAL_PENDING_LABELS: usize = 2_000_000;
 
 pub(super) struct CanonicalOrder {
     // Writer priorities are ordered initial classes, not chemical symmetries.

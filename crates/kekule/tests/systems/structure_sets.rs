@@ -10,7 +10,7 @@ use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vecto
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
-    DenseArrayError, Forces, Geometry, GeometryError, Order, Place, Positions, Requirement,
+    DenseArrayError, Forces, Geometry, GeometryError, Order, OrderPlace, Positions, SetRequirement,
     Structure, StructureKind, StructureSet, StructureSetError, StructureSetReadError, Velocities,
 };
 use kekule::topology::{
@@ -106,15 +106,15 @@ fn shares_every_geometry(a: &StructureSet, b: &StructureSet) -> bool {
 
 #[test]
 fn requirements_read_as_they_are() {
-    assert_eq!(Requirement::TimeOrder.to_string(), "needs a time order");
+    assert_eq!(SetRequirement::TimeOrder.to_string(), "needs a time order");
     assert_eq!(
-        StructureSetError::Missing(Requirement::TimeOrder).to_string(),
+        StructureSetError::Missing(SetRequirement::TimeOrder).to_string(),
         "The structure set needs a time order."
     );
     let set = set_at(&[0.0]);
     assert_eq!(
         set.validate_monotonic_time(),
-        Err(StructureSetError::Missing(Requirement::TimeOrder))
+        Err(StructureSetError::Missing(SetRequirement::TimeOrder))
     );
 }
 
@@ -136,7 +136,7 @@ fn any_geometry_may_carry_site_fields_and_dynamics() {
     let StructureKind::InSet(context) = view.as_structure_view().kind() else {
         panic!("a geometry's view is a geometry");
     };
-    assert_eq!(context.place(), Some(Place::Step(0)));
+    assert_eq!(context.place(), Some(OrderPlace::Step(0)));
     assert_eq!(
         view.as_structure_view().velocities(),
         Some(&velocities(1.0))
@@ -227,7 +227,7 @@ fn replacing_a_geometry_keeps_its_place() {
     let previous = set.replace(1, Geometry::new(single_position(5.0))).unwrap();
     assert_eq!(previous, Geometry::new(single_position(1.0)));
     assert_eq!(xs(&set), [0.0, 5.0]);
-    assert_eq!(set.get(1).unwrap().place(), Some(Place::Step(4)));
+    assert_eq!(set.get(1).unwrap().place(), Some(OrderPlace::Step(4)));
 
     let before = set.clone();
     // Two atoms do not bind to a one-atom topology.
@@ -264,11 +264,14 @@ fn empty_selections() {
 fn every_error_reads_as_a_sentence() {
     use StructureSetError as E;
     let requirements = [
-        (Requirement::TimeOrder, "needs a time order"),
-        (Requirement::AnyOrder, "needs an order"),
-        (Requirement::Times, "needs times"),
-        (Requirement::Cell, "needs a periodic cell on every geometry"),
-        (Requirement::InMemory, "needs its geometries in memory"),
+        (SetRequirement::TimeOrder, "needs a time order"),
+        (SetRequirement::AnyOrder, "needs an order"),
+        (SetRequirement::Times, "needs times"),
+        (
+            SetRequirement::Cell,
+            "needs a periodic cell on every geometry",
+        ),
+        (SetRequirement::InMemory, "needs its geometries in memory"),
     ];
     for (requirement, text) in requirements {
         assert_eq!(requirement.to_string(), text);

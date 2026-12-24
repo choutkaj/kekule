@@ -23,8 +23,8 @@ mod views;
 pub(crate) use columns::move_owner_values;
 pub use columns::{ColumnRef, GeometryIndex, RowView, SetColumnsMut};
 pub use context::SetContext;
-pub use error::{Requirement, StructureSetError};
-pub use order::{Order, Place, TimeAxis};
+pub use error::{SetRequirement, StructureSetError};
+pub use order::{Order, OrderPlace, TimeAxis};
 pub(crate) use periods::Periods;
 pub(crate) use read::visit_geometry;
 pub use read::{StructureSetRead, StructureSetReadError};
@@ -53,7 +53,7 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// by an analysis, so they are a value beside the set
 /// ([`Weights`](crate::statistics::Weights)). Operations
 /// ask for what they need and fail with [`StructureSetError::Missing`]
-/// naming it ([`Requirement`]).
+/// naming it ([`SetRequirement`]).
 ///
 /// The storage is the type parameter ([`GeometryStorage`]). A set in memory,
 /// the default [`InMemory`], lends its geometries by reference, and reading
@@ -77,7 +77,7 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// indices held elsewhere stay valid.
 ///
 /// ```
-/// use kekule::structure::{Order, Place, Positions, Geometry, StructureSet, TimeAxis};
+/// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 /// use kekule::units::{Quantity, PICOSECOND};
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let atoms = topology.atom_count();
@@ -85,12 +85,12 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// let times = Quantity::new(Vec::new(), PICOSECOND);
 /// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
 /// for picoseconds in [0.0, 2.0, 4.0] {
-///     let place = Place::Time { time: Some(Quantity::new(picoseconds, PICOSECOND)), step: None };
+///     let place = OrderPlace::Time { time: Some(Quantity::new(picoseconds, PICOSECOND)), step: None };
 ///     set.push(Geometry::new(Positions::zeros(atoms)), Some(place))?;
 /// }
 /// assert_eq!(
 ///     set.get(2).unwrap().place(),
-///     Some(Place::Time { time: Some(Quantity::new(4.0, PICOSECOND)), step: None }),
+///     Some(OrderPlace::Time { time: Some(Quantity::new(4.0, PICOSECOND)), step: None }),
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -182,9 +182,9 @@ impl<S: GeometryStorage> StructureSet<S> {
     /// than the one before it.
     pub fn validate_monotonic_time(&self) -> Result<(), StructureSetError> {
         let Some(Order::Time(axis)) = &self.order else {
-            return Err(Requirement::TimeOrder.into());
+            return Err(SetRequirement::TimeOrder.into());
         };
-        let times = axis.times().ok_or(Requirement::Times)?;
+        let times = axis.times().ok_or(SetRequirement::Times)?;
         match times.value().windows(2).position(|pair| pair[1] < pair[0]) {
             Some(previous) => Err(StructureSetError::NonMonotonicTime {
                 geometry: previous + 1,
@@ -358,7 +358,7 @@ impl StructureSet {
     /// drop what the frames have and the format does not:
     ///
     /// ```
-    /// use kekule::structure::{Order, Place, Positions, Geometry, StructureSet, TimeAxis};
+    /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
     /// use kekule::units::{Quantity, PICOSECOND};
     ///
     /// let topology = kekule::smiles::to_topology("O")?;
@@ -370,7 +370,7 @@ impl StructureSet {
     /// for index in 0..10 {
     ///     let time = Some(Quantity::new(f64::from(index), PICOSECOND));
     ///     let geometry = Geometry::new(Positions::zeros(topology.atom_count()));
-    ///     frames.push(geometry, Some(Place::Time { time, step: None }))?;
+    ///     frames.push(geometry, Some(OrderPlace::Time { time, step: None }))?;
     /// }
     /// // Leave out two geometries of equilibration, then take every third.
     /// let mut samples = StructureSet::from_reader(&frames, (2..10).step_by(3))?;
@@ -592,7 +592,7 @@ impl StructureSet {
     pub fn set_place(
         &mut self,
         index: usize,
-        place: Option<Place>,
+        place: Option<OrderPlace>,
     ) -> Result<(), StructureSetError> {
         self.check_index(index)?;
         match &mut self.order {
@@ -615,9 +615,9 @@ impl StructureSet {
     /// The geometry in the set has no owner values.
     ///
     /// The place must fit the order: none in an unordered set or on a time
-    /// axis without columns, [`Place::Time`] with a time and step exactly
-    /// when the axis has those columns, [`Place::Step`] on a step order, and
-    /// [`Place::Coordinate`] on a coordinate order, converted to its unit.
+    /// axis without columns, [`OrderPlace::Time`] with a time and step exactly
+    /// when the axis has those columns, [`OrderPlace::Step`] on a step order, and
+    /// [`OrderPlace::Coordinate`] on a coordinate order, converted to its unit.
     /// Failure changes nothing.
     ///
     /// # Errors
@@ -628,7 +628,7 @@ impl StructureSet {
     pub fn push(
         &mut self,
         geometry: Geometry,
-        place: Option<Place>,
+        place: Option<OrderPlace>,
     ) -> Result<usize, StructureSetError> {
         self.push_with_row(geometry, place, None)
     }
@@ -639,7 +639,7 @@ impl StructureSet {
     pub(crate) fn push_with_row(
         &mut self,
         mut geometry: Geometry,
-        place: Option<Place>,
+        place: Option<OrderPlace>,
         row: Option<RowView<'_>>,
     ) -> Result<usize, StructureSetError> {
         let index = self.storage.geometries.len();
@@ -836,7 +836,7 @@ impl StructureSet {
     /// Checks `place` for a new or moved geometry `geometry`.
     fn check_place(
         &self,
-        place: Option<Place>,
+        place: Option<OrderPlace>,
         geometry: usize,
     ) -> Result<Option<order::Stored>, StructureSetError> {
         match &self.order {

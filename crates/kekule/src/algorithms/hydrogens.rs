@@ -462,7 +462,7 @@ pub(crate) fn remove_hydrogens_keeping(
         removed: Vec::new(),
         retained: Vec::new(),
         adjustments: Vec::new(),
-        correspondence: MoleculeCorrespondence::default(),
+        correspondence: MoleculeCorrespondence::empty(),
     };
     let mut candidates = Vec::<(AtomId, AtomId, BondId)>::new();
     for (hydrogen, atom) in molecule
