@@ -1385,7 +1385,8 @@ Every operation has exactly one home.
   `diagnostics::LimitExceeded`, naming the resource, the limit, and the
   observed value. The error of the operation names it in its own sentence:
   `Ring perception exceeded its work limit: 69,400,898 steps of 69,248,000.`
-  Default limits are exported as constants.
+  An options value reports its default limits; a built-in bound that no
+  option sets is not exported.
 - Cancellation is cooperative. A long-running operation accepts an optional
   `diagnostics::Cancellation` through the `parallel::Run` of its `*_with`
   form, or through interpretation options. It polls the cancellation between
