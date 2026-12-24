@@ -780,7 +780,7 @@ place and stage all affected state before publication; clone first to keep the
 source. Superposition moves cells with the atoms and rotates velocities and
 forces. Periodic work measures from a cell's origin: fractional coordinates,
 the cell's center for centering and wrapping, and unwrapping. A periodic box
-added for solvation is centered on the solute, and solvation fills the cell
+`kekule-build` adds is centered on the solute, and its solvation fills the cell
 where it stands.
 Periodic reconstruction uses asserted bonds and checks ring closure. Imaging
 acts on whole molecules, per frame and in any frame order. Unwrapping keeps
@@ -1476,6 +1476,15 @@ comparison with pinned reference toolkits. Datasets, reference adapters,
 comparison, and the list of known differences stay outside the runtime crates;
 reference toolkits are never runtime dependencies. See the
 [benchmark README](benchmarks/README.md).
+
+`kekule-build` owns periodic box construction and force-field-independent
+explicit solvent: water packing, counterions and salt, and the bundled TIP3P
+water box. It edits a `Structure` through the core's public editors and
+builders, all or nothing, and has its own periodic neighbor grid, since nothing
+in the core searches a growing set of points across a cell's faces. Placing
+atoms and fragments, the fragment library (`build`) and validation stay in the
+core: they work on the state of a `StructureEditor` draft, which is private.
+The crate is pure Rust and depends only on `kekule`.
 
 `kekule-nagl` owns native OpenFF NAGL charge models: loaded bundles and their
 lookup and inference. Model bundles own feature ordering, network

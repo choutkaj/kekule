@@ -1,14 +1,16 @@
 use super::neighbors::Neighbors;
 use super::*;
-use crate::diagnostics::{CapacityExceeded, Countable};
-use crate::{
+use kekule::diagnostics::{CapacityExceeded, Countable};
+use kekule::{
     math::{Lattice, PeriodicCell, Vector3},
     molecule::{
         Atom, AtomId, BondOrder, Element, Molecule, MoleculeEditor, VanDerWaalsRadiusSource,
     },
     structure::{Positions, StructureBuilder},
     topology::{AtomSiteMetadata, ChainId, MoleculeClass, MoleculeDefinitionId, ResidueClass},
+    units::BOHR,
 };
+use std::collections::BTreeSet;
 
 // TIP3P oxygen LJ sigma * 2^(1/6)/2, matching OpenMM's exclusion convention.
 const WATER_RADIUS: f64 = 0.315_075_240_657_512_4 * 0.5612310241546865;
@@ -31,6 +33,16 @@ fn template(index: usize) -> [Point3; 3] {
         Point3::new(values[0], values[1], values[2])
     })
 }
+
+const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
+
+/// The van der Waals radius of `element` in nm, converted from bohr as
+/// solvation has always converted it.
+fn reference_radius(element: Element) -> Option<f64> {
+    let radius = element.van_der_waals_radius(VanDerWaalsRadiusSource::Reference)?;
+    Some(radius.value_in(BOHR).ok()? * BOHR_TO_ANGSTROM * 0.1)
+}
+
 #[derive(Clone, Copy)]
 struct Water {
     oxygen: Point3,
@@ -46,7 +58,7 @@ pub(super) fn solvate(
         return Err(SystemBuildError::NotFullyPeriodic);
     }
     let geometry = Lattice::new(cell)?;
-    let shortest = geometry.shortest_translation_canonical()?.norm();
+    let shortest = geometry.shortest_translation()?.into_value().norm();
     if shortest < WATER_RADIUS {
         return Err(SystemBuildError::NoSolventSpace);
     }
@@ -74,9 +86,7 @@ pub(super) fn solvate(
             .topology()
             .atoms()
             .map(|atom| {
-                atom.element
-                    .van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Reference)
-                    .map(|r| r * 0.1)
+                reference_radius(atom.element())
                     .ok_or(SystemBuildError::MissingElementRadius(atom.id()))
             })
             .collect::<Result<Vec<_>, _>>()?,
@@ -85,10 +95,10 @@ pub(super) fn solvate(
         structure
             .topology()
             .atoms()
-            .map(|atom| i64::from(atom.formal_charge))
+            .map(|atom| i64::from(atom.formal_charge()))
             .sum()
     });
-    let origin = cell.center_canonical();
+    let origin = cell.center().into_value();
     let solute: Vec<_> = structure
         .positions()
         .values()
@@ -164,7 +174,7 @@ pub(super) fn solvate(
     for (i, atom) in structure.topology().atoms().enumerate() {
         let m = atom.instance();
         if m.molecule().atom_count() == 1
-            && (atom.formal_charge != 0 || m.class() == MoleculeClass::Ion)
+            && (atom.formal_charge() != 0 || m.class() == MoleculeClass::Ion)
         {
             ion_sites.insert(solute[i])?;
         }
@@ -215,6 +225,11 @@ pub(super) fn solvate(
             .collect(),
         cleared_geometry_properties: structure.properties().owner().keys().cloned().collect(),
     };
+    let mut chains: BTreeSet<_> = structure
+        .topology()
+        .chains()
+        .map(|chain| chain.label_id().to_owned())
+        .collect();
     let mut builder = structure.to_builder();
     if report.waters_added > 0 {
         let water = definition("O", 0, true);
@@ -227,7 +242,7 @@ pub(super) fn solvate(
             .topology_mut()
             .set_molecule_class(def, MoleculeClass::Water)
             .map_err(StructureBuildError::from)?;
-        let chain = new_chain(&mut builder, "SOL")?;
+        let chain = new_chain(&mut builder, &mut chains, "SOL")?;
         for (index, water) in waters.iter().enumerate().filter(|(i, _)| !is_ion[*i]) {
             let source = template(water.template);
             let mut points = source.map(|p| water.oxygen + (p - source[0]));
@@ -276,7 +291,7 @@ pub(super) fn solvate(
             .topology_mut()
             .set_molecule_class(def, MoleculeClass::Ion)
             .map_err(StructureBuildError::from)?;
-        let chain = new_chain(&mut builder, "ION")?;
+        let chain = new_chain(&mut builder, &mut chains, "ION")?;
         for (index, &site) in indices.iter().enumerate() {
             let point = translated(origin, waters[site].oxygen)?;
             append(
@@ -350,7 +365,10 @@ fn pack(
                 );
                 for index in 0..895 {
                     let oxygen = template(index)[0] + shift + displacement([x, y, z], index);
-                    let fractional = geometry.fractional_canonical(oxygen - Point3::origin())?;
+                    let fractional = geometry.fractional(Quantity::new(
+                        oxygen - Point3::origin(),
+                        CANONICAL_LENGTH_UNIT,
+                    ))?;
                     if fractional.iter().any(|v| *v < -0.5 || *v >= 0.5) {
                         continue;
                     }
@@ -380,8 +398,8 @@ fn pack(
 /// structure writes to those formats as they read it back.
 fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
     let mut editor = MoleculeEditor::new();
-    let mut atom = Atom::new(Element::from_symbol(symbol).expect("built-in element"));
-    atom.formal_charge = charge;
+    let atom = Atom::new(Element::from_symbol(symbol).expect("built-in element"))
+        .with_formal_charge(charge);
     let center = editor.add_atom(atom).expect("small built-in graph");
     if water {
         for _ in 0..2 {
@@ -396,22 +414,23 @@ fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
     molecule.perceive().expect("built-in species perceive");
     molecule
 }
-fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainId, SystemBuildError> {
-    let mut suffix = 1_u64;
-    loop {
-        let label = format!("{prefix}{suffix}");
-        let staged = builder.topology().hierarchy().storage();
-        if !staged
-            .chain_ids()
-            .any(|chain| staged.chain_label_id(chain) == label)
-        {
-            return Ok(builder
-                .topology_mut()
-                .hierarchy_mut()
-                .add_chain(label, None)?);
-        }
-        suffix += 1;
-    }
+
+/// Adds a chain labelled `prefix` and the first number that gives a label not
+/// in `labels`, which takes it.
+fn new_chain(
+    builder: &mut StructureBuilder,
+    labels: &mut BTreeSet<String>,
+    prefix: &str,
+) -> Result<ChainId, SystemBuildError> {
+    let label = (1_u64..)
+        .map(|suffix| format!("{prefix}{suffix}"))
+        .find(|label| !labels.contains(label))
+        .expect("finitely many chains");
+    labels.insert(label.clone());
+    Ok(builder
+        .topology_mut()
+        .hierarchy_mut()
+        .add_chain(label, None)?)
 }
 #[allow(clippy::too_many_arguments)]
 fn append(
@@ -503,3 +522,6 @@ fn translated(origin: Point3, local: Point3) -> Result<Point3, SystemBuildError>
     }
     Ok(placed)
 }
+
+#[cfg(test)]
+mod tests;

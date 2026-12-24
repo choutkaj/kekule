@@ -112,23 +112,6 @@ fn alvarez_column_follows_table_one() {
 }
 
 #[test]
-fn charry_tkatchenko_conversion_is_unchanged_for_solvation() {
-    let oxygen = Element::from_atomic_number(8).unwrap();
-    assert_eq!(
-        oxygen.van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Reference),
-        Some(3.2314 * BOHR_TO_ANGSTROM)
-    );
-    assert_eq!(
-        oxygen.van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Bondi),
-        Some(1.52)
-    );
-    assert_eq!(
-        VanDerWaalsRadiusSource::default(),
-        VanDerWaalsRadiusSource::FreeAtom
-    );
-}
-
-#[test]
 fn missing_both_vdw_sources_is_explicit() {
     let livermorium = Element::from_atomic_number(116).unwrap();
     assert_eq!(

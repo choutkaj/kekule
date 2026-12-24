@@ -1,8 +1,7 @@
 //! Topologies, hierarchies, structures, structure sets, selections, their
-//! editors, and system building.
+//! and editors.
 
 mod atom_order;
-mod build;
 mod charges;
 mod classification;
 mod classification_edits;

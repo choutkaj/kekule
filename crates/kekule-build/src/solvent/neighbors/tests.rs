@@ -1,8 +1,19 @@
 use super::*;
-use crate::{
-    math::{PeriodicCell, Vector3},
-    units::{Quantity, NANOMETER},
-};
+use kekule::math::{PeriodicCell, Vector3};
+use kekule::units::NANOMETER;
+
+/// The canonical-unit forms of the lattice's public operations.
+fn cartesian(lattice: &Lattice, fractional: [f64; 3]) -> Vector3 {
+    lattice.cartesian(fractional).into_value()
+}
+
+fn minimum_image(lattice: &Lattice, delta: Vector3) -> Vector3 {
+    lattice
+        .minimum_image(Quantity::new(delta, CANONICAL_LENGTH_UNIT))
+        .unwrap()
+        .into_value()
+}
+
 #[test]
 fn periodic_bins_match_exhaustive_search() {
     for basis in [
@@ -30,11 +41,14 @@ fn periodic_bins_match_exhaustive_search() {
             let points: Vec<_> = (0..80)
                 .map(|i| {
                     Point3::origin()
-                        + geometry.cartesian_canonical([
-                            (i * 7 % 79) as f64 / 79.0,
-                            (i * 31 % 79) as f64 / 79.0,
-                            (i * 13 % 79) as f64 / 79.0,
-                        ])
+                        + cartesian(
+                            &geometry,
+                            [
+                                (i * 7 % 79) as f64 / 79.0,
+                                (i * 31 % 79) as f64 / 79.0,
+                                (i * 13 % 79) as f64 / 79.0,
+                            ],
+                        )
                 })
                 .collect();
             for &point in &points {
@@ -42,11 +56,10 @@ fn periodic_bins_match_exhaustive_search() {
             }
             for i in 0..95 {
                 let query = Point3::origin()
-                    + geometry.cartesian_canonical([
-                        i as f64 / 95.0 - 1.0,
-                        (i * 17 % 95) as f64 / 95.0,
-                        1.999999,
-                    ]);
+                    + cartesian(
+                        &geometry,
+                        [i as f64 / 95.0 - 1.0, (i * 17 % 95) as f64 / 95.0, 1.999999],
+                    );
                 let mut observed = vec![];
                 search
                     .any(query, |j, d| {
@@ -61,8 +74,7 @@ fn periodic_bins_match_exhaustive_search() {
                     .iter()
                     .enumerate()
                     .filter_map(|(j, p)| {
-                        (geometry.minimum_image_canonical(query - *p).unwrap().norm() < cutoff)
-                            .then_some(j)
+                        (minimum_image(&geometry, query - *p).norm() < cutoff).then_some(j)
                     })
                     .collect();
                 assert_eq!(observed, expected, "cutoff={cutoff}, query={query:?}");
@@ -103,21 +115,17 @@ fn incremental_packing_matches_exhaustive_search() {
     let mut accepted: Vec<Point3> = Vec::new();
     for _ in 0..600 {
         let point = Point3::origin()
-            + geometry.cartesian_canonical([
-                unit() * 3.0 - 1.0,
-                unit() * 2.0 - 0.5,
-                unit() * 3.0 - 2.0,
-            ]);
+            + cartesian(
+                &geometry,
+                [unit() * 3.0 - 1.0, unit() * 2.0 - 0.5, unit() * 3.0 - 2.0],
+            );
         let observed = search
             .any(point, |index, distance| distance < cutoffs[index])
             .unwrap();
-        let expected = accepted.iter().enumerate().any(|(index, other)| {
-            geometry
-                .minimum_image_canonical(point - *other)
-                .unwrap()
-                .norm()
-                < cutoffs[index]
-        });
+        let expected = accepted
+            .iter()
+            .enumerate()
+            .any(|(index, other)| minimum_image(&geometry, point - *other).norm() < cutoffs[index]);
         assert_eq!(observed, expected, "{point:?}");
         if !observed && accepted.len() < cutoffs.len() {
             search.insert(point).unwrap();

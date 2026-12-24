@@ -16,7 +16,7 @@
 //! - `END`.
 //!
 //! A chain identifier longer than the one-character chain column, such as
-//! the `SOL1` and `ION1` chains [`crate::build::solvate`] adds, is
+//! the `SOL1` and `ION1` chains `kekule_build::solvate` adds, is
 //! written as a segment identifier under [`PdbChainIdPolicy::SegmentId`].
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
@@ -87,7 +87,7 @@ pub enum PdbChainIdPolicy {
     #[default]
     Fail,
     /// Write an identifier of up to four printable ASCII characters, such as
-    /// a chain [`crate::build::solvate`] adds, in the segment identifier
+    /// a chain `kekule_build::solvate` adds, in the segment identifier
     /// columns 73-76 and leave the chain column blank, as CHARMM and NAMD
     /// name segments. Kekule's PDB reader, like CHARMM and VMD, reads the
     /// segment of an atom with a blank chain column as its chain, so the

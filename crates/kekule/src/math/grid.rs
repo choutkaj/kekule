@@ -1,10 +1,9 @@
 //! A uniform grid of points with payloads, for searches within a cutoff.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use super::{Lattice, PeriodicCellError, Point3};
+use super::Point3;
 
 /// A grid cell, by its integer coordinates along each axis.
 pub(crate) type Cell = (i64, i64, i64);
@@ -12,7 +11,7 @@ pub(crate) type Cell = (i64, i64, i64);
 /// A map keyed by cells.
 type CellMap<V> = HashMap<Cell, V, BuildHasherDefault<CellHasher>>;
 
-/// An open grid indexes every cell of its points' box, at about two bits a
+/// A grid indexes every cell of its points' box, at about two bits a
 /// cell, when the box has at most this many cells per point, plus
 /// [`DENSE_CELLS_PER_QUERY`] per expected search and [`DENSE_SPARE_CELLS`];
 /// a larger box indexes only its occupied cells.
@@ -29,18 +28,16 @@ const DIRECT_CELLS_PER_POINT: usize = 8;
 /// the points within the cutoff of a point lie in the 27 cells around its
 /// own.
 ///
-/// An open grid bins Cartesian points into cubic cells and is built from
-/// all its points at once, rebuilt in place to reuse its storage. A
-/// periodic grid bins a lattice's wrapped fractional coordinates and grows
-/// a point at a time. A search visits the cells around a candidate's in a
-/// fixed order, x-major for an open grid, and each cell's points in the
-/// order they were added. The grid only finds candidates; its callers
-/// measure them.
+/// The grid bins Cartesian points into cubic cells and is built from all
+/// its points at once, rebuilt in place to reuse its storage. A search
+/// visits the cells around a candidate's in x-major order, and each cell's
+/// points in the order they were added. The grid only finds candidates; its
+/// callers measure them.
 #[derive(Debug, Clone)]
 pub(crate) struct PointGrid<T> {
     space: Space,
-    index: Index<T>,
-    /// The points of an open grid, in cell order.
+    index: Index,
+    /// The points, in cell order.
     entries: Vec<(Point3, T)>,
     /// A build's points with their cells, kept for its storage.
     keyed: Vec<(Cell, Point3, T)>,
@@ -53,24 +50,20 @@ pub(crate) struct PointGrid<T> {
     reach: i64,
 }
 
+/// Cubic cells of edge `edge` counted from `low`, for points in the box from
+/// `low` to `high`.
 #[derive(Debug, Clone)]
-enum Space {
-    /// Cubic cells of edge `edge` counted from `low`, for points in the box
-    /// from `low` to `high`.
-    Open {
-        low: Point3,
-        high: Point3,
-        edge: f64,
-        /// The reciprocal of `edge`.
-        scale: f64,
-        cutoff: f64,
-    },
-    /// `bins` fractional bins along each lattice vector.
-    Periodic { lattice: Lattice, bins: [i64; 3] },
+struct Space {
+    low: Point3,
+    high: Point3,
+    edge: f64,
+    /// The reciprocal of `edge`.
+    scale: f64,
+    cutoff: f64,
 }
 
 #[derive(Debug, Clone)]
-enum Index<T> {
+enum Index {
     /// Every cell of the box of `dims` cells from `origin`, in x-major
     /// order: the points of the cells before slot `s` are
     /// `entries[..starts[s]]`.
@@ -101,26 +94,30 @@ enum Index<T> {
         /// costs 27 probes rather than 27 hash lookups.
         filter: CellFilter,
     },
-    /// The points of each occupied cell of a periodic grid.
-    Lists(CellMap<Vec<(Point3, T)>>),
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self::Sparse {
+            origin: (0, 0, 0),
+            last: (0, 0, 0),
+            ranges: CellMap::default(),
+            filter: CellFilter::new(0),
+        }
+    }
 }
 
 impl<T> Default for PointGrid<T> {
     fn default() -> Self {
         Self {
-            space: Space::Open {
+            space: Space {
                 low: Point3::origin(),
                 high: Point3::origin(),
                 edge: 1.0,
                 scale: 1.0,
                 cutoff: 0.0,
             },
-            index: Index::Sparse {
-                origin: (0, 0, 0),
-                last: (0, 0, 0),
-                ranges: CellMap::default(),
-                filter: CellFilter::new(0),
-            },
+            index: Index::default(),
             entries: Vec::new(),
             keyed: Vec::new(),
             next: Vec::new(),
@@ -149,9 +146,9 @@ pub(crate) fn bounding_box(points: impl IntoIterator<Item = Point3>) -> (Point3,
 }
 
 impl<T: Copy> PointGrid<T> {
-    /// Rebuilds the grid as an open grid over `points`, whose bounding box
-    /// is `bounds`, for searches within `cutoff`; `queries` estimates the
-    /// searches it will serve, which buys it a denser index.
+    /// Rebuilds the grid over `points`, whose bounding box is `bounds`, for
+    /// searches within `cutoff`; `queries` estimates the searches it will
+    /// serve, which buys it a denser index.
     pub(crate) fn build(
         &mut self,
         points: impl IntoIterator<Item = (Point3, T)>,
@@ -177,7 +174,7 @@ impl<T: Copy> PointGrid<T> {
         } else {
             2
         };
-        self.space = Space::Open {
+        self.space = Space {
             low,
             high,
             edge,
@@ -228,7 +225,7 @@ impl<T: Copy> PointGrid<T> {
             .len
             .saturating_mul(DIRECT_CELLS_PER_POINT)
             .saturating_add(DENSE_SPARE_CELLS);
-        let previous = std::mem::replace(&mut self.index, Index::Lists(CellMap::default()));
+        let previous = std::mem::take(&mut self.index);
         self.index = match (dense, previous) {
             (Some((dims, count)), previous) if count <= direct => {
                 let mut starts = match previous {
@@ -344,48 +341,6 @@ impl<T: Copy> PointGrid<T> {
         self.next = next;
     }
 
-    /// An empty periodic grid over `lattice` for searches within `cutoff`,
-    /// whose fractional bins are sized from the reciprocal-vector norms, so
-    /// that a displacement within the cutoff changes each wrapped fractional
-    /// coordinate by at most one bin. A skewed cell still needs exact
-    /// nearest-image measurement of the candidates.
-    ///
-    /// Fails with [`PeriodicCellError::NumericalFailure`] for a cutoff that is not
-    /// positive or bins that are not finite.
-    pub(crate) fn periodic(lattice: &Lattice, cutoff: f64) -> Result<Self, PeriodicCellError> {
-        let spans = lattice.reciprocal_norms().map(|norm| norm * cutoff);
-        if cutoff <= 0.0 || spans.iter().any(|span| !span.is_finite() || *span <= 0.0) {
-            return Err(PeriodicCellError::NumericalFailure);
-        }
-        let bins = spans.map(|span| {
-            (1.0 / (span * (1.0 + 128.0 * f64::EPSILON)))
-                .floor()
-                .clamp(1.0, 1_000_000.0) as i64
-        });
-        Ok(Self {
-            space: Space::Periodic {
-                lattice: lattice.clone(),
-                bins,
-            },
-            index: Index::Lists(CellMap::default()),
-            ..Self::default()
-        })
-    }
-
-    /// Adds `point` to a periodic grid, after the points already there.
-    ///
-    /// Fails with [`PeriodicCellError::NumericalFailure`] when its fractional
-    /// coordinates are not finite or too large to wrap exactly.
-    pub(crate) fn insert(&mut self, point: Point3, payload: T) -> Result<(), PeriodicCellError> {
-        let cell = self.locate(&point)?;
-        let Index::Lists(lists) = &mut self.index else {
-            unreachable!("only a periodic grid grows a point at a time");
-        };
-        lists.entry(cell).or_default().push((point, payload));
-        self.len += 1;
-        Ok(())
-    }
-
     /// The number of points.
     pub(crate) fn len(&self) -> usize {
         self.len
@@ -408,29 +363,9 @@ impl<T: Copy> PointGrid<T> {
         matches!(self.index, Index::Direct { .. })
     }
 
-    /// The cell of `point`; `None` when a periodic grid cannot wrap it.
-    pub(crate) fn cell(&self, point: &Point3) -> Option<Cell> {
-        self.locate(point).ok()
-    }
-
-    fn locate(&self, point: &Point3) -> Result<Cell, PeriodicCellError> {
-        match &self.space {
-            Space::Open { low, scale, .. } => Ok(open_cell(*low, *scale, point)),
-            Space::Periodic { lattice, bins } => {
-                let fractional = lattice.fractional_point_canonical(*point)?;
-                if fractional
-                    .iter()
-                    .any(|value| value.abs() >= 2.0_f64.powi(48))
-                {
-                    return Err(PeriodicCellError::NumericalFailure);
-                }
-                let axis = |axis: usize| {
-                    ((fractional[axis].rem_euclid(1.0) * bins[axis] as f64).floor() as i64)
-                        .min(bins[axis] - 1)
-                };
-                Ok((axis(0), axis(1), axis(2)))
-            }
-        }
+    /// The cell of `point`.
+    pub(crate) fn cell(&self, point: &Point3) -> Cell {
+        open_cell(self.space.low, self.space.scale, point)
     }
 
     /// Passes the points of the cells around `cell`, within [`Self::reach`]
@@ -535,97 +470,23 @@ impl<T: Copy> PointGrid<T> {
                 }
                 false
             }
-            Index::Lists(lists) => {
-                let Space::Periodic { bins, .. } = &self.space else {
-                    unreachable!("only a periodic grid keeps lists");
-                };
-                // A lattice of fewer than three bins along an axis wraps
-                // onto a cell already visited, which is visited once.
-                let axes: [[i64; 3]; 3] = std::array::from_fn(|axis| {
-                    let (key, bins) = ([x, y, z][axis], bins[axis]);
-                    [(key + bins - 1) % bins, key, (key + 1) % bins]
-                });
-                for a in 0..3 {
-                    if axes[0][..a].contains(&axes[0][a]) {
-                        continue;
-                    }
-                    for b in 0..3 {
-                        if axes[1][..b].contains(&axes[1][b]) {
-                            continue;
-                        }
-                        for c in 0..3 {
-                            if axes[2][..c].contains(&axes[2][c]) {
-                                continue;
-                            }
-                            if let Some(list) = lists.get(&(axes[0][a], axes[1][b], axes[2][c])) {
-                                if each(list) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-                false
-            }
         }
     }
 
-    /// Passes the points around `cell` to `test` in grid order until it
-    /// returns true or fails.
-    fn search<E>(
-        &self,
-        cell: Cell,
-        mut test: impl FnMut(&Point3, T) -> Result<bool, E>,
-    ) -> Result<bool, E> {
-        let mut outcome = Ok(false);
-        self.around(cell, |run| {
-            for (point, payload) in run {
-                match test(point, *payload) {
-                    Ok(false) => {}
-                    stop => {
-                        outcome = stop;
-                        return true;
-                    }
-                }
-            }
-            false
-        });
-        outcome
-    }
-
     /// Whether `test` holds for a point around `candidate`, passing the
-    /// points to it in grid order until it does or fails.
-    ///
-    /// Fails as `test` does, or with [`PeriodicCellError::NumericalFailure`]
-    /// when a periodic grid cannot wrap `candidate`.
-    pub(crate) fn try_any_near<E: From<PeriodicCellError>>(
-        &self,
-        candidate: &Point3,
-        test: impl FnMut(&Point3, T) -> Result<bool, E>,
-    ) -> Result<bool, E> {
-        let cell = self.locate(candidate)?;
-        self.search(cell, test)
-    }
-
-    /// Whether `test` holds for a point around `candidate`, passing the
-    /// points to it in grid order until it does. A candidate a periodic
-    /// grid cannot wrap has none.
+    /// points to it in grid order until it does.
     pub(crate) fn any_near(
         &self,
         candidate: &Point3,
         mut test: impl FnMut(&Point3, T) -> bool,
     ) -> bool {
-        let Ok(cell) = self.locate(candidate) else {
-            return false;
-        };
-        match self.search::<Infallible>(cell, |point, payload| Ok(test(point, payload))) {
-            Ok(found) => found,
-            Err(never) => match never {},
-        }
+        self.around(self.cell(candidate), |run| {
+            run.iter().any(|(point, payload)| test(point, *payload))
+        })
     }
 
     /// Passes every point around `candidate`, with its payload, to `each`,
-    /// in grid order. A candidate a periodic grid cannot wrap has none.
+    /// in grid order.
     pub(crate) fn for_each_near(&self, candidate: &Point3, mut each: impl FnMut(&Point3, T)) {
         self.any_near(candidate, |point, payload| {
             each(point, payload);
@@ -634,20 +495,17 @@ impl<T: Copy> PointGrid<T> {
     }
 
     /// Passes to `each`, in grid order, the points of the cells around
-    /// `cell` that can lie within the cutoff of a point an open grid places
-    /// in `cell`, stopping at the first for which `each` returns true;
-    /// returns whether one did. A periodic grid has none.
+    /// `cell` that can lie within the cutoff of a point the grid places in
+    /// `cell`, stopping at the first for which `each` returns true; returns
+    /// whether one did.
     pub(crate) fn near_cell(&self, cell: Cell, mut each: impl FnMut(&Point3) -> bool) -> bool {
-        let Space::Open {
+        let Space {
             low,
             high,
             edge,
             cutoff,
             ..
-        } = self.space
-        else {
-            return false;
-        };
+        } = self.space;
         // A point within the cutoff of a candidate lies within this reach of
         // the candidate's cell as computed, whatever the rounding of the
         // cell's bounds and of the distance to them.
@@ -677,7 +535,7 @@ impl<T: Copy> PointGrid<T> {
     }
 }
 
-/// The open-grid cell of `point`; one monotone computation places every
+/// The cell of `point`; one monotone computation places every
 /// point, so points nearer than an edge along an axis lie in adjacent cells.
 fn open_cell(low: Point3, scale: f64, point: &Point3) -> Cell {
     let axis = |value: f64, origin: f64| ((value - origin) * scale).floor() as i64;

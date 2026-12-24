@@ -131,9 +131,7 @@ impl Grid {
                 mark(index);
                 continue;
             }
-            let Some(cell) = self.points.cell(&point) else {
-                continue;
-            };
+            let cell = self.points.cell(&point);
             if current != Some(cell) {
                 current = Some(cell);
                 near = lists.kept(cell);

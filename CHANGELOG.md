@@ -1269,13 +1269,25 @@ the main branch migrates by the table under "From the SampleSet API".
   Input that ends inside a column read in chunks fails at the chunk's start,
   and a `NativeReadOptions::max_input_bytes` limit inside that chunk is
   reported instead of the early end.
-- **Breaking:** `kekule::solvation` is `kekule::build`, the module that
+- **Breaking:** `kekule::solvation` is the crate `kekule-build`, which
   builds simulation systems from a structure: `SolvationError` is
   `SystemBuildError`, `SolvationReport` is `SolventReport`, `SolvationRadii`
   is `SoluteRadii`, and `SolvationChargeBasis` is `SoluteChargeBasis`.
   `add_periodic_box`, `solvate`, their options, and every message are
-  unchanged. Replace `kekule::solvation::` with `kekule::build::`. The
-  TIP3P converter is `tools/build/convert-tip3p.ps1`.
+  unchanged. Add `kekule-build` and replace `kekule::solvation::` with
+  `kekule_build::`. The TIP3P converter is `tools/build/convert-tip3p.ps1`.
+- **Breaking:** Code written against the main branch, where solvation was in
+  `kekule::build`, replaces these paths. `kekule::build::{fragment, fragments}`
+  stay.
+
+  | `kekule::build` | `kekule_build` |
+  | --- | --- |
+  | `build::{add_periodic_box, solvate}` | `{add_periodic_box, solvate}` |
+  | `build::{PeriodicBoxOptions, BoxShape}` | `{PeriodicBoxOptions, BoxShape}` |
+  | `build::{SolventOptions, SolventReport}` | `{SolventOptions, SolventReport}` |
+  | `build::{SoluteRadii, SoluteChargeBasis}` | `{SoluteRadii, SoluteChargeBasis}` |
+  | `build::{WaterModel, PositiveIon, NegativeIon}` | `{WaterModel, PositiveIon, NegativeIon}` |
+  | `build::SystemBuildError` | `SystemBuildError` |
 - **Breaking:** `kekule-potentials`' `ComponentKind` and `TermKind` are the
   open, validated `ComponentKey` and `TermKey`. A custom key is namespaced,
   `[a-z][a-z0-9_]*` segments joined by `.` (`alpb.polar`), at most

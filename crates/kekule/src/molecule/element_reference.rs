@@ -1,8 +1,6 @@
 use super::Element;
 use crate::units::{Quantity, ANGSTROM, BOHR, CUBIC_BOHR};
 
-const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
-
 /// Selects one of the van der Waals radius reference columns.
 ///
 /// The columns come from different definitions and are not interchangeable:
@@ -143,23 +141,6 @@ impl Element {
                 REFERENCE_VDW_RADIUS_BOHR[index].or(TKATCHENKO_VDW_RADIUS_BOHR[index])
             }
             _ => TKATCHENKO_VDW_RADIUS_BOHR[index].or(REFERENCE_VDW_RADIUS_BOHR[index]),
-        }
-    }
-
-    /// The radius in ångström. Charry–Tkatchenko radii are converted from
-    /// bohr as solvation has always converted them.
-    pub(crate) fn van_der_waals_radius_angstrom(
-        self,
-        source: VanDerWaalsRadiusSource,
-    ) -> Option<f64> {
-        let index = usize::from(self.atomic_number());
-        match source {
-            VanDerWaalsRadiusSource::FreeAtom | VanDerWaalsRadiusSource::Reference => self
-                .charry_tkatchenko_radius_bohr(source)
-                .map(|radius| radius * BOHR_TO_ANGSTROM),
-            VanDerWaalsRadiusSource::Bondi => BONDI_VDW_RADIUS_ANGSTROM[index],
-            VanDerWaalsRadiusSource::BondiMantina => BONDI_MANTINA_VDW_RADIUS_ANGSTROM[index],
-            VanDerWaalsRadiusSource::Alvarez => ALVAREZ_VDW_RADIUS_ANGSTROM[index],
         }
     }
 }

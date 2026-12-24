@@ -1,6 +1,4 @@
 use super::*;
-use crate::math::{PeriodicCell, Vector3};
-use crate::units::{Quantity, NANOMETER};
 
 /// A deterministic linear congruential generator.
 struct Lcg(u64);
@@ -109,13 +107,13 @@ fn dense_and_sparse_grids_agree_with_brute_force_in_grid_order() {
             let mut expected = (0..points.len())
                 .filter(|&index| within(candidate, &points[index]))
                 .collect::<Vec<_>>();
-            let cell = |index: usize| dense.cell(&points[index]).unwrap();
+            let cell = |index: usize| dense.cell(&points[index]);
             expected.sort_by_key(|&index| (cell(index), index));
             assert_eq!(found, expected, "{round} {candidate:?}");
             // The far point never lies within the cutoff, so the sparse
             // grid's cells order the same points alike.
             let mut found = near(&sparse, candidate, &within);
-            let cell = |index: usize| sparse.cell(&sparse_points[index]).unwrap();
+            let cell = |index: usize| sparse.cell(&sparse_points[index]);
             assert!(found
                 .windows(2)
                 .all(|pair| (cell(pair[0]), pair[0]) < (cell(pair[1]), pair[1])));
@@ -161,7 +159,7 @@ fn scattered_points_index_every_cell_by_occupancy_in_grid_order() {
         let mut expected = (0..points.len())
             .filter(|&index| within(candidate, &points[index]))
             .collect::<Vec<_>>();
-        let cell = |index: usize| grid.cell(&points[index]).unwrap();
+        let cell = |index: usize| grid.cell(&points[index]);
         expected.sort_by_key(|&index| (cell(index), index));
         assert_eq!(near(&grid, candidate, &within), expected, "{candidate:?}");
     }
@@ -282,7 +280,7 @@ fn near_cells_hold_every_point_within_the_cutoff_of_the_cell() {
         );
         for candidate in &points {
             let mut near = Vec::new();
-            grid.near_cell(grid.cell(candidate).unwrap(), |point| {
+            grid.near_cell(grid.cell(candidate), |point| {
                 near.push(*point);
                 false
             });
@@ -293,141 +291,4 @@ fn near_cells_hold_every_point_within_the_cutoff_of_the_cell() {
             }
         }
     }
-}
-
-fn lattices() -> Vec<Lattice> {
-    [
-        [
-            Vector3::new(2.0, 0.0, 0.0),
-            Vector3::new(0.0, 3.0, 0.0),
-            Vector3::new(0.0, 0.0, 4.0),
-        ],
-        [
-            Vector3::new(2.0, 0.2, 0.1),
-            Vector3::new(1.7, 0.8, 0.2),
-            Vector3::new(0.2, 0.3, 2.0),
-        ],
-        [
-            Vector3::new(0.0, 2.0, 0.0),
-            Vector3::new(3.0, 0.0, 0.0),
-            Vector3::new(0.0, 0.0, 4.0),
-        ],
-    ]
-    .into_iter()
-    .map(|basis| {
-        Lattice::new(PeriodicCell::new(Quantity::new(basis, NANOMETER), [true; 3]).unwrap())
-            .unwrap()
-    })
-    .collect()
-}
-
-/// Periodic searches find every minimum-image neighbor, in the order of
-/// the wrapped cells around the candidate's, each visited once, then of
-/// insertion. Points sit on bin boundaries and outside the home cell.
-#[test]
-fn periodic_grids_agree_with_brute_force() {
-    let mut random = Lcg(3);
-    for lattice in lattices() {
-        // Cutoffs from many bins down to a single bin per axis.
-        for cutoff in [0.05, 0.4, 0.9, 2.5] {
-            let mut grid = PointGrid::periodic(&lattice, cutoff).unwrap();
-            let Space::Periodic { bins, .. } = grid.space.clone() else {
-                unreachable!()
-            };
-            let mut points = Vec::new();
-            for index in 0..120 {
-                let fractional = if index % 4 == 0 {
-                    // On a bin boundary, in another image of the cell.
-                    std::array::from_fn(|axis| {
-                        (index as f64 % bins[axis] as f64) / bins[axis] as f64 + (index % 3) as f64
-                            - 1.0
-                    })
-                } else {
-                    [
-                        random.unit() * 3.0 - 1.0,
-                        random.unit(),
-                        random.unit() * 2.0 - 1.0,
-                    ]
-                };
-                let point = Point3::origin() + lattice.cartesian_canonical(fractional);
-                grid.insert(point, points.len()).unwrap();
-                points.push(point);
-            }
-            assert_eq!(grid.len(), points.len());
-            let distance =
-                |a: Point3, b: Point3| lattice.minimum_image_canonical(a - b).unwrap().norm();
-            for (index, &candidate) in points.iter().enumerate() {
-                let query = if index % 2 == 0 {
-                    candidate
-                } else {
-                    Point3::origin()
-                        + lattice.cartesian_canonical([random.unit() * 4.0 - 2.0, 0.5, 1.0])
-                };
-                let mut visited = Vec::new();
-                let found = grid
-                    .try_any_near(&query, |point, index| {
-                        assert_eq!(*point, points[index]);
-                        visited.push(index);
-                        Ok::<_, PeriodicCellError>(false)
-                    })
-                    .unwrap();
-                assert!(!found);
-                // Each point is visited at most once, cells in order.
-                let mut unique = visited.clone();
-                unique.sort_unstable();
-                unique.dedup();
-                assert_eq!(unique.len(), visited.len());
-                let mut near = visited
-                    .iter()
-                    .copied()
-                    .filter(|&other| distance(query, points[other]) < cutoff)
-                    .collect::<Vec<_>>();
-                near.sort_unstable();
-                let expected = (0..points.len())
-                    .filter(|&other| distance(query, points[other]) < cutoff)
-                    .collect::<Vec<_>>();
-                assert_eq!(near, expected, "{cutoff} {query:?}");
-                // An early exit stops at the first match in that order.
-                let first = visited
-                    .iter()
-                    .copied()
-                    .find(|&other| distance(query, points[other]) < cutoff);
-                let mut stopped = None;
-                let any = grid
-                    .try_any_near(&query, |point, index| {
-                        let hit = distance(query, *point) < cutoff;
-                        if hit {
-                            stopped = Some(index);
-                        }
-                        Ok::<_, PeriodicCellError>(hit)
-                    })
-                    .unwrap();
-                assert_eq!(any, first.is_some());
-                assert_eq!(stopped, first);
-            }
-        }
-    }
-}
-
-#[test]
-fn periodic_grids_reject_points_they_cannot_wrap() {
-    let lattice = lattices().remove(0);
-    assert_eq!(
-        PointGrid::<()>::periodic(&lattice, 0.0).unwrap_err(),
-        PeriodicCellError::NumericalFailure
-    );
-    let mut grid = PointGrid::periodic(&lattice, 0.5).unwrap();
-    let far = Point3::new(1.0e20, 0.0, 0.0);
-    assert_eq!(
-        grid.insert(far, ()).unwrap_err(),
-        PeriodicCellError::NumericalFailure
-    );
-    assert!(grid.is_empty());
-    grid.insert(Point3::origin(), ()).unwrap();
-    assert_eq!(
-        grid.try_any_near(&far, |_, ()| Ok::<_, PeriodicCellError>(true)),
-        Err(PeriodicCellError::NumericalFailure)
-    );
-    assert!(!grid.any_near(&far, |_, ()| true));
-    assert!(grid.any_near(&Point3::new(0.1, 0.0, 0.0), |_, ()| true));
 }

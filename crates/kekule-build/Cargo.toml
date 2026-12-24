@@ -1,0 +1,26 @@
+[package]
+name = "kekule-build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/kekule-build"
+# Also ships the OpenMM TIP3P water box (MIT, src/solvent/data/LICENSE-OPENMM).
+license = "(MIT OR Apache-2.0) AND MIT"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "Periodic boxes, water and ions for Kekule structures."
+publish = true
+# Integration tests (tests/) are not shipped.
+include = ["/src/**", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[dependencies]
+kekule.workspace = true

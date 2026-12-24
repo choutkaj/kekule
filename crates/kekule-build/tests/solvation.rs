@@ -1,16 +1,20 @@
-use crate::support::{chain_record, residue_record};
+//! Periodic boxes and explicit solvent.
+
 use kekule::diagnostics::TopologyMismatch;
 use kekule::{
-    build::{
-        self, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon, SoluteChargeBasis,
-        SoluteRadii, SolventOptions, SystemBuildError,
-    },
     math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3},
     molecule::{Element, VanDerWaalsRadiusSource},
     properties::{PropertyKey, PropertyValue},
     structure::{Positions, Structure},
-    topology::{AtomSiteMetadata, MoleculeClass, ResidueClass},
+    topology::{
+        AtomSiteId, AtomSiteMetadata, ChainId, ChainView, MoleculeClass, ResidueClass, ResidueId,
+        ResidueView,
+    },
     units::{Quantity, ANGSTROM, METER, MOLAR, MOLE, NANOMETER},
+};
+use kekule_build::{
+    self as build, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon, SoluteChargeBasis,
+    SoluteRadii, SolventOptions, SystemBuildError,
 };
 use std::sync::Arc;
 
@@ -35,6 +39,46 @@ fn points(m: &Structure) -> Vec<Point3> {
 }
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
+}
+
+/// Everything a chain view reports.
+fn chain_record(chain: ChainView<'_>) -> (ChainId, String, Option<String>, Vec<ResidueId>) {
+    (
+        chain.id(),
+        chain.label_id().to_owned(),
+        chain.author_id().map(str::to_owned),
+        chain.residues().map(|residue| residue.id()).collect(),
+    )
+}
+
+/// One residue as its topology view reports it.
+#[derive(Debug, PartialEq)]
+struct ResidueRecord {
+    id: ResidueId,
+    chain: ChainId,
+    name: String,
+    class: ResidueClass,
+    label_comp_id: Option<String>,
+    author_comp_id: Option<String>,
+    label_seq_id: Option<i32>,
+    author_seq_id: Option<String>,
+    insertion_code: Option<String>,
+    atom_sites: Vec<AtomSiteId>,
+}
+
+fn residue_record(residue: ResidueView<'_>) -> ResidueRecord {
+    ResidueRecord {
+        id: residue.id(),
+        chain: residue.chain().id(),
+        name: residue.name().to_owned(),
+        class: residue.class(),
+        label_comp_id: residue.label_comp_id().map(str::to_owned),
+        author_comp_id: residue.author_comp_id().map(str::to_owned),
+        label_seq_id: residue.label_seq_id(),
+        author_seq_id: residue.author_seq_id().map(str::to_owned),
+        insertion_code: residue.insertion_code().map(str::to_owned),
+        atom_sites: residue.atom_sites().map(|site| site.id()).collect(),
+    }
 }
 
 #[test]
@@ -480,7 +524,7 @@ fn original_entities_properties_and_existing_water_survive() {
 fn externally_supplied_solute_and_increasing_boxes() {
     // Existing externally sourced CIP corpus molecule; no generated benchmark solute.
     let doc = kekule::sdf::parse_str(
-        include_str!("../fixtures/cip/VS132.sdf"),
+        include_str!("../../kekule/tests/fixtures/cip/VS132.sdf"),
         Default::default(),
     )
     .unwrap();
@@ -544,50 +588,6 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
             assert!(f.iter().all(|v| *v >= -0.5 - 1e-12 && *v < 0.5 + 1e-12));
         }
     }
-}
-
-#[test]
-fn core_periodic_kernel_checks_limits_and_shortest_skew_translation() {
-    let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(2.0, 0.0, 0.0),
-                Vector3::new(1.9, 0.3, 0.0),
-                Vector3::new(0.0, 0.0, 2.0),
-            ],
-            NANOMETER,
-        ),
-        [true; 3],
-    )
-    .unwrap();
-    let geometry = Lattice::new(cell).unwrap();
-    assert!(
-        (geometry.shortest_translation().unwrap().into_value().norm() - 0.1_f64.hypot(0.3)).abs()
-            < 1e-12
-    );
-    assert!(matches!(
-        geometry.minimum_image(Quantity::new(Vector3::new(f64::NAN, 0.0, 0.0), NANOMETER)),
-        Err(PeriodicCellError::NumericalFailure)
-    ));
-    let bad = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(1.0, 0.0, 0.0),
-                Vector3::new(1.0, 1e-10, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-            ],
-            NANOMETER,
-        ),
-        [true; 3],
-    )
-    .unwrap();
-    assert!(matches!(
-        Lattice::new(bad).unwrap().shortest_translation(),
-        Err(PeriodicCellError::LimitExceeded(limit))
-            if limit.resource() == kekule::diagnostics::Resource::LatticeImages
-                && limit.limit() == kekule::math::MAX_LATTICE_IMAGES
-                && limit.observed() > limit.limit()
-    ));
 }
 
 #[test]

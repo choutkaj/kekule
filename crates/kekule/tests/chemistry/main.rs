@@ -10,6 +10,7 @@ mod coordinate_stereo;
 mod cumulene_stereo;
 mod descriptors;
 mod editor;
+mod element_reference;
 mod enhanced_stereo;
 mod gasteiger;
 mod hybridization;

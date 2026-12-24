@@ -257,11 +257,6 @@ impl Lattice {
     pub(crate) fn periodic_axes(&self) -> [bool; 3] {
         self.periodic
     }
-
-    /// Reciprocal basis lengths, for conservative fractional neighbor bounds.
-    pub(crate) fn reciprocal_norms(&self) -> [f64; 3] {
-        self.reciprocal.map(|v| v.norm())
-    }
 }
 impl Lattice {
     pub(crate) fn shortest_translation_canonical(&self) -> Result<Vector3, PeriodicCellError> {

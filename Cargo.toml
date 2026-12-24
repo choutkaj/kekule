@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/kekule",
+    "crates/kekule-build",
     "crates/kekule-potentials",
     "crates/kekule-mm",
     "crates/kekule-nagl",

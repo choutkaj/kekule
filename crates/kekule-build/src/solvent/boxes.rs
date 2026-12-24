@@ -1,6 +1,6 @@
 use super::{center, SystemBuildError};
-use crate::structure::Structure;
-use crate::{
+use kekule::structure::Structure;
+use kekule::{
     math::{Lattice, PeriodicCell, Vector3},
     units::{Quantity, CANONICAL_LENGTH_UNIT},
 };

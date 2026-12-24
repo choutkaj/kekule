@@ -115,6 +115,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kekule-build"
+version = "0.5.0"
+dependencies = [
+ "kekule",
+]
+
+[[package]]
 name = "kekule-mm"
 version = "0.5.0"
 dependencies = [

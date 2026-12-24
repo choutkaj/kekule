@@ -1,13 +1,14 @@
 mod boxes;
+mod grid;
 mod neighbors;
 mod packing;
 pub use boxes::{add_periodic_box, BoxShape, PeriodicBoxOptions};
 
-use crate::diagnostics::{
+use kekule::diagnostics::{
     CapacityExceeded, Countable, LengthMismatch, LimitExceeded, Resource, TopologyMismatch,
 };
-use crate::structure::{DenseArrayError, Structure, StructureBuildError};
-use crate::{
+use kekule::structure::{DenseArrayError, Structure, StructureBuildError};
+use kekule::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
     topology::{HierarchyError, InstanceAtomId, Topology},
@@ -536,14 +537,14 @@ impl From<HierarchyError> for SystemBuildError {
 /// remaining variants report numerical, capacity or publication failures.
 ///
 /// ```
-/// use kekule::{smiles, build::{self, BoxShape, PeriodicBoxOptions, SolventOptions},
-///     structure::{Structure, Positions}, units::{Quantity, NANOMETER, MOLAR}};
+/// use kekule::{smiles, structure::{Structure, Positions}, units::{Quantity, NANOMETER, MOLAR}};
+/// use kekule_build::{BoxShape, PeriodicBoxOptions, SolventOptions};
 /// let mut structure = Structure::from_molecule(smiles::to_molecules("[Na+]")?.remove(0),
 ///     &Positions::zeros(1))?;
-/// build::add_periodic_box(&mut structure, &PeriodicBoxOptions::Padding {
+/// kekule_build::add_periodic_box(&mut structure, &PeriodicBoxOptions::Padding {
 ///     padding: Quantity::new(1.0, NANOMETER), shape: BoxShape::Cube,
 /// })?;
-/// build::solvate(
+/// kekule_build::solvate(
 ///     &mut structure,
 ///     &SolventOptions::default().with_ionic_strength(Quantity::new(0.15, MOLAR)),
 /// )?; // The successful report can simply be discarded.

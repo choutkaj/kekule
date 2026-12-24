@@ -205,3 +205,47 @@ fn an_overflowing_translation_is_refused() {
     .unwrap();
     assert_eq!(turned.inverse(), Err(RigidTransformError::NonFinite));
 }
+
+#[test]
+fn core_periodic_kernel_checks_limits_and_shortest_skew_translation() {
+    let cell = PeriodicCell::new(
+        Quantity::new(
+            [
+                Vector3::new(2.0, 0.0, 0.0),
+                Vector3::new(1.9, 0.3, 0.0),
+                Vector3::new(0.0, 0.0, 2.0),
+            ],
+            NANOMETER,
+        ),
+        [true; 3],
+    )
+    .unwrap();
+    let geometry = Lattice::new(cell).unwrap();
+    assert!(
+        (geometry.shortest_translation().unwrap().into_value().norm() - 0.1_f64.hypot(0.3)).abs()
+            < 1e-12
+    );
+    assert!(matches!(
+        geometry.minimum_image(Quantity::new(Vector3::new(f64::NAN, 0.0, 0.0), NANOMETER)),
+        Err(PeriodicCellError::NumericalFailure)
+    ));
+    let bad = PeriodicCell::new(
+        Quantity::new(
+            [
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(1.0, 1e-10, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+            ],
+            NANOMETER,
+        ),
+        [true; 3],
+    )
+    .unwrap();
+    assert!(matches!(
+        Lattice::new(bad).unwrap().shortest_translation(),
+        Err(PeriodicCellError::LimitExceeded(limit))
+            if limit.resource() == kekule::diagnostics::Resource::LatticeImages
+                && limit.limit() == kekule::math::MAX_LATTICE_IMAGES
+                && limit.observed() > limit.limit()
+    ));
+}
