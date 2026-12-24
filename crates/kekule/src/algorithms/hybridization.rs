@@ -4,8 +4,8 @@
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use std::fmt;
 
-use super::aromaticity::rdkit_outer_electrons;
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::valence_model::rdkit_outer_electrons;
 use crate::molecule::{
     AtomId, Bond, BondId, BondOrder, ConjugationPerception, Molecule, UnknownHydrogenCount,
 };

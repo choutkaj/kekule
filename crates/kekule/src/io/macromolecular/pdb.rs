@@ -41,7 +41,7 @@ use super::types::{
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
 use crate::ccd::{parse_structure_element_symbol, ComponentLibrary, ComponentLinking};
-use crate::math::Point3;
+use crate::math::{DisjointSets, Point3};
 use crate::topology::{is_ion, is_water};
 
 pub(crate) fn interpret_pdb(
@@ -248,9 +248,7 @@ fn sequence_places(
         return Default::default();
     }
     let first_model = rows.first().map(|row| row.model_id.as_str());
-    // Each chain's modelled polymer residues in order: name, position, and
-    // number.
-    let mut chains = BTreeMap::<&str, Vec<(&str, i32, Option<i32>)>>::new();
+    let mut chains = BTreeMap::<&str, Vec<ChainMember<'_>>>::new();
     let mut last = None;
     for row in rows {
         let Some(position) = row.polymer_position else {
@@ -268,103 +266,127 @@ fn sequence_places(
             .auth_seq_id
             .as_deref()
             .and_then(|text| text.parse().ok());
-        chains
-            .entry(&row.asym_id)
-            .or_default()
-            .push((&row.comp_id, position, number));
+        chains.entry(&row.asym_id).or_default().push(ChainMember {
+            name: &row.comp_id,
+            position,
+            number,
+        });
     }
     let mut aligned = BTreeMap::new();
     let mut places = BTreeMap::new();
     let mut unplaced = Vec::new();
-    for (chain, mut residues) in chains {
+    for (chain, residues) in chains {
         let Some(sequence) = sequences.get(chain) else {
             continue;
         };
-        let unlisted_cap = |residue: Option<&(&str, i32, Option<i32>)>| {
-            residue.is_some_and(|&(name, ..)| {
-                !polymer_template(name, components) && !sequence.contains(&name)
-            })
-        };
-        let trailing = (residues.len() > 2 && unlisted_cap(residues.last()))
-            .then(|| residues.pop())
-            .flatten();
-        let leading =
-            (residues.len() > 1 && unlisted_cap(residues.first())).then(|| residues.remove(0));
-        let mut segments = Vec::<Segment<'_>>::new();
-        let mut positions = Vec::<Vec<i32>>::new();
-        for (index, &(name, position, number)) in residues.iter().enumerate() {
-            let continues = index > 0 && {
-                let (_, previous_position, previous_number) = residues[index - 1];
-                position == previous_position + 1
-                    && match (previous_number, number) {
-                        (Some(previous), Some(number)) => matches!(number - previous, 0 | 1),
-                        _ => true,
-                    }
-            };
-            match (segments.last_mut(), positions.last_mut()) {
-                (Some(segment), Some(held)) if continues => {
-                    segment.names.push(name);
-                    held.push(position);
-                }
-                _ => {
-                    segments.push(Segment {
-                        names: vec![name],
-                        number,
-                    });
-                    positions.push(vec![position]);
-                }
+        match place_sequence(sequence, &residues, components) {
+            Some((names, placed)) => {
+                aligned.insert(chain.to_owned(), names);
+                places.insert(chain.to_owned(), placed);
             }
+            None => unplaced.push(chain.to_owned()),
         }
-        let Some(mut starts) = segment_starts(sequence, &segments) else {
-            unplaced.push(chain.to_owned());
-            continue;
-        };
-        let mut names = sequence.clone();
-        if let Some((name, position, _)) = leading {
-            names.insert(starts[0], name);
-            for start in &mut starts {
-                *start += 1;
-            }
-            segments.insert(
-                0,
-                Segment {
-                    names: vec![name],
-                    number: None,
-                },
-            );
-            positions.insert(0, vec![position]);
-            starts.insert(0, starts[0] - 1);
-        }
-        if let Some((name, position, _)) = trailing {
-            let end = starts.last().copied().unwrap_or(0)
-                + segments.last().map_or(0, |segment| segment.names.len());
-            names.insert(end, name);
-            positions.push(vec![position]);
-            starts.push(end);
-        }
-        aligned.insert(
-            chain.to_owned(),
-            names.iter().map(|&name| name.to_owned()).collect(),
-        );
-        let mut placed = BTreeMap::new();
-        for (held, &start) in positions.iter().zip(&starts) {
-            for (offset, &position) in held.iter().enumerate() {
-                let Ok(place) = i32::try_from(start + offset + 1) else {
-                    continue;
-                };
-                placed.insert(position, place);
-            }
-        }
-        places.insert(chain.to_owned(), placed);
     }
     (aligned, places, unplaced)
 }
 
+/// A modelled polymer residue of a chain.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChainMember<'a> {
+    pub(crate) name: &'a str,
+    /// Its position in record order.
+    pub(crate) position: i32,
+    /// Its residue number.
+    pub(crate) number: Option<i32>,
+}
+
+/// The place `sequence` gives each of a chain's modelled `residues`, by
+/// position, with the sequence and the caps readers add to it, or `None`
+/// when it places none (see [`sequence_places`]). Writers ask it whether a
+/// sequence puts the residues where they belong.
+pub(crate) fn place_sequence(
+    sequence: &[&str],
+    residues: &[ChainMember<'_>],
+    components: Option<&ComponentLibrary>,
+) -> Option<(Vec<String>, BTreeMap<i32, i32>)> {
+    let unlisted_cap = |residue: Option<&ChainMember<'_>>| {
+        residue.is_some_and(|residue| {
+            !polymer_template(residue.name, components) && !sequence.contains(&residue.name)
+        })
+    };
+    let mut residues = residues.to_vec();
+    let trailing = (residues.len() > 2 && unlisted_cap(residues.last()))
+        .then(|| residues.pop())
+        .flatten();
+    let leading =
+        (residues.len() > 1 && unlisted_cap(residues.first())).then(|| residues.remove(0));
+    let mut segments = Vec::<Segment<'_>>::new();
+    let mut positions = Vec::<Vec<i32>>::new();
+    for (index, residue) in residues.iter().enumerate() {
+        let continues = index > 0 && {
+            let previous = residues[index - 1];
+            residue.position == previous.position + 1
+                && match (previous.number, residue.number) {
+                    (Some(previous), Some(number)) => matches!(number - previous, 0 | 1),
+                    _ => true,
+                }
+        };
+        match (segments.last_mut(), positions.last_mut()) {
+            (Some(segment), Some(held)) if continues => {
+                segment.names.push(residue.name);
+                held.push(residue.position);
+            }
+            _ => {
+                segments.push(Segment {
+                    names: vec![residue.name],
+                    number: residue.number,
+                });
+                positions.push(vec![residue.position]);
+            }
+        }
+    }
+    let mut starts = segment_starts(sequence, &segments)?;
+    let mut names = sequence.to_vec();
+    if let Some(cap) = leading {
+        names.insert(starts[0], cap.name);
+        for start in &mut starts {
+            *start += 1;
+        }
+        segments.insert(
+            0,
+            Segment {
+                names: vec![cap.name],
+                number: None,
+            },
+        );
+        positions.insert(0, vec![cap.position]);
+        starts.insert(0, starts[0] - 1);
+    }
+    if let Some(cap) = trailing {
+        let end = starts.last().copied().unwrap_or(0)
+            + segments.last().map_or(0, |segment| segment.names.len());
+        names.insert(end, cap.name);
+        positions.push(vec![cap.position]);
+        starts.push(end);
+    }
+    let mut placed = BTreeMap::new();
+    for (held, &start) in positions.iter().zip(&starts) {
+        for (offset, &position) in held.iter().enumerate() {
+            let Ok(place) = i32::try_from(start + offset + 1) else {
+                continue;
+            };
+            placed.insert(position, place);
+        }
+    }
+    let names = names.into_iter().map(str::to_owned).collect();
+    Some((names, placed))
+}
+
 /// A run of modelled residues that follow each other in a chain: their
 /// names, and the residue number of the first.
-pub(crate) struct Segment<'a> {
-    pub(crate) names: Vec<&'a str>,
-    pub(crate) number: Option<i32>,
+struct Segment<'a> {
+    names: Vec<&'a str>,
+    number: Option<i32>,
 }
 
 /// Where each segment starts in `sequence`, by zero-based index, or `None`
@@ -381,7 +403,7 @@ pub(crate) struct Segment<'a> {
 /// places nearest the numbers; else in order with each segment matching
 /// more names than it differs in, the fewest differences first, then the
 /// earliest places.
-pub(crate) fn segment_starts(sequence: &[&str], segments: &[Segment<'_>]) -> Option<Vec<usize>> {
+fn segment_starts(sequence: &[&str], segments: &[Segment<'_>]) -> Option<Vec<usize>> {
     exact_starts(sequence, segments).or_else(|| substituted_starts(sequence, segments))
 }
 
@@ -552,17 +574,35 @@ fn model_id(model: Option<u32>) -> String {
 
 /// The chain identifier, or the segment identifier when the chain is blank,
 /// as in files that name chains by segment.
-fn asym_id(atom: &PdbAtom) -> String {
-    match (atom.chain_id(), atom.segment_id()) {
+fn asym_id(chain: Option<char>, segment: Option<&str>) -> String {
+    match (chain, segment) {
         (Some(chain), _) => chain.to_string(),
         (None, Some(segment)) => segment.to_owned(),
         (None, None) => String::new(),
     }
 }
 
+/// One coordinate record, as readers group records into residues and chains.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PdbSite<'a> {
+    pub(crate) model: Option<u32>,
+    pub(crate) chain: Option<char>,
+    pub(crate) segment: Option<&'a str>,
+    pub(crate) number: i32,
+    pub(crate) insertion_code: Option<char>,
+    pub(crate) residue_name: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) kind: PdbAtomKind,
+    /// Its position in ångströms, if known.
+    pub(crate) point: Option<Point3>,
+    /// Whether a `TER` record follows it.
+    pub(crate) terminated: bool,
+}
+
 /// One run of coordinate records forming a residue.
-struct Residue {
-    asym_id: String,
+#[derive(Debug)]
+pub(crate) struct PdbResidue {
+    pub(crate) asym_id: String,
     /// Earlier residues of the model with the same chain, number, and
     /// insertion code.
     repeat: usize,
@@ -575,15 +615,23 @@ struct Residue {
     /// Its template's polymer linkage, if a polymer one.
     linking: Option<ComponentLinking>,
     /// Its residue number.
-    number: i32,
+    pub(crate) number: i32,
     /// Its atoms that a polymer link joins to the residue before it (`N`,
     /// `P`) and to the one after it (`C`, `O3'`).
     heads: Vec<(Element, Point3)>,
     tails: Vec<(Element, Point3)>,
-    polymer_position: Option<i32>,
+    /// Its position among its chain's polymer residues, in record order.
+    pub(crate) polymer_position: Option<i32>,
 }
 
-impl Residue {
+impl PdbResidue {
+    /// Whether it is polymer in a run of several residues that a `TER`
+    /// record ends: a residue of `ATOM` records, of a polymer template, or
+    /// with a linking atom, other than water and ions.
+    pub(crate) fn is_polymer_before_ter(&self) -> bool {
+        !self.solvent && (self.atom_record || self.polymer_template || self.has_linking_atom())
+    }
+
     /// Whether it has an atom a polymer link joins.
     fn has_linking_atom(&self) -> bool {
         !self.heads.is_empty() || !self.tails.is_empty()
@@ -611,7 +659,7 @@ impl ChainRuns {
     /// Ends a chain's run. A residue of a polymer template numbered lower
     /// than the last one before it, or of another linkage, starts another
     /// molecule unless a link joins the two.
-    fn close(&mut self, asym_id: &str, terminated: bool, residues: &mut [Residue]) {
+    fn close(&mut self, asym_id: &str, terminated: bool, residues: &mut [PdbResidue]) {
         let Some(run) = self.open.remove(asym_id) else {
             return;
         };
@@ -646,7 +694,7 @@ impl ChainRuns {
         asym_id: &str,
         terminated: bool,
         run: &[usize],
-        residues: &mut [Residue],
+        residues: &mut [PdbResidue],
     ) {
         let span = if terminated {
             run
@@ -677,14 +725,13 @@ impl ChainRuns {
             .enumerate()
             .filter(|&(index, &residue)| {
                 let residue = &residues[residue];
-                let linked = if terminated {
-                    residue.has_linking_atom()
-                } else {
-                    (index > 0 && residues[span[index - 1]].links_to(residue))
-                        || span
-                            .get(index + 1)
-                            .is_some_and(|&next| residue.links_to(&residues[next]))
-                };
+                if terminated {
+                    return residue.is_polymer_before_ter();
+                }
+                let linked = (index > 0 && residues[span[index - 1]].links_to(residue))
+                    || span
+                        .get(index + 1)
+                        .is_some_and(|&next| residue.links_to(&residues[next]));
                 !residue.solvent && (residue.atom_record || residue.polymer_template || linked)
             })
             .map(|(_, &residue)| residue)
@@ -701,12 +748,104 @@ impl ChainRuns {
         *next += 1;
     }
 
-    fn close_all(&mut self, residues: &mut [Residue]) {
+    fn close_all(&mut self, residues: &mut [PdbResidue]) {
         let chains = self.open.keys().cloned().collect::<Vec<_>>();
         for chain in chains {
             self.close(&chain, false, residues);
         }
     }
+}
+
+/// The residues readers find in the coordinate records `sites`, with their
+/// places along polymer chains, and each record's residue. Writers ask it
+/// what their records read as. `poll` runs once per record.
+pub(crate) fn read_residues<'a, E>(
+    sites: impl IntoIterator<Item = PdbSite<'a>>,
+    components: Option<&ComponentLibrary>,
+    mut poll: impl FnMut(usize) -> Result<(), E>,
+) -> Result<(Vec<PdbResidue>, Vec<usize>), E> {
+    let mut residues = Vec::<PdbResidue>::new();
+    let mut residue_of = Vec::new();
+    let mut model = None;
+    let mut runs = ChainRuns::default();
+    let mut current = None;
+    // The chain and segment of the last record, with its chain identifier.
+    let mut group = None::<((Option<char>, Option<&str>), String)>;
+    let mut repeats = HashMap::<(String, i32, Option<char>), usize>::new();
+    for (index, site) in sites.into_iter().enumerate() {
+        poll(index)?;
+        if model != Some(site.model) {
+            runs.close_all(&mut residues);
+            runs = ChainRuns::default();
+            current = None;
+            group = None;
+            repeats.clear();
+            model = Some(site.model);
+        }
+        // A change of chain or segment ends the last one's run, as `TER`
+        // does, but without making its heterogens polymer.
+        let here = (site.chain, site.segment);
+        let asym = asym_id(site.chain, site.segment);
+        match &group {
+            Some((last, _)) if *last == here => {}
+            _ => {
+                if let Some((_, asym)) = group.take() {
+                    runs.close(&asym, false, &mut residues);
+                }
+                group = Some((here, asym.clone()));
+            }
+        }
+        let identity = (asym, site.number, site.insertion_code);
+        let residue = match &current {
+            Some((current_identity, residue)) if *current_identity == identity => *residue,
+            _ => {
+                let linking = polymer_linking(site.residue_name, components);
+                let repeat = repeats.entry(identity.clone()).or_insert(0);
+                let residue = residues.len();
+                residues.push(PdbResidue {
+                    asym_id: identity.0.clone(),
+                    repeat: *repeat,
+                    atom_record: false,
+                    water: is_water(site.residue_name),
+                    solvent: is_water(site.residue_name) || is_ion(site.residue_name),
+                    polymer_template: linking.is_some(),
+                    linking,
+                    number: identity.1,
+                    heads: Vec::new(),
+                    tails: Vec::new(),
+                    polymer_position: None,
+                });
+                *repeat += 1;
+                runs.open
+                    .entry(identity.0.clone())
+                    .or_default()
+                    .push(residue);
+                current = Some((identity, residue));
+                residue
+            }
+        };
+        residues[residue].atom_record |= site.kind == PdbAtomKind::Atom;
+        if let (Some((head, atomic_number)), Some(point)) = (linking_role(site.name), site.point) {
+            let element = Element::from_atomic_number(atomic_number).expect("linking element");
+            let residue = &mut residues[residue];
+            let ends = if head {
+                &mut residue.heads
+            } else {
+                &mut residue.tails
+            };
+            ends.push((element, point));
+        }
+        residue_of.push(residue);
+        if site.terminated {
+            let chain = residues[residue].asym_id.clone();
+            runs.close(&chain, true, &mut residues);
+            // `TER` also ends the residue: records after it start a new one,
+            // even when they repeat its chain, number, and insertion code.
+            current = None;
+        }
+    }
+    runs.close_all(&mut residues);
+    Ok((residues, residue_of))
 }
 
 /// Atom rows of every model, and the issues of their records: elements
@@ -734,90 +873,20 @@ fn read_rows(
         })
         .collect::<BTreeSet<_>>();
 
-    let mut residues = Vec::<Residue>::new();
-    let mut residue_of = Vec::with_capacity(atoms.len());
-    let mut model = None;
-    let mut runs = ChainRuns::default();
-    let mut current = None;
-    // The chain and segment of the last record, with its chain identifier.
-    let mut group = None::<((Option<char>, Option<&str>), String)>;
-    let mut repeats = HashMap::<(String, i32, Option<char>), usize>::new();
-    for (index, atom) in atoms.iter().enumerate() {
-        poll_every(cancellation, index)?;
-        if model != Some(atom.model()) {
-            runs.close_all(&mut residues);
-            runs = ChainRuns::default();
-            current = None;
-            group = None;
-            repeats.clear();
-            model = Some(atom.model());
-        }
-        // A change of chain or segment ends the last one's run, as `TER`
-        // does, but without making its heterogens polymer.
-        let here = (atom.chain_id(), atom.segment_id());
-        match &group {
-            Some((last, _)) if *last == here => {}
-            _ => {
-                if let Some((_, asym)) = group.take() {
-                    runs.close(&asym, false, &mut residues);
-                }
-                group = Some((here, asym_id(atom)));
-            }
-        }
-        let identity = (
-            asym_id(atom),
-            atom.residue_sequence(),
-            atom.insertion_code(),
-        );
-        let residue = match &current {
-            Some((current_identity, residue)) if *current_identity == identity => *residue,
-            _ => {
-                let linking = polymer_linking(atom.residue_name(), components);
-                let repeat = repeats.entry(identity.clone()).or_insert(0);
-                let residue = residues.len();
-                residues.push(Residue {
-                    asym_id: identity.0.clone(),
-                    repeat: *repeat,
-                    atom_record: false,
-                    water: is_water(atom.residue_name()),
-                    solvent: is_water(atom.residue_name()) || is_ion(atom.residue_name()),
-                    polymer_template: linking.is_some(),
-                    linking,
-                    number: identity.1,
-                    heads: Vec::new(),
-                    tails: Vec::new(),
-                    polymer_position: None,
-                });
-                *repeat += 1;
-                runs.open
-                    .entry(identity.0.clone())
-                    .or_default()
-                    .push(residue);
-                current = Some((identity, residue));
-                residue
-            }
-        };
-        residues[residue].atom_record |= atom.kind() == PdbAtomKind::Atom;
-        if let Some((head, atomic_number)) = linking_role(atom.name()) {
-            let element = Element::from_atomic_number(atomic_number).expect("linking element");
-            let residue = &mut residues[residue];
-            let ends = if head {
-                &mut residue.heads
-            } else {
-                &mut residue.tails
-            };
-            ends.push((element, atom.position()));
-        }
-        residue_of.push(residue);
-        if terminated.contains(&index) {
-            let chain = residues[residue].asym_id.clone();
-            runs.close(&chain, true, &mut residues);
-            // `TER` also ends the residue: records after it start a new one,
-            // even when they repeat its chain, number, and insertion code.
-            current = None;
-        }
-    }
-    runs.close_all(&mut residues);
+    let sites = atoms.iter().enumerate().map(|(index, atom)| PdbSite {
+        model: atom.model(),
+        chain: atom.chain_id(),
+        segment: atom.segment_id(),
+        number: atom.residue_sequence(),
+        insertion_code: atom.insertion_code(),
+        residue_name: atom.residue_name(),
+        name: atom.name(),
+        kind: atom.kind(),
+        point: Some(atom.position()),
+        terminated: terminated.contains(&index),
+    });
+    let (residues, residue_of) =
+        read_residues(sites, components, |index| poll_every(cancellation, index))?;
 
     let conventional = follows_name_alignment(atoms);
     let (mut from_templates, mut from_names, mut unsigned) = (Vec::new(), Vec::new(), Vec::new());
@@ -923,17 +992,14 @@ fn read_rows(
 
 /// Whether the template of a residue named `name` is a polymer one: the
 /// caller's library first, then the bundled one.
-pub(crate) fn polymer_template(name: &str, components: Option<&ComponentLibrary>) -> bool {
+fn polymer_template(name: &str, components: Option<&ComponentLibrary>) -> bool {
     polymer_linking(name, components).is_some()
 }
 
 /// The polymer linkage of the template of a residue named `name`, peptide or
 /// nucleotide, if a polymer one: the caller's library first, then the
 /// bundled one.
-pub(crate) fn polymer_linking(
-    name: &str,
-    components: Option<&ComponentLibrary>,
-) -> Option<ComponentLinking> {
+fn polymer_linking(name: &str, components: Option<&ComponentLibrary>) -> Option<ComponentLinking> {
     components
         .and_then(|library| library.get(name))
         .or_else(|| ComponentLibrary::bundled().get(name))
@@ -949,7 +1015,7 @@ pub(crate) fn polymer_linking(
 /// Whether an atom of this name is a polymer link's head (`N`, `P`), which
 /// joins the residue before, or its tail (`C`, `O3'`), which joins the one
 /// after, with its atomic number.
-pub(crate) fn linking_role(name: &str) -> Option<(bool, u8)> {
+fn linking_role(name: &str) -> Option<(bool, u8)> {
     match name {
         "N" => Some((true, 7)),
         "P" => Some((true, 15)),
@@ -1229,41 +1295,32 @@ fn connection_records(document: &PdbDocument) -> Result<Vec<ConnectionRecord>, F
 /// The groups of atoms `CONECT` records bond to each other, directly or
 /// through others, by atom serial.
 struct ConectGroups {
-    parent: BTreeMap<u32, u32>,
+    indices: BTreeMap<u32, usize>,
+    sets: DisjointSets,
 }
 
 impl ConectGroups {
     fn of(pairs: impl IntoIterator<Item = (u32, u32)>) -> Self {
         let mut groups = Self {
-            parent: BTreeMap::new(),
+            indices: BTreeMap::new(),
+            sets: DisjointSets::default(),
         };
         for (left, right) in pairs {
-            let (left, right) = (groups.root(left), groups.root(right));
-            if left != right {
-                groups.parent.insert(left.max(right), left.min(right));
-            }
+            let (left, right) = (groups.index(left), groups.index(right));
+            groups.sets.union(left, right);
         }
         groups
     }
 
-    /// The serial that stands for the group of `serial`.
-    fn root(&mut self, serial: u32) -> u32 {
-        let mut root = serial;
-        while let Some(&parent) = self.parent.get(&root) {
-            root = parent;
-        }
-        // Later lookups go straight to the root.
-        let mut current = serial;
-        while let Some(parent) = self.parent.insert(current, root) {
-            if parent == root {
-                break;
-            }
-            current = parent;
-        }
-        if current == root {
-            self.parent.remove(&root);
-        }
-        root
+    fn index(&mut self, serial: u32) -> usize {
+        let Self { indices, sets } = self;
+        *indices.entry(serial).or_insert_with(|| sets.add())
+    }
+
+    /// What stands for the group of `serial`.
+    fn root(&mut self, serial: u32) -> usize {
+        let index = self.index(serial);
+        self.sets.find(index)
     }
 }
 

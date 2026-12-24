@@ -2,8 +2,8 @@
 //! and hydrogen exchange at protonated amines. This is a discrete stereo
 //! model, not a prediction of an inversion barrier.
 use super::*;
-use crate::algorithms::aromaticity::{count_rdkit_like_atom_pi_electrons, rdkit_outer_electrons};
-use crate::molecule::valence_model::rdkit_default_valence;
+use crate::algorithms::aromaticity::count_rdkit_like_atom_pi_electrons;
+use crate::molecule::valence_model::{rdkit_default_valence, rdkit_outer_electrons};
 
 pub(super) fn classified(mol: &Molecule, center: AtomId) -> bool {
     let atom = mol.atom(center).expect("live stereo center");

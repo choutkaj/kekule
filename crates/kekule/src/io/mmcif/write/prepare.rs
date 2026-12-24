@@ -242,6 +242,7 @@ pub(super) fn prepare_model(
         tables: component_tables,
         missing,
         unstated_links,
+        misordered_links,
     } = mark_implied(
         &block,
         &atoms,
@@ -257,6 +258,26 @@ pub(super) fn prepare_model(
             }));
         }
     }
+    if let Some(&index) = misordered_links.first() {
+        if options.chemistry == UnrepresentablePolicy::Fail {
+            let ConnectionRow {
+                left, right, order, ..
+            } = connections[index];
+            let bond = structure
+                .topology()
+                .bonds()
+                .find(|bond| {
+                    let [a, b] = bond.atoms().map(|atom| atom.id());
+                    [a, b] == [left, right]
+                })
+                .ok_or_else(|| invalid_structure(format!("No bond joins {left} and {right}.")))?;
+            return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
+                bond: bond.id(),
+                order,
+            }));
+        }
+    }
+    omitted.bonds += misordered_links.len();
     // No row keeps apart atoms that readers bond from their distance.
     let inferred = unstated_links
         .into_iter()
@@ -285,12 +306,7 @@ pub(super) fn prepare_model(
             .atom(row.atom)
             .map(|atom| atom.atom().hydrogens)
             .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))?;
-        if hydrogens == ImplicitHydrogens::default()
-            || fixed
-                .get(&index)
-                .map(|&count| ImplicitHydrogens::Fixed(count))
-                == Some(hydrogens)
-        {
+        if hydrogens == ImplicitHydrogens::default() || fixed.get(&index) == Some(&hydrogens) {
             continue;
         }
         if options.implicit_hydrogens == UnrepresentablePolicy::Fail {
@@ -861,7 +877,7 @@ fn sequence_lengths(
 /// sequence continues past it.
 fn open_after(
     rows: &[AtomRow],
-    fixed: &BTreeMap<usize, u8>,
+    fixed: &BTreeMap<usize, ImplicitHydrogens>,
     structure: StructureView<'_>,
     library: Option<&ComponentLibrary>,
     lengths: &BTreeMap<String, i32>,
@@ -882,8 +898,9 @@ fn open_after(
                 return false;
             }
             topology.atom(row.atom).is_some_and(|atom| {
-                matches!(atom.atom().hydrogens, ImplicitHydrogens::Fixed(count)
-                    if fixed.get(index) != Some(&count))
+                let hydrogens = atom.atom().hydrogens;
+                matches!(hydrogens, ImplicitHydrogens::Fixed(_))
+                    && fixed.get(index) != Some(&hydrogens)
             })
         })
         .map(|(_, row)| row.entity_id.clone())

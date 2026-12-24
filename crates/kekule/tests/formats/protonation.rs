@@ -16,15 +16,15 @@ use std::collections::BTreeMap;
 
 /// One atom-site row.
 #[derive(Clone)]
-struct Site {
-    element: String,
-    name: String,
-    component: String,
-    asym: String,
-    sequence: i32,
-    point: [f64; 3],
-    occupancy: Option<f64>,
-    charge: Option<i8>,
+pub(super) struct Site {
+    pub(super) element: String,
+    pub(super) name: String,
+    pub(super) component: String,
+    pub(super) asym: String,
+    pub(super) sequence: i32,
+    pub(super) point: [f64; 3],
+    pub(super) occupancy: Option<f64>,
+    pub(super) charge: Option<i8>,
 }
 
 impl Site {
@@ -45,7 +45,12 @@ fn state_charge(sites: &mut [Site], name: &str, charge: i8) {
 
 /// The atoms of a bundled template at its ideal coordinates, moved by
 /// `offset`, as residue `sequence` of chain `asym`.
-fn residue_sites(component: &str, asym: &str, sequence: i32, offset: [f64; 3]) -> Vec<Site> {
+pub(super) fn residue_sites(
+    component: &str,
+    asym: &str,
+    sequence: i32,
+    offset: [f64; 3],
+) -> Vec<Site> {
     let path = format!(
         "{}/data/components/{component}.cif",
         env!("CARGO_MANIFEST_DIR")
@@ -82,18 +87,18 @@ fn residue_sites(component: &str, asym: &str, sequence: i32, offset: [f64; 3]) -
         .collect()
 }
 
-fn sites(component: &str) -> Vec<Site> {
+pub(super) fn sites(component: &str) -> Vec<Site> {
     residue_sites(component, "A", 1, [0.0; 3])
 }
 
-fn without(sites: Vec<Site>, names: &[&str]) -> Vec<Site> {
+pub(super) fn without(sites: Vec<Site>, names: &[&str]) -> Vec<Site> {
     sites
         .into_iter()
         .filter(|site| !names.contains(&site.name.as_str()))
         .collect()
 }
 
-fn heavy(sites: Vec<Site>) -> Vec<Site> {
+pub(super) fn heavy(sites: Vec<Site>) -> Vec<Site> {
     sites
         .into_iter()
         .filter(|site| site.element != "H")
@@ -104,12 +109,12 @@ fn site<'a>(sites: &'a [Site], name: &str) -> &'a Site {
     sites.iter().find(|site| site.name == name).unwrap()
 }
 
-fn point(sites: &[Site], name: &str) -> [f64; 3] {
+pub(super) fn point(sites: &[Site], name: &str) -> [f64; 3] {
     site(sites, name).point
 }
 
 /// A hydrogen named `name` on `anchor`, 0.97 Å from it away from `away`.
-fn hydrogen(sites: &[Site], name: &str, anchor: &str, away: &str) -> Site {
+pub(super) fn hydrogen(sites: &[Site], name: &str, anchor: &str, away: &str) -> Site {
     let (a, b) = (point(sites, anchor), point(sites, away));
     let direction = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let length = direction
@@ -126,7 +131,7 @@ fn hydrogen(sites: &[Site], name: &str, anchor: &str, away: &str) -> Site {
     }
 }
 
-fn block(sites: &[Site], extra: &str) -> String {
+pub(super) fn block(sites: &[Site], extra: &str) -> String {
     let mut text = format!(
         "data_test\n{extra}\nloop_\n_atom_site.group_PDB\n_atom_site.id\n\
          _atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
@@ -159,7 +164,7 @@ fn block(sites: &[Site], extra: &str) -> String {
     text
 }
 
-fn read(sites: &[Site], extra: &str) -> StructureInterpretation {
+pub(super) fn read(sites: &[Site], extra: &str) -> StructureInterpretation {
     mmcif::parse_str(&block(sites, extra), Default::default())
         .unwrap()
         .interpret(Default::default())
@@ -347,10 +352,9 @@ fn terminal_hydrogens_bond_by_name() {
 }
 
 #[test]
-fn terminal_hydrogen_names_keep_the_fixed_counts_a_writer_needs() {
-    // Glycine without OXT, with H1-H3 on N: no template names H1 or H3, so
-    // a reader does not fix C at no hydrogen again from the template. The
-    // mmCIF writer fails, or reports the count it omits.
+fn terminal_hydrogen_names_keep_the_fixed_counts_a_reader_gives() {
+    // Glycine without OXT, with H1-H3 on N: no template names H1 or H3, yet
+    // a reader fixes C at no hydrogen again, so the mmCIF writer writes it.
     let mut rows = without(sites("GLY"), &["H", "H2", "OXT", "HXT"]);
     for name in ["H1", "H2", "H3"] {
         rows.push(hydrogen(&rows, name, "N", "CA"));
@@ -376,18 +380,11 @@ fn terminal_hydrogen_names_keep_the_fixed_counts_a_writer_needs() {
             .unwrap()
     };
     assert_eq!(carbon(&result), 0);
-    let error = mmcif::write([&result], Default::default()).unwrap_err();
-    assert!(
-        error.to_string().contains("fixed implicit hydrogen count"),
-        "{error}"
-    );
-    let options = mmcif::MmcifWriteOptions::default()
-        .with_implicit_hydrogens(kekule::diagnostics::UnrepresentablePolicy::Omit);
-    let (_, report) = mmcif::write([&result], options).unwrap();
-    assert!(report.omissions().iter().any(|omission| matches!(
-        omission,
-        kekule::diagnostics::WriteOmission::ImplicitHydrogens { atoms } if *atoms > 0
-    )));
+    let (text, report) = mmcif::write([&result], Default::default()).unwrap();
+    assert!(report.omissions().is_empty(), "{report:?}");
+    let reread = read_mmcif(&text);
+    assert_eq!(carbon(&reread), 0);
+    assert_eq!(charges(&reread), charges(&result));
 }
 
 #[test]
@@ -497,7 +494,7 @@ fn metalc(rows: &[(&str, &str, i32, &str, &str)]) -> String {
     text
 }
 
-fn zinc(asym: &str, near: [f64; 3]) -> Site {
+pub(super) fn zinc(asym: &str, near: [f64; 3]) -> Site {
     Site {
         element: "ZN".to_owned(),
         name: "ZN".to_owned(),
@@ -776,7 +773,7 @@ fn missing_template_atoms_are_reported_and_termini_stay_open() {
 
 /// The formal charge and total hydrogens, after perception, of atom `name`
 /// of residue `sequence` of chain `asym`.
-fn state_at(
+pub(super) fn state_at(
     result: &StructureInterpretation,
     asym: &str,
     sequence: i32,
@@ -864,7 +861,7 @@ fn entity_sequence(monomers: &[&str]) -> String {
 }
 
 /// The rows as entity `1`, whose sequence is `monomers`.
-fn read_sequenced(rows: &[Site], monomers: &[&str]) -> StructureInterpretation {
+pub(super) fn read_sequenced(rows: &[Site], monomers: &[&str]) -> StructureInterpretation {
     let text = with_entity(&block(rows, &entity_sequence(monomers)));
     mmcif::parse_str(&text, Default::default())
         .unwrap()
@@ -1363,7 +1360,7 @@ fn writers_take_the_component_library_readers_use() {
 /// Glycines 2 and 3 of chain A, peptide-bonded, at the template's ideal
 /// coordinates and with all their hydrogens, without the leaving atoms of
 /// the bond between them.
-fn glycine_pair() -> Vec<Site> {
+pub(super) fn glycine_pair() -> Vec<Site> {
     let mut rows = without(residue_sites("GLY", "A", 2, [0.0; 3]), &["OXT", "HXT"]);
     let carbon = point(&rows, "C");
     let next = residue_sites("GLY", "A", 3, [0.0; 3]);
@@ -1401,7 +1398,7 @@ fn explicit_terminal_atoms_end_a_chain_whatever_the_sequence_says() {
 
 /// PDB `ATOM` records of the sites in chain `chain`, numbered by their
 /// sequence, with a `TER` after each listed sequence number.
-fn pdb_text(sites: &[Site], chain: char, ter_after: &[i32]) -> String {
+pub(super) fn pdb_text(sites: &[Site], chain: char, ter_after: &[i32]) -> String {
     let mut text = String::new();
     for (index, site) in sites.iter().enumerate() {
         let name = if site.name.len() < 4 {
@@ -1689,7 +1686,7 @@ fn a_lone_first_residue_takes_its_last_place_before_the_next_segment() {
 }
 
 /// `SEQRES` records of chain `chain` listing `sequence`.
-fn seqres(chain: char, sequence: &[&str]) -> String {
+pub(super) fn seqres(chain: char, sequence: &[&str]) -> String {
     sequence
         .chunks(13)
         .enumerate()
@@ -1710,7 +1707,7 @@ fn seqres(chain: char, sequence: &[&str]) -> String {
 
 /// Residues of chain `A` without hydrogens or `OXT`, numbered from
 /// `first`, apart from each other.
-fn separate_residues(components: &[&str], first: i32) -> Vec<Site> {
+pub(super) fn separate_residues(components: &[&str], first: i32) -> Vec<Site> {
     let mut rows = Vec::new();
     for (step, &component) in (0..).zip(components) {
         let offset = [12.0 * f64::from(step), 0.0, 0.0];
@@ -2058,14 +2055,14 @@ fn chains_sharing_a_letter_get_no_merged_sequence() {
 const TRNA: &str = include_str!("../fixtures/mmcif/1EHZ.cif");
 const CRAMBIN: &str = include_str!("../fixtures/pdb/1CRN.pdb");
 
-fn read_pdb(text: &str) -> StructureInterpretation {
+pub(super) fn read_pdb(text: &str) -> StructureInterpretation {
     kekule::pdb::parse_str(text, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
 }
 
-fn read_mmcif(text: &str) -> StructureInterpretation {
+pub(super) fn read_mmcif(text: &str) -> StructureInterpretation {
     mmcif::parse_str(text, Default::default())
         .unwrap()
         .interpret(Default::default())

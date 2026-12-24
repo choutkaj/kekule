@@ -2,6 +2,7 @@
 use super::super::types::{poll, poll_every};
 use crate::cif::structure_error;
 use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, FormatError};
+use crate::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::atom_site::AtomRow;
@@ -238,13 +239,6 @@ fn labels_of(rows: &[&AtomRow]) -> BTreeSet<String> {
     rows.iter().filter_map(|row| row.alt_id.clone()).collect()
 }
 
-fn root(parents: &[usize], mut index: usize) -> usize {
-    while parents[index] != index {
-        index = parents[index];
-    }
-    index
-}
-
 fn groups(
     residues: &[Residue<'_>],
     selection: &AltLocSelection,
@@ -255,7 +249,7 @@ fn groups(
         .enumerate()
         .map(|(index, residue)| (&residue.id, index))
         .collect::<BTreeMap<_, _>>();
-    let mut parents = (0..residues.len()).collect::<Vec<_>>();
+    let mut joined = DisjointSets::new(residues.len());
     for id in selection
         .overrides
         .keys()
@@ -288,9 +282,7 @@ fn groups(
         }
         let first = indices[&group[0]];
         for id in &group[1..] {
-            let a = root(&parents, first);
-            let b = root(&parents, indices[id]);
-            parents[b] = a;
+            joined.union_into(first, indices[id]);
         }
     }
     if source_declared {
@@ -301,15 +293,13 @@ fn groups(
             .filter(|(_, residue)| !residue.labels.is_empty())
         {
             let first = *models.entry(&residue.id.model_id).or_insert(index);
-            let a = root(&parents, first);
-            let b = root(&parents, index);
-            parents[b] = a;
+            joined.union_into(first, index);
         }
     }
     let mut groups = BTreeMap::<usize, Vec<usize>>::new();
     for (index, residue) in residues.iter().enumerate() {
         if !residue.labels.is_empty() {
-            groups.entry(root(&parents, index)).or_default().push(index);
+            groups.entry(joined.find(index)).or_default().push(index);
         }
     }
     Ok(groups.into_values().collect())

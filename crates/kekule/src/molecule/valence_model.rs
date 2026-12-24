@@ -154,6 +154,22 @@ pub(crate) fn rdkit_valence_violation<L: SlotLiveness>(
     rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, true).err()
 }
 
+/// The outer electrons of an atom's element in RDKit 2026.03.3's periodic
+/// table (`atomic_data.cpp`). They belong to the RDKit-like models; they are
+/// not electronic ground states. Every element is listed: a neighbor can
+/// withdraw electrons from a ring that it could not itself join.
+pub(crate) fn rdkit_outer_electrons(atom: &Atom) -> u8 {
+    // By atomic number.
+    const OUTER_ELECTRONS: [u8; 119] = [
+        0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3,
+        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1,
+        2, 3, 4, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+        2, 2, 2,
+    ];
+    OUTER_ELECTRONS[usize::from(atom.element.atomic_number())]
+}
+
 /// Radical-electron count implied by a fixed-H SMILES bracket atom after
 /// localization. Mirrors RDKit's octet/duet and allowed-valence conventions,
 /// without assigning a spin multiplicity or changing a published graph.
@@ -164,19 +180,10 @@ pub(crate) fn rdkit_bracket_radical_electrons(
     degree: usize,
     hydrogens: u8,
 ) -> u8 {
-    // The outer-electron entries of RDKit 2026.03.3's periodic table. These
-    // belong to this valence model; they are not electronic ground states.
-    const OUTER_ELECTRONS: [u8; 119] = [
-        0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3,
-        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1,
-        2, 3, 4, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2,
-    ];
     let number = atom.element.atomic_number();
     let rule = rdkit_neutral_valence_rule(number)
         .expect("supported elements have RDKit-like valence rules");
-    let outer = i64::from(OUTER_ELECTRONS[usize::from(number)]);
+    let outer = i64::from(rdkit_outer_electrons(atom));
     let charge = i64::from(atom.formal_charge);
     if rule.is_only_unrestricted() {
         // With no preferred valence, bonded metal centers do not acquire

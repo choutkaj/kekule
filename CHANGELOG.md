@@ -663,6 +663,11 @@ the main branch migrates by the table under "From the SampleSet API".
   `InteractionKind`, `InteractionRole`, `TrajectoryFormat`, and
   `DsspBackboneAtom` have all four; the texts that existed are unchanged, and
   the classes take the words of the selection language.
+- `MoleculeEditor::normalize_pnictogens` separates the charges of neutral
+  nitrogen and phosphorus drawn with five bonds, as RDKit's sanitization
+  does. `kekule-nagl`, `kekule-openff` and `kekule-uff` now share it, and its
+  `molecule::RepeatedSeparation` states their one difference: whether the
+  nitrogen of `O=N#N` is separated twice, as RDKit does, or once.
 
 ### Changed
 
@@ -1354,6 +1359,12 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- `kekule_nagl::prepare_molecule` counts a nitrogen's or phosphorus' valence
+  as RDKit does: fixed hydrogens count, and dative and zero-order bonds count
+  nothing. A nitro group on an atom that also has such a bond is
+  charge-separated, and a five-bonded nitrogen with an implicit hydrogen is
+  reported for that hydrogen; both failed with "Cannot perceive the
+  molecule."
 - A standalone Molfile keeps SDF data items after `M  END` in
   `MolfileDocument::data_fields` instead of failing interpretation, so the
   molfiles ChEMBL publishes, whose last item ends the input without a blank
@@ -1791,6 +1802,26 @@ the main branch migrates by the table under "From the SampleSet API".
   atom mancude: its duplicate is the real oxygen, which reverses wrong
   labels next to rings such as 2H-azepin-2-one. `CipPerception::REVISION`
   rises to 2.
+- The PDB and mmCIF writers ask the readers' own rules what a reader infers,
+  instead of repeating them, which corrects these cases:
+  - The PDB writer lists a bond between standard residues next to each other
+    in the model but not in the sequence, such as residues 3 and 5, as
+    `CONECT`. It left the bond out, and it was lost.
+  - Both writers refuse a polymer link of another order than the single one a
+    reader makes (`UnsupportedBondOrder`), or report it as omitted. The PDB
+    writer made it single without a word, and the mmCIF writer wrote a
+    record its reader rejects.
+  - Both writers count a dative bond between residues as the coordination a
+    reader makes of it, so a charge it changes, as a zinc-bound thiol's,
+    fails with `ChargeNotReadBack` instead of changing silently. So does a
+    charge that rests on a hydrogen of zero occupancy, which readers drop.
+  - Both writers state a bond to a hydrogen that lies beside another atom of
+    its residue, where a reader would bond it otherwise.
+  - The mmCIF writer checks the charges and fixed hydrogens of residues with
+    hydrogens their template does not name, such as `H1` to `H3`. It refused
+    such a residue beside a chain break.
+  - The PDB writer writes `SEQRES` for a chain with a gap between residue
+    numbers above 9,999.
 
 ### From the SampleSet API
 

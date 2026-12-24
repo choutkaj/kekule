@@ -29,7 +29,8 @@ materials retain their own licenses; the package license does not relicense them
 * **Greg Landrum and other RDKit contributors**: private nitrogen and phosphorus
   preparation (`prepare_molecule`, which `kekule-openff` also uses) follows
   [RDKit Release_2026_03_3](https://github.com/rdkit/rdkit/tree/Release_2026_03_3),
-  especially `Code/GraphMol/MolOps.cpp`.
+  especially `Code/GraphMol/MolOps.cpp`. The cleanup itself is in the `kekule`
+  crate, which carries its own RDKit notice in `LICENSE-RDKit`.
   BSD license included at `data/LICENSE-rdkit`; RDKit itself is reference-only.
 * No InChI implementation is linked or copied.
 

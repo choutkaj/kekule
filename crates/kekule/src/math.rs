@@ -29,8 +29,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod disjoint_sets;
 mod grid;
 mod periodic;
+pub(crate) use disjoint_sets::DisjointSets;
 pub(crate) use grid::{bounding_box, Cell, CellHasher, PointGrid};
 pub use periodic::{Lattice, MAX_LATTICE_IMAGES};
 

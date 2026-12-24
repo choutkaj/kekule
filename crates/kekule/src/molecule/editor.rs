@@ -20,9 +20,11 @@ use crate::properties::LiveRows;
 
 use super::*;
 
+mod pnictogens;
 mod stereo;
 mod storage;
 
+pub use pnictogens::RepeatedSeparation;
 pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 
 /// Transactional construction and structural editing state.
