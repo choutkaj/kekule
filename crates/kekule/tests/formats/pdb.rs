@@ -953,6 +953,11 @@ fn dative_bonds_between_residues_write_as_coordination() {
     let [sulfur, ion] =
         [atom("SG"), atom("ZN")].map(|atom| editor.topology().atom_handle(atom).unwrap());
     editor.add_bond(sulfur, ion, BondOrder::Dative).unwrap();
+    // Readers take the coordinated sulfur as a thiolate.
+    let thiolate = editor.topology().atom(sulfur).unwrap().clone();
+    editor
+        .replace_atom(sulfur, thiolate.with_formal_charge(-1))
+        .unwrap();
     let bonded = editor.finish().unwrap();
     assert_eq!(bonded.topology().instance_count(), 1);
 

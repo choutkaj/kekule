@@ -1081,8 +1081,10 @@ all its heavy atoms, the dictionary template under CHARMM atom names, as for iso
 with the dictionary's hydrogens and charges; else the AMBER, else the
 CHARMM, template of that name, as AMBER `CYX` names a cysteine in a
 disulfide. The report says so. Writers state the bonds a reader cannot
-derive by these same rules. See
-[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs)
+derive by these same rules: reader and writers call one set of functions over
+the atoms and bonds a source shows, and no writer repeats a rule. See
+[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs),
+[what readers infer](crates/kekule/src/io/macromolecular/connectivity/inference.rs),
 and [structure interpretation](crates/kekule/src/io/macromolecular/mod.rs).
 
 Interpretations own format reports, metadata, and source correspondence.

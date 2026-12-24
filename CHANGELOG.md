@@ -1802,6 +1802,26 @@ the main branch migrates by the table under "From the SampleSet API".
   atom mancude: its duplicate is the real oxygen, which reverses wrong
   labels next to rings such as 2H-azepin-2-one. `CipPerception::REVISION`
   rises to 2.
+- The PDB and mmCIF writers ask the readers' own rules what a reader infers,
+  instead of repeating them, which corrects these cases:
+  - The PDB writer lists a bond between standard residues next to each other
+    in the model but not in the sequence, such as residues 3 and 5, as
+    `CONECT`. It left the bond out, and it was lost.
+  - Both writers refuse a polymer link of another order than the single one a
+    reader makes (`UnsupportedBondOrder`), or report it as omitted. The PDB
+    writer made it single without a word, and the mmCIF writer wrote a
+    record its reader rejects.
+  - Both writers count a dative bond between residues as the coordination a
+    reader makes of it, so a charge it changes, as a zinc-bound thiol's,
+    fails with `ChargeNotReadBack` instead of changing silently. So does a
+    charge that rests on a hydrogen of zero occupancy, which readers drop.
+  - Both writers state a bond to a hydrogen that lies beside another atom of
+    its residue, where a reader would bond it otherwise.
+  - The mmCIF writer checks the charges and fixed hydrogens of residues with
+    hydrogens their template does not name, such as `H1` to `H3`. It refused
+    such a residue beside a chain break.
+  - The PDB writer writes `SEQRES` for a chain with a gap between residue
+    numbers above 9,999.
 
 ### From the SampleSet API
 

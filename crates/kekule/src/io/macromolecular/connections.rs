@@ -10,7 +10,7 @@ use crate::math::DisjointSets;
 use crate::molecule::BondOrder;
 
 use super::atom_site::AtomRow;
-use super::connectivity::OrderSource;
+use super::connectivity::{inference::is_coordination, OrderSource};
 use super::types::{
     poll, BondEvidence, ConnectionResolutionReason, StructureInterpretIssue,
     StructureInterpretationReport,
@@ -194,7 +194,7 @@ pub(super) fn resolve_connections(
         report.applied_connections += 1;
         // Coordination between residues is recorded, not bonded: covalent
         // connectedness alone decides molecule boundaries.
-        if order == BondOrder::Dative && !same_residue {
+        if is_coordination(order) && !same_residue {
             resolved.coordination.push(DeclaredCoordination {
                 rows,
                 connection_id: bond.connection_id.clone(),

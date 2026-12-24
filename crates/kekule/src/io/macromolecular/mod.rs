@@ -31,7 +31,7 @@ use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
 use connections::{
     resolve_connections, ConnectionRecord, DeclaredConnection, InstanceUnion, ResolvedConnections,
 };
-use connectivity::ConnectivityCatalog;
+use connectivity::{inference::unobserved_hydrogens, ConnectivityCatalog};
 
 pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
@@ -348,10 +348,9 @@ impl PreparedSource {
     }
 }
 
-/// Drops hydrogens whose occupancy is zero from residues whose heavy atoms
-/// have occupancy, as structures mark hydrogens they place but do not
-/// observe; they decide no protonation. A source whose occupancies are all
-/// zero states none, and keeps its hydrogens.
+/// Drops the hydrogens nobody observed ([`unobserved_hydrogens`]), which
+/// decide no protonation. A source whose occupancies are all zero states
+/// none, and keeps its hydrogens.
 fn omit_unobserved_hydrogens(
     rows: &[AtomRow],
     mut selected: Vec<(usize, usize)>,
@@ -365,18 +364,16 @@ fn omit_unobserved_hydrogens(
             row.comp_id.clone(),
         )
     };
-    let hydrogen = |row: &AtomRow| row.element.atomic_number() == 1;
-    let observed = selected
-        .iter()
-        .map(|&(position, _)| &rows[position])
-        .filter(|row| !hydrogen(row) && row.occupancy.is_some_and(|occupancy| occupancy > 0.0))
-        .map(residue)
-        .collect::<HashSet<_>>();
+    let unobserved = unobserved_hydrogens(selected.iter().map(|&(position, _)| {
+        let row = &rows[position];
+        let residue = (&row.asym_id, &row.residue_key, &row.comp_id);
+        (residue, row.element, row.occupancy)
+    }));
+    let mut unobserved = unobserved.into_iter();
     let mut omitted = BTreeMap::<_, (SourceResidueId, Vec<String>)>::new();
     selected.retain(|&(position, _)| {
         let row = &rows[position];
-        let unobserved =
-            hydrogen(row) && row.occupancy == Some(0.0) && observed.contains(&residue(row));
+        let unobserved = unobserved.next() == Some(true);
         if unobserved {
             omitted
                 .entry(residue(row))

@@ -38,5 +38,6 @@ mod residue_links;
 mod sequences;
 mod smiles_stereo;
 mod structure_sets;
+mod writer_inference;
 mod writers;
 mod xyz;

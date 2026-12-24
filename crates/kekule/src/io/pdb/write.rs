@@ -23,13 +23,11 @@ use crate::fixed_u32_id::FixedId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::io::Write;
-use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::{is_metal, metal_bond_reading, MetalBondReading};
-use crate::ccd::{
-    structure_element_symbol, Component, ComponentBondOrder, ComponentLibrary, ComponentLinking,
-};
+use super::document::PdbAtomKind;
+use crate::algorithms::{is_metal, MetalBondReading};
+use crate::ccd::{structure_element_symbol, Component, ComponentLibrary};
 use crate::diagnostics::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail,
 };
@@ -37,14 +35,17 @@ use crate::diagnostics::{
     Omissions, PdbWriteErrorKind, UnrepresentablePolicy, WriteOmission, WriteReport,
     MAX_ATOM_SERIAL,
 };
-use crate::io::macromolecular::connectivity::{
-    dictionary_template, hydrogen_sites, is_coordination, link_sides, link_valence,
-    reader_protonation, reader_template, standard_link, true_ends, within_bonding_distance,
-    AtomEvidence, PolymerLink, Protonation, ResidueEvidence, ResidueTemplate, StandardLink,
+use crate::io::macromolecular::connectivity::inference::{
+    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
+    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
 };
-use crate::io::macromolecular::disulfides::{is_cysteine, pair_sulfurs, Sulfur};
+use crate::io::macromolecular::connectivity::{
+    link_sides, reader_protonation, reader_template, standard_link, true_ends,
+    within_bonding_distance, Protonation, ResidueEvidence, ResidueTemplate, StandardLink,
+};
+use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::io::macromolecular::pdb::{
-    linking_role, polymer_linking, polymer_template, segment_starts, Segment,
+    place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
 };
 use crate::io::macromolecular::{
     SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
@@ -562,12 +563,51 @@ struct AtomRecord {
     /// Columns 73-76: a chain identifier the chain column cannot hold, or
     /// empty.
     segment: String,
+    /// The residue number, which `sequence` holds in columns 23-26.
+    number: i32,
     sequence: String,
     insertion_code: char,
     element: String,
     charge: String,
     /// Whether a `TER` record, numbered `serial + 1`, follows this atom.
     ter: bool,
+}
+
+impl AtomRecord {
+    /// The record as readers see it, at `point`.
+    fn site(&self, point: Option<Point3>) -> PdbSite<'_> {
+        let column = |character: char| (character != ' ').then_some(character);
+        PdbSite {
+            model: None,
+            chain: column(self.chain),
+            segment: (!self.segment.is_empty()).then_some(self.segment.as_str()),
+            number: self.number,
+            insertion_code: column(self.insertion_code),
+            residue_name: &self.residue_name,
+            name: self.name.trim(),
+            kind: if self.hetatm {
+                PdbAtomKind::Hetatm
+            } else {
+                PdbAtomKind::Atom
+            },
+            point,
+            terminated: self.ter,
+        }
+    }
+}
+
+/// The residues readers find in `records` at `positions`, and each record's.
+fn read_records(
+    records: &[AtomRecord],
+    positions: &[Option<Point3>],
+    library: Option<&ComponentLibrary>,
+) -> (Vec<PdbResidue>, Vec<usize>) {
+    let sites = records
+        .iter()
+        .zip(positions)
+        .map(|(record, &point)| record.site(point));
+    let Ok(read) = read_residues(sites, library, |_| Ok::<_, Infallible>(()));
+    read
 }
 
 /// The per-structure columns of one atom record.
@@ -622,6 +662,12 @@ struct Plan<'o> {
     /// For each atom with listed bonds, its partners by dense index, each
     /// listed once per step of bond order.
     conect: BTreeMap<usize, Vec<usize>>,
+    /// Bonds that may be standard polymer links readers rebuild, which
+    /// `conect` lists once [`Self::check_reader`] finds that they do not.
+    polymer_links: Vec<[usize; 2]>,
+    /// The bonds between residues that the entry leaves out, each pair in
+    /// dense order.
+    left_out: BTreeSet<[usize; 2]>,
     /// The residues other than water that readers apply a template to.
     templated: Vec<Templated<'o>>,
     /// The atoms with fixed implicit hydrogen counts.
@@ -837,6 +883,7 @@ impl<'o> Plan<'o> {
                 residue_name: identity.residue_name,
                 chain,
                 segment,
+                number: i32::try_from(number).expect("validated residue number range"),
                 sequence: hybrid36(number, 4).expect("validated residue number range"),
                 insertion_code,
                 element: element.to_ascii_uppercase(),
@@ -864,7 +911,10 @@ impl<'o> Plan<'o> {
         // `TER` follows the last polymer residue of each chain and takes the
         // next serial number.
         let library = options.components().map(|library| &**library);
-        let last_polymer_atom = polymer_ends(topology, &records, &residues, library);
+        let (read, read_of) = read_records(&records, &positions[0], library);
+        let last_polymer_atom = polymer_ends(topology, &records, &residues, |index| {
+            read[read_of[index]].is_polymer_before_ter()
+        });
         for &index in &last_polymer_atom {
             records[index].ter = true;
         }
@@ -885,6 +935,8 @@ impl<'o> Plan<'o> {
         let templated = templated_residues(&records, &residues, &templates);
         let ConectPlan {
             listings: conect,
+            polymer_links,
+            left_out,
             unstated,
             coordination_bonds,
         } = Self::conect(topology, positions, &records, &residues, &templates, strict)?;
@@ -906,6 +958,8 @@ impl<'o> Plan<'o> {
             records,
             residues,
             conect,
+            polymer_links,
+            left_out,
             templated,
             fixed_atoms,
             seqres: Vec::new(),
@@ -996,35 +1050,42 @@ impl<'o> Plan<'o> {
     }
 
     /// `CONECT` lists every bond a reader cannot derive: all but bonds
-    /// within one standard residue that a default template covers, the
-    /// standard links between standard residues adjacent in one polymer
-    /// chain that a reader rebuilds in every structure, and bonds within
-    /// water.
+    /// within one standard residue that a default template covers, except
+    /// those to hydrogens a reader places elsewhere, the standard links
+    /// between standard residues adjacent in one polymer chain that a reader
+    /// rebuilds in every structure, and bonds within water. Which links
+    /// those are only [`Self::check_reader`] knows, so they are kept apart.
     fn conect(
         topology: &Topology,
         positions: &[Vec<Option<Point3>>],
         records: &[AtomRecord],
         residues: &[AtomResidue],
         templates: &BTreeMap<&ResidueKey, ResidueTemplate<'_>>,
-
         strict: bool,
     ) -> Result<ConectPlan, FormatError> {
         let chain_positions = residue_chain_positions(topology);
-        let mut named = BTreeMap::<&ResidueKey, BTreeMap<&str, usize>>::new();
-        for (index, (record, residue)) in records.iter().zip(residues).enumerate() {
-            named
-                .entry(&residue.key)
-                .or_default()
-                .insert(record.name.trim(), index);
+        let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
+        for (index, residue) in residues.iter().enumerate() {
+            members.entry(&residue.key).or_default().push(index);
         }
-        let links = LinkContext {
-            topology,
-            positions,
-            records,
-            residues,
-            chain_positions: &chain_positions,
-            named: &named,
+        // Whether a reader moves a hydrogen, `atoms[0]`, off its bond to
+        // `atoms[1]` of its residue in some structure.
+        let moves = |atoms: [usize; 2]| {
+            let [hydrogen, anchor] = atoms;
+            element_of(topology, hydrogen).atomic_number() == 1
+                && positions.iter().any(|positions| {
+                    let place =
+                        |index: usize| Some((element_of(topology, index), positions[index]?));
+                    let others = members[&residues[anchor].key]
+                        .iter()
+                        .filter(|&&other| other != anchor)
+                        .filter_map(|&other| place(other));
+                    matches!((place(hydrogen), place(anchor)), (Some(hydrogen), Some(anchor))
+                        if leaves_out_hydrogen(hydrogen, anchor, others))
+                })
         };
+        let mut polymer_links = Vec::new();
+        let mut left_out = BTreeSet::new();
         let mut conect = BTreeMap::<usize, Vec<usize>>::new();
         let mut unstated = 0;
         let mut coordination_bonds = 0;
@@ -1040,14 +1101,10 @@ impl<'o> Plan<'o> {
             // A residue a default template covers takes its template's bonds
             // and orders; its listings only supplement them.
             let templated = same_residue && templates.contains_key(&residues[left].key);
-            let derived = if same_residue {
-                residues[left].class == ResidueClass::Water || (standard && templated)
-            } else {
-                standard
-                    && adjacent(&chain_positions, &residues[left].key, &residues[right].key)
-                    && links.rebuilds(left, right)
-            };
-            if derived {
+            if same_residue
+                && (residues[left].class == ResidueClass::Water
+                    || (standard && templated && !moves([left, right]) && !moves([right, left])))
+            {
                 continue;
             }
             // Readers take a listing between a metal and a non-metal of
@@ -1056,6 +1113,15 @@ impl<'o> Plan<'o> {
             let elements = bond.atoms().map(|atom| atom.atom().element);
             let metal_bond = is_metal(elements[0]) != is_metal(elements[1]);
             let coordination = !same_residue && metal_bond;
+            if !same_residue
+                && !metal_bond
+                && standard
+                && bond.order == BondOrder::Single
+                && adjacent(&chain_positions, &residues[left].key, &residues[right].key)
+            {
+                polymer_links.push([left, right]);
+                continue;
+            }
             if bond.order == BondOrder::Dative && coordination {
                 // Readers record this listing as coordination, not a bond.
                 coordination_bonds += 1;
@@ -1102,6 +1168,9 @@ impl<'o> Plan<'o> {
                     }));
                 }
                 unstated += 1;
+                if !same_residue {
+                    left_out.insert([left.min(right), left.max(right)]);
+                }
                 continue;
             };
             for _ in 0..listings {
@@ -1114,6 +1183,8 @@ impl<'o> Plan<'o> {
         }
         Ok(ConectPlan {
             listings: conect,
+            polymer_links,
+            left_out,
             unstated,
             coordination_bonds,
         })
@@ -1333,20 +1404,14 @@ impl<'o> Plan<'o> {
 /// `TER`. Each hierarchy chain holding amino acids or nucleotides ends in a
 /// `TER` of its own, so chains that share an identifier stay apart. Another
 /// chain continues the chain before it with its identifier, as a reader
-/// joins it to that chain, and has no `TER` without one.
+/// joins it to that chain, and has no `TER` without one. `reader_polymer`
+/// tells whether readers take a record's residue as polymer before a `TER`.
 fn polymer_ends(
     topology: &Topology,
     records: &[AtomRecord],
     residues: &[AtomResidue],
-    library: Option<&ComponentLibrary>,
+    reader_polymer: impl Fn(usize) -> bool,
 ) -> Vec<usize> {
-    let bonded = |a: usize, b: usize| {
-        topology
-            .atom_at(TopologyAtomIndex::from_index(a))
-            .expect("records follow dense atoms")
-            .bonds()
-            .any(|bond| bond.atoms().iter().any(|atom| atom.index().index() == b))
-    };
     let polymer_chains = residues
         .iter()
         .filter(|residue| {
@@ -1391,12 +1456,12 @@ fn polymer_ends(
             let previous = tails.get(&chain).map_or(&[][..], Vec::as_slice);
             named(&["N", "P"])
                 .into_iter()
-                .any(|head| previous.iter().any(|&tail| bonded(head, tail)))
+                .any(|head| previous.iter().any(|&tail| bonded(topology, head, tail)))
         };
         if residue.polymer
             && (!records[start].hetatm
                 || linked()
-                || (residue.place.is_some() && reader_polymer(records, start..end, library)))
+                || (residue.place.is_some() && reader_polymer(start)))
         {
             ends.insert(chain, end - 1);
             tails.insert(chain, named(&["C", "O3'", "O3*"]));
@@ -1406,28 +1471,17 @@ fn polymer_ends(
     ends.into_values().collect()
 }
 
-/// Whether readers take the residue of `records[range]` as a polymer
-/// residue before a `TER`: an `ATOM` residue, or a `HETATM` one with a
-/// polymer template or a linking atom.
-fn reader_polymer(
-    records: &[AtomRecord],
-    range: Range<usize>,
-    library: Option<&ComponentLibrary>,
-) -> bool {
-    let first = &records[range.start];
-    !first.hetatm
-        || polymer_template(&first.residue_name, library)
-        || records[range]
-            .iter()
-            .any(|record| linking_role(record.name.trim()).is_some())
-}
-
 /// The `CONECT` listings of an entry and the bonds they do not carry as
 /// bonds.
 struct ConectPlan {
     /// Each atom's listed partners by dense index, a partner once per
     /// listing.
     listings: BTreeMap<usize, Vec<usize>>,
+    /// Single bonds between adjacent standard residues, which a reader may
+    /// rebuild.
+    polymer_links: Vec<[usize; 2]>,
+    /// The bonds between residues left out, each pair in dense order.
+    left_out: BTreeSet<[usize; 2]>,
     /// Bonds `CONECT` cannot state, left out.
     unstated: usize,
     /// Dative bonds between residues, listed as coordination that readers
@@ -1440,7 +1494,7 @@ struct ConectPlan {
 enum MetalListing {
     /// The residue's template lists the bond, and its order wins.
     Template,
-    /// The listing reads as this order ([`metal_bond_reading`]).
+    /// The listing reads as this order ([`DonorBonds::reading`]).
     Reads(BondOrder),
     /// The donor's template bonds are aromatic, which the reader localizes
     /// before it decides.
@@ -1463,23 +1517,14 @@ fn listed_metal_bond(
             .atom_at(TopologyAtomIndex::from_index(index))
             .expect("records follow dense atoms")
     };
-    let named = |index: usize| {
-        template
-            .and_then(|template| template.atom(records[index].name.trim()))
-            .map(|(named, _)| named)
-    };
-    let template_lists = |left: usize, right: usize| {
-        let (Some(template), Some(left), Some(right)) = (template, named(left), named(right))
-        else {
-            return false;
-        };
-        template.bonds().iter().any(|bond| {
-            let [a, b] = bond.atoms();
-            (a, b) == (left, right) || (a, b) == (right, left)
-        })
+    let in_template = |left: usize, right: usize| {
+        let template = template?;
+        let named = |index: usize| template.atom(records[index].name.trim());
+        let ((left, _), (right, _)) = (named(left)?, named(right)?);
+        template_bond(template, [left, right])
     };
     let [left, right] = atoms;
-    if template_lists(left, right) {
+    if in_template(left, right).is_some() {
         return MetalListing::Template;
     }
     let donor = if is_metal(atom(left).atom().element) {
@@ -1487,19 +1532,7 @@ fn listed_metal_bond(
     } else {
         left
     };
-    if let (Some(template), Some(named)) = (template, named(donor)) {
-        if template.bonds().iter().any(|bond| {
-            bond.atoms().contains(&named)
-                && !bond.metal_coordination()
-                && matches!(
-                    bond.order(),
-                    ComponentBondOrder::Aromatic | ComponentBondOrder::Delocalized
-                )
-        }) {
-            return MetalListing::Unknown;
-        }
-    }
-    let (mut other, mut undecided) = (0, 0);
+    let mut bonds = DonorBonds::default();
     for bond in atom(donor).bonds() {
         let partner = bond
             .atoms()
@@ -1508,23 +1541,25 @@ fn listed_metal_bond(
             .find(|&index| index != donor)
             .expect("a bond joins two atoms");
         let order = bond.bond().order;
-        if residues[partner].key == residues[donor].key
+        if let Some(bond) = in_template(donor, partner) {
+            bonds.add_template(bond);
+        } else if residues[partner].key == residues[donor].key
             && is_metal(atom(partner).atom().element)
             && matches!(order, BondOrder::Single | BondOrder::Dative)
-            && !template_lists(donor, partner)
         {
-            undecided += 1;
+            bonds.add_undecided();
         } else {
-            other += link_valence(order);
+            bonds.add(order, false);
         }
     }
     let hydrogens = hydrogens.contains(&residues[donor].key);
-    MetalListing::Reads(
-        match metal_bond_reading(atom(donor).atom(), other, undecided, hydrogens) {
-            MetalBondReading::Dative => BondOrder::Dative,
-            MetalBondReading::Covalent | MetalBondReading::Unstated => BondOrder::Single,
-        },
-    )
+    match bonds.reading(atom(donor).atom(), hydrogens) {
+        Some(MetalBondReading::Dative) => MetalListing::Reads(BondOrder::Dative),
+        Some(MetalBondReading::Covalent | MetalBondReading::Unstated) => {
+            MetalListing::Reads(BondOrder::Single)
+        }
+        None => MetalListing::Unknown,
+    }
 }
 
 /// The template a reader applies to each residue (see
@@ -1628,47 +1663,26 @@ fn source_sequence<'r>(
 }
 
 /// The `SEQRES` names of a chain of `length` places whose modelled
-/// residues, named `names` and numbered `numbers`, take `places`: their
-/// own names there, `known` names elsewhere, and `UNK` where none is
-/// known. Where those names would let a reader align the residues
-/// elsewhere, every place without a modelled residue is `UNK`. `None` when
-/// a reader would not place the residues there even so.
+/// `residues` take `places`: their own names there, `known` names elsewhere,
+/// and `UNK` where none is known. Where a reader would align the residues
+/// elsewhere on those names, every place without a modelled residue is
+/// `UNK`. `None` when a reader would not place the residues there even so.
 fn seqres_names(
-    names: &[&str],
+    residues: &[ChainMember<'_>],
     places: &[i32],
-    numbers: &[Option<i32>],
     length: i32,
     known: &BTreeMap<i32, &str>,
+    library: Option<&ComponentLibrary>,
 ) -> Option<Vec<String>> {
-    // A reader's segments: runs of consecutive residue numbers.
-    let mut segments = Vec::<Segment<'_>>::new();
-    let mut starts = Vec::new();
-    for (index, (&name, &number)) in names.iter().zip(numbers).enumerate() {
-        let continues = index > 0
-            && match (numbers[index - 1], number) {
-                (Some(previous), Some(number)) => matches!(number - previous, 0 | 1),
-                _ => true,
-            };
-        match segments.last_mut() {
-            Some(segment) if continues => {
-                if places[index] != places[index - 1] + 1 {
-                    return None;
-                }
-                segment.names.push(name);
-            }
-            _ => {
-                segments.push(Segment {
-                    names: vec![name],
-                    number,
-                });
-                starts.push(usize::try_from(places[index] - 1).ok()?);
-            }
-        }
-    }
     let modelled = places
         .iter()
         .copied()
-        .zip(names.iter().copied())
+        .zip(residues.iter().map(|residue| residue.name))
+        .collect::<BTreeMap<_, _>>();
+    let wanted = residues
+        .iter()
+        .zip(places)
+        .map(|(residue, &place)| (residue.position, place))
         .collect::<BTreeMap<_, _>>();
     let sequence = |with_known: bool| {
         (1..=length)
@@ -1683,13 +1697,24 @@ fn seqres_names(
     };
     [sequence(true), sequence(false)]
         .into_iter()
-        .find(|sequence| segment_starts(sequence, &segments).as_ref() == Some(&starts))
-        .map(|sequence| sequence.into_iter().map(str::to_owned).collect())
+        .find_map(|sequence| {
+            let (names, placed) = place_sequence(&sequence, residues, library)?;
+            (placed == wanted).then_some(names)
+        })
+}
+
+/// A residue readers place along a polymer chain.
+struct PolymerMember<'a> {
+    key: &'a ResidueKey,
+    /// Its first record.
+    first: usize,
+    /// Its position in record order.
+    position: i32,
 }
 
 impl<'o> Plan<'o> {
-    /// Mirrors the readers' protonation states for the templated residues,
-    /// given the coordination the entry states as `LINK` records (`links`,
+    /// Asks the reader's rules for the protonation states of the templated
+    /// residues, given the coordination the entry states as `LINK` records (`links`,
     /// as dense indices) and the first structure's occupancies, and checks
     /// that readers give the structure back:
     /// - fixed implicit hydrogen counts readers do not fix again fail, or
@@ -1737,60 +1762,62 @@ impl<'o> Plan<'o> {
                 .expect("records follow dense atoms")
         };
         let hydrogen = |index: usize| atom(index).atom().element.atomic_number() == 1;
-        // Readers number the polymer residues of each chain up to its `TER`
-        // in record order; a chain of one residue is no polymer.
-        let ends = self
-            .records
-            .iter()
-            .enumerate()
-            .filter(|(_, record)| record.ter)
-            .map(|(index, record)| ((record.chain, record.segment.as_str()), index))
-            .collect::<BTreeMap<_, _>>();
-        let mut chains = BTreeMap::<(char, &str), Vec<(&ResidueKey, usize)>>::new();
-        for (index, (record, residue)) in self.records.iter().zip(&self.residues).enumerate() {
-            let end = ends.get(&(record.chain, record.segment.as_str()));
-            if residue.class == ResidueClass::Water || end.is_none_or(|&end| index > end) {
-                continue;
-            }
-            let chain = chains
-                .entry((record.chain, record.segment.as_str()))
-                .or_default();
-            if chain.last().map(|&(key, _)| key) != Some(&residue.key) {
-                chain.push((&residue.key, index));
-            }
-        }
         let library = options.components().map(|library| &**library);
-        for residues in chains.values_mut() {
-            residues.retain(|&(key, start)| {
-                let end = (start..self.records.len())
-                    .find(|&index| self.residues[index].key != *key)
-                    .unwrap_or(self.records.len());
-                reader_polymer(&self.records, start..end, library)
-            });
-        }
-        // Readers would join the `SEQRES` records of chains that share a
-        // letter.
-        let mut letters = BTreeMap::<char, BTreeSet<_>>::new();
-        for (&(letter, _), residues) in &chains {
-            for &(_, index) in residues {
-                letters
-                    .entry(letter)
-                    .or_default()
-                    .insert(self.residues[index].chain);
+        let positions = &structures[0];
+        let (read_residues, read_of) = read_records(&self.records, positions, library);
+        let mut chains = BTreeMap::<&str, Vec<PolymerMember<'_>>>::new();
+        // The hierarchy chains whose polymer residues come before the last
+        // `TER` of each reader's chain. Readers would join the `SEQRES`
+        // records of chains that share a letter.
+        let mut sharing = BTreeMap::<&str, BTreeSet<_>>::new();
+        let mut before_ter = BTreeSet::new();
+        for (index, (record, residue)) in self.records.iter().zip(&self.residues).enumerate().rev()
+        {
+            let read = &read_residues[read_of[index]];
+            let chain = read.asym_id.as_str();
+            if record.ter {
+                before_ter.insert(chain);
+            }
+            if before_ter.contains(chain) && read.is_polymer_before_ter() {
+                sharing.entry(chain).or_default().insert(residue.chain);
             }
         }
-        chains.retain(|_, residues| residues.len() > 1);
+        for (index, residue) in self.residues.iter().enumerate() {
+            let read = &read_residues[read_of[index]];
+            let Some(position) = read.polymer_position else {
+                continue;
+            };
+            let members = chains.entry(&read.asym_id).or_default();
+            if members.last().map(|member| member.key) != Some(&residue.key) {
+                members.push(PolymerMember {
+                    key: &residue.key,
+                    first: index,
+                    position,
+                });
+            }
+        }
         let in_chain = chains
             .values()
             .flatten()
-            .map(|&(key, _)| key)
+            .map(|member| member.key)
             .collect::<BTreeSet<_>>();
-        let positions = &structures[0];
+        let unobserved = unobserved_hydrogens((0..self.records.len()).map(|index| {
+            let occupancy = view.occupancy(TopologyAtomIndex::from_index(index));
+            (
+                &self.residues[index].key,
+                atom(index).atom().element,
+                occupancy.map(|occupancy| rounded(occupancy, 2)),
+            )
+        }));
+        // The bonds a reader finds at an atom.
+        let bonds = |index: usize| {
+            self.stated_bonds(topology, index)
+                .filter(|&(other, _)| !unobserved[other])
+        };
         let evidences = self
             .templated
             .iter()
             .map(|templated| {
-                let members = templated.atoms.values().copied().collect::<BTreeSet<_>>();
                 let mut heavy = BTreeMap::new();
                 for (name, &index) in &templated.atoms {
                     let Some((_, template_atom)) = templated.component.atom(name) else {
@@ -1799,43 +1826,37 @@ impl<'o> Plan<'o> {
                     if hydrogen(index) {
                         continue;
                     }
-                    let mut evidence = AtomEvidence {
-                        coordination: coordinated.get(&index).copied().unwrap_or(0),
-                        // Every record states its charge.
-                        stated: Some(atom(index).atom().formal_charge),
-                        ..AtomEvidence::default()
-                    };
-                    let mut sites = Vec::new();
-                    for bond in atom(index).bonds() {
-                        let Some(other) = bond
-                            .atoms()
-                            .into_iter()
-                            .map(|atom| atom.index().index())
-                            .find(|&other| other != index)
-                        else {
-                            continue;
-                        };
-                        if hydrogen(other) {
+                    let bonded = bonds(index).map(|(other, order)| {
+                        let site = hydrogen(other).then(|| {
                             let isotope = atom(other).atom().isotope;
-                            sites.push((
+                            (
                                 isotope.is_some_and(|isotope| isotope.get() == 2),
                                 view.occupancy(TopologyAtomIndex::from_index(other)),
                                 None,
                                 positions[other],
-                            ));
-                        } else if !members.contains(&other) {
-                            evidence.links += link_valence(bond.bond().order);
-                        }
-                    }
-                    evidence.hydrogens = hydrogen_sites(sites);
-                    heavy.insert(template_atom.name(), evidence);
+                            )
+                        });
+                        let same_residue = self.residues[other].key == self.residues[index].key;
+                        BondedAtom::new(same_residue, order, site)
+                    });
+                    let coordination = coordinated.get(&index).copied().unwrap_or(0);
+                    // Every record states its charge.
+                    let stated = Some(atom(index).atom().formal_charge);
+                    heavy.insert(
+                        template_atom.name(),
+                        atom_evidence(bonded, coordination, stated),
+                    );
                 }
-                ResidueEvidence {
+                let has_hydrogens = templated
+                    .atoms
+                    .values()
+                    .any(|&index| hydrogen(index) && !unobserved[index]);
+                ResidueEvidence::new(
+                    templated.component,
                     heavy,
-                    has_hydrogens: members.iter().any(|&index| hydrogen(index)),
-                    dictionary: templated.component.force_field().is_none(),
-                    polymer: in_chain.contains(&templated.key),
-                }
+                    has_hydrogens,
+                    in_chain.contains(&templated.key),
+                )
             })
             .collect::<Vec<_>>();
         let read = |templated: usize, ends: [bool; 2]| {
@@ -1882,30 +1903,42 @@ impl<'o> Plan<'o> {
             padded[side] = true;
             !open([false; 2]) && open(padded)
         };
-        let mut residue_ends = BTreeMap::<&ResidueKey, [bool; 2]>::new();
         let mut seqres = Vec::new();
-        // The first records of residues a reader numbers consecutively along
-        // their chain, so it links them.
-        let mut neighbours = Vec::new();
+        // The lengths of the sequences `SEQRES` gives, by chain.
+        let mut lengths = BTreeMap::new();
+        let mut polymer = Vec::new();
         for (&chain, residues) in &chains {
-            if chain.0 == ' ' || letters.get(&chain.0).is_some_and(|chains| chains.len() > 1) {
-                continue;
-            }
-            let names = residues
+            let mut place_all = |places: &[i32]| {
+                polymer.extend(residues.iter().zip(places).map(|(member, &position)| {
+                    PolymerPlace {
+                        chain,
+                        position,
+                        residue: member.first,
+                    }
+                }));
+            };
+            let in_order = residues
                 .iter()
-                .map(|&(_, index)| self.records[index].residue_name.as_str())
+                .map(|member| member.position)
                 .collect::<Vec<_>>();
+            // `SEQRES` has one column for the chain.
+            let letter = single_character(chain).filter(|&letter| letter != ' ');
+            let Some(letter) = letter.filter(|_| sharing.get(chain).is_none_or(|of| of.len() < 2))
+            else {
+                place_all(&in_order);
+                continue;
+            };
             let labelled = residues
                 .iter()
-                .map(|&(_, index)| self.residues[index].place)
+                .map(|member| self.residues[member.first].place)
                 .collect::<Option<Vec<_>>>()
                 .filter(|places| places.windows(2).all(|pair| pair[0] < pair[1]));
             let known = labelled
                 .as_ref()
-                .and_then(|_| source_sequence(topology, provenance, residues[0].0))
+                .and_then(|_| source_sequence(topology, provenance, residues[0].key))
                 .unwrap_or_default();
             let mut places = labelled.unwrap_or_else(|| (1..).take(residues.len()).collect());
-            let edge = |at: usize| templated_of.get(residues[at].0).copied();
+            let edge = |at: usize| templated_of.get(residues[at].key).copied();
             if places[0] == 1 && edge(0).is_some_and(|templated| opens(templated, 0)) {
                 for place in &mut places {
                     *place += 1;
@@ -1927,126 +1960,89 @@ impl<'o> Plan<'o> {
                     edge(at - 1).is_some_and(|templated| opens(templated, 1))
                         || edge(at).is_some_and(|templated| opens(templated, 0))
                 });
-            if !gapped {
-                continue;
-            }
-            let numbers = residues
+            let members = residues
                 .iter()
-                .map(|&(_, index)| self.records[index].sequence.trim().parse::<i32>().ok())
-                .collect::<Vec<_>>();
-            let Some(sequence) = seqres_names(&names, &places, &numbers, length, &known) else {
-                continue;
-            };
-            for (&(key, _), &place) in residues.iter().zip(&places) {
-                residue_ends.insert(key, [place > 1, place < length]);
-            }
-            for (pair, places) in residues.windows(2).zip(places.windows(2)) {
-                if places[1] == places[0] + 1 {
-                    neighbours.push([pair[0].1, pair[1].1]);
-                }
-            }
-            seqres.push((chain.0, sequence));
-        }
-        // Whether a reader finds a linking atom of the residue whose records
-        // start at `left` within bonding distance of one of the residue's
-        // at `right`.
-        let (records, record_residues) = (&self.records, &self.residues);
-        let linking_atoms = |start: usize, head: bool| {
-            let key = &record_residues[start].key;
-            (start..records.len())
-                .take_while(|&index| record_residues[index].key == *key)
-                .filter_map(|index| {
-                    let (role, atomic_number) = linking_role(records[index].name.trim())?;
-                    let element = Element::from_atomic_number(atomic_number)?;
-                    (role == head).then_some((element, positions[index]?))
+                .map(|member| {
+                    let record = &self.records[member.first];
+                    ChainMember {
+                        name: &record.residue_name,
+                        position: member.position,
+                        number: Some(record.number),
+                    }
                 })
-                .collect::<Vec<_>>()
-        };
-        let reader_link = |left: usize, right: usize| {
-            let heads = linking_atoms(right, true);
-            linking_atoms(left, false).into_iter().any(|tail| {
-                heads
-                    .iter()
-                    .any(|&head| within_bonding_distance(tail, head))
-            })
-        };
-        let shows_end = |key: &ResidueKey, side: usize| {
-            templated_of.get(key).is_some_and(|&templated| {
-                true_ends(self.templated[templated].component, &evidences[templated])[side]
-            })
-        };
-        for (&chain, residues) in &chains {
-            if residues
-                .iter()
-                .any(|(key, _)| residue_ends.contains_key(key))
-            {
+                .collect::<Vec<_>>();
+            let names = gapped
+                .then(|| seqres_names(&members, &places, length, &known, library))
+                .flatten();
+            let Some(names) = names else {
+                place_all(&in_order);
                 continue;
-            }
-            // A `TER` record or a record of another chain or segment ends
-            // a reader's run. So does a residue of a polymer template
-            // numbered lower than the last one before it, or of another
-            // linkage, unless a link joins the two.
-            let templated = |index: usize| {
-                let record = &self.records[index];
-                polymer_linking(&record.residue_name, library)
-                    .map(|linking| (linking, record.sequence.trim().parse::<i32>().ok()))
             };
-            let mut run = 0;
-            let mut last = None;
-            for at in 0..residues.len() {
-                if templated(residues[at].1).is_some() {
-                    last = Some(residues[at].1);
-                }
-                let ends_run = residues.get(at + 1).is_none_or(|&(_, next)| {
-                    let parted = last.is_some_and(|last| {
-                        matches!(
-                            (templated(last), templated(next)),
-                            (Some((a, m)), Some((b, n)))
-                                if a != b || matches!((m, n), (Some(m), Some(n)) if n < m)
-                        ) && !reader_link(last, next)
-                    });
-                    parted
-                        || (residues[at].1..next).any(|index| {
-                            let record = &self.records[index];
-                            record.ter || (record.chain, record.segment.as_str()) != chain
-                        })
-                });
-                if !ends_run {
-                    neighbours.push([residues[at].1, residues[at + 1].1]);
-                    continue;
-                }
-                last = None;
-                if at > run {
-                    for (offset, &(key, _)) in residues[run..=at].iter().enumerate() {
-                        residue_ends.insert(key, [offset > 0, run + offset < at]);
-                    }
-                }
-                run = at + 1;
-            }
-            for pair in residues.windows(2) {
-                let ([(left, _), (right, _)], Some(open)) =
-                    (pair, residue_ends.get(pair[0].0).copied())
-                else {
-                    continue;
-                };
-                if open[1] && (shows_end(left, 1) || shows_end(right, 0)) {
-                    for (key, side) in [(*left, 1), (*right, 0)] {
-                        if let Some(end) = residue_ends.get_mut(key) {
-                            end[side] = false;
-                        }
-                    }
-                }
-            }
+            place_all(&places);
+            lengths.insert(chain, length);
+            seqres.push((letter, names));
         }
+        let Ok(sides) = polymer_sides(
+            &polymer,
+            |chain| lengths.get(chain).copied(),
+            |first| {
+                let templated = templated_of.get(&self.residues[first].key);
+                Ok::<_, Infallible>(templated.map(|&templated| {
+                    true_ends(self.templated[templated].component, &evidences[templated])
+                }))
+            },
+        );
+        let sides = sides
+            .into_iter()
+            .map(|(first, sides)| (&self.residues[first].key, sides))
+            .collect::<BTreeMap<_, _>>();
         let states = (0..self.templated.len())
             .map(|templated| {
                 let key = &self.templated[templated].key;
-                read(
-                    templated,
-                    residue_ends.get(key).copied().unwrap_or_default(),
-                )
+                read(templated, sides.get(key).copied().unwrap_or_default().ends)
             })
             .collect::<Vec<_>>();
+
+        let strict = options.chemistry == UnrepresentablePolicy::Fail;
+        let neighbours = adjacent_residues(&polymer);
+        let [rebuilt, linked] = self.reader_links(topology, structures, &neighbours, library);
+        let mut conect = self.conect.clone();
+        for &[left, right] in &self.polymer_links {
+            if !rebuilt.contains(&[left.min(right), left.max(right)]) {
+                conect.entry(left).or_default().push(right);
+                conect.entry(right).or_default().push(left);
+            }
+        }
+        // Readers make these links single, and reject a record that gives
+        // one another order.
+        let mut unstated = 0;
+        for bond in topology.bonds() {
+            let [left, right] = bond.atoms().map(|atom| atom.index().index());
+            let pair = [left.min(right), left.max(right)];
+            if bond.order == BondOrder::Single
+                || !linked.contains(&pair)
+                || self.left_out.contains(&pair)
+            {
+                continue;
+            }
+            if strict {
+                return Err(fail(PdbWriteErrorKind::UnsupportedBondOrder {
+                    bond: bond.id(),
+                    order: bond.order,
+                }));
+            }
+            for (atom, partner) in [(left, right), (right, left)] {
+                if let Some(partners) = conect.get_mut(&atom) {
+                    partners.retain(|&other| other != partner);
+                }
+            }
+            unstated += 1;
+        }
+        omissions.record(WriteOmission::Bonds { bonds: unstated });
+        conect.retain(|_, partners| !partners.is_empty());
+        for partners in conect.values_mut() {
+            partners.sort_unstable();
+        }
 
         // Fixed hydrogen counts have no PDB field; those a reader fixes
         // again are written as they are.
@@ -2055,22 +2051,14 @@ impl<'o> Plan<'o> {
             let Some(state) = state else {
                 continue;
             };
-            for atom_state in state.atoms.iter().filter(|state| state.fixed) {
+            for atom_state in &state.atoms {
                 let Some(&index) = templated.atoms.get(&atom_state.name) else {
                     continue;
                 };
-                let explicit = atom(index)
-                    .bonds()
-                    .filter(|bond| {
-                        bond.atoms().iter().any(|atom| {
-                            atom.index().index() != index && hydrogen(atom.index().index())
-                        })
-                    })
-                    .count();
-                refixed.insert(
-                    index,
-                    u8::try_from(atom_state.hydrogens.saturating_sub(explicit)).unwrap_or(u8::MAX),
-                );
+                let explicit = bonds(index).filter(|&(other, _)| hydrogen(other)).count();
+                if let Some(count) = atom_state.fixed_hydrogens(explicit) {
+                    refixed.insert(index, count);
+                }
             }
         }
         let mut omitted_hydrogens = 0;
@@ -2079,11 +2067,7 @@ impl<'o> Plan<'o> {
                 .atom_index(atom_id)
                 .expect("dense atoms name topology atoms")
                 .index();
-            if refixed
-                .get(&index)
-                .map(|&count| ImplicitHydrogens::Fixed(count))
-                == Some(hydrogens)
-            {
+            if refixed.get(&index) == Some(&hydrogens) {
                 continue;
             }
             if options.implicit_hydrogens == UnrepresentablePolicy::Fail {
@@ -2098,7 +2082,6 @@ impl<'o> Plan<'o> {
             atoms: omitted_hydrogens,
         });
 
-        let strict = options.chemistry == UnrepresentablePolicy::Fail;
         let mut conflicting = 0;
         for (templated, state) in self.templated.iter().zip(&states) {
             // Readers fail loudly on hydrogens that fit no candidate.
@@ -2159,8 +2142,17 @@ impl<'o> Plan<'o> {
         }
 
         // No record keeps apart atoms that readers bond from their distance.
-        let inferred =
-            self.inferred_bonds(topology, structures, &neighbours, &coordinated, library);
+        let mut inferred = linked
+            .into_iter()
+            .filter(|&[a, b]| !bonded(topology, a, b))
+            .collect::<BTreeSet<_>>();
+        inferred.extend(self.reader_disulfides(
+            topology,
+            structures,
+            &unobserved,
+            &conect,
+            &coordinated,
+        ));
         if let Some(&[left, right]) = inferred.first() {
             if strict {
                 return Err(fail(PdbWriteErrorKind::InferredBond {
@@ -2172,36 +2164,42 @@ impl<'o> Plan<'o> {
             });
         }
 
+        self.conect = conect;
         self.seqres = seqres;
         Ok(())
     }
 
-    /// The atoms, by dense index, that readers bond from their distance in
-    /// a written structure of `structures` although the structure leaves
-    /// them unbonded: the standard links of the residues readers number
-    /// consecutively along a chain (`neighbours`, by first record), and
-    /// the disulfides readers infer between cysteine `SG` atoms that no
-    /// `CONECT` or `LINK` record (`coordinated`) joins to another residue.
-    fn inferred_bonds(
+    /// The atoms bonded to the atom at `index`, by dense index, with the
+    /// bonds' orders, except bonds between residues the entry leaves out.
+    fn stated_bonds<'t>(
+        &'t self,
+        topology: &'t Topology,
+        index: usize,
+    ) -> impl Iterator<Item = (usize, BondOrder)> + 't {
+        topology
+            .atom_at(TopologyAtomIndex::from_index(index))
+            .expect("records follow dense atoms")
+            .bonds()
+            .filter_map(move |bond| {
+                let [a, b] = bond.atoms().map(|end| end.index().index());
+                let other = if a == index { b } else { a };
+                (!self.left_out.contains(&[a.min(b), a.max(b)])).then_some((other, bond.order))
+            })
+    }
+
+    /// The standard links, as pairs in dense order, that readers make
+    /// between the residues they number consecutively along a chain
+    /// (`neighbours`, by first record) in the written coordinates of
+    /// `structures`: those they make in every structure, and those they make
+    /// in any.
+    fn reader_links(
         &self,
         topology: &Topology,
         structures: &[Vec<Option<Point3>>],
         neighbours: &[[usize; 2]],
-        coordinated: &BTreeMap<usize, usize>,
         library: Option<&ComponentLibrary>,
-    ) -> BTreeSet<[usize; 2]> {
-        let atom = |index: usize| {
-            topology
-                .atom_at(TopologyAtomIndex::from_index(index))
-                .expect("records follow dense atoms")
-        };
-        let element = |index: usize| atom(index).atom().element;
+    ) -> [BTreeSet<[usize; 2]>; 2] {
         let key = |index: usize| &self.residues[index].key;
-        let bonded = |a: usize, b: usize| {
-            atom(a)
-                .bonds()
-                .any(|bond| bond.atoms().iter().any(|end| end.index().index() == b))
-        };
         let named = |start: usize| {
             move |name: &str| {
                 (start..self.records.len())
@@ -2209,86 +2207,85 @@ impl<'o> Plan<'o> {
                     .find(|&index| self.records[index].name.trim() == name)
             }
         };
-        let linking = |start: usize| {
-            dictionary_template(library, &self.records[start].residue_name)
-                .map_or(ComponentLinking::None, |(component, _)| component.linking())
-        };
-        let mut inferred = BTreeSet::new();
+        let mut always = BTreeSet::new();
+        let mut ever = BTreeSet::new();
         for &[earlier, later] in neighbours {
-            let Some(link) = PolymerLink::undeclared(linking(earlier), linking(later)) else {
+            let names = [earlier, later].map(|start| self.records[start].residue_name.as_str());
+            let Some(link) = undeclared_link(library, names) else {
                 continue;
             };
             let outcome = standard_link(
                 link,
                 named(earlier),
                 named(later),
-                |atom_index: usize, partner: usize| {
-                    Ok::<_, Infallible>(atom(atom_index).bonds().any(|bond| {
-                        let [x, y] = bond.atoms().map(|end| end.index().index());
-                        let other = if x == atom_index { y } else { x };
-                        other != partner
-                            && key(other) != key(atom_index)
-                            && !is_coordination(bond.order, [element(atom_index), element(other)])
+                |atom: usize, partner: usize| {
+                    Ok::<_, Infallible>(self.stated_bonds(topology, atom).any(|(other, order)| {
+                        other != partner && key(other) != key(atom) && !is_coordination(order)
                     }))
                 },
-                |left, right| {
-                    structures.iter().any(|positions| {
-                        matches!(
-                            (positions[left], positions[right]),
-                            (Some(l), Some(r))
-                                if within_bonding_distance((element(left), l), (element(right), r))
-                        )
-                    })
-                },
+                |_, _| true,
             );
-            if let Ok(StandardLink::Linked([left, right])) = outcome {
-                if !bonded(left, right) {
-                    inferred.insert([left.min(right), left.max(right)]);
-                }
+            let Ok(StandardLink::Linked([left, right])) = outcome else {
+                continue;
+            };
+            let elements = [left, right].map(|index| element_of(topology, index));
+            let within = |positions: &Vec<Option<Point3>>| {
+                matches!(
+                    (positions[left], positions[right]),
+                    (Some(l), Some(r))
+                        if within_bonding_distance((elements[0], l), (elements[1], r))
+                )
+            };
+            let pair = [left.min(right), left.max(right)];
+            if structures.iter().all(within) {
+                always.insert(pair);
+            }
+            if structures.iter().any(within) {
+                ever.insert(pair);
             }
         }
-        let linked = |index: usize| {
-            self.conect
-                .get(&index)
-                .is_some_and(|partners| partners.iter().any(|&partner| key(partner) != key(index)))
+        [always, ever]
+    }
+
+    /// The disulfides, as pairs in dense order, that readers infer in the
+    /// written coordinates of any of `structures` although the structure
+    /// leaves the atoms unbonded: no `CONECT` (`conect`) or `LINK`
+    /// (`coordinated`) record joins them to another residue. Readers drop
+    /// the `unobserved` hydrogens.
+    fn reader_disulfides(
+        &self,
+        topology: &Topology,
+        structures: &[Vec<Option<Point3>>],
+        unobserved: &[bool],
+        conect: &BTreeMap<usize, Vec<usize>>,
+        coordinated: &BTreeMap<usize, usize>,
+    ) -> BTreeSet<[usize; 2]> {
+        let key = |index: usize| &self.residues[index].key;
+        let joined = |index: usize| {
+            coordinated.contains_key(&index)
+                || conect.get(&index).is_some_and(|partners| {
+                    partners.iter().any(|&partner| key(partner) != key(index))
+                })
         };
+        let mut inferred = BTreeSet::new();
         for positions in structures {
-            let mut hydrogens = BTreeMap::<&ResidueKey, Vec<Point3>>::new();
-            let mut candidates = Vec::new();
-            for (index, record) in self.records.iter().enumerate() {
-                let Some(point) = positions[index] else {
-                    continue;
-                };
-                if !is_cysteine(&record.residue_name) {
-                    continue;
-                }
-                if element(index).atomic_number() == 1 {
-                    hydrogens.entry(key(index)).or_default().push(point);
-                } else if record.name.trim() == "SG"
-                    && element(index) == Element::S
-                    && !linked(index)
-                    && !coordinated.contains_key(&index)
-                {
-                    candidates.push((index, point));
-                }
-            }
-            let mut sulfurs = candidates
-                .into_iter()
-                .filter(|&(index, point)| {
-                    !hydrogens.get(key(index)).is_some_and(|points| {
-                        points.iter().any(|&hydrogen| {
-                            within_bonding_distance((Element::S, point), (Element::H, hydrogen))
-                        })
+            let atoms = self
+                .records
+                .iter()
+                .enumerate()
+                .filter(|&(index, _)| !unobserved[index])
+                .filter_map(|(index, record)| {
+                    Some(DisulfideAtom {
+                        residue: key(index),
+                        component: &record.residue_name,
+                        name: record.name.trim(),
+                        element: element_of(topology, index),
+                        order: index,
+                        point: positions[index]?,
                     })
-                })
-                .map(|(index, point)| Sulfur {
-                    residue: key(index),
-                    order: index,
-                    point,
-                })
-                .collect::<Vec<_>>();
-            let Ok(pairs) = pair_sulfurs(&mut sulfurs, || Ok::<_, Infallible>(()));
-            inferred.extend(pairs.into_iter().filter(|&[a, b]| !bonded(a, b)));
+                });
+            let Ok(pairs) = find_disulfides(atoms, joined, || Ok::<_, Infallible>(()));
+            inferred.extend(pairs.into_iter().filter(|&[a, b]| !bonded(topology, a, b)));
         }
         inferred
     }
@@ -2368,81 +2365,22 @@ fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueId, (usize, u
     positions
 }
 
-/// What a reader needs to decide whether it rebuilds a standard polymer
-/// link between adjacent residues.
-struct LinkContext<'a> {
-    topology: &'a Topology,
-    positions: &'a [Vec<Option<Point3>>],
-    records: &'a [AtomRecord],
-    residues: &'a [AtomResidue],
-    chain_positions: &'a BTreeMap<ResidueId, (usize, usize)>,
-    named: &'a BTreeMap<&'a ResidueKey, BTreeMap<&'a str, usize>>,
+/// The element of the atom at dense `index`.
+fn element_of(topology: &Topology, index: usize) -> Element {
+    topology
+        .atom_at(TopologyAtomIndex::from_index(index))
+        .expect("records follow dense atoms")
+        .atom()
+        .element
 }
 
-impl LinkContext<'_> {
-    /// Whether a reader rebuilds the bond between dense atoms `a` and `b`
-    /// of adjacent residues as their standard polymer link, by the reader's
-    /// own rule, in every structure written.
-    fn rebuilds(&self, a: usize, b: usize) -> bool {
-        let position = |atom: usize| match &self.residues[atom].key {
-            ResidueKey::Hierarchy(id) => self.chain_positions.get(id).map(|&(_, at)| at),
-            ResidueKey::Instance(_) => None,
-        };
-        let (Some(at_a), Some(at_b)) = (position(a), position(b)) else {
-            return false;
-        };
-        let (earlier, later) = if at_a < at_b { (a, b) } else { (b, a) };
-        let library = ComponentLibrary::bundled();
-        let linking = |atom: usize| {
-            library
-                .get(&self.records[atom].residue_name)
-                .map_or(ComponentLinking::None, Component::linking)
-        };
-        let Some(link) = PolymerLink::undeclared(linking(earlier), linking(later)) else {
-            return false;
-        };
-        let named = |atom: usize| {
-            let names = &self.named[&self.residues[atom].key];
-            move |name: &str| names.get(name).copied()
-        };
-        let element = |atom: usize| {
-            self.topology
-                .atom_at(TopologyAtomIndex::from_index(atom))
-                .expect("records follow dense atoms")
-                .atom()
-                .element
-        };
-        let outcome = standard_link(
-            link,
-            named(earlier),
-            named(later),
-            |atom: usize, partner: usize| {
-                let bonded = self
-                    .topology
-                    .atom_at(TopologyAtomIndex::from_index(atom))
-                    .expect("records follow dense atoms")
-                    .bonds()
-                    .any(|bond| {
-                        let [x, y] = bond.atoms().map(|end| end.index().index());
-                        let other = if x == atom { y } else { x };
-                        other != partner
-                            && self.residues[other].key != self.residues[atom].key
-                            && !is_coordination(bond.order, [element(atom), element(other)])
-                    });
-                Ok::<_, std::convert::Infallible>(bonded)
-            },
-            |left, right| {
-                self.positions.iter().all(|positions| {
-                    matches!(
-                        (positions[left], positions[right]),
-                        (Some(l), Some(r))
-                            if within_bonding_distance((element(left), l), (element(right), r))
-                    )
-                })
-            },
-        );
-        matches!(outcome, Ok(StandardLink::Linked(pair)) if pair == [earlier, later])
-    }
+/// Whether a bond joins the atoms at dense indices `a` and `b`.
+fn bonded(topology: &Topology, a: usize, b: usize) -> bool {
+    topology
+        .atom_at(TopologyAtomIndex::from_index(a))
+        .expect("records follow dense atoms")
+        .bonds()
+        .any(|bond| bond.atoms().iter().any(|end| end.index().index() == b))
 }
 
 /// Each atom's position in ångström as written, to three decimal places,
