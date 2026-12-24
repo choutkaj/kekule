@@ -165,7 +165,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - Native files keep a structure's provenance (`SourcedStructure`,
   `SourcedStructureSet`, `NativeSource::sourced_structure`,
   `NativeObject::into_sourced_structure`) and sets described without their
-  geometries (`StructureSetDescription`).
+  geometries (`structure::StructureSetDescription`).
 - Native weights and clustering records (`NativeKind::Weights`, `Clustering`;
   `NativeObject::into_weights`, `into_clustering`) store a set's weights and
   clusters apart from the set, indexed by its geometries.
@@ -1922,7 +1922,7 @@ its geometries. The `Model` items became `Structure` items as listed under Chang
 | `FormatErrorDetail::NativeVersion { found, supported }` | `NativeVersion { found, oldest, newest }` |
 | `NativeKind::SampleSet`, `SampleSetInterpretation` | `NativeKind::StructureSet`, `Weights`, `StructureSetInterpretation` |
 | `NativeObject::into_sample_set`, `into_sample_set_interpretation` | `into_structure_set`, `into_weights`, `into_structure_set_interpretation` |
-| `native::SampleSetDescription`, `into_sample_set_description` | `StructureSetDescription`, `into_structure_set_description` |
+| `native::SampleSetDescription`, `into_sample_set_description` | `structure::StructureSetDescription`, `into_structure_set_description` |
 | `NativeSource::interpreted_sample_set` | `NativeSource::interpreted_structure_set` |
 | `FormatErrorDetail::NativeExternalSamples` | `FormatErrorDetail::NativeExternalGeometries` |
 

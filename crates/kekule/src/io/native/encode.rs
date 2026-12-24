@@ -29,10 +29,9 @@ use crate::properties::{
 };
 use crate::structure::{
     Geometry, GeometryIndex, GeometryProperties, GeometryView, Order, Sampling, Structure,
-    StructureSet, ThermodynamicState,
+    StructureSet, StructureSetDescription, ThermodynamicState,
 };
 
-use super::StructureSetDescription;
 use crate::clustering::Clustering;
 use crate::statistics::{WeightSource, Weights};
 use crate::topology::{MoleculeClass, ResidueClass, Topology};

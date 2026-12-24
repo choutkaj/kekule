@@ -7,9 +7,8 @@ use crate::{
     macromolecular::{SourcedStructure, SourcedStructureSet},
     mmcif::MmcifWriteErrorKind,
     molecule::Molecule,
-    native::StructureSetDescription,
     statistics::Weights,
-    structure::{Structure, StructureSet},
+    structure::{Structure, StructureSet, StructureSetDescription},
     topology::Topology,
 };
 

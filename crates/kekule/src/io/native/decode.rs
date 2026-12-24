@@ -23,8 +23,8 @@ use super::crc::Crc32;
 use super::encode::{ABSENT_STRING, BASE_DIMENSIONS};
 use super::restore::{self, DefinitionParts, MoleculeParts, RestoredMolecule, TopologyParts};
 use super::{
-    NativeKind, NativeObject, NativeReadOptions, StructureSetDescription, NATIVE_FORMAT_OLDEST,
-    NATIVE_FORMAT_VERSION, NATIVE_MAGIC, PRE_RELEASE_MAGIC,
+    NativeKind, NativeObject, NativeReadOptions, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
+    NATIVE_MAGIC, PRE_RELEASE_MAGIC,
 };
 use crate::clustering::Clustering;
 use crate::diagnostics::{
@@ -54,7 +54,7 @@ use crate::properties::{
 use crate::statistics::{WeightSource, Weights};
 use crate::structure::{
     Forces, Geometry, GeometryProperties, Order, Periods, Positions, Sampling, Structure,
-    StructureSet, ThermodynamicState, TimeAxis, Velocities,
+    StructureSet, StructureSetDescription, ThermodynamicState, TimeAxis, Velocities,
 };
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,

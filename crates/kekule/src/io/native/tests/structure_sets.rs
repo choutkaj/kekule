@@ -6,9 +6,11 @@ use super::provenance::{find, parts, provenance, read, resealed};
 use crate::clustering::Clustering;
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::Point3;
-use crate::native::{self, NativeSource, NativeWriteOptions, StructureSetDescription};
+use crate::native::{self, NativeSource, NativeWriteOptions};
 use crate::statistics::Weights;
-use crate::structure::{Geometry, Order, Positions, StructureSet, TimeAxis};
+use crate::structure::{
+    Geometry, Order, Positions, StructureSet, StructureSetDescription, TimeAxis,
+};
 use crate::units::{Quantity, DEGREE, KELVIN, NANOMETER, PICOSECOND};
 
 /// Steps that mark where the order is stored.
