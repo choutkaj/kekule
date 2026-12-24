@@ -103,6 +103,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kekule-alpb"
+version = "0.5.0"
+dependencies = [
+ "kekule",
+ "kekule-mm",
+ "kekule-nagl",
+ "kekule-openff",
+ "kekule-potentials",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kekule-bench"
 version = "0.5.0"
 dependencies = [

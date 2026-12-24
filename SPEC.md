@@ -1566,3 +1566,17 @@ exclusions and scaled pairs; no force-field lowering adds charges a force
 field does not define. The crate depends on `kekule` and `kekule-potentials` and never, even
 for tests, on a force-field crate. See the
 [system and its evaluation](crates/kekule-mm/src/lib.rs).
+
+`kekule-alpb` owns the ALPB implicit-water model and its parameter set.
+`AlpbPotential` prepares the model for checked
+`kekule::charges::PartialCharges` and evaluates it through the
+`kekule-potentials` contract, with one component per term; it adds to a vacuum
+force field in a `Sum` and is not part of `kekule-mm`. It types a private,
+perceived copy of each molecule definition, as `kekule-uff` does, without
+mutating the topology or adding hydrogens. A parameter set names the one charge
+model it was fitted for, and preparing a potential rejects charges of another
+unless the caller asks. A set for a new charge model is a data file, not new
+code: the crate ships the set for Ash NAGL charges and reads others. Fitting
+happens in the `alpb-ff` repository. The crate depends on `kekule`,
+`kekule-potentials`, and, to name NAGL models, `kekule-nagl` without its Ash
+feature. See the [model](crates/kekule-alpb/MODEL.md).

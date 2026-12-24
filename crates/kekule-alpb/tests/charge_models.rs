@@ -1,0 +1,116 @@
+//! Matching parameter sets to the charge models of a topology, and the other
+//! failures of preparation.
+
+mod common;
+
+use std::sync::Arc;
+
+use common::{charges, golden, structure};
+use kekule::charges::{assign, Gasteiger, PartialCharges};
+use kekule::molecule::{AtomId, Molecule};
+use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
+use kekule_alpb::{AlpbError, AlpbOptions, AlpbParameters, AlpbPotential};
+use kekule_nagl::NaglModel;
+use kekule_potentials::Potential;
+
+/// The molecules of a SMILES string, one instance each.
+fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
+    let molecules = kekule::smiles::to_molecules(smiles).unwrap();
+    let molecules: Vec<Molecule> = molecules
+        .into_iter()
+        .map(|mut molecule| {
+            molecule.perceive().unwrap();
+            if hydrogens {
+                molecule.add_hydrogens(Default::default()).unwrap();
+            }
+            molecule
+        })
+        .collect();
+    Arc::new(Topology::from_molecules(molecules).unwrap())
+}
+
+fn prepare(
+    charges: &PartialCharges,
+    parameters: &AlpbParameters,
+) -> Result<AlpbPotential, AlpbError> {
+    AlpbPotential::new(charges, parameters, AlpbOptions::default())
+}
+
+#[test]
+fn charges_must_come_from_the_model_of_the_parameters() {
+    // Chloride comes first, but its charge is the same in every model.
+    let topology = topology("[Cl-].CC(=O)[O-]", true);
+    let ash = AlpbParameters::ash();
+    let nagl = assign(&NaglModel::ash().unwrap(), Arc::clone(&topology)).unwrap();
+    assert!(prepare(&nagl, &ash).is_ok());
+    let gasteiger = assign(&Gasteiger::default(), topology).unwrap();
+    assert_eq!(
+        prepare(&gasteiger, &ash).unwrap_err(),
+        AlpbError::ChargeModel {
+            instance: MoleculeInstanceId::new(1),
+            charges: "kekule.gasteiger".into(),
+            parameters: "openff-gnn-am1bcc-1.0.0".into(),
+        }
+    );
+    let options = AlpbOptions::default().with_any_charge_model(true);
+    assert!(AlpbPotential::new(&gasteiger, &ash, options).is_ok());
+}
+
+#[test]
+fn a_set_read_from_a_file_takes_the_charges_it_names() {
+    let topology = topology("O", true);
+    let charges = charges(&topology, vec![-0.8, 0.4, 0.4], "example.charges");
+    let ash = include_str!("../data/parameters/ash.json");
+    let own = ash.replace("\"openff-gnn-am1bcc-1.0.0\"", "\"example.charges\"");
+    let own = AlpbParameters::from_json(&own).unwrap();
+    assert_eq!(own.charge_model(), "example.charges");
+    assert!(prepare(&charges, &own).is_ok());
+}
+
+/// The whole path from a molecule: charges from the model itself give the
+/// energies of the stored ones.
+#[test]
+fn charges_from_the_model_reproduce_the_reference() {
+    let ash = NaglModel::ash().unwrap();
+    for golden in &golden()[..12] {
+        let topology = golden.topology();
+        let charges = assign(&ash, Arc::clone(&topology)).unwrap();
+        let potential = prepare(&charges, &AlpbParameters::ash()).unwrap();
+        let structure = structure(&topology, golden.points.clone());
+        let energy = potential.energy(structure.as_structure_view()).unwrap();
+        let expected: f64 = golden.energies.iter().sum();
+        let found = energy.total().into_value();
+        // Inference is single precision.
+        assert!(
+            (found - expected).abs() < 1e-2,
+            "{}: {found} {expected}",
+            golden.id
+        );
+    }
+}
+
+#[test]
+fn molecules_the_model_cannot_take_are_named() {
+    let options = AlpbOptions::default().with_any_charge_model(true);
+    let ash = AlpbParameters::ash();
+
+    let implicit = topology("CO", false);
+    let values = charges(&implicit, vec![0.0, 0.0], "test.zero");
+    assert_eq!(
+        AlpbPotential::new(&values, &ash, options).unwrap_err(),
+        AlpbError::ImplicitHydrogens {
+            definition: MoleculeDefinitionId::new(0),
+            atoms: [AtomId::new(0), AtomId::new(1)].into(),
+        }
+    );
+
+    let silane = topology("[Cl-].[SiH4]", true);
+    let values = charges(&silane, vec![-1.0, 0.0, 0.0, 0.0, 0.0, 0.0], "test.zero");
+    assert_eq!(
+        AlpbPotential::new(&values, &ash, options).unwrap_err(),
+        AlpbError::MissingParameter {
+            atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0)),
+            atom_type: "Si".into(),
+        }
+    );
+}
