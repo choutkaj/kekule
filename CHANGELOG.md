@@ -9,6 +9,8 @@ are marked **Breaking:**.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
 of many, with `Weights` and a `Clustering` of its geometries beside it.
@@ -20,6 +22,7 @@ non-covalent interactions, sequences and assemblies, and parallel,
 cancellable analyses. Error messages are sentences, and breaking changes run
 through the workspace. Code written against the interim `SampleSet` API of
 the main branch migrates by the table under "From the SampleSet API".
+`kekule-openff-ash` stays at 0.3.0.
 
 ### Added
 
@@ -3544,7 +3547,8 @@ Migration notes:
 
 - Initial release of `kekule`, `kekule-traj`, and `kekule-potentials`.
 
-[Unreleased]: https://github.com/choutkaj/kekule/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/choutkaj/kekule/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/choutkaj/kekule/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/choutkaj/kekule/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/choutkaj/kekule/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/choutkaj/kekule/compare/v0.2.0...v0.2.1
