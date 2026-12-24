@@ -5,8 +5,8 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{charges, golden, structure};
-use kekule::charges::{assign, ChargeModelName, ChargeOrigin, Gasteiger, PartialCharges};
+use common::{assert_close, charges, golden, golden_eeq_graph, structure};
+use kekule::charges::{assign, ChargeModelName, ChargeOrigin, EeqGraph, Gasteiger, PartialCharges};
 use kekule::molecule::{AtomId, Molecule};
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
 use kekule::units::{Quantity, ELEMENTARY_CHARGE};
@@ -55,6 +55,41 @@ fn charges_must_come_from_the_model_of_the_parameters() {
     );
     let options = AlpbOptions::default().with_any_charge_model(true);
     assert!(AlpbPotential::new(&gasteiger, &ash, options).is_ok());
+}
+
+/// Each shipped set refuses the charges of the other's model.
+#[test]
+fn the_shipped_sets_do_not_take_each_others_charges() {
+    let topology = topology("CO", true);
+    let ash = assign(&NaglModel::ash().unwrap(), Arc::clone(&topology)).unwrap();
+    let eeq_graph = assign(&EeqGraph, topology).unwrap();
+    let refused = |charges: &str, parameters: &str| AlpbError::ChargeModel {
+        instance: MoleculeInstanceId::new(0),
+        charges: charges.into(),
+        parameters: parameters.into(),
+    };
+    let nagl = "openff-gnn-am1bcc-1.0.0";
+    assert_eq!(
+        prepare(&eeq_graph, &AlpbParameters::ash()).unwrap_err(),
+        refused("kekule.eeq_graph", nagl)
+    );
+    assert_eq!(
+        prepare(&ash, &AlpbParameters::eeq_graph()).unwrap_err(),
+        refused(nagl, "kekule.eeq_graph")
+    );
+}
+
+/// The charge model covers silicon, the parameters do not.
+#[test]
+fn the_eeq_graph_set_names_an_element_it_lacks() {
+    let charges = assign(&EeqGraph, topology("C[SiH3]", true)).unwrap();
+    assert_eq!(
+        prepare(&charges, &AlpbParameters::eeq_graph()).unwrap_err(),
+        AlpbError::MissingParameter {
+            atom: InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(1)),
+            atom_type: "Si".into(),
+        }
+    );
 }
 
 /// The same water charges, said to come from `origin`.
@@ -133,6 +168,20 @@ fn charges_from_the_model_reproduce_the_reference() {
             "{}: {found} {expected}",
             golden.id
         );
+    }
+}
+
+/// As above for EEQ-graph charges, which are double precision.
+#[test]
+fn eeq_graph_charges_reproduce_the_reference() {
+    for golden in golden_eeq_graph() {
+        let topology = golden.topology();
+        let charges = assign(&EeqGraph, Arc::clone(&topology)).unwrap();
+        let potential = prepare(&charges, &AlpbParameters::eeq_graph()).unwrap();
+        let structure = structure(&topology, golden.points.clone());
+        let energy = potential.energy(structure.as_structure_view()).unwrap();
+        let expected: f64 = golden.energies.iter().sum();
+        assert_close(energy.total().into_value(), expected, 1e-10, &golden.id);
     }
 }
 

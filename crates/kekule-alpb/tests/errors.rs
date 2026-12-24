@@ -2,10 +2,10 @@
 
 use std::error::Error;
 
-use kekule::molecule::AtomId;
+use kekule::molecule::{AtomId, Element};
 use kekule::perception::{aromaticity::AromaticityError, PerceptionError};
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
-use kekule_alpb::{AlpbError, AlpbParameters, AlpbParametersError};
+use kekule_alpb::{AlpbError, AlpbParameters, AlpbParametersError, GbsaError};
 
 #[test]
 fn preparation_messages_name_what_failed() {
@@ -95,4 +95,25 @@ fn parameter_messages_name_the_place_or_key() {
         assert_eq!(error.to_string(), expected);
         assert!(error.source().is_none());
     }
+}
+
+#[test]
+fn gbsa_messages_name_the_atom() {
+    let definition = MoleculeDefinitionId::new(0);
+    let error = GbsaError::ImplicitHydrogens {
+        definition,
+        atoms: [AtomId::new(3)].into(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "Atom 3 of definition 0 has implicit hydrogens. Add them as explicit atoms."
+    );
+    let error = GbsaError::MissingRadius {
+        atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(4)),
+        element: Element::from_symbol("Pm").unwrap(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "The GBSA model has no radius for atom 4 of instance 1, which has the element \"Pm\"."
+    );
 }

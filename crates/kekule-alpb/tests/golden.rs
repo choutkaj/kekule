@@ -3,9 +3,10 @@
 
 mod common;
 
-use common::{assert_close, golden, norm};
+use common::{assert_close, golden, golden_eeq_graph, norm, Golden};
 use kekule::math::Vector3;
 use kekule::topology::TopologyAtomIndex;
+use kekule_alpb::AlpbParameters;
 use kekule_potentials::Potential;
 
 /// Relative to the value, or absolute below 1 kJ/mol.
@@ -13,10 +14,15 @@ const TOLERANCE: f64 = 1e-10;
 
 #[test]
 fn atom_types_energies_and_gradients_match_the_reference() {
-    assert!(golden().len() > 40);
-    for golden in golden() {
+    assert_reproduced(golden(), &AlpbParameters::ash());
+    assert_reproduced(golden_eeq_graph(), &AlpbParameters::eeq_graph());
+}
+
+fn assert_reproduced(molecules: &[Golden], parameters: &AlpbParameters) {
+    assert!(molecules.len() > 40);
+    for golden in molecules {
         let id = &golden.id;
-        let (potential, structure) = golden.prepare();
+        let (potential, structure) = golden.prepare_with(parameters);
         let types: Vec<_> = (0..golden.charges.len())
             .map(|i| {
                 let index = TopologyAtomIndex::new(u32::try_from(i).unwrap());

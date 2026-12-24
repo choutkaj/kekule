@@ -11,7 +11,7 @@ documentation = "https://docs.rs/kekule-alpb"
 license = "(MIT OR Apache-2.0) AND CC-BY-SA-4.0"
 keywords.workspace = true
 categories.workspace = true
-description = "ALPB implicit water (generalized Born and surface terms) for Kekule."
+description = "Implicit water for Kekule: fitted ALPB, and approximate OBC2 GBSA for other elements."
 readme = "README.md"
 # Integration tests (tests/) are not shipped.
 include = [

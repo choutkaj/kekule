@@ -1,0 +1,316 @@
+{
+  "format": "alpb-ff/parameters",
+  "version": 5,
+  "name": "alpb-ff-water-eeq-graph-1",
+  "description": "Water with kekule's EEQ-graph charges, for neutral molecules and singly charged ions of H, C, N, O, F, P, S, Cl, Br and I. Licensed CC BY-SA 4.0.",
+  "charge_model": "kekule.eeq_graph",
+  "provenance": {
+    "created": "2026-12-24",
+    "parent": "alpb-ff-initial",
+    "method": "params/recipe-eeq-graph.json, the three stages in order",
+    "sources": [
+      "Mean solvent forces: Katzberger and Riniker 2024, doi:10.3929/ethz-b-000667722, CC BY-SA 4.0",
+      "Hydration free energies: FreeSolv v0.52, doi:10.5281/zenodo.1161245, CC BY 4.0",
+      "Ions: IonSolv-Aq v1.0, doi:10.5281/zenodo.10081239, CC BY 4.0",
+      "Ions: DISSOLVE v1, doi:10.22000/883, CC BY 4.0",
+      "Anions, computed values: DISSOLVE2-ANIONS v2a, doi:10.5281/zenodo.15604045, CC BY 4.0"
+    ]
+  },
+  "globals": {
+    "solvent_dielectric": 78.5,
+    "alpb_alpha": 0.571412,
+    "p16_zeta": 1.028,
+    "obc": [
+      1.0,
+      0.8,
+      4.85
+    ],
+    "born_scale": 1.154283126173388,
+    "born_offset_nm": 0.009,
+    "probe_radius_nm": 0.09239119979352964,
+    "sasa_smoothing_nm": 0.03,
+    "energy_shift_kj_per_mol": -4.174868080790995
+  },
+  "types": {
+    "Br": {
+      "born_radius_nm": 0.18485306392976514,
+      "descreening": 0.7895015108933024,
+      "sasa_radius_nm": 0.185,
+      "surface_tension_kj_per_mol_nm2": 1.5091198050017014,
+      "charge_surface_kj_per_mol_e2": -0.02854556021247527
+    },
+    "Br.minus": {
+      "born_radius_nm": 0.21524327639225843,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.185,
+      "surface_tension_kj_per_mol_nm2": 2.3376272465236134,
+      "charge_surface_kj_per_mol_e2": 8.09440319290735
+    },
+    "C": {
+      "born_radius_nm": 0.16201296203886836,
+      "descreening": 0.5287326168591996,
+      "sasa_radius_nm": 0.17,
+      "surface_tension_kj_per_mol_nm2": 2.1413086803775516,
+      "charge_surface_kj_per_mol_e2": 6.255149226476443
+    },
+    "C.ar": {
+      "born_radius_nm": 0.13789705881744954,
+      "descreening": 0.5367260345462601,
+      "sasa_radius_nm": 0.17,
+      "surface_tension_kj_per_mol_nm2": 1.0018722264497943,
+      "charge_surface_kj_per_mol_e2": 0.6153816906201414
+    },
+    "Cl": {
+      "born_radius_nm": 0.16142525210069833,
+      "descreening": 0.7984786830589969,
+      "sasa_radius_nm": 0.175,
+      "surface_tension_kj_per_mol_nm2": 1.4231892701042157,
+      "charge_surface_kj_per_mol_e2": -1.1599057399935255
+    },
+    "Cl.minus": {
+      "born_radius_nm": 0.18645396352244833,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.175,
+      "surface_tension_kj_per_mol_nm2": 2.2765052483854897,
+      "charge_surface_kj_per_mol_e2": 1.9082694484994545
+    },
+    "F": {
+      "born_radius_nm": 0.20353520201106196,
+      "descreening": 0.7935855460877033,
+      "sasa_radius_nm": 0.147,
+      "surface_tension_kj_per_mol_nm2": 7.3294157342133035,
+      "charge_surface_kj_per_mol_e2": 18.767926309484025
+    },
+    "F.minus": {
+      "born_radius_nm": 0.15,
+      "descreening": 0.88,
+      "sasa_radius_nm": 0.147,
+      "surface_tension_kj_per_mol_nm2": 2.25936,
+      "charge_surface_kj_per_mol_e2": 0.0
+    },
+    "H": {
+      "born_radius_nm": 0.1199826491951566,
+      "descreening": 0.8499053127358304,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 2.259922360844722,
+      "charge_surface_kj_per_mol_e2": 0.0004100892672636415
+    },
+    "H.C": {
+      "born_radius_nm": 0.16764871653909036,
+      "descreening": 0.4520762595216004,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 11.580747170533964,
+      "charge_surface_kj_per_mol_e2": 17.85740517258478
+    },
+    "H.N": {
+      "born_radius_nm": 0.07769369204304055,
+      "descreening": 0.7867209997430276,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 0.49077814549777754,
+      "charge_surface_kj_per_mol_e2": -15.11563936017329
+    },
+    "H.O": {
+      "born_radius_nm": 0.05329489827218367,
+      "descreening": 0.7888015240252705,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 1.8108808122964586,
+      "charge_surface_kj_per_mol_e2": -3.5264800863760293
+    },
+    "H.S": {
+      "born_radius_nm": 0.11956204058545872,
+      "descreening": 0.8458364344846321,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 2.189761697702576,
+      "charge_surface_kj_per_mol_e2": -0.07914121654198053
+    },
+    "I": {
+      "born_radius_nm": 0.2096032694047877,
+      "descreening": 0.7907857607429555,
+      "sasa_radius_nm": 0.198,
+      "surface_tension_kj_per_mol_nm2": 2.134088697466458,
+      "charge_surface_kj_per_mol_e2": 2.76528414554678
+    },
+    "I.minus": {
+      "born_radius_nm": 0.23749805485171915,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.198,
+      "surface_tension_kj_per_mol_nm2": 2.3821554021197753,
+      "charge_surface_kj_per_mol_e2": 11.587916028837533
+    },
+    "N": {
+      "born_radius_nm": 0.1390752074497544,
+      "descreening": 0.877537327511748,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 1.940413527139245,
+      "charge_surface_kj_per_mol_e2": -5.404348911374627
+    },
+    "N.ar": {
+      "born_radius_nm": 0.14300712208576774,
+      "descreening": 0.7871738313236684,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 1.6691085914031014,
+      "charge_surface_kj_per_mol_e2": -7.175509001439256
+    },
+    "N.conj": {
+      "born_radius_nm": 0.16142749267372467,
+      "descreening": 0.512846222648907,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 2.3075922943190177,
+      "charge_surface_kj_per_mol_e2": 4.31832987455191
+    },
+    "N.dbl": {
+      "born_radius_nm": 0.1136099396539284,
+      "descreening": 0.7411532889916639,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 1.6628534106282293,
+      "charge_surface_kj_per_mol_e2": -6.970293469203145
+    },
+    "N.minus": {
+      "born_radius_nm": 0.1636489592618592,
+      "descreening": 1.1526594720984056,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 2.3326063748009718,
+      "charge_surface_kj_per_mol_e2": -11.001951146697637
+    },
+    "N.plus": {
+      "born_radius_nm": 0.05571490167186287,
+      "descreening": 1.011801506130988,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 1.631410727672316,
+      "charge_surface_kj_per_mol_e2": 1.8718977253217148
+    },
+    "N.sp1": {
+      "born_radius_nm": 0.16692132142808433,
+      "descreening": 0.7840611206723112,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 2.5355109683276664,
+      "charge_surface_kj_per_mol_e2": 3.9018754617669353
+    },
+    "O": {
+      "born_radius_nm": 0.15815911278196568,
+      "descreening": 0.7933112789894815,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.1629955145504174,
+      "charge_surface_kj_per_mol_e2": -2.43873333959109
+    },
+    "O.dbl": {
+      "born_radius_nm": 0.1414398373023045,
+      "descreening": 0.7636294760875504,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.2770738396838768,
+      "charge_surface_kj_per_mol_e2": 6.34506757639962
+    },
+    "O.minus": {
+      "born_radius_nm": 0.12819856183172312,
+      "descreening": 0.8228120578432182,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.6505706978131256,
+      "charge_surface_kj_per_mol_e2": 7.896251517379522
+    },
+    "O.oh": {
+      "born_radius_nm": 0.1446783107657974,
+      "descreening": 0.9098926235207826,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 3.4030319298362444,
+      "charge_surface_kj_per_mol_e2": 24.160675047800137
+    },
+    "P": {
+      "born_radius_nm": 0.17508723061646592,
+      "descreening": 0.7827118140961061,
+      "sasa_radius_nm": 0.18,
+      "surface_tension_kj_per_mol_nm2": 2.263704782249234,
+      "charge_surface_kj_per_mol_e2": 0.05262182879378004
+    },
+    "S": {
+      "born_radius_nm": 0.14646506742371387,
+      "descreening": 0.754220099118367,
+      "sasa_radius_nm": 0.18,
+      "surface_tension_kj_per_mol_nm2": 1.383407546834471,
+      "charge_surface_kj_per_mol_e2": -0.0904255508913725
+    },
+    "S.minus": {
+      "born_radius_nm": 0.15096661611449455,
+      "descreening": 0.9384466611950114,
+      "sasa_radius_nm": 0.18,
+      "surface_tension_kj_per_mol_nm2": 2.3681411098860727,
+      "charge_surface_kj_per_mol_e2": -4.882551449527216
+    },
+    "H.N.plus": {
+      "born_radius_nm": 0.11883044865884201,
+      "descreening": 0.7411857322314522,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": -0.5192558549992614,
+      "charge_surface_kj_per_mol_e2": 17.46645699512772
+    },
+    "H.N.minus": {
+      "born_radius_nm": 0.07638550913243028,
+      "descreening": 0.7767970139394497,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 0.2074113817808716,
+      "charge_surface_kj_per_mol_e2": -17.643576639408504
+    },
+    "H.C.minus": {
+      "born_radius_nm": 0.19868715586632352,
+      "descreening": 0.3373382146044125,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 8.273112444180006,
+      "charge_surface_kj_per_mol_e2": 16.855599662411358
+    },
+    "C.minus": {
+      "born_radius_nm": 0.15283366909254037,
+      "descreening": 0.5167650219278691,
+      "sasa_radius_nm": 0.17,
+      "surface_tension_kj_per_mol_nm2": 2.8280059967697113,
+      "charge_surface_kj_per_mol_e2": 21.049858429477844
+    },
+    "O.plus": {
+      "born_radius_nm": 0.052480155941568324,
+      "descreening": 3.39386729770669,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": -0.6396610615175851,
+      "charge_surface_kj_per_mol_e2": -41.57382756011452
+    },
+    "H.O.plus": {
+      "born_radius_nm": 0.07198489694225768,
+      "descreening": 1.064569926072653,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": -0.06214008936883619,
+      "charge_surface_kj_per_mol_e2": 6.849594616770405
+    },
+    "O.minus.loc": {
+      "born_radius_nm": 0.1040235594191111,
+      "descreening": 0.807479299764271,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.96375160329278,
+      "charge_surface_kj_per_mol_e2": 7.896251517379522
+    },
+    "O.minus.zw": {
+      "born_radius_nm": 0.15658108331181547,
+      "descreening": 0.3061301399939339,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 16.05136168694494,
+      "charge_surface_kj_per_mol_e2": 7.896251517379522
+    },
+    "N.minus.am": {
+      "born_radius_nm": 0.14588615993244664,
+      "descreening": 1.0843311503222186,
+      "sasa_radius_nm": 0.155,
+      "surface_tension_kj_per_mol_nm2": 2.260640446314571,
+      "charge_surface_kj_per_mol_e2": -12.105468043066521
+    },
+    "H.N.minus.am": {
+      "born_radius_nm": 0.07637007486369941,
+      "descreening": 0.7764585298070505,
+      "sasa_radius_nm": 0.12,
+      "surface_tension_kj_per_mol_nm2": 0.19943261222359682,
+      "charge_surface_kj_per_mol_e2": -17.74441515593518
+    },
+    "O.dbl.am": {
+      "born_radius_nm": 0.11912870440784554,
+      "descreening": 0.7596012842534621,
+      "sasa_radius_nm": 0.152,
+      "surface_tension_kj_per_mol_nm2": 2.1469803450025426,
+      "charge_surface_kj_per_mol_e2": 3.067380120486554
+    }
+  }
+}

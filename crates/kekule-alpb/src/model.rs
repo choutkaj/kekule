@@ -21,7 +21,7 @@ pub(crate) const CHARGE_SURFACE: usize = 3;
 pub(crate) const SHIFT: usize = 4;
 
 /// The Coulomb constant `1/(4 pi eps_0)`, kJ/mol nm e^-2.
-const COULOMB: f64 = 138.935_457_644_381_98;
+pub(crate) const COULOMB: f64 = 138.935_457_644_381_98;
 
 /// The solvation model of one solute, in nm, kJ/mol and e.
 #[derive(Debug, Clone)]

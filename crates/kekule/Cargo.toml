@@ -8,8 +8,9 @@ homepage.workspace = true
 documentation = "https://docs.rs/kekule"
 # The package also ships RDKit-derived code (BSD-3-Clause, LICENSE-RDKit),
 # the OpenMM TIP3P water box (MIT, src/build/solvent/data/LICENSE-OPENMM), and
-# cheq's QEq parameters (MIT, src/charges/qeq/LICENSE-CHEQ).
-license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND MIT"
+# the EEQ parameters of tad-multicharge and covalent radii of tad-mctc
+# (Apache-2.0, src/charges/eeq_graph/parameters.rs).
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND MIT AND Apache-2.0"
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true

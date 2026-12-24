@@ -231,47 +231,40 @@ impl fmt::Display for AtomList<'_> {
     }
 }
 
-/// Why QEq charges cannot be computed.
+/// Why EEQ-graph charges cannot be computed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum QeqError {
-    /// The QEq parameter table, hydrogen to lawrencium, lacks the atoms'
+pub enum EeqGraphError {
+    /// The parameter table, hydrogen to lawrencium, lacks the atoms'
     /// elements.
     Unparameterized {
         /// The atoms, in ID order.
         atoms: Box<[AtomId]>,
     },
-    /// Atoms have implicit hydrogens. The [`Qeq`](super::Qeq) model charges
-    /// every hydrogen as an atom with a position; add them with
-    /// [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens)
-    /// or, with coordinates, [`structure::placement`](crate::structure::placement).
+    /// Atoms have implicit hydrogens. The [`EeqGraph`](super::EeqGraph) model
+    /// charges every hydrogen as an atom of the topology; add them with
+    /// [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens).
     ImplicitHydrogens {
         /// The atoms, in ID order.
         atoms: Box<[AtomId]>,
     },
-    /// The instance's QEq energy has no minimum at its coordinates. Only a
-    /// molecule with hydrogens can fail so, when one of them draws charge
-    /// without limit: an alkali hydride, a molecule whose hydrogens clash
-    /// with other atoms, or some large polyanions such as RNA.
-    NoEquilibrium {
-        /// The instance.
-        instance: MoleculeInstanceId,
-    },
+    /// The molecule's energy has no minimum. Only a crowded graph can fail
+    /// so, such as that of a large metal oxide cluster, whose shortest paths
+    /// are unlike distances in space.
+    NoMinimum,
 }
 
-impl fmt::Display for QeqError {
+impl fmt::Display for EeqGraphError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unparameterized { atoms } => {
                 let verb = if atoms.len() == 1 { "has" } else { "have" };
-                write!(f, "{} {verb} no QEq parameters.", AtomList(atoms))
+                write!(f, "{} {verb} no EEQ parameters.", AtomList(atoms))
             }
             Self::ImplicitHydrogens { atoms } => write_implicit_hydrogens(f, atoms),
-            Self::NoEquilibrium { instance } => {
-                write!(f, "The atoms of {instance} have no equilibrium charges.")
-            }
+            Self::NoMinimum => f.write_str("The molecule has no equilibrium charges."),
         }
     }
 }
 
-impl std::error::Error for QeqError {}
+impl std::error::Error for EeqGraphError {}

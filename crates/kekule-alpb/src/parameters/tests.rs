@@ -1,12 +1,13 @@
 use super::{fallbacks, AlpbParameters};
 
 #[test]
-fn the_shipped_set_covers_its_elements() {
-    let set = AlpbParameters::ash();
-    for element in ["H", "C", "N", "O", "F", "P", "S", "Cl", "Br", "I"] {
-        assert!(set.resolve(element).is_some(), "{element}");
+fn the_shipped_sets_cover_their_elements() {
+    for set in [AlpbParameters::ash(), AlpbParameters::eeq_graph()] {
+        for element in ["H", "C", "N", "O", "F", "P", "S", "Cl", "Br", "I"] {
+            assert!(set.resolve(element).is_some(), "{set:?} {element}");
+        }
+        assert!(set.resolve("Si").is_none(), "{set:?}");
     }
-    assert!(set.resolve("Si").is_none());
 }
 
 #[test]

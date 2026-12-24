@@ -102,7 +102,7 @@ An isolated sphere with `P = 0.31` and `w = 0.03` has the area 1.20989016275.
   where a branch of `g_ij` or of the switch begins.
 - The energy does not change under translation or a permutation of atoms.
   The electrostatic terms do not change under rotation either. The surface term
-  does slightly, because the grid keeps its orientation: for the shipped set
+  does slightly, because the grid keeps its orientation: for the Ash set
   and molecules of 12 to 32 atoms, by less than 0.05 kJ/mol (standard deviation).
 - `E_shift` is added once per solute. It cancels between conformations, but not
   between a complex and its parts.
@@ -227,8 +227,10 @@ molecular distances.
 
 ## Reference values
 
-`golden.json` holds molecules and ions that use every entry of the shipped set that
-a fit has changed, each with its graph, charges and one geometry, and the types, energies and
-gradient that the PyTorch implementation gives with the shipped set. The Rust
+`golden.json` holds molecules and ions that use every entry of the shipped sets that
+a fit has changed, each with its graph, Ash charges and one geometry, and the types,
+energies and gradient that the PyTorch implementation gives with the Ash set.
+`golden-eeq-graph.json` holds, for the same molecules, the EEQ-graph charges and the
+energies and gradient with the EEQ-graph set. The Rust
 implementation must reproduce the types exactly, and the energies and the gradient
 to a relative difference of 1e-10 (absolute below 1).

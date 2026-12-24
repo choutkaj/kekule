@@ -556,14 +556,14 @@ the main branch migrates by the table under "From the SampleSet API".
   RDKit. The model rejects implicit hydrogens. As in RDKit, an atom that formal-charge sharing reaches twice
   breaks charge conservation, which `assign` reports as `ChargeError::Sum`.
   `LICENSE-RDKit` credits the port.
-- `charges::Qeq` (`kekule.qeq`): the charge equilibration of Rappé and
-  Goddard, the model the UFF paper pairs with that force field. It reads
-  coordinates, so `assign_for_structure` runs it, and covers hydrogen to
-  lawrencium with the parameters and conventions of cheq 0.5.1 (MIT, credited
-  in `LICENSE-CHEQ`), whose published charges it reproduces. Each instance is
-  equilibrated on its own, in vacuum, to its formal charge. `QeqError` names
-  atoms without parameters, atoms with implicit hydrogens, and an instance
-  whose energy has no minimum, such as an alkali hydride.
+- `charges::EeqGraph` (`kekule.eeq_graph`): electronegativity equilibration
+  over the bond graph for hydrogen to lawrencium. It takes the equations and
+  the published parameters of the EEQ model of Caldeweyher et al. (2019), with
+  shortest-path lengths for distances and the number of neighbours for the
+  coordination number, so it needs no coordinates, and resonance forms do not
+  matter. `EeqGraphError` names atoms without parameters, atoms with implicit
+  hydrogens, and a molecule whose energy has no minimum, as a large metal
+  oxide cluster's.
 - The `kekule-nagl` crate: native OpenFF NAGL charges, moved out of
   `kekule-openff`. `NaglModel` (`load`, `ash` with the default `ash`
   feature, `identity`, `elements`, `supports_element`, `assign_charges`)
@@ -589,21 +589,28 @@ the main branch migrates by the table under "From the SampleSet API".
 - `kekule-mm`: `MmSystem::with_electrostatics(charges)` adds vacuum Coulomb
   electrostatics to a system built without charges, keeping its exclusions
   and scaled pairs; `MmSystemError::ElectrostaticsPresent` refuses a system
-  that has charges. UFF with, for example, QEq or Gasteiger charges is then the
+  that has charges. UFF with, for example, EEQ-graph or Gasteiger charges is then the
   caller's choice, validated against no reference: RDKit's UFF has no
   electrostatics.
 - The `kekule-alpb` crate: the ALPB implicit-water model as a `Potential` to add
   to a force field in a `Sum`. `AlpbPotential::new(&charges, &parameters,
   options)` takes checked `kekule::charges::PartialCharges` and types atoms from
   the molecular graph; `evaluate_components` gives each component's gradient.
-  `AlpbParameters::ash()` is fitted for the charges of the Ash NAGL model, and
-  `from_json` reads a set fitted for another one. Charges of another model than
+  `AlpbParameters::ash()` is fitted for the charges of the Ash NAGL model,
+  `eeq_graph()`, less accurate, for those of `EeqGraph`, and `from_json` reads a
+  set fitted for another one. Charges of another model than
   the parameters' are an `AlpbError::ChargeModel`, unless
   `AlpbOptions::with_any_charge_model` accepts them. The check compares the
   parameters' `charge_model` with the origin's `model_id`, or its model name
-  without one, so the crate does not depend on `kekule-nagl`. The parameter set
-  is licensed
+  without one, so the crate does not depend on `kekule-nagl`. The parameter sets
+  are licensed
   CC BY-SA 4.0; `AlpbParameters::license` gives its notice.
+- `kekule-alpb`: `GbsaPotential::new(&charges)`, plain OBC2 GBSA with the ACE
+  surface term, as OpenMM evaluates it, for elements and charge models that no
+  ALPB set covers. It takes charges of any model and every element up to
+  einsteinium but promethium. Elements without an mbondi2 radius have Bondi's or
+  Alvarez's, and `approximated_atoms` lists their atoms. It is approximate;
+  ALPB stays the better choice for the molecules its sets cover.
 - `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in
   other crates, such as implicit solvent models.

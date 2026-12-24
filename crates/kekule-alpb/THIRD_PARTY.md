@@ -3,16 +3,16 @@
 The Rust code is licensed under MIT OR Apache-2.0. Bundled materials keep their
 own licenses; the license of the code does not relicense them.
 
-## Parameter set: CC BY-SA 4.0
+## Parameter sets: CC BY-SA 4.0
 
-`data/parameters/ash.json` is licensed under the
+`data/parameters/ash.json` and `data/parameters/eeq-graph.json` are licensed under the
 [Creative Commons Attribution-ShareAlike 4.0 International License](https://creativecommons.org/licenses/by-sa/4.0/),
-because it is fitted to data under that license. The `.license` file beside it
+because they are fitted to data under that license. The `.license` file beside each
 names the data and their authors. Keep it when redistributing the set;
-`AlpbParameters::license` returns its text to programs. The set contains fitted
+`AlpbParameters::license` returns its text to programs. The sets contain fitted
 numbers only, none of the data.
 
-It is fitted with the PyTorch implementation of the same model in the `alpb-ff`
+They are fitted with the PyTorch implementation of the same model in the `alpb-ff`
 repository, which also holds the protocol, the data splits and the report.
 
 ## Model
@@ -31,6 +31,15 @@ The model is implemented from its publications:
 
 No code or parameter table comes from xtb or tblite, which are LGPL-3.0.
 
+The unfitted GBSA model, `GbsaPotential`, takes from publications:
+
+- Born radii: OBC-II of the Onufriev, Bashford and Case paper above, with its mbondi2 radii.
+- Kernel: W. C. Still, A. Tempczyk, R. C. Hawley, T. Hendrickson, J. Am. Chem. Soc. 112,
+  6127 (1990).
+- ACE surface term: M. Schaefer, C. Bartels, M. Karplus, J. Mol. Biol. 284, 835 (1998).
+- Screening factors: Hawkins, Cramer and Truhlar, with the values that Amber and OpenMM use.
+- Radii of other elements: Bondi and Alvarez, from `kekule`.
+
 ## Quadrature grid
 
 `data/lebedev/194.txt` is a rule of V. I. Lebedev and D. N. Laikov, Dokl. Math.
@@ -40,8 +49,11 @@ No code or parameter table comes from xtb or tblite, which are LGPL-3.0.
 
 `tests/fixtures/golden.json`, which is not part of the published crate, holds 44
 molecules with one geometry and Ash charges, and the atom types, energies and
-gradients that the PyTorch implementation gives for them. Nothing in it is an
-experimental value. The molecules and geometries, converted to nm, come from:
+gradients that the PyTorch implementation gives for them. `tests/fixtures/golden-eeq-graph.json`
+holds the EEQ-graph charges of the same molecules with their energies and gradients. Nothing in
+either is an
+experimental value. `tests/fixtures/golden-gbsa.json` holds energies and gradients of OpenMM's OBC2
+model for them, computed with `tools/gbsa-reference/generate.py`. The molecules and geometries, converted to nm, come from:
 
 | Molecules | Source | License |
 | --- | --- | --- |
