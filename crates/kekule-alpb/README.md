@@ -47,8 +47,9 @@ P, S, Cl, Br and I. Free energies of large lipophilic molecules are too positive
 conformer populations or proteins.
 
 [MODEL.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-alpb/MODEL.md)
-specifies the equations, the atom types and the file format. The `alpb-ff`
-repository holds the fit, the validation protocol and the full report.
+specifies the equations, the atom types and the file format. The
+[`alpb-ff`](https://github.com/choutkaj/alpb-ff) repository holds the fit, the
+validation protocol and the full report.
 
 The crate is pure Rust. The code is MIT OR Apache-2.0. The parameter set in
 `data/parameters` is CC BY-SA 4.0, because it is fitted to data under that license;
