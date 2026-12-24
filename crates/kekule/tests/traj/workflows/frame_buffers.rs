@@ -12,7 +12,7 @@ use std::sync::Arc;
 use kekule::math::Point3;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
-    DenseArrayError, Geometry, GeometryError, GeometryIndex, Place, Positions, StructureKind,
+    DenseArrayError, Geometry, GeometryError, GeometryIndex, OrderPlace, Positions, StructureKind,
     StructureSetError,
 };
 use kekule::traj::io::xyz::{XyzReadOptions, XyzReader};
@@ -51,7 +51,7 @@ fn decoded_frames_leave_and_return_to_a_buffer_without_copying() {
     let (geometry, place) = buffer.into_geometry();
     assert_eq!(
         place,
-        Place::Time {
+        OrderPlace::Time {
             time: None,
             step: None
         }
@@ -63,7 +63,7 @@ fn decoded_frames_leave_and_return_to_a_buffer_without_copying() {
     assert!(matches!(
         view.kind(),
         StructureKind::InSet(context)
-            if matches!(context.place(), Some(Place::Time { .. }))
+            if matches!(context.place(), Some(OrderPlace::Time { .. }))
     ));
     assert!((view.positions().values().value()[1].x - 0.3).abs() < 1.0e-12);
 

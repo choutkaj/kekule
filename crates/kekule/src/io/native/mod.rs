@@ -32,14 +32,14 @@ pub(crate) use inspect::inspect_native;
 pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
 
 /// The file name extension of a file in the native format, without its dot.
-/// Readers identify the format by [`NATIVE_MAGIC`], not by the name.
+/// Readers identify the format by its first bytes, not by the name.
 pub const NATIVE_FILE_EXTENSION: &str = "kekule";
 
 /// The eight bytes every native input starts with.
 ///
 /// The non-ASCII first byte and the CR LF, EOF, and LF bytes detect
 /// text-mode transfer damage, as in PNG.
-pub const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
+pub(crate) const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The magic of the pre-release native format, which is no longer read.
 const PRE_RELEASE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];

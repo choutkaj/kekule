@@ -906,7 +906,7 @@ fn a_set_without_order_steps_joins_by_its_step_column() {
         StructureSet::from_geometries(Arc::clone(&topology), [geometry(), geometry()]).unwrap();
     assert_eq!(
         set.join_frames(&bias_table(3)).unwrap_err(),
-        StructureSetError::Missing(kekule::structure::Requirement::Steps)
+        StructureSetError::Missing(kekule::structure::SetRequirement::Steps)
     );
     set.columns_mut()
         .insert(

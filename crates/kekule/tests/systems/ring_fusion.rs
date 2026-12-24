@@ -111,7 +111,7 @@ fn rings_and_aromatic_atoms(structure: &Structure) -> (Vec<usize>, usize) {
         .unwrap()
         .rings()
         .iter()
-        .map(|ring| ring.atoms.len())
+        .map(|ring| ring.atoms().len())
         .collect::<Vec<_>>();
     sizes.sort_unstable();
     let aromaticity = molecule.perception().aromaticity().unwrap();

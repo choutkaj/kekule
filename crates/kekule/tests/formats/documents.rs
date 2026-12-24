@@ -3,6 +3,7 @@ use kekule::diagnostics::{
     DiagnosticKind, Format, FormatErrorDetail, FormatStage, SourceLocation, UnsupportedContent,
 };
 use kekule::math::Point3;
+use kekule::properties::PropertyKey;
 use kekule::{
     molecule::{Element, Molecule},
     perception::Perception,
@@ -850,175 +851,6 @@ fn molfile_rejects_content_after_m_end_that_is_not_a_data_item() {
     }
 }
 
-#[test]
-fn molfile_documents_expose_decoded_atoms_bonds_and_stereo_groups() {
-    use molfile::{
-        MolfileAtomParity as Parity, MolfileBondOrder as Order, MolfileBondStereo as Stereo,
-        MolfileRadical as Radical,
-    };
-    type AtomFields = (
-        String,
-        [f64; 3],
-        i32,
-        Option<u16>,
-        Option<Radical>,
-        Option<u8>,
-        Option<u32>,
-        Option<Parity>,
-        usize,
-    );
-    fn atoms(document: &molfile::MolfileDocument) -> Vec<AtomFields> {
-        document
-            .atoms()
-            .iter()
-            .map(|atom| {
-                let position = atom.position();
-                (
-                    atom.symbol().to_owned(),
-                    [position.x, position.y, position.z],
-                    atom.formal_charge(),
-                    atom.isotope(),
-                    atom.radical(),
-                    atom.valence(),
-                    atom.atom_map(),
-                    atom.parity(),
-                    atom.location().line(),
-                )
-            })
-            .collect()
-    }
-    fn bonds(
-        document: &molfile::MolfileDocument,
-    ) -> Vec<([usize; 2], Order, Option<Stereo>, usize)> {
-        document
-            .bonds()
-            .iter()
-            .map(|bond| {
-                (
-                    bond.atoms(),
-                    bond.order(),
-                    bond.stereo(),
-                    bond.location().line(),
-                )
-            })
-            .collect()
-    }
-
-    // Codes decoded per the BIOVIA CTfile Formats specification (2020):
-    // charge code 3 is +1 and 4 a doublet radical.
-    let v2000 = molfile::parse_str(
-        "typed\nkekule\n\n  3  2  0  0  1  0            999 V2000\n    0.0000    0.0000    0.0000 N   0  3  0  0  0  0  0  0  0  0  0  0\n    1.5000    0.0000    0.0000 C   0  0  0  0  0  4  0  0  0  7  0  0\n    2.0000    1.0000    0.0000 O   0  4  0  0  0  0  0  0  0  0  0  0\n  1  2  1  1  0  0  0\n  2  3  2  0  0  0  0\nM  ISO  1   1  15\nM  END\n",
-        Default::default(),
-    )
-    .unwrap();
-    assert_eq!(v2000.version(), molfile::MolfileVersion::V2000);
-    assert_eq!(v2000.header().title(), "typed");
-    assert!(v2000.chiral_flag());
-    let expected: [AtomFields; 3] = [
-        (
-            "N".to_owned(),
-            [0.0, 0.0, 0.0],
-            1,
-            Some(15),
-            None,
-            None,
-            None,
-            None,
-            5,
-        ),
-        (
-            "C".to_owned(),
-            [1.5, 0.0, 0.0],
-            0,
-            None,
-            None,
-            Some(4),
-            Some(7),
-            None,
-            6,
-        ),
-        (
-            "O".to_owned(),
-            [2.0, 1.0, 0.0],
-            0,
-            None,
-            Some(Radical::Doublet),
-            None,
-            None,
-            None,
-            7,
-        ),
-    ];
-    assert_eq!(atoms(&v2000), expected);
-    assert_eq!(
-        bonds(&v2000),
-        [
-            ([0, 1], Order::Single, Some(Stereo::Up), 8),
-            ([1, 2], Order::Double, None, 9),
-        ]
-    );
-    assert!(v2000.stereo_groups().is_empty());
-    assert!(v2000.unsupported().is_empty());
-
-    // A continued logical line is located at its first physical line.
-    let v3000 = molfile::parse_str(
-        "typed\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 3 2 0 0 1\nM  V30 BEGIN ATOM\nM  V30 1 C 0 0 0 0 CFG=2 MASS=13\nM  V30 2 N 1.5 0 0 3 CHG=1 -\nM  V30 VAL=4\nM  V30 3 O -1 0.5 0 0 RAD=2\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2 CFG=3\nM  V30 2 1 1 3\nM  V30 END BOND\nM  V30 BEGIN COLLECTION\nM  V30 MDLV30/STERAC2 ATOMS=(1 1)\nM  V30 END COLLECTION\nM  V30 END CTAB\nM  END\n",
-        Default::default(),
-    )
-    .unwrap();
-    assert_eq!(v3000.version(), molfile::MolfileVersion::V3000);
-    assert!(v3000.chiral_flag());
-    let expected: [AtomFields; 3] = [
-        (
-            "C".to_owned(),
-            [0.0, 0.0, 0.0],
-            0,
-            Some(13),
-            None,
-            None,
-            None,
-            Some(Parity::Even),
-            8,
-        ),
-        (
-            "N".to_owned(),
-            [1.5, 0.0, 0.0],
-            1,
-            None,
-            None,
-            Some(4),
-            Some(3),
-            None,
-            9,
-        ),
-        (
-            "O".to_owned(),
-            [-1.0, 0.5, 0.0],
-            0,
-            None,
-            Some(Radical::Doublet),
-            None,
-            None,
-            None,
-            11,
-        ),
-    ];
-    assert_eq!(atoms(&v3000), expected);
-    assert_eq!(
-        bonds(&v3000),
-        [
-            ([0, 1], Order::Single, Some(Stereo::Down), 14),
-            ([0, 2], Order::Single, None, 15),
-        ]
-    );
-    let [group] = v3000.stereo_groups() else {
-        panic!("one stereo group");
-    };
-    assert_eq!(group.kind(), molfile::MolfileStereoGroupKind::And(2));
-    assert_eq!(group.atoms(), [0]);
-    assert_eq!(group.location(), SourceLocation::at_line(18));
-}
-
 fn carbon_record(title: &str) -> String {
     format!(
         "{title}\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n$$$$\n"
@@ -1118,14 +950,6 @@ fn sdf_and_molfile_locations_count_lines_of_the_original_input() {
         let record = &document.records()[1];
         assert_eq!(record.location(), SourceLocation::at_line(8));
         assert_eq!(
-            record.molfile().atoms()[1].location(),
-            SourceLocation::at_line(13)
-        );
-        assert_eq!(
-            record.molfile().bonds()[0].location(),
-            SourceLocation::at_line(14)
-        );
-        assert_eq!(
             record.data_fields()[0].location(),
             Some(SourceLocation::at_line(16))
         );
@@ -1194,4 +1018,71 @@ fn format_readers_match_string_parsing_and_enforce_limits() {
             Some(SourceLocation::at_line(1))
         )
     );
+}
+
+#[test]
+fn molfile_documents_keep_the_three_header_lines() {
+    let program = "  kekule  01012600003D";
+    let text = format!(
+        "water\n{program}\nfrom a drawing\n  0  0  0  0  0  0            999 V2000\nM  END\n"
+    );
+    for text in [text.clone(), text.replace('\n', "\r\n")] {
+        let document = molfile::parse_str(&text, Default::default()).unwrap();
+        assert_eq!(document.title(), "water");
+        assert_eq!(document.program(), program);
+        assert_eq!(document.program().get(20..22), Some("3D"));
+        assert_eq!(document.comment(), "from a drawing");
+    }
+    let blank = "\n\n\n  0  0  0  0  0  0            999 V2000\nM  END\n";
+    let document = molfile::parse_str(blank, Default::default()).unwrap();
+    assert_eq!(
+        [document.title(), document.program(), document.comment()],
+        [""; 3]
+    );
+}
+
+#[test]
+fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
+    let molfile_text = "Header title\nprogram line\ncomment line\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nX  UNSUPPORTED\nM  END\n";
+    let document =
+        molfile::parse_str(molfile_text, Default::default()).expect("Molfile document parses");
+    assert_eq!(document.title(), "Header title");
+    let unsupported = [molfile::MolfileUnsupported::new(
+        molfile::MolfileUnsupportedContent::Record("X".to_owned()),
+        SourceLocation::at_line(6),
+    )];
+    assert_eq!(document.unsupported(), unsupported);
+    let report =
+        molfile::MolfileInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
+    let interpretation = document.interpret(report).expect("Molfile interprets");
+    assert_eq!(interpretation.reports().len(), 1);
+    let molecule = interpretation.molecules().next().unwrap();
+    assert!(molecule
+        .properties()
+        .owner()
+        .get(&PropertyKey::new("sdf.title").unwrap())
+        .is_none());
+    assert_eq!(interpretation.reports()[0].atom_mappings().len(), 1);
+    assert_eq!(interpretation.omitted(), unsupported);
+
+    let sdf_text = format!("{molfile_text}>  <FIELD>\nvalue\n\n$$$$\n");
+    let document = sdf::parse_str(&sdf_text, Default::default()).expect("SDF parses");
+    let field = &document.records()[0].data_fields()[0];
+    assert_eq!(field.value(), "value");
+    assert_eq!(field.location(), Some(SourceLocation::at_line(8)));
+    let record = document.records()[0]
+        .interpret(report)
+        .expect("SDF interprets");
+    assert_eq!(record.title(), "Header title");
+    assert_eq!(record.data_fields()[0].name(), "FIELD");
+    assert_eq!(record.molecules().count(), 1);
+    assert!(record
+        .molecules()
+        .next()
+        .unwrap()
+        .properties()
+        .owner()
+        .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
+        .is_none());
+    assert_eq!(record.report().omitted(), unsupported);
 }

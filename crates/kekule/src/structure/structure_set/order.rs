@@ -147,7 +147,7 @@ impl TimeAxis {
 /// is inserted into an ordered set, and what its view reports.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
-pub enum Place {
+pub enum OrderPlace {
     /// A place on a time order: the geometry's time and MD step, each present
     /// exactly when the axis has that column.
     Time {
@@ -195,15 +195,15 @@ impl Order {
     }
 
     /// The place of geometry `index`, which must be in its set.
-    pub(crate) fn place(&self, index: usize) -> Place {
+    pub(crate) fn place(&self, index: usize) -> OrderPlace {
         match self {
-            Self::Time(axis) => Place::Time {
+            Self::Time(axis) => OrderPlace::Time {
                 time: axis.time(index),
                 step: axis.step(index),
             },
-            Self::Step(steps) => Place::Step(steps[index]),
+            Self::Step(steps) => OrderPlace::Step(steps[index]),
             Self::Coordinate { unit, values } => {
-                Place::Coordinate(Quantity::new(values[index], *unit))
+                OrderPlace::Coordinate(Quantity::new(values[index], *unit))
             }
         }
     }
@@ -211,14 +211,14 @@ impl Order {
     /// Checks `place` for geometry `geometry` of this order and converts it.
     pub(crate) fn check(
         &self,
-        place: Option<Place>,
+        place: Option<OrderPlace>,
         geometry: usize,
     ) -> Result<Stored, StructureSetError> {
         match (self, place) {
             (Self::Time(axis), None) if axis.times.is_none() && axis.steps.is_none() => {
                 Ok(Stored::Time(None, None))
             }
-            (Self::Time(axis), Some(Place::Time { time, step })) => {
+            (Self::Time(axis), Some(OrderPlace::Time { time, step })) => {
                 let time = match (axis.times.is_some(), time) {
                     (true, Some(time)) => {
                         let time = time.value_in(CANONICAL_TIME_UNIT)?;
@@ -239,8 +239,8 @@ impl Order {
                 };
                 Ok(Stored::Time(time, step))
             }
-            (Self::Step(_), Some(Place::Step(step))) => Ok(Stored::Step(step)),
-            (Self::Coordinate { unit, .. }, Some(Place::Coordinate(coordinate))) => {
+            (Self::Step(_), Some(OrderPlace::Step(step))) => Ok(Stored::Step(step)),
+            (Self::Coordinate { unit, .. }, Some(OrderPlace::Coordinate(coordinate))) => {
                 let value = coordinate.value_in(*unit)?;
                 if !value.is_finite() {
                     return Err(StructureSetError::NonFiniteOrderValue { geometry });

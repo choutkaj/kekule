@@ -4,7 +4,7 @@ use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use crate::structure::{Forces, Geometry, Place, Positions, Velocities};
+use crate::structure::{Forces, Geometry, OrderPlace, Positions, Velocities};
 use crate::topology::TopologyBuilder;
 use crate::traj::TrajectoryIoErrorKind;
 use crate::units::{Quantity, NANOMETER, PICOSECOND};
@@ -139,7 +139,7 @@ fn annotated() -> StructureSet {
                 PropertyColumn::Int(vec![Some(1), None, Some(3)]),
             )
             .unwrap();
-        let place = Place::Time {
+        let place = OrderPlace::Time {
             time: Some(Quantity::new(index as f64 * 0.5, PICOSECOND)),
             step: Some(index * 10),
         };
@@ -157,14 +157,14 @@ fn annotated() -> StructureSet {
 }
 
 /// The buffered frame's geometry and place.
-fn buffered(buffer: &FrameBuffer) -> (Geometry, Place) {
+fn buffered(buffer: &FrameBuffer) -> (Geometry, OrderPlace) {
     let frame = buffer.frame_view();
     (frame.payload().clone(), frame.place())
 }
 
 /// Geometry `index` of `set` with its place, carrying its row's cells as a
 /// frame read from the set does.
-fn stored(set: &StructureSet, index: usize) -> (Geometry, Place) {
+fn stored(set: &StructureSet, index: usize) -> (Geometry, OrderPlace) {
     let geometry = set.get(index).unwrap();
     (
         geometry.payload().clone().with_row(geometry.row()),

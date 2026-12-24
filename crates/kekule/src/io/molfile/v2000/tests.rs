@@ -42,48 +42,6 @@ fn v2000_touching_coordinates_preserve_precision_and_atom_fields() {
 }
 
 #[test]
-fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
-    let molfile_text = "Header title\nprogram line\ncomment line\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nX  UNSUPPORTED\nM  END\n";
-    let document =
-        molfile::parse_str(molfile_text, Default::default()).expect("Molfile document parses");
-    assert_eq!(document.header().title(), "Header title");
-    let unsupported = [molfile::MolfileUnsupported::new(
-        molfile::MolfileUnsupportedContent::Record("X".to_owned()),
-        SourceLocation::at_line(6),
-    )];
-    assert_eq!(document.unsupported(), unsupported);
-    let report =
-        molfile::MolfileInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
-    let interpretation = document.interpret(report).expect("Molfile interprets");
-    let molecule = interpretation.molecule();
-    assert!(molecule
-        .properties()
-        .owner()
-        .get(&PropertyKey::new("sdf.title").unwrap())
-        .is_none());
-    assert_eq!(interpretation.report().atom_mappings().len(), 1);
-    assert_eq!(interpretation.omitted(), unsupported);
-
-    let sdf_text = format!("{molfile_text}>  <FIELD>\nvalue\n\n$$$$\n");
-    let document = sdf::parse_str(&sdf_text, Default::default()).expect("SDF parses");
-    let field = &document.records()[0].data_fields()[0];
-    assert_eq!(field.value(), "value");
-    assert_eq!(field.location(), Some(SourceLocation::at_line(8)));
-    let record = document.records()[0]
-        .interpret(report)
-        .expect("SDF interprets");
-    assert_eq!(record.title(), "Header title");
-    assert_eq!(record.data_fields()[0].name(), "FIELD");
-    assert!(record
-        .molecule()
-        .properties()
-        .owner()
-        .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
-        .is_none());
-    assert_eq!(record.report().omitted(), unsupported);
-}
-
-#[test]
 fn molfile_document_reports_nonempty_content_after_m_end_as_unsupported() {
     let input = "Header title\nprogram line\ncomment line\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\ntrailing content\n";
     let document = molfile::parse_str(input, Default::default()).expect("Molfile document parses");
@@ -993,7 +951,7 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
         .unwrap()
         .0;
         let document = molfile::parse_str(&written, Default::default()).unwrap();
-        assert_eq!(document.atoms()[0].atom_map(), Some(atom_map), "{written}");
+        assert_eq!(document.atoms()[0].atom_map, Some(atom_map), "{written}");
         let reread = document.interpret(Default::default()).unwrap();
         let (_, atom) = reread.molecules().next().unwrap().atoms().next().unwrap();
         assert_eq!(atom.atom_map, NonZeroU32::new(atom_map));

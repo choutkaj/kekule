@@ -183,12 +183,12 @@ pub enum Cut {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dendrogram {
     members: usize,
-    merges: Vec<Merge>,
+    merges: Vec<DendrogramMerge>,
 }
 
 /// One merge of two clusters in a [`Dendrogram`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Merge {
+pub struct DendrogramMerge {
     clusters: [usize; 2],
     height: f64,
     size: usize,
@@ -196,7 +196,7 @@ pub struct Merge {
     members: [usize; 2],
 }
 
-impl Merge {
+impl DendrogramMerge {
     /// The two merged clusters, lower number first.
     pub const fn clusters(&self) -> [usize; 2] {
         self.clusters
@@ -220,7 +220,7 @@ impl Dendrogram {
     }
 
     /// Every merge, in nondecreasing height.
-    pub fn merges(&self) -> &[Merge] {
+    pub fn merges(&self) -> &[DendrogramMerge] {
         &self.merges
     }
 
@@ -328,7 +328,7 @@ impl Dendrogram {
                 let root = sets.union(a, b);
                 cluster[root] = members + index;
                 size[root] = size[a] + size[b];
-                Merge {
+                DendrogramMerge {
                     clusters,
                     height,
                     size: size[root],

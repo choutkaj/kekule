@@ -642,7 +642,7 @@ nothing else records the ensemble.
 A geometry is shared through `Arc` and copied on write, so selecting copies
 no coordinates, and editing one geometry copies that geometry alone. Set
 operations fail with one `StructureSetError`, whose `Missing` variant names
-the `Requirement` an operation lacks; a geometry's own edits fail with
+the `SetRequirement` an operation lacks; a geometry's own edits fail with
 `GeometryError`. Weights fail with `WeightsError` and clusterings with
 `ClusteringError`.
 
@@ -1281,8 +1281,9 @@ crate has no optional features.
   returns a new value and leaves the receiver unchanged.
 - **Ownership.** Constructors that take ownership of chemistry accept values
   (`Molecule`, `Structure`), and callers clone explicitly.
-- **Getters.** No `get_` prefix. Counts are `*_count()`; `len()` belongs only
-  to collection types.
+- **Getters.** No `get_` prefix, except `get_ref` and `get_mut` where they mean
+  what they do in the standard library. Counts are `*_count()`; `len()`
+  belongs only to collection types.
 - **Properties.** Use full `properties` names.
 - **Units.** No public name carries a unit (`_angstrom`, `_degrees`).
 - **Identifiers.** Semantic IDs and dense indices are distinct types; dense atom
@@ -1347,7 +1348,9 @@ Every operation has exactly one home.
 - Identity lookups return `Option`.
 - Searches by name or label return `Result`, with typed not-found and
   ambiguous cases.
-- No API returns `Result<Option<_>>`.
+- A lookup that can also fail returns `Result<Option<_>>`, whose `None` means
+  only that the value is absent, and its documentation says what absence
+  means. A lookup that cannot fail does not return `Result`.
 
 **Errors.**
 - Each functional area has one error type with typed payloads, never
@@ -1382,7 +1385,8 @@ Every operation has exactly one home.
   `diagnostics::LimitExceeded`, naming the resource, the limit, and the
   observed value. The error of the operation names it in its own sentence:
   `Ring perception exceeded its work limit: 69,400,898 steps of 69,248,000.`
-  Default limits are exported as constants.
+  An options value reports its default limits; a built-in bound that no
+  option sets is not exported.
 - Cancellation is cooperative. A long-running operation accepts an optional
   `diagnostics::Cancellation` through the `parallel::Run` of its `*_with`
   form, or through interpretation options. It polls the cancellation between

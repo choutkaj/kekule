@@ -3,7 +3,7 @@ use crate::diagnostics::{
     unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
     LimitExceeded, Omissions, UnrepresentablePolicy, WriteOmission,
 };
-use crate::structure::{Order, Place, SetContext, StructureKind, StructureSet, StructureView};
+use crate::structure::{Order, OrderPlace, SetContext, StructureKind, StructureSet, StructureView};
 
 /// Constructors of write-stage [`FormatError`]s for one format, following the
 /// writer failure taxonomy: cannot encode, missing perception, limit,
@@ -285,8 +285,8 @@ const fn set_context(view: StructureView<'_>) -> Option<SetContext<'_>> {
 /// one.
 fn place_field(context: SetContext<'_>) -> Option<GeometryField> {
     match context.place() {
-        Some(Place::Step(_)) => Some(GeometryField::OrderStep),
-        Some(Place::Coordinate(_)) => Some(GeometryField::OrderCoordinate),
+        Some(OrderPlace::Step(_)) => Some(GeometryField::OrderStep),
+        Some(OrderPlace::Coordinate(_)) => Some(GeometryField::OrderCoordinate),
         _ => None,
     }
 }
@@ -294,7 +294,7 @@ fn place_field(context: SetContext<'_>) -> Option<GeometryField> {
 /// Whether the geometry or frame `view` has a time and an MD step.
 fn time_fields(view: StructureView<'_>) -> (bool, bool) {
     match set_context(view).and_then(SetContext::place) {
-        Some(Place::Time { time, step }) => (time.is_some(), step.is_some()),
+        Some(OrderPlace::Time { time, step }) => (time.is_some(), step.is_some()),
         _ => (false, false),
     }
 }

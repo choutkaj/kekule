@@ -18,6 +18,6 @@ mod solvent;
 
 pub use fragments::{fragment, fragments};
 pub use solvent::{
-    add_periodic_box, solvate, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon,
-    SoluteChargeBasis, SoluteRadii, SolventOptions, SolventReport, SystemBuildError, WaterModel,
+    add_periodic_box, solvate, BoxShape, BoxSizing, NegativeIon, PositiveIon, SoluteChargeBasis,
+    SoluteRadii, SolventOptions, SolventReport, SystemBuildError, WaterModel,
 };

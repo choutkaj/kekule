@@ -2,8 +2,8 @@ use crate::support::{chain_record, residue_record};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::{
     build::{
-        self, BoxShape, NegativeIon, PeriodicBoxOptions, PositiveIon, SoluteChargeBasis,
-        SoluteRadii, SolventOptions, SystemBuildError,
+        self, BoxShape, BoxSizing, NegativeIon, PositiveIon, SoluteChargeBasis, SoluteRadii,
+        SolventOptions, SystemBuildError,
     },
     math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3},
     molecule::{Element, VanDerWaalsRadiusSource},
@@ -22,7 +22,7 @@ fn boxed(smiles: &str) -> Structure {
     let mut m = structure(smiles);
     build::add_periodic_box(
         &mut m,
-        &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER)),
+        &BoxSizing::Dimensions(Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER)),
     )
     .unwrap();
     m
@@ -61,7 +61,7 @@ fn box_shapes_units_padding_and_snapshot_identity() {
     ] {
         build::add_periodic_box(
             &mut m,
-            &PeriodicBoxOptions::Padding {
+            &BoxSizing::Padding {
                 padding: Quantity::new(10.0, ANGSTROM),
                 shape,
             },
@@ -78,7 +78,7 @@ fn box_shapes_units_padding_and_snapshot_identity() {
     let mut single = structure("[Na+]");
     build::add_periodic_box(
         &mut single,
-        &PeriodicBoxOptions::Padding {
+        &BoxSizing::Padding {
             padding: Quantity::new(1.0, NANOMETER),
             shape: BoxShape::Cube,
         },
@@ -97,14 +97,14 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         [true; 3],
     )
     .unwrap();
-    build::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
+    build::add_periodic_box(&mut m, &BoxSizing::Cell(cell)).unwrap();
     // An explicit cell keeps its vectors and is placed around the solute.
     let placed = *m.cell().unwrap();
     assert_eq!(placed.vectors().into_value(), cell.vectors().into_value());
     assert!((placed.center().into_value() - Point3::new(21.0, 30.0, 40.0)).norm() < 1e-12);
     build::add_periodic_box(
         &mut m,
-        &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(20.0, 30.0, 40.0), ANGSTROM)),
+        &BoxSizing::Dimensions(Quantity::new(Vector3::new(20.0, 30.0, 40.0), ANGSTROM)),
     )
     .unwrap();
     assert!((m.cell().unwrap().signed_volume().into_value() - 24.0).abs() < 1e-12);
@@ -116,7 +116,7 @@ fn invalid_box_inputs_are_atomic() {
     for padding in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(build::add_periodic_box(
             &mut m,
-            &PeriodicBoxOptions::Padding {
+            &BoxSizing::Padding {
                 padding: Quantity::new(padding, NANOMETER),
                 shape: BoxShape::Cube
             }
@@ -126,7 +126,7 @@ fn invalid_box_inputs_are_atomic() {
     }
     assert!(build::add_periodic_box(
         &mut m,
-        &PeriodicBoxOptions::Padding {
+        &BoxSizing::Padding {
             padding: Quantity::new(1.0, MOLAR),
             shape: BoxShape::Cube
         }
@@ -134,7 +134,7 @@ fn invalid_box_inputs_are_atomic() {
     .is_err());
     assert!(build::add_periodic_box(
         &mut m,
-        &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(0.0, 1.0, 1.0), NANOMETER))
+        &BoxSizing::Dimensions(Quantity::new(Vector3::new(0.0, 1.0, 1.0), NANOMETER))
     )
     .is_err());
     let cell = PeriodicCell::orthorhombic(
@@ -143,7 +143,7 @@ fn invalid_box_inputs_are_atomic() {
     )
     .unwrap();
     assert!(matches!(
-        build::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)),
+        build::add_periodic_box(&mut m, &BoxSizing::Cell(cell)),
         Err(SystemBuildError::NotFullyPeriodic)
     ));
     assert_eq!(m, before);
@@ -162,7 +162,7 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         let mut m = structure("C");
         build::add_periodic_box(
             &mut m,
-            &PeriodicBoxOptions::Padding {
+            &BoxSizing::Padding {
                 padding: Quantity::new(1.0, NANOMETER),
                 shape,
             },
@@ -439,7 +439,7 @@ fn original_entities_properties_and_existing_water_survive() {
         .unwrap();
     build::add_periodic_box(
         &mut m,
-        &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER)),
+        &BoxSizing::Dimensions(Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER)),
     )
     .unwrap();
     let before = m.clone();
@@ -493,10 +493,7 @@ fn externally_supplied_solute_and_increasing_boxes() {
         let mut m = solute.clone();
         build::add_periodic_box(
             &mut m,
-            &PeriodicBoxOptions::Dimensions(Quantity::new(
-                Vector3::new(size, size, size),
-                NANOMETER,
-            )),
+            &BoxSizing::Dimensions(Quantity::new(Vector3::new(size, size, size), NANOMETER)),
         )
         .unwrap();
         let report = build::solvate(&mut m, &options()).unwrap();
@@ -528,7 +525,7 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         m.set_atom_positions([(atom, Quantity::new(position, NANOMETER))])
             .unwrap();
         let cell = PeriodicCell::new(Quantity::new(vectors, NANOMETER), [true; 3]).unwrap();
-        build::add_periodic_box(&mut m, &PeriodicBoxOptions::Cell(cell)).unwrap();
+        build::add_periodic_box(&mut m, &BoxSizing::Cell(cell)).unwrap();
         let report = build::solvate(&mut m, &options()).unwrap();
         assert!(report.waters_added() > 100);
         assert_eq!(m.position(atom).unwrap().into_value(), position);
@@ -691,7 +688,7 @@ fn copies_of_one_seed_water_never_sit_one_distance_apart() {
     let mut m = structure("O");
     build::add_periodic_box(
         &mut m,
-        &PeriodicBoxOptions::Dimensions(Quantity::new(Vector3::new(3.9, 3.9, 3.9), NANOMETER)),
+        &BoxSizing::Dimensions(Quantity::new(Vector3::new(3.9, 3.9, 3.9), NANOMETER)),
     )
     .unwrap();
     build::solvate(&mut m, &options()).unwrap();

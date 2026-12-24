@@ -67,4 +67,4 @@ pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,
     onium_hydrogens, ImpliedCharges, MetalBondReading,
 };
-pub use valence::{perceive_valence, represented_valence, ValenceError, ValenceOptions};
+pub use valence::{perceive_valence, ValenceError, ValenceOptions};

@@ -5,9 +5,9 @@ use crate::algorithms::{compute_ring_membership, ordered_atom_pair};
 use crate::diagnostics::{Capitalized, FormatError, LimitExceeded, Resource};
 
 /// Maximum carrier combinations isomeric SMILES directional encoding tries.
-pub const MAX_DIRECTIONAL_COMBINATIONS: usize = 4_096;
+pub(crate) const MAX_DIRECTIONAL_COMBINATIONS: usize = 4_096;
 /// Maximum graph visits of isomeric SMILES directional encoding.
-pub const MAX_DIRECTIONAL_VISITS: usize = 50_000_000;
+pub(crate) const MAX_DIRECTIONAL_VISITS: usize = 50_000_000;
 use crate::io::write_policy::SMILES_WRITE;
 use crate::molecule::Molecule;
 use crate::molecule::*;

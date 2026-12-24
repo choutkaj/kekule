@@ -618,8 +618,8 @@ pub(super) fn features(
             .and_then(|rings| rings.ring_set())
             .ok_or_else(|| invariant("The molecule has no perceived rings."))?;
         for ring in rings.rings() {
-            for &atom in &ring.atoms {
-                sizes.entry(atom).or_default().insert(ring.atoms.len());
+            for &atom in ring.atoms() {
+                sizes.entry(atom).or_default().insert(ring.atoms().len());
             }
         }
         sizes

@@ -51,7 +51,7 @@ pub(crate) use pdb::{
     pdb_alternate_locations,
 };
 pub use sequences::{
-    EntityMonomer, PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition,
+    EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition,
     SequenceSource,
 };
 pub(in crate::io) use types::{poll, poll_every};
@@ -201,7 +201,7 @@ impl PreparedSource {
         } = source;
         let mut report = StructureInterpretationReport {
             issues,
-            ..StructureInterpretationReport::default()
+            ..StructureInterpretationReport::empty()
         };
         // Alternate-location validation still covers the complete source,
         // including models omitted from the eventual projection.

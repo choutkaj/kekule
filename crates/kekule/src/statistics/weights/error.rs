@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::diagnostics::IndexOutOfRange;
 use crate::properties::PropertyKey;
-use crate::structure::Requirement;
+use crate::structure::SetRequirement;
 use crate::units::UnitError;
 
 use super::Unweighable;
@@ -57,7 +57,7 @@ pub enum WeightsError {
     /// The structure set lacks what
     /// [`Weights::from_bias`](super::Weights::from_bias) reads: a sampling
     /// record, or steps when the record starts after step 0.
-    Missing(Requirement),
+    Missing(SetRequirement),
     /// No geometry of the set can be weighed
     /// ([`Weights::from_bias`](super::Weights::from_bias)). The reason is that
     /// of the first geometry that got furthest through the checks: before the

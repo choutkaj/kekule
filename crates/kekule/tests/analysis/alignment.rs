@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use kekule::alignment::{
     self, rmsd, AlignedRmsdOptions, AlignmentError, AlignmentGeometry, AlignmentOptions,
-    AtomCorrespondence, PeriodicPolicy, Reference, SymmetricSelection, Weighting,
+    AlignmentReference, AtomCorrespondence, PeriodicPolicy, SymmetricSelection, Weighting,
 };
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 use kekule::structure::{
-    Forces, Geometry, Order, Place, Positions, Structure, StructureSet, TimeAxis, Velocities,
+    Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{
@@ -303,7 +303,7 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
     }
     assert_eq!(
         aligned.place(),
-        Some(Place::Time {
+        Some(OrderPlace::Time {
             time: Some(Quantity::new(2.5, PICOSECOND)),
             step: Some(25),
         })
@@ -621,9 +621,12 @@ fn sets_share_the_collection_contract() {
     )
     .unwrap();
     assert!(fit.rmsd().into_value() < 1.0e-12);
-    let reference: Reference<'_> = (&structure).into();
-    assert!(matches!(reference, Reference::View(_)));
-    assert!(matches!(Reference::from(0), Reference::Index(0)));
+    let reference: AlignmentReference<'_> = (&structure).into();
+    assert!(matches!(reference, AlignmentReference::View(_)));
+    assert!(matches!(
+        AlignmentReference::from(0),
+        AlignmentReference::Index(0)
+    ));
 }
 
 #[test]
@@ -874,7 +877,7 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
 fn correspondence_failures_preserve_whole_collections() {
     let (mut trajectory, reference, fit, measurement) = correspondence_fixture();
     let atoms = trajectory.topology().atom_count();
-    let place = Place::Time {
+    let place = OrderPlace::Time {
         time: Some(Quantity::new(4.0, PICOSECOND)),
         step: Some(22),
     };

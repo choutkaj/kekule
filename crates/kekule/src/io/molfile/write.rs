@@ -124,7 +124,7 @@ impl MolfileWriteOptions {
 /// use kekule::molfile::{self, MolfileSource};
 /// let ethanol = kekule::smiles::to_molecules("CCO")?.remove(0);
 /// let (text, _) = molfile::write(MolfileSource::molecule(&ethanol).with_title("ethanol"), Default::default())?;
-/// assert_eq!(molfile::parse_str(&text, Default::default())?.header().title(), "ethanol");
+/// assert_eq!(molfile::parse_str(&text, Default::default())?.title(), "ethanol");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]

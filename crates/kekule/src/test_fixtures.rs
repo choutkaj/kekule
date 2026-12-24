@@ -296,21 +296,11 @@ fn exactly_one(
 }
 
 pub(crate) trait MolfileInterpretationTestExt {
-    fn molecule(&self) -> &Molecule;
     fn report(&self) -> &molfile::MolfileInterpretationReport;
     fn into_molecule(self) -> Molecule;
 }
 
 impl MolfileInterpretationTestExt for molfile::MolfileInterpretation {
-    fn molecule(&self) -> &Molecule {
-        assert_eq!(
-            self.reports().len(),
-            1,
-            "test fixture must have one component"
-        );
-        self.molecules().next().expect("one component")
-    }
-
     fn report(&self) -> &molfile::MolfileInterpretationReport {
         assert_eq!(
             self.reports().len(),

@@ -172,10 +172,26 @@ impl RingMembership {
 /// bonds as atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring {
+    pub(crate) atoms: Vec<AtomId>,
+    pub(crate) bonds: Vec<BondId>,
+}
+
+impl Ring {
+    /// A ring of `atoms` in order around the cycle and `bonds` in ascending ID
+    /// order, checked when its [`Perception`] is installed on a molecule.
+    pub const fn new(atoms: Vec<AtomId>, bonds: Vec<BondId>) -> Self {
+        Self { atoms, bonds }
+    }
+
     /// The ring atoms; perception lists them in order around the cycle.
-    pub atoms: Vec<AtomId>,
+    pub fn atoms(&self) -> &[AtomId] {
+        &self.atoms
+    }
+
     /// The ring bonds; perception lists them in ascending ID order.
-    pub bonds: Vec<BondId>,
+    pub fn bonds(&self) -> &[BondId] {
+        &self.bonds
+    }
 }
 
 /// A deterministic selected ring set installed in molecule perception state.

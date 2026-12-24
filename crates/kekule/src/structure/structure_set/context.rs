@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::properties::{OwnerProperties, Period, PropertyKey};
 
-use super::{GeometryView, Place, RowView, Sampling, StructureSetRead};
+use super::{GeometryView, OrderPlace, RowView, Sampling, StructureSetRead};
 
 /// What a borrowed geometry's set records about it: its place in the set's
 /// order, its row of the set's columns, and the set's properties, sampling
@@ -18,7 +18,7 @@ use super::{GeometryView, Place, RowView, Sampling, StructureSetRead};
 /// [`StructureView`](crate::structure::StructureView).
 #[derive(Clone, Copy)]
 pub struct SetContext<'a> {
-    place: Option<Place>,
+    place: Option<OrderPlace>,
     properties: Option<&'a OwnerProperties>,
     row: Option<RowView<'a>>,
     sampling: Option<&'a Sampling>,
@@ -28,7 +28,7 @@ pub struct SetContext<'a> {
 impl<'a> SetContext<'a> {
     /// The context of a geometry at `place` with `row`, in a set without
     /// properties, a sampling record, or column periods.
-    pub(crate) const fn new(place: Option<Place>, row: Option<RowView<'a>>) -> Self {
+    pub(crate) const fn new(place: Option<OrderPlace>, row: Option<RowView<'a>>) -> Self {
         Self {
             place,
             properties: None,
@@ -67,7 +67,7 @@ impl<'a> SetContext<'a> {
 
     /// The geometry's place in its set's order: a time and step, a step, or a
     /// coordinate in the order's unit. `None` in an unordered set.
-    pub const fn place(self) -> Option<Place> {
+    pub const fn place(self) -> Option<OrderPlace> {
         self.place
     }
 

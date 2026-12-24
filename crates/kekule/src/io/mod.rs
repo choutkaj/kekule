@@ -33,11 +33,11 @@ pub use macromolecular::{
     AssemblyReport, AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence,
     BondProvenance, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
     ConnectivityOptions, CoordinationProvenance, EntityMetadataPolicy, EntityMonomer,
-    InstanceProvenance, ModelSelection, NumberField, PolymerEntity, PolymerEntityInstance,
-    PolymerType, SequencePosition, SequenceSource, SourceResidueId, SourceResiduePosition,
-    SourcedStructure, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
-    StructureSetInterpretOptions, StructureSetInterpretation,
+    EntityPolymerType, InstanceProvenance, ModelSelection, NumberField, PolymerEntity,
+    PolymerEntityInstance, SequencePosition, SequenceSource, SourceResidueId,
+    SourceResiduePosition, SourcedStructure, SourcedStructureSet, StructureInterpretIssue,
+    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
+    StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
@@ -45,12 +45,10 @@ pub(crate) use molfile::{
     parse_molfile_document, parse_molfile_reader, write_molfile, write_molfile_to,
 };
 pub use molfile::{
-    MolfileAtom, MolfileAtomMapping, MolfileAtomParity, MolfileBond, MolfileBondMapping,
-    MolfileBondOrder, MolfileBondStereo, MolfileDocument, MolfileHeader, MolfileInterpretIssue,
+    MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretIssue,
     MolfileInterpretOptions, MolfileInterpretation, MolfileInterpretationReport,
-    MolfileParseOptions, MolfileRadical, MolfileSource, MolfileStereoGroup, MolfileStereoGroupKind,
-    MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion, MolfileWriteOptions,
-    MolfileWriteVersion,
+    MolfileParseOptions, MolfileSource, MolfileUnsupported, MolfileUnsupportedContent,
+    MolfileVersion, MolfileWriteOptions, MolfileWriteVersion,
 };
 pub(crate) use native::{inspect_native, read_native, write_native, write_native_to};
 pub use native::{
@@ -58,7 +56,7 @@ pub use native::{
     NativeSource, NativeWriteOptions, StructureSetDescription, DEFAULT_NATIVE_MAX_ATOMS,
     DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES, DEFAULT_NATIVE_MAX_ITEMS,
     DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION, NATIVE_FORMAT_OLDEST,
-    NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
+    NATIVE_FORMAT_VERSION,
 };
 pub use normalization::UnrepresentableStereoReason;
 pub(crate) use normalization::{
@@ -69,11 +67,11 @@ pub(crate) use normalization::{
 pub(crate) use normalization::{
     NormalizationReport, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
 };
-pub(crate) use pdb::{parse_pdb_reader, parse_pdb_str, write_pdb, write_pdb_to};
-pub use pdb::{
-    PdbAtom, PdbAtomKind, PdbChainIdPolicy, PdbConect, PdbCryst1, PdbDocument, PdbLink, PdbModel,
-    PdbParseOptions, PdbPartner, PdbRecord, PdbSource, PdbSsbond, PdbTer, PdbWriteOptions,
+pub(crate) use pdb::{
+    parse_pdb_reader, parse_pdb_str, write_pdb, write_pdb_to, PdbAtom, PdbAtomKind, PdbConect,
+    PdbPartner,
 };
+pub use pdb::{PdbChainIdPolicy, PdbDocument, PdbParseOptions, PdbSource, PdbWriteOptions};
 pub(crate) use sdf::{
     parse_sdf_document, parse_sdf_reader, sdf_structure_set, write_sdf, write_sdf_to,
 };
@@ -83,12 +81,9 @@ pub use sdf::{
     SDF_COORDINATE_FIELD, SDF_COORDINATE_UNIT_FIELD, SDF_STEP_FIELD,
 };
 pub use smiles::{
-    SmilesAtomMapping, SmilesBondMapping, SmilesComponentInterpretation, SmilesCxField,
-    SmilesCxFieldKind, SmilesCxStereoGroupKind, SmilesDocument, SmilesDocumentToken,
-    SmilesDocumentTokenKind, SmilesInterpretOptions, SmilesInterpretation,
-    SmilesInterpretationReport, SmilesParseOptions, SmilesRecords, MAX_CANONICAL_GRAPH_SLOTS,
-    MAX_CANONICAL_INPUT_COMPLEXITY, MAX_CANONICAL_PENDING_LABELS, MAX_CANONICAL_REFINEMENT_WORK,
-    MAX_CANONICAL_SEARCH_STATES, MAX_DIRECTIONAL_COMBINATIONS, MAX_DIRECTIONAL_VISITS,
+    SmilesAtomMapping, SmilesBondMapping, SmilesComponentInterpretation, SmilesDocument,
+    SmilesInterpretOptions, SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions,
+    SmilesRecords,
 };
 pub(crate) use source_stereo::{
     has_specified_double_bond_stereo, molfile_double_bond_geometry_marks, normalize_source_stereo,

@@ -1,3 +1,5 @@
+use super::expression::MAX_QUERY_EXPRESSION_DEPTH;
+use super::graph::MAX_QUERY_TOTAL_ATOMS;
 use crate::diagnostics::{DiagnosticKind, SourceLocation};
 use crate::failure::{LimitExceeded, Resource};
 use crate::query::*;

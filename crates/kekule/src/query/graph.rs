@@ -59,12 +59,12 @@ impl fmt::Display for QueryStereoViolation {
 }
 
 /// Maximum nesting depth of recursive SMARTS queries in one query graph.
-pub const MAX_QUERY_RECURSION_DEPTH: usize = 32;
+pub(crate) const MAX_QUERY_RECURSION_DEPTH: usize = 32;
 /// Maximum atoms of one query graph, counting every recursive query.
-pub const MAX_QUERY_TOTAL_ATOMS: usize = 4_096;
+pub(crate) const MAX_QUERY_TOTAL_ATOMS: usize = 4_096;
 /// Maximum expression nodes of one query graph, counting every recursive
 /// query.
-pub const MAX_QUERY_TOTAL_EXPRESSION_NODES: usize = 65_536;
+pub(crate) const MAX_QUERY_TOTAL_EXPRESSION_NODES: usize = 65_536;
 
 use super::{
     AtomExpression, AtomPredicate, BondExpression, QueryStereoConstraint, QueryStereoGroup,
@@ -474,8 +474,8 @@ impl QueryGraphBuilder {
     ///   longer covers its center's neighbors, or an atom with a tetrahedral
     ///   predicate has no carrier frame.
     /// - [`QueryGraphError::LimitExceeded`] when the query, counting recursive
-    ///   subqueries, exceeds [`MAX_QUERY_RECURSION_DEPTH`],
-    ///   [`MAX_QUERY_TOTAL_ATOMS`], or [`MAX_QUERY_TOTAL_EXPRESSION_NODES`].
+    ///   subqueries, exceeds a recursion depth of 32, 4,096
+    ///   atoms, or 65,536 expression nodes.
     pub fn build(self) -> Result<QueryGraph, QueryGraphError> {
         if self.atoms.is_empty() {
             return Err(QueryGraphError::EmptyGraph);
@@ -578,9 +578,8 @@ pub enum QueryGraphError {
         /// The second atom.
         b: QueryAtomId,
     },
-    /// The query exceeds a built-in bound: [`MAX_QUERY_RECURSION_DEPTH`],
-    /// [`MAX_QUERY_TOTAL_ATOMS`], [`MAX_QUERY_TOTAL_EXPRESSION_NODES`], or the
-    /// identifier range.
+    /// The query exceeds a built-in bound: a recursion depth of 32, 4,096
+    /// atoms, 65,536 expression nodes, or the identifier range.
     LimitExceeded(LimitExceeded),
 }
 

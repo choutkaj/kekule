@@ -10,9 +10,8 @@ pub(super) mod write;
 
 pub(crate) use document::{parse_molfile_document, parse_molfile_reader};
 pub use document::{
-    MolfileAtom, MolfileAtomParity, MolfileBond, MolfileBondOrder, MolfileBondStereo,
-    MolfileDocument, MolfileHeader, MolfileParseOptions, MolfileRadical, MolfileStereoGroup,
-    MolfileStereoGroupKind, MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion,
+    MolfileDocument, MolfileParseOptions, MolfileUnsupported, MolfileUnsupportedContent,
+    MolfileVersion,
 };
 pub use interpret::{
     MolfileAtomMapping, MolfileBondMapping, MolfileInterpretIssue, MolfileInterpretOptions,

@@ -105,8 +105,8 @@ mod run;
 pub use clusters::Clustering;
 pub use driver::ClusteringError;
 pub use hierarchical::{
-    pairwise_fitted_rmsd, pairwise_fitted_rmsd_with, Cut, Dendrogram, DistanceMatrix, Linkage,
-    Merge,
+    pairwise_fitted_rmsd, pairwise_fitted_rmsd_with, Cut, Dendrogram, DendrogramMerge,
+    DistanceMatrix, Linkage,
 };
 
 #[cfg(doc)]

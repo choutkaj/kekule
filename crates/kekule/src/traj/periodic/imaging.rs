@@ -6,7 +6,7 @@ use std::fmt;
 
 use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::structure::{
-    AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, Place, Positions,
+    AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, OrderPlace, Positions,
     StructureSet, StructureSetError,
 };
 use crate::topology::{AtomSelection, InstanceBondId, TopologyAtomIndex};
@@ -271,7 +271,7 @@ pub fn unwrap_trajectory(trajectory: &mut StructureSet) -> Result<(), PeriodicEr
         .enumerate()
         .map(|(index, geometry)| {
             let time = match geometry.place() {
-                Some(Place::Time { time, .. }) => time,
+                Some(OrderPlace::Time { time, .. }) => time,
                 _ => None,
             };
             let frame =

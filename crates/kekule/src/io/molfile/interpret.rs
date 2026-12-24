@@ -460,7 +460,7 @@ impl MolfileBondMapping {
 }
 
 /// Source correspondence and diagnostics of one interpreted component.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MolfileInterpretationReport {
     atom_mappings: Vec<MolfileAtomMapping>,
     bond_mappings: Vec<MolfileBondMapping>,

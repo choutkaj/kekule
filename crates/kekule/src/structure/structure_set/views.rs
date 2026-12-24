@@ -17,7 +17,8 @@ use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
 use crate::units::Quantity;
 
 use super::{
-    Geometry, Place, RowView, SetContext, StructureSet, StructureSetRead, StructureSetReadError,
+    Geometry, OrderPlace, RowView, SetContext, StructureSet, StructureSetRead,
+    StructureSetReadError,
 };
 
 /// One topology-bound [`Geometry`] borrowed from a [`StructureSet`] or another
@@ -137,7 +138,7 @@ impl<'a, R: ?Sized> GeometryView<'a, R> {
     }
 
     /// The geometry's place in the set's order, or `None` in an unordered set.
-    pub fn place(self) -> Option<Place> {
+    pub fn place(self) -> Option<OrderPlace> {
         self.reader.order().map(|order| order.place(self.index))
     }
 

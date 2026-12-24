@@ -20,12 +20,9 @@ use labeling::CanonicalOrder;
 
 /// Maximum admission score `2*n*(n+2*m)` of canonical SMILES output, for `n`
 /// live atoms and `m` live bonds.
-pub const MAX_CANONICAL_INPUT_COMPLEXITY: usize = 50_000_000;
+pub(crate) const MAX_CANONICAL_INPUT_COMPLEXITY: usize = 50_000_000;
 /// Maximum combined atom and bond storage slots of canonical SMILES output.
-pub const MAX_CANONICAL_GRAPH_SLOTS: usize = 2_000_000;
-pub use labeling::{
-    MAX_CANONICAL_PENDING_LABELS, MAX_CANONICAL_REFINEMENT_WORK, MAX_CANONICAL_SEARCH_STATES,
-};
+pub(crate) const MAX_CANONICAL_GRAPH_SLOTS: usize = 2_000_000;
 
 pub(crate) fn write_canonical_smiles(molecule: &Molecule) -> Result<String, FormatError> {
     write_canonical_smiles_with_limits(

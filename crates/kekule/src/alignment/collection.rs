@@ -25,20 +25,20 @@ use super::{
 /// [`super::AtomCorrespondence`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub enum Reference<'a> {
+pub enum AlignmentReference<'a> {
     /// An item of the collection being measured.
     Index(usize),
     /// An external view.
     View(StructureView<'a>),
 }
 
-impl From<usize> for Reference<'_> {
+impl From<usize> for AlignmentReference<'_> {
     fn from(index: usize) -> Self {
         Self::Index(index)
     }
 }
 
-impl<'a, T: AsStructureView + ?Sized> From<&'a T> for Reference<'a> {
+impl<'a, T: AsStructureView + ?Sized> From<&'a T> for AlignmentReference<'a> {
     fn from(view: &'a T) -> Self {
         Self::View(view.as_structure_view())
     }
@@ -122,13 +122,13 @@ impl SuperpositionReport {
 fn fit_items<'a>(
     topology: &Topology,
     items: &[StructureView<'a>],
-    reference: Reference<'a>,
+    reference: AlignmentReference<'a>,
     atoms: FitAtoms<'a>,
     options: AlignmentOptions<'_>,
 ) -> Result<SuperpositionReport, AlignmentError> {
     let reference_index = match reference {
-        Reference::Index(index) => Some(index),
-        Reference::View(_) => None,
+        AlignmentReference::Index(index) => Some(index),
+        AlignmentReference::View(_) => None,
     };
     let reference = reference_view(items, reference)?;
     let sets = item_pair_sets(topology, items.first().copied(), reference, atoms)?;
@@ -254,7 +254,7 @@ impl<'r, 'w> Measurement<'r, 'w> {
 fn geometry_values(
     reader: &dyn StructureSetRead,
     geometries: impl IntoIterator<Item = usize>,
-    reference: Reference<'_>,
+    reference: AlignmentReference<'_>,
     measured: Measured<'_, '_>,
     run: Run<'_>,
 ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
@@ -262,8 +262,8 @@ fn geometry_values(
     let read_error = |error| AlignmentError::Read(error);
     let held: Geometry;
     let reference = match reference {
-        Reference::View(view) => view,
-        Reference::Index(index) => {
+        AlignmentReference::View(view) => view,
+        AlignmentReference::Index(index) => {
             let len = reader.len();
             if index >= len {
                 return Err(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
@@ -364,7 +364,7 @@ fn geometry_values(
 pub fn geometry_rmsd<'a>(
     reader: &dyn StructureSetRead,
     geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<Reference<'a>>,
+    reference: impl Into<AlignmentReference<'a>>,
     atoms: impl Into<FitAtoms<'a>>,
     options: AlignmentOptions<'_>,
 ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
@@ -388,7 +388,7 @@ pub fn geometry_rmsd<'a>(
 pub fn geometry_rmsd_with<'a>(
     reader: &dyn StructureSetRead,
     geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<Reference<'a>>,
+    reference: impl Into<AlignmentReference<'a>>,
     atoms: impl Into<FitAtoms<'a>>,
     options: AlignmentOptions<'_>,
     run: Run<'_>,
@@ -409,7 +409,7 @@ pub fn geometry_rmsd_with<'a>(
 pub fn geometry_aligned_rmsd<'a>(
     reader: &dyn StructureSetRead,
     geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<Reference<'a>>,
+    reference: impl Into<AlignmentReference<'a>>,
     fit: impl Into<FitAtoms<'a>>,
     measurement: impl Into<FitAtoms<'a>>,
     options: AlignedRmsdOptions<'_>,
@@ -435,7 +435,7 @@ pub fn geometry_aligned_rmsd<'a>(
 pub fn geometry_aligned_rmsd_with<'a>(
     reader: &dyn StructureSetRead,
     geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<Reference<'a>>,
+    reference: impl Into<AlignmentReference<'a>>,
     fit: impl Into<FitAtoms<'a>>,
     measurement: impl Into<FitAtoms<'a>>,
     options: AlignedRmsdOptions<'_>,
@@ -447,10 +447,10 @@ pub fn geometry_aligned_rmsd_with<'a>(
 
 fn reference_view<'a>(
     items: &[StructureView<'a>],
-    reference: Reference<'a>,
+    reference: AlignmentReference<'a>,
 ) -> Result<StructureView<'a>, AlignmentError> {
     match reference {
-        Reference::Index(index) => {
+        AlignmentReference::Index(index) => {
             items
                 .get(index)
                 .copied()
@@ -460,7 +460,7 @@ fn reference_view<'a>(
                     items.len(),
                 )))
         }
-        Reference::View(view) => Ok(view),
+        AlignmentReference::View(view) => Ok(view),
     }
 }
 
@@ -554,7 +554,7 @@ impl StructureSet {
     /// transform cannot be applied to a geometry.
     pub fn superpose<'a>(
         &mut self,
-        reference: impl Into<Reference<'a>>,
+        reference: impl Into<AlignmentReference<'a>>,
         atoms: impl Into<FitAtoms<'a>>,
         options: AlignmentOptions<'_>,
     ) -> Result<SuperpositionReport, AlignmentError> {
@@ -596,7 +596,7 @@ where
     /// As [`geometry_rmsd`].
     pub fn rmsd<'a>(
         &self,
-        reference: impl Into<Reference<'a>>,
+        reference: impl Into<AlignmentReference<'a>>,
         atoms: impl Into<FitAtoms<'a>>,
         options: AlignmentOptions<'_>,
     ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
@@ -618,7 +618,7 @@ where
     /// As [`geometry_aligned_rmsd`].
     pub fn aligned_rmsd<'a>(
         &self,
-        reference: impl Into<Reference<'a>>,
+        reference: impl Into<AlignmentReference<'a>>,
         fit: impl Into<FitAtoms<'a>>,
         measurement: impl Into<FitAtoms<'a>>,
         options: AlignedRmsdOptions<'_>,

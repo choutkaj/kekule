@@ -91,6 +91,7 @@ pub struct ProcessingSteps {
 
 /// What [`ProcessingSteps::with_fit`] superposes the geometries onto.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum FitReference {
     /// Geometry `n` of the same reader, after the steps before fitting.
     Geometry(usize),

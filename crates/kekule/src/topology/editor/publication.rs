@@ -92,8 +92,8 @@ pub struct DenseCorrespondence<I> {
     source: Vec<Option<I>>,
 }
 
-impl<I> Default for DenseCorrespondence<I> {
-    fn default() -> Self {
+impl<I> DenseCorrespondence<I> {
+    const fn empty() -> Self {
         Self {
             published: Vec::new(),
             source: Vec::new(),
@@ -168,7 +168,7 @@ impl<I> DenseCorrespondence<I> {
 /// The source is the topology the editor was started from; entities appended
 /// or added since have no source, and a draft started empty has an empty
 /// source.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct EditCorrespondence {
     // Source handles are one block in source dense order, so the dense maps
     // resolve them; added handles are stored.
@@ -279,9 +279,12 @@ impl TopologyEditor {
             bond_block,
             atom_order: Arc::clone(&topology.atom_order),
             bond_order: Arc::clone(&topology.bond_order),
-            dense_atoms: std::mem::take(&mut published.atoms),
-            dense_bonds: std::mem::take(&mut published.bonds),
-            ..EditCorrespondence::default()
+            dense_atoms: std::mem::replace(&mut published.atoms, DenseCorrespondence::empty()),
+            dense_bonds: std::mem::replace(&mut published.bonds, DenseCorrespondence::empty()),
+            added_atoms: DenseMap::default(),
+            added_bonds: DenseMap::default(),
+            residues: DenseCorrespondence::empty(),
+            chains: DenseCorrespondence::empty(),
         };
         record_added(
             correspondence.dense_atoms.to_source(),

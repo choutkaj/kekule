@@ -11,7 +11,7 @@ use crate::structure::sampling::is_energy;
 use crate::structure::Sampling;
 use crate::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_TIME_UNIT, DIMENSIONLESS};
 
-use super::{GeometryStorage, Order, Periods, Requirement, StructureSet, StructureSetError};
+use super::{GeometryStorage, Order, Periods, SetRequirement, StructureSet, StructureSetError};
 
 impl From<PropertyError> for StructureSetError {
     fn from(error: PropertyError) -> Self {
@@ -390,16 +390,16 @@ impl<S: GeometryStorage> StructureSet<S> {
         match column {
             ColumnRef::Time => {
                 let Some(Order::Time(axis)) = self.order() else {
-                    return Err(Requirement::TimeOrder.into());
+                    return Err(SetRequirement::TimeOrder.into());
                 };
-                let times = axis.times().ok_or(Requirement::Times)?;
+                let times = axis.times().ok_or(SetRequirement::Times)?;
                 Ok(Quantity::new(
                     times.value().iter().copied().map(Some).collect(),
                     CANONICAL_TIME_UNIT,
                 ))
             }
             ColumnRef::Step => {
-                let steps = self.steps().ok_or(Requirement::Steps)?;
+                let steps = self.steps().ok_or(SetRequirement::Steps)?;
                 Ok(Quantity::new(
                     steps.iter().map(|&step| Some(step as f64)).collect(),
                     DIMENSIONLESS,
@@ -407,7 +407,7 @@ impl<S: GeometryStorage> StructureSet<S> {
             }
             ColumnRef::Coordinate => {
                 let Some(Order::Coordinate { unit, values }) = self.order() else {
-                    return Err(Requirement::CoordinateOrder.into());
+                    return Err(SetRequirement::CoordinateOrder.into());
                 };
                 Ok(Quantity::new(
                     values.iter().copied().map(Some).collect(),

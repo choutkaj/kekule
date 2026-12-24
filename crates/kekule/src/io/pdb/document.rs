@@ -82,8 +82,7 @@ fn pdb_parse_error(
 
 /// Whether a coordinate record is an `ATOM` or a `HETATM` record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum PdbAtomKind {
+pub(crate) enum PdbAtomKind {
     /// An `ATOM` record.
     Atom,
     /// A `HETATM` record.
@@ -92,7 +91,7 @@ pub enum PdbAtomKind {
 
 /// One `ATOM` or `HETATM` record.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PdbAtom {
+pub(crate) struct PdbAtom {
     kind: PdbAtomKind,
     serial: Option<u32>,
     /// Columns 13-16 as written; their alignment encodes the element.
@@ -115,96 +114,96 @@ pub struct PdbAtom {
 
 impl PdbAtom {
     /// Whether the record is `ATOM` or `HETATM`.
-    pub const fn kind(&self) -> PdbAtomKind {
+    pub(crate) const fn kind(&self) -> PdbAtomKind {
         self.kind
     }
 
     /// The atom serial number, or `None` when blank or overflowed (`*****`).
-    pub const fn serial(&self) -> Option<u32> {
+    pub(crate) const fn serial(&self) -> Option<u32> {
         self.serial
     }
 
     /// The atom name, without the alignment blanks of its columns.
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         self.name_field.trim()
     }
 
     /// Columns 13-16 as written. By convention two-letter element symbols
     /// start in column 13 and one-letter symbols in column 14.
-    pub fn name_field(&self) -> &str {
+    pub(crate) fn name_field(&self) -> &str {
         &self.name_field
     }
 
     /// The alternate-location indicator (column 17), or `None` when blank.
-    pub const fn alternate_location(&self) -> Option<char> {
+    pub(crate) const fn alternate_location(&self) -> Option<char> {
         self.alternate_location
     }
 
     /// The residue name (columns 18-20), without blanks.
-    pub fn residue_name(&self) -> &str {
+    pub(crate) fn residue_name(&self) -> &str {
         &self.residue_name
     }
 
     /// The chain identifier (column 22), or `None` when blank.
-    pub const fn chain_id(&self) -> Option<char> {
+    pub(crate) const fn chain_id(&self) -> Option<char> {
         self.chain_id
     }
 
     /// The residue sequence number (columns 23-26).
-    pub const fn residue_sequence(&self) -> i32 {
+    pub(crate) const fn residue_sequence(&self) -> i32 {
         self.residue_sequence
     }
 
     /// The insertion code (column 27), or `None` when blank.
-    pub const fn insertion_code(&self) -> Option<char> {
+    pub(crate) const fn insertion_code(&self) -> Option<char> {
         self.insertion_code
     }
 
     /// Orthogonal coordinates in ångström.
-    pub const fn position(&self) -> Point3 {
+    pub(crate) const fn position(&self) -> Point3 {
         self.position
     }
 
     /// The occupancy (columns 55-60), or `None` when blank.
-    pub const fn occupancy(&self) -> Option<f64> {
+    pub(crate) const fn occupancy(&self) -> Option<f64> {
         self.occupancy
     }
 
     /// The isotropic temperature factor, in square ångström.
-    pub const fn temperature_factor(&self) -> Option<f64> {
+    pub(crate) const fn temperature_factor(&self) -> Option<f64> {
         self.temperature_factor
     }
 
     /// The segment identifier (columns 73-76), or `None` when blank.
-    pub fn segment_id(&self) -> Option<&str> {
+    pub(crate) fn segment_id(&self) -> Option<&str> {
         self.segment_id.as_deref()
     }
 
     /// The element symbol as written, if any.
-    pub fn element(&self) -> Option<&str> {
+    pub(crate) fn element(&self) -> Option<&str> {
         self.element.as_deref()
     }
 
     /// The formal charge in e (columns 79-80), or `None` when blank. A zero
     /// is a stated charge, written `0`, `0+`, or `0-`; a digit without a
     /// sign is positive (see [`Self::charge_is_unsigned`]).
-    pub const fn formal_charge(&self) -> Option<i8> {
+    pub(crate) const fn formal_charge(&self) -> Option<i8> {
         self.formal_charge
     }
 
     /// Whether the charge columns hold a nonzero digit without a sign, which
     /// [`Self::formal_charge`] reads as positive.
-    pub const fn charge_is_unsigned(&self) -> bool {
+    pub(crate) const fn charge_is_unsigned(&self) -> bool {
         self.unsigned_charge
     }
 
     /// The serial number of the enclosing `MODEL`, if the entry has models.
-    pub const fn model(&self) -> Option<u32> {
+    pub(crate) const fn model(&self) -> Option<u32> {
         self.model
     }
 
     /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
@@ -212,7 +211,7 @@ impl PdbAtom {
 /// A `TER` record. It ends the polymer chain of the coordinate record
 /// before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PdbTer {
+pub(crate) struct PdbTer {
     serial: Option<u32>,
     residue_name: Option<String>,
     chain_id: Option<char>,
@@ -224,65 +223,23 @@ pub struct PdbTer {
 }
 
 impl PdbTer {
-    /// The serial number, or `None` when blank or overflowed (`*****`).
-    pub const fn serial(&self) -> Option<u32> {
-        self.serial
-    }
-
-    /// The residue name, or `None` when blank.
-    pub fn residue_name(&self) -> Option<&str> {
-        self.residue_name.as_deref()
-    }
-
-    /// The chain identifier, or `None` when blank.
-    pub const fn chain_id(&self) -> Option<char> {
-        self.chain_id
-    }
-
-    /// The residue sequence number, or `None` when blank.
-    pub const fn residue_sequence(&self) -> Option<i32> {
-        self.residue_sequence
-    }
-
-    /// The insertion code, or `None` when blank.
-    pub const fn insertion_code(&self) -> Option<char> {
-        self.insertion_code
-    }
-
     /// The number of coordinate records before this one; the last of them is
     /// the record whose chain this one terminates.
-    pub const fn preceding_atoms(&self) -> usize {
+    pub(crate) const fn preceding_atoms(&self) -> usize {
         self.preceding_atoms
     }
 
     /// The serial number of the enclosing `MODEL`, if the entry has models.
-    pub const fn model(&self) -> Option<u32> {
+    pub(crate) const fn model(&self) -> Option<u32> {
         self.model
-    }
-
-    /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
     }
 }
 
 /// A `MODEL` record, which opens one coordinate model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PdbModel {
+pub(crate) struct PdbModel {
     serial: u32,
     location: SourceLocation,
-}
-
-impl PdbModel {
-    /// The model serial number.
-    pub const fn serial(&self) -> u32 {
-        self.serial
-    }
-
-    /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
-    }
 }
 
 /// A `CONECT` record: the atoms bonded to one atom, by serial number.
@@ -291,7 +248,7 @@ impl PdbModel {
 /// convention, a partner listed more than once within one model has a
 /// multiple bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PdbConect {
+pub(crate) struct PdbConect {
     serial: u32,
     bonded: Vec<u32>,
     model: Option<u32>,
@@ -300,31 +257,31 @@ pub struct PdbConect {
 
 impl PdbConect {
     /// The serial number of the atom whose bonds the record lists.
-    pub const fn serial(&self) -> u32 {
+    pub(crate) const fn serial(&self) -> u32 {
         self.serial
     }
 
     /// The serial number of the `MODEL` whose block holds the record, or
     /// that last closed before it, as writers that repeat `CONECT` records
     /// after each model place them; `None` before any `MODEL`.
-    pub const fn model(&self) -> Option<u32> {
+    pub(crate) const fn model(&self) -> Option<u32> {
         self.model
     }
 
     /// Serial numbers of the bonded atoms, in column order.
-    pub fn bonded(&self) -> &[u32] {
+    pub(crate) fn bonded(&self) -> &[u32] {
         &self.bonded
     }
 
     /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
 
 /// One atom or residue a `LINK` or `SSBOND` record names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PdbPartner {
+pub(crate) struct PdbPartner {
     atom_name: Option<String>,
     alternate_location: Option<char>,
     residue_name: String,
@@ -336,45 +293,45 @@ pub struct PdbPartner {
 
 impl PdbPartner {
     /// The atom name; `SSBOND` records name residues only.
-    pub fn atom_name(&self) -> Option<&str> {
+    pub(crate) fn atom_name(&self) -> Option<&str> {
         self.atom_name.as_deref()
     }
 
     /// The alternate-location indicator, or `None` when blank; always `None`
     /// for `SSBOND` partners.
-    pub const fn alternate_location(&self) -> Option<char> {
+    pub(crate) const fn alternate_location(&self) -> Option<char> {
         self.alternate_location
     }
 
     /// The residue name.
-    pub fn residue_name(&self) -> &str {
+    pub(crate) fn residue_name(&self) -> &str {
         &self.residue_name
     }
 
     /// The chain identifier, or `None` when blank.
-    pub const fn chain_id(&self) -> Option<char> {
+    pub(crate) const fn chain_id(&self) -> Option<char> {
         self.chain_id
     }
 
     /// The residue sequence number.
-    pub const fn residue_sequence(&self) -> i32 {
+    pub(crate) const fn residue_sequence(&self) -> i32 {
         self.residue_sequence
     }
 
     /// The insertion code, or `None` when blank.
-    pub const fn insertion_code(&self) -> Option<char> {
+    pub(crate) const fn insertion_code(&self) -> Option<char> {
         self.insertion_code
     }
 
     /// The crystallographic symmetry operator, such as `1555` for identity.
-    pub fn symmetry(&self) -> Option<&str> {
+    pub(crate) fn symmetry(&self) -> Option<&str> {
         self.symmetry.as_deref()
     }
 }
 
 /// A `LINK` record: a covalent or coordination bond between residues.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PdbLink {
+pub(crate) struct PdbLink {
     partners: [PdbPartner; 2],
     distance: Option<f64>,
     location: SourceLocation,
@@ -382,24 +339,19 @@ pub struct PdbLink {
 
 impl PdbLink {
     /// The two linked atoms, in column order.
-    pub const fn partners(&self) -> &[PdbPartner; 2] {
+    pub(crate) const fn partners(&self) -> &[PdbPartner; 2] {
         &self.partners
     }
 
-    /// The stated link distance in ångström.
-    pub const fn distance(&self) -> Option<f64> {
-        self.distance
-    }
-
     /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
 
 /// An `SSBOND` record: a disulfide bond between two cysteine residues.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PdbSsbond {
+pub(crate) struct PdbSsbond {
     serial: Option<u32>,
     partners: [PdbPartner; 2],
     distance: Option<f64>,
@@ -408,22 +360,17 @@ pub struct PdbSsbond {
 
 impl PdbSsbond {
     /// The serial number, or `None` when blank.
-    pub const fn serial(&self) -> Option<u32> {
+    pub(crate) const fn serial(&self) -> Option<u32> {
         self.serial
     }
 
     /// The two bonded cysteine residues, in column order.
-    pub const fn partners(&self) -> &[PdbPartner; 2] {
+    pub(crate) const fn partners(&self) -> &[PdbPartner; 2] {
         &self.partners
     }
 
-    /// The stated disulfide distance in ångström.
-    pub const fn distance(&self) -> Option<f64> {
-        self.distance
-    }
-
     /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
@@ -431,7 +378,7 @@ impl PdbSsbond {
 /// A `CRYST1` record: the unit cell and space group of a crystal structure.
 /// Entries without a crystal lattice record a 1 Å cube in space group P 1.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PdbCryst1 {
+pub(crate) struct PdbCryst1 {
     lengths: [Option<f64>; 3],
     angles: [Option<f64>; 3],
     space_group: Option<String>,
@@ -441,34 +388,29 @@ pub struct PdbCryst1 {
 
 impl PdbCryst1 {
     /// The cell edges a, b, and c in ångström.
-    pub const fn lengths(&self) -> [Option<f64>; 3] {
+    pub(crate) const fn lengths(&self) -> [Option<f64>; 3] {
         self.lengths
     }
 
     /// The cell angles alpha, beta, and gamma in degrees.
-    pub const fn angles(&self) -> [Option<f64>; 3] {
+    pub(crate) const fn angles(&self) -> [Option<f64>; 3] {
         self.angles
     }
 
     /// The Hermann-Mauguin space-group symbol, such as `P 21 21 21`.
-    pub fn space_group(&self) -> Option<&str> {
+    pub(crate) fn space_group(&self) -> Option<&str> {
         self.space_group.as_deref()
     }
 
-    /// The number of polymer chains in the unit cell.
-    pub const fn z(&self) -> Option<u32> {
-        self.z
-    }
-
     /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
 
 /// A record kept verbatim, such as `HEADER`, `REMARK`, or `SEQRES`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PdbRecord {
+pub(crate) struct PdbRecord {
     name: String,
     text: String,
     location: SourceLocation,
@@ -476,18 +418,13 @@ pub struct PdbRecord {
 
 impl PdbRecord {
     /// The record name: columns 1-6 without trailing blanks.
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
     /// The whole line.
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
-    }
-
-    /// The record's source line.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
     }
 }
 
@@ -517,28 +454,23 @@ pub(crate) struct PdbBiomoleculeGenerator {
     pub(crate) operators: Vec<(String, [Option<[f64; 4]>; 3])>,
 }
 
-/// One parsed PDB entry: its records, typed where interpretation reads them.
+/// One parsed PDB entry, which [`interpret`](Self::interpret) reads as a
+/// structure.
 ///
 /// ```
-/// use kekule::pdb::{self, PdbAtomKind, PdbParseOptions};
+/// use kekule::pdb::{self, PdbParseOptions};
 ///
 /// let entry = "\
+/// HEADER    HYDROLASE                               01-JAN-00   1ABC
 /// HETATM    1  O   HOH A 101      11.104   6.134  -6.504  1.00 20.00           O
 /// HETATM    2 ZN    ZN A 102       1.000   2.000   3.000  0.50 30.00          ZN2+
 /// END
 /// ";
 /// let document = pdb::parse_str(entry, PdbParseOptions::default())?;
-/// let atoms = document.atoms();
-/// assert_eq!(atoms.len(), 2);
-/// let (water, zinc) = (&atoms[0], &atoms[1]);
-/// assert_eq!(water.kind(), PdbAtomKind::Hetatm);
-/// assert_eq!((water.name(), water.residue_name()), ("O", "HOH"));
-/// assert_eq!((water.chain_id(), water.residue_sequence()), (Some('A'), 101));
-/// assert_eq!(water.position().x, 11.104);
-/// assert_eq!((zinc.element(), zinc.formal_charge()), (Some("ZN"), Some(2)));
-/// assert_eq!(zinc.occupancy(), Some(0.5));
-/// assert_eq!(document.models().len(), 0);
-/// assert_eq!(document.other_records().len(), 0);
+/// assert_eq!(document.id_code(), Some("1ABC"));
+/// let structure = document.interpret(Default::default())?.into_structure();
+/// let charges = structure.topology().atoms().map(|atom| atom.atom().formal_charge());
+/// assert_eq!(charges.collect::<Vec<_>>(), [0, 2]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -563,42 +495,37 @@ impl PdbDocument {
     }
 
     /// The entry's `CRYST1` record, if any.
-    pub fn cryst1(&self) -> Option<&PdbCryst1> {
+    pub(crate) fn cryst1(&self) -> Option<&PdbCryst1> {
         self.cryst1.as_ref()
     }
 
-    /// `MODEL` records in source order; empty for a single-model entry.
-    pub fn models(&self) -> &[PdbModel] {
-        &self.models
-    }
-
     /// `ATOM` and `HETATM` records in source order.
-    pub fn atoms(&self) -> &[PdbAtom] {
+    pub(crate) fn atoms(&self) -> &[PdbAtom] {
         &self.atoms
     }
 
     /// `TER` records in source order.
-    pub fn ter_records(&self) -> &[PdbTer] {
+    pub(crate) fn ter_records(&self) -> &[PdbTer] {
         &self.ter_records
     }
 
     /// `CONECT` records in source order.
-    pub fn conect_records(&self) -> &[PdbConect] {
+    pub(crate) fn conect_records(&self) -> &[PdbConect] {
         &self.conect_records
     }
 
     /// `LINK` records in source order.
-    pub fn link_records(&self) -> &[PdbLink] {
+    pub(crate) fn link_records(&self) -> &[PdbLink] {
         &self.link_records
     }
 
     /// `SSBOND` records in source order.
-    pub fn ssbond_records(&self) -> &[PdbSsbond] {
+    pub(crate) fn ssbond_records(&self) -> &[PdbSsbond] {
         &self.ssbond_records
     }
 
     /// Every other record, verbatim and in source order.
-    pub fn other_records(&self) -> &[PdbRecord] {
+    pub(crate) fn other_records(&self) -> &[PdbRecord] {
         &self.other_records
     }
 

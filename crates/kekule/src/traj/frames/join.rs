@@ -3,7 +3,7 @@
 
 use crate::properties::{LiveRows, PropertyColumn, PropertyKey, PropertyTableMut};
 use crate::structure::{
-    GeometryIndex, GeometryStorage, Requirement, StructureSet, StructureSetError,
+    GeometryIndex, GeometryStorage, SetRequirement, StructureSet, StructureSetError,
 };
 
 use super::header::STEP;
@@ -151,7 +151,7 @@ impl<S: GeometryStorage> StructureSet<S> {
                         .and_then(|step| table.row_of_step(step))
                 })
                 .collect()),
-            _ => Err(Requirement::Steps.into()),
+            _ => Err(SetRequirement::Steps.into()),
         }
     }
 }

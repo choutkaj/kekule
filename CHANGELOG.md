@@ -26,9 +26,9 @@ the main branch migrates by the table under "From the SampleSet API".
 - `structure::StructureSet` holds many `Geometry`s of one topology, copied on
   write, each with optional occupancies, B factors, velocities, and forces;
   `from_structures` takes structures of equal layout (`Topology::same_layout`).
-- An optional `Order` places each geometry (`Place`): `Order::Time(TimeAxis)`,
+- An optional `Order` places each geometry (`OrderPlace`): `Order::Time(TimeAxis)`,
   `Order::Step`, or `Order::Coordinate { unit, values }`;
-  `StructureSetError::Missing` names an absent `Requirement`, such as times.
+  `StructureSetError::Missing` names an absent `SetRequirement`, such as times.
 - `structure::StructureSetRead` (`peek`, `read`, `order`, `properties`) reads
   geometries from any set or a host's own reader (`StructureSetReadError`,
   whose `Reader` variant holds a reader's own failure, such as a
@@ -360,7 +360,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `β ΣΔV` at the sampled temperature (`WeightSource::Bias`), leaving out the
   geometries before the first sampled step or without a bias value
   (`BiasWeights::left_out`, `LeftOut`, `Unweighable::BeforeSampling`,
-  `MissingBias { key }`). `Requirement::Sampling` names what a set lacks,
+  `MissingBias { key }`). `SetRequirement::Sampling` names what a set lacks,
   `WeightsError::InvalidBias` refuses a bias out of range, and
   `NoWeighableSample` names the reason when no geometry can be weighed.
 - `clustering::Clustering` holds an optional cluster per geometry and a
@@ -377,7 +377,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - `statistics::Landscape` bins the samples of `Weights` on one or two
   `GridAxis`es (a `Quantity` of values by geometry and a `Binning` from one
   edge to the other, `between` them or `periodic`, or `covering` the values)
-  into `Cell`s with a count, an effective count, a population by the
+  into `LandscapeCell`s with a count, an effective count, a population by the
   options' estimator, and a representative, the sample nearest the cell's
   centre: `free_energy` (`-RT ln(P / P_max)` in kJ/mol at the weights'
   temperature, `P_max` of the most populated cell with a value) and `mean`
@@ -680,6 +680,27 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** Seven types have names that say what they are:
+
+  | Before | Now |
+  | --- | --- |
+  | `alignment::Reference` | `AlignmentReference` |
+  | `build::PeriodicBoxOptions` | `BoxSizing` |
+  | `clustering::Merge` | `DendrogramMerge` |
+
+  and, since 0.4.0 only on the main branch, `macromolecular::PolymerType`
+  (`EntityPolymerType`), `statistics::Cell` (`LandscapeCell`),
+  `structure::Place` (`OrderPlace`), and `structure::Requirement`
+  (`SetRequirement`).
+- **Breaking:** The fields of `perception::rings::Ring`,
+  `perception::resonance::ResonanceGroup`, and
+  `substructure::SubstructureMatchWork` are private. Read them with the
+  methods of the same names, and build a ring or a group with `new`.
+- **Breaking:** `traj::FitReference` is `#[non_exhaustive]`.
+- **Breaking:** `SmilesInterpretation::omitted_cx_field_spans` replaces
+  `omitted_cx_fields`: the span of each omitted CXSMILES field in the record.
+- **Breaking:** `MolfileDocument::title`, `program`, and `comment` replace
+  `header()`.
 - **Breaking:** `TopologyEditor::replace_source_instance_stereo` and
   `StructureEditor::replace_source_instance_stereo` take the molecule whose
   stereo the instance gets, not a list of elements: its stereo elements and
@@ -874,7 +895,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `PeriodicGeometry` becomes `Lattice`, whose `PeriodicGeometryError` merges
   into `PeriodicCellError` (`SolvationError::Cell`).
 - **Breaking:** `StructureKind` is `Standalone` or `InSet(SetContext)`, whose
-  context gives the geometry's `Place`; match `InSet` where code matched
+  context gives the geometry's `OrderPlace`; match `InSet` where code matched
   `Model`, `Member`, or `Frame`.
 - **Breaking:** A `Structure` is a topology and one `Geometry`. It reads the
   geometry through `Deref` and writes it through `geometry_mut()`
@@ -1217,8 +1238,8 @@ the main branch migrates by the table under "From the SampleSet API".
   (`StructureInterpretIssue::ElementsFromTemplates`), unsigned charges
   (`UnsignedCharges`), VMD hexadecimal numbering (`HexadecimalNumbers`),
   and numbers that go back (`NumbersRestart`), each field named by a
-  `NumberField`. `PdbAtom::charge_is_unsigned`, `PdbConect::model`, and
-  `PdbDocument::hexadecimal_numbers` expose them.
+  `NumberField`. `PdbDocument::hexadecimal_numbers` lists the hexadecimal
+  ones.
 - **Breaking:** `MolfileInterpretIssue::CoordinateStereoValenceUnsupported`
   names the first atom outside the valence model and its source line
   (`atom`, `location`). Its `ValenceError` names atoms of the published
@@ -1327,6 +1348,24 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Removed
 
+- **Breaking:** The parsed records of the PDB, Molfile, and SMILES documents
+  are private: `PdbAtom`, `PdbAtomKind`, `PdbConect`, `PdbCryst1`, `PdbLink`,
+  `PdbModel`, `PdbPartner`, `PdbRecord`, `PdbSsbond`, `PdbTer`; `MolfileAtom`,
+  `MolfileAtomParity`, `MolfileBond`, `MolfileBondOrder`,
+  `MolfileBondStereo`, `MolfileHeader`, `MolfileRadical`,
+  `MolfileStereoGroup`, `MolfileStereoGroupKind`; `SmilesCxField`,
+  `SmilesCxFieldKind`, `SmilesCxStereoGroupKind`, `SmilesDocumentToken`,
+  `SmilesDocumentTokenKind`; and the document methods that returned them,
+  with `SmilesDocument::fragment_token_ranges`. Interpret the document and
+  read the structure or molecules.
+- **Breaking:** The built-in bounds `query::MAX_QUERY_*`,
+  `smiles::MAX_CANONICAL_*`, and `smiles::MAX_DIRECTIONAL_*`, which no option
+  sets; `LimitExceeded` states the bound that was reached. Also
+  `perception::valence::represented_valence`.
+- **Breaking:** `Default` of `MoleculeCorrespondence`, `EditCorrespondence`,
+  `DenseCorrespondence`, `SubstructureMatchWork`, and the interpretation
+  reports of Molfile, SDF, SMILES, and structures: a report comes from the
+  operation it describes.
 - **Breaking:** `kekule-potentials` has no backends and no features: the
   `openff` module (`OpenFfPotential`, `OpenFfPotentialError`,
   `OpenFfParameter` and the `openff::ComponentEvaluation` re-export) and the

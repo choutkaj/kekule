@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::structure::{
-    check_bound, AsStructureView, Geometry, GeometryView, Place, RowView, SetContext, Structure,
-    StructureKind, StructureSetError, StructureView, StructureViewSealed,
+    check_bound, AsStructureView, Geometry, GeometryView, OrderPlace, RowView, SetContext,
+    Structure, StructureKind, StructureSetError, StructureView, StructureViewSealed,
 };
 use crate::topology::Topology;
 use crate::units::{Quantity, CANONICAL_TIME_UNIT};
@@ -26,7 +26,7 @@ use crate::diagnostics::GeometryField;
 /// carry per-frame values write.
 ///
 /// ```
-/// use kekule::structure::{Order, Place, Positions, Geometry, StructureSet, TimeAxis};
+/// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 /// use kekule::traj::{FrameView, MemoryTrajectoryWriter, TrajectoryWriter};
 /// use kekule::units::{Quantity, PICOSECOND};
 ///
@@ -34,7 +34,7 @@ use crate::diagnostics::GeometryField;
 /// let mut set = StructureSet::new(topology.clone());
 /// let times = Quantity::new(Vec::new(), PICOSECOND);
 /// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), Some(Vec::new()))?)))?;
-/// let place = Place::Time { time: Some(Quantity::new(2.0, PICOSECOND)), step: Some(1000) };
+/// let place = OrderPlace::Time { time: Some(Quantity::new(2.0, PICOSECOND)), step: Some(1000) };
 /// set.push(Geometry::new(Positions::zeros(topology.atom_count())), Some(place))?;
 ///
 /// let mut writer = MemoryTrajectoryWriter::new(topology);
@@ -115,13 +115,13 @@ impl<'a> FrameView<'a> {
         let view = view.as_dyn();
         let (time, step) = match view.place() {
             None => (None, None),
-            Some(Place::Time { time, step }) => (time, step),
-            Some(Place::Step(_)) => {
+            Some(OrderPlace::Time { time, step }) => (time, step),
+            Some(OrderPlace::Step(_)) => {
                 return Err(TrajectoryIoError::unsupported_field(
                     GeometryField::OrderStep,
                 ))
             }
-            Some(Place::Coordinate(_)) => {
+            Some(OrderPlace::Coordinate(_)) => {
                 return Err(TrajectoryIoError::unsupported_field(
                     GeometryField::OrderCoordinate,
                 ))
@@ -166,8 +166,8 @@ impl<'a> FrameView<'a> {
     }
 
     /// The frame's place on a time order: its time and step.
-    pub const fn place(self) -> Place {
-        Place::Time {
+    pub const fn place(self) -> OrderPlace {
+        OrderPlace::Time {
             time: self.time,
             step: self.step,
         }

@@ -366,7 +366,7 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
             .expect("rings installed")
             .clone();
         for ring in ring_set.rings() {
-            *sizes.entry(ring.atoms.len()).or_default() += 1;
+            *sizes.entry(ring.atoms().len()).or_default() += 1;
         }
         let molecule = &component.molecule;
         for id in molecule.atom_ids() {
@@ -455,13 +455,13 @@ fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Fa
             .map_err(|e| Failure::new("resonance", e))?;
         for group in structures.groups() {
             let mut atoms = group
-                .atoms
+                .atoms()
                 .iter()
                 .map(|&a| component.atom(a))
                 .collect::<Vec<_>>();
             atoms.sort_unstable();
             let mut bonds = group
-                .bonds
+                .bonds()
                 .iter()
                 .map(|&id| molecule.bond(id).map(|bond| ends(component, bond)))
                 .collect::<Option<Vec<_>>>()

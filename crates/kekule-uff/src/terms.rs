@@ -220,7 +220,7 @@ impl DefinitionTerms {
         let in_ring_of = |atom: AtomId, size: usize| {
             rings
                 .iter()
-                .any(|ring| ring.atoms.len() == size && ring.atoms.contains(&atom))
+                .any(|ring| ring.atoms().len() == size && ring.atoms().contains(&atom))
         };
         for j in self.molecule.atom_ids() {
             let neighbors = self.neighbors(j);

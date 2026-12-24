@@ -757,7 +757,7 @@ fn molfile_drawings_of_double_bonds_without_e_z_round_trip_unmarked() {
         .0;
     let document = molfile::parse_str(&written, Default::default()).unwrap();
     assert!(
-        document.bonds().iter().all(|bond| bond.stereo().is_none()),
+        document.bonds().iter().all(|bond| bond.stereo.is_none()),
         "{written}"
     );
 }
@@ -1354,7 +1354,7 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
             document
                 .atoms()
                 .iter()
-                .map(molfile::MolfileAtom::formal_charge)
+                .map(|atom| atom.formal_charge)
                 .collect::<Vec<_>>(),
             charges
         );

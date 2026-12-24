@@ -4,7 +4,7 @@ use std::sync::Arc;
 use kekule::alignment::{AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Forces, Place, Positions, Structure, StructureSet, Velocities};
+use kekule::structure::{Forces, OrderPlace, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::AtomSelection;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError, TrajectoryUnwrapper};
 use kekule::traj::{FrameBuffer, FrameSuperposer, FrameView};
@@ -222,7 +222,7 @@ fn unwrapping_checks_that_time_increases_transactionally() {
     let mut set = source();
     set.set_place(
         2,
-        Some(Place::Time {
+        Some(OrderPlace::Time {
             time: Some(Quantity::new(-1.0, PICOSECOND)),
             step: Some(20),
         }),

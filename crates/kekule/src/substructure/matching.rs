@@ -179,19 +179,51 @@ impl Default for SubstructureMatchOptions {
 
 /// Work done by a substructure search, reported with
 /// [`SubstructureMatchError::LimitExceeded`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstructureMatchWork {
+    pub(crate) query_atoms: usize,
+    pub(crate) target_atoms: usize,
+    pub(crate) candidate_pairs: usize,
+    pub(crate) search_states: usize,
+    pub(crate) matches: usize,
+}
+
+impl SubstructureMatchWork {
+    pub(crate) const fn started(query_atoms: usize, target_atoms: usize) -> Self {
+        Self {
+            query_atoms,
+            target_atoms,
+            candidate_pairs: 0,
+            search_states: 0,
+            matches: 0,
+        }
+    }
+
     /// Atoms in the query.
-    pub query_atoms: usize,
+    pub const fn query_atoms(&self) -> usize {
+        self.query_atoms
+    }
+
     /// Atoms in the target.
-    pub target_atoms: usize,
+    pub const fn target_atoms(&self) -> usize {
+        self.target_atoms
+    }
+
     /// Query-atom by target-atom compatibility pairs evaluated, including
     /// those of recursive subqueries.
-    pub candidate_pairs: usize,
+    pub const fn candidate_pairs(&self) -> usize {
+        self.candidate_pairs
+    }
+
     /// Candidate assignments visited by backtracking.
-    pub search_states: usize,
+    pub const fn search_states(&self) -> usize {
+        self.search_states
+    }
+
     /// Matches found.
-    pub matches: usize,
+    pub const fn matches(&self) -> usize {
+        self.matches
+    }
 }
 
 /// One embedding of a query in a molecule.

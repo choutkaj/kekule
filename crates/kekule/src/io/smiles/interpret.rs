@@ -34,11 +34,9 @@ pub struct SmilesInterpretOptions {
 }
 
 impl SmilesInterpretOptions {
-    /// What to do with [`SmilesCxFieldKind::Unsupported`] fields. They fail
+    /// What to do with CXSMILES fields Kekule does not interpret. They fail
     /// interpretation by default; [`UnsupportedContent::Report`] omits them and
-    /// lists them in [`SmilesInterpretation::omitted_cx_fields`].
-    ///
-    /// [`SmilesCxFieldKind::Unsupported`]: super::cx::SmilesCxFieldKind::Unsupported
+    /// lists them in [`SmilesInterpretation::omitted_cx_field_spans`].
     pub const fn unsupported(&self) -> UnsupportedContent {
         self.unsupported
     }
@@ -117,7 +115,7 @@ impl SmilesBondMapping {
 }
 
 /// Source correspondence of one interpreted SMILES component.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesInterpretationReport {
     atom_mappings: Vec<SmilesAtomMapping>,
     bond_mappings: Vec<SmilesBondMapping>,
@@ -235,7 +233,7 @@ pub struct SmilesInterpretation {
     name: Option<String>,
     cx_extension: Option<String>,
     omitted_cx_extension_span: Option<Range<usize>>,
-    omitted_cx_fields: Vec<SmilesCxField>,
+    pub(super) omitted_cx_fields: Vec<SmilesCxField>,
 }
 
 impl SmilesInterpretation {
@@ -255,11 +253,14 @@ impl SmilesInterpretation {
         self.omitted_cx_extension_span.clone()
     }
 
-    /// CXSMILES fields whose semantics this interpretation omits: unsupported
-    /// fields under [`UnsupportedContent::Report`], or every field of an
-    /// explicit base-SMILES projection.
-    pub fn omitted_cx_fields(&self) -> &[SmilesCxField] {
-        &self.omitted_cx_fields
+    /// The byte span in the record of every extension field the
+    /// interpretation omitted, in source order: those
+    /// [`UnsupportedContent::Report`] lets it leave out, or all of them for a
+    /// base-SMILES projection.
+    pub fn omitted_cx_field_spans(&self) -> impl ExactSizeIterator<Item = Range<usize>> + '_ {
+        self.omitted_cx_fields
+            .iter()
+            .map(|field| field.span.clone())
     }
 
     /// Connected components in source order of their first atom.

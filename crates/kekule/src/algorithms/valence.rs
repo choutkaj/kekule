@@ -375,20 +375,5 @@ pub(crate) fn incomplete_metal_valence<L: SlotLiveness>(
     (below_maximum && !listed).then(|| u8::try_from(valence).expect("below an allowed valence"))
 }
 
-/// Returns the represented valence used by this module's hydrogen inference.
-///
-/// Counts localized incident bond orders and the atom's declared hydrogens.
-/// Inferred hydrogens are excluded. Zero-order and dative bonds contribute zero
-/// at both endpoints, as specified by [`ValenceModel::RdkitLike`]. This reads
-/// represented chemistry without installing or changing perception.
-///
-/// # Errors
-///
-/// [`MoleculeError::InvalidAtomId`] when `atom` is not live in `mol`.
-pub fn represented_valence(mol: &Molecule, atom: AtomId) -> Result<usize, MoleculeError> {
-    let declaration = mol.require_atom(atom)?.hydrogens.represented_count();
-    Ok(explicit_valence(mol, atom) + usize::from(declaration))
-}
-
 #[cfg(test)]
 mod tests;

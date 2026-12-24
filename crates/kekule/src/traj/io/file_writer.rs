@@ -692,7 +692,7 @@ pub fn write_structure_set(
 /// ```
 /// # use std::io::Cursor;
 /// # use kekule::math::Point3;
-/// # use kekule::structure::{Order, Place, Positions, Geometry, StructureSet, TimeAxis};
+/// # use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 /// # use kekule::units::{Quantity, ANGSTROM, PICOSECOND};
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
@@ -702,7 +702,7 @@ pub fn write_structure_set(
 /// # let geometry = Geometry::new(Positions::from_vec(Quantity::new(points, ANGSTROM))?);
 /// # let mut set = StructureSet::new(topology);
 /// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Quantity::new(Vec::new(), PICOSECOND)), Some(Vec::new()))?)))?;
-/// # set.push(geometry, Some(Place::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: Some(0) }))?;
+/// # set.push(geometry, Some(OrderPlace::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: Some(0) }))?;
 ///
 /// // A frame with a time, as read from XTC, written as DCD without it.
 /// let mut stream = Cursor::new(Vec::new());

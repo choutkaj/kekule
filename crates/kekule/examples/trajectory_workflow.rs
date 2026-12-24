@@ -9,7 +9,7 @@
 
 use std::{error::Error, fs};
 
-use kekule::structure::{Order, Place};
+use kekule::structure::{Order, OrderPlace};
 use kekule::traj::io::{read_structure_set, write_structure_set};
 use kekule::traj::periodic;
 use kekule::{
@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     for (index, (frame, rmsd)) in trajectory.iter().zip(rmsd).enumerate() {
         let (time, step) = match frame.place() {
-            Some(Place::Time { time, step }) => (time, step),
+            Some(OrderPlace::Time { time, step }) => (time, step),
             _ => (None, None),
         };
         let time_ps = time.map(|time| time.value_in(PICOSECOND)).transpose()?;

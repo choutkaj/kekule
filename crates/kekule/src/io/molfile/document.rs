@@ -121,34 +121,16 @@ impl MolfileVersion {
 
 /// The three header lines of a Molfile, kept verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MolfileHeader {
+pub(crate) struct MolfileHeader {
     pub(super) title: String,
     pub(super) program: String,
     pub(super) comment: String,
 }
 
-impl MolfileHeader {
-    /// Header line 1, the molecule name; may be empty.
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    /// Header line 2, the program/user/date line; may be empty.
-    pub fn program(&self) -> &str {
-        &self.program
-    }
-
-    /// Header line 3, the comment line; may be empty.
-    pub fn comment(&self) -> &str {
-        &self.comment
-    }
-}
-
 /// Radical state declared by a V2000 `M  RAD` record or charge code 4, or a
 /// V3000 `RAD` option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MolfileRadical {
+pub(crate) enum MolfileRadical {
     /// Radical code 1: a singlet divalent radical (carbene).
     Singlet,
     /// Radical code 2, or V2000 charge code 4: a monovalent doublet radical.
@@ -162,8 +144,7 @@ pub enum MolfileRadical {
 /// V2000 atom-block parity is ignored when read, as CTfile specifies, so V2000
 /// atoms never carry one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MolfileAtomParity {
+pub(crate) enum MolfileAtomParity {
     /// `CFG=1`.
     Odd,
     /// `CFG=2`.
@@ -174,7 +155,7 @@ pub enum MolfileAtomParity {
 
 /// One atom of the connection table with its decoded fields and properties.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MolfileAtom {
+pub(crate) struct MolfileAtom {
     pub(super) symbol: String,
     pub(super) position: Point3,
     pub(super) formal_charge: i32,
@@ -203,65 +184,15 @@ impl MolfileAtom {
         }
     }
 
-    /// The atom symbol as written.
-    pub fn symbol(&self) -> &str {
-        &self.symbol
-    }
-
-    /// Coordinates in angstroms.
-    pub const fn position(&self) -> Point3 {
-        self.position
-    }
-
-    /// Formal charge in elementary charges (e), from the V2000 charge code,
-    /// an `M  CHG` record, or V3000 `CHG`; zero when none is declared.
-    pub const fn formal_charge(&self) -> i32 {
-        self.formal_charge
-    }
-
-    /// Declared mass number.
-    pub const fn isotope(&self) -> Option<u16> {
-        self.isotope
-    }
-
-    /// A nonzero legacy V2000 mass difference from the element's nominal
-    /// mass, which interpretation resolves to a mass number. An `M  ISO`
-    /// record replaces every atom-block mass difference.
-    pub const fn mass_difference(&self) -> Option<i8> {
-        self.mass_difference
-    }
-
-    /// Declared radical state; `None` when none is declared.
-    pub const fn radical(&self) -> Option<MolfileRadical> {
-        self.radical
-    }
-
-    /// Declared total valence: the V2000 valence field or V3000 `VAL`.
-    /// `Some(0)` is an explicit zero valence.
-    pub const fn valence(&self) -> Option<u8> {
-        self.valence
-    }
-
-    /// Atom-atom mapping number; `None` when the field is absent or zero.
-    pub const fn atom_map(&self) -> Option<u32> {
-        self.atom_map
-    }
-
-    /// Declared V3000 `CFG` parity; always `None` for V2000 atoms.
-    pub const fn parity(&self) -> Option<MolfileAtomParity> {
-        self.parity
-    }
-
     /// The atom line; for a continued V3000 line, its first physical line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
 
 /// Decoded bond type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MolfileBondOrder {
+pub(crate) enum MolfileBondOrder {
     /// Zero-order bond (type 0).
     Zero,
     /// Single bond (type 1).
@@ -278,8 +209,7 @@ pub enum MolfileBondOrder {
 
 /// Decoded bond stereo mark, drawn from the bond's first atom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MolfileBondStereo {
+pub(crate) enum MolfileBondStereo {
     /// Wedge toward the viewer on a single or aromatic bond.
     Up,
     /// Hashed wedge away from the viewer on a single or aromatic bond.
@@ -291,7 +221,7 @@ pub enum MolfileBondStereo {
 
 /// One bond of the connection table.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MolfileBond {
+pub(crate) struct MolfileBond {
     pub(super) atoms: [usize; 2],
     pub(super) order: MolfileBondOrder,
     pub(super) stereo: Option<MolfileBondStereo>,
@@ -299,31 +229,15 @@ pub struct MolfileBond {
 }
 
 impl MolfileBond {
-    /// Endpoints as indices into [`MolfileDocument::atoms`], in source order.
-    pub const fn atoms(&self) -> [usize; 2] {
-        self.atoms
-    }
-
-    /// Decoded bond type.
-    pub const fn order(&self) -> MolfileBondOrder {
-        self.order
-    }
-
-    /// Stereo mark; `None` when the bond carries none.
-    pub const fn stereo(&self) -> Option<MolfileBondStereo> {
-        self.stereo
-    }
-
     /// The bond line; for a continued V3000 line, its first physical line.
-    pub const fn location(&self) -> SourceLocation {
+    pub(crate) const fn location(&self) -> SourceLocation {
         self.location
     }
 }
 
 /// Kind and number of a V3000 enhanced stereo group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MolfileStereoGroupKind {
+pub(crate) enum MolfileStereoGroupKind {
     /// `MDLV30/STEABS`.
     Absolute,
     /// `MDLV30/STERELn`, carrying the positive group number `n`.
@@ -335,27 +249,10 @@ pub enum MolfileStereoGroupKind {
 /// One V3000 enhanced stereo group. Collection lines naming the same group
 /// are merged.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MolfileStereoGroup {
+pub(crate) struct MolfileStereoGroup {
     pub(super) kind: MolfileStereoGroupKind,
     pub(super) atoms: Vec<usize>,
     pub(super) location: SourceLocation,
-}
-
-impl MolfileStereoGroup {
-    /// Kind and number of the group.
-    pub const fn kind(&self) -> MolfileStereoGroupKind {
-        self.kind
-    }
-
-    /// Members as indices into [`MolfileDocument::atoms`].
-    pub fn atoms(&self) -> &[usize] {
-        &self.atoms
-    }
-
-    /// The first collection line of the group.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
-    }
 }
 
 /// Valid source content that Molfile interpretation does not support.
@@ -371,34 +268,34 @@ pub enum MolfileUnsupportedContent {
     Record(String),
     /// A V3000 atom option other than `CFG`, `CHG`, `MASS`, `RAD`, and `VAL`,
     /// including a nonzero `HCOUNT`, which is a query constraint. `atom`
-    /// indexes [`MolfileDocument::atoms`].
+    /// counts the atom block's atoms from 0.
     AtomOption {
-        /// Index into [`MolfileDocument::atoms`].
+        /// Position in the atom block, from 0.
         atom: usize,
         /// The option keyword as written, such as `HCOUNT`.
         key: String,
     },
-    /// A V3000 bond option other than `CFG`. `bond` indexes
-    /// [`MolfileDocument::bonds`].
+    /// A V3000 bond option other than `CFG`. `bond` counts
+    /// the bond block's bonds from 0.
     BondOption {
-        /// Index into [`MolfileDocument::bonds`].
+        /// Position in the bond block, from 0.
         bond: usize,
         /// The option keyword as written, such as `TOPO`.
         key: String,
     },
     /// A nonzero V2000 atom-block query or reaction field: hydrogen count,
-    /// stereo care, H0 designator, inversion/retention or exact change. `atom` indexes
-    /// [`MolfileDocument::atoms`].
+    /// stereo care, H0 designator, inversion/retention or exact change. `atom` counts
+    /// the atom block's atoms from 0.
     AtomField {
-        /// Index into [`MolfileDocument::atoms`].
+        /// Position in the atom block, from 0.
         atom: usize,
         /// Human-readable name of the field.
         field: String,
     },
     /// A nonzero V2000 bond-block ring/chain topology or reacting-center
-    /// field. `bond` indexes [`MolfileDocument::bonds`].
+    /// field. `bond` counts the bond block's bonds from 0.
     BondField {
-        /// Index into [`MolfileDocument::bonds`].
+        /// Position in the bond block, from 0.
         bond: usize,
         /// Human-readable name of the field.
         field: String,
@@ -503,9 +400,20 @@ impl MolfileDocument {
         self.version
     }
 
-    /// The three header lines.
-    pub fn header(&self) -> &MolfileHeader {
-        &self.header
+    /// The title, the first line of the header; may be empty.
+    pub fn title(&self) -> &str {
+        &self.header.title
+    }
+
+    /// The program, user, and date line, the second of the header; may be
+    /// empty. Its columns 21 and 22 state the dimensions, `2D` or `3D`.
+    pub fn program(&self) -> &str {
+        &self.header.program
+    }
+
+    /// The comment, the third line of the header; may be empty.
+    pub fn comment(&self) -> &str {
+        &self.header.comment
     }
 
     /// The counts-line chiral flag. It is retained as source metadata;
@@ -517,18 +425,18 @@ impl MolfileDocument {
     }
 
     /// Atoms in atom-block order.
-    pub fn atoms(&self) -> &[MolfileAtom] {
+    pub(crate) fn atoms(&self) -> &[MolfileAtom] {
         &self.ctab.atoms
     }
 
     /// Bonds in bond-block order.
-    pub fn bonds(&self) -> &[MolfileBond] {
+    pub(crate) fn bonds(&self) -> &[MolfileBond] {
         &self.ctab.bonds
     }
 
     /// V3000 enhanced stereo groups in order of first appearance; always
     /// empty for V2000.
-    pub fn stereo_groups(&self) -> &[MolfileStereoGroup] {
+    pub(crate) fn stereo_groups(&self) -> &[MolfileStereoGroup] {
         &self.ctab.stereo_groups
     }
 
@@ -707,3 +615,6 @@ pub(in crate::io) fn parse_molfile_lines(
         end,
     ))
 }
+
+#[cfg(test)]
+mod tests;

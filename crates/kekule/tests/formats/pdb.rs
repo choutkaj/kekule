@@ -6,7 +6,7 @@ use kekule::macromolecular::{
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
-use kekule::pdb::{self, PdbAtomKind, PdbParseOptions};
+use kekule::pdb::{self, PdbParseOptions};
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns of the PDB format.
 #[derive(Clone, Copy)]
@@ -307,194 +307,6 @@ fn connection(id: Option<&str>, kind: &str) -> BondEvidence {
 
 fn residue(asym: &str, position: SourceResiduePosition) -> SourceResidueId {
     SourceResidueId::from_parts("1", asym, position, None)
-}
-
-#[test]
-fn pdb_records_parse_by_fixed_columns() {
-    let nitrogen = Site {
-        alternate_location: 'A',
-        insertion_code: 'A',
-        occupancy: 0.6,
-        temperature_factor: 15.25,
-        segment: "SEGA",
-        charge: "1+",
-        ..site(
-            "ATOM",
-            "1",
-            " N  ",
-            "GLY",
-            'A',
-            "-1",
-            [-1.25, 2.5, 30.125],
-            "N",
-        )
-    };
-    let iron = site(
-        "HETATM",
-        "A0000",
-        "FE  ",
-        "HEM",
-        'B',
-        "9999",
-        [10.0, -0.5, 1.0],
-        "FE",
-    );
-    let water = site(
-        "HETATM",
-        "3",
-        " O  ",
-        "HOH",
-        'W',
-        "A000",
-        [1.0, 2.0, 3.0],
-        "O",
-    );
-    let text = [
-        "HEADER    HYDROLASE                               01-JAN-00   1ABC              ",
-        "REMARK   2 RESOLUTION.    1.50 ANGSTROMS.",
-        &nitrogen.line(),
-        &iron.line(),
-        &water.coordinates_only(),
-        &ter("4", "HEM", 'B', "9999"),
-        &link(
-            ["FE", " NE2"],
-            [("HEM", 'B', "9999"), ("HIS", 'A', "93")],
-            ["1555", "2555"],
-            2.09,
-        ),
-        &ssbond("1", [("CYS", 'A', "6"), ("CYS", 'A', "127")], 2.03),
-        "CONECT    1A0000    3    3",
-        "CONECT    3    1",
-        "MASTER        0    0    0    0    0    0    0    0    3    1    2    0",
-        // The unit cell of 1AKE.
-        "CRYST1   73.200   79.800   85.000  90.00  90.00  90.00 P 21 2 21     8          ",
-    ]
-    .join("\r\n")
-        + "\rEND\r\n";
-    let document = pdb::parse_str(&text, Default::default()).unwrap();
-    assert_eq!(document.id_code(), Some("1ABC"));
-    assert!(document.models().is_empty());
-
-    let atoms = document.atoms();
-    assert_eq!(atoms.len(), 3);
-    let first = &atoms[0];
-    assert_eq!(first.kind(), PdbAtomKind::Atom);
-    assert_eq!(first.serial(), Some(1));
-    assert_eq!(first.name(), "N");
-    assert_eq!(first.name_field(), " N  ");
-    assert_eq!(first.alternate_location(), Some('A'));
-    assert_eq!(first.residue_name(), "GLY");
-    assert_eq!(first.chain_id(), Some('A'));
-    assert_eq!(first.residue_sequence(), -1);
-    assert_eq!(first.insertion_code(), Some('A'));
-    assert_eq!(
-        [first.position().x, first.position().y, first.position().z],
-        [-1.25, 2.5, 30.125]
-    );
-    assert_eq!(first.occupancy(), Some(0.6));
-    assert_eq!(first.temperature_factor(), Some(15.25));
-    assert_eq!(first.segment_id(), Some("SEGA"));
-    assert_eq!(first.element(), Some("N"));
-    assert_eq!(first.formal_charge(), Some(1));
-    assert_eq!(first.model(), None);
-    assert_eq!(first.location(), SourceLocation::at_line(3));
-
-    // Hybrid-36 numbers continue past the decimal columns.
-    let iron = &atoms[1];
-    assert_eq!(iron.kind(), PdbAtomKind::Hetatm);
-    assert_eq!(iron.serial(), Some(100_000));
-    assert_eq!(iron.name_field(), "FE  ");
-    assert_eq!(iron.residue_sequence(), 9999);
-    assert_eq!(iron.element(), Some("FE"));
-    assert_eq!(iron.formal_charge(), None);
-    let water = &atoms[2];
-    assert_eq!(water.residue_sequence(), 10_000);
-    assert_eq!(water.chain_id(), Some('W'));
-    assert_eq!(
-        (
-            water.occupancy(),
-            water.temperature_factor(),
-            water.element()
-        ),
-        (None, None, None)
-    );
-
-    let [ter] = document.ter_records() else {
-        panic!("one TER record");
-    };
-    assert_eq!(
-        (
-            ter.serial(),
-            ter.residue_name(),
-            ter.chain_id(),
-            ter.residue_sequence()
-        ),
-        (Some(4), Some("HEM"), Some('B'), Some(9999))
-    );
-    assert_eq!(ter.preceding_atoms(), 3);
-
-    let [link] = document.link_records() else {
-        panic!("one LINK record");
-    };
-    let [iron, histidine] = link.partners();
-    assert_eq!(
-        (
-            iron.atom_name(),
-            iron.residue_name(),
-            iron.chain_id(),
-            iron.residue_sequence(),
-            iron.symmetry()
-        ),
-        (Some("FE"), "HEM", Some('B'), 9999, Some("1555"))
-    );
-    assert_eq!(
-        (
-            histidine.atom_name(),
-            histidine.residue_name(),
-            histidine.chain_id(),
-            histidine.residue_sequence(),
-            histidine.symmetry()
-        ),
-        (Some("NE2"), "HIS", Some('A'), 93, Some("2555"))
-    );
-    assert_eq!(link.distance(), Some(2.09));
-
-    let [disulfide] = document.ssbond_records() else {
-        panic!("one SSBOND record");
-    };
-    assert_eq!(disulfide.serial(), Some(1));
-    let [left, right] = disulfide.partners();
-    assert_eq!(
-        (
-            left.atom_name(),
-            left.residue_name(),
-            left.chain_id(),
-            left.residue_sequence()
-        ),
-        (None, "CYS", Some('A'), 6)
-    );
-    assert_eq!(right.residue_sequence(), 127);
-    assert_eq!(disulfide.distance(), Some(2.03));
-
-    let conect = document.conect_records();
-    assert_eq!(conect.len(), 2);
-    assert_eq!(conect[0].serial(), 1);
-    assert_eq!(conect[0].bonded(), &[100_000, 3, 3]);
-    assert_eq!(conect[1].location(), SourceLocation::at_line(10));
-
-    let other = document
-        .other_records()
-        .iter()
-        .map(|record| (record.name(), record.location().line()))
-        .collect::<Vec<_>>();
-    assert_eq!(other, [("HEADER", 1), ("REMARK", 2), ("MASTER", 11)]);
-
-    let cryst1 = document.cryst1().unwrap();
-    assert_eq!(cryst1.lengths(), [Some(73.2), Some(79.8), Some(85.0)]);
-    assert_eq!(cryst1.angles(), [Some(90.0); 3]);
-    assert_eq!(cryst1.space_group(), Some("P 21 2 21"));
-    assert_eq!(cryst1.z(), Some(8));
-    assert_eq!(cryst1.location(), SourceLocation::at_line(12));
 }
 
 /// A `CRYST1` record in its fixed columns; `None` leaves a field blank.
@@ -986,12 +798,6 @@ fn coordinate_models_become_geometries() {
         .concat(),
     );
     let document = pdb::parse_str(&text, Default::default()).unwrap();
-    let serials = document
-        .models()
-        .iter()
-        .map(|model| model.serial())
-        .collect::<Vec<_>>();
-    assert_eq!(serials, [1, 2]);
     let error = document.interpret(Default::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
 
