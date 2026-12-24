@@ -101,7 +101,7 @@ fn dssp_reconstructed_hydrogen(n: Vec3, preceding_c: Vec3, preceding_o: Vec3) ->
     let dy = preceding_c.y - preceding_o.y;
     let dz = preceding_c.z - preceding_o.z;
     let length = ((dx * dx + dy * dy) + dz * dz).sqrt();
-    (length.is_finite() && length > f32::EPSILON).then(|| Vec3 {
+    (length.is_finite() && length > f32::EPSILON).then_some(Vec3 {
         x: n.x + dx / length,
         y: n.y + dy / length,
         z: n.z + dz / length,
