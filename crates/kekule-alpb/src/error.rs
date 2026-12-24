@@ -178,6 +178,3 @@ impl std::error::Error for AlpbError {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

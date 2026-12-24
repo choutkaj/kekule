@@ -1,11 +1,11 @@
+//! Error messages name the object that failed.
+
 use std::error::Error;
 
 use kekule::molecule::AtomId;
 use kekule::perception::{aromaticity::AromaticityError, PerceptionError};
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
-
-use super::{AlpbError, AlpbParametersError};
-use crate::AlpbParameters;
+use kekule_alpb::{AlpbError, AlpbParameters, AlpbParametersError};
 
 #[test]
 fn preparation_messages_name_what_failed() {
