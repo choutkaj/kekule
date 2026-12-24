@@ -1018,3 +1018,24 @@ fn format_readers_match_string_parsing_and_enforce_limits() {
         )
     );
 }
+
+#[test]
+fn molfile_documents_keep_the_three_header_lines() {
+    let program = "  kekule  01012600003D";
+    let text = format!(
+        "water\n{program}\nfrom a drawing\n  0  0  0  0  0  0            999 V2000\nM  END\n"
+    );
+    for text in [text.clone(), text.replace('\n', "\r\n")] {
+        let document = molfile::parse_str(&text, Default::default()).unwrap();
+        assert_eq!(document.title(), "water");
+        assert_eq!(document.program(), program);
+        assert_eq!(document.program().get(20..22), Some("3D"));
+        assert_eq!(document.comment(), "from a drawing");
+    }
+    let blank = "\n\n\n  0  0  0  0  0  0            999 V2000\nM  END\n";
+    let document = molfile::parse_str(blank, Default::default()).unwrap();
+    assert_eq!(
+        [document.title(), document.program(), document.comment()],
+        [""; 3]
+    );
+}
