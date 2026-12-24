@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kekule::charges::PartialCharges;
 use kekule::diagnostics::TopologyMismatch;
-use kekule::math::Vector3;
+use kekule::math::{Point3, Vector3};
 use kekule::molecule::AtomId;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
 use kekule::perception::PerceptionError;
@@ -206,22 +206,36 @@ impl AlpbPotential {
         scratch: &mut Scratch,
         gradients: &mut Gradients<'_>,
     ) -> Result<[f64; TERMS], EvaluationError> {
-        if !self.topology.shares_layout(structure.topology()) {
-            return Err(EvaluationError::TopologyMismatch(
-                TopologyMismatch::Structure,
-            ));
-        }
-        if structure.cell().is_some() {
-            return Err(EvaluationError::UnsupportedPeriodicCell);
-        }
-        let x = structure.positions().values().into_value();
-        self.model.evaluate(x, scratch, gradients).map_err(|atoms| {
-            EvaluationError::InvalidGeometry {
-                term: TermKey::SOLVATION,
-                atoms: atoms.map(|i| self.topology.atom_ids()[i]).to_vec(),
-                kind: SingularGeometry::CoincidentAtoms,
-            }
-        })
+        let x = positions(&self.topology, &structure)?;
+        self.model
+            .evaluate(x, scratch, gradients)
+            .map_err(|atoms| coincident(&self.topology, atoms))
+    }
+}
+
+/// The coordinates in nm of a structure that a solvation model of `topology`
+/// can evaluate.
+pub(crate) fn positions<'a>(
+    topology: &Topology,
+    structure: &'a StructureView<'_>,
+) -> Result<&'a [Point3], EvaluationError> {
+    if !topology.shares_layout(structure.topology()) {
+        return Err(EvaluationError::TopologyMismatch(
+            TopologyMismatch::Structure,
+        ));
+    }
+    if structure.cell().is_some() {
+        return Err(EvaluationError::UnsupportedPeriodicCell);
+    }
+    Ok(structure.positions().values().into_value())
+}
+
+/// The failure for two atoms, by dense index, at the same place.
+pub(crate) fn coincident(topology: &Topology, atoms: [usize; 2]) -> EvaluationError {
+    EvaluationError::InvalidGeometry {
+        term: TermKey::SOLVATION,
+        atoms: atoms.map(|i| topology.atom_ids()[i]).to_vec(),
+        kind: SingularGeometry::CoincidentAtoms,
     }
 }
 

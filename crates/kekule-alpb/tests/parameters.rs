@@ -36,11 +36,25 @@ fn failure(pointer: &str, value: Value) -> AlpbParametersError {
 }
 
 #[test]
-fn the_shipped_set_is_valid_licensed_and_named_for_its_charges() {
-    let set = AlpbParameters::ash();
-    assert_eq!(set.charge_model(), "openff-gnn-am1bcc-1.0.0");
-    assert!(set.license().unwrap().contains("CC-BY-SA-4.0"));
-    assert!(set.description().is_some() && !set.sources().is_empty());
+fn the_shipped_sets_are_valid_licensed_and_named_for_their_charges() {
+    for (set, charge_model, file) in [
+        (
+            AlpbParameters::ash(),
+            "openff-gnn-am1bcc-1.0.0",
+            "params/alpb-ff.json",
+        ),
+        (
+            AlpbParameters::eeq_graph(),
+            "kekule.eeq_graph",
+            "params/alpb-ff-eeq-graph.json",
+        ),
+    ] {
+        assert_eq!(set.charge_model(), charge_model);
+        let license = set.license().unwrap();
+        assert!(license.contains("CC-BY-SA-4.0"), "{charge_model}");
+        assert!(license.contains(file), "{charge_model}");
+        assert!(set.description().is_some() && !set.sources().is_empty());
+    }
 }
 
 #[test]

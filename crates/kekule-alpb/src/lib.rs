@@ -1,5 +1,6 @@
 //! Implicit water for Kekule: the ALPB solvation model with parameters for
-//! fixed partial charges.
+//! fixed partial charges, and an approximate, unfitted GBSA model for other
+//! elements and charges.
 //!
 //! [`AlpbPotential`] gives the free energy of solvation in water of a solute
 //! at fixed coordinates, and its gradient, as a
@@ -45,18 +46,33 @@
 //! # Charges and parameters
 //!
 //! A parameter set belongs to one model of partial charges, because the same
-//! molecule has quite different charges in different models. The shipped set,
-//! [`AlpbParameters::ash`], is for the charges of OpenFF's Ash NAGL model,
-//! `kekule_nagl::NaglModel::ash()`. [`AlpbPotential::new`] checks that charges
-//! and parameters match; [`AlpbOptions::with_any_charge_model`] turns the
-//! check off. A set for another charge model has to be fitted, and is read
-//! with [`AlpbParameters::from_json`].
+//! molecule has quite different charges in different models. Two sets ship with
+//! the crate:
 //!
-//! # Limits
+//! - [`AlpbParameters::ash`], for the charges of OpenFF's Ash NAGL model,
+//!   `kekule_nagl::NaglModel::ash()`. Use it where these are available.
+//! - [`AlpbParameters::eeq_graph`], for those of [`kekule::charges::EeqGraph`].
+//!   It is less accurate, and poor for ions and highly fluorinated molecules.
 //!
-//! - The solvent is water. The shipped set covers H, C, N, O, F, P, S, Cl, Br
+//! None is for [`kekule::charges::Gasteiger`]: a set fitted for it in the same
+//! way gave torsional forces no better than an unfitted model.
+//! [`AlpbPotential::new`] checks that charges and parameters match;
+//! [`AlpbOptions::with_any_charge_model`] turns the check off. A set for
+//! another charge model has to be fitted, and is read with
+//! [`AlpbParameters::from_json`].
+//!
+//! # Other elements and charges
+//!
+//! [`GbsaPotential`] is plain OBC2 GBSA. It takes charges of any model and
+//! every element up to einsteinium except promethium. Nothing in it is fitted
+//! to the charges, so it is less accurate: prefer [`AlpbPotential`] for
+//! molecules that a parameter set covers. Its documentation gives its errors.
+//!
+//! # Limits of the ALPB model
+//!
+//! - The solvent is water. The shipped sets cover H, C, N, O, F, P, S, Cl, Br
 //!   and I, in neutral molecules and singly charged ions. Fluoride and ions
-//!   with several charges are outside the data it was fitted to.
+//!   with several charges are outside the data they were fitted to.
 //! - Every hydrogen must be an atom. Formal charges and bonds are read as
 //!   they are drawn; protonation states are never changed. For delocalized
 //!   ions other than carboxylates, sulfonates, amidinium and the like, the
@@ -75,12 +91,14 @@
 #![warn(rustdoc::broken_intra_doc_links)]
 
 mod error;
+mod gbsa;
 mod kernels;
 mod model;
 mod parameters;
 mod potential;
 mod typing;
 
-pub use error::{AlpbError, AlpbParametersError};
+pub use error::{AlpbError, AlpbParametersError, GbsaError};
+pub use gbsa::GbsaPotential;
 pub use parameters::AlpbParameters;
 pub use potential::{AlpbOptions, AlpbPotential};

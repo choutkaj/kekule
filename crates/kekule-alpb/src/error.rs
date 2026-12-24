@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::molecule::AtomId;
+use kekule::molecule::{AtomId, Element};
 use kekule::perception::PerceptionError;
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
 
@@ -134,6 +134,7 @@ pub enum AlpbError {
     },
     /// The parameter set has no entry for an atom's type or the types it
     /// falls back to, such as for an element it was not fitted for.
+    /// [`GbsaPotential`](crate::GbsaPotential) approximates most of these.
     MissingParameter {
         /// The first such atom.
         atom: InstanceAtomId,
@@ -156,11 +157,7 @@ impl fmt::Display for AlpbError {
             ),
             Self::Perception { definition, .. } => write!(f, "Cannot perceive {definition}."),
             Self::ImplicitHydrogens { definition, atoms } => {
-                match atoms.as_ref() {
-                    [atom] => write!(f, "Atom {} of {definition} has", atom.index())?,
-                    atoms => write!(f, "{} atoms of {definition} have", atoms.len())?,
-                }
-                f.write_str(" implicit hydrogens. Add them as explicit atoms.")
+                write_implicit_hydrogens(f, *definition, atoms)
             }
             Self::MissingParameter { atom, atom_type } => write!(
                 f,
@@ -177,4 +174,55 @@ impl std::error::Error for AlpbError {
             _ => None,
         }
     }
+}
+
+/// A [`GbsaPotential`](crate::GbsaPotential) that cannot be prepared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GbsaError {
+    /// Atoms have implicit hydrogens. The model needs every hydrogen as an
+    /// atom with coordinates.
+    ImplicitHydrogens {
+        /// The definition that failed.
+        definition: MoleculeDefinitionId,
+        /// The atoms with implicit hydrogens, in ID order.
+        atoms: Box<[AtomId]>,
+    },
+    /// An element has no radius: promethium, an element from fermium on, or
+    /// an atom of unknown element.
+    MissingRadius {
+        /// The first such atom.
+        atom: InstanceAtomId,
+        /// Its element.
+        element: Element,
+    },
+}
+
+impl fmt::Display for GbsaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ImplicitHydrogens { definition, atoms } => {
+                write_implicit_hydrogens(f, *definition, atoms)
+            }
+            Self::MissingRadius { atom, element } => write!(
+                f,
+                "The GBSA model has no radius for {atom}, which has the element \"{}\".",
+                element.symbol()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for GbsaError {}
+
+fn write_implicit_hydrogens(
+    f: &mut fmt::Formatter<'_>,
+    definition: MoleculeDefinitionId,
+    atoms: &[AtomId],
+) -> fmt::Result {
+    match atoms {
+        [atom] => write!(f, "Atom {} of {definition} has", atom.index())?,
+        atoms => write!(f, "{} atoms of {definition} have", atoms.len())?,
+    }
+    f.write_str(" implicit hydrogens. Add them as explicit atoms.")
 }

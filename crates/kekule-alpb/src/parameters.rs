@@ -12,8 +12,9 @@ mod file;
 
 /// A set of ALPB parameters, fitted for one partial-charge model.
 ///
-/// [`AlpbParameters::ash`] ships with the crate, for the Ash NAGL charges;
-/// [`AlpbParameters::from_json`] reads another set. Solvation energies depend
+/// Two sets ship with the crate: [`AlpbParameters::ash`], for the Ash NAGL
+/// charges, and the less accurate [`AlpbParameters::eeq_graph`], for
+/// EEQ-graph charges. [`AlpbParameters::from_json`] reads another set. Solvation energies depend
 /// strongly on the charges, so a set names its
 /// [charge model](Self::charge_model), and
 /// [`AlpbPotential::new`](crate::AlpbPotential::new) checks it.
@@ -71,22 +72,67 @@ pub(crate) struct AtomValues {
 }
 
 impl AlpbParameters {
-    /// The shipped set, fitted for the charges of OpenFF's Ash NAGL model,
+    /// The set fitted for the charges of OpenFF's Ash NAGL model,
     /// `kekule_nagl::NaglModel::ash()`, which are also those of the Rosemary
-    /// force field.
+    /// force field. The most accurate set: use it where Ash charges are
+    /// available.
     ///
     /// Licensed under CC BY-SA 4.0; see [`Self::license`].
     pub fn ash() -> Self {
         static ASH: OnceLock<AlpbParameters> = OnceLock::new();
         ASH.get_or_init(|| {
-            let set = file::parse(include_str!("../data/parameters/ash.json"))
-                .expect("the shipped parameter set is valid");
-            Self(Arc::new(Set {
-                license: Some(include_str!("../data/parameters/ash.json.license")),
-                ..set
-            }))
+            Self::shipped(
+                include_str!("../data/parameters/ash.json"),
+                include_str!("../data/parameters/ash.json.license"),
+            )
         })
         .clone()
+    }
+
+    /// The set fitted for the charges of [`kekule::charges::EeqGraph`], for
+    /// molecules without Ash charges or programs without `kekule-nagl`.
+    ///
+    /// It covers the same ten elements as [`Self::ash`], not all those of the
+    /// charge model, and is less accurate. Errors on the same test molecules:
+    ///
+    /// | | EEQ-graph | Ash |
+    /// |---|---|---|
+    /// | Torsional forces, external test set, relative | 0.83 | 0.72 |
+    /// | Atomic forces, external test set, relative | 0.52 | 0.32 |
+    /// | Hydration free energy, FreeSolv, kJ/mol | 5.2 | 3.8 |
+    /// | Hydration free energy, SolProp, kJ/mol | 7.4 | 6.9 |
+    /// | Hydration free energy, FlexiSol, kJ/mol | 14.1 | 10.1 |
+    /// | Solvation free energy of ions, kJ/mol | 23.4 | 10.5 |
+    ///
+    /// A relative error of 1 is that of a model without solvent forces.
+    ///
+    /// - Molecules with four or more fluorine atoms come out far too soluble,
+    ///   with a mean absolute error of 33 kJ/mol, worse than an estimate from the
+    ///   numbers of atoms.
+    /// - It is not suited to ions. Their median error is 16 kJ/mol, and
+    ///   hydroxide is wrong by 198 kJ/mol.
+    /// - For the drug-like molecules of FlexiSol it is not shown to be better
+    ///   than an estimate from the numbers of atoms.
+    ///
+    /// Licensed under CC BY-SA 4.0; see [`Self::license`].
+    pub fn eeq_graph() -> Self {
+        static EEQ_GRAPH: OnceLock<AlpbParameters> = OnceLock::new();
+        EEQ_GRAPH
+            .get_or_init(|| {
+                Self::shipped(
+                    include_str!("../data/parameters/eeq-graph.json"),
+                    include_str!("../data/parameters/eeq-graph.json.license"),
+                )
+            })
+            .clone()
+    }
+
+    fn shipped(text: &str, license: &'static str) -> Self {
+        let set = file::parse(text).expect("the shipped parameter sets are valid");
+        Self(Arc::new(Set {
+            license: Some(license),
+            ..set
+        }))
     }
 
     /// Reads a parameter set in version 5 of the `alpb-ff/parameters` format,
@@ -125,12 +171,12 @@ impl AlpbParameters {
         &self.0.sources
     }
 
-    /// The license and attribution of the shipped set, or `None` for one read
+    /// The license and attribution of a shipped set, or `None` for one read
     /// from a file.
     ///
-    /// The shipped set is licensed under CC BY-SA 4.0, apart from the crate's
-    /// code, because it is fitted to data under that license. Software that
-    /// redistributes it keeps this text available to its users.
+    /// The shipped sets are licensed under CC BY-SA 4.0, apart from the crate's
+    /// code, because they are fitted to data under that license. Software that
+    /// redistributes one keeps this text available to its users.
     pub fn license(&self) -> Option<&'static str> {
         self.0.license
     }

@@ -486,8 +486,8 @@ fn potentials_are_shareable_trait_objects() {
 
 /// Zinc, which UFF types and Gasteiger has no parameters for.
 #[test]
-fn qeq_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
-    use kekule::charges::{self, Gasteiger, Qeq};
+fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
+    use kekule::charges::{self, EeqGraph, Gasteiger};
 
     let topology = kekule::smiles::to_topology("Cl[Zn]Cl.Cl[Zn]Cl").unwrap();
     assert!(charges::assign(&Gasteiger::default(), Arc::clone(&topology)).is_err());
@@ -499,7 +499,7 @@ fn qeq_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
     let structure = Structure::new(topology, positions).unwrap();
     let view = structure.as_structure_view();
 
-    let q = charges::assign_for_structure(&Qeq, view).unwrap();
+    let q = charges::assign(&EeqGraph, structure.shared_topology()).unwrap();
     let system = kekule_uff::parameterize(view)
         .unwrap()
         .to_mm_system()

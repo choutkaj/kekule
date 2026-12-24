@@ -13,7 +13,7 @@ use kekule_alpb::{AlpbOptions, AlpbParameters, AlpbPotential};
 use serde_json::Value;
 
 /// A molecule of `fixtures/golden.json`, as the reference implementation
-/// evaluated it.
+/// evaluated it with one parameter set.
 pub struct Golden {
     pub id: String,
     pub molecule: Molecule,
@@ -45,6 +45,28 @@ pub fn golden() -> &'static [Golden] {
     GOLDEN.get_or_init(|| {
         let file: Value = serde_json::from_str(include_str!("../fixtures/golden.json")).unwrap();
         file.as_array().unwrap().iter().map(read).collect()
+    })
+}
+
+/// The molecules of [`golden`] with EEQ-graph charges and the results of the
+/// EEQ-graph set, from `fixtures/golden-eeq-graph.json`.
+pub fn golden_eeq_graph() -> &'static [Golden] {
+    static GOLDEN: OnceLock<Vec<Golden>> = OnceLock::new();
+    GOLDEN.get_or_init(|| {
+        let molecules: Value =
+            serde_json::from_str(include_str!("../fixtures/golden.json")).unwrap();
+        let mut molecules = molecules.as_array().unwrap().clone();
+        let results: Value =
+            serde_json::from_str(include_str!("../fixtures/golden-eeq-graph.json")).unwrap();
+        let results = results.as_array().unwrap();
+        assert_eq!(molecules.len(), results.len());
+        for (molecule, result) in molecules.iter_mut().zip(results) {
+            assert_eq!(molecule["id"], result["id"]);
+            for (key, value) in result.as_object().unwrap() {
+                molecule[key] = value.clone();
+            }
+        }
+        molecules.iter().map(read).collect()
     })
 }
 
@@ -99,11 +121,16 @@ impl Golden {
 
     /// The Ash potential of this molecule and its structure.
     pub fn prepare(&self) -> (AlpbPotential, Structure) {
+        self.prepare_with(&AlpbParameters::ash())
+    }
+
+    /// The potential of this molecule with `parameters`, and its structure.
+    pub fn prepare_with(&self, parameters: &AlpbParameters) -> (AlpbPotential, Structure) {
         let topology = self.topology();
-        // The stored charges are Ash's, but only its own origin says so.
+        // The stored charges are the set's own, but only an origin says so.
         let charges = charges(&topology, self.charges.clone(), "test.stored");
         let options = AlpbOptions::default().with_any_charge_model(true);
-        let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
+        let potential = AlpbPotential::new(&charges, parameters, options).unwrap();
         (potential, structure(&topology, self.points.clone()))
     }
 }

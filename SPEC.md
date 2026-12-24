@@ -1577,7 +1577,7 @@ field does not define. The crate depends on `kekule` and `kekule-potentials` and
 for tests, on a force-field crate. See the
 [system and its evaluation](crates/kekule-mm/src/lib.rs).
 
-`kekule-alpb` owns the ALPB implicit-water model and its parameter set.
+`kekule-alpb` owns the ALPB implicit-water model and its parameter sets.
 `AlpbPotential` prepares the model for checked
 `kekule::charges::PartialCharges` and evaluates it through the
 `kekule-potentials` contract, with one component per term; it adds to a vacuum
@@ -1588,7 +1588,13 @@ model it was fitted for, and preparing a potential rejects charges of another
 unless the caller asks. The check compares that name with the `ChargeOrigin`'s
 model ID, or with its model name when it has none; it compares names, not
 weights or digests, and reads no provider's detail. A set for a new charge
-model is a data file, not new code: the crate ships the set for Ash NAGL
-charges and reads others. Fitting happens in the `alpb-ff` repository. The
+model is a data file, not new code: the crate ships sets for Ash NAGL
+and EEQ-graph charges and reads others. Fitting happens in the `alpb-ff` repository. The
 crate depends on `kekule` and `kekule-potentials`, and on charge-model crates
 only for tests. See the [model](crates/kekule-alpb/MODEL.md).
+
+`GbsaPotential` in the same crate is OBC2 GBSA with published constants, for
+the elements and charge models that no ALPB set covers. It is approximate and
+nothing in it is fitted, so it accepts the charges of any model and takes no
+parameter file. An element without a radius in the model's own set gets a
+tabulated van der Waals radius, and the potential lists such atoms.

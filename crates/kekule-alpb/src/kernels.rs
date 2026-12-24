@@ -11,6 +11,7 @@ mod cells;
 pub(crate) mod generalized_born;
 pub(crate) mod lebedev;
 pub(crate) mod shape;
+pub(crate) mod still;
 pub(crate) mod surface;
 mod switch;
 
