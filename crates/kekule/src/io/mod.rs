@@ -28,16 +28,16 @@ pub use component_interpretation::{
 };
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCut, AssemblyError, AssemblyGenerator,
-    AssemblyOmissionReason, AssemblyOperation, AssemblyReport, AssemblyStereoLoss,
-    AssemblyStructure, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
-    ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
-    EntityMetadataPolicy, EntityMonomer, InstanceProvenance, ModelSelection, NumberField,
-    PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition, SequenceSource,
-    SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureSet,
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureProvenance, StructureSetInterpretOptions,
-    StructureSetInterpretation,
+    AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence,
+    AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOmissionReason, AssemblyOperation,
+    AssemblyReport, AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence,
+    BondProvenance, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
+    ConnectivityOptions, CoordinationProvenance, EntityMetadataPolicy, EntityMonomer,
+    InstanceProvenance, ModelSelection, NumberField, PolymerEntity, PolymerEntityInstance,
+    PolymerType, SequencePosition, SequenceSource, SourceResidueId, SourceResiduePosition,
+    SourcedStructure, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
+    StructureSetInterpretOptions, StructureSetInterpretation,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};

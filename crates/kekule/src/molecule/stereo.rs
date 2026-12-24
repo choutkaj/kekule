@@ -443,23 +443,21 @@ pub enum StereoDescriptor {
     LowerP,
 }
 
-/// Writes the descriptor in CIP notation: `R`, `r`, `seqCis`, `E`, `M`, `p`.
-impl std::fmt::Display for StereoDescriptor {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::R => "R",
-            Self::S => "S",
-            Self::LowerR => "r",
-            Self::LowerS => "s",
-            Self::SeqTrans => "seqTrans",
-            Self::SeqCis => "seqCis",
-            Self::E => "E",
-            Self::Z => "Z",
-            Self::M => "M",
-            Self::P => "P",
-            Self::LowerM => "m",
-            Self::LowerP => "p",
-        })
+named_enum! {
+    /// The descriptor in CIP notation, such as `R`, `r`, `seqCis` or `E`.
+    StereoDescriptor, "CIP descriptor", {
+        R => "R",
+        S => "S",
+        LowerR => "r",
+        LowerS => "s",
+        SeqTrans => "seqTrans",
+        SeqCis => "seqCis",
+        E => "E",
+        Z => "Z",
+        M => "M",
+        P => "P",
+        LowerM => "m",
+        LowerP => "p",
     }
 }
 

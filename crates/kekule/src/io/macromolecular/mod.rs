@@ -38,8 +38,8 @@ pub use altloc::{
     AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
 };
 pub use assemblies::{
-    Assembly, AssemblyBond, AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOperation,
-    AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
+    Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
+    AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,

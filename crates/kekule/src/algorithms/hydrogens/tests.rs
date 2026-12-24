@@ -685,6 +685,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
                 element: id,
                 reason: CipSkippedReason::NotStereogenic,
             }],
+            unranked: Vec::new(),
         });
         assert_eq!(
             stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()),

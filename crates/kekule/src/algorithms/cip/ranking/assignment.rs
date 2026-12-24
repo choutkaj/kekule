@@ -582,17 +582,14 @@ fn carrier_signatures(
             .stereo_elements()
             .any(|(id, stereo)| id != element && stereo.is_specified())
     {
-        let mut descriptor_context = DescriptorContext::new(element);
-        let aux_graph = build_auxiliary_graph(mol, root, options, &mancude_atoms, atropisomer_mode)
-            .map_err(|issue| issue.for_element(element))?;
-        precompute_auxiliary_descriptors(
+        let (_, descriptor_context) = auxiliary_descriptors(
             mol,
-            &mut descriptor_context,
-            &aux_graph,
+            element,
+            root,
             options,
             &mancude_atoms,
             atropisomer_mode,
-        );
+        )?;
         let build_context = LigandBuildContext {
             mol,
             descriptor_context: &descriptor_context,
@@ -626,6 +623,132 @@ fn carrier_signatures(
         },
     )
     .map_err(|issue| issue.for_element(element))
+}
+
+/// The digraph rooted at `root`, with the auxiliary descriptors of every
+/// stereo element in it but `element`.
+fn auxiliary_descriptors(
+    mol: &Molecule,
+    element: StereoElementId,
+    root: AtomId,
+    options: CipAssignmentOptions,
+    mancude_atoms: &[Option<MancudeAtom>],
+    atropisomer_mode: bool,
+) -> CipResult<(AuxiliaryGraph, DescriptorContext)> {
+    let mut descriptors = DescriptorContext::new(element);
+    let graph = build_auxiliary_graph(mol, root, options, mancude_atoms, atropisomer_mode)
+        .map_err(|issue| issue.for_element(element))?;
+    precompute_auxiliary_descriptors(
+        mol,
+        &mut descriptors,
+        &graph,
+        options,
+        mancude_atoms,
+        atropisomer_mode,
+    );
+    Ok((graph, descriptors))
+}
+
+/// Whether the ranking of `element` used the absence of an auxiliary
+/// descriptor of one of `unranked`. The sequence rules read an absent
+/// descriptor as that of a nonstereogenic unit, which is not known of an
+/// element that could not be ranked.
+///
+/// Constitution alone ranks most ends, and an auxiliary descriptor is worked
+/// out in the digraph of `element`, so one can be known although the element
+/// itself could not be ranked.
+pub(super) fn ranking_rests_on(
+    mol: &Molecule,
+    element: StereoElementId,
+    options: CipAssignmentOptions,
+    unranked: &HashSet<StereoElementId>,
+) -> bool {
+    // Every end of a ranked element expands again as it did before.
+    ranking_ends(mol, element).is_none_or(|ends| {
+        ends.iter().any(|(root, carriers, atropisomer_mode)| {
+            end_rests_on(
+                mol,
+                element,
+                (*root, carriers),
+                options,
+                *atropisomer_mode,
+                unranked,
+            )
+            .unwrap_or(true)
+        })
+    })
+}
+
+/// The atoms whose carriers rank `element`, the carriers of each, and
+/// whether they rank in atropisomer mode.
+fn ranking_ends(
+    mol: &Molecule,
+    element: StereoElementId,
+) -> Option<Vec<(AtomId, Vec<StereoCarrier>, bool)>> {
+    Some(match &mol.stereo_element(element)?.kind {
+        StereoElementKind::Tetrahedral(stereo) => {
+            vec![(stereo.center, stereo.carriers.to_vec(), false)]
+        }
+        StereoElementKind::DoubleBond(stereo) => {
+            [(stereo.left, stereo.right), (stereo.right, stereo.left)]
+                .map(|(end, other)| {
+                    let carriers = double_bond_endpoint_carriers(mol, end, other, stereo.bond);
+                    (end, carriers, false)
+                })
+                .into()
+        }
+        StereoElementKind::Axis(stereo) => {
+            let (left, right) = mol.bond(stereo.axis)?.endpoints();
+            [(left, right), (right, left)]
+                .map(|(end, other)| {
+                    let carriers = axis_endpoint_carriers(mol, end, other, stereo.axis);
+                    (end, carriers, true)
+                })
+                .into()
+        }
+        StereoElementKind::Allene(stereo) => {
+            let [left, right] = allene_end_carriers(mol, element, stereo).ok()?;
+            vec![(stereo.left, left, false), (stereo.right, right, false)]
+        }
+    })
+}
+
+fn end_rests_on(
+    mol: &Molecule,
+    element: StereoElementId,
+    (root, carriers): (AtomId, &[StereoCarrier]),
+    options: CipAssignmentOptions,
+    atropisomer_mode: bool,
+    unranked: &HashSet<StereoElementId>,
+) -> CipResult<bool> {
+    let constitutional = carrier_signatures(
+        mol,
+        element,
+        root,
+        carriers,
+        options,
+        false,
+        atropisomer_mode,
+    )?;
+    if rank_carrier_signatures(element, &constitutional, None).is_ok() {
+        return Ok(false);
+    }
+    let (graph, descriptors) = auxiliary_descriptors(
+        mol,
+        element,
+        root,
+        options,
+        &cip_mancude_atoms(mol),
+        atropisomer_mode,
+    )?;
+    Ok(
+        collect_auxiliary_occurrences_from_molecule(mol, &descriptors, &graph)
+            .iter()
+            .any(|occurrence| {
+                unranked.contains(&occurrence.key.element)
+                    && !descriptors.aux_labels.contains_key(&occurrence.key)
+            }),
+    )
 }
 
 fn build_carrier_signatures(

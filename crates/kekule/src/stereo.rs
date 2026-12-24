@@ -47,8 +47,9 @@ pub use crate::molecule::stereo::{
 /// none.
 pub mod cip {
     pub use crate::algorithms::{
-        assign_cip_descriptors, CipAssignment, CipAssignmentError, CipAssignmentFailure,
-        CipAssignmentOptions, CipAssignmentReport, CipRankingError, CipSkipped, CipSkippedReason,
+        assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentError,
+        CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipRankingError,
+        CipSkipped, CipSkippedReason,
     };
     pub use crate::molecule::perception::CipPerception;
 }

@@ -102,6 +102,16 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     let built = assembly.to_structure(interpretation.structure()).unwrap();
     assert_eq!(built.report().created_bonds().len(), 1);
     assert!(built.report().cut_bonds().is_empty());
+    // The copies are one molecule, whose atoms still name theirs: the bond
+    // joins one source sulfur under both operations.
+    let correspondence = built.correspondence();
+    assert_eq!(built.structure().topology().instance_count(), 1);
+    let [first, second] =
+        (built.report().created_bonds()[0].atoms()).map(|atom| correspondence.atom(atom).unwrap());
+    assert_eq!(first.0, second.0);
+    let mut operations = [first.1, second.1].map(|copy| copy.operation().name());
+    operations.sort_unstable();
+    assert_eq!(operations, ["1", "2"]);
     let built = built.into_structure();
     assert_eq!(disulfides(&built), [["A".to_owned(), "A-2".to_owned()]]);
     // Neither sulfur keeps a hydrogen.
@@ -126,6 +136,14 @@ fn bonds_between_generators_under_one_operation_stay() {
     let built = assembly.to_structure(interpretation.structure()).unwrap();
     assert!(built.report().cut_bonds().is_empty());
     assert!(built.report().created_bonds().is_empty());
+    let copies = built.correspondence().copies();
+    assert_eq!(
+        copies
+            .iter()
+            .map(|copy| (copy.generator(), copy.operation().name()))
+            .collect::<Vec<_>>(),
+        [(0, "1".to_owned()), (1, "1".to_owned())]
+    );
     assert_eq!(
         disulfides(built.structure()),
         [["A".to_owned(), "B".to_owned()]]
@@ -225,9 +243,11 @@ fn stereo_across_generators_is_reported_lost() {
         ],
         orientation: Some(AxisOrientation::Clockwise),
     }));
+    let mut draft = topology.instance(instance).unwrap().molecule().to_editor();
+    draft.add_stereo_element(helicity).unwrap();
     let mut editor = structure.to_editor();
     editor
-        .replace_source_instance_stereo(instance, &[helicity])
+        .replace_source_instance_stereo(instance, &draft.finish().unwrap())
         .unwrap();
     let stated = editor.finish().unwrap();
     let assembly = &interpretation.provenance().assemblies()[0];

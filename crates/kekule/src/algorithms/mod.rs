@@ -18,8 +18,9 @@ pub use aromaticity::{perceive_aromaticity, AromaticityError, AromaticityOptions
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
 pub(crate) use cip::bond_reference_atoms;
 pub use cip::{
-    assign_cip_descriptors, CipAssignment, CipAssignmentError, CipAssignmentFailure,
-    CipAssignmentOptions, CipAssignmentReport, CipRankingError, CipSkipped, CipSkippedReason,
+    assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentError,
+    CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipRankingError, CipSkipped,
+    CipSkippedReason,
 };
 pub use conjugation::{perceive_conjugation, ConjugationError};
 pub use hybridization::{

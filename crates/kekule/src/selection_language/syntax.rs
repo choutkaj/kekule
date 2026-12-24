@@ -351,30 +351,11 @@ fn field(word: &str) -> Option<Field> {
 }
 
 pub(crate) fn residue_class(word: &str) -> Option<ResidueClass> {
-    Some(match word {
-        "amino_acid" => ResidueClass::AminoAcid,
-        "dna" => ResidueClass::DnaNucleotide,
-        "rna" => ResidueClass::RnaNucleotide,
-        "carbohydrate" => ResidueClass::Carbohydrate,
-        "water" => ResidueClass::Water,
-        "ion" => ResidueClass::Ion,
-        "other" => ResidueClass::Other,
-        _ => return None,
-    })
+    word.parse().ok()
 }
 
 pub(crate) fn molecule_class(word: &str) -> Option<MoleculeClass> {
-    Some(match word {
-        "protein" => MoleculeClass::Protein,
-        "dna" => MoleculeClass::Dna,
-        "rna" => MoleculeClass::Rna,
-        "carbohydrate" => MoleculeClass::Carbohydrate,
-        "water" => MoleculeClass::Water,
-        "ion" => MoleculeClass::Ion,
-        "small_molecule" => MoleculeClass::SmallMolecule,
-        "other" => MoleculeClass::Other,
-        _ => return None,
-    })
+    word.parse().ok()
 }
 
 fn element(word: &str) -> Option<Element> {

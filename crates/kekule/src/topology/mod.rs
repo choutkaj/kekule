@@ -210,6 +210,21 @@ pub enum MoleculeClass {
     Other,
 }
 
+named_enum! {
+    /// The class as `molclass` of the selection language spells it, such as
+    /// `protein` or `small_molecule`.
+    MoleculeClass, "molecule class", {
+        Protein => "protein",
+        Dna => "dna",
+        Rna => "rna",
+        Carbohydrate => "carbohydrate",
+        Water => "water",
+        Ion => "ion",
+        SmallMolecule => "small_molecule",
+        Other => "other",
+    }
+}
+
 /// Broad canonical classification of one topology-owned hierarchy residue.
 ///
 /// Residue classes are inferred during topology publication and can be
@@ -232,6 +247,20 @@ pub enum ResidueClass {
     Ion,
     /// Any other or unrecognized residue.
     Other,
+}
+
+named_enum! {
+    /// The class as `resclass` of the selection language spells it, such as
+    /// `amino_acid` or `dna`.
+    ResidueClass, "residue class", {
+        AminoAcid => "amino_acid",
+        DnaNucleotide => "dna",
+        RnaNucleotide => "rna",
+        Carbohydrate => "carbohydrate",
+        Water => "water",
+        Ion => "ion",
+        Other => "other",
+    }
 }
 
 /// A published class and whether it was assigned explicitly or inferred.

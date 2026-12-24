@@ -57,8 +57,8 @@
 //! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
 //!   structure's atoms hold against what the builder would make.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
-//!   below), and rigid motions with [`GeometryMut::apply_rigid_transform`] and
-//!   [`Structure::transform_atoms`].
+//!   below), rigid motions with [`GeometryMut::apply_rigid_transform`] and
+//!   [`Structure::transform_atoms`], and [`Structure::make_molecules_whole`].
 //!
 //! Owners accept semantic atom and bond IDs (and, in `*_at` methods, dense
 //! indexes), translate IDs to dense indexes, and check every array's length.
@@ -124,7 +124,9 @@
 //! ```
 //!
 //! Geometry edits are atomic, use stored Cartesian coordinates, and preserve
-//! topology, properties, and cell. Apply periodic preprocessing explicitly.
+//! topology, properties, and cell. Apply periodic preprocessing explicitly:
+//! [`Structure::make_molecules_whole`] rejoins molecules split across the
+//! periodic boundary.
 //! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
 //! support rigid selection manipulation and keep the cell;
 //! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
@@ -148,6 +150,7 @@ mod structure_set;
 mod thermodynamics;
 pub mod validation;
 mod view;
+mod whole_molecules;
 
 pub use builder::{StructureBuildError, StructureBuilder, StructureBuilderTopologyMut};
 pub use coordinate_error::CoordinateError;
@@ -172,6 +175,7 @@ pub use structure_set::{
 pub use thermodynamics::ThermodynamicState;
 pub(crate) use view::sealed::Sealed as StructureViewSealed;
 pub use view::{AsStructureView, StructureAtomView, StructureKind, StructureView};
+pub(crate) use whole_molecules::MoleculePlan;
 
 #[cfg(test)]
 mod tests;

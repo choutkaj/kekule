@@ -31,3 +31,4 @@ mod structure_sets;
 mod support;
 mod topology;
 mod trajectories;
+mod whole_molecules;
