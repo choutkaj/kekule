@@ -690,7 +690,8 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `traj::FitReference` is `#[non_exhaustive]`.
 - **Breaking:** `SmilesInterpretation::omitted_cx_field_spans` replaces
   `omitted_cx_fields`: the span of each omitted CXSMILES field in the record.
-- **Breaking:** `MolfileDocument::title` replaces `header().title()`.
+- **Breaking:** `MolfileDocument::title`, `program`, and `comment` replace
+  `header()`.
 - **Breaking:** `TopologyEditor::replace_source_instance_stereo` and
   `StructureEditor::replace_source_instance_stereo` take the molecule whose
   stereo the instance gets, not a list of elements: its stereo elements and

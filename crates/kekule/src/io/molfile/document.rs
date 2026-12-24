@@ -400,9 +400,20 @@ impl MolfileDocument {
         self.version
     }
 
-    /// The title, the first line of the header.
+    /// The title, the first line of the header; may be empty.
     pub fn title(&self) -> &str {
         &self.header.title
+    }
+
+    /// The program, user, and date line, the second of the header; may be
+    /// empty. Its columns 21 and 22 state the dimensions, `2D` or `3D`.
+    pub fn program(&self) -> &str {
+        &self.header.program
+    }
+
+    /// The comment, the third line of the header; may be empty.
+    pub fn comment(&self) -> &str {
+        &self.header.comment
     }
 
     /// The counts-line chiral flag. It is retained as source metadata;
