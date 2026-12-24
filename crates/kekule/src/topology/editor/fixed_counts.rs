@@ -13,7 +13,8 @@
 //! atom's largest allowed valence it is owed, later losses pay it back
 //! first, and publication fails while it is owed.
 use super::{EditAtomId, TopologyEditError, TopologyEditor};
-use crate::algorithms::{allowed_valences, is_metal};
+use crate::algorithms::is_metal;
+use crate::molecule::valence_model::allowed_valences;
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
 use std::collections::BTreeMap;
 

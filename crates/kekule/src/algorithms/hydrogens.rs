@@ -1,18 +1,15 @@
-use crate::diagnostics::{Capitalized, LimitExceeded, Resource};
+use crate::failure::{Capitalized, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::molecule::{
-    implicit_hydrogen_count, Atom, AtomId, BondId, BondOrder, Element, Graph, ImplicitHydrogens,
-    Molecule, MoleculeCorrespondence, MoleculeEditor, MoleculeError, MoleculePublicationError,
-    Perception, SlotLiveness,
-};
-use crate::properties::MoleculeProperties;
-use crate::stereo::{
-    AlleneStereo, DoubleBondStereo, StereoCarrier, StereoElementId, StereoElementKind,
+    implicit_hydrogen_count, AlleneStereo, Atom, AtomId, BondId, BondOrder, DoubleBondStereo,
+    Element, Graph, ImplicitHydrogens, Molecule, MoleculeCorrespondence, MoleculeEditor,
+    MoleculeError, MoleculeProperties, MoleculePublicationError, Perception, SlotLiveness,
+    StereoCarrier, StereoElementId, StereoElementKind,
 };
 
-use super::rdkit_inferred_hydrogen_count;
+use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
 /// Which implicit hydrogen counts [`Molecule::add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -364,7 +361,29 @@ impl From<MoleculePublicationError> for HydrogenTransformError {
     }
 }
 
-pub(crate) fn add_hydrogens_to_molecule(
+impl Molecule {
+    /// Convert resolved implicit hydrogens into explicit graph atoms under the
+    /// count and growth policy of `options`.
+    /// Fixed counts require no perception; inference-enabled counts must be
+    /// perceived first. Success invalidates perception but preserves composition.
+    pub fn add_hydrogens(
+        &mut self,
+        options: AddHydrogensOptions,
+    ) -> Result<AddHydrogensReport, HydrogenTransformError> {
+        add_hydrogens_to_molecule(self, options)
+    }
+
+    /// Collapse ordinary graph hydrogens and report retained protected atoms.
+    /// Parents that permit inference require an installed hydrogen count; fixed
+    /// declarations need no perception. A graph with nothing removable is unchanged.
+    /// The result has dense IDs, so atoms after a removed hydrogen are renumbered;
+    /// [`RemoveHydrogensReport::correspondence`] translates the input IDs.
+    pub fn remove_hydrogens(&mut self) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
+        remove_hydrogens_from_molecule(self)
+    }
+}
+
+fn add_hydrogens_to_molecule(
     molecule: &mut Molecule,
     options: AddHydrogensOptions,
 ) -> Result<AddHydrogensReport, HydrogenTransformError> {
@@ -427,7 +446,7 @@ pub(crate) fn add_hydrogens_to_molecule(
     Ok(report)
 }
 
-pub(crate) fn remove_hydrogens_from_molecule(
+fn remove_hydrogens_from_molecule(
     molecule: &mut Molecule,
 ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
     remove_hydrogens_keeping(molecule, &BTreeSet::new())

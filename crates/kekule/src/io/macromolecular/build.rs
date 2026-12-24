@@ -1,7 +1,8 @@
 //! Builds molecules, provenance, and the topology hierarchy from the selected
 //! atom rows of one coordinate model.
-use super::types::{poll, poll_every, structure_error};
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use super::types::{poll, poll_every};
+use crate::cif::structure_error;
+use crate::diagnostics::{Cancellation, DiagnosticKind, EntityKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::io::canonicalize_molecule_for_publication;
@@ -12,7 +13,6 @@ use crate::topology::{AtomSiteMetadata, HierarchyBuilder};
 use crate::topology::{InstanceAtomId, MoleculeInstanceId};
 use crate::units::{Quantity, ANGSTROM};
 
-use super::super::element_symbol::structure_element_symbol;
 use super::super::staged_coordinates::StagedCoordinates;
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, InstanceUnion};
@@ -21,9 +21,10 @@ use super::connectivity::{
     COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
 use super::types::{
-    AtomProvenance, BondEvidence, BondProvenance, EntityKind, InstanceProvenance,
-    StructureInterpretIssue, StructureInterpretationReport,
+    AtomProvenance, BondEvidence, BondProvenance, InstanceProvenance, StructureInterpretIssue,
+    StructureInterpretationReport,
 };
+use crate::ccd::structure_element_symbol;
 
 #[derive(Debug)]
 pub(super) struct MoleculeGroup {
@@ -173,25 +174,29 @@ impl BuiltMoleculeProvenance {
     pub(super) fn qualify(
         self,
         molecule: MoleculeInstanceId,
-    ) -> (InstanceProvenance, QualifiedAtomProperties) {
+    ) -> (
+        InstanceProvenance,
+        Vec<BondProvenance>,
+        QualifiedAtomProperties,
+    ) {
         let mut atom_data = Vec::with_capacity(self.atoms.len());
+        let bonds = self
+            .bonds
+            .into_iter()
+            .map(|([a, b], evidence)| BondProvenance {
+                atoms: [
+                    InstanceAtomId::new(molecule, a),
+                    InstanceAtomId::new(molecule, b),
+                ],
+                evidence,
+            })
+            .collect();
         let provenance = InstanceProvenance {
             molecule,
             coordinate_model_id: self.coordinate_model_id,
             asym_ids: self.asym_ids,
             entity_ids: self.entity_ids,
             entity_kinds: self.entity_kinds,
-            bonds: self
-                .bonds
-                .into_iter()
-                .map(|([a, b], evidence)| BondProvenance {
-                    atoms: [
-                        InstanceAtomId::new(molecule, a),
-                        InstanceAtomId::new(molecule, b),
-                    ],
-                    evidence,
-                })
-                .collect(),
             atoms: self
                 .atoms
                 .into_iter()
@@ -225,7 +230,7 @@ impl BuiltMoleculeProvenance {
                 })
                 .collect(),
         };
-        (provenance, atom_data)
+        (provenance, bonds, atom_data)
     }
 }
 
@@ -415,7 +420,7 @@ impl BuiltMolecule {
                 .map(|(id, _)| id.index())
                 .collect::<Vec<_>>();
             let mut properties =
-                crate::properties::MoleculeProperties::new(component.len(), bond_sources.len());
+                crate::molecule::MoleculeProperties::new(component.len(), bond_sources.len());
             *properties.atoms_mut() = working
                 .properties()
                 .atoms()

@@ -1,6 +1,6 @@
 //! Disulfides that no record states, found from the positions of cysteine
 //! `SG` atoms.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::diagnostics::{Cancellation, FormatError};
 use crate::math::Point3;
@@ -12,7 +12,7 @@ use super::connectivity::{
     covalent_bonding_radius, within_bonding_distance, OrderSource, COVALENT_BOND_TOLERANCE_ANGSTROM,
 };
 use super::{
-    poll, poll_every, BondEvidence, SourceResidueId, StructureInterpretIssue,
+    poll_every, BondEvidence, SourceResidueId, StructureInterpretIssue,
     StructureInterpretationReport,
 };
 
@@ -23,7 +23,7 @@ pub(super) const CYSTEINES: [&str; 2] = ["CYS", "CYX"];
 
 /// Whether a residue named `component` is a cysteine that can form a
 /// disulfide ([`CYSTEINES`]), in any case.
-pub(crate) fn is_cysteine(component: &str) -> bool {
+pub(super) fn is_cysteine(component: &str) -> bool {
     CYSTEINES
         .iter()
         .any(|name| component.eq_ignore_ascii_case(name))
@@ -32,22 +32,73 @@ pub(crate) fn is_cysteine(component: &str) -> bool {
 /// A cysteine `SG` atom that no record links or coordinates outside its
 /// residue and no hydrogen of its residue lies within bonding distance of.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Sulfur<R> {
+struct Sulfur<R> {
     /// Its residue.
+    residue: R,
+    /// Its place in source order.
+    order: usize,
+    /// Its position in ångströms.
+    point: Point3,
+}
+
+/// An atom as readers look for disulfides.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DisulfideAtom<'a, R> {
     pub(crate) residue: R,
+    /// Its residue's name.
+    pub(crate) component: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) element: Element,
     /// Its place in source order.
     pub(crate) order: usize,
     /// Its position in ångströms.
     pub(crate) point: Point3,
 }
 
-/// The disulfides readers infer among `sulfurs`, as pairs of their
-/// [`Sulfur::order`]s, the earlier first, in the order readers bond them.
-/// Each `SG` takes its nearest partner of another residue within bonding
-/// distance, closest pairs first; ties fall to source order, so the result
-/// does not depend on the order of `sulfurs`. Writers share the rule to
-/// find the disulfides a reader adds. `poll` runs once per sulfur.
-pub(crate) fn pair_sulfurs<R: PartialEq, E>(
+/// The disulfides readers infer among `atoms`, as pairs of their
+/// [`DisulfideAtom::order`]s (see [`pair_sulfurs`]): between cysteine `SG`
+/// atoms that no record links or coordinates outside their residue, as
+/// `joined` tells by order, and no hydrogen of their residue lies within
+/// bonding distance of. Writers ask it which disulfides a reader adds.
+/// `poll` runs once per atom and once per sulfur.
+pub(crate) fn find_disulfides<'a, R: Ord + Copy, E>(
+    atoms: impl IntoIterator<Item = DisulfideAtom<'a, R>>,
+    joined: impl Fn(usize) -> bool,
+    mut poll: impl FnMut() -> Result<(), E>,
+) -> Result<Vec<[usize; 2]>, E> {
+    let mut sulfurs = Vec::new();
+    let mut hydrogens = BTreeMap::<R, Vec<Point3>>::new();
+    for atom in atoms {
+        poll()?;
+        if !is_cysteine(atom.component) {
+            continue;
+        }
+        if atom.element.atomic_number() == 1 {
+            hydrogens.entry(atom.residue).or_default().push(atom.point);
+        } else if atom.name == "SG" && atom.element == Element::S && !joined(atom.order) {
+            sulfurs.push(Sulfur {
+                residue: atom.residue,
+                order: atom.order,
+                point: atom.point,
+            });
+        }
+    }
+    sulfurs.retain(|sulfur| {
+        !hydrogens.get(&sulfur.residue).is_some_and(|points| {
+            points.iter().any(|&hydrogen| {
+                within_bonding_distance((Element::S, sulfur.point), (Element::H, hydrogen))
+            })
+        })
+    });
+    pair_sulfurs(&mut sulfurs, poll)
+}
+
+/// The disulfides among `sulfurs`, as pairs of their [`Sulfur::order`]s, the
+/// earlier first, in the order readers bond them. Each `SG` takes its
+/// nearest partner of another residue within bonding distance, closest pairs
+/// first; ties fall to source order, so the result does not depend on the
+/// order of `sulfurs`. `poll` runs once per sulfur.
+fn pair_sulfurs<R: PartialEq, E>(
     sulfurs: &mut [Sulfur<R>],
     mut poll: impl FnMut() -> Result<(), E>,
 ) -> Result<Vec<[usize; 2]>, E> {
@@ -101,12 +152,11 @@ pub(super) fn infer_disulfides(
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), FormatError> {
-    let residue = |row: &AtomRow| (row.asym_id.clone(), row.residue_key.clone());
     // An SG that a record links or coordinates outside its residue already
     // has its partner.
     let residue_of = rows
         .iter()
-        .map(|&row| (row.row_index, residue(row)))
+        .map(|&row| (row.row_index, (&row.asym_id, &row.residue_key)))
         .collect::<HashMap<_, _>>();
     let linked = bonds
         .iter()
@@ -120,43 +170,34 @@ pub(super) fn infer_disulfides(
         .iter()
         .flat_map(|record| record.rows)
         .collect::<BTreeSet<_>>();
-    let mut candidates = HashMap::new();
-    let mut hydrogens = HashMap::<_, Vec<_>>::new();
-    for (step, &row) in rows.iter().enumerate() {
-        poll_every(cancellation, step)?;
-        let Some(point) = row.point else {
-            continue;
-        };
-        if !is_cysteine(&row.comp_id) {
-            continue;
-        }
-        if row.element.atomic_number() == 1 {
-            hydrogens.entry(residue(row)).or_default().push(point);
-        } else if row.atom_name == "SG"
-            && row.element == Element::S
-            && !linked.contains(&row.row_index)
-            && !coordinated.contains(&row.row_index)
-        {
-            candidates.insert(row.row_index, (row, point));
-        }
-    }
-    let mut sulfurs = candidates
-        .values()
-        .filter(|&&(row, point)| {
-            !hydrogens.get(&residue(row)).is_some_and(|points| {
-                points.iter().any(|&other| {
-                    within_bonding_distance((row.element, point), (Element::H, other))
-                })
-            })
-        })
-        .map(|&(row, point)| Sulfur {
-            residue: residue(row),
+    let atoms = rows.iter().filter_map(|&row| {
+        Some(DisulfideAtom {
+            residue: (row.asym_id.as_str(), row.residue_key.as_str()),
+            component: &row.comp_id,
+            name: &row.atom_name,
+            element: row.element,
             order: row.row_index,
-            point,
+            point: row.point?,
         })
-        .collect::<Vec<_>>();
-    for [left, right] in pair_sulfurs(&mut sulfurs, || poll(cancellation))? {
-        let (left, right) = (candidates[&left].0, candidates[&right].0);
+    });
+    let mut step = 0;
+    let pairs = find_disulfides(
+        atoms,
+        |row| linked.contains(&row) || coordinated.contains(&row),
+        || {
+            step += 1;
+            poll_every(cancellation, step)
+        },
+    )?;
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let row_of = rows
+        .iter()
+        .map(|&row| (row.row_index, row))
+        .collect::<HashMap<_, _>>();
+    for [left, right] in pairs {
+        let (left, right) = (row_of[&left], row_of[&right]);
         union.union(&left.instance_key, &right.instance_key);
         bonds.push(DeclaredConnection {
             rows: [left.row_index, right.row_index],

@@ -7,17 +7,17 @@ use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail}
 use crate::structure::{Geometry, StructureSet, StructureSetError};
 
 use super::types::{
-    structure_set_error, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    structure_set_error, StructureInterpretOptions, StructureInterpretation, StructureProvenance,
+    StructureSetInterpretOptions, StructureSetInterpretation,
 };
-use super::{PreparedSource, StructureSource};
+use super::{PreparedSource, SourceContent};
 
 /// Interprets explicitly selected or all of the `available` coordinate models
 /// of one source as one shared-topology unordered structure set.
 pub(super) fn interpret_models(
     available: Vec<String>,
     options: StructureSetInterpretOptions,
-    source: impl FnOnce(&StructureSetInterpretOptions) -> Result<StructureSource, FormatError>,
+    source: impl FnOnce(&StructureSetInterpretOptions) -> Result<SourceContent, FormatError>,
 ) -> Result<StructureSetInterpretation, FormatError> {
     if available.is_empty() {
         return Err(no_coordinate_models());
@@ -144,19 +144,20 @@ fn assemble(
     remaining: impl Iterator<Item = Result<StructureInterpretation, FormatError>>,
 ) -> Result<StructureSetInterpretation, FormatError> {
     let shared_topology = first.structure.shared_topology();
-    let shared_atom_identity = provenance_identity(&first.report);
+    let shared_atom_identity = provenance_identity(&first.provenance);
     let mut set = StructureSet::new(Arc::clone(&shared_topology));
-    let (first_structure, first_report) = first.into_parts();
+    let (first_structure, first_provenance, first_report) = first.into_parts();
     set.push(Geometry::from_structure(first_structure), None)
         .map_err(assembly_error)?;
+    let mut provenances = vec![first_provenance];
     let mut reports = vec![first_report];
     for interpreted in remaining {
-        let (structure, report) = interpreted?.into_parts();
-        let model_id = report
+        let (structure, provenance, report) = interpreted?.into_parts();
+        let model_id = provenance
             .selected_model()
             .expect("interpreted model has a source ID")
             .to_owned();
-        let atom_identity = provenance_identity(&report);
+        let atom_identity = provenance_identity(&provenance);
         if atom_identity != shared_atom_identity {
             return Err(
                 if atom_identity.sorted_atoms() != shared_atom_identity.sorted_atoms() {
@@ -182,9 +183,14 @@ fn assemble(
         }
         set.push(Geometry::from_structure(structure), None)
             .map_err(assembly_error)?;
+        provenances.push(provenance);
         reports.push(report);
     }
-    Ok(StructureSetInterpretation { set, reports })
+    Ok(StructureSetInterpretation {
+        set,
+        provenance: provenances,
+        reports,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -213,9 +219,9 @@ impl ProvenanceIdentity {
     }
 }
 
-fn provenance_identity(report: &StructureInterpretationReport) -> ProvenanceIdentity {
+fn provenance_identity(provenance: &StructureProvenance) -> ProvenanceIdentity {
     ProvenanceIdentity {
-        atoms: report
+        atoms: provenance
             .instances
             .iter()
             .flat_map(|instance| {

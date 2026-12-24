@@ -628,7 +628,7 @@ impl PdbDocument {
     /// # Errors
     ///
     /// An interpretation [`FormatError`] in [`Format::Pdb`], with the kinds
-    /// [`MmcifDocument::interpret`](crate::io::MmcifDocument::interpret) lists:
+    /// [`MmcifDocument::interpret`](crate::mmcif::MmcifDocument::interpret) lists:
     /// for example [`Inconsistent`](DiagnosticKind::Inconsistent) when the
     /// entry has several models under
     /// [`ModelSelection::RequireSingle`](crate::io::ModelSelection::RequireSingle),
@@ -643,7 +643,8 @@ impl PdbDocument {
     }
 
     /// Interprets the coordinate models that `options` selects, by default
-    /// all of them, as an unordered structure set with one report per geometry.
+    /// all of them, as an unordered structure set with one provenance and one
+    /// report per geometry.
     /// The set has no weights or clusters;
     /// [`Weights::equal`](crate::statistics::Weights::equal) weighs its
     /// models the same. Occupancy is not converted into a weight.
@@ -651,7 +652,7 @@ impl PdbDocument {
     /// # Errors
     ///
     /// As
-    /// [`MmcifDocument::interpret_structure_set`](crate::io::MmcifDocument::interpret_structure_set),
+    /// [`MmcifDocument::interpret_structure_set`](crate::mmcif::MmcifDocument::interpret_structure_set),
     /// in [`Format::Pdb`].
     pub fn interpret_structure_set(
         &self,
@@ -668,7 +669,7 @@ impl PdbDocument {
     /// # Errors
     ///
     /// As
-    /// [`MmcifDocument::interpret_conformations`](crate::io::MmcifDocument::interpret_conformations),
+    /// [`MmcifDocument::interpret_conformations`](crate::mmcif::MmcifDocument::interpret_conformations),
     /// in [`Format::Pdb`].
     pub fn interpret_conformations(
         &self,

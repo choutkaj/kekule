@@ -19,6 +19,10 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | `MemoryTrajectoryWriter::into_structure_set()` | Transfer writer ownership. |
 | `as_structure_view()` (`AsStructureView`), `Quantity::as_ref()`, `PropertyKey::as_str()` | Return borrowed projections. |
 
+Enums that applications show or store, such as `BondOrder`, `MoleculeClass` and
+`InteractionKind`, have `name()`, which `Display` writes and `str::parse` reads
+back, and `ALL`. The names are stable.
+
 Ownership does not imply cost: opening an indexed reader scans input, and extracting
 molecules from shared topology may clone definitions. Likewise,
 `document.interpret(options)?.into_structure()` retains the document and consumes only

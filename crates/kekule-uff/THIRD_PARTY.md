@@ -18,12 +18,12 @@ material retains its own license; the package license does not relicense it.
   * `Code/GraphMol/ForceFieldHelpers/UFF/Builder.cpp`: which bonds, angles,
     torsions, inversions and pairs get terms, the small-ring and
     trigonal-bipyramid angle rules, and torsion barriers shared about a bond;
-  * `Code/ForceField/UFF/Nonbonded.cpp`: the van der Waals evaluation cutoff;
-  * `Code/GraphMol/MolOps.cpp`: the sanitization cleanup of nitrogen and
-    phosphorus oxides drawn with five bonds.
+  * `Code/ForceField/UFF/Nonbonded.cpp`: the van der Waals evaluation cutoff.
 
-  Hybridization and conjugation (`Code/GraphMol/ConjugHybrid.cpp`) come from
-  the `kekule` crate, which carries its own RDKit notice in `LICENSE-RDKit`.
+  Hybridization and conjugation (`Code/GraphMol/ConjugHybrid.cpp`) and the
+  sanitization cleanup of nitrogen and phosphorus drawn with five bonds
+  (`Code/GraphMol/MolOps.cpp`) come from the `kekule` crate, which carries
+  its own RDKit notice in `LICENSE-RDKit`.
 
   BSD 3-Clause license included at `data/LICENSE-rdkit`. RDKit itself is a
   benchmark reference only, never a dependency.

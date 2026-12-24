@@ -28,8 +28,7 @@ pub fn write<'a>(
 /// [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io) when
 /// `writer` fails, or
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
-/// when a list or string is too long for its 32-bit length field, or an
-/// unrecognized issue holds fields that decode as its kind.
+/// when a list or string is too long for its 32-bit length field.
 pub fn write_to<'a>(
     writer: &mut impl std::io::Write,
     source: impl Into<NativeSource<'a>>,

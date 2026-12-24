@@ -4,10 +4,11 @@
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 use std::fmt;
 
-use super::aromaticity::rdkit_outer_electrons;
-use crate::diagnostics::UnknownHydrogenCount;
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{AtomId, Bond, BondId, BondOrder, ConjugationPerception, Molecule};
+use crate::molecule::valence_model::rdkit_outer_electrons;
+use crate::molecule::{
+    AtomId, Bond, BondId, BondOrder, ConjugationPerception, Molecule, UnknownHydrogenCount,
+};
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.
@@ -30,6 +31,19 @@ pub enum Hybridization {
     Sp3d,
     /// Six orbitals, as the sulfur of sulfur hexafluoride.
     Sp3d2,
+}
+
+named_enum! {
+    /// The orbitals in lowercase, such as `sp2`, or `unspecified`.
+    Hybridization, "hybridization", {
+        Unspecified => "unspecified",
+        S => "s",
+        Sp => "sp",
+        Sp2 => "sp2",
+        Sp3 => "sp3",
+        Sp3d => "sp3d",
+        Sp3d2 => "sp3d2",
+    }
 }
 
 /// The rules that assign hybridization.

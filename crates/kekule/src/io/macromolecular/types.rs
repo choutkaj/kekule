@@ -7,10 +7,10 @@ use std::sync::Arc;
 use super::altloc::{AltLocDecision, AltLocPolicy, SourceResidueId};
 use super::assemblies::Assembly;
 use super::sequences::PolymerEntity;
-use crate::components::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 use crate::diagnostics::{
-    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
-    FormatError, FormatErrorDetail, SourceLocation,
+    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
+    Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
@@ -241,24 +241,6 @@ impl Default for StructureInterpretOptions {
     }
 }
 
-/// The kind of an mmCIF entity, the `_entity.type` of a structural instance.
-///
-/// Matching of source values is case-insensitive.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
-pub enum EntityKind {
-    /// `polymer`: a polypeptide or polynucleotide chain.
-    Polymer,
-    /// `branched`: a branched oligosaccharide.
-    Branched,
-    /// `non-polymer`: a ligand, ion, or other small molecule.
-    NonPolymer,
-    /// `water`.
-    Water,
-    /// Any other `_entity.type` value, as written in the source.
-    Other(String),
-}
-
 impl EntityKind {
     pub(super) fn from_mmcif(value: &str) -> Self {
         match value.to_ascii_lowercase().as_str() {
@@ -272,19 +254,6 @@ impl EntityKind {
 
     pub(super) fn is_macro(&self) -> bool {
         matches!(self, Self::Polymer | Self::Branched)
-    }
-}
-
-/// Writes the `_entity.type` value, such as `non-polymer`.
-impl fmt::Display for EntityKind {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Polymer => "polymer",
-            Self::Branched => "branched",
-            Self::NonPolymer => "non-polymer",
-            Self::Water => "water",
-            Self::Other(value) => value,
-        })
     }
 }
 
@@ -921,7 +890,7 @@ pub enum StructureInterpretIssue {
         location: SourceLocation,
     },
     /// The source states a biological assembly that cannot be read, so the
-    /// report does not list it.
+    /// provenance does not list it.
     AssemblyOmitted {
         /// The assembly's identifier, or `None` when the source gives none.
         assembly: Option<String>,
@@ -930,101 +899,8 @@ pub enum StructureInterpretIssue {
         /// The 1-based line of the assembly's first record, when known.
         line: Option<usize>,
     },
-    /// An issue of a kind this Kekule does not know, read from a native
-    /// file written by a newer Kekule. It holds the issue as stored, and a
-    /// native writer writes it back unchanged.
-    Unrecognized {
-        /// The stored issue kind.
-        kind: u16,
-        /// The stored payload.
-        bytes: Vec<u8>,
-    },
 }
 
-/// The residues an issue names, in field order, by shared or unique
-/// reference: one match for both.
-macro_rules! issue_residues {
-    ($issue:expr, $($reference:tt)+) => {{
-        use StructureInterpretIssue as Issue;
-        match $issue {
-            Issue::MetalBondsUnstated { residue, .. }
-            | Issue::AlternateLocationOmitted { residue, .. }
-            | Issue::AlternateLocationIncomplete { residue, .. }
-            | Issue::AlternateLocationOccupancyMissing { residue, .. }
-            | Issue::AlternateLocationCombinationRejected { residue, .. }
-            | Issue::ForceFieldTemplate { residue, .. }
-            | Issue::ResidueBondsInferred { residue, .. }
-            | Issue::ResidueBondOrdersUnstated { residue, .. }
-            | Issue::ResidueFitsNoTemplate { residue, .. }
-            | Issue::StatedOrdersDisagreeWithHydrogens { residue, .. }
-            | Issue::BondNotInTemplate { residue, .. }
-            | Issue::BondOrderDiffersFromTemplate { residue, .. }
-            | Issue::HydrogenAttachedByDistance { residue, .. }
-            | Issue::HydrogenBeyondTemplateBond { residue, .. }
-            | Issue::HydrogenWithSeveralBonds { residue, .. }
-            | Issue::ChargesFromBonds { residue, .. }
-            | Issue::MetalValenceIncomplete { residue, .. }
-            | Issue::MetalDonors { residue, .. }
-            | Issue::ProtonationFromHydrogens { residue, .. }
-            | Issue::HydrogensMissing { residue, .. }
-            | Issue::ZeroOccupancyHydrogens { residue, .. }
-            | Issue::HydrogenReplacedByCoordination { residue, .. }
-            | Issue::StatedChargeKept { residue, .. }
-            | Issue::StatedChargeRejected { residue, .. }
-            | Issue::StatedChargeResonance { residue, .. }
-            | Issue::PolymerLinkMissing { residue, .. }
-            | Issue::PolymerNeighbourUnmodelled { residue, .. }
-            | Issue::TemplateChargeUnknown { residue, .. }
-            | Issue::TemplateMissing { residue, .. }
-            | Issue::ChargesFromDictionary { residue, .. }
-            | Issue::DictionaryAtomsUnmatched { residue, .. }
-            | Issue::AtomsMissing { residue, .. }
-            | Issue::TerminalAtomMissing { residue, .. }
-            | Issue::AtomNamesRepeated { residue, .. }
-            | Issue::ResidueFragmented { residue, .. } => vec![residue],
-            Issue::ChainBreak { residue, next }
-            | Issue::PolymerLinkSkipped { residue, next }
-            | Issue::LinkingAtomMissing { residue, next } => vec![residue, next],
-            Issue::AlternateLocationOccupancyTie { residues, .. } => {
-                residues.$($reference)+().collect()
-            }
-            Issue::DisulfideInferred { residues, .. } => residues.$($reference)+().collect(),
-            Issue::EntityTypeInferred { .. }
-            | Issue::ChainIdentifierMissing { .. }
-            | Issue::ElementsInferredFromAtomNames { .. }
-            | Issue::ElementsFromTemplates { .. }
-            | Issue::UnsignedCharges { .. }
-            | Issue::HexadecimalNumbers { .. }
-            | Issue::NumbersRestart { .. }
-            | Issue::ConnectionsIgnored { .. }
-            | Issue::ConnectionUnresolved { .. }
-            | Issue::ConnectionAmbiguous { .. }
-            | Issue::CoordinateModelIgnored { .. }
-            | Issue::ConnectivityCandidatesInferred { .. }
-            | Issue::ProtonationAssumed { .. }
-            | Issue::SequenceNotPlaced { .. }
-            | Issue::CellOmitted { .. }
-            | Issue::AssemblyOmitted { .. }
-            | Issue::Unrecognized { .. } => Vec::new(),
-        }
-    }};
-}
-
-impl StructureInterpretIssue {
-    /// The residues the issue names, in field order.
-    pub(crate) fn residues(&self) -> Vec<&SourceResidueId> {
-        issue_residues!(self, iter)
-    }
-
-    /// The residues the issue names, in field order, to edit.
-    pub(crate) fn residues_mut(&mut self) -> Vec<&mut SourceResidueId> {
-        issue_residues!(self, iter_mut)
-    }
-}
-
-/// Writes the issue as one or two sentences, such as `Residue 12 of chain
-/// "A" in model "1" (component "7MG") has no template charges. Atom "N7"
-/// (+1) takes charges from its bonds.`
 impl fmt::Display for StructureInterpretIssue {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -1714,9 +1590,6 @@ impl fmt::Display for StructureInterpretIssue {
                 }
                 write!(formatter, " is not read. {reason}")
             }
-            Self::Unrecognized { .. } => {
-                formatter.write_str("An issue recorded by a newer Kekule.")
-            }
         }
     }
 }
@@ -1814,18 +1687,6 @@ impl fmt::Display for Charged<'_> {
         match self.1 {
             0 => write!(formatter, "{:?} (0)", self.0),
             charge => write!(formatter, "{:?} ({charge:+})", self.0),
-        }
-    }
-}
-
-/// A formal charge in e with its sign, such as `+1`; zero is `0`.
-pub(in crate::io) struct Signed(pub(in crate::io) i8);
-
-impl fmt::Display for Signed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            0 => formatter.write_str("0"),
-            charge => write!(formatter, "{charge:+}"),
         }
     }
 }
@@ -2017,7 +1878,7 @@ impl BondProvenance {
 /// covalent connectedness alone decides molecule boundaries, so a metal ion,
 /// its ligands, and the protein that coordinates it stay separate molecules.
 /// The mmCIF and PDB writers state these records again, as `metalc` rows
-/// and `LINK` records, when they are given the report. Coordination within
+/// and `LINK` records, when they are given the provenance. Coordination within
 /// one residue, such as heme's Fe-N bonds, stays a dative bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoordinationProvenance {
@@ -2083,7 +1944,7 @@ impl<'a> ResidueIdentity<'a> {
     }
 }
 
-/// The identity of one atom site, by which a report's records find their
+/// The identity of one atom site, by which coordination records find their
 /// atoms in a structure: its residue's identifiers and occurrence among the
 /// residues that share them, and its own labels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2180,8 +2041,8 @@ fn residue_occurrences(topology: &Topology) -> HashMap<ResidueId, usize> {
     occurrences
 }
 
-/// The coordination records of a report that match a topology; see
-/// [`StructureInterpretationReport::coordination_in`].
+/// The coordination records that match a topology; see
+/// [`StructureProvenance::coordination_in`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CoordinationMatch {
     /// The partners of each matching record, in record order.
@@ -2409,7 +2270,7 @@ impl AtomProvenance {
 }
 
 /// Source correspondence for one interpreted molecule instance: its
-/// structural instances, entities, atoms, and bond evidence.
+/// structural instances, entities, and atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceProvenance {
     pub(crate) molecule: MoleculeInstanceId,
@@ -2418,7 +2279,6 @@ pub struct InstanceProvenance {
     pub(crate) entity_ids: Vec<String>,
     pub(crate) entity_kinds: Vec<EntityKind>,
     pub(crate) atoms: Vec<AtomProvenance>,
-    pub(crate) bonds: Vec<BondProvenance>,
 }
 
 impl InstanceProvenance {
@@ -2453,39 +2313,31 @@ impl InstanceProvenance {
     pub fn atoms(&self) -> &[AtomProvenance] {
         &self.atoms
     }
-
-    /// The evidence for every bond of the molecule, in bond order.
-    pub fn bonds(&self) -> &[BondProvenance] {
-        &self.bonds
-    }
 }
 
-/// Structured record of one structure interpretation.
+/// What the source of one structure states beyond the structure itself: the
+/// block and coordinate model it was read from, each atom's source identity,
+/// metal coordination, polymer entities, and biological assemblies.
 ///
-/// Applied connection counts include only uniquely resolved local covalent and
-/// metal-coordination records. [`Self::issues`] retains source-aware unresolved and ambiguous
-/// partner diagnostics.
+/// It holds facts of the source, not how well reading went; the
+/// [`StructureInterpretationReport`] holds that. Writers state it again, the
+/// [native format](crate::native) stores it, and [`Self::follow_edit`] keeps
+/// it for an edited structure.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct StructureInterpretationReport {
+pub struct StructureProvenance {
     pub(crate) block_name: String,
     pub(crate) entity_definitions: usize,
     pub(crate) coordinate_models: usize,
     pub(crate) selected_model: Option<String>,
     pub(crate) ignored_coordinate_models: Vec<String>,
-    pub(crate) macromolecules: usize,
-    pub(crate) small_molecules: usize,
-    pub(crate) solvent_molecules: usize,
-    pub(crate) applied_connections: usize,
-    pub(crate) connectivity_candidates: usize,
+    pub(crate) space_group: Option<String>,
     pub(crate) instances: Vec<InstanceProvenance>,
     pub(crate) coordination: Vec<CoordinationProvenance>,
-    pub(crate) alternate_locations: Vec<AltLocDecision>,
-    pub(crate) issues: Vec<StructureInterpretIssue>,
     pub(crate) polymer_entities: Vec<PolymerEntity>,
     pub(crate) assemblies: Vec<Assembly>,
 }
 
-impl StructureInterpretationReport {
+impl StructureProvenance {
     /// The interpreted mmCIF data block's name, or the PDB entry's ID code
     /// from its `HEADER` record (empty without one).
     pub fn block_name(&self) -> &str {
@@ -2512,53 +2364,40 @@ impl StructureInterpretationReport {
         &self.ignored_coordinate_models
     }
 
+    /// The space group, other than P 1, that the source states with its unit
+    /// cell. The coordinates are then the crystal's asymmetric unit, so the
+    /// structure has no periodic cell. `None` for any other source.
+    pub fn space_group(&self) -> Option<&str> {
+        self.space_group.as_deref()
+    }
+
     /// The number of molecule instances with a polymer or branched entity.
-    pub const fn macromolecules(&self) -> usize {
-        self.macromolecules
+    pub fn macromolecules(&self) -> usize {
+        self.count_instances(EntityKind::is_macro)
     }
 
     /// The number of molecule instances that are not macromolecules, water
     /// included.
-    pub const fn small_molecules(&self) -> usize {
-        self.small_molecules
+    pub fn small_molecules(&self) -> usize {
+        self.instances.len() - self.macromolecules()
     }
 
     /// The number of molecule instances with a water entity.
-    pub const fn solvent_molecules(&self) -> usize {
-        self.solvent_molecules
+    pub fn solvent_molecules(&self) -> usize {
+        self.count_instances(|kind| *kind == EntityKind::Water)
     }
 
-    /// Returns the number of uniquely resolved covalent and
-    /// metal-coordination connection records.
-    pub const fn applied_connections(&self) -> usize {
-        self.applied_connections
-    }
-
-    /// The number of close atom pairs no evidence bonds, summed over molecules;
-    /// see [`StructureInterpretIssue::ConnectivityCandidatesInferred`].
-    pub const fn connectivity_candidates(&self) -> usize {
-        self.connectivity_candidates
+    fn count_instances(&self, holds: impl Fn(&EntityKind) -> bool) -> usize {
+        self.instances
+            .iter()
+            .filter(|instance| instance.entity_kinds().iter().any(&holds))
+            .count()
     }
 
     /// Source correspondence of every molecule instance, in topology instance
     /// order.
     pub fn instances(&self) -> &[InstanceProvenance] {
         &self.instances
-    }
-
-    /// Counts the macromolecule, small-molecule, and solvent instances.
-    pub(crate) fn count_instances(&mut self) {
-        self.macromolecules = self
-            .instances
-            .iter()
-            .filter(|instance| instance.entity_kinds().iter().any(EntityKind::is_macro))
-            .count();
-        self.small_molecules = self.instances.len() - self.macromolecules;
-        self.solvent_molecules = self
-            .instances
-            .iter()
-            .filter(|instance| instance.entity_kinds().contains(&EntityKind::Water))
-            .count();
     }
 
     /// Metal coordination the source states between residues, in record
@@ -2569,12 +2408,12 @@ impl StructureInterpretationReport {
 
     /// The coordination records that still match `topology`, bound to its
     /// atoms, as writers state them again. Each partner is found by the
-    /// identity the report records for it: chain, residue numbers, insertion
+    /// identity recorded for it: chain, residue numbers, insertion
     /// code, component, and occurrence among the chain's residues with those
     /// identifiers, then atom names and type symbol. The atom with the
     /// recorded ID is the partner while its site carries that identity;
     /// otherwise the one atom site that carries it is. A structure edited
-    /// since it was read numbers its atoms anew, so a report should follow
+    /// since it was read numbers its atoms anew, so provenance should follow
     /// the edit first; see [`Self::follow_edit`]. A record whose partner no
     /// atom site carries, or several without the recorded ID, does not
     /// match.
@@ -2619,12 +2458,6 @@ impl StructureInterpretationReport {
         CoordinationMatch { records, unmatched }
     }
 
-    /// Decisions for the selected source coordinate model only. The source
-    /// document retains every alternative, including omitted rows and metadata.
-    pub fn alternate_locations(&self) -> &[AltLocDecision] {
-        &self.alternate_locations
-    }
-
     /// The polymer entities the block states, in the block's order, with
     /// their canonical sequences and the structure's residues at each position.
     /// A PDB entry has one for each chain whose `SEQRES` sequence places its
@@ -2644,6 +2477,51 @@ impl StructureInterpretationReport {
     pub fn assemblies(&self) -> &[Assembly] {
         &self.assemblies
     }
+}
+
+/// How one structure was read from its source: what interpretation chose,
+/// inferred, and left out.
+///
+/// It describes the structure as read, by its IDs, and is kept nowhere: the
+/// [native format](crate::native) does not store it, and an edit does not
+/// change it. What the source states is the [`StructureProvenance`].
+///
+/// Applied connection counts include only uniquely resolved local covalent and
+/// metal-coordination records. [`Self::issues`] retains source-aware unresolved and ambiguous
+/// partner diagnostics.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StructureInterpretationReport {
+    pub(crate) applied_connections: usize,
+    pub(crate) connectivity_candidates: usize,
+    pub(crate) bonds: Vec<BondProvenance>,
+    pub(crate) alternate_locations: Vec<AltLocDecision>,
+    pub(crate) issues: Vec<StructureInterpretIssue>,
+}
+
+impl StructureInterpretationReport {
+    /// Returns the number of uniquely resolved covalent and
+    /// metal-coordination connection records.
+    pub const fn applied_connections(&self) -> usize {
+        self.applied_connections
+    }
+
+    /// The number of close atom pairs no evidence bonds, summed over molecules;
+    /// see [`StructureInterpretIssue::ConnectivityCandidatesInferred`].
+    pub const fn connectivity_candidates(&self) -> usize {
+        self.connectivity_candidates
+    }
+
+    /// The evidence for every bond, in the bond order of each molecule
+    /// instance, in topology instance order.
+    pub fn bonds(&self) -> &[BondProvenance] {
+        &self.bonds
+    }
+
+    /// Decisions for the selected source coordinate model only. The source
+    /// document retains every alternative, including omitted rows and metadata.
+    pub fn alternate_locations(&self) -> &[AltLocDecision] {
+        &self.alternate_locations
+    }
 
     /// Returns source-aware non-fatal interpretation issues.
     ///
@@ -2654,10 +2532,42 @@ impl StructureInterpretationReport {
     }
 }
 
+/// A structure with its source's provenance: an interpretation without its
+/// report, and what the [native format](crate::native) stores of one.
 #[derive(Debug, Clone, PartialEq)]
-/// One final canonical structure and its interpretation report.
+pub struct SourcedStructure {
+    pub(crate) structure: Structure,
+    pub(crate) provenance: StructureProvenance,
+}
+
+impl SourcedStructure {
+    /// The structure.
+    pub fn structure(&self) -> &Structure {
+        &self.structure
+    }
+
+    /// What the structure's source states beyond it.
+    pub fn provenance(&self) -> &StructureProvenance {
+        &self.provenance
+    }
+
+    /// The structure, discarding the provenance.
+    pub fn into_structure(self) -> Structure {
+        self.structure
+    }
+
+    /// The structure and its provenance.
+    pub fn into_parts(self) -> (Structure, StructureProvenance) {
+        (self.structure, self.provenance)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+/// One final canonical structure, its source's provenance, and the report of
+/// its interpretation.
 pub struct StructureInterpretation {
     pub(crate) structure: Structure,
+    pub(crate) provenance: StructureProvenance,
     pub(crate) report: StructureInterpretationReport,
 }
 
@@ -2665,6 +2575,11 @@ impl StructureInterpretation {
     /// The interpreted structure.
     pub fn structure(&self) -> &Structure {
         &self.structure
+    }
+
+    /// What the source states beyond the structure.
+    pub fn provenance(&self) -> &StructureProvenance {
+        &self.provenance
     }
 
     /// How the structure was read from its source.
@@ -2701,27 +2616,29 @@ impl StructureInterpretation {
         self.structure.shared_topology()
     }
 
-    /// The interpreted structure, discarding the report.
+    /// The interpreted structure, discarding its provenance and report.
     pub fn into_structure(self) -> Structure {
         self.structure
     }
 
-    /// The structure and its report.
-    pub fn into_parts(self) -> (Structure, StructureInterpretationReport) {
-        (self.structure, self.report)
+    /// The structure with its provenance, discarding the report.
+    pub fn into_sourced(self) -> SourcedStructure {
+        SourcedStructure {
+            structure: self.structure,
+            provenance: self.provenance,
+        }
     }
-}
 
-/// A macromolecular interpretation failure, located at the source line it
-/// concerns when it concerns one. The pipeline is shared, so errors start as
-/// mmCIF errors and PDB entry points relabel them.
-pub(in crate::io) fn structure_error(
-    kind: DiagnosticKind,
-    line: Option<usize>,
-    message: impl Into<String>,
-) -> FormatError {
-    FormatError::interpret(Format::Mmcif, kind, message)
-        .with_location(line.map(SourceLocation::at_line))
+    /// The structure, its provenance, and its report.
+    pub fn into_parts(
+        self,
+    ) -> (
+        Structure,
+        StructureProvenance,
+        StructureInterpretationReport,
+    ) {
+        (self.structure, self.provenance, self.report)
+    }
 }
 
 /// Interpretation stopped because its cancellation was requested.
@@ -2857,11 +2774,43 @@ impl Default for StructureSetInterpretOptions {
     }
 }
 
-/// One shared-topology structure set and one report per geometry, in geometry
-/// order.
+/// A structure set with its source's provenance, one per geometry: an
+/// interpretation without its reports, and what the
+/// [native format](crate::native) stores of one.
+#[derive(Debug, Clone)]
+pub struct SourcedStructureSet {
+    pub(crate) set: StructureSet,
+    pub(crate) provenance: Vec<StructureProvenance>,
+}
+
+impl SourcedStructureSet {
+    /// The structure set.
+    pub fn structure_set(&self) -> &StructureSet {
+        &self.set
+    }
+
+    /// One provenance per geometry, in geometry order.
+    pub fn provenance(&self) -> &[StructureProvenance] {
+        &self.provenance
+    }
+
+    /// The structure set, discarding the provenance.
+    pub fn into_structure_set(self) -> StructureSet {
+        self.set
+    }
+
+    /// The structure set and its per-geometry provenance.
+    pub fn into_parts(self) -> (StructureSet, Vec<StructureProvenance>) {
+        (self.set, self.provenance)
+    }
+}
+
+/// One shared-topology structure set with one provenance and one report per
+/// geometry, in geometry order.
 #[derive(Debug, Clone)]
 pub struct StructureSetInterpretation {
     pub(crate) set: StructureSet,
+    pub(crate) provenance: Vec<StructureProvenance>,
     pub(crate) reports: Vec<StructureInterpretationReport>,
 }
 
@@ -2869,6 +2818,11 @@ impl StructureSetInterpretation {
     /// The interpreted structure set, one geometry per selected model.
     pub fn structure_set(&self) -> &StructureSet {
         &self.set
+    }
+
+    /// One provenance per geometry, in geometry order.
+    pub fn provenance(&self) -> &[StructureProvenance] {
+        &self.provenance
     }
 
     /// One report per geometry, in geometry order.
@@ -2881,14 +2835,29 @@ impl StructureSetInterpretation {
         self.set.topology()
     }
 
-    /// The interpreted structure set, discarding the reports.
+    /// The interpreted structure set, discarding its provenance and reports.
     pub fn into_structure_set(self) -> StructureSet {
         self.set
     }
 
-    /// The structure set and its per-geometry reports.
-    pub fn into_parts(self) -> (StructureSet, Vec<StructureInterpretationReport>) {
-        (self.set, self.reports)
+    /// The structure set with its provenance, discarding the reports.
+    pub fn into_sourced(self) -> SourcedStructureSet {
+        SourcedStructureSet {
+            set: self.set,
+            provenance: self.provenance,
+        }
+    }
+
+    /// The structure set, its per-geometry provenance, and its per-geometry
+    /// reports.
+    pub fn into_parts(
+        self,
+    ) -> (
+        StructureSet,
+        Vec<StructureProvenance>,
+        Vec<StructureInterpretationReport>,
+    ) {
+        (self.set, self.provenance, self.reports)
     }
 }
 

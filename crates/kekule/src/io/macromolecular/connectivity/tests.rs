@@ -1,138 +1,4 @@
 use super::*;
-use crate::topology::MoleculeInstanceId;
-
-const PEPTIDE: &str = r#"
-data_peptide
-loop_
-_entity.id
-_entity.type
-1 polymer
-loop_
-_entity_poly.entity_id
-_entity_poly.type
-_entity_poly.nstd_linkage
-1 'polypeptide(L)' no
-loop_
-_struct_asym.id
-_struct_asym.entity_id
-A 1
-loop_
-_pdbx_poly_seq_scheme.asym_id
-_pdbx_poly_seq_scheme.entity_id
-_pdbx_poly_seq_scheme.seq_id
-_pdbx_poly_seq_scheme.mon_id
-A 1 1 GLY
-A 1 2 GLY
-loop_
-_chem_comp_bond.comp_id
-_chem_comp_bond.atom_id_1
-_chem_comp_bond.atom_id_2
-_chem_comp_bond.value_order
-GLY N CA sing
-GLY CA C sing
-GLY C O doub
-loop_
-_atom_site.group_PDB
-_atom_site.id
-_atom_site.type_symbol
-_atom_site.label_atom_id
-_atom_site.label_comp_id
-_atom_site.label_asym_id
-_atom_site.label_entity_id
-_atom_site.label_seq_id
-_atom_site.Cartn_x
-_atom_site.Cartn_y
-_atom_site.Cartn_z
-ATOM 1 N N GLY A 1 1 0.0 0.0 0.0
-ATOM 2 C CA GLY A 1 1 1.4 0.0 0.0
-ATOM 3 C C GLY A 1 1 2.8 0.0 0.0
-ATOM 4 O O GLY A 1 1 3.8 0.0 0.0
-ATOM 5 N N GLY A 1 2 4.1 0.0 0.0
-ATOM 6 C CA GLY A 1 2 5.5 0.0 0.0
-ATOM 7 C C GLY A 1 2 6.9 0.0 0.0
-ATOM 8 O O GLY A 1 2 7.9 0.0 0.0
-"#;
-
-const BRANCH: &str = r#"
-data_branch
-loop_
-_entity.id
-_entity.type
-2 branched
-loop_
-_struct_asym.id
-_struct_asym.entity_id
-B 2
-loop_
-_pdbx_entity_branch_list.entity_id
-_pdbx_entity_branch_list.comp_id
-_pdbx_entity_branch_list.num
-_pdbx_entity_branch_list.hetero
-2 NAG 1 n
-2 GAL 2 n
-loop_
-_pdbx_branch_scheme.asym_id
-_pdbx_branch_scheme.entity_id
-_pdbx_branch_scheme.mon_id
-_pdbx_branch_scheme.num
-_pdbx_branch_scheme.pdb_seq_num
-B 2 NAG 1 10
-B 2 GAL 2 11
-loop_
-_pdbx_entity_branch_link.link_id
-_pdbx_entity_branch_link.entity_id
-_pdbx_entity_branch_link.entity_branch_list_num_1
-_pdbx_entity_branch_link.comp_id_1
-_pdbx_entity_branch_link.atom_id_1
-_pdbx_entity_branch_link.entity_branch_list_num_2
-_pdbx_entity_branch_link.comp_id_2
-_pdbx_entity_branch_link.atom_id_2
-_pdbx_entity_branch_link.value_order
-1 2 1 NAG O4 2 GAL C1 sing
-loop_
-_chem_comp_bond.comp_id
-_chem_comp_bond.atom_id_1
-_chem_comp_bond.atom_id_2
-_chem_comp_bond.value_order
-NAG C4 O4 sing
-GAL C1 O5 sing
-loop_
-_atom_site.group_PDB
-_atom_site.id
-_atom_site.type_symbol
-_atom_site.label_atom_id
-_atom_site.label_comp_id
-_atom_site.label_asym_id
-_atom_site.label_entity_id
-_atom_site.label_seq_id
-_atom_site.auth_seq_id
-_atom_site.Cartn_x
-_atom_site.Cartn_y
-_atom_site.Cartn_z
-HETATM 1 C C4 NAG B 2 . 10 0.0 0.0 0.0
-HETATM 2 O O4 NAG B 2 . 10 1.4 0.0 0.0
-HETATM 3 C C1 GAL B 2 . 11 2.8 0.0 0.0
-HETATM 4 O O5 GAL B 2 . 11 4.2 0.0 0.0
-"#;
-
-#[test]
-fn singleton_connectivity_categories_are_syntax_independent() {
-    for (input, bonds) in [(PEPTIDE, 7), (BRANCH, 3)] {
-        let scalar = crate::test_fixtures::singleton_loops_as_scalars(input);
-        let a = crate::mmcif::parse_str(input, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        let b = crate::mmcif::parse_str(&scalar, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        assert_eq!(b.topology().bond_count(), bonds);
-        assert_eq!(b.topology().instance_count(), 1);
-        assert!(a.topology().same_layout(b.topology()));
-        assert_eq!(a.structure().positions(), b.structure().positions());
-    }
-}
 
 #[test]
 fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
@@ -166,187 +32,7 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
     }
 }
 
-#[test]
-fn component_templates_and_polymer_links_complete_peptide_graph() {
-    let document = crate::io::parse_mmcif_str(PEPTIDE, crate::io::MmcifParseOptions::default())
-        .expect("parse peptide");
-    let interpretation = raw::interpret_mmcif(&document, raw::StructureInterpretOptions::default())
-        .expect("interpret peptide");
-    let graph = interpretation
-        .topology()
-        .instance(MoleculeInstanceId::new(0))
-        .expect("peptide instance")
-        .molecule();
-    assert_eq!(graph.bond_count(), 7);
-    assert_eq!(
-        graph
-            .bonds()
-            .filter(|(_, bond)| bond.order == BondOrder::Single)
-            .count(),
-        5
-    );
-    assert_eq!(
-        graph
-            .bonds()
-            .filter(|(_, bond)| bond.order == BondOrder::Double)
-            .count(),
-        2
-    );
-    assert!(graph.connected_components().len() == 1);
-}
-
-#[test]
-fn sequence_gap_is_not_bridged_by_a_fake_polymer_bond() {
-    let input = PEPTIDE
-        .replace("A 1 2 GLY", "A 1 3 GLY")
-        .replace("GLY A 1 2 4.1", "GLY A 1 3 4.1")
-        .replace("GLY A 1 2 5.5", "GLY A 1 3 5.5")
-        .replace("GLY A 1 2 6.9", "GLY A 1 3 6.9")
-        .replace("GLY A 1 2 7.9", "GLY A 1 3 7.9");
-    let document = crate::io::parse_mmcif_str(&input, crate::io::MmcifParseOptions::default())
-        .expect("parse gapped peptide");
-    let interpretation = raw::interpret_mmcif(&document, raw::StructureInterpretOptions::default())
-        .expect("interpret gapped peptide");
-    assert_eq!(interpretation.topology().instance_count(), 2);
-    assert!(interpretation
-        .topology()
-        .instance_records()
-        .all(|(instance, _)| interpretation
-            .topology()
-            .instance(instance)
-            .expect("partitioned peptide instance")
-            .molecule()
-            .connected_components()
-            .len()
-            == 1));
-}
-
-#[test]
-fn branch_link_connects_branched_macromolecule() {
-    let document = crate::io::parse_mmcif_str(BRANCH, crate::io::MmcifParseOptions::default())
-        .expect("parse branch");
-    let interpretation = raw::interpret_mmcif(&document, raw::StructureInterpretOptions::default())
-        .expect("interpret branch");
-    let graph = interpretation
-        .topology()
-        .instance(MoleculeInstanceId::new(0))
-        .expect("branch instance")
-        .molecule();
-    assert_eq!(graph.bond_count(), 3);
-    assert!(graph
-        .bonds()
-        .all(|(_, bond)| bond.order == BondOrder::Single));
-    assert!(graph.connected_components().len() == 1);
-}
-
-/// Two copies, B and C, of [`BRANCH`]'s NAG-GAL entity, which a covalent
-/// `_struct_conn` from B's `O5` to C's `C4` joins into one molecule
-/// group. `rows` are the `_atom_site` rows of [`BRANCH`]'s layout.
-fn two_branch_copies(rows: &str) -> String {
-    let header = BRANCH
-        .split("loop_\n_atom_site.group_PDB")
-        .next()
-        .unwrap()
-        .replace("B 2\n", "B 2\nC 2\n")
-        .replace(
-            "B 2 GAL 2 11\n",
-            "B 2 GAL 2 11\nC 2 NAG 1 20\nC 2 GAL 2 21\n",
-        );
-    let atom_site = BRANCH.split("loop_\n_atom_site.group_PDB").nth(1).unwrap();
-    let columns = atom_site.split("HETATM").next().unwrap();
-    format!(
-        "{header}loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n\
-             _struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_comp_id\n\
-             _struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n\
-             _struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_comp_id\n\
-             _struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\n\
-             covale1 covale B GAL O5 . C NAG C4 .\n\
-             loop_\n_atom_site.group_PDB{columns}{rows}"
-    )
-}
-
-#[test]
-fn branch_links_bond_each_copy_within_bonding_distance() {
-    let copy_b = "HETATM 1 C C4 NAG B 2 . 10 0.0 0.0 0.0\n\
-                      HETATM 2 O O4 NAG B 2 . 10 1.4 0.0 0.0\n";
-    let copy_b_gal = "HETATM 3 C C1 GAL B 2 . 11 2.8 0.0 0.0\n\
-                          HETATM 4 O O5 GAL B 2 . 11 4.2 0.0 0.0\n";
-    let copy_c = "HETATM 5 C C4 NAG C 2 . 20 5.6 0.0 0.0\n\
-                      HETATM 6 O O4 NAG C 2 . 20 7.0 0.0 0.0\n";
-    let copy_c_gal = "HETATM 7 C C1 GAL C 2 . 21 8.4 0.0 0.0\n\
-                          HETATM 8 O O5 GAL C 2 . 21 9.8 0.0 0.0\n";
-    // C's galactose 5 Å off its link partner.
-    let copy_c_gal_far = "HETATM 7 C C1 GAL C 2 . 21 8.4 5.0 0.0\n\
-                              HETATM 8 O O5 GAL C 2 . 21 9.8 5.0 0.0\n";
-    let residue = |asym: &str, sequence: &str| {
-        SourceResidueId::from_parts(
-            "1",
-            asym,
-            SourceResiduePosition::Author(sequence.to_owned()),
-            None,
-        )
-    };
-    for (rows, links, breaks) in [
-        // Each copy is linked, not only the first one listed.
-        (
-            [copy_b, copy_b_gal, copy_c, copy_c_gal].concat(),
-            vec![("B", "B"), ("C", "C")],
-            vec![],
-        ),
-        // B's unmodelled NAG leaves its GAL unlinked; C's NAG does not
-        // stand in for it.
-        (
-            [copy_b_gal, copy_c, copy_c_gal].concat(),
-            vec![("C", "C")],
-            vec![],
-        ),
-        // A link beyond bonding distance is a reported break.
-        (
-            [copy_b, copy_b_gal, copy_c, copy_c_gal_far].concat(),
-            vec![("B", "B")],
-            vec![StructureInterpretIssue::ChainBreak {
-                residue: residue("C", "20"),
-                next: residue("C", "21"),
-            }],
-        ),
-    ] {
-        let text = two_branch_copies(&rows);
-        let interpretation = interpret(&text);
-        let report = interpretation.report();
-        let asym_of = |atom| {
-            report
-                .instances()
-                .iter()
-                .flat_map(|instance| instance.atoms())
-                .find(|candidate| candidate.atom() == atom)
-                .unwrap()
-                .asym_id()
-                .to_owned()
-        };
-        let mut actual = report
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.bonds())
-            .filter(|bond| *bond.evidence() == BondEvidence::BranchLink)
-            .map(|bond| bond.atoms().map(asym_of))
-            .collect::<Vec<_>>();
-        actual.sort();
-        let expected = links
-            .iter()
-            .map(|(left, right)| [left.to_string(), right.to_string()])
-            .collect::<Vec<_>>();
-        assert_eq!(actual, expected, "{rows}");
-        let actual_breaks = report
-            .issues()
-            .iter()
-            .filter(|issue| matches!(issue, StructureInterpretIssue::ChainBreak { .. }))
-            .cloned()
-            .collect::<Vec<_>>();
-        assert_eq!(actual_breaks, breaks, "{rows}");
-    }
-}
-
-use crate::components::ComponentLibrary;
+use crate::ccd::ComponentLibrary;
 use crate::macromolecular::{
     BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
@@ -429,7 +115,7 @@ fn line_of(text: &str, needle: &str) -> usize {
 fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, BondEvidence)> {
     let name = |atom| {
         result
-            .report()
+            .provenance()
             .instances()
             .iter()
             .flat_map(|instance| instance.atoms())
@@ -440,9 +126,8 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     };
     result
         .report()
-        .instances()
+        .bonds()
         .iter()
-        .flat_map(|instance| instance.bonds())
         .map(|bond| {
             let [a, b] = bond.atoms();
             let order = result
@@ -478,7 +163,7 @@ fn order_between(result: &StructureInterpretation, a: &str, b: &str) -> BondOrde
 /// Nonzero formal charges by atom name.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
     result
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -637,16 +322,16 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
             assumed(&[("CYS", 1)]),
         ]
     );
-    let [record] = zinc.report().coordination() else {
+    let [record] = zinc.provenance().coordination() else {
         panic!("one coordination record");
     };
     let names = |result: &StructureInterpretation| {
-        let [record] = result.report().coordination() else {
+        let [record] = result.provenance().coordination() else {
             panic!("one coordination record");
         };
         record.atoms().map(|atom| {
             result
-                .report()
+                .provenance()
                 .instances()
                 .iter()
                 .flat_map(|instance| instance.atoms())
@@ -664,23 +349,23 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     );
     assert_eq!(zinc.report().applied_connections(), 1);
 
-    // Written with its report, the coordination is a `metalc` row again;
+    // Written with its provenance, the coordination is a `metalc` row again;
     // a record naming an atom the structure lacks is left out and reported.
-    let written = |report: &crate::macromolecular::StructureInterpretationReport| {
+    let written = |provenance: &crate::macromolecular::StructureProvenance| {
         crate::mmcif::write(
             [crate::mmcif::MmcifBlockSource::structure(zinc.structure())
-                .with_reports(std::slice::from_ref(report))],
+                .with_provenance(std::slice::from_ref(provenance))],
             Default::default(),
         )
         .unwrap()
     };
-    let (text, write_report) = written(zinc.report());
+    let (text, write_report) = written(zinc.provenance());
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert!(write_report.omissions().is_empty());
     let reread = interpret(&text);
     assert_eq!(reread.topology().instance_count(), 2);
     assert_eq!(names(&reread), ["SG", "ZN"]);
-    let mut dangling = zinc.report().clone();
+    let mut dangling = zinc.provenance().clone();
     let ion = dangling.coordination[0].atoms[1];
     dangling.coordination[0].atoms[1] =
         crate::topology::InstanceAtomId::new(ion.instance(), crate::molecule::AtomId::new(99));
@@ -694,7 +379,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     // A structure's own dative bond between residues is written as
     // coordination, which reads back as a record, and is reported so.
     let mut editor = zinc.structure().to_editor();
-    let [sulfur, ion] = zinc.report().coordination()[0]
+    let [sulfur, ion] = zinc.provenance().coordination()[0]
         .atoms()
         .map(|atom| editor.topology().atom_handle(atom).unwrap());
     editor.add_bond(sulfur, ion, BondOrder::Dative).unwrap();

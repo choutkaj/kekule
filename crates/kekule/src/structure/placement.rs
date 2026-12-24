@@ -24,7 +24,7 @@
 //!   ([`AttachmentSite`]); [`StructureEditor::place_atom`] starts a new molecule
 //!   at a point.
 //! - [`StructureEditor::attach_fragment`] attaches a named [`Fragment`] of the
-//!   library ([`fragments`], [`fragment`]) the same ways, turned to the
+//!   library ([`build::fragments`](crate::build::fragments)) the same ways, turned to the
 //!   clearest of a few staggered torsions about the new bond, and
 //!   [`StructureEditor::place_fragment`] places one as a new capped molecule at a
 //!   point.
@@ -148,9 +148,10 @@ pub use domains::{atom_domains, ideal_bond_length, AtomDomains, AtomShape};
 pub(crate) use domains::{
     implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainInput,
 };
-pub use fragments::{fragment, fragments, Fragment, FragmentKind};
+pub use fragments::{Fragment, FragmentKind};
 pub(crate) use fusion::{
-    fusion_dropped, fusion_orders, single_heavy_neighbor, FusionEnd, FusionOrders,
+    default_fusion_bond, fusion_dropped, fusion_orders, single_heavy_neighbor, FusionEnd,
+    FusionOrders,
 };
 pub(crate) use names::{fragment_names, name_prefix, residue_names, NameAllocator, ResidueNames};
 pub use reports::{

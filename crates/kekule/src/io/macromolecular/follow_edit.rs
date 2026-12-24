@@ -1,16 +1,15 @@
-//! Interpretation reports re-keyed to structures edited from their source.
+//! Provenance re-keyed to structures edited from their source.
 use std::collections::BTreeMap;
 
 use super::types::{
-    AtomProvenance, BondProvenance, CoordinationProvenance, InstanceProvenance,
-    StructureInterpretationReport,
+    AtomProvenance, CoordinationProvenance, InstanceProvenance, StructureProvenance,
 };
 use crate::structure::StructureAppend;
 use crate::topology::edit::EditCorrespondence;
 use crate::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 
-impl StructureInterpretationReport {
-    /// This report re-keyed to `edited`, which an editor published from
+impl StructureProvenance {
+    /// This provenance re-keyed to `edited`, which an editor published from
     /// `source` with `correspondence`, as
     /// [`StructureEditor::finish_with_correspondence`](crate::structure::StructureEditor::finish_with_correspondence)
     /// returns them. Writers given the result state the source's coordination
@@ -20,11 +19,9 @@ impl StructureInterpretationReport {
     /// instance and takes the chain, residue, and atom identifiers of its
     /// edited atom site. Its source line and order, atom-site ID, residue key,
     /// occurrence, entity, and alternate location stay source facts. Deleted
-    /// atoms lose their provenance, and added atoms have none. Bond provenance
-    /// stays for bonds the edited structure keeps, and a coordination record
-    /// while both partners survive. The instance counts follow the edited
-    /// instances; the rest of the report, issues included, describes the
-    /// source.
+    /// atoms lose their provenance, and added atoms have none. A coordination
+    /// record stays while both partners survive. The rest describes the
+    /// source and stays as it is.
     #[must_use]
     pub fn follow_edit(
         &self,
@@ -38,11 +35,11 @@ impl StructureInterpretationReport {
         })
     }
 
-    /// This report re-keyed to `edited`, which an editor published with
-    /// `correspondence` after appending the structure the report describes
+    /// This provenance re-keyed to `edited`, which an editor published with
+    /// `correspondence` after appending the structure it describes
     /// with `append`. Only the appended atoms have provenance, and the
     /// writers state their coordination; the mmCIF writer writes the other
-    /// atoms as it does without a report. Otherwise as [`Self::follow_edit`].
+    /// atoms as it does without provenance. Otherwise as [`Self::follow_edit`].
     #[must_use]
     pub fn follow_append(
         &self,
@@ -55,7 +52,7 @@ impl StructureInterpretationReport {
         })
     }
 
-    /// This report re-keyed to `edited`, with `published` naming each source
+    /// This provenance re-keyed to `edited`, with `published` naming each source
     /// atom's published atom.
     fn follow(
         &self,
@@ -77,7 +74,6 @@ impl StructureInterpretationReport {
                         entity_ids: Vec::new(),
                         entity_kinds: Vec::new(),
                         atoms: Vec::new(),
-                        bonds: Vec::new(),
                     });
                 for kind in &instance.entity_kinds {
                     if !target.entity_kinds.contains(kind) {
@@ -85,24 +81,6 @@ impl StructureInterpretationReport {
                     }
                 }
                 target.atoms.push(followed_atom(atom, id, edited));
-            }
-            for bond in &instance.bonds {
-                let [Some(a), Some(b)] = bond.atoms.map(&published) else {
-                    continue;
-                };
-                let kept = a.instance() == b.instance()
-                    && edited.instance(a.instance()).is_some_and(|instance| {
-                        instance
-                            .molecule()
-                            .bond_between(a.atom(), b.atom())
-                            .is_some()
-                    });
-                if let Some(target) = instances.get_mut(&a.instance()).filter(|_| kept) {
-                    target.bonds.push(BondProvenance {
-                        atoms: [a, b],
-                        evidence: bond.evidence.clone(),
-                    });
-                }
             }
         }
         let instances = instances
@@ -134,26 +112,18 @@ impl StructureInterpretationReport {
                 })
             })
             .collect();
-        let mut followed = Self {
+        Self {
+            instances,
+            coordination,
             block_name: self.block_name.clone(),
             entity_definitions: self.entity_definitions,
             coordinate_models: self.coordinate_models,
             selected_model: self.selected_model.clone(),
             ignored_coordinate_models: self.ignored_coordinate_models.clone(),
-            macromolecules: 0,
-            small_molecules: 0,
-            solvent_molecules: 0,
-            applied_connections: self.applied_connections,
-            connectivity_candidates: self.connectivity_candidates,
-            instances,
-            coordination,
-            alternate_locations: self.alternate_locations.clone(),
-            issues: self.issues.clone(),
+            space_group: self.space_group.clone(),
             polymer_entities: self.polymer_entities.clone(),
             assemblies: self.assemblies.clone(),
-        };
-        followed.count_instances();
-        followed
+        }
     }
 }
 

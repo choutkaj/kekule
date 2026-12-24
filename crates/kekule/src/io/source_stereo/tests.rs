@@ -1,10 +1,11 @@
 //! Stereo read from SMILES direction marks, Molfile wedges, 3D tetrahedra,
 //! atropisomeric axes and V3000 stereo groups.
 
+use crate::algorithms::AtomPositionSource;
 use crate::io::{
-    canonicalize_molecule_for_publication, AtomPositionSource, NormalizationError,
-    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
-    SourceStereoNormalizationError, SourceStereoNormalizationIssue,
+    canonicalize_molecule_for_publication, NormalizationError, NormalizationWarning,
+    SourceStereoBondMark, SourceStereoBondMarkKind, SourceStereoNormalizationError,
+    SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
 use crate::molecule::{

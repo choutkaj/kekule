@@ -13,8 +13,8 @@
 //!
 //! Facts that errors of several areas report are shared payloads, each with
 //! one message: an [`IndexOutOfRange`], a [`LengthMismatch`] or a
-//! [`CapacityExceeded`] of a [`Countable`] item, a [`TopologyMismatch`], and
-//! an [`UnknownHydrogenCount`].
+//! [`CapacityExceeded`] of a [`Countable`] item, a [`TopologyMismatch`],
+//! an [`UnknownHydrogenCount`], and an [`UnknownName`].
 //!
 //! Long-running operations that accept a [`Cancellation`] stop when its check
 //! turns true and report [`Cancelled`]; in a [`FormatError`] the kind is
@@ -31,26 +31,28 @@
 //! assert_eq!(error.kind(), DiagnosticKind::Syntax);
 //! ```
 
-mod cancellation;
-mod chain;
 mod format;
 mod input;
-mod limits;
-mod payloads;
-mod wording;
+pub(crate) mod vocabulary;
+pub(crate) mod write_error;
+mod write_report;
 
-pub use self::cancellation::{Cancellation, Cancelled};
-pub use self::chain::ErrorChain;
 pub use self::format::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage,
     GeometryField, SourceLocation, UnsupportedContent,
 };
-pub use self::limits::{LimitExceeded, Resource};
-pub use self::payloads::{
-    CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch,
-    UnknownHydrogenCount,
+pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
+pub use crate::failure::{
+    Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,
+    LengthMismatch, LimitExceeded, Resource, TopologyMismatch, UnknownName,
 };
-pub use crate::io::{UnrepresentablePolicy, WriteOmission, WriteReport};
+pub use crate::molecule::error::UnknownHydrogenCount;
 
 pub(crate) use self::input::{normalize_line_endings, read_bounded};
-pub(crate) use self::wording::{counted, listed, Capitalized, Count};
+pub(crate) use self::vocabulary::{EntityKind, MmcifSharedCategory, NativeKind};
+pub(crate) use self::write_error::{
+    unrepresentable_state, MmcifWriteErrorKind, PdbWriteErrorKind, Signed, MAX_ATOM_SERIAL,
+    MAX_COORDINATE_PRECISION,
+};
+pub(crate) use self::write_report::Omissions;
+pub(crate) use crate::failure::{counted, listed, Capitalized, Count};

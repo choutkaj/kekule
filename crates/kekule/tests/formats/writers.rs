@@ -2250,7 +2250,7 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     // Each structure block carries its own reports, so a mismatch is reported
     // per block in the same shape as a structure set block's.
     let structure_error = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(&first).with_reports(&[])],
+        [mmcif::MmcifBlockSource::structure(&first).with_provenance(&[])],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -2258,17 +2258,21 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     assert_eq!(
         structure_error.detail(),
         Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::ReportCountMismatch(LengthMismatch::new(Countable::Report, 1, 0))
+            MmcifWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
+                Countable::Provenance,
+                1,
+                0
+            ))
         ))
     );
     assert_eq!(
         structure_error.to_string(),
-        "Cannot write the mmCIF output. There are 0 interpretation reports instead of 1."
+        "Cannot write the mmCIF output. There are 0 provenance records instead of 1."
     );
 
     let set = StructureSet::from_structures([first, second]).unwrap();
     let set_error = mmcif::write(
-        [mmcif::MmcifBlockSource::structure_set(&set).with_reports(&[])],
+        [mmcif::MmcifBlockSource::structure_set(&set).with_provenance(&[])],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -2276,12 +2280,16 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     assert_eq!(
         set_error.detail(),
         Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::ReportCountMismatch(LengthMismatch::new(Countable::Report, 2, 0))
+            MmcifWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
+                Countable::Provenance,
+                2,
+                0
+            ))
         ))
     );
     assert_eq!(
         set_error.to_string(),
-        "Cannot write the mmCIF output. There are 0 interpretation reports instead of 2."
+        "Cannot write the mmCIF output. There are 0 provenance records instead of 2."
     );
 }
 
@@ -2946,13 +2954,13 @@ fn mmcif_structure_sets_check_the_report_count_before_their_state() {
     let set = conformer_set();
     let reports = Vec::new();
     let error = mmcif::write(
-        [mmcif::MmcifBlockSource::structure_set(&set).with_reports(&reports)],
+        [mmcif::MmcifBlockSource::structure_set(&set).with_provenance(&reports)],
         MmcifWriteOptions::default(),
     )
     .unwrap_err();
     assert!(matches!(
         mmcif_issue::<()>(Err(error)),
-        Some(MmcifWriteErrorKind::ReportCountMismatch(payload)) if payload == LengthMismatch::new(Countable::Report, 2, 0)
+        Some(MmcifWriteErrorKind::ProvenanceCountMismatch(payload)) if payload == LengthMismatch::new(Countable::Provenance, 2, 0)
     ),);
 }
 
@@ -2982,7 +2990,7 @@ fn structure_fields_name_the_state_a_format_loses() {
 #[test]
 fn mmcif_geometries_share_the_first_geometry_s_entities() {
     // The PDB and mmCIF readings of one entry describe its entity
-    // differently, so their reports cannot share one block.
+    // differently, so their provenance cannot share one block.
     let from_pdb = pdb::parse_str(include_str!("../fixtures/pdb/1CRN.pdb"), Default::default())
         .unwrap()
         .interpret(Default::default())
@@ -2997,9 +3005,12 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
     let set =
         StructureSet::from_structures([from_pdb.structure().clone(), from_pdb.structure().clone()])
             .unwrap();
-    let reports = [from_pdb.report().clone(), from_mmcif.report().clone()];
+    let provenance = [
+        from_pdb.provenance().clone(),
+        from_mmcif.provenance().clone(),
+    ];
     let error = mmcif::write(
-        [mmcif::MmcifBlockSource::structure_set(&set).with_reports(&reports)],
+        [mmcif::MmcifBlockSource::structure_set(&set).with_provenance(&provenance)],
         MmcifWriteOptions::default(),
     )
     .unwrap_err();

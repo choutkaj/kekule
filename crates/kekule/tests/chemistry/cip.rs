@@ -1,9 +1,21 @@
 //! CIP descriptors of ligands in mancude rings (IUPAC 2013, P-92.1.4.4):
 //! a label must not depend on the drawn Kekulé structure or on where a
 //! delocalized ring charge is drawn, and an exocyclic double bond keeps its
-//! real duplicate atom.
+//! real duplicate atom. Also the assignment of the descriptors that can be
+//! ranked when others cannot.
 
+use std::collections::BTreeMap;
+
+use kekule::molecule::{AtomId, Molecule};
 use kekule::smiles;
+use kekule::stereo::cip::{
+    assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignmentFailure,
+    CipAssignmentOptions, CipSkippedReason,
+};
+use kekule::stereo::{
+    StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
+    TetrahedralOrientation, TetrahedralStereo,
+};
 
 use crate::support::{cip_labels, StereoFocus};
 
@@ -174,4 +186,159 @@ fn exocyclic_carbonyl_duplicates_keep_oxygen() {
             "isatin-1-yl",
         ),
     ]);
+}
+
+fn perceived(source: &str) -> Molecule {
+    let mut molecule = smiles::to_molecules(source).unwrap().remove(0);
+    molecule.perceive().unwrap();
+    molecule
+}
+
+fn installed(molecule: &Molecule) -> BTreeMap<StereoElementId, StereoDescriptor> {
+    let cip = molecule.perception().cip().expect("installed");
+    cip.cip_descriptors().collect()
+}
+
+#[test]
+fn an_unranked_element_leaves_the_others_their_descriptors() {
+    // The second center's chains first differ at their third carbons.
+    let mut molecule = perceived("F[C@H](Cl)CC[C@H](O)CCCF");
+    let elements = molecule.stereo_element_ids().collect::<Vec<_>>();
+    let shallow = CipAssignmentOptions::default().with_max_depth(1);
+
+    let strict = assign_cip_descriptors(&mut molecule, shallow).unwrap_err();
+    assert!(molecule.perception().cip().is_none());
+
+    let report = assign_rankable_cip_descriptors(&mut molecule, shallow).unwrap();
+    assert_eq!(report.unranked(), strict.failures);
+    let [CipAssignmentFailure::LimitExceeded { element, .. }] = report.unranked() else {
+        panic!("one limit: {report:?}");
+    };
+    assert_eq!(*element, elements[1]);
+    assert_eq!(report.unranked()[0].element(), Some(elements[1]));
+    assert!(report.skipped().is_empty());
+    let shallow_labels = installed(&molecule);
+    assert_eq!(
+        shallow_labels.keys().copied().collect::<Vec<_>>(),
+        [elements[0]]
+    );
+
+    // Bounds that suffice rank both, by either function.
+    let report = assign_rankable_cip_descriptors(&mut molecule, Default::default()).unwrap();
+    assert!(report.unranked().is_empty());
+    let all = installed(&molecule);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[&elements[0]], shallow_labels[&elements[0]]);
+    assert_eq!(
+        assign_cip_descriptors(&mut molecule, Default::default()),
+        Ok(report)
+    );
+}
+
+/// Whatever the bounds, a partial assignment holds only results of the
+/// complete one, and accounts for every element once.
+#[test]
+fn partial_assignments_agree_with_the_complete_one() {
+    let sources = [
+        // Meso and pseudoasymmetric centers.
+        "OC(=O)[C@H](O)[C@H](O)[C@@H](O)C(=O)O",
+        "C[C@H](F)[C@H](O)[C@@H](F)C",
+        "CCCC[C@H](F)CC[C@H](O)CC[C@@H](F)CCCC",
+        "N[C@H]([C@H]([C@H](F)C)[C@H](F)C)[C@H]([C@@H](F)C)[C@@H](F)C",
+        // A center ranked by the double bonds of its ligands.
+        "C/C=C/C[C@H](O)C/C=C\\C",
+        // Rings, and an allene.
+        "C[C@H]1CC[C@@H](C)CC1",
+        "C[C@@H]1CC[C@H](O)C[C@@H]1C(C)C",
+        "CC=[C@]=CCC[C@H](O)CCCF",
+    ];
+    let mut partial = 0;
+    for source in sources {
+        let mut molecule = perceived(source);
+        let complete = assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+        for (depth, nodes) in (0..12)
+            .map(|depth| (depth, CipAssignmentOptions::DEFAULT_MAX_NODES))
+            .chain((0..60).map(|nodes| (CipAssignmentOptions::DEFAULT_MAX_DEPTH, nodes)))
+        {
+            let options = CipAssignmentOptions::default()
+                .with_max_depth(depth)
+                .with_max_nodes(nodes);
+            let strict = assign_cip_descriptors(&mut molecule.clone(), options);
+            let report = assign_rankable_cip_descriptors(&mut molecule, options).unwrap();
+            let context = format!("{source} at depth {depth}, {nodes} nodes");
+            for assigned in report.assigned() {
+                assert!(complete.assigned().contains(assigned), "{context}");
+            }
+            for skipped in report.skipped() {
+                assert!(complete.skipped().contains(skipped), "{context}");
+            }
+            let unranked = report.unranked().iter().map(|failure| {
+                assert!(!failure.to_string().is_empty());
+                failure.element().expect("an element")
+            });
+            let mut accounted = (report.assigned().iter().map(|assigned| assigned.element()))
+                .chain(report.skipped().iter().map(|skipped| skipped.element()))
+                .chain(unranked)
+                .collect::<Vec<_>>();
+            accounted.sort_unstable();
+            assert_eq!(
+                accounted,
+                molecule.stereo_element_ids().collect::<Vec<_>>(),
+                "{context}"
+            );
+            assert_eq!(installed(&molecule).len(), report.assigned().len());
+            match strict {
+                Ok(strict) => assert_eq!(strict, report, "{context}"),
+                Err(_) => assert!(!report.unranked().is_empty(), "{context}"),
+            }
+            if !report.unranked().is_empty() && !report.assigned().is_empty() {
+                partial += 1;
+            }
+        }
+    }
+    assert!(partial > 20, "{partial} partial assignments");
+}
+
+#[test]
+fn a_partial_assignment_still_needs_a_sound_molecule() {
+    // Without valence perception no hydrogen count is known.
+    let mut molecule = smiles::to_molecules("F[C@H](Cl)C").unwrap().remove(0);
+    let error = assign_rankable_cip_descriptors(&mut molecule, Default::default()).unwrap_err();
+    assert!(!error.failures.is_empty());
+    for failure in &error.failures {
+        assert!(matches!(
+            failure,
+            CipAssignmentFailure::UnknownHydrogenCount(_)
+        ));
+        assert_eq!(failure.element(), None);
+    }
+    assert!(molecule.perception().cip().is_none());
+
+    // A nonstereogenic element is skipped, not unranked.
+    let mut editor = smiles::to_molecules("FC(Cl)(C)C")
+        .unwrap()
+        .remove(0)
+        .into_editor();
+    let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomId::new(index)));
+    let center = TetrahedralStereo {
+        center: AtomId::new(1),
+        carriers,
+        orientation: Some(TetrahedralOrientation::Clockwise),
+    };
+    editor
+        .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(center)))
+        .unwrap();
+    let mut molecule = editor.finish().unwrap();
+    molecule.perceive().unwrap();
+    let report = assign_rankable_cip_descriptors(&mut molecule, Default::default()).unwrap();
+    assert!(report.unranked().is_empty());
+    let [skipped] = report.skipped() else {
+        panic!("one skipped element: {report:?}");
+    };
+    assert_eq!(skipped.reason(), CipSkippedReason::NotStereogenic);
+    // Bounds too small to compare the two methyls leave it unranked.
+    let none = CipAssignmentOptions::default().with_max_nodes(0);
+    let report = assign_rankable_cip_descriptors(&mut molecule, none).unwrap();
+    assert!(report.skipped().is_empty());
+    assert_eq!(report.unranked().len(), 1);
 }

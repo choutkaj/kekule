@@ -76,11 +76,11 @@ pub fn parse_reader(
 /// listed only when that reading gives its order back; otherwise
 /// `CONECT` cannot state it.
 ///
-/// Metal coordination between residues is no bond of the structure: an
-/// interpretation report keeps it
-/// ([`StructureInterpretationReport::coordination`](crate::macromolecular::StructureInterpretationReport::coordination)).
-/// An entry written with its reports states it as `LINK` records before
-/// the coordinates ([`PdbSource::with_reports`]); an entry written from
+/// Metal coordination between residues is no bond of the structure: the
+/// source's provenance keeps it
+/// ([`StructureProvenance::coordination`](crate::macromolecular::StructureProvenance::coordination)).
+/// An entry written with its provenance states it as `LINK` records before
+/// the coordinates ([`PdbSource::with_provenance`]); an entry written from
 /// a structure alone has none. Records the entry cannot state are
 /// counted as
 /// [`WriteOmission::Coordination`](crate::diagnostics::WriteOmission::Coordination).
@@ -90,7 +90,7 @@ pub fn parse_reader(
 /// A write-stage [`FormatError`] of kind
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
 /// with a [`PdbWriteErrorKind`](crate::pdb::PdbWriteErrorKind) when PDB cannot hold the content, and
-/// `Inconsistent` for an empty structure set or a report count that
+/// `Inconsistent` for an empty structure set or a provenance count that
 /// does not match the structures. Identifiers
 /// that do not fit their columns fail, and the columns hold printable ASCII
 /// only: chain identifiers longer
@@ -123,8 +123,8 @@ pub fn parse_reader(
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// An interpretation keeps its report, and so its coordination; a structure
-/// or a structure set takes reports from [`PdbSource::with_reports`]:
+/// An interpretation keeps its provenance, and so its coordination; a
+/// structure or a structure set takes provenance from [`PdbSource::with_provenance`]:
 ///
 /// ```no_run
 /// use kekule::pdb::{self, PdbSource};
@@ -133,7 +133,7 @@ pub fn parse_reader(
 /// #     -> Result<(), kekule::diagnostics::FormatError> {
 /// let (entry, _) = pdb::write(interpretation, Default::default())?;
 /// let (set_entry, _) = pdb::write(
-///     PdbSource::structure_set(set.structure_set()).with_reports(set.reports()),
+///     PdbSource::structure_set(set.structure_set()).with_provenance(set.provenance()),
 ///     Default::default(),
 /// )?;
 /// # let _ = (entry, set_entry);

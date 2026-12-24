@@ -51,7 +51,6 @@
 
 mod expression;
 mod graph;
-pub(crate) mod smarts;
 mod stereo;
 
 pub use expression::{

@@ -2,11 +2,11 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::properties::{GeometryProperties, GeometryPropertiesMut, OwnerProperties};
+use crate::properties::OwnerProperties;
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
-    DenseArrayError, Forces, Geometry, GeometryError, GeometryMut, Place, Positions,
-    StructureSetError, StructureView, Velocities,
+    DenseArrayError, Forces, Geometry, GeometryError, GeometryMut, GeometryProperties,
+    GeometryPropertiesMut, Place, Positions, StructureSetError, StructureView, Velocities,
 };
 use crate::topology::Topology;
 use crate::traj::TrajectoryIoErrorKind;

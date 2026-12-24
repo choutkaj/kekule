@@ -2,8 +2,8 @@
 //! and hydrogen exchange at protonated amines. This is a discrete stereo
 //! model, not a prediction of an inversion barrier.
 use super::*;
-use crate::algorithms::aromaticity::{count_rdkit_like_atom_pi_electrons, rdkit_outer_electrons};
-use crate::algorithms::valence::rdkit_default_valence;
+use crate::algorithms::aromaticity::count_rdkit_like_atom_pi_electrons;
+use crate::molecule::valence_model::{rdkit_default_valence, rdkit_outer_electrons};
 
 pub(super) fn classified(mol: &Molecule, center: AtomId) -> bool {
     let atom = mol.atom(center).expect("live stereo center");
@@ -122,8 +122,8 @@ fn degree(mol: &Molecule, atom: AtomId) -> usize {
 
 fn conjugation_donor(mol: &Molecule, id: AtomId) -> bool {
     let atom = mol.atom(id).expect("live atom");
-    let valence =
-        crate::algorithms::explicit_valence(mol, id) + usize::from(atom_hydrogen_count(mol, id));
+    let valence = crate::molecule::valence_model::explicit_valence(mol, id)
+        + usize::from(atom_hydrogen_count(mol, id));
     if atom.formal_charge == 0
         && rdkit_default_valence(atom).is_some_and(|minimum| valence > usize::from(minimum))
     {

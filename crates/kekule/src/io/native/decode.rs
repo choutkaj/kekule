@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use super::chunks::{
     self, Tag, CLST, GEOM, GEXT, KEND, KNOWN, MAX_BLOCK_BYTES, MOLE, PARO, PCIP, PCNJ, PRES, PRNG,
-    PVAL, REPT, SSET, TOPO, WGHT,
+    PROV, PVAL, SSET, TOPO, WGHT,
 };
 use super::crc::Crc32;
 use super::encode::{ABSENT_STRING, BASE_DIMENSIONS};
@@ -31,13 +31,13 @@ use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, LimitExceeded, Resource,
 };
 use crate::fixed_u32_id::FixedId;
-use crate::io::{StructureInterpretIssue, StructureInterpretation, StructureSetInterpretation};
+use crate::io::{SourcedStructure, SourcedStructureSet};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
-    PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId, StereoElementKind,
-    StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    MoleculeProperties, PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId,
+    StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::perception::{
     aromaticity::AromaticityModel,
@@ -48,18 +48,18 @@ use crate::perception::{
     Perception,
 };
 use crate::properties::{
-    GeometryProperties, MoleculeProperties, OwnerProperties, Period, PropertyColumn, PropertyKey,
-    PropertyTable, PropertyValue, RawPropertyTable, TopologyProperties,
+    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue,
+    RawPropertyTable,
 };
 use crate::statistics::{WeightSource, Weights};
 use crate::structure::{
-    Forces, Geometry, Order, Periods, Positions, Sampling, Structure, StructureSet,
-    ThermodynamicState, TimeAxis, Velocities,
+    Forces, Geometry, GeometryProperties, Order, Periods, Positions, Sampling, Structure,
+    StructureSet, ThermodynamicState, TimeAxis, Velocities,
 };
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
-    ResidueLabels, Topology,
+    ResidueLabels, Topology, TopologyProperties,
 };
 use crate::units::{
     unit_with_symbol, Dimension, Quantity, Unit, CANONICAL_FORCE_UNIT, CANONICAL_LENGTH_UNIT,
@@ -67,7 +67,7 @@ use crate::units::{
     CANONICAL_VELOCITY_UNIT, SQUARE_NANOMETER,
 };
 
-mod report;
+mod provenance;
 mod rows;
 
 use rows::{distinct_rows, StringColumn};
@@ -89,11 +89,11 @@ pub(crate) fn read_native(
         NativeKind::Topology => NativeObject::Topology(decoder.topology()?),
         NativeKind::Structure => {
             let structure = decoder.structure()?;
-            if decoder.peek()? == REPT {
-                let report = decoder.chunk(REPT, Decoder::report)?;
-                NativeObject::StructureInterpretation(Box::new(StructureInterpretation {
+            if decoder.peek()? == PROV {
+                let provenance = decoder.chunk(PROV, Decoder::provenance)?;
+                NativeObject::SourcedStructure(Box::new(SourcedStructure {
                     structure,
-                    report,
+                    provenance,
                 }))
             } else {
                 NativeObject::Structure(structure)
@@ -106,8 +106,8 @@ pub(crate) fn read_native(
         NativeKind::Clustering => {
             NativeObject::Clustering(Box::new(decoder.chunk(CLST, Decoder::clustering)?))
         }
-        NativeKind::StructureInterpretation | NativeKind::StructureSetInterpretation => {
-            unreachable!("header codes name kinds without reports")
+        NativeKind::SourcedStructure | NativeKind::SourcedStructureSet => {
+            unreachable!("header codes name kinds without provenance")
         }
     };
     decoder.end()?;
@@ -133,25 +133,6 @@ struct Decoder<'r, R: Read> {
     /// Whether the input ended, failed, reached its byte limit, or lost its
     /// framing. Such a failure ends the read even inside an ancillary chunk.
     source_failed: bool,
-}
-
-/// The issue of kind `kind` that `fields` hold, if the kind is known and the
-/// fields decode as it. Fields left over are ignored, as an entry's are. The
-/// fields' length bounds them, so they decode without other limits.
-pub(super) fn known_issue(kind: u16, fields: &[u8]) -> Option<StructureInterpretIssue> {
-    if kind > report::LAST_ISSUE_KIND {
-        return None;
-    }
-    let unbounded = NativeReadOptions::default()
-        .with_max_atoms(usize::MAX)
-        .and_then(|options| options.with_max_bonds(usize::MAX))
-        .and_then(|options| options.with_max_items(usize::MAX))
-        .and_then(|options| options.with_max_string_bytes(usize::MAX))
-        .expect("the limits are positive");
-    let mut source = fields;
-    let mut decoder = Decoder::new(&mut source, unbounded);
-    decoder.entry_left = Some(fields.len());
-    decoder.issue_fields(kind).ok()
 }
 
 impl<'r, R: Read> Decoder<'r, R> {
@@ -1810,13 +1791,13 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     /// A structure set: its topology, its `SSET` chunk, and either `GEXT`
-    /// or its geometries and, optionally, one report per geometry.
+    /// or its geometries and, optionally, one provenance per geometry.
     fn structure_set(&mut self) -> Result<NativeObject> {
         let topology = Arc::new(self.topology()?);
         let head = self.chunk(SSET, Self::set_record)?;
         if self.peek()? == GEXT {
-            if head.reports {
-                return Err(self.invalid("A structure set description states reports."));
+            if head.provenance {
+                return Err(self.invalid("A structure set description states provenance."));
             }
             self.chunk(GEXT, |_| Ok(()))?;
             let description = StructureSetDescription::new(topology, head.count)
@@ -1852,15 +1833,15 @@ impl<R: Read> Decoder<'_, R> {
             set.set_period(key, Some(period))
                 .map_err(|error| self.structure_error(error))?;
         }
-        if !head.reports {
+        if !head.provenance {
             return Ok(NativeObject::StructureSet(set));
         }
-        let mut reports = Vec::with_capacity(set.len().min(CHUNK_BYTES));
+        let mut provenance = Vec::with_capacity(set.len().min(CHUNK_BYTES));
         for _ in 0..set.len() {
-            reports.push(self.chunk(REPT, Self::report)?);
+            provenance.push(self.chunk(PROV, Self::provenance)?);
         }
-        Ok(NativeObject::StructureSetInterpretation(Box::new(
-            StructureSetInterpretation { set, reports },
+        Ok(NativeObject::SourcedStructureSet(Box::new(
+            SourcedStructureSet { set, provenance },
         )))
     }
 
@@ -1875,7 +1856,7 @@ impl<R: Read> Decoder<'_, R> {
         } else {
             None
         };
-        let reports = self.bool()?;
+        let provenance = self.bool()?;
         let periods = if self.more()? {
             self.periods()?
         } else {
@@ -1887,7 +1868,7 @@ impl<R: Read> Decoder<'_, R> {
             order,
             columns,
             sampling,
-            reports,
+            provenance,
             periods,
         })
     }
@@ -2072,8 +2053,8 @@ struct SetRecord {
     order: Option<Order>,
     columns: PropertyTable<crate::structure::GeometryIndex>,
     sampling: Option<Sampling>,
-    /// Whether one report per geometry follows the geometries.
-    reports: bool,
+    /// Whether one provenance per geometry follows the geometries.
+    provenance: bool,
     /// The periods of the periodic columns, in ascending key order.
     periods: Vec<(PropertyKey, Period)>,
 }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::diagnostics::Capitalized;
+use crate::failure::Capitalized;
 use crate::fixed_u32_id::ids_fit;
 
 use super::{AtomId, BondId, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};
@@ -253,8 +253,11 @@ pub struct AromaticityPerception {
 
 /// Installed stereo-derived perception, currently CIP descriptor assignments.
 ///
-/// Presence of this section records that CIP derivation completed successfully,
-/// including when no descriptors were assigned.
+/// Presence of this section records that CIP derivation completed, including
+/// when no descriptors were assigned. It holds descriptors alone:
+/// [`assign_rankable_cip_descriptors`](crate::stereo::cip::assign_rankable_cip_descriptors)
+/// reports the elements it could not rank, and they are absent here as
+/// nonstereogenic ones are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipPerception {
     pub(super) revision: u16,

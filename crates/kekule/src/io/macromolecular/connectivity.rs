@@ -2,27 +2,33 @@
 //! evidence: the source's own component bond table or connection records,
 //! component templates, polymer and branch linkage, and, for residues nothing
 //! else covers, covalent radii.
+use crate::cif::{structure_error, MmcifBlock, MmcifCategory};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::algorithms::{
-    implied_charges, incomplete_metal_valence, is_metal_donor, metal_bond_reading, onium_hydrogens,
-    rdkit_valence_violation, ImpliedCharges, MetalBondReading,
+    implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens, ImpliedCharges,
+    MetalBondReading,
 };
-use crate::components::{
+use crate::ccd::{
     Component, ComponentBond as TemplateBond, ComponentBondOrder as TemplateOrder,
     ComponentLibrary, ComponentLinking, DictionaryCharges,
 };
 use crate::io::localize_source_aromatic_bonds;
 use crate::math::Point3;
+use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 
 use crate::io::macromolecular as raw;
-use crate::io::mmcif::category::MmcifCategory;
-use crate::io::MmcifBlock;
 
+pub(crate) mod inference;
 mod protonation;
+use inference::{
+    adjacent_residues, atom_evidence, leaves_out_hydrogen, match_template, polymer_sides,
+    template_bond, undeclared_link, BondedAtom, DonorBonds, Mismatch, PolymerPlace, PolymerSides,
+    TemplateMatch,
+};
 pub(crate) use protonation::{AtomEvidence, Protonation, ResidueEvidence};
 
 /// The atoms of a nucleotide's 5' phosphate; a residue without them all is a
@@ -144,7 +150,7 @@ impl PolymerLink {
     /// their templates name it. A residue without a polymer template defers
     /// to its neighbour, and two such residues link by atom names; bonding
     /// distance decides either way.
-    pub(crate) fn undeclared(left: ComponentLinking, right: ComponentLinking) -> Option<Self> {
+    fn undeclared(left: ComponentLinking, right: ComponentLinking) -> Option<Self> {
         let polymer = |linking| {
             matches!(
                 linking,
@@ -221,13 +227,6 @@ pub(crate) fn standard_link<A: Copy, E>(
     })
 }
 
-/// Whether a bond between residues is coordination, which readers record
-/// as connection metadata rather than bond: dative, between a metal and a
-/// non-metal.
-pub(crate) fn is_coordination(order: BondOrder, elements: [Element; 2]) -> bool {
-    order == BondOrder::Dative && raw::is_metal(elements[0]) != raw::is_metal(elements[1])
-}
-
 /// The bond of `candidate`, a template or one of its variants, between the
 /// atoms of a stated bond of a residue read with `template`.
 fn candidate_bond<'c>(
@@ -241,10 +240,7 @@ fn candidate_bond<'c>(
     let (Some((a, _)), Some((b, _))) = (a, b) else {
         return None;
     };
-    candidate.bonds().iter().find(|candidate| {
-        let [x, y] = candidate.atoms();
-        (x, y) == (a, b) || (x, y) == (b, a)
-    })
+    template_bond(candidate, [a, b])
 }
 
 /// Whether a template bond gives a stated order: aromatic template bonds
@@ -530,11 +526,6 @@ impl ConnectivityCatalog {
     pub(crate) const fn infers_bonds_from_distance(&self) -> bool {
         self.infer_bonds_from_distance
     }
-
-    fn linking(&self, component_id: &str) -> ComponentLinking {
-        self.template(component_id)
-            .map_or(ComponentLinking::None, |(component, _)| component.linking())
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -575,17 +566,6 @@ impl ResidueKey {
             &self.component_id,
         )
     }
-}
-
-/// Where the polymer residues of a model end (see `polymer_ends`).
-struct PolymerEnds {
-    /// Whether each residue has residues before and after it.
-    ends: BTreeMap<ResidueKey, [bool; 2]>,
-    /// Whether the residue before and after each sequenced residue is one
-    /// its sequence lists but the model lacks.
-    unmodelled: BTreeMap<ResidueKey, [bool; 2]>,
-    /// The residues no sequence places.
-    unsequenced: BTreeSet<ResidueKey>,
 }
 
 #[derive(Debug, Clone)]
@@ -785,14 +765,7 @@ fn template_coordination(
     if [left_atom.element(), right_atom.element()] != elements {
         return None;
     }
-    component
-        .bonds()
-        .iter()
-        .find(|candidate| {
-            let [a, b] = candidate.atoms();
-            (a, b) == (left, right) || (a, b) == (right, left)
-        })
-        .map(TemplateBond::metal_coordination)
+    template_bond(component, [left, right]).map(TemplateBond::metal_coordination)
 }
 
 /// The atoms a terminal hydrogen's conventional name places it on, in order
@@ -814,7 +787,7 @@ fn terminal_hydrogen_anchors(linking: ComponentLinking, name: &str) -> &'static 
 /// shows a true chain end there. A true end has more hydrogens on its
 /// linking atom than a link leaves, as `H1` to `H3` of an N terminus or
 /// `HO3'` of a 3' end, or a leaving heavy atom bonded to it, as `OXT`.
-/// Writers mirror readers with it.
+/// Writers call it too.
 pub(crate) fn reader_protonation<'c>(
     template: &'c Component,
     variants: impl IntoIterator<Item = &'c Component>,
@@ -854,7 +827,7 @@ fn shows_end(
 /// Whether a residue shows a true chain end before and after it: an
 /// unlinked linking atom on that side shows one (see [`reader_protonation`]).
 /// At a break between residues that no sequence places, either side's end
-/// ends both. Writers mirror readers with it.
+/// ends both. Writers call it too.
 pub(crate) fn true_ends(template: &Component, evidence: &ResidueEvidence<'_>) -> [bool; 2] {
     let present = evidence.heavy.keys().copied().collect::<BTreeSet<_>>();
     link_sides(template.linking()).map(|names| {
@@ -903,10 +876,7 @@ pub(crate) fn reader_state<'c>(
             let (Some((a, _)), Some((b, _))) = (candidate.atom(a), candidate.atom(b)) else {
                 return false;
             };
-            candidate.bonds().iter().any(|bond| {
-                let [x, y] = bond.atoms();
-                ((x, y) == (a, b) || (x, y) == (b, a)) && gives_order(bond, order)
-            })
+            template_bond(candidate, [a, b]).is_some_and(|bond| gives_order(bond, order))
         })
     };
     let (candidates, excluded): (Vec<&Component>, Vec<&Component>) = std::iter::once(template)
@@ -1011,7 +981,7 @@ pub(crate) fn share_hydrogen_site(deuterium: HydrogenSite<'_>, protium: Hydrogen
 /// The hydrogen sites among the hydrogens bonded to one heavy atom: a
 /// deuterium and a hydrogen that share a site (see [`share_hydrogen_site`])
 /// count once. Readers keep one of them; writers count what a reader keeps.
-pub(crate) fn hydrogen_sites<'a>(hydrogens: impl IntoIterator<Item = HydrogenSite<'a>>) -> usize {
+fn hydrogen_sites<'a>(hydrogens: impl IntoIterator<Item = HydrogenSite<'a>>) -> usize {
     let (deuterium, protium): (Vec<_>, Vec<_>) = hydrogens
         .into_iter()
         .partition(|&(deuterium, ..)| deuterium);
@@ -1208,7 +1178,8 @@ impl<'r> Resolver<'r, '_> {
                 // The block's own table supplies the bonds; a template whose
                 // atoms the residue matches still supplies charges.
                 if let Some(template) = template {
-                    if let Some((matched, _)) = match_template(residue, template.component, false)?
+                    if let Some(TemplateMatch { matched, .. }) =
+                        match_residue(residue, template.component, false)?
                     {
                         templated.push(TemplatedResidue {
                             key: residue.key.clone(),
@@ -1230,7 +1201,9 @@ impl<'r> Resolver<'r, '_> {
                         .iter()
                         .filter(|site| !is_hydrogen(site.element))
                         .all(|site| listed.iter().any(|bond| bond.atoms.contains(&site.atom)));
-                if let Some((matched, strays)) = match_template(residue, component, !complete)? {
+                if let Some(TemplateMatch { matched, strays }) =
+                    match_residue(residue, component, !complete)?
+                {
                     let stated =
                         self.add_checked_listed_bonds(residue, component, &matched, &listed)?;
                     let far = self.add_template_bonds(residue, component, &matched)?;
@@ -1286,24 +1259,12 @@ impl<'r> Resolver<'r, '_> {
         raw::poll(self.cancellation)?;
         self.attach_stray_hydrogens(&residues, stray_hydrogens)?;
         self.decide_metal_bonds(&residues, &residue_of)?;
-        let PolymerEnds {
-            mut ends,
-            unmodelled,
-            unsequenced,
-        } = self.polymer_ends(&residues);
-        self.end_breaks(&templated, &residues, &unsequenced, &mut ends)?;
+        let sides = self.polymer_sides(&residues, &templated)?;
         let mut assumed = BTreeMap::new();
         for residue in &templated {
             raw::poll(self.cancellation)?;
-            let ends = ends.get(&residue.key).copied().unwrap_or_default();
-            let unmodelled = unmodelled.get(&residue.key).copied().unwrap_or_default();
-            self.assign_template_charges(
-                residue,
-                &residues[&residue.key],
-                ends,
-                unmodelled,
-                &mut assumed,
-            )?;
+            let sides = sides.get(&residue.key).copied().unwrap_or_default();
+            self.assign_template_charges(residue, &residues[&residue.key], sides, &mut assumed)?;
         }
         self.report_assumed_protonation(assumed);
         let templated = templated
@@ -1322,112 +1283,46 @@ impl<'r> Resolver<'r, '_> {
         Ok(())
     }
 
-    /// Whether each polymer residue, by key, has residues before and after
-    /// it in its chain's sequence: an entity's `_entity_poly_seq`, or the
-    /// `SEQRES` records that place a PDB chain's residues. Without one, a
-    /// modelled residue at the position next to it is one: in a PDB chain,
-    /// the residues of one run between `TER` records and changes of chain
-    /// or segment take consecutive positions. Entities whose polymer type
-    /// has no standard linkage have none. Also returns the residues no
-    /// sequence places, and on which sides each sequenced residue's
-    /// neighbour is one its sequence lists but the model lacks.
-    fn polymer_ends(&self, residues: &BTreeMap<ResidueKey, ResidueAtoms>) -> PolymerEnds {
-        let modelled = residues
-            .keys()
-            .filter_map(|key| {
-                Some((
-                    (key.asym_id.as_str(), key.entity_id.as_deref()),
-                    key.polymer_position?,
-                ))
-            })
-            .collect::<BTreeSet<_>>();
-        let mut ends = BTreeMap::new();
-        let mut unmodelled = BTreeMap::new();
-        let mut unsequenced = BTreeSet::new();
-        for key in residues.keys() {
-            let Some(position) = key.polymer_position else {
-                continue;
-            };
-            let length = match key.entity_id.as_deref() {
-                Some(entity) => {
-                    let declared = self.catalog.polymer_types.get(entity);
-                    if declared.is_some_and(|kind| !is_polypeptide(kind) && !is_nucleic_acid(kind))
-                    {
-                        continue;
-                    }
-                    self.catalog.entity_lengths.get(entity)
-                }
-                None => self.catalog.chain_lengths.get(&key.asym_id),
-            };
-            let chain = (key.asym_id.as_str(), key.entity_id.as_deref());
-            if let Some(&length) = length {
-                let sides = [position > 1, position < length];
-                ends.insert(key.clone(), sides);
-                let lacked = [
-                    sides[0] && !modelled.contains(&(chain, position - 1)),
-                    sides[1] && !modelled.contains(&(chain, position + 1)),
-                ];
-                unmodelled.insert(key.clone(), lacked);
-            } else {
-                ends.insert(
-                    key.clone(),
-                    [
-                        modelled.contains(&(chain, position - 1)),
-                        modelled.contains(&(chain, position + 1)),
-                    ],
-                );
-                unsequenced.insert(key.clone());
-            }
-        }
-        PolymerEnds {
-            ends,
-            unmodelled,
-            unsequenced,
-        }
-    }
-
-    /// Ends both residues at each break between modelled residues that no
-    /// sequence places where either shows a true end there (see
-    /// [`true_ends`]), as `OXT` before the break or `H1` to `H3` after it.
-    /// Otherwise the break is a gap.
-    fn end_breaks(
+    /// What lies beside each polymer residue in its chain (see
+    /// [`polymer_sides`]). An entity's `_entity_poly_seq`, or the `SEQRES`
+    /// records that place a PDB chain's residues, give the length of a
+    /// chain's sequence. Entities whose polymer type has no standard linkage
+    /// have none.
+    fn polymer_sides<'k>(
         &self,
+        residues: &'k BTreeMap<ResidueKey, ResidueAtoms>,
         templated: &[TemplatedResidue<'_>],
-        residues: &BTreeMap<ResidueKey, ResidueAtoms>,
-        unsequenced: &BTreeSet<ResidueKey>,
-        ends: &mut BTreeMap<ResidueKey, [bool; 2]>,
-    ) -> Result<(), FormatError> {
-        let mut shown = BTreeMap::new();
-        for residue in templated {
-            let Some(position) = residue.key.polymer_position else {
-                continue;
-            };
-            if !unsequenced.contains(&residue.key) {
-                continue;
-            }
-            let evidence = self.residue_evidence(residue, &residues[&residue.key])?;
-            shown.insert(
-                (
-                    residue.key.asym_id.as_str(),
-                    residue.key.entity_id.as_deref(),
-                    position,
-                ),
-                (&residue.key, true_ends(residue.component, &evidence)),
-            );
-        }
-        for (&(asym, entity, position), &(key, own)) in &shown {
-            let Some(&(next_key, next)) = shown.get(&(asym, entity, position + 1)) else {
-                continue;
-            };
-            if own[1] || next[0] {
-                for (key, side) in [(key, 1), (next_key, 0)] {
-                    if let Some(end) = ends.get_mut(key) {
-                        end[side] = false;
-                    }
+    ) -> Result<BTreeMap<&'k ResidueKey, PolymerSides>, FormatError> {
+        let places = polymer_places(residues)
+            .into_iter()
+            .filter(|place| {
+                let (_, entity) = place.chain;
+                !entity
+                    .and_then(|entity| self.catalog.polymer_types.get(entity))
+                    .is_some_and(|kind| !is_polypeptide(kind) && !is_nucleic_acid(kind))
+            })
+            .collect::<Vec<_>>();
+        let templated = templated
+            .iter()
+            .map(|residue| (&residue.key, residue))
+            .collect::<BTreeMap<_, _>>();
+        polymer_sides(
+            &places,
+            |(asym, entity)| {
+                match entity {
+                    Some(entity) => self.catalog.entity_lengths.get(entity),
+                    None => self.catalog.chain_lengths.get(asym),
                 }
-            }
-        }
-        Ok(())
+                .copied()
+            },
+            |key| {
+                let Some(residue) = templated.get(key) else {
+                    return Ok(None);
+                };
+                let evidence = self.residue_evidence(residue, &residues[key])?;
+                Ok(Some(true_ends(residue.component, &evidence)))
+            },
+        )
     }
 
     /// Adds residues that took the usual pH 7 state to the structure's one
@@ -1792,10 +1687,7 @@ impl<'r> Resolver<'r, '_> {
             {
                 continue;
             }
-            let template_bond = component.bonds().iter().find(|candidate| {
-                let [x, y] = candidate.atoms();
-                (x, y) == (a, b) || (x, y) == (b, a)
-            });
+            let template_bond = template_bond(component, [a, b]);
             let names = [left, right].map(|atom| {
                 residue
                     .site(atom)
@@ -1935,7 +1827,7 @@ impl<'r> Resolver<'r, '_> {
 
     /// Decides whether each single bond between a metal and a non-metal of
     /// one residue, which its source states without a type, is covalent or
-    /// dative. A donor follows [`metal_bond_reading`], unless aromatic
+    /// dative. A donor follows [`DonorBonds::reading`], unless aromatic
     /// bonds awaiting localization join it, as when a pyridine or
     /// cyclopentadienyl ring is given as `AROM` rows. Such donors take the
     /// reading under which the residue's aromatic bonds localize, all
@@ -1975,9 +1867,7 @@ impl<'r> Resolver<'r, '_> {
                 } else {
                     left
                 };
-                let undecided = pairs.iter().filter(|pair| pair.contains(&donor)).count();
-                let mut other = 0;
-                let mut joins_aromatic = false;
+                let mut bonds = DonorBonds::default();
                 for (id, bond) in self
                     .graph
                     .require_incident_bonds(donor)
@@ -1985,20 +1875,17 @@ impl<'r> Resolver<'r, '_> {
                 {
                     let partner = bond.other_atom(donor);
                     if pairs.contains(&[donor.min(partner), donor.max(partner)]) {
-                        continue;
+                        bonds.add_undecided();
+                    } else {
+                        bonds.add(bond.order(), self.source_aromatic_bonds.contains(&id));
                     }
-                    joins_aromatic |= self.source_aromatic_bonds.contains(&id);
-                    other += link_valence(bond.order());
-                }
-                if joins_aromatic && hydrogens && undecided == 1 {
-                    aromatic.push(pair);
-                    continue;
                 }
                 let atom = self.graph.require_atom(donor).map_err(interpret_error)?;
-                match metal_bond_reading(atom, other, undecided, hydrogens) {
-                    MetalBondReading::Covalent => {}
-                    MetalBondReading::Dative => dative.push(pair),
-                    MetalBondReading::Unstated => unstated += 1,
+                match bonds.reading(atom, hydrogens) {
+                    None => aromatic.push(pair),
+                    Some(MetalBondReading::Covalent) => {}
+                    Some(MetalBondReading::Dative) => dative.push(pair),
+                    Some(MetalBondReading::Unstated) => unstated += 1,
                 }
             }
             if !aromatic.is_empty() {
@@ -2068,12 +1955,9 @@ impl<'r> Resolver<'r, '_> {
     }
 
     /// Adds the template bonds among matched atoms. Bonds the source states
-    /// explicitly outrank the template. A bond to a hydrogen that lies beyond
-    /// bonding distance of its other atom but within bonding distance of
-    /// another heavy atom of the residue, as one a writer names after
-    /// another template atom, is left out and reported; the hydrogens it
-    /// leaves without their template bond are returned, to be attached as
-    /// strays.
+    /// explicitly outrank the template. A bond to a hydrogen that
+    /// [`leaves_out_hydrogen`] excludes is reported; the hydrogens it leaves
+    /// without their template bond are returned, to be attached as strays.
     fn add_template_bonds(
         &mut self,
         residue: &ResidueAtoms,
@@ -2094,14 +1978,12 @@ impl<'r> Resolver<'r, '_> {
             if let Some(index) = sites.iter().position(|site| is_hydrogen(site.element)) {
                 let (hydrogen, anchor) = (sites[index], sites[1 - index]);
                 let at = |site: &ResidueSite| (site.element, site.point);
-                let elsewhere = || {
-                    residue.sites.iter().any(|other| {
-                        other.atom != anchor.atom
-                            && !is_hydrogen(other.element)
-                            && within_bonding_distance(at(hydrogen), at(other))
-                    })
-                };
-                if beyond_bonding_distance(at(hydrogen), at(anchor)) && elsewhere() {
+                let others = residue
+                    .sites
+                    .iter()
+                    .filter(|other| other.atom != anchor.atom)
+                    .map(at);
+                if leaves_out_hydrogen(at(hydrogen), at(anchor), others) {
                     self.issues
                         .push(raw::StructureInterpretIssue::HydrogenBeyondTemplateBond {
                             residue: residue.key.id(self.model_id),
@@ -2168,7 +2050,7 @@ impl<'r> Resolver<'r, '_> {
     /// distance, when the caller allows it.
     fn infer_residue_bonds(&mut self, residue: &ResidueAtoms) -> Result<(), FormatError> {
         if !self.catalog.infer_bonds_from_distance {
-            return Err(raw::structure_error(
+            return Err(structure_error(
                 DiagnosticKind::Unsupported,
                 residue.sites.first().map(|site| site.line),
                 format!(
@@ -2284,105 +2166,86 @@ impl<'r> Resolver<'r, '_> {
         &mut self,
         residues: &BTreeMap<ResidueKey, ResidueAtoms>,
     ) -> Result<(), FormatError> {
-        let mut chains = BTreeMap::<(String, Option<String>), Vec<&ResidueAtoms>>::new();
-        for residue in residues.values() {
-            if residue.key.polymer_position.is_none() {
-                continue;
-            }
-            chains
-                .entry((residue.key.asym_id.clone(), residue.key.entity_id.clone()))
-                .or_default()
-                .push(residue);
-        }
-        for ((_, entity), chain) in &mut chains {
-            chain.sort_by_key(|residue| residue.key.polymer_position);
-            let declared = entity
+        for (step, pair) in adjacent_residues(&polymer_places(residues))
+            .into_iter()
+            .enumerate()
+        {
+            raw::poll_every(self.cancellation, step)?;
+            let [left, right] = pair.map(|key| &residues[key]);
+            let declared = left
+                .key
+                .entity_id
                 .as_ref()
                 .and_then(|entity| self.catalog.polymer_types.get(entity));
-            for (step, pair) in chain.windows(2).enumerate() {
-                raw::poll_every(self.cancellation, step)?;
-                let (left, right) = (pair[0], pair[1]);
-                let (Some(left_seq), Some(right_seq)) =
-                    (left.key.polymer_position, right.key.polymer_position)
-                else {
-                    continue;
-                };
-                // Positions count unmodelled residues, as mmCIF label_seq_id
-                // does, so only adjacent values prove that the two observed
-                // residues are consecutive.
-                if right_seq != left_seq.saturating_add(1) {
+            let link = match declared {
+                Some(kind) if is_polypeptide(kind) => Some(PolymerLink::Peptide),
+                Some(kind) if is_nucleic_acid(kind) => Some(PolymerLink::Nucleotide),
+                Some(_) => None,
+                None => undeclared_link(
+                    self.catalog.components.as_deref(),
+                    [&left.key.component_id, &right.key.component_id],
+                ),
+            };
+            let Some(link) = link else {
+                continue;
+            };
+            let site = |atom| {
+                left.site(atom)
+                    .or_else(|| right.site(atom))
+                    .expect("linking atom is a residue site")
+            };
+            let outcome = standard_link(
+                link,
+                |name| left.atoms.get(name).copied(),
+                |name| right.atoms.get(name).copied(),
+                |atom, partner| {
+                    let residue = if left.site(atom).is_some() {
+                        left
+                    } else {
+                        right
+                    };
+                    self.bonded_elsewhere(atom, residue, partner)
+                },
+                |left_atom, right_atom| {
+                    let (left_site, right_site) = (site(left_atom), site(right_atom));
+                    within_bonding_distance(
+                        (left_site.element, left_site.point),
+                        (right_site.element, right_site.point),
+                    )
+                },
+            )?;
+            let issue = match outcome {
+                StandardLink::Linked([left_atom, right_atom]) => {
+                    self.add_bond(
+                        left_atom,
+                        right_atom,
+                        SourceBondOrder::Localized(BondOrder::Single),
+                        raw::BondEvidence::PolymerLink,
+                    )?;
                     continue;
                 }
-                let link = match declared {
-                    Some(kind) if is_polypeptide(kind) => Some(PolymerLink::Peptide),
-                    Some(kind) if is_nucleic_acid(kind) => Some(PolymerLink::Nucleotide),
-                    Some(_) => None,
-                    None => PolymerLink::undeclared(
-                        self.catalog.linking(&left.key.component_id),
-                        self.catalog.linking(&right.key.component_id),
-                    ),
-                };
-                let Some(link) = link else {
-                    continue;
-                };
-                let site = |atom| {
-                    left.site(atom)
-                        .or_else(|| right.site(atom))
-                        .expect("linking atom is a residue site")
-                };
-                let outcome = standard_link(
-                    link,
-                    |name| left.atoms.get(name).copied(),
-                    |name| right.atoms.get(name).copied(),
-                    |atom, partner| {
-                        let residue = if left.site(atom).is_some() {
-                            left
-                        } else {
-                            right
-                        };
-                        self.bonded_elsewhere(atom, residue, partner)
-                    },
-                    |left_atom, right_atom| {
-                        let (left_site, right_site) = (site(left_atom), site(right_atom));
-                        within_bonding_distance(
-                            (left_site.element, left_site.point),
-                            (right_site.element, right_site.point),
-                        )
-                    },
-                )?;
-                let issue = match outcome {
-                    StandardLink::Linked([left_atom, right_atom]) => {
-                        self.add_bond(
-                            left_atom,
-                            right_atom,
-                            SourceBondOrder::Localized(BondOrder::Single),
-                            raw::BondEvidence::PolymerLink,
-                        )?;
+                StandardLink::Missing => {
+                    if !has_linking_atom(left)
+                        || !has_linking_atom(right)
+                        || self.residues_bonded(left, right)?
+                    {
                         continue;
                     }
-                    StandardLink::Missing => {
-                        if !has_linking_atom(left)
-                            || !has_linking_atom(right)
-                            || self.residues_bonded(left, right)?
-                        {
-                            continue;
-                        }
-                        raw::StructureInterpretIssue::LinkingAtomMissing {
-                            residue: left.key.id(self.model_id),
-                            next: right.key.id(self.model_id),
-                        }
+                    raw::StructureInterpretIssue::LinkingAtomMissing {
+                        residue: left.key.id(self.model_id),
+                        next: right.key.id(self.model_id),
                     }
-                    StandardLink::Skipped => raw::StructureInterpretIssue::PolymerLinkSkipped {
-                        residue: left.key.id(self.model_id),
-                        next: right.key.id(self.model_id),
-                    },
-                    StandardLink::TooFar => raw::StructureInterpretIssue::ChainBreak {
-                        residue: left.key.id(self.model_id),
-                        next: right.key.id(self.model_id),
-                    },
-                };
-                self.issues.push(issue);
-            }
+                }
+                StandardLink::Skipped => raw::StructureInterpretIssue::PolymerLinkSkipped {
+                    residue: left.key.id(self.model_id),
+                    next: right.key.id(self.model_id),
+                },
+                StandardLink::TooFar => raw::StructureInterpretIssue::ChainBreak {
+                    residue: left.key.id(self.model_id),
+                    next: right.key.id(self.model_id),
+                },
+            };
+            self.issues.push(issue);
         }
         Ok(())
     }
@@ -2561,8 +2424,7 @@ impl<'r> Resolver<'r, '_> {
         &mut self,
         templated: &TemplatedResidue<'_>,
         residue: &ResidueAtoms,
-        ends: [bool; 2],
-        unmodelled: [bool; 2],
+        PolymerSides { ends, unmodelled }: PolymerSides,
         assumed: &mut BTreeMap<String, usize>,
     ) -> Result<(), FormatError> {
         let component = templated.component;
@@ -2602,7 +2464,7 @@ impl<'r> Resolver<'r, '_> {
                 return self.assign_implied_charges(residue);
             }
             ReaderState::Unfit => {
-                return Err(raw::structure_error(
+                return Err(structure_error(
                         DiagnosticKind::Inconsistent,
                         residue.sites.first().map(|site| site.line),
                         format!(
@@ -2671,10 +2533,8 @@ impl<'r> Resolver<'r, '_> {
             let explicit = self.hydrogen_neighbours(atom)?;
             let mut graph_atom = self.graph.require_atom_mut(atom).map_err(interpret_error)?;
             graph_atom.formal_charge = state.charge;
-            if state.fixed {
-                graph_atom.hydrogens = ImplicitHydrogens::Fixed(
-                    u8::try_from(state.hydrogens.saturating_sub(explicit)).unwrap_or(u8::MAX),
-                );
+            if let Some(fixed) = state.fixed_hydrogens(explicit) {
+                graph_atom.hydrogens = fixed;
             }
             if state.from_hydrogens != 0 && state.charge != 0 {
                 from_hydrogens.push((site.name.clone(), state.charge));
@@ -2851,53 +2711,48 @@ impl<'r> Resolver<'r, '_> {
             if is_hydrogen(site.element) {
                 continue;
             }
-            let mut evidence = self.atom_evidence(atom, residue)?;
-            evidence.stated = site.stated_charge;
+            let evidence = self.atom_evidence(site, residue)?;
             heavy.insert(component.atoms()[index].name(), evidence);
         }
-        Ok(protonation::ResidueEvidence {
+        Ok(ResidueEvidence::new(
+            component,
             heavy,
-            has_hydrogens: residue.sites.iter().any(|site| is_hydrogen(site.element)),
-            dictionary: component.force_field().is_none(),
-            polymer: templated.key.polymer_position.is_some(),
-        })
+            residue.sites.iter().any(|site| is_hydrogen(site.element)),
+            templated.key.polymer_position.is_some(),
+        ))
     }
 
-    /// What the model shows about one matched heavy atom: its hydrogen
-    /// sites (see [`hydrogen_sites`]), links, and metal coordination.
+    /// What the model shows about one matched heavy atom (see
+    /// [`atom_evidence`]).
     fn atom_evidence(
         &self,
-        atom: AtomId,
+        site: &ResidueSite,
         residue: &ResidueAtoms,
     ) -> Result<protonation::AtomEvidence, FormatError> {
-        let mut hydrogens = Vec::new();
-        for neighbor in self
+        let bonded = self
             .graph
-            .require_neighbors(atom)
+            .require_incident_bonds(site.atom)
             .map_err(interpret_error)?
-        {
-            let Some(staged) = self.graph.atom(neighbor) else {
-                continue;
-            };
-            if !is_hydrogen(staged.element) {
-                continue;
-            }
-            let Some(site) = residue.site(neighbor) else {
-                continue;
-            };
-            hydrogens.push((
-                staged.isotope.is_some_and(|isotope| isotope.get() == 2),
-                site.occupancy,
-                site.alternate_location.as_deref(),
-                Some(site.point),
-            ));
-        }
-        Ok(protonation::AtomEvidence {
-            hydrogens: hydrogen_sites(hydrogens),
-            links: self.links_outside(atom, residue)?,
-            coordination: self.coordination.get(&atom).copied().unwrap_or(0),
-            ..protonation::AtomEvidence::default()
-        })
+            .map(|(_, bond)| {
+                let neighbor = bond.other_atom(site.atom);
+                let inside = residue.site(neighbor);
+                let hydrogen = inside.filter(|site| is_hydrogen(site.element)).map(|site| {
+                    let deuterium = self
+                        .graph
+                        .atom(neighbor)
+                        .and_then(|atom| atom.isotope)
+                        .is_some_and(|isotope| isotope.get() == 2);
+                    (
+                        deuterium,
+                        site.occupancy,
+                        site.alternate_location.as_deref(),
+                        Some(site.point),
+                    )
+                });
+                BondedAtom::new(inside.is_some(), bond.order(), hydrogen)
+            });
+        let coordination = self.coordination.get(&site.atom).copied().unwrap_or(0);
+        Ok(atom_evidence(bonded, coordination, site.stated_charge))
     }
 
     /// The hydrogens bonded to an atom.
@@ -2912,18 +2767,6 @@ impl<'r> Resolver<'r, '_> {
                     .is_some_and(|neighbor| is_hydrogen(neighbor.element))
             })
             .count())
-    }
-
-    /// The valence that bonds to atoms of other residues give a residue
-    /// atom (see [`link_valence`]).
-    fn links_outside(&self, atom: AtomId, residue: &ResidueAtoms) -> Result<usize, FormatError> {
-        Ok(self
-            .graph
-            .require_incident_bonds(atom)
-            .map_err(interpret_error)?
-            .filter(|(_, bond)| residue.site(bond.other_atom(atom)).is_none())
-            .map(|(_, bond)| link_valence(bond.order()))
-            .sum())
     }
 
     /// Replaces template bond orders with those of the chosen state, a
@@ -3036,67 +2879,78 @@ impl<'r> Resolver<'r, '_> {
     }
 }
 
-/// Template atom indices matched to staged atoms, and unnamed hydrogens.
-type TemplateMatch = (BTreeMap<usize, AtomId>, Vec<AtomId>);
+/// The residues with a position along a polymer chain, a chain being an
+/// asym's part of one entity.
+fn polymer_places(
+    residues: &BTreeMap<ResidueKey, ResidueAtoms>,
+) -> Vec<PolymerPlace<(&str, Option<&str>), &ResidueKey>> {
+    residues
+        .keys()
+        .filter_map(|key| {
+            Some(PolymerPlace {
+                chain: (key.asym_id.as_str(), key.entity_id.as_deref()),
+                position: key.polymer_position?,
+                residue: key,
+            })
+        })
+        .collect()
+}
 
-/// Matches residue atoms to template atoms by name and element, returning the
-/// match and the hydrogens the template does not name. A strict match fails on
-/// any other unknown or mismatched atom; a lenient one returns `None`.
-fn match_template(
+/// Matches a residue's atoms to a template's (see [`match_template`]). A
+/// strict match fails on an atom that does not fit; a lenient one returns
+/// `None`.
+fn match_residue(
     residue: &ResidueAtoms,
     component: &Component,
     strict: bool,
-) -> Result<Option<TemplateMatch>, FormatError> {
-    let mut matched = BTreeMap::new();
-    let mut strays = Vec::new();
-    for site in &residue.sites {
-        let failure = |message: String| {
-            if strict {
-                Err(raw::structure_error(
-                    DiagnosticKind::Inconsistent,
-                    Some(site.line),
-                    message,
-                ))
-            } else {
-                Ok(None)
-            }
-        };
-        match component.atom(&site.name) {
-            Some((index, template_atom)) => {
-                if template_atom.element() != site.element {
-                    return failure(format!(
-                        "Atom {:?} of component {:?} is {} in the model but {} in its template.",
-                        site.name,
-                        component.id(),
-                        site.element.symbol(),
-                        template_atom.element().symbol()
-                    ));
-                }
-                if matched.insert(index, site.atom).is_some() {
-                    return failure(format!(
-                        "Two atoms of one {:?} residue match template atom {:?}.",
-                        component.id(),
-                        template_atom.name()
-                    ));
-                }
-            }
-            None if is_hydrogen(site.element) => strays.push(site.atom),
-            None => {
-                return failure(format!(
-                    "Atom {:?} is not in component {:?}.",
-                    site.name,
-                    component.id()
-                ))
-            }
+) -> Result<Option<TemplateMatch<AtomId>>, FormatError> {
+    let atoms = residue
+        .sites
+        .iter()
+        .map(|site| (site.name.as_str(), site.element, site));
+    let (site, mismatch) = match match_template(component, atoms) {
+        Ok(TemplateMatch { matched, strays }) => {
+            return Ok(Some(TemplateMatch {
+                matched: matched
+                    .into_iter()
+                    .map(|(index, site)| (index, site.atom))
+                    .collect(),
+                strays: strays.into_iter().map(|site| site.atom).collect(),
+            }))
         }
-    }
-    Ok(Some((matched, strays)))
+        Err(_) if !strict => return Ok(None),
+        Err(failure) => failure,
+    };
+    let message = match mismatch {
+        Mismatch::Element(index) => format!(
+            "Atom {:?} of component {:?} is {} in the model but {} in its template.",
+            site.name,
+            component.id(),
+            site.element.symbol(),
+            component.atoms()[index].element().symbol()
+        ),
+        Mismatch::Repeated(index) => format!(
+            "Two atoms of one {:?} residue match template atom {:?}.",
+            component.id(),
+            component.atoms()[index].name()
+        ),
+        Mismatch::Unnamed => format!(
+            "Atom {:?} is not in component {:?}.",
+            site.name,
+            component.id()
+        ),
+    };
+    Err(structure_error(
+        DiagnosticKind::Inconsistent,
+        Some(site.line),
+        message,
+    ))
 }
 
 /// The valence a bond to another residue gives an atom, which is the number
 /// of hydrogens it replaces: one for a single bond, two for a double bond.
 /// Zero-order and dative bonds replace none.
-pub(crate) const fn link_valence(order: BondOrder) -> usize {
+const fn link_valence(order: BondOrder) -> usize {
     match order {
         BondOrder::Zero | BondOrder::Dative => 0,
         BondOrder::Single => 1,
@@ -3253,7 +3107,7 @@ fn row_error(
     kind: DiagnosticKind,
     message: impl Into<String>,
 ) -> FormatError {
-    raw::structure_error(kind, table.row_line(row), message)
+    structure_error(kind, table.row_line(row), message)
 }
 
 /// Molecule construction failed with `source` as the cause.
@@ -3262,7 +3116,7 @@ fn interpret_error(source: impl std::error::Error + Send + Sync + 'static) -> Fo
 }
 
 fn chemistry_error(message: impl Into<String>) -> FormatError {
-    raw::structure_error(DiagnosticKind::Chemistry, None, message)
+    structure_error(DiagnosticKind::Chemistry, None, message)
 }
 
 #[cfg(test)]

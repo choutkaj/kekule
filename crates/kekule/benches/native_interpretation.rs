@@ -1,6 +1,6 @@
 //! Informational cost of native persistence of an interpreted mmCIF entry:
 //! the size of the native encoding and the time to write and read it, of the
-//! structure alone and of the structure with its interpretation report.
+//! structure alone and of the structure with its provenance.
 //!
 //! The entry is externally supplied, such as PDB 6SPB (90,351 atoms) or 7K00
 //! (149,338 atoms):
@@ -35,31 +35,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let text = std::fs::read_to_string(&path)?;
     let interpretation =
         mmcif::parse_str(&text, Default::default())?.interpret(Default::default())?;
-    let report = interpretation.report();
+    let provenance = interpretation.provenance();
     println!(
-        "informational only; target={}-{}; atoms={}; molecules={}; report: {} instances, \
-         {} coordination records, {} alternate-location decisions, {} issues, \
-         {} polymer entities; minimum and median of {ROUNDS} rounds",
+        "informational only; target={}-{}; atoms={}; molecules={}; provenance: {} instances, \
+         {} coordination records, {} polymer entities; minimum and median of {ROUNDS} rounds",
         std::env::consts::OS,
         std::env::consts::ARCH,
         interpretation.structure().atom_count(),
         interpretation.topology().instance_count(),
-        report.instances().len(),
-        report.coordination().len(),
-        report.alternate_locations().len(),
-        report.issues().len(),
-        report.polymer_entities().len(),
+        provenance.instances().len(),
+        provenance.coordination().len(),
+        provenance.polymer_entities().len(),
     );
     println!("| object | bytes | write min ms | write median ms | read min ms | read median ms |");
     println!("|---|---:|---:|---:|---:|---:|");
     let options = NativeWriteOptions::default();
     let milliseconds = |time: Duration| time.as_secs_f64() * 1e3;
-    for (name, with_report) in [("structure", false), ("structure with report", true)] {
+    for (name, with_provenance) in [("structure", false), ("structure with provenance", true)] {
         let (mut writes, mut reads) = (Vec::new(), Vec::new());
         let mut size = 0;
         for _ in 0..ROUNDS {
             let start = Instant::now();
-            let bytes = if with_report {
+            let bytes = if with_provenance {
                 native::write(&interpretation, options)?
             } else {
                 native::write(interpretation.structure(), options)?

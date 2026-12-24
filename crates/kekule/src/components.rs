@@ -28,9 +28,11 @@
 //! assert!(ComponentLibrary::bundled().get("XYZ").is_none());
 //! ```
 
+pub use crate::ccd::{
+    Component, ComponentAtom, ComponentBond, ComponentBondOrder, ComponentCoordinates,
+    ComponentLibrary, ComponentLinking, DictionaryAtomCharge, DictionaryCharges,
+};
 pub use crate::io::{
-    Component, ComponentAtom, ComponentBond, ComponentBondOrder, ComponentCoordinatePreference,
-    ComponentCoordinates, ComponentInterpretIssue, ComponentInterpretOptions,
-    ComponentInterpretation, ComponentInterpretationReport, ComponentLibrary, ComponentLinking,
-    DictionaryAtomCharge, DictionaryCharges,
+    ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
+    ComponentInterpretation, ComponentInterpretationReport,
 };

@@ -3,16 +3,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::algorithms::{
     allene_orientation_at, atom_axis_carriers, atom_is_atropisomeric_sp2_endpoint,
     compute_ring_membership, coordinates_are_planar, double_bond_geometry_is_supported,
-    tetrahedral_orientation_from_points, RingMembership, StereoValidationError,
+    tetrahedral_orientation_from_points, AtomPositionSource,
 };
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
+use crate::molecule::{RingMembership, StereoValidationError};
 
 use super::normalization::{
     NormalizationReport, NormalizationWarning, SourceStereoNormalizationError,
     SourceStereoNormalizationIssue, UnrepresentableStereoReason,
 };
-use super::AtomPositionSource;
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::MOLFILE_WRITE;
 
@@ -166,7 +166,7 @@ pub(crate) fn keeps_source_stereo(
 pub(crate) fn remove_unkept_source_stereo(
     editor: &mut MoleculeEditor,
     e_z_double_bonds: &BTreeSet<BondId>,
-    created: &mut Vec<crate::stereo::StereoElementId>,
+    created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<BondId> {
     let unkept = editor
         .stereo_elements()
@@ -210,7 +210,7 @@ pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph
 /// element order.
 pub(crate) fn remove_nonstereogenic_source_stereo(
     editor: &mut MoleculeEditor,
-    created: &mut Vec<crate::stereo::StereoElementId>,
+    created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<StereoElement> {
     let specified = |element: &StereoElement| match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => stereo.orientation.is_some(),

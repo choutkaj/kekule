@@ -22,6 +22,9 @@ pub enum TopologyEditError {
     InvalidSourceBond(InstanceBondId),
     /// A source molecule instance is absent or no longer matches its edited atoms.
     InvalidSourceInstance(MoleculeInstanceId),
+    /// The molecule whose stereo a source instance should take does not have
+    /// the instance's atoms and bonds.
+    StereoSourceMismatch(MoleculeInstanceId),
     /// A source-topology chain has no live editing handle.
     InvalidSourceChain(ChainId),
     /// A source-topology residue has no live editing handle.
@@ -69,7 +72,7 @@ pub enum TopologyEditError {
 
 impl fmt::Display for TopologyEditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
+        use crate::failure::Capitalized;
         match self {
             Self::EmptyTopology => f.write_str("The edited topology has no atoms."),
             Self::InvalidAtom(id) => deleted_or_foreign(f, id),
@@ -82,6 +85,10 @@ impl fmt::Display for TopologyEditError {
             Self::InvalidSourceInstance(id) => write!(
                 f,
                 "Molecule {id} is not in the editor or no longer matches its edited atoms."
+            ),
+            Self::StereoSourceMismatch(id) => write!(
+                f,
+                "The molecule with the new stereo does not have the atoms and bonds of {id}."
             ),
             Self::InvalidSourceChain(id) => no_live_handle(f, id),
             Self::InvalidSourceResidue(id) => no_live_handle(f, id),
@@ -116,7 +123,7 @@ fn deleted_or_foreign(f: &mut fmt::Formatter<'_>, id: &dyn fmt::Display) -> fmt:
     write!(
         f,
         "{} is deleted or belongs to another editor.",
-        crate::diagnostics::Capitalized(id)
+        crate::failure::Capitalized(id)
     )
 }
 
@@ -124,7 +131,7 @@ fn no_live_handle(f: &mut fmt::Formatter<'_>, id: &dyn fmt::Display) -> fmt::Res
     write!(
         f,
         "{} of the source topology is deleted in the editor.",
-        crate::diagnostics::Capitalized(id)
+        crate::failure::Capitalized(id)
     )
 }
 

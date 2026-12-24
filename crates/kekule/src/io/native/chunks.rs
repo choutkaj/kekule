@@ -28,8 +28,8 @@ pub(super) const GEOM: Tag = *b"GEOM";
 pub(super) const SSET: Tag = *b"SSET";
 /// Marks a structure set whose geometries are stored elsewhere.
 pub(super) const GEXT: Tag = *b"GEXT";
-/// One structure interpretation report.
-pub(super) const REPT: Tag = *b"REPT";
+/// The provenance of one structure.
+pub(super) const PROV: Tag = *b"PROV";
 /// Weights.
 pub(super) const WGHT: Tag = *b"WGHT";
 /// A clustering.
@@ -39,7 +39,7 @@ pub(super) const KEND: Tag = *b"KEND";
 
 /// Every chunk tag this Kekule reads, in no particular order.
 pub(super) const KNOWN: [Tag; 14] = [
-    MOLE, PVAL, PRNG, PARO, PCNJ, PRES, PCIP, TOPO, GEOM, SSET, GEXT, REPT, WGHT, CLST,
+    MOLE, PVAL, PRNG, PARO, PCNJ, PRES, PCIP, TOPO, GEOM, SSET, GEXT, PROV, WGHT, CLST,
 ];
 
 /// The payload bytes of every block of a chunk but its last.

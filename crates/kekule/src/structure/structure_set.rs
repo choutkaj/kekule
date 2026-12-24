@@ -3,10 +3,8 @@ use std::sync::Arc;
 
 use crate::math::RigidTransform;
 use crate::parallel::Run;
-use crate::properties::{
-    OwnerProperties, Period, PropertyKey, PropertyTable, TopologyPropertiesMut,
-};
-use crate::topology::{AtomSelection, Topology, TopologyPerceptionError};
+use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
+use crate::topology::{AtomSelection, Topology, TopologyPerceptionError, TopologyPropertiesMut};
 
 use super::subset_rows;
 use super::{

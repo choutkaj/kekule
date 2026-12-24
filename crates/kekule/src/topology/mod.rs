@@ -61,6 +61,7 @@ mod hierarchy;
 mod hierarchy_index;
 mod lookup;
 mod perception;
+mod properties;
 mod reconstruct;
 mod selection;
 mod shared_rows;
@@ -76,9 +77,7 @@ use std::sync::Arc;
 
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{AtomId, BondId, Molecule};
-use crate::properties::{
-    PropertyKey, PropertyValue, PropertyValueRef, TopologyProperties, TopologyPropertiesMut,
-};
+use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 pub use builder::{TopologyBuildError, TopologyBuilder};
 use dense_order::DenseOrder;
 
@@ -99,6 +98,7 @@ pub(crate) use hierarchy::{
 use hierarchy_index::HierarchyIndex;
 pub(crate) use hierarchy_index::SiteNames;
 pub use perception::TopologyPerceptionError;
+pub use properties::{TopologyProperties, TopologyPropertiesMut};
 pub(crate) use selection::{expand_mask, Expansion};
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionError};
 pub use transform::{TopologySubset, TopologySubsetCorrespondence, TopologySubsetError};
@@ -210,6 +210,21 @@ pub enum MoleculeClass {
     Other,
 }
 
+named_enum! {
+    /// The class as `molclass` of the selection language spells it, such as
+    /// `protein` or `small_molecule`.
+    MoleculeClass, "molecule class", {
+        Protein => "protein",
+        Dna => "dna",
+        Rna => "rna",
+        Carbohydrate => "carbohydrate",
+        Water => "water",
+        Ion => "ion",
+        SmallMolecule => "small_molecule",
+        Other => "other",
+    }
+}
+
 /// Broad canonical classification of one topology-owned hierarchy residue.
 ///
 /// Residue classes are inferred during topology publication and can be
@@ -232,6 +247,20 @@ pub enum ResidueClass {
     Ion,
     /// Any other or unrecognized residue.
     Other,
+}
+
+named_enum! {
+    /// The class as `resclass` of the selection language spells it, such as
+    /// `amino_acid` or `dna`.
+    ResidueClass, "residue class", {
+        AminoAcid => "amino_acid",
+        DnaNucleotide => "dna",
+        RnaNucleotide => "rna",
+        Carbohydrate => "carbohydrate",
+        Water => "water",
+        Ion => "ion",
+        Other => "other",
+    }
 }
 
 /// A published class and whether it was assigned explicitly or inferred.

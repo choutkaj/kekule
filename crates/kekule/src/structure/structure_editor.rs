@@ -130,39 +130,15 @@ impl StructureEditor {
     pub fn properties_mut(&mut self) -> StructureEditorPropertiesMut<'_> {
         StructureEditorPropertiesMut { editor: self }
     }
-    /// Replaces represented stereo for an intact source instance; see
-    /// [`TopologyEditor::replace_source_instance_stereo`] for identity semantics.
+    /// Gives an intact source instance the stereo elements and enhanced stereo
+    /// groups of `molecule`, which has its atoms and bonds; see
+    /// [`TopologyEditor::replace_source_instance_stereo`]. Positions are kept.
     pub fn replace_source_instance_stereo(
-        &mut self,
-        instance: MoleculeInstanceId,
-        elements: &[crate::stereo::StereoElement],
-    ) -> Result<(), StructureEditError> {
-        self.structural(|topology| topology.replace_source_instance_stereo(instance, elements))
-    }
-    /// Replaces the listed stereo elements of an intact source instance in
-    /// place, keeping its other elements and enhanced stereo groups; see
-    /// [`TopologyEditor::replace_source_instance_stereo_elements`]. Positions
-    /// are kept.
-    pub fn replace_source_instance_stereo_elements(
-        &mut self,
-        instance: MoleculeInstanceId,
-        replacements: &[(crate::stereo::StereoElementId, crate::stereo::StereoElement)],
-    ) -> Result<(), StructureEditError> {
-        self.structural(|topology| {
-            topology.replace_source_instance_stereo_elements(instance, replacements)
-        })
-    }
-
-    /// Replaces the stereo of an intact source instance with `molecule`'s
-    /// stereo elements and enhanced stereo groups; see
-    /// [`TopologyEditor::replace_source_instance_stereo_from`]. Positions are
-    /// kept.
-    pub fn replace_source_instance_stereo_from(
         &mut self,
         instance: MoleculeInstanceId,
         molecule: &crate::molecule::Molecule,
     ) -> Result<(), StructureEditError> {
-        self.structural(|topology| topology.replace_source_instance_stereo_from(instance, molecule))
+        self.structural(|topology| topology.replace_source_instance_stereo(instance, molecule))
     }
 
     /// Adds an isolated atom at `position`, accepting any length unit.

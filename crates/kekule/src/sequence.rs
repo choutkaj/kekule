@@ -40,7 +40,7 @@
 //! codes. It is the sequence of the residues the topology holds;
 //! the sequence a file states for a polymer entity, with the residues it does
 //! not observe, comes with the mmCIF interpretation
-//! ([`StructureInterpretationReport::polymer_entities`](crate::macromolecular::StructureInterpretationReport::polymer_entities)).
+//! ([`StructureProvenance::polymer_entities`](crate::macromolecular::StructureProvenance::polymer_entities)).
 //!
 //! [`align`] lines two chain sequences up monomer by monomer
 //! ([`SequenceAlignment`]), scored by the chains' [`PolymerKind`].
@@ -66,7 +66,7 @@ mod alignment;
 pub(crate) use alignment::scores_alike;
 pub use alignment::{align, SequenceAlignment, SequenceScoring};
 
-use crate::io::{dictionary_code, ComponentLibrary, ComponentLinking};
+use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking};
 use crate::topology::{
     ChainId, InstanceView, MoleculeInstanceId, ResidueClass, ResidueId, ResidueView, Topology,
 };

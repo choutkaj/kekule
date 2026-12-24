@@ -18,4 +18,6 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::query::smarts::{parse_str, SmartsParseOptions};
+mod parse;
+
+pub use parse::{parse_str, SmartsParseOptions};

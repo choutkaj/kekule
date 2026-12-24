@@ -2,9 +2,8 @@
 
 Kekule's native format is the exact persistence of one canonical owner: a
 `Molecule`, `Topology`, `Structure`, `StructureSet`, `Weights`, or
-`Clustering`. A structure or structure set may carry its structure
-interpretation reports, which makes it a `StructureInterpretation` or a
-`StructureSetInterpretation`. A structure set may store only the number of
+`Clustering`. A structure or structure set may carry the provenance of
+its source, which makes it a `SourcedStructure` or a `SourcedStructureSet`. A structure set may store only the number of
 its geometries, kept elsewhere, which makes it a `StructureSetDescription`.
 Weights and clusterings are stored beside their set, each in a file of its
 own. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
@@ -29,14 +28,16 @@ not by the file name.
   cell, occupancies, B factors, velocities, and forces, a set's order, columns,
   column periods, sampling record, and owner properties, the log weights and source of
   weights, and the clusters and representatives of a clustering.
-  Interpretation reports round-trip field by field and compare equal.
+  Provenance round-trips field by field and compares equal. It is what the
+  source states about the structure: identifiers, coordination, sequences, and
+  assemblies. How an interpretation went, with its issues, choices, and bond
+  evidence, belongs to that interpretation's report and is not stored.
   Floating-point values are stored as their IEEE-754 bits, so coordinates come
   back bitwise identical (`-0.0` stays `-0.0`).
 - **Additive.** A file is a header and a sequence of tagged chunks. New data
-  is a new chunk, a new trailing field of a chunk or entry, a new property
-  type, or a new issue kind. A reader skips unknown ancillary chunks, unknown
-  trailing bytes, and property values and columns of unknown types, and keeps
-  unknown issues as they are. The version changes only for a real break.
+  is a new chunk, a new trailing field of a chunk or entry, or a new property
+  type. A reader skips unknown ancillary chunks, unknown trailing bytes, and
+  property values and columns of unknown types. The version changes only for a real break.
 - **Restored, not republished.** Decoding rebuilds owners through a
   restore path that checks structure only: references, counts, codes, and
   what the in-memory types need. It applies no chemistry policy. The set of
@@ -52,9 +53,8 @@ not by the file name.
   [Limits](#limits).
 - **Streaming.** The writer and reader work on `std::io::Write` and
   `std::io::Read`. The writer encodes through a staging buffer of at most
-  128 KiB, plus the entry it is writing for a stereo element, issue,
-  alternate-location decision, polymer entity, or assembly, whose length
-  precedes its fields. It never holds the whole file. The reader reads exactly the bytes of one
+  128 KiB, plus the entry it is writing for a stereo element, polymer entity,
+  or assembly, whose length precedes its fields. It never holds the whole file. The reader reads exactly the bytes of one
   object, so several objects can follow each other in one stream. Neither
   buffers the caller's I/O: wrap an unbuffered file in `BufReader` or
   `BufWriter`.
@@ -87,18 +87,15 @@ These change the format without changing the version:
   stated default for files that lack it;
 - a new column of a columnar record, as a trailing field;
 - a new property value type, or a new trailing field of `unit`;
-- a new issue kind;
 - a new object kind;
 - a new code of an enumerated field.
 
 An older reader skips an unknown ancillary chunk, ignores trailing bytes it
-does not know, drops property values and columns of a type it does not know,
-and decodes an unknown issue kind as
-`StructureInterpretIssue::Unrecognized`. It reports none of these. It rejects an unknown critical chunk
+does not know, and drops property values and columns of a type it does not
+know. It reports none of these. It rejects an unknown critical chunk
 ("written by a newer Kekule") and an unknown object kind. An unknown code of
 an enumerated field is rejected as an invalid value, so a new code makes the
-files that use it unreadable by older readers. Inside an issue payload, an
-unknown code instead makes the issue `Unrecognized`. A newer reader reads every
+files that use it unreadable by older readers. A newer reader reads every
 older file, and gives each absent trailing field its stated default.
 
 An older reader assumes the default of every trailing field it does not know.
@@ -108,7 +105,7 @@ meaning of fields an older reader does know needs a new critical chunk.
 
 Fields of a chunk or entry are append-only. A field is never removed,
 reordered, or reinterpreted, and a tag or code is never reused. Shared field
-encodings (`residue`, `strings`, `packed`, …) are frozen; a change is a new
+encodings (`strings`, `packed`, …) are frozen; a change is a new
 encoding used by new fields. `unit` is an entry, so it grows by trailing
 fields like any entry, and its existing fields are frozen.
 
@@ -139,15 +136,14 @@ seeds are regenerated whenever the layout or a fixture changes:
 
 ```sh
 cargo test -p kekule --test formats native_versions::record -- --ignored
-cargo test -p kekule --lib record_every_issue -- --ignored
+cargo test -p kekule --lib record_every_code -- --ignored
 ```
 
 The fixtures are `.kekule` files in `crates/kekule/tests/fixtures/native/`.
 The newest generation holds files of every object kind, every chunk, every
-issue kind, every enumerated code, every optional branch and mode, every
+enumerated code, every optional branch and mode, every
 packed width, and a chunk of several blocks. Hand-built files add an
-unknown ancillary chunk (skipped), an unknown critical chunk (refused), an
-unknown issue kind (kept as `Unrecognized` and written back unchanged),
+unknown ancillary chunk (skipped), an unknown critical chunk (refused),
 trailing bytes in a known chunk (ignored), and a file with the pre-release
 magic (refused with its own error). Tests decode every file of every
 generation. A file of the newest generation re-encodes to its own bytes. A
@@ -176,7 +172,6 @@ IEEE-754 bit pattern. There is no padding or alignment.
 | `lists(n)` | `n` lengths (`u32`), then every list's `u32` IDs, concatenated in order |
 | `packed(n)` | `width:u8` (1, 2, 4, or 8), then `n` unsigned values of that width, the narrowest that holds the largest |
 | `dict(n)` | `value_count:count strings(value_count) index:packed(n)`: a string column through a table of its distinct values, in order of first appearance; `value_count <= n`, and every index names a table value |
-| `lines` | `count`, then `packed(count)` source line numbers |
 
 A `required` string column or dictionary has no absent entries.
 
@@ -229,7 +224,7 @@ decoded object is returned only after the checksum matches
 | `GEOM` | critical | One geometry |
 | `SSET` | critical | A structure set's properties, geometry count, order, columns, and sampling record |
 | `GEXT` | critical | Marks a structure set whose geometries are stored elsewhere; empty payload |
-| `REPT` | critical | One structure interpretation report |
+| `PROV` | critical | The provenance of one structure or geometry |
 | `WGHT` | critical | Weights |
 | `CLST` | critical | A clustering |
 
@@ -240,8 +235,8 @@ Each object kind has one chunk grammar:
 ```text
 molecule kind       := molecule
 topology kind       := topology
-structure kind      := topology GEOM REPT?
-structure set kind  := topology SSET (GEXT | GEOM{n} REPT{n}?)
+structure kind      := topology GEOM PROV?
+structure set kind  := topology SSET (GEXT | GEOM{n} PROV{n}?)
 weights kind        := WGHT
 clustering kind     := CLST
 
@@ -250,12 +245,12 @@ topology            := molecule{d} TOPO
 ```
 
 `n` is the geometry count `SSET` states, and `d` the definition count `TOPO`
-states, at least one. A structure set stores either no reports or one per
-geometry, in geometry order, as its `reports` flag states, so a set of no
-geometries keeps whether it is interpreted. A structure with a report decodes as a
-`StructureInterpretation`, a structure set with reports as a
-`StructureSetInterpretation`, and a structure set with `GEXT` as a
-`StructureSetDescription`. `GEXT` excludes reports.
+states, at least one. A structure set stores either no provenance or one per
+geometry, in geometry order, as its `provenance` flag states, so a set of no
+geometries keeps whether it has provenance. A structure with provenance decodes
+as a `SourcedStructure`, a structure set with provenance as a
+`SourcedStructureSet`, and a structure set with `GEXT` as a
+`StructureSetDescription`. `GEXT` excludes provenance.
 
 The writer emits chunks in this order and nothing else. The reader requires
 every known chunk, critical or ancillary, at its place in this order, and
@@ -283,12 +278,12 @@ A record repeated within a chunk is stored in one of two ways:
   are append-only like a chunk's, and the reader skips trailing bytes it does
   not know. An entry may hold entries; each lies within its parent's length.
 
-Stereo elements, property values and columns, units, issues,
-alternate-location decisions, polymer entities, and assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
-sites, report atoms and bonds, coordination records, weights, and cluster
+Stereo elements, property values and columns, units, polymer entities, and
+assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
+sites, provenance atoms, coordination records, weights, and cluster
 assignments are columns. A component that repeats at object level and can be
 large is a chunk of its own: each molecule definition, each geometry, and
-each report.
+each provenance.
 
 ### Molecule
 
@@ -468,7 +463,7 @@ b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
 SSET         := owner geometry_count:count order columns:table(geometry_count)
-                sampling:opt sampling reports:bool [periods]
+                sampling:opt sampling provenance:bool [periods]
 order        := 0                                  (none)
               | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
                                                    (time)
@@ -539,27 +534,20 @@ cluster per geometry and a representative geometry per cluster. A host stores
 weights and a clustering beside their set's file and checks their geometry
 count against the set's geometries when it reads them.
 
-### Interpretation reports
+### Provenance
 
-A report is stored as it is: its IDs name atoms, chains, residues, and
-molecule instances of the structure it was interpreted with, and the reader
-does not resolve them.
+Provenance is stored as it is: its IDs name atoms, chains, residues, and
+molecule instances of its structure, and the reader does not resolve them.
 
 ```text
-REPT        := block_name:str selected_model:opt str
+PROV        := block_name:str selected_model:opt str
                entity_definitions:usize coordinate_models:usize
-               macromolecules:usize small_molecules:usize
-               solvent_molecules:usize applied_connections:usize
-               connectivity_candidates:usize
                ignored_coordinate_models:list(str)
+               space_group:opt str
                instances
                coordination
-               alternate_locations:list(entry(decision))
-               issues:list(issue)
                polymer_entities:list(entry(entity))
                assemblies:list(entry(assembly))
-               [author_names]
-author_names := list(entry(residue chain:str number:str))
 entry(T)    := length:u32 T
 instances   := n:count
                molecule:packed(n)
@@ -567,8 +555,8 @@ instances   := n:count
                asym_count:packed(n) asym_id:dict(Σ)            required
                entity_count:packed(n) entity_id:dict(Σ)        required
                kind_count:packed(n) entity_kind:kinds(Σ)
-               atom_count:packed(n) bond_count:packed(n)
-               atoms(Σ atom_count) bonds(Σ bond_count)
+               atom_count:packed(n)
+               atoms(Σ atom_count)
 kinds(m)    := code:packed(m) other:dict(code 4 rows)       required
 atoms(m)    := atom:refs(m)
                source_line:packed(m) source_order:packed(m)
@@ -585,11 +573,6 @@ atoms(m)    := atom:refs(m)
                entity_kind:kinds(m)
                has_label_sequence:bits(m) label_sequence:i32[present]
                has_occurrence:bits(m) occurrence:packed(present)
-bonds(m)    := atoms:refs(2m) evidence:packed(m)
-               template_component:dict(evidence 1 rows)      required
-               template_variant:dict(evidence 1 rows)
-               connection_id:dict(evidence 4 rows)
-               connection_type:dict(evidence 4 rows)         required
 refs(m)     := 0 local:packed(m)                 atom IDs of each row's instance
              | 1 id:packed(m)                    InstanceAtomId::to_bits
 coordination := n:count a:u64[n] b:u64[n]
@@ -597,24 +580,15 @@ coordination := n:count a:u64[n] b:u64[n]
                has_line:bits(n) source_line:packed(present)
 ```
 
-`atom_name`, `component_id`, and `asym_id` are required. The atoms and bonds
-of every instance are stored in instance order, each instance's in its own
-order. `refs` mode `0` holds local atom IDs when every reference is to the
+`space_group` is the source's space group when its symmetry made the reader
+omit the cell. `atom_name`, `component_id`, and `asym_id` are required. The
+atoms of every instance are stored in instance order, each instance's in its
+own order. `refs` mode `0` holds local atom IDs when every reference is to the
 molecule instance of its provenance; mode `1` holds full IDs. Coordination
 atoms are `InstanceAtomId::to_bits`. Entity kinds: `0` polymer, `1` branched,
-`2` non-polymer, `3` water, `4` another value, stored in `other`. Bond
-evidence: `0` component table, `1` template, `2` polymer link, `3` branch
-link, `4` connection, `5` distance, `6` hydrogen distance, `7` disulfide, `8`
-hydrogen name.
+`2` non-polymer, `3` water, `4` another value, stored in `other`.
 
 ```text
-decision     := residue available:list(str) selected:list(str) reason
-                selected_lines:lines omitted_lines:lines
-reason       := 0 highest occupancy | 1 exact selection | 2 preferred label
-              | 3 preferred label unavailable | 4 id:str (source conformation)
-residue      := model_id:str asym_id:str position insertion_code:opt str
-position     := 0 label:i32 | 1 author:str | 2 author:str repeat:usize
-              | 3 component_id:str index:usize
 entity       := id:str polymer_type:opt (code:u8 other:str when 9)
                 monomers_source:u8 sequence:str sequence_source:u8
                 list(monomer) list(entity_instance)
@@ -637,101 +611,6 @@ polysaccharide(D), `8` polysaccharide(L), `9` another value. Sequence
 sources: `0` stated, `1` derived. Code origins: `0` component, `1` parent,
 `2` sequence, `3` unknown.
 
-`author_names` is a trailing field: the chain and number the authors give
-each residue the report names in the label namespace, once per residue. The
-reader gives each such residue its name; without the field, residues have
-none and messages name them by their keys.
-
-#### Issues
-
-```text
-issue        := kind:u16 length:u32 payload[length]
-```
-
-A known kind reads its fields in the order below and ignores the payload's
-trailing bytes. An unknown kind, or a known kind whose payload does not
-decode as that kind, decodes to
-`StructureInterpretIssue::Unrecognized { kind, bytes }`. It holds the
-payload, displays "An issue recorded by a newer Kekule.", and is written back
-unchanged. The writer refuses an `Unrecognized` issue whose payload decodes
-as its kind, since it would read back as that issue. A payload is bounded by
-the input bytes only; the checksum guards it against damage. Kinds are dense
-from 0.
-
-These field encodings recur:
-
-| Field | Encoding |
-| --- | --- |
-| residue | `residue` |
-| entity kind | `u8` code as above; `str` follows `4` |
-| charged atoms | `list(name:str charge:i8)` |
-| neutral centres | `list(name:str hydrogens:u8)` |
-| bond order | `u8`, the `order` of a bond |
-| template order | `u8`, the `order` of a bond, or `255` for an aromatic template bond |
-| number field | `u8`: `0` atom serial numbers, `1` residue numbers |
-| connection reason | `u8`: `0` unsupported symmetry, `str` symmetry; `1` missing selector; `2` conflicting selector values, `u8` selector (`0` label alternate-location aliases, `1` label and author alternate locations); `3` conflicting label and author selectors; `4` alternate location omitted, `str` location; `5` no matching atom; `6` multiple matching atoms |
-| cell reason | `u8`: `0` incomplete; `1` space group, `str` name; `2` placeholder |
-| assembly reason | `u8`: `0` unidentified; `1` no generators; `2` expression, `str`; `3` unknown operator, `str`; `4` unreadable operator, `str`; `5` not a rotation, `str` operator; `6` too many operations |
-
-| Kind | Issue | Fields |
-| --- | --- | --- |
-| 0 | `EntityTypeInferred` | `asym_id:str` `kind:entity kind` |
-| 1 | `ElementsInferredFromAtomNames` | `source_lines:lines` |
-| 2 | `ConnectionsIgnored` | `connection_type:str` `count:usize` |
-| 3 | `ConnectionUnresolved` | `connection_id:opt str` `connection_type:str` `partner:u8` `source_line:opt usize` `reason:connection reason` |
-| 4 | `ConnectionAmbiguous` | `connection_id:opt str` `connection_type:str` `partner:u8` `source_line:opt usize` `candidates:usize` `reason:connection reason` |
-| 5 | `CoordinateModelIgnored` | `model_id:str` `atom_site_rows:usize` |
-| 6 | `AlternateLocationOmitted` | `atom_name:str` `alt_id:opt str` `residue` `source_line:usize` |
-| 7 | `AlternateLocationIncomplete` | `residue` `alternative:str` `missing_atoms:list(str)` |
-| 8 | `AlternateLocationOccupancyMissing` | `residue` `source_lines:lines` |
-| 9 | `AlternateLocationCombinationRejected` | `residue` `alternative:str` `reason:str` |
-| 10 | `AlternateLocationOccupancyTie` | `residues:list(residue)` `alternatives:list(str)` |
-| 11 | `ConnectivityCandidatesInferred` | `atom_count:usize` `candidate_count:usize` |
-| 12 | `ResidueBondsInferred` | `residue` `component_id:str` `bonds:usize` `neutral_centres` |
-| 13 | `HydrogenAttachedByDistance` | `residue` `atom_name:str` `heavy_atom_name:str` |
-| 14 | `ChainBreak` | `residue` `next:residue` |
-| 15 | `ChargesFromBonds` | `residue` `component_id:str` `charged_atoms` |
-| 16 | `ProtonationFromHydrogens` | `residue` `component_id:str` `variant:opt str` `charged_atoms` |
-| 17 | `ResidueFragmented` | `residue` `fragments:usize` |
-| 18 | `CellOmitted` | `reason:cell reason` `line:usize` `column:opt usize` |
-| 19 | `AssemblyOmitted` | `assembly:opt str` `reason:assembly reason` `line:opt usize` |
-| 20 | `DisulfideInferred` | `first:residue` `second:residue` |
-| 21 | `ForceFieldTemplate` | `residue` `component_id:str` `force_field:str` |
-| 22 | `ResidueBondOrdersUnstated` | `residue` `component_id:str` `bonds:usize` `neutral_centres` |
-| 23 | `BondNotInTemplate` | `residue` `component_id:str` `first_atom:str` `second_atom:str` |
-| 24 | `BondOrderDiffersFromTemplate` | `residue` `component_id:str` `first_atom:str` `second_atom:str` `order:bond order` `template_order:template order` |
-| 25 | `PolymerLinkSkipped` | `residue` `next:residue` |
-| 26 | `LinkingAtomMissing` | `residue` `next:residue` |
-| 27 | `ResidueFitsNoTemplate` | `residue` `component_id:str` |
-| 28 | `StatedOrdersDisagreeWithHydrogens` | `residue` `component_id:str` |
-| 29 | `MetalValenceIncomplete` | `residue` `component_id:str` `atom_name:str` `valence:u8` |
-| 30 | `MetalDonors` | `residue` `component_id:str` `atom_names:list(str)` |
-| 31 | `ElementsFromTemplates` | `source_lines:lines` |
-| 32 | `UnsignedCharges` | `source_lines:lines` |
-| 33 | `HexadecimalNumbers` | `field:number field` `source_line:usize` |
-| 34 | `NumbersRestart` | `field:number field` `source_line:usize` |
-| 35 | `MetalBondsUnstated` | `residue` `bonds:usize` |
-| 36 | `ProtonationAssumed` | `components:list(component_id:str residues:usize)` |
-| 37 | `HydrogensMissing` | `residue` `component_id:str` `atoms:list(str)` |
-| 38 | `ZeroOccupancyHydrogens` | `residue` `atoms:list(str)` |
-| 39 | `HydrogenReplacedByCoordination` | `residue` `component_id:str` `atoms:list(str)` |
-| 40 | `StatedChargeKept` | `residue` `component_id:str` `atom_name:str` `stated:i8` `derived:i8` |
-| 41 | `StatedChargeRejected` | `residue` `component_id:str` `atom_name:str` `stated:i8` `kept:i8` |
-| 42 | `TemplateChargeUnknown` | `residue` `component_id:str` `atoms:list(str)` |
-| 43 | `TemplateMissing` | `residue` `component_id:str` |
-| 44 | `AtomsMissing` | `residue` `component_id:str` `atoms:list(str)` |
-| 45 | `TerminalAtomMissing` | `residue` `component_id:str` `atom_name:str` `anchor:str` |
-| 46 | `PolymerLinkMissing` | `residue` `component_id:str` `atom_name:str` |
-| 47 | `StatedChargeResonance` | `residue` `component_id:str` `charged_atoms` |
-| 48 | `SequenceNotPlaced` | `chain_id:str` |
-| 49 | `ChargesFromDictionary` | `residue` `component_id:str` `charged_atoms` `unheld:charged atoms` |
-| 50 | `DictionaryAtomsUnmatched` | `residue` `component_id:str` `atoms:list(str)` |
-| 51 | `HydrogenWithSeveralBonds` | `residue` `atom_name:str` `bonds:usize` |
-| 52 | `HydrogenBeyondTemplateBond` | `residue` `atom_name:str` `anchor_name:str` |
-| 53 | `PolymerNeighbourUnmodelled` | `residue` `component_id:str` `atom_name:str` |
-| 54 | `ChainIdentifierMissing` | `source_lines:lines` |
-| 55 | `AtomNamesRepeated` | `residue` `atom_names:list(str)` `source_lines:lines` |
-
 ## Inspecting
 
 `native::inspect` reads a file's container without decoding its object. It
@@ -740,8 +619,8 @@ order the tags first appear, and how the input ends. A summary gives the
 tag's chunk count, payload bytes, and first offset, and whether the tag is
 critical and known. The input ends intact, with a checksum that does not
 match, or with damaged framing at an offset; the chunks before the damage are
-listed. The kind is the header's, so an interpreted structure or structure
-set inspects as one without reports; only decoding tells them apart.
+listed. The kind is the header's, so a structure or structure set
+with provenance inspects as one without; only decoding tells them apart.
 Inspection describes inputs that `read` refuses: a newer version, an
 unknown kind, an unknown critical chunk, or a checksum that does not match.
 It refuses only input that is not in the format: other or pre-release magic
@@ -837,10 +716,10 @@ Decoder checks:
 | Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
 | Topology | Known class codes. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
-| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Reports, when the set states them, number one per geometry; a description states none. |
+| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Provenance, when the set states it, numbers one per geometry; a description states none. |
 | Weights | Finite log weights. A stated temperature finite and positive. |
 | Clustering | Every assigned cluster is stored; every representative is a geometry of its own cluster. |
-| Report | Known codes outside issue payloads; an issue whose payload does not decode, an unknown code in it included, is kept as `Unrecognized`. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
+| Provenance | Known codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
 Stored perception is checked against the decoded graph section by section,
 in chunk order: references in range, ring sets of simple cycles that agree
@@ -864,9 +743,9 @@ again whole, and a perceived topology never mixes revisions.
 molecule or topology (including the instance expansion of a topology), which
 also bound atom sites and residue site lists; the geometries of one structure
 set, weights, or clustering, a clustering's clusters, hierarchy chains and
-residues, property columns and owner values, and the entries of report lists;
-and the byte length of one string. The atoms and bonds of one report's
-instance provenance count against the atom and bond limits. Block lengths and
+residues, property columns and owner values, and the entries of provenance lists;
+and the byte length of one string. The atoms of one provenance count
+against the atom limit. Block lengths and
 skipped chunks count against the input bytes. The defaults are exported as
 `DEFAULT_NATIVE_MAX_*` constants. Exceeding a limit is a `FormatError` of
 kind `DiagnosticKind::Limit` carrying `LimitExceeded`. A topology can expand
@@ -878,7 +757,7 @@ A dense property column allocates its rows when its presence bits are read:
 up to 24 bytes per row, and each row costs at least one input bit. A
 column's memory is therefore at most about 192 bytes per input byte, and
 its rows are capped by the atom, bond, geometry, and item limits of its
-table's scope. An issue payload is bounded by the input bytes only.
+table's scope.
 
 A topology holds at most 2³² − 1 atoms, 2³² − 1 bonds, and 2³² − 1 chains,
 residues, and sites. A file beyond that capacity fails with a `Limit` error,

@@ -1,8 +1,8 @@
-use super::publication::{validate_graph, GraphValidationError};
+use super::storage::{validate_graph, GraphValidationError};
 use super::*;
-use crate::stereo::StereoViolation;
-use crate::stereo::{
+use crate::molecule::{
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+    StereoViolation,
 };
 
 fn carbon() -> Atom {

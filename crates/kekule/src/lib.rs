@@ -114,17 +114,22 @@
 
 #[macro_use]
 mod fixed_u32_id;
+#[macro_use]
+mod named_enum;
 
 mod algorithms;
 pub mod alignment;
 pub mod build;
+mod ccd;
 pub mod charges;
+mod cif;
 pub mod clustering;
 pub mod components;
 pub mod descriptors;
 pub mod diagnostics;
 mod draft;
 pub mod dssp;
+mod failure;
 pub mod hydrogens;
 pub mod interactions;
 mod io;

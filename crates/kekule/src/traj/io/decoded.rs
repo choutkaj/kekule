@@ -2,7 +2,8 @@
 
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::properties::{GeometryProperties, OwnerProperties};
+use crate::properties::OwnerProperties;
+use crate::structure::GeometryProperties;
 use crate::structure::{DenseArrayError, Forces, GeometryError, Positions, Velocities};
 use crate::topology::Topology;
 use crate::units::Quantity;

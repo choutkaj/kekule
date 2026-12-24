@@ -156,8 +156,9 @@ the main branch migrates by the table under "From the SampleSet API".
   revision they would perceive, and `Topology::perceived()` perceives
   restored definitions again.
   `NativeWriteOptions::with_perception(false)` still stores valence.
-- Native files keep interpretation reports (`NativeSource::interpreted_structure`,
-  `NativeObject::into_interpretation`) and sets described without their
+- Native files keep a structure's provenance (`SourcedStructure`,
+  `SourcedStructureSet`, `NativeSource::sourced_structure`,
+  `NativeObject::into_sourced_structure`) and sets described without their
   geometries (`StructureSetDescription`).
 - Native weights and clustering records (`NativeKind::Weights`, `Clustering`;
   `NativeObject::into_weights`, `into_clustering`) store a set's weights and
@@ -205,8 +206,8 @@ the main branch migrates by the table under "From the SampleSet API".
   stereo.
 - `PdbWriteOptions::with_chain_ids(PdbChainIdPolicy::SegmentId)` writes chain
   identifiers of up to four characters as segment identifiers.
-- The PDB writer states reports' metal coordination as `LINK` records
-  (`PdbSource::with_reports`, `WriteOmission::Coordination`).
+- The PDB writer states metal coordination as `LINK` records
+  (`PdbSource::with_provenance`, `WriteOmission::Coordination`).
 - `diagnostics::Cancellation` (`from_flag`, `check`) cancels mmCIF and PDB
   interpretation (`with_cancellation`, `DiagnosticKind::Cancelled`) and
   perception (`perceive_with`, `PerceptionError::Cancelled`).
@@ -289,7 +290,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - Builder geometry on `StructureEditor` (`structure::placement`):
   `add_hydrogens`, `remove_hydrogens`, `atom_domains`, `free_directions`,
   `attach_atom`, `place_atom`, `rename_atom`, and `ideal_bond_length`.
-- `structure::placement::fragments` has 49 ring and group fragments that
+- `build::fragments` has 49 ring and group fragments that
   `StructureEditor::attach_fragment` and `place_fragment` add, naming ring
   atoms by IUPAC locant (`Fragment::locant`).
 - `StructureEditor::fuse_fragment` fuses a ring fragment onto a bond through
@@ -331,10 +332,10 @@ the main branch migrates by the table under "From the SampleSet API".
 - `sequence::align` aligns two chain sequences with affine gaps and free end
   gaps, by BLOSUM62 for two peptides and by match and mismatch otherwise
   (`SequenceAlignment`, `SequenceScoring`).
-- `StructureInterpretationReport::polymer_entities` lists mmCIF polymer
+- `StructureProvenance::polymer_entities` lists mmCIF polymer
   entities (`PolymerEntity`); `Component::one_letter_code` and `parent_ids`
   read the dictionary.
-- Biological assemblies: `StructureInterpretationReport::assemblies` reads
+- Biological assemblies: `StructureProvenance::assemblies` reads
   mmCIF and PDB assemblies (`macromolecular::Assembly`), and
   `Assembly::to_structure` builds one.
 - `diagnostics::ErrorChain` writes an error and its sources as one message;
@@ -431,18 +432,6 @@ the main branch migrates by the table under "From the SampleSet API".
   `CoordinateStereoStatement` lists the inverted and created elements and the
   relative groups whose relationship the coordinates contradict, which stay
   as stored.
-- `TopologyEditor::replace_source_instance_stereo_from` and
-  `StructureEditor::replace_source_instance_stereo_from` give an intact
-  source instance the stereo elements and enhanced stereo groups of its
-  molecule after a stereo-only edit, such as `state_coordinate_stereo` or
-  `cleanup_stereo`; the molecule's atoms and bonds must be the instance's.
-- `TopologyEditor::replace_source_instance_stereo_elements` and
-  `StructureEditor::replace_source_instance_stereo_elements` replace listed
-  stereo elements of an intact source instance in place, validated as
-  `MoleculeEditor::replace_stereo_element` validates them. Other elements,
-  enhanced stereo groups, element and group IDs, atom and bond IDs and order,
-  the instance's class, and its instance properties are kept; the instance
-  gets a definition of its own.
 - `Component::interpret` builds a Chemical Component Dictionary entry, such
   as a downloaded `<ID>.cif`, as a structure: one molecule in one residue
   named by the component, with the dictionary's atom names, every atom it
@@ -651,9 +640,85 @@ the main branch migrates by the table under "From the SampleSet API".
 - The mmCIF reader reads an atom site that states no chain in a blank chain,
   as the PDB reader does, and reports it
   (`StructureInterpretIssue::ChainIdentifierMissing`).
+- `units::HARTREE` (CODATA 2018), `units::ELECTRONVOLT`, and `units::DEBYE`.
+  The two energies are molecular, as `JOULE` is: they convert to each other,
+  and to kJ/mol only after multiplying by `units::constants::AVOGADRO`.
+  Native files, frame tables, and SDF data fields keep their symbols
+  (`hartree`, `eV`, `D`).
+- `math::RigidTransform::compose` and `inverse`. `a.compose(b)` applies `b`
+  first, as `Matrix3::multiply` does. A composed rotation is orthonormal to
+  machine precision, so chains of any length stay rigid; both fail with
+  `RigidTransformError::NonFinite` when the translation overflows.
+- `Structure::make_molecules_whole` rejoins molecules split across the
+  periodic boundary in one structure, with the kernel and results of
+  `traj::periodic::make_molecules_whole`. `CoordinateError` gains
+  `MissingCell`, `InconsistentBondImages`, and `LimitExceeded`.
+- `AssemblyStructure::correspondence` gives the source atom and the copy of
+  every atom of an assembly (`macromolecular::AssemblyCorrespondence`), and
+  each `AssemblyCopy` its generator and `AssemblyOperation`.
+  `AssemblyStructure::into_parts` returns the structure, the report, and the
+  correspondence.
+- `stereo::cip::assign_rankable_cip_descriptors` installs the CIP
+  descriptors that can be ranked and reports the other elements, with the
+  reason, in `CipAssignmentReport::unranked`. An element whose ranking rests
+  on the unknown descriptor of an unranked one is reported too, so every
+  descriptor installed is the one a complete assignment gives.
+  `assign_cip_descriptors` still installs all or nothing.
+  `CipAssignmentFailure::element` gives the element of a failure.
+- One convention for the text names of enums that applications show or store:
+  `ALL`, `name()`, a `Display` that writes the name, and a `FromStr` that
+  reads it and fails with the new `diagnostics::UnknownName`. `BondOrder`,
+  `StereoDescriptor`, `Hybridization`, `MoleculeClass`, `ResidueClass`,
+  `InteractionKind`, `InteractionRole`, `TrajectoryFormat`, and
+  `DsspBackboneAtom` have all four; the texts that existed are unchanged, and
+  the classes take the words of the selection language.
+- `MoleculeEditor::normalize_pnictogens` separates the charges of neutral
+  nitrogen and phosphorus drawn with five bonds, as RDKit's sanitization
+  does. `kekule-nagl`, `kekule-openff` and `kekule-uff` now share it, and its
+  `molecule::RepeatedSeparation` states their one difference: whether the
+  nitrogen of `O=N#N` is separated twice, as RDKit does, or once.
 
 ### Changed
 
+- **Breaking:** `TopologyEditor::replace_source_instance_stereo` and
+  `StructureEditor::replace_source_instance_stereo` take the molecule whose
+  stereo the instance gets, not a list of elements: its stereo elements and
+  enhanced stereo groups, with their IDs, replace all the instance has.
+  Edit the instance's molecule (`replace_stereo_element`,
+  `state_coordinate_stereo`, `cleanup_stereo`) and pass the result; the
+  atoms and bonds must be the instance's, or the edit fails with
+  `TopologyEditError::StereoSourceMismatch`. The replacement may be repeated
+  and keeps the instance's class and instance properties, and stereo the
+  instance already has changes nothing.
+- **Breaking:** The modules of `kekule` form layers without cycles, which a
+  test enforces (`SPEC.md`, "Publication and module layout"). Items that
+  belonged to another layer moved; behaviour is unchanged:
+
+  | Before | Now |
+  | --- | --- |
+  | `properties::{MoleculeProperties, MoleculePropertiesMut}` | `molecule` |
+  | `properties::{TopologyProperties, TopologyPropertiesMut}` | `topology` |
+  | `properties::{GeometryProperties, GeometryPropertiesMut}` | `structure` |
+  | `structure::placement::{fragments, fragment}` | `build` |
+
+  `Fragment` and `FragmentKind` stay in `structure::placement`.
+- **Breaking:** What a source states about a structure is
+  `macromolecular::StructureProvenance`, apart from the
+  `StructureInterpretationReport` of how reading it went.
+  - The provenance holds the block name, coordinate models, space group,
+    `instances`, `coordination`, `polymer_entities`, and `assemblies`:
+    `StructureInterpretation::provenance`, and
+    `StructureSetInterpretation::provenance` per geometry. The report keeps
+    the issues, alternate-location decisions, connection counts, and the
+    evidence of each bond, now `StructureInterpretationReport::bonds` instead
+    of `InstanceProvenance::bonds`.
+  - `into_parts` of both interpretations returns the provenance too, and
+    `into_sourced` drops the reports (`SourcedStructure`,
+    `SourcedStructureSet`).
+  - Writers take provenance: `MmcifBlockSource::with_provenance` replaces
+    `with_reports`, and `MmcifWriteErrorKind::ProvenanceCountMismatch`
+    `ReportCountMismatch`.
+  - Native files store the provenance and no report.
 - **Breaking:** Allenes and cumulenes have stereo
   ([stereo support](docs/stereo-support.md)). A cumulene with an odd number
   of double bonds (`C/C=C=C=C/C`) has E/Z, stored as a `DoubleBondStereo`
@@ -929,9 +994,9 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureEditor::append_structure` give identical molecules one definition;
   count instances, not definitions. An instance's hierarchy edits stay its own.
 - **Breaking:** Metal coordination between residues no longer joins molecules;
-  it is reported as `CoordinationProvenance` in
-  `StructureInterpretationReport::coordination`.
-- The mmCIF writer states a report's coordination as `metalc` rows, leaving
+  it is kept as `CoordinationProvenance` in
+  `StructureProvenance::coordination`.
+- The mmCIF writer states provenance's coordination as `metalc` rows, leaving
   out stale records (`WriteOmission::Coordination`, `CoordinationBonds`).
 - mmCIF interpretation treats an unstated `pdbx_metal_coordination_flag` as
   coordination when the component template flags the bond.
@@ -1299,10 +1364,16 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `DcdWriter::finalize`; `finish` and `TrajectoryWriter::flush`
   write the frame count.
 - **Breaking:** `MmcifWriteErrorKind::MissingAtomProvenance`; the mmCIF
-  writer writes atoms without provenance as it does without a report.
+  writer writes atoms without provenance as it does unsourced structures.
 
 ### Fixed
 
+- `kekule_nagl::prepare_molecule` counts a nitrogen's or phosphorus' valence
+  as RDKit does: fixed hydrogens count, and dative and zero-order bonds count
+  nothing. A nitro group on an atom that also has such a bond is
+  charge-separated, and a five-bonded nitrogen with an implicit hydrogen is
+  reported for that hydrogen; both failed with "Cannot perceive the
+  molecule."
 - A standalone Molfile keeps SDF data items after `M  END` in
   `MolfileDocument::data_fields` instead of failing interpretation, so the
   molfiles ChEMBL publishes, whose last item ends the input without a blank
@@ -1344,8 +1415,8 @@ the main branch migrates by the table under "From the SampleSet API".
     writes `SEQRES` for a chain whose sequence has residues the model
     lacks or that a chain break opens inside, with the residues' names
     where known and `UNK` elsewhere. PDB
-    `SEQRES` chains are polymer entities of the report
-    (`StructureInterpretationReport::polymer_entities`).
+    `SEQRES` chains are polymer entities of the provenance
+    (`StructureProvenance::polymer_entities`).
   - The PDB writer writes `TER` after the last polymer residue of each
     hierarchy chain holding amino acids or nucleotides, so polymer chains
     that share a letter stay apart. A ligand bonded to the polymer, such as
@@ -1451,19 +1522,19 @@ the main branch migrates by the table under "From the SampleSet API".
 - The mmCIF writer gives a residue an edit added to a chain an asym of its
   own, as an instance of its kind: a sodium added to rubredoxin's iron asym
   is no longer written as part of the iron's asym and entity, and a ligand
-  added to a protein chain read from mmCIF no longer fails. With the source
-  report, an added residue or water of a source entity's component and
+  added to a protein chain read from mmCIF no longer fails. With the source's
+  provenance, an added residue or water of a source entity's component and
   chemistry is an instance of that entity, also outside the hierarchy.
-  Only the source's polymer takes the report's sequence; a peptide added to
+  Only the source's polymer takes the provenance's sequence; a peptide added to
   its chain is numbered by its own residues, not extended by the source's.
-- The mmCIF writer writes structures it failed on without their reports:
+- The mmCIF writer writes structures it failed on without their provenance:
   a residue of an amino acid that a chain break leaves alone stays in its
   polymer asym (7LPM), a saccharide of several residues is a branched
   entity (7X9L), and waters whose author numbers repeat in a chain take a
   second asym rather than failing with `DuplicateAtomIdentity`. A free
   residue that states a polymer's asym but no place in its sequence fails
   with `ConflictingAsymEntityClassifications` instead of joining it.
-- Without a report, the mmCIF writer makes only the monomers of a chain's
+- Without provenance, the mmCIF writer makes only the monomers of a chain's
   sequence polymer residues. A ligand bound to a polymer, as sotorasib to
   KRas (6OIM) or retinal to its opsin (6G7L), was written into the polymer
   asym without a `label_seq_id`; it is a non-polymer instance of its own.
@@ -1472,21 +1543,21 @@ the main branch migrates by the table under "From the SampleSet API".
   that a chain break splits, numbered by one `SEQRES` sequence, are one
   polymer asym. Partly modelled instances of one component, as 6G7L's
   seven monooleins read from PDB, are one entity rather than seven.
-- Without a report, the mmCIF writer no longer loses the links of a chain
+- Without provenance, the mmCIF writer no longer loses the links of a chain
   whose monomers no residue class names. Residues that state their places
   and bond each other are polymer residues in a molecule of any class, so
   the D-peptide of 7B3K and the modified DNA strand of 1K1H are polymers.
   They were non-polymer asyms, and their peptide and phosphodiester bonds
   did not read back. Only polymer rows state a `label_seq_id`, and every
   bond between residues of other entities is written.
-- With a PDB reader's report, the mmCIF writer writes a glycan as a
-  branched entity, as it does without the report, rather than a
+- With a PDB reader's provenance, the mmCIF writer writes a glycan as a
+  branched entity, as it does without it, rather than a
   non-polymer entity per saccharide (7UKO, 7X9L).
 - The mmCIF writer writes a structure an edit added atoms to with its
-  followed report (`follow_edit`, `follow_append`), instead of failing. Atoms
+  followed provenance (`follow_edit`, `follow_append`), instead of failing. Atoms
   without provenance, such as added hydrogens, join their residues' rows, and
-  a residue or molecule of such atoms alone is written as without a report.
-  The report's coordination and entities still apply, so hydrogens added to
+  a residue or molecule of such atoms alone is written as without provenance.
+  The provenance's coordination and entities still apply, so hydrogens added to
   rubredoxin keep its four `metalc` rows.
 - A double or triple bond the source states between aromatic atoms is their
   pi bond: `c1=cc=cc=c1`, `c1=ccccc1`, and a Molfile ring of bond types 2
@@ -1660,11 +1731,11 @@ the main branch migrates by the table under "From the SampleSet API".
   sites' chain identifiers, so writers name the chain as it is.
   `StructureAppendReport::colliding_chains` lists appended chains whose
   identifiers the draft already has.
-- Writers state a report's coordination for the atoms that carry its
+- Writers state provenance's coordination for the atoms that carry its
   partners' identity, chain and residue occurrence included, instead of the
   atoms that took the recorded IDs after an edit, so segments that share
-  residue numbers keep it. `StructureInterpretationReport::follow_edit`
-  re-keys a report through an edit, and `follow_append` through an append.
+  residue numbers keep it. `StructureProvenance::follow_edit`
+  re-keys provenance through an edit, and `follow_append` through an append.
 - Assembly disulfides skip sulfurs within bonding distance of a transition or
   post-transition metal.
 - A PDB atom without an element symbol takes its element from the template
@@ -1740,6 +1811,26 @@ the main branch migrates by the table under "From the SampleSet API".
   atom mancude: its duplicate is the real oxygen, which reverses wrong
   labels next to rings such as 2H-azepin-2-one. `CipPerception::REVISION`
   rises to 2.
+- The PDB and mmCIF writers ask the readers' own rules what a reader infers,
+  instead of repeating them, which corrects these cases:
+  - The PDB writer lists a bond between standard residues next to each other
+    in the model but not in the sequence, such as residues 3 and 5, as
+    `CONECT`. It left the bond out, and it was lost.
+  - Both writers refuse a polymer link of another order than the single one a
+    reader makes (`UnsupportedBondOrder`), or report it as omitted. The PDB
+    writer made it single without a word, and the mmCIF writer wrote a
+    record its reader rejects.
+  - Both writers count a dative bond between residues as the coordination a
+    reader makes of it, so a charge it changes, as a zinc-bound thiol's,
+    fails with `ChargeNotReadBack` instead of changing silently. So does a
+    charge that rests on a hydrogen of zero occupancy, which readers drop.
+  - Both writers state a bond to a hydrogen that lies beside another atom of
+    its residue, where a reader would bond it otherwise.
+  - The mmCIF writer checks the charges and fixed hydrogens of residues with
+    hydrogens their template does not name, such as `H1` to `H3`. It refused
+    such a residue beside a chain break.
+  - The PDB writer writes `SEQRES` for a chain with a gap between residue
+    numbers above 9,999.
 
 ### From the SampleSet API
 

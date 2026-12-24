@@ -322,7 +322,7 @@ pub struct StructureBuilderTopologyMut<'a> {
 
 impl<'a> StructureBuilderTopologyMut<'a> {
     /// Length-preserving mutable access to staged static topology annotations.
-    pub fn properties_mut(self) -> crate::properties::TopologyPropertiesMut<'a> {
+    pub fn properties_mut(self) -> crate::topology::TopologyPropertiesMut<'a> {
         self.topology.properties_mut()
     }
     /// See [`TopologyBuilder::hierarchy_mut`].

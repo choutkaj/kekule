@@ -1,9 +1,13 @@
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::ControlFlow;
 
 use super::*;
+use crate::molecule::valence_model::{
+    explicit_valence, rdkit_charge_adjusted_default_valence, rdkit_default_valence,
+    rdkit_inferred_hydrogen_count, rdkit_outer_electrons,
+};
 use crate::molecule::*;
 
 // RDKit's default model searches combinations of up to six candidate rings.
@@ -703,11 +707,8 @@ fn atom_aromatic_candidate_degree(mol: &Molecule, atom_id: AtomId, atom: &Atom) 
 }
 
 fn aromaticity_implicit_hydrogen_count(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
-    mol.implicit_hydrogens(atom_id).unwrap_or_else(|| {
-        usize::from(super::valence::rdkit_inferred_hydrogen_count(
-            mol, atom_id, atom,
-        ))
-    })
+    mol.implicit_hydrogens(atom_id)
+        .unwrap_or_else(|| usize::from(rdkit_inferred_hydrogen_count(mol, atom_id, atom)))
 }
 
 fn atom_rdkit_aromatic_total_valence(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
@@ -742,20 +743,6 @@ pub(super) fn count_rdkit_like_atom_pi_electrons(
         electrons = 1;
     }
     u8::try_from(electrons).ok()
-}
-
-pub(super) fn rdkit_outer_electrons(atom: &Atom) -> u8 {
-    // RDKit 2026.03.3 atomic_data.cpp, indexed by atomic number. All elements
-    // are needed here: an exocyclic neighbor can withdraw electrons even when
-    // that neighbor is not itself eligible for aromaticity.
-    const OUTER_ELECTRONS: [u8; 119] = [
-        0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3,
-        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 1,
-        2, 3, 4, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2,
-    ];
-    OUTER_ELECTRONS[usize::from(atom.element.atomic_number())]
 }
 
 fn aromatic_donor_electron_count(donor: AromaticElectronDonorType) -> usize {

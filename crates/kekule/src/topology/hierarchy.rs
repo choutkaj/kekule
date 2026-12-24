@@ -1,4 +1,4 @@
-use crate::diagnostics::{CapacityExceeded, Countable};
+use crate::failure::{CapacityExceeded, Countable};
 use crate::fixed_u32_id::{checked_id, checked_len, FixedId};
 use std::fmt;
 use std::sync::Arc;
@@ -864,7 +864,7 @@ pub(crate) enum RawHierarchyError {
 
 impl fmt::Display for RawHierarchyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
+        use crate::failure::Capitalized;
         match self {
             Self::CapacityExceeded(error) => error.fmt(f),
             Self::InvalidResidue(id) => write!(f, "A chain lists {id}, which does not exist."),
@@ -1089,7 +1089,7 @@ pub enum HierarchyError {
 
 impl fmt::Display for HierarchyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::diagnostics::Capitalized;
+        use crate::failure::Capitalized;
         match self {
             Self::InvalidChainId(id) => write!(f, "{} is not in the hierarchy.", Capitalized(id)),
             Self::InvalidResidueId(id) => {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::diagnostics::Resource;
+use crate::failure::Resource;
 use std::num::NonZeroU16;
 
 fn node_priority(atomic_number: u8, rule1b: u32, isotope: u16) -> NodePriority {
@@ -1250,4 +1250,72 @@ fn charged_mancude_atom_has_one_duplicate() {
         );
         assert_eq!(next.len(), 3, "H, ring neighbour, duplicate");
     }
+}
+
+#[test]
+fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
+    // The amine's center ranks its ligands by the fluorinated centers in
+    // them. The center between each pair of those is nonstereogenic, so its
+    // stated configuration has no descriptor in any digraph.
+    let mut editor =
+        crate::smiles::to_molecules("N[C@H](C([C@H](F)C)[C@H](F)C)C([C@@H](F)C)[C@@H](F)C")
+            .unwrap()
+            .remove(0)
+            .into_editor();
+    for [center, first, second] in [[2, 3, 6], [9, 10, 13]] {
+        let atom = |index| StereoCarrier::Atom(AtomId::new(index));
+        editor
+            .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
+                TetrahedralStereo {
+                    center: AtomId::new(center),
+                    carriers: [
+                        atom(1),
+                        StereoCarrier::ImplicitHydrogen,
+                        atom(first),
+                        atom(second),
+                    ],
+                    orientation: Some(TetrahedralOrientation::Clockwise),
+                },
+            )))
+            .unwrap();
+    }
+    let mut molecule = editor.finish().unwrap();
+    molecule.perceive().unwrap();
+    let options = CipAssignmentOptions::default();
+    let report = assign_cip_descriptors(&mut molecule, options).unwrap();
+    let [inner, _] = report.skipped() else {
+        panic!("two nonstereogenic centers: {report:?}");
+    };
+    let amine = report.assigned()[0].element();
+    let fluorinated = report.assigned()[1].element();
+    let rests = |element, unranked| {
+        ranking_rests_on(&molecule, element, options, &HashSet::from([unranked]))
+    };
+
+    assert!(rests(amine, inner.element()));
+    // A descriptor worked out in the amine's own digraph is known.
+    assert!(!rests(amine, fluorinated));
+    // Constitution ranks a fluorinated center whatever the others are.
+    assert!(!rests(fluorinated, inner.element()));
+
+    // Were the inner center unranked, the amine would lose its descriptor and
+    // the fluorinated centers keep theirs.
+    let mut partial = report.clone();
+    let failure = CipAssignmentFailure::UnresolvedPriority {
+        element: inner.element(),
+    };
+    partial.skipped.remove(0);
+    partial.unranked.push(failure);
+    withdraw_dependent_results(&molecule, options, &mut partial);
+    assert!(partial
+        .unranked()
+        .contains(&CipAssignmentFailure::UnresolvedPriority { element: amine }));
+    assert!(partial
+        .assigned()
+        .iter()
+        .all(|assigned| assigned.element() != amine));
+    assert!(partial
+        .assigned()
+        .iter()
+        .any(|assigned| assigned.element() == fluorinated));
 }

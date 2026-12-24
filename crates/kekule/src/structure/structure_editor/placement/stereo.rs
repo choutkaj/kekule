@@ -5,7 +5,7 @@
 use super::StructureEditor;
 use crate::algorithms::tetrahedral_orientation_from_points;
 use crate::math::{Point3, Vector3};
-use crate::stereo::TetrahedralOrientation;
+use crate::molecule::TetrahedralOrientation;
 use crate::structure::placement::{unit, PlacementError};
 use crate::topology::edit::EditAtomId;
 use crate::topology::{CenterCarrier, StoredCenter};

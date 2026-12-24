@@ -1,4 +1,4 @@
-use crate::diagnostics::CapacityExceeded;
+use crate::failure::CapacityExceeded;
 use crate::molecule::editor::*;
 
 fn first_unsupported_slot() -> usize {

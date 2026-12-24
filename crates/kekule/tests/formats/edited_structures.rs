@@ -135,13 +135,13 @@ fn zinc_entry() -> String {
 #[test]
 fn coordination_follows_its_atoms_through_edits() {
     let source = read(&zinc_entry());
-    assert_eq!(source.report().coordination().len(), 2);
+    assert_eq!(source.provenance().coordination().len(), 2);
     let mut editor = source.structure().to_editor();
     let first = [atom(&editor, 0), atom(&editor, 1)];
     editor.delete_atoms(first).unwrap();
     let edited = editor.finish().unwrap();
     let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_reports(std::slice::from_ref(source.report())),
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(source.provenance())),
         omit_hydrogens(),
     )
     .unwrap();
@@ -233,10 +233,10 @@ fn a_followed_report_keeps_coordination_through_a_chain_rename() {
     let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
     let followed =
         source
-            .report()
+            .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
     let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_reports(std::slice::from_ref(&followed)),
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
         omit_hydrogens(),
     )
     .unwrap();
@@ -270,7 +270,7 @@ fn coordination_in_segments_that_share_residue_numbers_is_written() {
         "CONECT    1    2".to_owned(),
         "CONECT    3    4".to_owned(),
     ]));
-    assert_eq!(source.report().coordination().len(), 2);
+    assert_eq!(source.provenance().coordination().len(), 2);
     let (written, report) = mmcif::write([&source], Default::default()).unwrap();
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
@@ -284,10 +284,10 @@ fn a_report_follows_its_structure_through_an_append() {
     let append = editor.append_structure(zinc.structure()).unwrap();
     let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
     let followed = zinc
-        .report()
+        .provenance()
         .follow_append(&append, edited.topology(), &correspondence);
     let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_reports(std::slice::from_ref(&followed)),
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
         omit_hydrogens(),
     )
     .unwrap();
@@ -369,13 +369,13 @@ fn pdb_fixture(text: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-/// A source with hydrogens added to every atom, and its report followed
+/// A source with hydrogens added to every atom, and its provenance followed
 /// through the edit.
 fn with_hydrogens(
     source: &StructureInterpretation,
 ) -> (
     kekule::structure::Structure,
-    kekule::macromolecular::StructureInterpretationReport,
+    kekule::macromolecular::StructureProvenance,
 ) {
     let mut editor = source.structure().to_editor();
     let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
@@ -386,7 +386,7 @@ fn with_hydrogens(
     let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
     let followed =
         source
-            .report()
+            .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
     (edited, followed)
 }
@@ -399,21 +399,20 @@ fn reread(written: &str) -> StructureInterpretation {
 }
 
 #[test]
-fn a_followed_report_writes_mmcif_with_added_hydrogens() {
+fn followed_provenance_writes_mmcif_with_added_hydrogens() {
     // Rubredoxin's iron is coordinated by four cysteines; its waters have
     // no hydrogens.
     let (edited, followed) = with_hydrogens(&pdb_fixture(include_str!("../fixtures/pdb/1IRO.pdb")));
-    let (written, report) =
-        mmcif::write(
-            [mmcif::MmcifBlockSource::structure(&edited)
-                .with_reports(std::slice::from_ref(&followed))],
-            Default::default(),
-        )
-        .unwrap();
+    let (written, report) = mmcif::write(
+        [mmcif::MmcifBlockSource::structure(&edited)
+            .with_provenance(std::slice::from_ref(&followed))],
+        Default::default(),
+    )
+    .unwrap();
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     assert_eq!(written.matches(" metalc ").count(), 4, "{written}");
     let reread = reread(&written);
-    assert_eq!(reread.report().coordination().len(), 4);
+    assert_eq!(reread.provenance().coordination().len(), 4);
     let changes = chemistry_changes(&edited, reread.structure());
     assert!(
         changes.is_empty(),
@@ -443,7 +442,7 @@ fn added_hydrogens_keep_their_bonds_through_mmcif() {
 }
 
 #[test]
-fn a_followed_report_writes_mmcif_with_a_molecule_added_outside_the_hierarchy() {
+fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy() {
     let source = read(&zinc_entry());
     let mut editor = source.structure().to_editor();
     let mut sodium = kekule::molecule::MoleculeEditor::new();
@@ -462,22 +461,21 @@ fn a_followed_report_writes_mmcif_with_a_molecule_added_outside_the_hierarchy() 
     let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
     let followed =
         source
-            .report()
+            .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let (written, _) =
-        mmcif::write(
-            [mmcif::MmcifBlockSource::structure(&edited)
-                .with_reports(std::slice::from_ref(&followed))],
-            Default::default(),
-        )
-        .unwrap();
+    let (written, _) = mmcif::write(
+        [mmcif::MmcifBlockSource::structure(&edited)
+            .with_provenance(std::slice::from_ref(&followed))],
+        Default::default(),
+    )
+    .unwrap();
     // The zincs keep their coordination; the sodium is an asym of its own.
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
     let reread = mmcif::parse_str(&written, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(reread.report().coordination().len(), 2);
+    assert_eq!(reread.provenance().coordination().len(), 2);
     assert_eq!(reread.structure().atom_count(), edited.atom_count());
     let chains = reread
         .structure()

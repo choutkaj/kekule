@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use crate::diagnostics::{Capitalized, TopologyMismatch};
-use crate::topology::InstanceAtomId;
+use crate::diagnostics::{Capitalized, LimitExceeded, TopologyMismatch};
+use crate::topology::{InstanceAtomId, InstanceBondId};
 use crate::units::UnitError;
 
 /// A Cartesian measurement or coordinate edit failed. A failed edit publishes
@@ -41,6 +41,15 @@ pub enum CoordinateError {
     /// A direction, rotation plane, angle, or dihedral is undefined because a
     /// direction has zero length.
     DegenerateGeometry,
+    /// The structure whose molecules were to be made whole has no periodic
+    /// cell.
+    MissingCell,
+    /// The shortest images of the bonds around a ring do not close, as when
+    /// a chain is bonded to its own periodic image.
+    InconsistentBondImages(InstanceBondId),
+    /// An ill-conditioned cell needs more lattice images than the bounded
+    /// nearest-image search examines.
+    LimitExceeded(LimitExceeded),
     /// Arithmetic overflow or loss of precision prevents the measurement or
     /// the edit target.
     NumericalFailure,
@@ -70,6 +79,15 @@ impl fmt::Display for CoordinateError {
             Self::DegenerateGeometry => {
                 f.write_str("The atoms define no direction, plane, angle or dihedral.")
             }
+            Self::MissingCell => f.write_str("The structure has no periodic cell."),
+            Self::InconsistentBondImages(bond) => {
+                write!(f, "The periodic images around {bond} are inconsistent.")
+            }
+            Self::LimitExceeded(limit) => write!(
+                f,
+                "The nearest-image search exceeded its {}.",
+                limit.describe()
+            ),
             Self::NumericalFailure => {
                 f.write_str("The coordinates exceed the numerical range or precision.")
             }

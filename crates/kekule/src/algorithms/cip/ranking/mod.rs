@@ -1,8 +1,8 @@
-use crate::diagnostics::{LimitExceeded, Resource, UnknownHydrogenCount};
+use crate::failure::{LimitExceeded, Resource};
+use crate::molecule::{validate_represented_stereo, UnknownHydrogenCount};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use crate::molecule::validate_represented_stereo;
 use crate::molecule::*;
 
 use super::super::{atom_hydrogen_count, double_bond_endpoint_carriers};
@@ -24,12 +24,84 @@ use mancude::{cip_mancude_atoms, MancudeAtom};
 use assignment::{
     allene_end_carriers, assign_cip_element, axis_descriptor_from_ranked, axis_endpoint_carriers,
     axis_reference_carriers, double_bond_descriptor_from_ranked, element_is_finally_nonstereogenic,
-    rank_carrier_signatures, rank_tetrahedral_signatures_with_rule6, set_stereo_descriptor,
-    tetrahedral_descriptor_from_ranked, CipElementAssignment,
+    rank_carrier_signatures, rank_tetrahedral_signatures_with_rule6, ranking_rests_on,
+    set_stereo_descriptor, tetrahedral_descriptor_from_ranked, CipElementAssignment,
 };
 
 pub(super) fn assign_cip_descriptors(
     mol: &mut Molecule,
+    options: CipAssignmentOptions,
+) -> Result<CipAssignmentReport, CipAssignmentError> {
+    let report = rank_elements(mol, options)?;
+    if !report.unranked.is_empty() {
+        return Err(CipAssignmentError {
+            failures: report.unranked,
+        });
+    }
+    install(mol, &report);
+    Ok(report)
+}
+
+pub(super) fn assign_rankable_cip_descriptors(
+    mol: &mut Molecule,
+    options: CipAssignmentOptions,
+) -> Result<CipAssignmentReport, CipAssignmentError> {
+    let mut report = rank_elements(mol, options)?;
+    withdraw_dependent_results(mol, options, &mut report);
+    install(mol, &report);
+    Ok(report)
+}
+
+fn install(mol: &mut Molecule, report: &CipAssignmentReport) {
+    mol.replace_cip_perception(Some(CipPerception::default()));
+    for assignment in &report.assigned {
+        set_stereo_descriptor(mol, assignment.element, assignment.descriptor);
+    }
+}
+
+/// Moves to `unranked` every result that rests on the missing descriptor of
+/// an unranked element, until none does.
+fn withdraw_dependent_results(
+    mol: &Molecule,
+    options: CipAssignmentOptions,
+    report: &mut CipAssignmentReport,
+) {
+    let mut unranked = report
+        .unranked
+        .iter()
+        .filter_map(CipAssignmentFailure::element)
+        .collect::<HashSet<_>>();
+    if unranked.is_empty() {
+        return;
+    }
+    loop {
+        let dependent = (report.assigned.iter().map(CipAssignment::element))
+            .chain(
+                (report.skipped.iter())
+                    .filter(|skipped| skipped.reason == CipSkippedReason::NotStereogenic)
+                    .map(CipSkipped::element),
+            )
+            .filter(|&element| ranking_rests_on(mol, element, options, &unranked))
+            .collect::<HashSet<_>>();
+        if dependent.is_empty() {
+            break;
+        }
+        let stays = |element: StereoElementId| !dependent.contains(&element);
+        report.assigned.retain(|assigned| stays(assigned.element));
+        report.skipped.retain(|skipped| stays(skipped.element));
+        report.unranked.extend(
+            dependent
+                .iter()
+                .map(|&element| CipAssignmentFailure::UnresolvedPriority { element }),
+        );
+        unranked.extend(dependent);
+    }
+    report.unranked.sort_by_key(CipAssignmentFailure::element);
+}
+
+/// Ranks every stereo element, installing nothing.
+fn rank_elements(
+    mol: &Molecule,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, CipAssignmentError> {
     if let Err(error) = validate_represented_stereo(mol) {
@@ -57,8 +129,8 @@ pub(super) fn assign_cip_descriptors(
     let mut report = CipAssignmentReport {
         assigned: Vec::new(),
         skipped: Vec::new(),
+        unranked: Vec::new(),
     };
-    let mut issues = Vec::new();
 
     for (id, element) in mol.stereo_elements() {
         match assign_cip_element(mol, id, element, options) {
@@ -76,24 +148,16 @@ pub(super) fn assign_cip_descriptors(
                         element: id,
                         reason: CipSkippedReason::NotStereogenic,
                     }),
-                    Ok(false) => {
-                        issues.push(CipAssignmentFailure::UnresolvedPriority { element: id })
-                    }
-                    Err(issue) => issues.push(issue),
+                    Ok(false) => report
+                        .unranked
+                        .push(CipAssignmentFailure::UnresolvedPriority { element: id }),
+                    Err(issue) => report.unranked.push(issue),
                 }
             }
-            CipElementAssignment::Issue(issue) => issues.push(issue),
+            CipElementAssignment::Issue(issue) => report.unranked.push(issue),
         }
     }
-    if issues.is_empty() {
-        mol.replace_cip_perception(Some(CipPerception::default()));
-        for assignment in &report.assigned {
-            set_stereo_descriptor(mol, assignment.element, assignment.descriptor);
-        }
-        Ok(report)
-    } else {
-        Err(CipAssignmentError { failures: issues })
-    }
+    Ok(report)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

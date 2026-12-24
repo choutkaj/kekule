@@ -1,4 +1,4 @@
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::{AromaticityModel, AtomId, BondOrder, ValenceModel};
 use crate::perception::{
     aromaticity as aromaticity_api,

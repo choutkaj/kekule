@@ -1,5 +1,5 @@
 use crate::algorithms::aromaticity::*;
-use crate::diagnostics::Resource;
+use crate::failure::Resource;
 
 fn neighbors_for_edges(size: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let mut neighbors = vec![Vec::new(); size];

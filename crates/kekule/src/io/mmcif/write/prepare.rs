@@ -6,13 +6,14 @@ use super::implied::{
     mark_implied, residue_key, unstated_disulfides, ComponentTable, Implications, ReadBlock,
 };
 use super::one_based_serial;
-use super::{fail, invalid_structure, MmcifSharedCategory, MmcifWriteErrorKind, MmcifWriteOptions};
-use crate::components::ComponentLibrary;
+use super::{fail, invalid_structure, MmcifWriteOptions};
+use crate::ccd::{structure_element_symbol, ComponentLibrary};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, FormatError};
-use crate::io::element_symbol::structure_element_symbol;
+use crate::diagnostics::{
+    MmcifSharedCategory, MmcifWriteErrorKind, UnrepresentablePolicy, WriteOmission,
+};
 use crate::io::macromolecular::connectivity::{dictionary_template, link_sides};
-use crate::io::{UnrepresentablePolicy, WriteOmission};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondOrder, ImplicitHydrogens};
 use crate::structure::placement::ResidueNames;
@@ -86,7 +87,7 @@ pub(super) struct PreparedModel {
     pub(super) component_tables: Vec<ComponentTable>,
     /// What the rows leave out, in report order: fixed implicit-hydrogen
     /// counts; the chemistry [`MmcifWriteOptions::chemistry`] omits;
-    /// interpretation-report coordination records that no longer match the
+    /// the provenance's coordination records that no longer match the
     /// structure; and dative bonds between residues, stated as `metalc` rows
     /// that readers record as coordination rather than bonds. Kinds with a
     /// zero count are listed too, and recording drops them.
@@ -200,7 +201,7 @@ pub(super) fn prepare_model(
                 .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    // A sequence continues past the last modelled residue where the report
+    // A sequence continues past the last modelled residue where the provenance
     // says so, or where its linking atom has a gap's fixed hydrogens.
     let mut lengths = sequence_lengths(&atoms, &entities, &known);
     let read_block = |lengths: &BTreeMap<String, i32>| {
@@ -241,6 +242,7 @@ pub(super) fn prepare_model(
         tables: component_tables,
         missing,
         unstated_links,
+        misordered_links,
     } = mark_implied(
         &block,
         &atoms,
@@ -256,6 +258,26 @@ pub(super) fn prepare_model(
             }));
         }
     }
+    if let Some(&index) = misordered_links.first() {
+        if options.chemistry == UnrepresentablePolicy::Fail {
+            let ConnectionRow {
+                left, right, order, ..
+            } = connections[index];
+            let bond = structure
+                .topology()
+                .bonds()
+                .find(|bond| {
+                    let [a, b] = bond.atoms().map(|atom| atom.id());
+                    [a, b] == [left, right]
+                })
+                .ok_or_else(|| invalid_structure(format!("No bond joins {left} and {right}.")))?;
+            return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
+                bond: bond.id(),
+                order,
+            }));
+        }
+    }
+    omitted.bonds += misordered_links.len();
     // No row keeps apart atoms that readers bond from their distance.
     let inferred = unstated_links
         .into_iter()
@@ -284,12 +306,7 @@ pub(super) fn prepare_model(
             .atom(row.atom)
             .map(|atom| atom.atom().hydrogens)
             .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))?;
-        if hydrogens == ImplicitHydrogens::default()
-            || fixed
-                .get(&index)
-                .map(|&count| ImplicitHydrogens::Fixed(count))
-                == Some(hydrogens)
-        {
+        if hydrogens == ImplicitHydrogens::default() || fixed.get(&index) == Some(&hydrogens) {
             continue;
         }
         if options.implicit_hydrogens == UnrepresentablePolicy::Fail {
@@ -326,7 +343,7 @@ pub(super) fn prepare_model(
                     != residue_key(&atoms[atom_indexes[&connection.right]])
         })
         .count();
-    // Coordination between residues is no bond; the report keeps it and the
+    // Coordination between residues is no bond; the provenance keeps it and the
     // block states it as `metalc`, which readers record the same way.
     connections.extend(coordination.into_iter().map(|[left, right]| ConnectionRow {
         left,
@@ -828,7 +845,7 @@ fn opens_before(
 }
 
 /// The number of monomers of each polymer entity's sequence, by entity ID:
-/// its last numbered residue's, or the report's last monomer's.
+/// its last numbered residue's, or the provenance's last monomer's.
 fn sequence_lengths(
     rows: &[AtomRow],
     entities: &[EntityRow],
@@ -860,7 +877,7 @@ fn sequence_lengths(
 /// sequence continues past it.
 fn open_after(
     rows: &[AtomRow],
-    fixed: &BTreeMap<usize, u8>,
+    fixed: &BTreeMap<usize, ImplicitHydrogens>,
     structure: StructureView<'_>,
     library: Option<&ComponentLibrary>,
     lengths: &BTreeMap<String, i32>,
@@ -881,8 +898,9 @@ fn open_after(
                 return false;
             }
             topology.atom(row.atom).is_some_and(|atom| {
-                matches!(atom.atom().hydrogens, ImplicitHydrogens::Fixed(count)
-                    if fixed.get(index) != Some(&count))
+                let hydrogens = atom.atom().hydrogens;
+                matches!(hydrogens, ImplicitHydrogens::Fixed(_))
+                    && fixed.get(index) != Some(&hydrogens)
             })
         })
         .map(|(_, row)| row.entity_id.clone())
@@ -890,7 +908,7 @@ fn open_after(
 }
 
 /// Each polymer entity's monomers: the modelled residue at each number, the
-/// report's monomer where none is modelled, and `UNK` where neither is
+/// provenance's monomer where none is modelled, and `UNK` where neither is
 /// known.
 fn entity_sequences(
     rows: &[AtomRow],

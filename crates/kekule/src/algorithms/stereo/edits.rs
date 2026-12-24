@@ -322,10 +322,10 @@ fn foci_within_valence(mol: &Molecule, element: &StereoElement) -> bool {
         let Some(value) = mol.atom(atom) else {
             return false;
         };
-        let Some(allowed) = crate::algorithms::allowed_valences(value) else {
+        let Some(allowed) = crate::molecule::valence_model::allowed_valences(value) else {
             return true;
         };
-        let valence = crate::algorithms::explicit_valence(mol, atom)
+        let valence = crate::molecule::valence_model::explicit_valence(mol, atom)
             + implicit_hydrogens(mol, atom).unwrap_or(0);
         value.radical.is_some()
             || allowed
@@ -433,7 +433,7 @@ fn implicit_hydrogens(mol: &Molecule, atom: AtomId) -> Option<usize> {
         Some(match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => usize::from(count),
             ImplicitHydrogens::Inferred => usize::from(
-                crate::algorithms::rdkit_inferred_hydrogen_count(mol, atom, value),
+                crate::molecule::valence_model::rdkit_inferred_hydrogen_count(mol, atom, value),
             ),
         })
     })

@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::diagnostics::{Cancellation, Cancelled, LimitExceeded, Resource};
-use crate::math::{bounding_box, Point3, PointGrid};
+use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
 use crate::topology::{
     ChainId, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueId, ResidueLabels, Topology,
@@ -1477,22 +1477,14 @@ fn bulge_joins(residues: &[BackboneResidue], first: &Bridge, second: &Bridge) ->
 /// the order of their first ladder, and ladders in sheet order, each sheet's
 /// ladders in order.
 fn assign_sheets(bridges: &mut [Bridge], residue_count: usize) {
-    fn root(parents: &mut [usize], mut ladder: usize) -> usize {
-        while parents[ladder] != ladder {
-            parents[ladder] = parents[parents[ladder]];
-            ladder = parents[ladder];
-        }
-        ladder
-    }
-    let mut parents = (0..bridges.len()).collect::<Vec<_>>();
+    let mut joined = DisjointSets::new(bridges.len());
     let mut owner = vec![None; residue_count];
     for (ladder, bridge) in bridges.iter().enumerate() {
         for &residue in bridge.i.iter().chain(&bridge.j) {
             match owner[residue] {
                 None => owner[residue] = Some(ladder),
                 Some(other) => {
-                    let (left, right) = (root(&mut parents, ladder), root(&mut parents, other));
-                    parents[left.max(right)] = left.min(right);
+                    joined.union(ladder, other);
                 }
             }
         }
@@ -1500,7 +1492,7 @@ fn assign_sheets(bridges: &mut [Bridge], residue_count: usize) {
     let mut sheets = Vec::<Vec<usize>>::new();
     let mut sheet_of = vec![usize::MAX; bridges.len()];
     for ladder in 0..bridges.len() {
-        let first = root(&mut parents, ladder);
+        let first = joined.find(ladder);
         if sheet_of[first] == usize::MAX {
             sheet_of[first] = sheets.len();
             sheets.push(Vec::new());

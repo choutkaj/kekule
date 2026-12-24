@@ -17,7 +17,7 @@ use crate::molecule::{
 use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
 use crate::sdf::{SdfParseOptions, SdfRecordInterpretation};
 use crate::smiles::SmilesInterpretationReport;
-use crate::structure::{Positions, Structure, StructureSet};
+use crate::structure::{Positions, Structure};
 use crate::{molfile, sdf, smiles as smiles_api};
 
 /// The typed detail of a failed format operation.
@@ -25,28 +25,6 @@ pub(crate) fn error_detail<T>(
     result: Result<T, crate::diagnostics::FormatError>,
 ) -> Option<crate::diagnostics::FormatErrorDetail> {
     result.err()?.detail().cloned()
-}
-
-/// Each geometry of `set` as its atoms in topology order: the element symbol
-/// and the position in Å, rounded to 1e-9 Å so that coordinates read from
-/// text compare equal to their decimal literals.
-pub(crate) fn geometry_atoms(set: &StructureSet) -> Vec<Vec<(&'static str, [f64; 3])>> {
-    let angstroms = |nanometers: f64| (nanometers * 1.0e10).round() / 1.0e9;
-    set.iter()
-        .map(|geometry| {
-            geometry
-                .as_structure_view()
-                .atoms()
-                .map(|atom| {
-                    let position = atom.position().into_value();
-                    (
-                        atom.element.symbol(),
-                        [position.x, position.y, position.z].map(angstroms),
-                    )
-                })
-                .collect()
-        })
-        .collect()
 }
 
 /// The messages of `error` and its sources, joined by `: `.

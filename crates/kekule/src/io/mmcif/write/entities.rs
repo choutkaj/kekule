@@ -1,8 +1,8 @@
 //! Entity classification and source-provenance planning before row preparation.
 use super::one_based_serial;
-use super::{fail, invalid_structure, MmcifEntityClassifications, MmcifWriteErrorKind};
-use crate::diagnostics::{AtomField, FormatError};
-use crate::io::macromolecular::{EntityKind, StructureInterpretationReport};
+use super::{fail, invalid_structure, MmcifEntityClassifications};
+use crate::diagnostics::{AtomField, EntityKind, FormatError, MmcifWriteErrorKind};
+use crate::io::macromolecular::StructureProvenance;
 use crate::structure::StructureView;
 use crate::topology::{
     AtomSiteView, ChainView, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass,
@@ -80,13 +80,13 @@ pub(super) struct EntityPlan {
     pub(super) entities: Vec<EntityRow>,
     pub(super) asyms: Vec<AsymRow>,
     pub(super) atoms: BTreeMap<InstanceAtomId, AtomEntityAssignment>,
-    /// The report's metal coordination between residues, written as
+    /// The provenance's metal coordination between residues, written as
     /// `metalc` rows: the records that still match the structure.
     pub(super) coordination: Vec<[InstanceAtomId; 2]>,
-    /// The report's coordination records left out because they no longer
+    /// The provenance's coordination records left out because they no longer
     /// match the structure.
     pub(super) omitted_coordination: usize,
-    /// The report's polymer sequences by entity ID: each monomer's
+    /// The provenance's polymer sequences by entity ID: each monomer's
     /// component by its number.
     pub(super) sequences: BTreeMap<String, BTreeMap<i32, String>>,
 }
@@ -94,10 +94,10 @@ pub(super) struct EntityPlan {
 pub(super) fn multi_model_entity_plan(
     structure: StructureView<'_>,
     classifications: Option<&MmcifEntityClassifications>,
-    report: Option<&StructureInterpretationReport>,
+    provenance: Option<&StructureProvenance>,
 ) -> Result<EntityPlan, FormatError> {
-    if let Some(report) = report {
-        entity_plan_from_report(structure, report)
+    if let Some(provenance) = provenance {
+        entity_plan_from_provenance(structure, provenance)
     } else {
         let normalized = normalize_entity_classifications(
             structure,
@@ -109,25 +109,25 @@ pub(super) fn multi_model_entity_plan(
     }
 }
 
-pub(super) fn entity_plan_from_report(
+pub(super) fn entity_plan_from_provenance(
     structure: StructureView<'_>,
-    report: &StructureInterpretationReport,
+    provenance: &StructureProvenance,
 ) -> Result<EntityPlan, FormatError> {
-    if report
+    if provenance
         .instances()
         .iter()
         .all(|instance| instance.atoms().is_empty())
     {
         let classifications = normalize_entity_classifications(
             structure,
-            report
+            provenance
                 .instances()
                 .iter()
                 .map(|instance| (instance.instance(), instance.entity_kinds().to_vec())),
         )?;
         generic_entity_plan(structure, &classifications)
     } else {
-        report_entity_plan(structure, report)
+        source_entity_plan(structure, provenance)
     }
 }
 
@@ -400,16 +400,16 @@ pub(super) fn generic_entity_plan(
     })
 }
 
-fn report_entity_plan(
+fn source_entity_plan(
     structure: StructureView<'_>,
-    report: &StructureInterpretationReport,
+    source: &StructureProvenance,
 ) -> Result<EntityPlan, FormatError> {
     let mut asym_ids = AsymIds::new(structure);
     let mut author_ids = AuthorIds::new(structure);
     let mut seen_instances = BTreeSet::new();
     let mut provenance = BTreeMap::new();
     let mut reserved_entity_ids = BTreeSet::new();
-    for instance in report.instances() {
+    for instance in source.instances() {
         if structure.topology().instance(instance.instance()).is_none() {
             return Err(fail(MmcifWriteErrorKind::UnknownClassifiedMolecule(
                 instance.instance(),
@@ -449,7 +449,7 @@ fn report_entity_plan(
                 .collect::<Vec<_>>();
             // Atoms an edit added have no provenance. A residue of such
             // atoms alone takes the kind the structure gives it, as without
-            // a report; another takes its source atoms' kind and entity.
+            // provenance; another takes its source atoms' kind and entity.
             if source_atoms.is_empty() {
                 let role = roles[&residue.id()];
                 let kind = canonical_residue_kind(structure, chain, residue, sites, role)?;
@@ -530,8 +530,8 @@ fn report_entity_plan(
         })?;
         let label = asym_ids.chain(chain.label_id());
         let author = author_ids.chain(chain, &label);
-        // The report's sequence of the polymer on this chain.
-        let sequence = report
+        // The source's sequence of the polymer on this chain.
+        let sequence = source
             .polymer_entities()
             .iter()
             .find(|entity| {
@@ -633,7 +633,7 @@ fn report_entity_plan(
     }
 
     // Molecules an edit added outside the hierarchy are written as without
-    // a report.
+    // provenance.
     for (id, molecule_atoms) in unplaced_molecules(structure, &atoms)? {
         if let Some(&atom) = molecule_atoms
             .iter()
@@ -665,7 +665,7 @@ fn report_entity_plan(
         }
     }
 
-    let coordination = report.coordination_in(structure.topology());
+    let coordination = source.coordination_in(structure.topology());
 
     Ok(EntityPlan {
         entities,
@@ -1264,7 +1264,7 @@ fn molecule_asym_id(id: MoleculeInstanceId, reserved: &mut BTreeSet<String>) -> 
 }
 
 /// The entity kind of a residue from its molecules' canonical classes, as a
-/// write without a report gives it.
+/// write without provenance gives it.
 fn canonical_residue_kind(
     structure: StructureView<'_>,
     chain: ChainView<'_>,

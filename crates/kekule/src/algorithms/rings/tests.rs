@@ -1,5 +1,5 @@
 use super::*;
-use crate::diagnostics::{Cancellation, Cancelled, LimitExceeded, Resource};
+use crate::failure::{Cancellation, Cancelled, LimitExceeded, Resource};
 
 // Independent small-graph oracle: enumerate edge subsets, then recognize a
 // simple cycle by connectedness and degree two. No production ring search,

@@ -31,7 +31,7 @@ Writers make the same choice for each residue they leave to its template,
 with the component library readers use (`components` of the write
 options). The mmCIF writer states the bonds of a residue that readers would
 protonate otherwise. PDB states coordination only as `LINK` records from the
-interpretation report, so a residue whose variant depends on unstated
+source's provenance, so a residue whose variant depends on unstated
 coordination fails to write (`DictionaryBondConflict`) unless omitted.
 
 ## Residues with hydrogens
@@ -147,13 +147,13 @@ by one offset where every segment has a number, else in order. A cap at
 either end of the chain that the sequence does not list, as `ACE` or
 `NME`, takes the place next to the residue it caps. Each polymer residue
 takes its place in the sequence as its label sequence number, and each such
-chain is a polymer entity of the report, whose monomers are the `SEQRES`
+chain is a polymer entity of the provenance, whose monomers are the `SEQRES`
 names. A sequence that places no residues is reported
 (`SequenceNotPlaced`), and its chain's residues keep their record order.
 
 The PDB writer writes `SEQRES` for a chain whose sequence has residues the
 model lacks or that a chain break opens inside, with the residues' names
-where the report's entity gives them and `UNK` elsewhere. A letter that
+where the provenance's entity gives them and `UNK` elsewhere. A letter that
 several chains share gets none, since readers would join their sequences. It writes
 sequenced residues as `ATOM` records, also one a chain break leaves a
 molecule of its own. Each hierarchy chain holding amino acids or

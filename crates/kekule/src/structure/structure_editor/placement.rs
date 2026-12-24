@@ -1,11 +1,11 @@
 //! Builder placement on a structure draft; see [`crate::structure::placement`].
 use super::{checked_point, StructureEditor};
-use crate::algorithms::rdkit_hydrogens_at_valence;
 use crate::algorithms::{
     AddHydrogensOptions, AddHydrogensScope, AddedHydrogenOrigin, RetainedHydrogenReason,
 };
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::math::{Point3, Vector3};
+use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{Atom, AtomId, BondOrder, Element};
 use crate::structure::placement::{
     builder_max_valence, fragment_names, free_sites, ideal_bond_length, name_prefix,

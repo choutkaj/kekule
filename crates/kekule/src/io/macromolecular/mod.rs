@@ -9,13 +9,14 @@ mod connections;
 pub(super) mod connectivity;
 pub(super) mod disulfides;
 mod follow_edit;
-pub(crate) use connections::is_metal;
+use crate::algorithms::is_metal;
 mod mmcif;
 pub(super) mod pdb;
 mod sequences;
 mod structure_set;
 mod types;
 
+use crate::cif::structure_error;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
@@ -30,15 +31,15 @@ use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
 use connections::{
     resolve_connections, ConnectionRecord, DeclaredConnection, InstanceUnion, ResolvedConnections,
 };
-use connectivity::ConnectivityCatalog;
+use connectivity::{inference::unobserved_hydrogens, ConnectivityCatalog};
 
 pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
 };
 pub use assemblies::{
-    Assembly, AssemblyBond, AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOperation,
-    AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
+    Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
+    AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
@@ -53,13 +54,14 @@ pub use sequences::{
     EntityMonomer, PolymerEntity, PolymerEntityInstance, PolymerType, SequencePosition,
     SequenceSource,
 };
-pub(in crate::io) use types::{poll, poll_every, structure_error, Signed};
+pub(in crate::io) use types::{poll, poll_every};
 pub use types::{
     AssemblyOmissionReason, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
-    EntityKind, EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField,
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField, SourcedStructure,
+    SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
+    StructureSetInterpretOptions, StructureSetInterpretation,
 };
 
 /// The cell PDB records for structures without a crystal lattice, such as
@@ -103,8 +105,8 @@ fn stated_cell(
 
 /// Everything interpretation reads from one source, an mmCIF data block or a
 /// PDB entry, typed once before any coordinate model or alternative is chosen.
-struct StructureSource {
-    /// The data block name or PDB entry code, for the report.
+struct SourceContent {
+    /// The data block name or PDB entry code.
     name: String,
     entity_definitions: usize,
     rows: Vec<AtomRow>,
@@ -116,6 +118,8 @@ struct StructureSource {
     catalog: ConnectivityCatalog,
     /// The periodic cell of every coordinate model, if the source has one.
     cell: Option<PeriodicCell>,
+    /// The space group whose asymmetric unit the coordinates are.
+    space_group: Option<String>,
     /// Issues found while reading the source.
     issues: Vec<StructureInterpretIssue>,
     /// The polymer entities the source states, not yet placed in a structure.
@@ -125,7 +129,7 @@ struct StructureSource {
 }
 
 fn interpret_source(
-    source: StructureSource,
+    source: SourceContent,
     options: &StructureInterpretOptions,
 ) -> Result<StructureInterpretation, FormatError> {
     let mut prepared = PreparedSource::new(
@@ -165,6 +169,7 @@ struct ModelRows {
 struct PreparedSource {
     models: BTreeMap<String, ModelRows>,
     model_sizes: Vec<(String, usize)>,
+    provenance: StructureProvenance,
     report: StructureInterpretationReport,
     polymer_order: BTreeMap<String, usize>,
     connections: Vec<ConnectionRecord>,
@@ -176,11 +181,11 @@ struct PreparedSource {
 
 impl PreparedSource {
     fn new(
-        source: StructureSource,
+        source: SourceContent,
         altloc_policy: &AltLocPolicy,
         cancellation: Option<Cancellation>,
     ) -> Result<Self, FormatError> {
-        let StructureSource {
+        let SourceContent {
             name,
             entity_definitions,
             rows,
@@ -189,15 +194,13 @@ impl PreparedSource {
             connections,
             catalog,
             cell,
+            space_group,
             issues,
             polymer_entities,
             assemblies,
         } = source;
         let mut report = StructureInterpretationReport {
-            block_name: name,
-            entity_definitions,
             issues,
-            assemblies,
             ..StructureInterpretationReport::default()
         };
         // Alternate-location validation still covers the complete source,
@@ -259,10 +262,18 @@ impl PreparedSource {
             .into_iter()
             .zip(model_rows)
             .collect::<BTreeMap<_, _>>();
-        report.coordinate_models = model_sizes.len();
+        let provenance = StructureProvenance {
+            block_name: name,
+            entity_definitions,
+            coordinate_models: model_sizes.len(),
+            space_group,
+            assemblies,
+            ..StructureProvenance::default()
+        };
         Ok(Self {
             models,
             model_sizes,
+            provenance,
             report,
             polymer_order,
             connections,
@@ -297,8 +308,9 @@ impl PreparedSource {
                 ),
             ));
         }
+        let mut provenance = self.provenance.clone();
+        provenance.selected_model = Some(model_id.to_owned());
         let mut report = self.report.clone();
-        report.selected_model = Some(model_id.to_owned());
         report
             .alternate_locations
             .retain(|choice| choice.residue.model_id == model_id);
@@ -317,7 +329,7 @@ impl PreparedSource {
         });
         for (ignored, count) in &self.model_sizes {
             if ignored != model_id {
-                report.ignored_coordinate_models.push(ignored.clone());
+                provenance.ignored_coordinate_models.push(ignored.clone());
                 report
                     .issues
                     .push(StructureInterpretIssue::CoordinateModelIgnored {
@@ -326,17 +338,8 @@ impl PreparedSource {
                     });
             }
         }
-        publish_structure(
-            &self.connections,
-            rows,
-            &self.polymer_order,
-            &self.catalog,
-            self.cell,
-            report,
-            self.cancellation.as_ref(),
-        )
-        .map(|mut interpretation| {
-            interpretation.report.polymer_entities = sequences::place_polymer_entities(
+        publish_structure(self, rows, provenance, report).map(|mut interpretation| {
+            interpretation.provenance.polymer_entities = sequences::place_polymer_entities(
                 &self.polymer_entities,
                 interpretation.structure.topology(),
             );
@@ -345,10 +348,9 @@ impl PreparedSource {
     }
 }
 
-/// Drops hydrogens whose occupancy is zero from residues whose heavy atoms
-/// have occupancy, as structures mark hydrogens they place but do not
-/// observe; they decide no protonation. A source whose occupancies are all
-/// zero states none, and keeps its hydrogens.
+/// Drops the hydrogens nobody observed ([`unobserved_hydrogens`]), which
+/// decide no protonation. A source whose occupancies are all zero states
+/// none, and keeps its hydrogens.
 fn omit_unobserved_hydrogens(
     rows: &[AtomRow],
     mut selected: Vec<(usize, usize)>,
@@ -362,18 +364,16 @@ fn omit_unobserved_hydrogens(
             row.comp_id.clone(),
         )
     };
-    let hydrogen = |row: &AtomRow| row.element.atomic_number() == 1;
-    let observed = selected
-        .iter()
-        .map(|&(position, _)| &rows[position])
-        .filter(|row| !hydrogen(row) && row.occupancy.is_some_and(|occupancy| occupancy > 0.0))
-        .map(residue)
-        .collect::<HashSet<_>>();
+    let unobserved = unobserved_hydrogens(selected.iter().map(|&(position, _)| {
+        let row = &rows[position];
+        let residue = (&row.asym_id, &row.residue_key, &row.comp_id);
+        (residue, row.element, row.occupancy)
+    }));
+    let mut unobserved = unobserved.into_iter();
     let mut omitted = BTreeMap::<_, (SourceResidueId, Vec<String>)>::new();
     selected.retain(|&(position, _)| {
         let row = &rows[position];
-        let unobserved =
-            hydrogen(row) && row.occupancy == Some(0.0) && observed.contains(&residue(row));
+        let unobserved = unobserved.next() == Some(true);
         if unobserved {
             omitted
                 .entry(residue(row))
@@ -409,20 +409,27 @@ fn omit_unobserved_hydrogens(
     selected
 }
 
+/// Builds the structure of one coordinate model's `rows`, which are taken
+/// out of `source`, and completes its provenance and report.
 fn publish_structure(
-    connections: &[ConnectionRecord],
+    source: &PreparedSource,
     rows: ModelRows,
-    polymer_asym_order: &BTreeMap<String, usize>,
-    catalog: &ConnectivityCatalog,
-    cell: Option<PeriodicCell>,
+    mut provenance: StructureProvenance,
     mut report: StructureInterpretationReport,
-    cancellation: Option<&Cancellation>,
 ) -> Result<StructureInterpretation, FormatError> {
+    let PreparedSource {
+        polymer_order: polymer_asym_order,
+        connections,
+        catalog,
+        cell,
+        ..
+    } = source;
+    let cancellation = source.cancellation.as_ref();
     let ModelRows {
         all: rows,
         selected,
     } = rows;
-    let selected_model = report
+    let selected_model = provenance
         .selected_model
         .as_deref()
         .expect("selected model is recorded")
@@ -514,21 +521,22 @@ fn publish_structure(
                 .add_instance(definition, &built.positions)
                 .map_err(graph_error)?;
             poll(cancellation)?;
-            let (provenance, atom_data) = built.provenance.qualify(id);
-            report.instances.push(provenance);
+            let (instance, bonds, atom_data) = built.provenance.qualify(id);
+            provenance.instances.push(instance);
+            report.bonds.extend(bonds);
             qualified_atom_data.extend(atom_data);
         }
     }
     poll(cancellation)?;
     if !coordination.is_empty() {
-        let atoms = report
+        let atoms = provenance
             .instances
             .iter()
             .flat_map(|instance| instance.atoms.iter())
             .filter(|atom| coordinated.contains_key(&atom.source_order))
             .map(|atom| (atom.source_order, atom.atom))
             .collect::<HashMap<_, _>>();
-        report.coordination = coordination
+        provenance.coordination = coordination
             .into_iter()
             .map(|record| CoordinationProvenance {
                 atoms: record.rows.map(|row| {
@@ -545,7 +553,7 @@ fn publish_structure(
     poll(cancellation)?;
     // Dense atom order follows the selected atom-site rows, so coordinate
     // files in this row order address the same atoms.
-    let mut rows = report
+    let mut rows = provenance
         .instances
         .iter()
         .flat_map(|instance| instance.atoms.iter())
@@ -557,11 +565,11 @@ fn publish_structure(
         .map_err(graph_error)?;
     poll(cancellation)?;
     *builder.topology_mut().hierarchy_mut() =
-        build_topology_hierarchy(&report.instances, polymer_asym_order, cancellation)?;
+        build_topology_hierarchy(&provenance.instances, polymer_asym_order, cancellation)?;
     poll(cancellation)?;
     let mut structure = builder.build().map_err(graph_error)?;
     poll(cancellation)?;
-    structure.geometry_mut().set_cell(cell);
+    structure.geometry_mut().set_cell(*cell);
     let mut occupancies = vec![None; structure.atom_count()];
     let mut b_factors = vec![None; structure.atom_count()];
     let b_factor_scale = SQUARE_ANGSTROM
@@ -589,8 +597,11 @@ fn publish_structure(
             SQUARE_NANOMETER,
         )))
         .map_err(graph_error)?;
-    report.count_instances();
-    Ok(StructureInterpretation { structure, report })
+    Ok(StructureInterpretation {
+        structure,
+        provenance,
+        report,
+    })
 }
 
 #[cfg(test)]

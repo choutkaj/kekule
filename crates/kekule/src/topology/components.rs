@@ -2,11 +2,11 @@
 use super::editor::fixed_counts::{bond_valence, settle};
 use super::TopologyBuilder;
 use crate::molecule::{
-    AtomId, BondId, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError,
-    MoleculePublicationError, SlotLiveness,
+    AtomId, BondId, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError, MoleculeProperties,
+    MoleculePublicationError, SlotLiveness, StereoCarrier, StereoElement, StereoElementKind,
+    StereoGroup,
 };
-use crate::properties::{MoleculeProperties, PropertyError};
-use crate::stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup};
+use crate::properties::PropertyError;
 use std::collections::{BTreeMap, VecDeque};
 
 pub(super) struct ComponentDefinition {
@@ -147,10 +147,11 @@ where
                     .push(target_element);
             }
         }
-        if members_by_component.len() > 1 && group.kind != crate::stereo::StereoGroupKind::Absolute
+        if members_by_component.len() > 1
+            && group.kind != crate::molecule::StereoGroupKind::Absolute
         {
             return Err(MoleculeError::InvalidStereoReference(
-                crate::stereo::StereoViolation::SplitCorrelatedStereoGroup { group: group_id },
+                crate::molecule::StereoViolation::SplitCorrelatedStereoGroup { group: group_id },
             )
             .into());
         }

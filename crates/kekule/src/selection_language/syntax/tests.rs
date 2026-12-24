@@ -9,7 +9,6 @@ use super::{
     distance_unit, lex, molecule_class, parse, residue_class, unit, TokenKind, KEYWORDS, UNITS,
 };
 use crate::selection_language::ast::{CompareOp, Literal, Node, NodeKind, ValueMatch};
-use crate::selection_language::print::{molecule_class_name, residue_class_name};
 use crate::selection_language::SelectParseOptions;
 use crate::topology::{MoleculeClass, ResidueClass};
 
@@ -81,10 +80,10 @@ fn classes(
 ) {
     let mut literal = |literal: &Literal| match literal {
         Literal::ResidueClass(class) => {
-            residues.insert(residue_class_name(*class));
+            residues.insert(class.name());
         }
         Literal::MoleculeClass(class) => {
-            molecules.insert(molecule_class_name(*class));
+            molecules.insert(class.name());
         }
         _ => {}
     };
@@ -234,20 +233,20 @@ fn the_corpus_uses_every_class_name_after_its_keyword() {
         classes(&parsed(expression).unwrap(), &mut residues, &mut molecules);
     }
     for class in residue_classes() {
-        assert_eq!(residue_class(residue_class_name(class)), Some(class));
+        assert_eq!(residue_class(class.name()), Some(class));
     }
     let missing = residue_classes()
         .into_iter()
-        .map(residue_class_name)
+        .map(ResidueClass::name)
         .filter(|name| !residues.contains(name))
         .collect();
     assert_none_missing("residue classes after resclass", missing);
     for class in molecule_classes() {
-        assert_eq!(molecule_class(molecule_class_name(class)), Some(class));
+        assert_eq!(molecule_class(class.name()), Some(class));
     }
     let missing = molecule_classes()
         .into_iter()
-        .map(molecule_class_name)
+        .map(MoleculeClass::name)
         .filter(|name| !molecules.contains(name))
         .collect();
     assert_none_missing("molecule classes after molclass", missing);

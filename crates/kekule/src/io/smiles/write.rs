@@ -1625,9 +1625,9 @@ pub(super) fn validate_smiles_bracket_radical(
         .hydrogens
         .represented_count()
         .saturating_add(inferred_hydrogens);
-    let electrons = crate::algorithms::rdkit_bracket_radical_electrons(
+    let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
         atom,
-        crate::algorithms::explicit_valence(mol, atom_id),
+        crate::molecule::valence_model::explicit_valence(mol, atom_id),
         mol.incident_bonds(atom_id)
             .expect("the writer visits live atoms")
             .count(),

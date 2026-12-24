@@ -1,6 +1,7 @@
 use super::*;
-use crate::diagnostics::{LimitExceeded, Resource};
+use crate::failure::{LimitExceeded, Resource};
 use std::borrow::Cow;
+use std::fmt;
 
 /// Bounds for exact graph-symmetry searches used by stereo perception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +124,7 @@ impl std::error::Error for StereoSearchError {
 /// `mol` with the default profile's valence, rings and aromaticity: itself
 /// when they are installed at this Kekule's revisions, otherwise a perceived
 /// copy.
-pub(super) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearchError> {
+pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearchError> {
     let perception = mol.perception();
     if crate::algorithms::has_default_valence(perception)
         && crate::algorithms::has_default_aromaticity(perception)

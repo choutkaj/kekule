@@ -215,7 +215,9 @@ changes.
 valence. Explicit/implicit conversion
 preserves composition and stereo. CIP assignment is transactional, respects
 represented stereo, and reports unsupported or exhausted ranking rather than
-treating unfinished work as a tie.
+treating unfinished work as a tie. A separate function installs the
+descriptors that can be ranked and reports the elements that cannot; no
+descriptor it installs rests on the unknown one of an unranked element.
 
 Perception runs once per reusable definition and publishes atomically: a
 definition whose installed default perception is unchanged since perception
@@ -291,7 +293,7 @@ one; a chain's sequence joins the codes of the monomers it holds. The
 alignment of two chain sequences is a result object; the chains' polymer kind
 chooses its scoring. The sequence
 a file states for a polymer entity, including unobserved monomers, is format
-metadata owned by the interpretation report. See
+metadata owned by the structure's provenance. See
 [sequences](crates/kekule/src/sequence.rs),
 [sequence alignment](crates/kekule/src/sequence/alignment.rs),
 [hierarchy](crates/kekule/src/topology/hierarchy.rs), and
@@ -502,7 +504,9 @@ moves its cell with its coordinates, origin included, so every atom keeps its
 fractional coordinates; selection edits keep the cell. Prepared
 distance, angle, and dihedral edits bind references and moving selections to a
 layout, never to cached coordinates, and perform no ring closure, relaxation,
-or periodic imaging. See
+or periodic imaging. Making molecules whole across the periodic boundary is
+an explicit edit of a structure (`Structure::make_molecules_whole`), and the
+periodic operations of `traj` run its kernel on many geometries. See
 [positions](crates/kekule/src/structure/positions.rs),
 [structures](crates/kekule/src/structure/owned.rs),
 [measurements](crates/kekule/src/structure/measure.rs), and the
@@ -930,7 +934,8 @@ stay generic data trees.
 Interpretation takes a document, explicit options, and optional context —
 external resources a format needs but does not carry, such as component
 templates. It constructs represented chemistry, hierarchy, classification, and
-available geometry once into the richest canonical owner plus a report; it
+available geometry once into the richest canonical owner plus a report, and for
+macromolecular formats the source's provenance; it
 does not run general perception, standardization, or tautomerization.
 Macromolecular residues take the protonation their hydrogens, links, metal
 coordination, and stated charges support. Residues without hydrogens take
@@ -1032,13 +1037,13 @@ no bond joins them. A covalent link to another residue takes the place of as man
 hydrogens as its order, as a disulfide replaces cysteine's `HG`, so it
 charges no atom.
 Metal coordination between residues is not a bond: the
-report keeps it as connection metadata, which writers state again for the
+provenance keeps it as connection metadata, which writers state again for the
 atoms that carry its partners' identity: chain, residue identifiers and
 occurrence among the chain's residues that share them, and atom names, with
 the recorded atom ID deciding between equals.
-`StructureInterpretationReport::follow_edit` re-keys a report through an
+`StructureProvenance::follow_edit` re-keys provenance through an
 edit's correspondence, so renamed chains and residues keep it, and
-`follow_append` re-keys an appended structure's report. Coordination
+`follow_append` re-keys an appended structure's provenance. Coordination
 within one residue is a dative bond, so a metal complex that is one component
 stays one molecule.
 A record that states a bond without its type, such as PDB `CONECT`, states
@@ -1076,11 +1081,20 @@ all its heavy atoms, the dictionary template under CHARMM atom names, as for iso
 with the dictionary's hydrogens and charges; else the AMBER, else the
 CHARMM, template of that name, as AMBER `CYX` names a cysteine in a
 disulfide. The report says so. Writers state the bonds a reader cannot
-derive by these same rules. See
-[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs)
+derive by these same rules: reader and writers call one set of functions over
+the atoms and bonds a source shows, and no writer repeats a rule. See
+[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs),
+[what readers infer](crates/kekule/src/io/macromolecular/connectivity/inference.rs),
 and [structure interpretation](crates/kekule/src/io/macromolecular/mod.rs).
 
 Interpretations own format reports, metadata, and source correspondence.
+A structure interpretation keeps two records apart. `StructureProvenance` is
+what the source states and the canonical owner does not hold: source
+identifiers, metal coordination, polymer entities, and assemblies. It is data
+of the structure: it follows edits, writers state it again, and native files
+store it. `StructureInterpretationReport` is how one reading went: issues,
+choices, and the evidence of each bond. It describes that reading only, so it
+follows no edit and is never stored.
 Borrowed projections reuse canonical owners; consuming projections explicitly
 discard richer information. Document-level reports borrow record reports
 instead of duplicating them. Format-specific constructors and save methods do
@@ -1137,7 +1151,7 @@ the owners' boundaries.
 
 Exact persistence is the `native` format module, the one owner of Kekule's
 binary encoding of molecules, topologies, structures, structure sets,
-weights, clusterings, and interpretation reports. It stores each owner's
+weights, clusterings, and structure provenance. It stores each owner's
 authoritative state. A file is a header and tagged chunks: an unknown
 ancillary chunk is skipped, an unknown critical chunk is refused as written by
 a newer Kekule, and every chunk's fields are append-only. Perception sections
@@ -1162,7 +1176,7 @@ identity. Its residues that store equal labels share one row of them, as do
 its sites. Decoding is bounded before allocation and never trusts the input.
 
 The format has one version, which changes only for a break of the container.
-Additions (chunks, trailing fields, property types, issue kinds, codes) need
+Additions (chunks, trailing fields, property types, codes) need
 no new version, and a break of one chunk gets a new tag with its own decoder
 for the old one. An older reader assumes the default of a trailing field it
 does not know, so a trailing field holds only data whose default it may
@@ -1202,7 +1216,9 @@ lists. Its implementation, entry-point functions included, lives in private
 child or sibling modules named for what they hold. Format implementations live
 in the private `io` module, one directory per format holding its parser,
 document types, interpretation, writer, and entry points; plumbing shared by
-several formats stays at the `io` level.
+several formats stays at the `io` level. CIF syntax (`cif`) and the chemical
+component dictionary (`ccd`) are modules of their own, because `structure` and
+`sequence` read component templates.
 
 The public modules of `kekule`, by domain:
 
@@ -1215,6 +1231,33 @@ The public modules of `kekule`, by domain:
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
+
+The top-level modules, private ones included, form layers, and a module uses
+only layers below its own. From the bottom:
+
+1. Foundations: `units`, `math`, `properties`, `parallel`, and the private
+   `failure` (payloads and wording that errors of every area share), `draft`,
+   `fixed_u32_id` and `named_enum`.
+2. `molecule`, then what is derived from one molecule: `algorithms`, `query`,
+   `perception`, `hydrogens`, `descriptors`; then `topology`.
+3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
+4. `sequence` and `structure`, then what analyzes them: `stereo` (which infers
+   from coordinates), `alignment`, `statistics`, `clustering`, `charges`,
+   `dssp`, `interactions`, `select`.
+5. `io`, and above it the format modules, `build`, `traj` and `prelude`.
+
+The `module_layers` test holds the exact list and names the file and line of a
+reference that points up or sideways. When it fails, move the item to the
+module that owns it; do not add a re-export or raise a module. An inherent
+method may be implemented in a higher module than its type: `molecule` defines
+`MoleculeEditor`, and `algorithms` implements its `finish`, which checks stereo
+by perceiving it. The test reads paths, not method calls, so code below such a
+method must not call it.
+
+A public path can lie above the implementation: `molecule` implements the
+represented stereo that `stereo` publishes, and `diagnostics` every term
+`FormatError` names, such as `mmcif::MmcifWriteErrorKind`, which the format
+modules publish.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
@@ -1247,6 +1290,14 @@ crate has no optional features.
   taking a dense index is named `*_at` when a twin takes the semantic ID
   (`atom` and `atom_at`). Frame indices are `usize`; `u64` is used only for
   byte offsets. Identifiers display in one style.
+
+- **Enum names.** A data-less enum whose values applications show or store
+  gets its texts from `named_enum!`: `ALL`, a `name()` that `Display` writes,
+  and a `FromStr` that reads exactly the name and fails with
+  `diagnostics::UnknownName`. Released names do not change. They are the
+  field's own notation (`seqCis`, `sp2`, `XTC`), the selection language's word
+  where it has one, or else lowercase words. Enums only a program chooses,
+  such as policies, have none.
 
 ### Entry points
 
@@ -1411,10 +1462,11 @@ The integration tests of `kekule` build one binary per public domain of the
 table above: `tests/<domain>/main.rs` (`foundations`, `chemistry`, `queries`,
 `systems`, `analysis`, `formats`, `traj`) with one file per topic, sharing
 `tests/support/`. Two binaries stand apart: `invariants`, which checks
-cross-domain invariants over the external corpus, and `reading_threads`, whose
-counting global allocator must not see other tests' allocations. A test that
-needs only the public API is an integration test; a unit test is for behaviour
-that needs crate internals. A topic can therefore have tests in both trees.
+cross-domain invariants over the external corpus and the module layers, and
+`reading_threads`, whose counting global allocator must not see other tests'
+allocations. A test that needs only the public API is an integration test; a
+unit test is for behaviour that needs crate internals. A topic can therefore
+have tests in both trees.
 
 ### Companion packages
 
@@ -1431,7 +1483,10 @@ configuration, and lookup data. `NaglModel` charges one explicit-hydrogen
 molecule at a time on a private prepared copy, never mutating the input, and
 is a `kekule::charges::ChargeModel` that charges each definition of a topology
 once. The crate owns that preparation, `prepare_molecule`, and
-`kekule-openff` parameterizes the same copy rather than keeping its own. The
+`kekule-openff` parameterizes the same copy rather than keeping its own. Its
+charge separation of pentavalent nitrogen and phosphorus is
+`MoleculeEditor::normalize_pnictogens`, which `kekule-uff` shares; each crate
+states whether a nitrogen is separated twice, as RDKit does. The
 converted Ash model ships as data in the separate `kekule-openff-ash` crate,
 behind the default `ash` feature, so it works without external files while
 this crate stays within the crates.io size limit. Every failure is one typed error with a stable kind and every atom it

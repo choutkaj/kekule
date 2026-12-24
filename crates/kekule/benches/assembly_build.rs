@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("| assembly | copies | atoms | build min ms | build median ms |");
     println!("|---|---:|---:|---:|---:|");
     let milliseconds = |time: Duration| time.as_secs_f64() * 1e3;
-    for assembly in interpretation.report().assemblies() {
+    for assembly in interpretation.provenance().assemblies() {
         let copies: usize = assembly
             .generators()
             .iter()

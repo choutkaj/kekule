@@ -1,7 +1,7 @@
-use crate::diagnostics::{LimitExceeded, UnknownHydrogenCount};
+use crate::failure::LimitExceeded;
+use crate::molecule::{StereoViolation, UnknownHydrogenCount};
 use std::fmt;
 
-use crate::algorithms::StereoViolation;
 use crate::molecule::*;
 
 mod ranking;
@@ -116,12 +116,14 @@ impl Default for CipAssignmentOptions {
     }
 }
 
-/// The outcome of a successful [`assign_cip_descriptors`] call: every stereo
-/// element of the molecule is either assigned or skipped.
+/// The outcome of [`assign_cip_descriptors`] or
+/// [`assign_rankable_cip_descriptors`]: every stereo element of the molecule
+/// is assigned, skipped, or unranked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipAssignmentReport {
     pub(crate) assigned: Vec<CipAssignment>,
     pub(crate) skipped: Vec<CipSkipped>,
+    pub(crate) unranked: Vec<CipAssignmentFailure>,
 }
 
 impl CipAssignmentReport {
@@ -130,9 +132,18 @@ impl CipAssignmentReport {
         &self.assigned
     }
 
-    /// The stereo elements left without a descriptor, in stereo element order.
+    /// The stereo elements that have no descriptor to assign, in stereo
+    /// element order.
     pub fn skipped(&self) -> &[CipSkipped] {
         &self.skipped
+    }
+
+    /// Why each stereo element that could not be ranked was not, in stereo
+    /// element order; [`CipAssignmentFailure::element`] names the element.
+    /// Whether it has a descriptor is unknown. Always empty from
+    /// [`assign_cip_descriptors`], which fails instead.
+    pub fn unranked(&self) -> &[CipAssignmentFailure] {
+        &self.unranked
     }
 }
 
@@ -174,8 +185,7 @@ impl CipAssignment {
     }
 }
 
-/// A stereo element that [`assign_cip_descriptors`] left without a
-/// descriptor, and why.
+/// A stereo element that has no CIP descriptor to assign, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CipSkipped {
     pub(crate) element: StereoElementId,
@@ -231,6 +241,19 @@ pub enum CipAssignmentFailure {
     UnknownHydrogenCount(UnknownHydrogenCount),
 }
 
+impl CipAssignmentFailure {
+    /// The stereo element that could not be ranked; `None` for a failure of
+    /// the whole molecule, invalid stereo or an unknown hydrogen count.
+    pub const fn element(&self) -> Option<StereoElementId> {
+        match self {
+            Self::UnresolvedPriority { element } | Self::LimitExceeded { element, .. } => {
+                Some(*element)
+            }
+            Self::InvalidStereo { .. } | Self::UnknownHydrogenCount(_) => None,
+        }
+    }
+}
+
 impl fmt::Display for CipAssignmentFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -266,7 +289,8 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// `options` bounds the expansion. Exceeding a bound returns an issue and
 /// preserves the previous perception; no label is inferred from a truncated
-/// tie.
+/// tie. [`assign_rankable_cip_descriptors`] installs the other descriptors
+/// instead.
 ///
 /// # Errors
 ///
@@ -282,6 +306,53 @@ pub fn assign_cip_descriptors(
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, CipAssignmentError> {
     ranking::assign_cip_descriptors(mol, options)
+}
+
+/// Assigns the CIP descriptors that can be ranked, and reports the stereo
+/// elements that cannot.
+///
+/// As [`assign_cip_descriptors`], except that an element whose ligands could
+/// not be ordered within `options` does not fail the molecule:
+/// [`CipAssignmentReport::unranked`] gives the element and the reason, and the
+/// others get their descriptors. Every descriptor installed is the one
+/// [`assign_cip_descriptors`] gives under bounds that suffice for the whole
+/// molecule: an element whose ranking rests on the unknown descriptor of an
+/// unranked one is reported as
+/// [`CipAssignmentFailure::UnresolvedPriority`] itself.
+///
+/// The installed [`CipPerception`] does not list the unranked elements, so
+/// keep the report to tell them from nonstereogenic ones.
+///
+/// ```
+/// use kekule::smiles;
+/// use kekule::stereo::cip::{self, CipAssignmentOptions};
+///
+/// // The chains of the second center first differ at their third carbons.
+/// let mut molecule = smiles::to_molecules("F[C@H](Cl)CC[C@H](O)CCCF")?.remove(0);
+/// molecule.perceive()?;
+/// let shallow = CipAssignmentOptions::default().with_max_depth(1);
+/// assert!(cip::assign_cip_descriptors(&mut molecule, shallow).is_err());
+///
+/// let report = cip::assign_rankable_cip_descriptors(&mut molecule, shallow)?;
+/// assert_eq!(report.assigned().len(), 1);
+/// for failure in report.unranked() {
+///     println!("{failure}");
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`CipAssignmentError`] for a molecule no element of which can be ranked
+/// soundly; nothing is installed. Its issues are
+/// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
+/// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
+/// with an unknown implicit hydrogen count.
+pub fn assign_rankable_cip_descriptors(
+    mol: &mut Molecule,
+    options: CipAssignmentOptions,
+) -> Result<CipAssignmentReport, CipAssignmentError> {
+    ranking::assign_rankable_cip_descriptors(mol, options)
 }
 
 #[cfg(test)]

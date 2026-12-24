@@ -29,15 +29,17 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod disjoint_sets;
 mod grid;
 mod periodic;
+pub(crate) use disjoint_sets::DisjointSets;
 pub(crate) use grid::{bounding_box, Cell, CellHasher, PointGrid};
 pub use periodic::{Lattice, MAX_LATTICE_IMAGES};
 
 use std::fmt;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-use crate::diagnostics::LimitExceeded;
+use crate::failure::LimitExceeded;
 use crate::units::{
     Quantity, ScaleValue, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT, CUBIC_NANOMETER, DEGREE,
 };
@@ -288,6 +290,20 @@ impl Matrix3 {
             self.transform_vector(b),
             self.transform_vector(c),
         )
+    }
+
+    /// The rotation nearest this matrix, which is a proper rotation to within
+    /// 1e-3 per entry: its orthogonal polar factor, by Newton-Schulz steps
+    /// X <- X(3I - XᵀX)/2. Four steps take such a matrix to machine
+    /// precision, and an exactly orthonormal one stays exactly as it is.
+    pub(crate) fn nearest_rotation(mut self) -> Self {
+        let identity = Self::identity().columns;
+        for _ in 0..4 {
+            let gram = self.transpose().multiply(self).columns;
+            let [a, b, c] = [0, 1, 2].map(|i| (identity[i] * 3.0 - gram[i]) / 2.0);
+            self = self.multiply(Self::from_columns(a, b, c));
+        }
+        self
     }
 }
 
@@ -568,7 +584,38 @@ pub struct CellParameters {
     pub angles: Quantity<[f64; 3]>,
 }
 
-/// A validated rotation and translation.
+/// A validated rotation and translation: a point is rotated about the
+/// origin, then translated.
+///
+/// [`Self::compose`] joins two transforms into one, and [`Self::inverse`]
+/// undoes one:
+///
+/// ```
+/// use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
+/// use kekule::units::{Quantity, NANOMETER};
+///
+/// // A quarter turn about z, which takes x to y, and a step along x.
+/// let turn = RigidTransform::new(
+///     Matrix3::from_columns(
+///         Vector3::new(0.0, 1.0, 0.0),
+///         Vector3::new(-1.0, 0.0, 0.0),
+///         Vector3::new(0.0, 0.0, 1.0),
+///     ),
+///     Quantity::new(Vector3::zero(), NANOMETER),
+/// )?;
+/// let step = RigidTransform::new(
+///     Matrix3::identity(),
+///     Quantity::new(Vector3::new(1.0, 0.0, 0.0), NANOMETER),
+/// )?;
+///
+/// // The argument applies first: turn, then step.
+/// let both = step.compose(turn)?;
+/// let point = Point3::new(1.0, 0.0, 0.0);
+/// assert_eq!(both.transform_point(point), Point3::new(1.0, 1.0, 0.0));
+/// assert_eq!(both.transform_point(point), step.transform_point(turn.transform_point(point)));
+/// assert_eq!(both.inverse()?.transform_point(Point3::new(1.0, 1.0, 0.0)), point);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RigidTransform {
     rotation: Matrix3,
@@ -633,6 +680,38 @@ impl RigidTransform {
             rotation,
             translation,
         })
+    }
+
+    /// The transform that applies `first`, then `self`, as
+    /// [`Matrix3::multiply`] orders its product:
+    /// `a.compose(b)` takes a point to `a.transform_point(b.transform_point(point))`,
+    /// to rounding.
+    ///
+    /// The rotation is made orthonormal to machine precision, so chains of
+    /// any length stay rigid.
+    ///
+    /// # Errors
+    ///
+    /// [`RigidTransformError::NonFinite`] when the translation overflows.
+    pub fn compose(self, first: Self) -> Result<Self, RigidTransformError> {
+        Self::from_canonical(
+            self.rotation.multiply(first.rotation).nearest_rotation(),
+            self.rotation.transform_vector(first.translation) + self.translation,
+        )
+    }
+
+    /// The transform that undoes this one: composed with it in either order,
+    /// it leaves every point unchanged, to rounding.
+    ///
+    /// # Errors
+    ///
+    /// [`RigidTransformError::NonFinite`] when the translation overflows.
+    pub fn inverse(self) -> Result<Self, RigidTransformError> {
+        let rotation = self.rotation.nearest_rotation().transpose();
+        Self::from_canonical(
+            rotation,
+            Vector3::zero() - rotation.transform_vector(self.translation),
+        )
     }
 
     /// The proper rotation, applied before the translation.

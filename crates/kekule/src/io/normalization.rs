@@ -2,12 +2,11 @@ use crate::diagnostics::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::algorithms::StereoViolation;
+use crate::algorithms::canonicalize_represented_chemistry;
 use crate::molecule::{
-    canonicalize_represented_chemistry, Atom, AtomId, BondId, BondOrder, Graph, ImplicitHydrogens,
-    MoleculeEditor, MoleculeError, SlotLiveness,
+    Atom, AtomId, BondId, BondOrder, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError,
+    SlotLiveness, StereoElementId, StereoViolation,
 };
-use crate::stereo::StereoElementId;
 
 use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
@@ -283,7 +282,7 @@ impl SourceStereoNormalizationError {
 /// publishes represented chemistry only.
 pub(crate) fn canonicalize_molecule_for_publication(
     molecule: &mut MoleculeEditor,
-    geometry: Option<&dyn crate::io::AtomPositionSource>,
+    geometry: Option<&dyn crate::algorithms::AtomPositionSource>,
     source_stereo: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, NormalizationError> {
     canonicalize_represented_chemistry(molecule);

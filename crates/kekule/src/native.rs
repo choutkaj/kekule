@@ -10,16 +10,15 @@
 //! hierarchy, classifications with their explicit or inferred assignment,
 //! properties at every scope with units, coordinates as exact bits, and every
 //! structure, geometry, order, weight, and cluster field. A structure or structure
-//! set may carry its structure interpretation
-//! reports: write a
+//! set may carry its source's provenance: write a
 //! [`StructureInterpretation`](crate::macromolecular::StructureInterpretation)
 //! or [`StructureSetInterpretation`](crate::macromolecular::StructureSetInterpretation),
-//! or pair a structure or set with reports held apart through
-//! [`NativeSource::interpreted_structure`]
-//! and [`NativeSource::interpreted_structure_set`],
+//! whose reports are not stored, or pair a structure or set with provenance
+//! held apart through [`NativeSource::sourced_structure`]
+//! and [`NativeSource::sourced_structure_set`],
 //! and read them back with
-//! [`NativeObject::into_interpretation`]
-//! or [`NativeObject::into_structure_set_interpretation`].
+//! [`NativeObject::into_sourced_structure`]
+//! or [`NativeObject::into_sourced_structure_set`].
 //! A [`StructureSetDescription`] stores a structure
 //! set whose geometries are kept elsewhere: its topology, properties, order,
 //! and the number of its geometries. Weights and a clustering beside such a
@@ -59,11 +58,12 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub use crate::diagnostics::vocabulary::NativeKind;
 pub use crate::io::native::entry_points::{inspect, read, write, write_to};
 pub use crate::io::{
-    NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeKind, NativeObject,
-    NativeReadOptions, NativeSource, NativeWriteOptions, StructureSetDescription,
-    DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES,
-    DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION,
-    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
+    NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeObject, NativeReadOptions,
+    NativeSource, NativeWriteOptions, StructureSetDescription, DEFAULT_NATIVE_MAX_ATOMS,
+    DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES, DEFAULT_NATIVE_MAX_ITEMS,
+    DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION, NATIVE_FORMAT_OLDEST,
+    NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
 };

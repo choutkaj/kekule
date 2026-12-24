@@ -162,9 +162,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let cif_structure = cif_interpretation.structure();
     assert_eq!(cif_structure.topology().instance_count(), 1);
     print_structure("mmCIF structure", cif_structure);
-    // Writing with the interpretation report keeps the source entity semantics.
-    let block = MmcifBlockSource::structure(cif_structure)
-        .with_reports(std::slice::from_ref(cif_interpretation.report()));
+    // Writing with the provenance keeps the source entity semantics.
+    let block = MmcifBlockSource::from(&cif_interpretation);
     mmcif::write_to(
         &mut File::create("cofactor-copy.cif")?,
         [block],

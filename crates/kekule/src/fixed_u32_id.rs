@@ -2,7 +2,7 @@
 //! them, the [`FixedId`] trait generic code builds them through, and checked
 //! ID allocation.
 
-use crate::diagnostics::{CapacityExceeded, Countable};
+use crate::failure::{CapacityExceeded, Countable};
 
 /// An identifier defined by `fixed_u32_id!`: its inherent `new`, `raw`, and
 /// `index` for generic code, and `from_index` for the crate.

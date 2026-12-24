@@ -192,7 +192,7 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
     assert_eq!(
         perceived.add_hydrogens(options),
         Err(HydrogenTransformError::LimitExceeded(
-            crate::diagnostics::LimitExceeded::new(crate::diagnostics::Resource::Hydrogens, 3, 4)
+            crate::failure::LimitExceeded::new(crate::failure::Resource::Hydrogens, 3, 4)
         ))
     );
     assert_eq!(perceived, original);
@@ -685,6 +685,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
                 element: id,
                 reason: CipSkippedReason::NotStereogenic,
             }],
+            unranked: Vec::new(),
         });
         assert_eq!(
             stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()),

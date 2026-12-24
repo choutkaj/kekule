@@ -113,32 +113,17 @@ pub enum InteractionKind {
     HydrophobicContact,
 }
 
-impl InteractionKind {
-    /// Every kind, in declaration order.
-    pub const ALL: [Self; 8] = [
-        Self::HydrogenBond,
-        Self::SaltBridge,
-        Self::PiStackingParallel,
-        Self::PiStackingTShaped,
-        Self::CationPi,
-        Self::HalogenBond,
-        Self::MetalCoordination,
-        Self::HydrophobicContact,
-    ];
-}
-
-impl fmt::Display for InteractionKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::HydrogenBond => "hydrogen bond",
-            Self::SaltBridge => "salt bridge",
-            Self::PiStackingParallel => "parallel pi stacking",
-            Self::PiStackingTShaped => "T-shaped pi stacking",
-            Self::CationPi => "cation-pi",
-            Self::HalogenBond => "halogen bond",
-            Self::MetalCoordination => "metal coordination",
-            Self::HydrophobicContact => "hydrophobic contact",
-        })
+named_enum! {
+    /// The type in words, such as `hydrogen bond` or `cation-pi`.
+    InteractionKind, "interaction kind", {
+        HydrogenBond => "hydrogen bond",
+        SaltBridge => "salt bridge",
+        PiStackingParallel => "parallel pi stacking",
+        PiStackingTShaped => "T-shaped pi stacking",
+        CationPi => "cation-pi",
+        HalogenBond => "halogen bond",
+        MetalCoordination => "metal coordination",
+        HydrophobicContact => "hydrophobic contact",
     }
 }
 
@@ -164,6 +149,21 @@ pub enum InteractionRole {
     MetalLigand,
     /// A hydrophobic atom.
     Hydrophobic,
+}
+
+named_enum! {
+    /// The part in words, such as `donor` or `metal ligand`.
+    InteractionRole, "interaction role", {
+        Donor => "donor",
+        Acceptor => "acceptor",
+        Anion => "anion",
+        Cation => "cation",
+        Ring => "ring",
+        HalogenDonor => "halogen donor",
+        Metal => "metal",
+        MetalLigand => "metal ligand",
+        Hydrophobic => "hydrophobic",
+    }
 }
 
 /// The angle an [`Interaction`] reports.

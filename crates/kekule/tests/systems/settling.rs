@@ -1,11 +1,12 @@
 //! Builder chemistry on structure drafts: builder valences, settling an
 //! atom's hydrogens and angle after an edit, ideal bond lengths, and
 //! multiple bonds attached in place of hydrogens.
+use kekule::build::fragment;
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::structure::placement::{
-    builder_charges, builder_hydrogen_count, builder_valences, fragment, ideal_bond_length,
-    AtomShape, AttachmentSite, BuilderValenceError, PlacementError, SettledAtomsReport,
+    builder_charges, builder_hydrogen_count, builder_valences, ideal_bond_length, AtomShape,
+    AttachmentSite, BuilderValenceError, PlacementError, SettledAtomsReport,
 };
 use kekule::structure::StructureEditor;
 use kekule::topology::edit::{EditAtomId, EditBondId};

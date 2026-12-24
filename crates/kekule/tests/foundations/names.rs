@@ -1,0 +1,150 @@
+//! The stable text names of public enums. Applications store them, so a
+//! released name must not change.
+
+use std::fmt::{Debug, Display};
+use std::str::FromStr;
+
+use kekule::diagnostics::UnknownName;
+use kekule::dssp::DsspBackboneAtom;
+use kekule::interactions::{InteractionKind, InteractionRole};
+use kekule::molecule::BondOrder;
+use kekule::perception::hybridization::Hybridization;
+use kekule::stereo::StereoDescriptor;
+use kekule::topology::{MoleculeClass, ResidueClass};
+use kekule::traj::TrajectoryFormat;
+
+/// Checks that `all` has the names `expected` in order, that `Display` writes
+/// them, and that they, and no other spelling, read back.
+fn check<T>(all: &[T], name: fn(T) -> &'static str, what: &str, expected: &[&str])
+where
+    T: Copy + Debug + Display + PartialEq + FromStr<Err = UnknownName>,
+{
+    let names = all.iter().map(|&value| name(value)).collect::<Vec<_>>();
+    assert_eq!(names, expected);
+    for &value in all {
+        let text = name(value);
+        assert_eq!(value.to_string(), text);
+        assert_eq!(text.parse(), Ok(value));
+        for other in [format!(" {text}"), format!("{text}x"), text.repeat(2)] {
+            let error = other.parse::<T>().unwrap_err();
+            assert_eq!(error.name(), other);
+            assert_eq!(error.to_string(), format!("There is no {what} {other:?}."));
+        }
+    }
+    assert!("".parse::<T>().is_err());
+}
+
+#[test]
+fn names_are_stable_and_read_back() {
+    check(
+        &BondOrder::ALL,
+        BondOrder::name,
+        "bond order",
+        &[
+            "zero-order",
+            "single",
+            "double",
+            "triple",
+            "quadruple",
+            "dative",
+        ],
+    );
+    check(
+        &StereoDescriptor::ALL,
+        StereoDescriptor::name,
+        "CIP descriptor",
+        &[
+            "R", "S", "r", "s", "seqTrans", "seqCis", "E", "Z", "M", "P", "m", "p",
+        ],
+    );
+    check(
+        &Hybridization::ALL,
+        Hybridization::name,
+        "hybridization",
+        &["unspecified", "s", "sp", "sp2", "sp3", "sp3d", "sp3d2"],
+    );
+    check(
+        &MoleculeClass::ALL,
+        MoleculeClass::name,
+        "molecule class",
+        &[
+            "protein",
+            "dna",
+            "rna",
+            "carbohydrate",
+            "water",
+            "ion",
+            "small_molecule",
+            "other",
+        ],
+    );
+    check(
+        &ResidueClass::ALL,
+        ResidueClass::name,
+        "residue class",
+        &[
+            "amino_acid",
+            "dna",
+            "rna",
+            "carbohydrate",
+            "water",
+            "ion",
+            "other",
+        ],
+    );
+    check(
+        &InteractionKind::ALL,
+        InteractionKind::name,
+        "interaction kind",
+        &[
+            "hydrogen bond",
+            "salt bridge",
+            "parallel pi stacking",
+            "T-shaped pi stacking",
+            "cation-pi",
+            "halogen bond",
+            "metal coordination",
+            "hydrophobic contact",
+        ],
+    );
+    check(
+        &InteractionRole::ALL,
+        InteractionRole::name,
+        "interaction role",
+        &[
+            "donor",
+            "acceptor",
+            "anion",
+            "cation",
+            "ring",
+            "halogen donor",
+            "metal",
+            "metal ligand",
+            "hydrophobic",
+        ],
+    );
+    check(
+        &DsspBackboneAtom::ALL,
+        DsspBackboneAtom::name,
+        "backbone atom",
+        &["N", "CA", "C", "O"],
+    );
+    check(
+        &TrajectoryFormat::ALL,
+        TrajectoryFormat::name,
+        "trajectory format",
+        &["XYZ", "DCD", "XTC", "TRR"],
+    );
+}
+
+#[test]
+fn class_names_are_the_words_of_the_selection_language() {
+    for class in MoleculeClass::ALL {
+        let expression = format!("molclass {class}");
+        kekule::select::parse(&expression, Default::default()).unwrap();
+    }
+    for class in ResidueClass::ALL {
+        let expression = format!("resclass {class}");
+        kekule::select::parse(&expression, Default::default()).unwrap();
+    }
+}

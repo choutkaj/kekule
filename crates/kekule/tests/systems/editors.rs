@@ -1575,9 +1575,10 @@ fn stereo_replacement_is_occurrence_local_and_rejects_changed_source() {
         .instances()
         .map(|m| m.id())
         .collect::<Vec<_>>();
+    let flat = without_stereo(&molecule);
     let mut editor = original.to_editor();
     editor
-        .replace_source_instance_stereo(instances[0], &[])
+        .replace_source_instance_stereo(instances[0], &flat)
         .unwrap();
     let result = editor.finish().unwrap();
     let counts = result
@@ -1603,8 +1604,31 @@ fn stereo_replacement_is_occurrence_local_and_rejects_changed_source() {
         .with_isotope(NonZeroU16::new(19));
     changed.replace_atom(id, a).unwrap();
     assert!(changed
-        .replace_source_instance_stereo(instances[0], &[])
+        .replace_source_instance_stereo(instances[0], &flat)
         .is_err());
+}
+
+fn without_stereo(molecule: &Molecule) -> Molecule {
+    let mut editor = molecule.to_editor();
+    for (id, _) in molecule.stereo_groups() {
+        editor.remove_stereo_group(id).unwrap();
+    }
+    for (id, _) in molecule.stereo_elements() {
+        editor.remove_stereo_element(id).unwrap();
+    }
+    editor.finish().unwrap()
+}
+
+/// `molecule` with some of its stereo elements replaced in place.
+fn with_stereo_elements(
+    molecule: &Molecule,
+    replacements: &[(StereoElementId, StereoElement)],
+) -> Molecule {
+    let mut editor = molecule.to_editor();
+    for (id, element) in replacements {
+        editor.replace_stereo_element(*id, element.clone()).unwrap();
+    }
+    editor.finish().unwrap()
 }
 
 /// Three stereocenters, the first two in an AND group.
@@ -1664,7 +1688,7 @@ fn stereo_element_replacement_keeps_groups_other_elements_and_identity() {
     let molecule = grouped_stereo_molecule();
     let mut builder = TopologyBuilder::new();
     builder.add_molecule(molecule.clone()).unwrap();
-    builder.add_molecule(molecule).unwrap();
+    builder.add_molecule(molecule.clone()).unwrap();
     builder
         .properties_mut()
         .molecule_instances_mut()
@@ -1683,18 +1707,18 @@ fn stereo_element_replacement_keeps_groups_other_elements_and_identity() {
     let ungrouped = before.iter().find(|(_, e)| e.group().is_none()).unwrap();
 
     let mut editor = source.to_editor();
+    let first = with_stereo_elements(&molecule, &[(grouped.0, inverted(&grouped.1))]);
     editor
-        .replace_source_instance_stereo_elements(instances[0], &[(grouped.0, inverted(&grouped.1))])
+        .replace_source_instance_stereo(instances[0], &first)
         .unwrap();
     // Local IDs stay the source's, so the instance takes a second replacement.
+    let second = with_stereo_elements(&first, &[(ungrouped.0, inverted(&ungrouped.1))]);
     editor
-        .replace_source_instance_stereo_elements(
-            instances[0],
-            &[(ungrouped.0, inverted(&ungrouped.1))],
-        )
+        .replace_source_instance_stereo(instances[0], &second)
         .unwrap();
+    // The stereo the instance has already changes nothing.
     editor
-        .replace_source_instance_stereo_elements(instances[1], &[])
+        .replace_source_instance_stereo(instances[1], &molecule)
         .unwrap();
     let result = editor.finish().unwrap();
 
@@ -1737,34 +1761,40 @@ fn stereo_element_replacement_is_atomic_and_keeps_positions() {
         .map(|i| i as f64)
         .collect::<Vec<_>>();
     let mut builder = Structure::builder();
-    builder.add_molecule(molecule, &positions(&xs)).unwrap();
+    builder
+        .add_molecule(molecule.clone(), &positions(&xs))
+        .unwrap();
     let original = builder.build().unwrap();
     let instance = original.topology().instances().next().unwrap().id();
     let before = stereo_of(original.topology(), instance);
     let grouped = before.iter().find(|(_, e)| e.group().is_some()).unwrap();
-    let ungrouped = before.iter().find(|(_, e)| e.group().is_none()).unwrap();
+
+    // A replacement that drops its element from the group is refused.
+    let mut dropped = molecule.to_editor();
+    assert!(matches!(
+        dropped.replace_stereo_element(grouped.0, StereoElement::new(grouped.1.kind.clone())),
+        Err(MoleculeError::InvalidStereoReference(_))
+    ));
 
     let mut editor = original.to_editor();
-    // The second replacement drops its element from the group.
+    let foreign = self::molecule("F[C@](Cl)(Br)I");
     let error = editor
-        .replace_source_instance_stereo_elements(
-            instance,
-            &[
-                (ungrouped.0, inverted(&ungrouped.1)),
-                (grouped.0, StereoElement::new(grouped.1.kind.clone())),
-            ],
-        )
+        .replace_source_instance_stereo(instance, &foreign)
         .unwrap_err();
-    assert!(matches!(
+    assert_eq!(
         error,
-        StructureEditError::Topology(TopologyEditError::Molecule(molecule))
-            if matches!(*molecule, MoleculeError::InvalidStereoReference(_))
-    ));
+        StructureEditError::Topology(TopologyEditError::StereoSourceMismatch(instance))
+    );
+    assert_eq!(
+        error.to_string(),
+        "The molecule with the new stereo does not have the atoms and bonds of instance 0."
+    );
     let unchanged = editor.clone().finish().unwrap();
     assert_eq!(stereo_of(unchanged.topology(), instance), before);
 
+    let stated = with_stereo_elements(&molecule, &[(grouped.0, inverted(&grouped.1))]);
     editor
-        .replace_source_instance_stereo_elements(instance, &[(grouped.0, inverted(&grouped.1))])
+        .replace_source_instance_stereo(instance, &stated)
         .unwrap();
     let result = editor.finish().unwrap();
     assert_eq!(result.positions(), original.positions());
@@ -1772,11 +1802,12 @@ fn stereo_element_replacement_is_atomic_and_keeps_positions() {
 }
 
 #[test]
-fn stereo_element_replacement_refuses_an_edited_instance() {
-    let source = Topology::from_molecule(grouped_stereo_molecule()).unwrap();
+fn stereo_replacement_refuses_an_edited_instance_and_repeats() {
+    let molecule = grouped_stereo_molecule();
+    let source = Topology::from_molecule(molecule.clone()).unwrap();
     let instance = source.instances().next().unwrap().id();
     let before = stereo_of(&source, instance);
-    let replacement = [(before[0].0, inverted(&before[0].1))];
+    let replacement = with_stereo_elements(&molecule, &[(before[0].0, inverted(&before[0].1))]);
 
     let mut edited = source.to_editor();
     let id = edited.atom_handle(source.atom_ids()[0]).unwrap();
@@ -1787,18 +1818,25 @@ fn stereo_element_replacement_refuses_an_edited_instance() {
         .with_isotope(NonZeroU16::new(13));
     edited.replace_atom(id, atom).unwrap();
     assert_eq!(
-        edited.replace_source_instance_stereo_elements(instance, &replacement),
+        edited.replace_source_instance_stereo(instance, &replacement),
         Err(TopologyEditError::InvalidSourceInstance(instance))
     );
 
     let mut replaced = source.to_editor();
     replaced
-        .replace_source_instance_stereo(instance, &[])
+        .replace_source_instance_stereo(instance, &without_stereo(&molecule))
         .unwrap();
+    replaced
+        .replace_source_instance_stereo(instance, &replacement)
+        .unwrap();
+    let result = replaced.finish().unwrap();
     assert_eq!(
-        replaced.replace_source_instance_stereo_elements(instance, &replacement),
-        Err(TopologyEditError::InvalidSourceInstance(instance))
+        stereo_of(&result, instance),
+        (replacement.stereo_elements())
+            .map(|(id, element)| (id, element.clone()))
+            .collect::<Vec<_>>()
     );
+    assert_eq!(groups_of(&result, instance), groups_of(&source, instance));
 }
 
 #[test]
@@ -1918,11 +1956,11 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
     let stated = draft.finish().unwrap();
     let mut editor = original.to_editor();
     editor
-        .replace_source_instance_stereo_from(instances[0], &stated)
+        .replace_source_instance_stereo(instances[0], &stated)
         .unwrap();
     // The instance keeps its local IDs, so it takes the stereo again.
     editor
-        .replace_source_instance_stereo_from(instances[0], &stated)
+        .replace_source_instance_stereo(instances[0], &stated)
         .unwrap();
     let result = editor.finish().unwrap();
 
@@ -1982,14 +2020,16 @@ fn stereo_restatement_refuses_another_molecule() {
 
     let mut editor = source.to_editor();
     assert_eq!(
-        editor.replace_source_instance_stereo_from(instance, &other),
-        Err(TopologyEditError::InvalidSourceInstance(instance))
+        editor.replace_source_instance_stereo(instance, &other),
+        Err(TopologyEditError::StereoSourceMismatch(instance))
     );
     editor
-        .replace_source_instance_stereo_from(instance, &molecule)
+        .replace_source_instance_stereo(instance, &molecule)
         .unwrap();
+    let unchanged = editor.finish().unwrap();
     assert_eq!(
-        stereo_of(&editor.finish().unwrap(), instance),
+        stereo_of(&unchanged, instance),
         stereo_of(&source, instance)
     );
+    assert!(unchanged.same_layout(&source));
 }

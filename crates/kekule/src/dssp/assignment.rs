@@ -658,24 +658,13 @@ pub enum DsspBackboneAtom {
     O,
 }
 
-impl DsspBackboneAtom {
-    /// The backbone atoms in DSSP's order.
-    pub const ALL: [Self; 4] = [Self::N, Self::Ca, Self::C, Self::O];
-
+named_enum! {
     /// The PDB atom name, such as `CA`.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::N => "N",
-            Self::Ca => "CA",
-            Self::C => "C",
-            Self::O => "O",
-        }
-    }
-}
-
-impl fmt::Display for DsspBackboneAtom {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
+    DsspBackboneAtom, "backbone atom", {
+        N => "N",
+        Ca => "CA",
+        C => "C",
+        O => "O",
     }
 }
 

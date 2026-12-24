@@ -106,7 +106,7 @@ fn site_ids(
     interpretation: &macromolecular::StructureInterpretation,
 ) -> BTreeMap<InstanceAtomId, String> {
     interpretation
-        .report()
+        .provenance()
         .instances()
         .iter()
         .flat_map(|instance| instance.atoms())
@@ -120,7 +120,7 @@ fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
     let structure = interpretation.structure();
     let mut facts = Facts::new();
-    for instance in interpretation.report().instances() {
+    for instance in interpretation.provenance().instances() {
         for atom in instance.atoms() {
             let view = structure
                 .atom(atom.atom())
@@ -207,7 +207,7 @@ fn classification(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
     let structure = interpretation.structure();
     let mut residues: BTreeMap<ResidueId, (String, &'static str)> = BTreeMap::new();
-    for instance in interpretation.report().instances() {
+    for instance in interpretation.provenance().instances() {
         for atom in instance.atoms() {
             let Some(residue) = structure.atom(atom.atom()).and_then(|view| view.residue()) else {
                 continue;
@@ -321,7 +321,7 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
         .map_err(|e| Failure::new("interpret", e))?;
     let structures = interpretation.structure_set();
     let topology: Arc<_> = structures.shared_topology();
-    let first = &interpretation.reports()[0];
+    let first = &interpretation.provenance()[0];
     let alpha = first
         .instances()
         .iter()
@@ -343,10 +343,10 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
         .value_in(ANGSTROM)
         .map_err(|e| Failure::new("units", e))?;
     let mut facts = vec![json!(["alpha", "count", count])];
-    for (report, value) in interpretation.reports().iter().zip(rmsd) {
+    for (provenance, value) in interpretation.provenance().iter().zip(rmsd) {
         // compare.py matches facts by their full keys and keys the RMSD
         // tolerance at "model.rmsd", as references/bio.py emits it.
-        facts.push(json!(["model", report.selected_model(), "rmsd", value]));
+        facts.push(json!(["model", provenance.selected_model(), "rmsd", value]));
     }
     Ok(facts)
 }

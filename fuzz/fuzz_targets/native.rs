@@ -16,9 +16,9 @@ fn encode(object: &NativeObject) -> Option<Vec<u8>> {
         NativeObject::Molecule(value) => native::write(value.as_ref(), options),
         NativeObject::Topology(value) => native::write(value, options),
         NativeObject::Structure(value) => native::write(value, options),
-        NativeObject::StructureInterpretation(value) => native::write(value.as_ref(), options),
+        NativeObject::SourcedStructure(value) => native::write(value.as_ref(), options),
         NativeObject::StructureSet(value) => native::write(value, options),
-        NativeObject::StructureSetInterpretation(value) => native::write(value.as_ref(), options),
+        NativeObject::SourcedStructureSet(value) => native::write(value.as_ref(), options),
         NativeObject::StructureSetDescription(value) => native::write(value.as_ref(), options),
         NativeObject::Weights(value) => native::write(value.as_ref(), options),
         NativeObject::Clustering(value) => native::write(value.as_ref(), options),
@@ -32,9 +32,9 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
     Some(match object {
         NativeObject::Topology(value) => value,
         NativeObject::Structure(value) => value.topology(),
-        NativeObject::StructureInterpretation(value) => value.structure().topology(),
+        NativeObject::SourcedStructure(value) => value.structure().topology(),
         NativeObject::StructureSet(value) => value.topology(),
-        NativeObject::StructureSetInterpretation(value) => value.structure_set().topology(),
+        NativeObject::SourcedStructureSet(value) => value.structure_set().topology(),
         NativeObject::StructureSetDescription(value) => value.topology(),
         _ => return None,
     })
@@ -125,9 +125,9 @@ fuzz_target!(|data: &[u8]| {
     }
     match &object {
         NativeObject::Structure(value) => write_structure(value),
-        NativeObject::StructureInterpretation(value) => write_structure(value.as_ref()),
+        NativeObject::SourcedStructure(value) => write_structure(value.as_ref()),
         NativeObject::StructureSet(value) => write_structure(value),
-        NativeObject::StructureSetInterpretation(value) => write_structure(value.as_ref()),
+        NativeObject::SourcedStructureSet(value) => write_structure(value.as_ref()),
         NativeObject::Topology(value) => write_at_origin(value),
         NativeObject::StructureSetDescription(value) => write_at_origin(value.topology()),
         _ => {}
