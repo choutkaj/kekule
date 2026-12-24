@@ -12,14 +12,14 @@ use kekule::mmcif::MmcifWriteOptions;
 use kekule::molecule::{AtomId, Molecule};
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
-    StructureSetDescription, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
+    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb::PdbWriteOptions;
 use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
 use kekule::statistics::{WeightSource, Weights};
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, Sampling, Structure, StructureSet,
-    ThermodynamicState, TimeAxis, Velocities,
+    StructureSetDescription, ThermodynamicState, TimeAxis, Velocities,
 };
 use kekule::topology::{
     AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,

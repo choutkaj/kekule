@@ -121,7 +121,7 @@ pub enum StructureSetError {
     InvalidPressure,
     /// A structure set description covers more geometries than it is
     /// extended to
-    /// ([`StructureSetDescription::extended_to`](crate::native::StructureSetDescription::extended_to)).
+    /// ([`StructureSetDescription::extended_to`](crate::structure::StructureSetDescription::extended_to)).
     CoverageMismatch {
         /// The number of geometries described.
         covered: usize,

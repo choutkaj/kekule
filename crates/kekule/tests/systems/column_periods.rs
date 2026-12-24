@@ -6,12 +6,12 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::native::{self, NativeReadOptions, StructureSetDescription};
+use kekule::native::{self, NativeReadOptions};
 use kekule::properties::PropertyTable;
 use kekule::properties::{Period, PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{
-    Geometry, GeometryIndex, GeometryView, Order, Positions, StructureSet, StructureSetError,
-    StructureSetRead, StructureSetReadError,
+    Geometry, GeometryIndex, GeometryView, Order, Positions, StructureSet, StructureSetDescription,
+    StructureSetError, StructureSetRead, StructureSetReadError,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};

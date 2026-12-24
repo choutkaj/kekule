@@ -1,41 +1,40 @@
-//! What a native structure set record states besides geometries.
+//! A structure set without its geometries: [`StructureSetDescription`].
 
 use std::sync::Arc;
 
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
-use crate::structure::{
+use crate::topology::Topology;
+
+use super::{
     GeometryIndex, GeometryStorage, Order, Periods, Sampling, StructureSet, StructureSetError,
 };
-use crate::topology::Topology;
 
 /// A structure set without its geometries: the topology, set properties,
 /// order, columns, column periods, and sampling record of a set whose
-/// geometries are stored elsewhere, such as in a trajectory file, and the
-/// number of them.
+/// geometries are kept elsewhere, such as in a trajectory file that may be
+/// missing, and the number of them.
 ///
-/// A native structure set record whose geometries are external stores this.
-/// Writing one ([`NativeSource`](super::NativeSource) converts from it)
-/// gives such a record, and reading it gives
-/// [`NativeObject::StructureSetDescription`](super::NativeObject::StructureSetDescription).
-/// The order and the columns describe the external geometries by index, so
-/// they are checked against the geometry count as a set checks them against
-/// its geometries.
+/// The order and the columns describe those geometries by index, so they are
+/// checked against the geometry count as a set checks them against its
+/// geometries. The native format stores a description as a structure set
+/// record without geometries ([`crate::native`]).
 ///
 /// ```
-/// use kekule::native::{self, NativeReadOptions, StructureSetDescription};
-/// use kekule::structure::{Order, TimeAxis};
+/// use kekule::structure::{Order, StructureSetDescription, TimeAxis};
 /// use kekule::units::{Quantity, PICOSECOND};
 ///
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let times = Quantity::new(vec![0.0, 2.0, 4.0], PICOSECOND);
 /// let description = StructureSetDescription::new(topology, 3)
 ///     .with_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
-/// let bytes = native::write(&description, Default::default())?;
-/// let read = native::read(bytes.as_slice(), NativeReadOptions::default())?;
-/// let read = read.into_structure_set_description()?;
-/// assert_eq!(read.geometry_count(), 3);
-/// assert_eq!(read.order(), description.order());
+/// assert_eq!(description.geometry_count(), 3);
+///
+/// // The file grew by a frame.
+/// let times = Quantity::new(vec![0.0, 2.0, 4.0, 6.0], PICOSECOND);
+/// let order = Order::Time(TimeAxis::new(Some(times), None)?);
+/// let grown = description.extended_to(4, Some(order))?;
+/// assert_eq!(grown.geometry_count(), 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]

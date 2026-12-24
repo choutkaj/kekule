@@ -13,6 +13,7 @@ use super::{
 
 mod columns;
 mod context;
+mod description;
 mod error;
 mod order;
 mod periods;
@@ -23,6 +24,7 @@ mod views;
 pub(crate) use columns::move_owner_values;
 pub use columns::{ColumnRef, GeometryIndex, RowView, SetColumnsMut};
 pub use context::SetContext;
+pub use description::StructureSetDescription;
 pub use error::{SetRequirement, StructureSetError};
 pub use order::{Order, OrderPlace, TimeAxis};
 pub(crate) use periods::Periods;

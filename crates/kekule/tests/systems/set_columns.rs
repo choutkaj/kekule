@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::native::StructureSetDescription;
 use kekule::properties::{
     PropertyColumn, PropertyKey, PropertyTable, PropertyValue, PropertyValueRef,
 };
 use kekule::structure::{
     ColumnRef, Geometry, GeometryIndex, GeometryView, Order, OrderPlace, Positions, SetRequirement,
-    Structure, StructureSet, StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
+    Structure, StructureSet, StructureSetDescription, StructureSetError, StructureSetRead,
+    StructureSetReadError, TimeAxis,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};

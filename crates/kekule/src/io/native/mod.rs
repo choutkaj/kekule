@@ -8,7 +8,6 @@
 mod chunks;
 mod crc;
 mod decode;
-mod description;
 mod encode;
 pub(crate) mod entry_points;
 mod inspect;
@@ -22,11 +21,10 @@ use crate::io::{
 };
 use crate::molecule::Molecule;
 use crate::statistics::Weights;
-use crate::structure::{Structure, StructureSet};
+use crate::structure::{Structure, StructureSet, StructureSetDescription};
 use crate::topology::Topology;
 
 pub(crate) use decode::read_native;
-pub use description::StructureSetDescription;
 pub(crate) use encode::{write_native, write_native_to};
 pub(crate) use inspect::inspect_native;
 pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
@@ -406,6 +404,21 @@ impl NativeObject {
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
     /// [`FormatErrorDetail::NativeKind`] when the object is no structure set.
+    ///
+    /// ```
+    /// use kekule::native::{self, NativeReadOptions};
+    /// use kekule::structure::{Order, StructureSetDescription};
+    ///
+    /// let topology = kekule::smiles::to_topology("O")?;
+    /// let description = StructureSetDescription::new(topology, 3)
+    ///     .with_order(Some(Order::Step(vec![0, 10, 20])))?;
+    /// let bytes = native::write(&description, Default::default())?;
+    /// let read = native::read(bytes.as_slice(), NativeReadOptions::default())?;
+    /// let read = read.into_structure_set_description()?;
+    /// assert_eq!(read.geometry_count(), 3);
+    /// assert_eq!(read.order(), description.order());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn into_structure_set_description(self) -> Result<StructureSetDescription, FormatError> {
         match self {
             Self::StructureSetDescription(value) => Ok(*value),

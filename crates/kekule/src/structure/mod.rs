@@ -34,7 +34,9 @@
 //!   Sets of either storage, and a host's own readers, read through
 //!   [`StructureSetRead`], which fails with [`StructureSetReadError`];
 //!   [`StructureSet::from_reader`] loads chosen geometries of any reader into
-//!   memory. File codecs and streaming live in [`crate::traj`].
+//!   memory. File codecs and streaming live in [`crate::traj`]. A
+//!   [`StructureSetDescription`] is a set without its geometries, for a set
+//!   whose geometries are kept elsewhere.
 //! - [`ThermodynamicState`]: a temperature and, in the isothermal-isobaric
 //!   ensemble, a pressure; the state a weight refers to. Weights and
 //!   clusters of a set's geometries are values beside it
@@ -170,7 +172,7 @@ pub(crate) use structure_set::{check_bound, sealed as geometry_storage, visit_ge
 pub use structure_set::{
     ColumnRef, GeometryIndex, GeometryIter, GeometryStorage, GeometryView, InMemory, Order,
     OrderPlace, RowView, SetColumnsMut, SetContext, SetGeometryMut, SetRequirement, StructureSet,
-    StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
+    StructureSetDescription, StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
 };
 pub use thermodynamics::ThermodynamicState;
 pub(crate) use view::sealed::Sealed as StructureViewSealed;

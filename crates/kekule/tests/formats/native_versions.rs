@@ -24,7 +24,7 @@ use kekule::molecule::{
 };
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
-    StructureSetDescription, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
+    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb;
 use kekule::perception::aromaticity::AromaticityModel;
@@ -40,7 +40,7 @@ use kekule::stereo::{
 };
 use kekule::structure::{
     Forces, Geometry, GeometryIndex, Order, Positions, Sampling, Structure, StructureSet,
-    ThermodynamicState, TimeAxis, Velocities,
+    StructureSetDescription, ThermodynamicState, TimeAxis, Velocities,
 };
 use kekule::topology::{
     AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,

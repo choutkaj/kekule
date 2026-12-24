@@ -14,12 +14,12 @@ use std::thread;
 
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::native::{self, NativeReadOptions, NativeWriteOptions, StructureSetDescription};
+use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::statistics::Weights;
 use kekule::structure::{
-    ColumnRef, Geometry, GeometryIndex, Order, Positions, StructureSet, StructureSetRead,
-    StructureSetReadError,
+    ColumnRef, Geometry, GeometryIndex, Order, Positions, StructureSet, StructureSetDescription,
+    StructureSetRead, StructureSetReadError,
 };
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::dcd::{DcdEndian, DcdWriteOptions};
