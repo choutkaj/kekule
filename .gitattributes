@@ -26,3 +26,5 @@ crates/kekule-openff-ash/data/** binary
 crates/kekule/data/components/*.cif -text
 crates/kekule/data/components/codes.tsv -text
 crates/kekule/data/components/charges.tsv -text
+# Bundled ALPB parameter sets keep the exact bytes alpb-ff wrote.
+crates/kekule-alpb/data/parameters/** -text

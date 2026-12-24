@@ -1,0 +1,45 @@
+{
+  "format": "alpb-ff/parameters",
+  "version": 5,
+  "name": "test",
+  "charge_model": "example.charges",
+  "provenance": {
+    "created": "2026-12-20",
+    "method": "by hand",
+    "sources": ["nothing"]
+  },
+  "globals": {
+    "solvent_dielectric": 78.5,
+    "alpb_alpha": 0.571412,
+    "p16_zeta": 1.028,
+    "obc": [1.0, 0.8, 4.85],
+    "born_scale": 1.0,
+    "born_offset_nm": 0.009,
+    "probe_radius_nm": 0.14,
+    "sasa_smoothing_nm": 0.03,
+    "energy_shift_kj_per_mol": -2.5
+  },
+  "types": {
+    "N": {
+      "born_radius_nm": 0.155,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.16,
+      "surface_tension_kj_per_mol_nm2": 2.0,
+      "charge_surface_kj_per_mol_e2": -5.0
+    },
+    "N.plus": {
+      "born_radius_nm": 0.14,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.16,
+      "surface_tension_kj_per_mol_nm2": 2.0,
+      "charge_surface_kj_per_mol_e2": -5.0
+    },
+    "H": {
+      "born_radius_nm": 0.12,
+      "descreening": 0.8,
+      "sasa_radius_nm": 0.16,
+      "surface_tension_kj_per_mol_nm2": 2.0,
+      "charge_surface_kj_per_mol_e2": -5.0
+    }
+  }
+}

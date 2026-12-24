@@ -25,13 +25,13 @@ security fixes; older minor versions are not patched.
 | Crate | Supported |
 | --- | --- |
 | `kekule`, `kekule-openff`, `kekule-potentials` | Latest 0.x minor (currently 0.4) |
-| `kekule-uff`, `kekule-mm`, `kekule-nagl` | Latest 0.x minor, from their first release |
+| `kekule-uff`, `kekule-mm`, `kekule-nagl`, `kekule-alpb` | Latest 0.x minor, from their first release |
 | `kekule-openff-ash` (model data only) | Latest release (currently 0.3) |
 
 ## Scope
 
 The parsers are written to accept untrusted input: SMILES and CXSMILES, SMARTS,
-Molfile V2000 and V3000, SDF, mmCIF, PDB, OFFXML and NAGL model bundles, and
+Molfile V2000 and V3000, SDF, mmCIF, PDB, OFFXML, NAGL model bundles, ALPB parameter files, and
 XYZ, DCD, TRR and XTC trajectories. A panic, unbounded memory or time, or
 memory unsafety on any such input is in scope, as is input within the
 documented resource limits that still exhausts resources. All crates forbid

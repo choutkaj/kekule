@@ -8,6 +8,7 @@ members = [
     "crates/kekule-openff",
     "crates/kekule-openff-ash",
     "crates/kekule-uff",
+    "crates/kekule-alpb",
     "benchmarks/observer",
 ]
 
@@ -28,12 +29,14 @@ categories = ["science", "data-structures", "parser-implementations"]
 # released only when that data changes (see RELEASING.md).
 [workspace.dependencies]
 kekule = { version = "0.5.0", path = "crates/kekule" }
+kekule-openff = { version = "0.5.0", path = "crates/kekule-openff" }
 kekule-openff-ash = { version = "0.3", path = "crates/kekule-openff-ash" }
 kekule-uff = { version = "0.5.0", path = "crates/kekule-uff" }
 kekule-potentials = { version = "0.5.0", path = "crates/kekule-potentials" }
 kekule-mm = { version = "0.5.0", path = "crates/kekule-mm" }
 kekule-nagl = { version = "0.5.0", path = "crates/kekule-nagl", default-features = false }
 flate2 = "1"
+serde = "1"
 serde_json = "1"
 sha2 = "0.10"
 

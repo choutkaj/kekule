@@ -584,6 +584,15 @@ the main branch migrates by the table under "From the SampleSet API".
   that has charges. UFF with, for example, QEq or Gasteiger charges is then the
   caller's choice, validated against no reference: RDKit's UFF has no
   electrostatics.
+- The `kekule-alpb` crate: the ALPB implicit-water model as a `Potential` to add
+  to a force field in a `Sum`. `AlpbPotential::new(&charges, &parameters,
+  options)` takes checked `kekule::charges::PartialCharges` and types atoms from
+  the molecular graph; `evaluate_components` gives each component's gradient.
+  `AlpbParameters::ash()` is fitted for the charges of the Ash NAGL model, and
+  `from_json` reads a set fitted for another one. Charges of another model than
+  the parameters' are an `AlpbError::ChargeModel`, unless
+  `AlpbOptions::with_any_charge_model` accepts them. The parameter set is licensed
+  CC BY-SA 4.0; `AlpbParameters::license` gives its notice.
 - `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in
   other crates, such as implicit solvent models.

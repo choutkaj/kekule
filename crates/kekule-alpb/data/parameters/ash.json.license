@@ -1,0 +1,49 @@
+SPDX-FileCopyrightText: 2026 Jan Choutka
+SPDX-License-Identifier: CC-BY-SA-4.0
+
+params/alpb-ff.json is licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0),
+https://creativecommons.org/licenses/by-sa/4.0/. It is not covered by the
+MIT/Apache-2.0 license of the rest of this repository.
+
+The parameters were fitted to the following data. The file contains fitted
+model parameters only; it contains none of the data.
+
+- Mean solvent forces: P. Katzberger and S. Riniker, dataset in the ETH
+  Zurich Research Collection, doi:10.3929/ethz-b-000667722, licensed
+  CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); paper:
+  P. Katzberger, S. Riniker, Chem. Sci. (2024), doi:10.1039/D4SC02432J.
+  Used: a subsample of 5000 training molecules (10000 conformers) for the
+  fit to neutral molecules and 600 of them (1200 conformers) for the ion
+  stages, with partial charges replaced by OpenFF NAGL (Ash) AM1-BCC
+  charges.
+- Hydration free energies: FreeSolv v0.52, D. L. Mobley and J. P. Guthrie,
+  J. Comput. Aided Mol. Des. 28, 711 (2014); G. Duarte Ramos Matos et al.,
+  J. Chem. Eng. Data 62, 1559 (2017); Zenodo doi:10.5281/zenodo.1161245;
+  licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Used: the 463 training
+  molecules of splits/freesolv.json.
+- Aqueous ion solvation free energies: IonSolv-Aq v1.0, Zheng and Green,
+  J. Phys. Chem. A 127, 10268 (2023); Zenodo
+  doi:10.5281/zenodo.10081239; licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/).
+- Aqueous ion solvation free energies: DISSOLVE v1, Nevolianis et al.,
+  Fluid Phase Equilib. (2023), doi:10.1016/j.fluid.2023.113801; RADAR4Chem
+  doi:10.22000/883; licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/).
+- Aqueous anion solvation free energies: DISSOLVE2-ANIONS data v2a,
+  Nevolianis, Zheng et al., J. Am. Chem. Soc. 147, 30626 (2025); Zenodo
+  doi:10.5281/zenodo.15604045; licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/).
+
+  Ion data used: the aqueous rows of the three tables, converted to one
+  proton scale (IonSolv-Aq's proton hydration free energy, -265.9 kcal/mol)
+  and to kJ/mol, with duplicates dropped; the training part of
+  splits/ions.json (2743 ions, 305 more for validation).
+
+The fit started from params/alpb-ff-initial.json (literature values,
+MIT OR Apache-2.0) of the alpb-ff repository; params/recipe.json there
+holds its three stages.
+
+The licensors of the data above do not endorse this parameter set. It is
+provided as is, without warranties of any kind (CC BY-SA 4.0, section 5).
