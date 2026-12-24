@@ -3,6 +3,7 @@ use kekule::diagnostics::{
     DiagnosticKind, Format, FormatErrorDetail, FormatStage, SourceLocation, UnsupportedContent,
 };
 use kekule::math::Point3;
+use kekule::properties::PropertyKey;
 use kekule::{
     molecule::{Element, Molecule},
     perception::Perception,
@@ -1038,4 +1039,50 @@ fn molfile_documents_keep_the_three_header_lines() {
         [document.title(), document.program(), document.comment()],
         [""; 3]
     );
+}
+
+#[test]
+fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
+    let molfile_text = "Header title\nprogram line\ncomment line\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nX  UNSUPPORTED\nM  END\n";
+    let document =
+        molfile::parse_str(molfile_text, Default::default()).expect("Molfile document parses");
+    assert_eq!(document.title(), "Header title");
+    let unsupported = [molfile::MolfileUnsupported::new(
+        molfile::MolfileUnsupportedContent::Record("X".to_owned()),
+        SourceLocation::at_line(6),
+    )];
+    assert_eq!(document.unsupported(), unsupported);
+    let report =
+        molfile::MolfileInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
+    let interpretation = document.interpret(report).expect("Molfile interprets");
+    assert_eq!(interpretation.reports().len(), 1);
+    let molecule = interpretation.molecules().next().unwrap();
+    assert!(molecule
+        .properties()
+        .owner()
+        .get(&PropertyKey::new("sdf.title").unwrap())
+        .is_none());
+    assert_eq!(interpretation.reports()[0].atom_mappings().len(), 1);
+    assert_eq!(interpretation.omitted(), unsupported);
+
+    let sdf_text = format!("{molfile_text}>  <FIELD>\nvalue\n\n$$$$\n");
+    let document = sdf::parse_str(&sdf_text, Default::default()).expect("SDF parses");
+    let field = &document.records()[0].data_fields()[0];
+    assert_eq!(field.value(), "value");
+    assert_eq!(field.location(), Some(SourceLocation::at_line(8)));
+    let record = document.records()[0]
+        .interpret(report)
+        .expect("SDF interprets");
+    assert_eq!(record.title(), "Header title");
+    assert_eq!(record.data_fields()[0].name(), "FIELD");
+    assert_eq!(record.molecules().count(), 1);
+    assert!(record
+        .molecules()
+        .next()
+        .unwrap()
+        .properties()
+        .owner()
+        .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
+        .is_none());
+    assert_eq!(record.report().omitted(), unsupported);
 }
