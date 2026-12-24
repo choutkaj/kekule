@@ -30,8 +30,8 @@ assignments. It implements `kekule::charges::ChargeModel` as `openff.nagl`:
 `kekule::charges::assign` charges each molecule definition of a topology
 once, gives each instance an origin whose detail is its definition's
 `NaglOrigin` (the `ModelIdentity` and the `NaglSource`), and checks the
-per-instance sums. Every origin named `openff.nagl` carries a `NaglOrigin`,
-including those of `kekule-openff` parameterizations. A definition the model cannot
+per-instance sums. Every origin named `openff.nagl` carries a `NaglOrigin`, and
+the model's file name without `.pt` as its model ID, including those of `kekule-openff` parameterizations. A definition the model cannot
 charge fails as `ChargeError::Model` naming the definition, with the
 `NaglError` as its source.
 

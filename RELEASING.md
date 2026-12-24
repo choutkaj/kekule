@@ -107,8 +107,8 @@ requirement, is visible on crates.io:
 4. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.
 5. `kekule-uff` and `kekule-openff`, which depend on `kekule-mm`, and for
    `kekule-openff` on `kekule-nagl`, and dev-depend on `kekule-potentials`.
-6. `kekule-alpb`, which depends on `kekule-potentials` and `kekule-nagl`, and
-   dev-depends on `kekule-openff`.
+6. `kekule-alpb`, which depends on `kekule-potentials`, and dev-depends on
+   `kekule-mm`, `kekule-nagl` and `kekule-openff`.
 
 ```bash
 cargo publish -p kekule --locked

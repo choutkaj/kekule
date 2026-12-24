@@ -24,7 +24,9 @@ use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 ///
 /// - [`Self::name`] names the model by a [`ChargeModelName`], the same for
 ///   the model's whole life. Its first segment is the package or model
-///   family that owns it, such as `kekule.gasteiger` or `openff.nagl`.
+///   family that owns it, such as `kekule.gasteiger` or `openff.nagl`. A
+///   model whose name covers several, such as every NAGL model, also gives
+///   its origins a [model ID](ChargeOrigin::with_model_id).
 /// - [`Self::requires_geometry`] is `true` for a model that reads
 ///   coordinates. Kekule then calls it only through
 ///   [`assign_for_structure`](super::assign_for_structure), whose
@@ -373,23 +375,52 @@ impl FromStr for ChargeModelName {
 /// behind an `Arc`.
 pub trait ChargeDetail: Any + fmt::Debug + Send + Sync {}
 
-/// Where one molecule instance's charges came from: the model, and optionally
-/// detail the model records.
+/// Where one molecule instance's charges came from: the model's name, the ID
+/// of the specific model when the name covers several, and optionally detail
+/// the model records.
 ///
-/// Cloning an origin shares its detail.
+/// Code that needs charges of one particular model compares the ID, or the
+/// name of an origin without one, and needs no detail type of the crate that
+/// computed them.
+///
+/// ```
+/// use kekule::charges::{ChargeModelName, ChargeOrigin};
+///
+/// let nagl = ChargeModelName::from_static("openff.nagl");
+/// let origin = ChargeOrigin::new(nagl).with_model_id("openff-gnn-am1bcc-1.0.0");
+/// assert_eq!(origin.model().as_str(), "openff.nagl");
+/// assert_eq!(origin.model_id(), Some("openff-gnn-am1bcc-1.0.0"));
+/// ```
+///
+/// Cloning an origin shares its ID and detail.
 #[derive(Debug, Clone)]
 pub struct ChargeOrigin {
     model: ChargeModelName,
+    model_id: Option<Arc<str>>,
     detail: Option<Arc<dyn ChargeDetail>>,
 }
 
 impl ChargeOrigin {
-    /// Charges from the model `model`, without detail.
+    /// Charges from the model `model`, without a model ID or detail.
     pub fn new(model: ChargeModelName) -> Self {
         Self {
             model,
+            model_id: None,
             detail: None,
         }
+    }
+
+    /// Says which of the models that share the name assigned the charges,
+    /// replacing any earlier ID.
+    ///
+    /// The ID identifies the model without its name, so it is a published
+    /// release name such as `openff-gnn-am1bcc-1.0.0`, not a bare version
+    /// such as `1.0.0`. Models that give different charges have different
+    /// IDs. Kekule does not check it.
+    #[must_use]
+    pub fn with_model_id(mut self, model_id: impl Into<Arc<str>>) -> Self {
+        self.model_id = Some(model_id.into());
+        self
     }
 
     /// Adds the model's detail, replacing any earlier detail.
@@ -399,9 +430,15 @@ impl ChargeOrigin {
         self
     }
 
-    /// The model that assigned the charges.
+    /// The name of the model that assigned the charges.
     pub fn model(&self) -> &ChargeModelName {
         &self.model
+    }
+
+    /// Which of the models that share the name assigned the charges, or
+    /// `None` if the name covers one model or the specific model is unknown.
+    pub fn model_id(&self) -> Option<&str> {
+        self.model_id.as_deref()
     }
 
     /// The model's detail, when it recorded detail of type `T`.

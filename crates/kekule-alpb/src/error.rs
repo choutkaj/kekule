@@ -112,7 +112,7 @@ pub enum AlpbError {
     ChargeModel {
         /// The first such instance.
         instance: MoleculeInstanceId,
-        /// The model of its charges.
+        /// The model of its charges: the ID their origin gives, or its name.
         charges: Box<str>,
         /// The charge model of the parameters.
         parameters: Box<str>,
