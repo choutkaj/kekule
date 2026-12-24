@@ -105,6 +105,9 @@ cumulenes, and atropisomeric axes on a single bond, each with a specified or
 unknown configuration. A cumulene with an odd number of double bonds is
 cis/trans, stored on its middle bond with the chain's ends as focus atoms;
 an allene or longer even cumulene is an axis, stored at its middle atom.
+`Graph::cumulated_chain` is the one reading of such a chain, for Kekule and
+its callers: the ordered atoms and bonds, the ends, and the middle atom or
+bond. A chain that closes into a ring has no ends, so there is none.
 The [stereo support](docs/stereo-support.md) contract lists what each format
 reads and writes, and what is not represented, such as helicenes.
 

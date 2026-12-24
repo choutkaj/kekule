@@ -257,8 +257,7 @@ fn remap_subset_stereo(
         _ => None,
     };
     if let Some(chain) = chain_bond.and_then(|bond| molecule.cumulated_chain(bond)) {
-        for pair in chain.windows(2) {
-            let bond = molecule.bond_between(pair[0], pair[1])?;
+        for bond in chain.bonds() {
             if local_of(bonds, bond.index())?.0 != component {
                 return None;
             }

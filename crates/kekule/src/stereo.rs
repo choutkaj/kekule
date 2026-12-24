@@ -1,8 +1,9 @@
 //! Represented stereochemistry, its validation, and stereo algorithms.
 //!
 //! The root holds the stereo elements and groups a [`Molecule`](crate::molecule::Molecule)
-//! represents, the issues their validation reports, and the shared
-//! symmetry-search bounds. Edits, publication, and
+//! represents, the [`CumulatedChain`] of double bonds that an allene's or a
+//! cumulene's stereo spans, the issues stereo validation reports, and the
+//! shared symmetry-search bounds. Edits, publication, and
 //! [`MoleculeEditor::validate`](crate::molecule::MoleculeEditor::validate)
 //! share one validator.
 //! Expert algorithms live in submodules: [`cip`] assigns
@@ -32,10 +33,10 @@
 pub use crate::algorithms::{StereoSearchError, StereoSearchOptions};
 pub use crate::molecule::ids::{StereoElementId, StereoGroupId};
 pub use crate::molecule::stereo::{
-    AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
-    StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroup,
-    StereoGroupKind, StereoValidationError, StereoViolation, TetrahedralOrientation,
-    TetrahedralStereo,
+    AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
+    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
+    StereoElementKind, StereoGroup, StereoGroupKind, StereoValidationError, StereoViolation,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 
 /// CIP descriptor assignment and its installed perception state.

@@ -85,10 +85,10 @@ pub(crate) use stereo::{
     has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
 };
 pub(crate) use stereo::{
-    AlleneStereo, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo,
-    StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroup,
-    StereoGroupKind, StereoValidationError, StereoViolation, TetrahedralOrientation,
-    TetrahedralStereo,
+    AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
+    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
+    StereoElementKind, StereoGroup, StereoGroupKind, StereoValidationError, StereoViolation,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 
 #[cfg(test)]
