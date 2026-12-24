@@ -98,6 +98,7 @@ fn library_charges_and_parameters_match_interchange() {
         let charges = p.to_partial_charges().unwrap();
         let origin = &charges.origins()[0];
         assert_eq!(origin.model().as_str(), "openff.library");
+        assert_eq!(origin.model_id(), None);
         assert_eq!(origin.detail::<ChargeSource>(), Some(source));
 
         let maps =

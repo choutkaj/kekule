@@ -526,7 +526,8 @@ the main branch migrates by the table under "From the SampleSet API".
   shared topology in dense order (`charges`, `atom`, `atom_at`,
   `to_quantity`), checked to be finite and to sum, per instance, to its
   formal charge within `CHARGE_SUM_TOLERANCE` (1e-6 e), never rescaled,
-  with one `ChargeOrigin` per instance (its `ChargeModelName` and an
+  with one `ChargeOrigin` per instance (its `ChargeModelName`, a `model_id`
+  that tells apart models sharing that name, set by `with_model_id`, and an
   optional `ChargeDetail` read back with `detail::<T>()`).
   `ComputedCharges::per_definition` charges each molecule definition once
   and expands it to interleaved instances. `ChargeError` names the count,
@@ -563,7 +564,8 @@ the main branch migrates by the table under "From the SampleSet API".
   returns `NaglCharges` (`charges`, `source`, `model`, `origin`), with
   `NaglSource` saying whether the lookup table or inference supplied them,
   and implements `kekule::charges::ChargeModel` as `openff.nagl`, one
-  definition at a time. Every `openff.nagl` origin carries a `NaglOrigin`
+  definition at a time. Every `openff.nagl` origin carries the model's file
+  name without `.pt` as its `model_id` and a `NaglOrigin`
   (the `ModelIdentity` and the `NaglSource`) as its detail. `NaglError` and `NaglErrorKind` keep the messages of
   the former `kekule_openff::Error`; `ModelIdentity::new` is public. Charges
   are bit-identical to those of `kekule-openff` 0.4.
@@ -591,7 +593,10 @@ the main branch migrates by the table under "From the SampleSet API".
   `AlpbParameters::ash()` is fitted for the charges of the Ash NAGL model, and
   `from_json` reads a set fitted for another one. Charges of another model than
   the parameters' are an `AlpbError::ChargeModel`, unless
-  `AlpbOptions::with_any_charge_model` accepts them. The parameter set is licensed
+  `AlpbOptions::with_any_charge_model` accepts them. The check compares the
+  parameters' `charge_model` with the origin's `model_id`, or its model name
+  without one, so the crate does not depend on `kekule-nagl`. The parameter set
+  is licensed
   CC BY-SA 4.0; `AlpbParameters::license` gives its notice.
 - `kekule-potentials`: `ComponentEvaluation` is exported at the crate root.
 - `kekule-potentials`: the evaluation contract is open to potentials in

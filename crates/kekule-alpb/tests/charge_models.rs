@@ -6,11 +6,12 @@ mod common;
 use std::sync::Arc;
 
 use common::{charges, golden, structure};
-use kekule::charges::{assign, Gasteiger, PartialCharges};
+use kekule::charges::{assign, ChargeModelName, ChargeOrigin, Gasteiger, PartialCharges};
 use kekule::molecule::{AtomId, Molecule};
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
+use kekule::units::{Quantity, ELEMENTARY_CHARGE};
 use kekule_alpb::{AlpbError, AlpbOptions, AlpbParameters, AlpbPotential};
-use kekule_nagl::NaglModel;
+use kekule_nagl::{ModelIdentity, NaglModel, NaglOrigin, NaglSource};
 use kekule_potentials::Potential;
 
 /// The molecules of a SMILES string, one instance each.
@@ -54,6 +55,52 @@ fn charges_must_come_from_the_model_of_the_parameters() {
     );
     let options = AlpbOptions::default().with_any_charge_model(true);
     assert!(AlpbPotential::new(&gasteiger, &ash, options).is_ok());
+}
+
+/// The same water charges, said to come from `origin`.
+fn water_from(origin: ChargeOrigin) -> PartialCharges {
+    let values = Quantity::new(vec![-0.8, 0.4, 0.4], ELEMENTARY_CHARGE);
+    PartialCharges::from_values(topology("O", true), values, origin).unwrap()
+}
+
+/// Asserts that the Ash set takes charges from `origin`, or refuses them as
+/// charges of the model `refused`, and that the override accepts them.
+#[track_caller]
+fn assert_ash_takes(origin: ChargeOrigin, refused: Option<&str>) {
+    let ash = AlpbParameters::ash();
+    let charges = water_from(origin);
+    let expected = refused.map(|model| AlpbError::ChargeModel {
+        instance: MoleculeInstanceId::new(0),
+        charges: model.into(),
+        parameters: "openff-gnn-am1bcc-1.0.0".into(),
+    });
+    assert_eq!(prepare(&charges, &ash).err(), expected);
+    let options = AlpbOptions::default().with_any_charge_model(true);
+    assert!(AlpbPotential::new(&charges, &ash, options).is_ok());
+}
+
+#[test]
+fn models_of_one_provider_are_told_apart() {
+    let nagl = |file: &str, digit: &str| {
+        let model = ModelIdentity::new(file.into(), digit.repeat(64)).unwrap();
+        ChargeOrigin::from(NaglOrigin::new(model, NaglSource::Inference))
+    };
+    assert_ash_takes(nagl("openff-gnn-am1bcc-0.1.0-rc.3.pt", "a"), {
+        Some("openff-gnn-am1bcc-0.1.0-rc.3")
+    });
+    // The ID is the release name; the checkpoint's digest is not compared.
+    assert_ash_takes(nagl("openff-gnn-am1bcc-1.0.0.pt", "a"), None);
+}
+
+#[test]
+fn the_check_needs_only_the_model_id() {
+    let name = ChargeModelName::from_static;
+    let ash = "openff-gnn-am1bcc-1.0.0";
+    assert_ash_takes(ChargeOrigin::new(name("test.own")).with_model_id(ash), None);
+    // Without an ID, the name is all there is to compare.
+    for unidentified in ["openff.library", "openff.nagl", "test.unknown"] {
+        assert_ash_takes(ChargeOrigin::new(name(unidentified)), Some(unidentified));
+    }
 }
 
 #[test]

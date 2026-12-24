@@ -114,6 +114,7 @@ mod ash {
         assert_eq!(assigned.origins().len(), 3);
         for origin in assigned.origins() {
             assert_eq!(origin.model().as_str(), "openff.nagl");
+            assert_eq!(origin.model_id(), Some("openff-gnn-am1bcc-1.0.0"));
             let detail = origin.detail::<NaglOrigin>().unwrap();
             assert!(matches!(detail.source(), NaglSource::Lookup { .. }));
             assert_eq!(detail.model(), ash.identity());

@@ -5,7 +5,6 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use kekule::charges::ChargeOrigin;
-use kekule_nagl::NaglOrigin;
 
 use crate::AlpbParametersError;
 
@@ -113,10 +112,10 @@ impl AlpbParameters {
 
     /// The model whose charges the set was fitted for.
     ///
-    /// This is the [name](kekule::charges::ChargeModelName) of the charge
-    /// model, such as `kekule.gasteiger`. NAGL models share one name, so a
-    /// set for one of them gives its model file without `.pt`, such as
-    /// `openff-gnn-am1bcc-1.0.0`.
+    /// This is the [ID](ChargeOrigin::model_id) that the origin of such
+    /// charges gives, such as `openff-gnn-am1bcc-1.0.0`, or for a model
+    /// without one its [name](ChargeOrigin::model), such as
+    /// `kekule.gasteiger`.
     pub fn charge_model(&self) -> &str {
         &self.0.charge_model
     }
@@ -165,13 +164,7 @@ fn fallbacks(atom_type: &str) -> impl Iterator<Item = &str> {
 
 /// The charge model of `origin`, as [`AlpbParameters::charge_model`] names it.
 pub(crate) fn charge_model(origin: &ChargeOrigin) -> &str {
-    match origin.detail::<NaglOrigin>() {
-        Some(nagl) => {
-            let file = nagl.model().model_file();
-            file.strip_suffix(".pt").unwrap_or(file)
-        }
-        None => origin.model().as_str(),
-    }
+    origin.model_id().unwrap_or(origin.model().as_str())
 }
 
 #[cfg(test)]

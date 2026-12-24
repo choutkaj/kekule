@@ -41,8 +41,9 @@ fn native_charges_match_external_reference() {
         let checked = p.to_partial_charges().unwrap();
         assert_eq!(*checked.charges().value(), p.charges().value().as_slice());
         let origin = &checked.origins()[0];
-        // NAGL charges carry the same detail as `kekule-nagl` gives.
+        // NAGL charges carry the same ID and detail as `kekule-nagl` gives.
         assert_eq!(origin.model().as_str(), "openff.nagl");
+        assert_eq!(origin.model_id(), Some("openff-gnn-am1bcc-1.0.0"));
         assert!(origin.detail::<ChargeSource>().is_none());
         let detail = origin.detail::<kekule_nagl::NaglOrigin>().unwrap();
         match (&p.charge_sources()[0], detail.source()) {

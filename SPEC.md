@@ -26,7 +26,7 @@ cross-module rule.
 | `Clustering` | One optional cluster per geometry of a set, and one representative geometry per cluster | Geometries; the set; weights or populations |
 | `FrameTable` | A run's per-step records keyed by MD step: typed columns, the `Period` of each periodic real column, an optional time column, and an optional `Sampling` record | Geometries; weights |
 | `FrameBuffer` | One `Geometry` bound to its topology plus the frame's time and step, reused across the frames of a stream | A second in-memory trajectory type |
-| `PartialCharges` | One checked partial charge per atom of one shared topology, in dense atom order, with one `ChargeOrigin` per instance naming the model that charged it | Geometry; force-field parameters; a charge model or its state |
+| `PartialCharges` | One checked partial charge per atom of one shared topology, in dense atom order, with one `ChargeOrigin` per instance identifying the model that charged it | Geometry; force-field parameters; a charge model or its state |
 
 ### Vocabulary
 
@@ -1486,7 +1486,9 @@ lookup and inference. Model bundles own feature ordering, network
 configuration, and lookup data. `NaglModel` charges one explicit-hydrogen
 molecule at a time on a private prepared copy, never mutating the input, and
 is a `kekule::charges::ChargeModel` that charges each definition of a topology
-once. The crate owns that preparation, `prepare_molecule`, and
+once. Its models share the name `openff.nagl`, so their origins carry the
+model's file name without `.pt` as the model ID; the checkpoint's SHA-256 stays
+in the `NaglOrigin` detail. The crate owns that preparation, `prepare_molecule`, and
 `kekule-openff` parameterizes the same copy rather than keeping its own. Its
 charge separation of pentavalent nitrogen and phosphorus is
 `MoleculeEditor::normalize_pnictogens`, which `kekule-uff` shares; each crate
@@ -1579,8 +1581,10 @@ force field in a `Sum` and is not part of `kekule-mm`. It types a private,
 perceived copy of each molecule definition, as `kekule-uff` does, without
 mutating the topology or adding hydrogens. A parameter set names the one charge
 model it was fitted for, and preparing a potential rejects charges of another
-unless the caller asks. A set for a new charge model is a data file, not new
-code: the crate ships the set for Ash NAGL charges and reads others. Fitting
-happens in the `alpb-ff` repository. The crate depends on `kekule`,
-`kekule-potentials`, and, to name NAGL models, `kekule-nagl` without its Ash
-feature. See the [model](crates/kekule-alpb/MODEL.md).
+unless the caller asks. The check compares that name with the `ChargeOrigin`'s
+model ID, or with its model name when it has none; it compares names, not
+weights or digests, and reads no provider's detail. A set for a new charge
+model is a data file, not new code: the crate ships the set for Ash NAGL
+charges and reads others. Fitting happens in the `alpb-ff` repository. The
+crate depends on `kekule` and `kekule-potentials`, and on charge-model crates
+only for tests. See the [model](crates/kekule-alpb/MODEL.md).

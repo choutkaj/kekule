@@ -7,9 +7,11 @@ use kekule_nagl::{ModelIdentity, NaglCharges, NaglOrigin, NaglSource};
 ///
 /// In [`crate::ParameterizedTopology::to_partial_charges`], an instance with
 /// library charges has an origin named `openff.library` with its
-/// `ChargeSource` as the detail. An instance with NAGL charges has an origin
-/// named `openff.nagl` with the equivalent [`NaglOrigin`] as the detail: the
-/// model and [`NaglSource`], the same detail that `kekule-nagl` gives.
+/// `ChargeSource` as the detail and no model ID: the rules do not say which
+/// force field they belong to. An instance with NAGL charges has the origin
+/// that `kekule-nagl` gives: named `openff.nagl`, with the model's ID, and
+/// with the equivalent [`NaglOrigin`] (the model and [`NaglSource`]) as the
+/// detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ChargeSource {

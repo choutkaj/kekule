@@ -198,8 +198,9 @@ A set is a JSON object. Unknown, missing and repeated fields are errors.
 }
 ```
 
-`charge_model` names the partial charges the set is for: the name of the model in
-kekule's `ChargeOrigin`, or for a NAGL model its file name without `.pt`. The set
+`charge_model` names the partial charges the set is for: the model ID in kekule's
+`ChargeOrigin`, which for a NAGL model is its file name without `.pt`, or the
+origin's model name if it has no ID. The set
 may have a `description`, and `provenance` a `parent` and `notes`. A type is an
 element symbol with any qualifiers of letters and digits after dots; one that no
 rule above gives is never used.

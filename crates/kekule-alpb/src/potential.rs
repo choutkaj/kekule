@@ -96,8 +96,10 @@ impl AlpbPotential {
     ///
     /// - [`AlpbError::ChargeModel`] if the charges of an instance come from
     ///   another model than the one `parameters` are for, unless `options`
-    ///   accept any. A lone atom is accepted from every model, since its
-    ///   charge is its formal charge.
+    ///   accept any. The check compares [`AlpbParameters::charge_model`] with
+    ///   what the origin of the charges states, not the model's weights. A
+    ///   lone atom is accepted from every model, since its charge is its
+    ///   formal charge.
     /// - [`AlpbError::Perception`] if a definition cannot be perceived, and
     ///   [`AlpbError::ImplicitHydrogens`] if it has implicit hydrogens.
     /// - [`AlpbError::MissingParameter`] if `parameters` do not cover an atom,

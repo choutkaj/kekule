@@ -166,6 +166,19 @@ fn from_values_gives_every_instance_one_origin() {
 }
 
 #[test]
+fn an_origin_tells_apart_models_that_share_a_name() {
+    let origin = ChargeOrigin::new(TEST);
+    assert_eq!(origin.model_id(), None);
+    let origin = origin.with_model_id("model-1").with_detail(Lookup("table"));
+    assert_eq!(origin.model(), &TEST);
+    assert_eq!(origin.model_id(), Some("model-1"));
+    assert_eq!(origin.detail::<Lookup>(), Some(&Lookup("table")));
+    let other = origin.clone().with_model_id("model-2".to_owned());
+    assert_eq!(other.model_id(), Some("model-2"));
+    assert_eq!(origin.model_id(), Some("model-1"));
+}
+
+#[test]
 fn from_instances_keeps_each_instance_origin_and_checks_as_assign_does() {
     let other = ChargeModelName::from_static("test.other");
     let origins = || vec![ChargeOrigin::new(TEST), ChargeOrigin::new(other.clone())];

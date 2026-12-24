@@ -16,7 +16,9 @@ const NAME: ChargeModelName = ChargeModelName::from_static("openff.nagl");
 /// Every [`ChargeOrigin`] named `openff.nagl` carries one as its detail,
 /// whether [`kekule::charges::assign`] ran a [`NaglModel`] or `kekule-openff`
 /// parameterization charged the molecule. [`ChargeOrigin::from`] makes that
-/// origin.
+/// origin, whose [model ID](ChargeOrigin::model_id) is the model's file name
+/// without `.pt`, the name OpenFF releases it under. The ID leaves out the
+/// checkpoint's SHA-256, which [`Self::model`] has.
 ///
 /// ```
 /// use kekule::charges::ChargeOrigin;
@@ -25,6 +27,7 @@ const NAME: ChargeModelName = ChargeModelName::from_static("openff.nagl");
 /// let model = ModelIdentity::new("model.pt".into(), "ab".repeat(32)).unwrap();
 /// let origin = ChargeOrigin::from(NaglOrigin::new(model.clone(), NaglSource::Inference));
 /// assert_eq!(origin.model().as_str(), "openff.nagl");
+/// assert_eq!(origin.model_id(), Some("model"));
 /// let detail = origin.detail::<NaglOrigin>().unwrap();
 /// assert_eq!(detail.model(), &model);
 /// assert_eq!(detail.source(), &NaglSource::Inference);
@@ -54,10 +57,15 @@ impl NaglOrigin {
 
 impl ChargeDetail for NaglOrigin {}
 
-/// An origin named `openff.nagl` with the NAGL origin as its detail.
+/// An origin named `openff.nagl`, with the model's file name without `.pt` as
+/// its model ID and the NAGL origin as its detail.
 impl From<NaglOrigin> for ChargeOrigin {
     fn from(origin: NaglOrigin) -> Self {
-        ChargeOrigin::new(NAME).with_detail(origin)
+        let file = origin.model.model_file();
+        let id = file.strip_suffix(".pt").unwrap_or(file);
+        ChargeOrigin::new(NAME)
+            .with_model_id(id)
+            .with_detail(origin)
     }
 }
 
@@ -71,7 +79,7 @@ impl NaglCharges {
 /// Charges each molecule definition once with [`NaglModel::assign_charges`].
 ///
 /// The model is named `openff.nagl`, needs no coordinates, and gives each
-/// instance an origin whose detail is the [`NaglOrigin`] of its definition.
+/// instance the [`ChargeOrigin`] of its definition's [`NaglOrigin`].
 /// A definition the model cannot charge fails as [`ChargeError::Model`]
 /// naming it, with the [`crate::NaglError`] as the source.
 impl ChargeModel for NaglModel {
