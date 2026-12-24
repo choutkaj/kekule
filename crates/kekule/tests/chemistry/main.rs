@@ -7,6 +7,7 @@ mod support;
 mod aromaticity;
 mod cip;
 mod coordinate_stereo;
+mod cumulated_chains;
 mod cumulene_stereo;
 mod descriptors;
 mod editor;

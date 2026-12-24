@@ -7,6 +7,7 @@ mod charges;
 mod classification;
 mod classification_edits;
 mod column_periods;
+mod cumulated_chains;
 mod dense_storage;
 mod edit_chemistry;
 mod edit_scale;

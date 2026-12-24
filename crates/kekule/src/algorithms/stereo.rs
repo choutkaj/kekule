@@ -103,11 +103,7 @@ fn cumulene_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
             continue;
         };
         // Each chain once: at its lowest bond.
-        let lowest = chain
-            .windows(2)
-            .filter_map(|pair| mol.bond_between(pair[0], pair[1]))
-            .min();
-        if lowest != Some(bond_id) {
+        if chain.bonds().iter().min() != Some(&bond_id) {
             continue;
         }
         match cumulene_candidate(mol, &chain) {
@@ -137,12 +133,15 @@ const ODD_CUMULENE_RING_MARGIN: usize = 10;
 /// counts), neither end bearing two identical terminal ligands. An odd
 /// cumulene is a double-bond candidate named by its middle bond, an even one
 /// an allene named by its middle atom.
-pub(crate) fn cumulene_candidate(mol: &Molecule, chain: &[AtomId]) -> Option<StereoCandidate> {
-    if chain.len() < 3 {
+pub(crate) fn cumulene_candidate(
+    mol: &Molecule,
+    chain: &CumulatedChain,
+) -> Option<StereoCandidate> {
+    let (atoms, bonds) = (chain.atoms(), chain.bonds());
+    if bonds.len() < 2 {
         return None;
     }
-    let last = chain.len() - 1;
-    let interior_supported = chain[1..last].iter().all(|&atom| {
+    let interior_supported = atoms[1..bonds.len()].iter().all(|&atom| {
         mol.atom(atom).is_some_and(|value| {
             value.element.atomic_number() == 6
                 && value.formal_charge == 0
@@ -158,21 +157,19 @@ pub(crate) fn cumulene_candidate(mol: &Molecule, chain: &[AtomId]) -> Option<Ste
     // cycloocta-1,2-diene shows. An odd cumulene's E form must bridge the
     // opposite sides of its straight chain; below the chain's atoms plus
     // ten, rings are taken to hold only the Z form.
-    let smallest_ring = if last % 2 == 1 {
-        chain.len() + ODD_CUMULENE_RING_MARGIN
-    } else {
-        8
+    let smallest_ring = match chain.center() {
+        CumulatedChainCenter::Bond(_) => atoms.len() + ODD_CUMULENE_RING_MARGIN,
+        CumulatedChainCenter::Atom(_) => 8,
     };
-    for pair in chain.windows(2) {
-        let bond = mol.bond_between(pair[0], pair[1])?;
+    for &bond in bonds {
         if aromaticity.is_some_and(|aromaticity| aromaticity.bond_is_aromatic(bond))
             || super::rings::bond_in_ring_smaller_than(mol, bond, smallest_ring)
         {
             return None;
         }
     }
-    let first_bond = mol.bond_between(chain[0], chain[1])?;
-    let (left, right) = (chain[0], chain[last]);
+    let first_bond = bonds[0];
+    let [(left, _), (right, _)] = chain.ends();
     let carriers = |end: AtomId, other: AtomId| {
         let carriers = double_bond_endpoint_carriers(mol, end, other, first_bond);
         let neighbors = mol
@@ -185,22 +182,21 @@ pub(crate) fn cumulene_candidate(mol: &Molecule, chain: &[AtomId]) -> Option<Ste
     };
     let left_carriers = carriers(left, right)?;
     let right_carriers = carriers(right, left)?;
-    Some(if last % 2 == 1 {
-        StereoCandidate::DoubleBond {
-            bond: mol.bond_between(chain[last / 2], chain[last / 2 + 1])?,
+    Some(match chain.center() {
+        CumulatedChainCenter::Bond(bond) => StereoCandidate::DoubleBond {
+            bond,
             left,
             right,
             left_carriers,
             right_carriers,
-        }
-    } else {
-        StereoCandidate::Allene {
-            center: chain[last / 2],
+        },
+        CumulatedChainCenter::Atom(center) => StereoCandidate::Allene {
+            center,
             left,
             right,
             left_carriers,
             right_carriers,
-        }
+        },
     })
 }
 

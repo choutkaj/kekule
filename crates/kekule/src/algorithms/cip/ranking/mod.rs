@@ -1353,7 +1353,7 @@ fn stereo_chain(mol: &Molecule, kind: &StereoElementKind) -> Option<Vec<AtomId>>
             stereo.right,
         ),
     };
-    let mut chain = mol.cumulated_chain(bond)?;
+    let mut chain = mol.cumulated_chain(bond)?.atoms().to_vec();
     if chain.first() == Some(&right) {
         chain.reverse();
     }

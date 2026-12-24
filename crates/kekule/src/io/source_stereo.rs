@@ -1185,34 +1185,6 @@ impl AtomPositionSource for LiftedPositions<'_> {
     }
 }
 
-/// The focus a bond of a cumulated chain of at least two double bonds
-/// belongs to: an odd cumulene's middle bond or an allene's middle atom,
-/// each with the chain's ends and their chain neighbors.
-enum CumuleneFocus {
-    Odd(BondId, [(AtomId, AtomId); 2]),
-    Allene(AtomId, [(AtomId, AtomId); 2]),
-}
-
-fn cumulene_focus<L: SlotLiveness>(molecule: &Graph<L>, bond: BondId) -> Option<CumuleneFocus> {
-    let chain = molecule.cumulated_chain(bond)?;
-    if chain.len() < 3 {
-        return None;
-    }
-    let middle = chain.len() / 2;
-    if chain.len() % 2 == 1 {
-        let center = chain[middle];
-        return Some(CumuleneFocus::Allene(
-            center,
-            molecule.allene_chain_ends(center)?,
-        ));
-    }
-    let focus = molecule.bond_between(chain[middle - 1], chain[middle])?;
-    Some(CumuleneFocus::Odd(
-        focus,
-        molecule.odd_cumulene_ends(focus)?,
-    ))
-}
-
 /// The middle bonds of the odd cumulenes, with their ends.
 fn odd_cumulenes<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<(BondId, [(AtomId, AtomId); 2])> {
     molecule
@@ -1588,16 +1560,16 @@ fn assemble_unknown_double_bonds<L: SlotLiveness>(
         }
         // A crossed bond anywhere in a cumulated chain leaves the chain's
         // configuration unknown.
-        if let Some(focus) = cumulene_focus(molecule, mark.bond) {
-            let (ends, asserted, key) = match focus {
-                CumuleneFocus::Odd(middle, ends) => {
-                    (ends, has_double_bond_stereo(molecule, middle), ends[0].0)
-                }
-                CumuleneFocus::Allene(center, ends) => {
-                    (ends, has_allene_stereo(molecule, center), ends[0].0)
-                }
+        let chain = molecule
+            .cumulated_chain(mark.bond)
+            .filter(|chain| chain.bonds().len() > 1);
+        if let Some(chain) = chain {
+            let (ends, center) = (chain.ends(), chain.center());
+            let asserted = match center {
+                CumulatedChainCenter::Bond(middle) => has_double_bond_stereo(molecule, middle),
+                CumulatedChainCenter::Atom(center) => has_allene_stereo(molecule, center),
             };
-            if asserted || !cumulenes.insert(key) {
+            if asserted || !cumulenes.insert(center) {
                 used_marks.push(mark.bond);
                 continue;
             }
@@ -1613,16 +1585,18 @@ fn assemble_unknown_double_bonds<L: SlotLiveness>(
             };
             used_marks.push(mark.bond);
             let (left, right) = (ends[0].0, ends[1].0);
-            assembled.push(StereoElement::new(match focus {
-                CumuleneFocus::Odd(middle, _) => StereoElementKind::DoubleBond(DoubleBondStereo {
-                    bond: middle,
-                    left,
-                    right,
-                    left_carrier,
-                    right_carrier,
-                    orientation: None,
-                }),
-                CumuleneFocus::Allene(center, _) => StereoElementKind::Allene(AlleneStereo {
+            assembled.push(StereoElement::new(match center {
+                CumulatedChainCenter::Bond(middle) => {
+                    StereoElementKind::DoubleBond(DoubleBondStereo {
+                        bond: middle,
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        orientation: None,
+                    })
+                }
+                CumulatedChainCenter::Atom(center) => StereoElementKind::Allene(AlleneStereo {
                     center,
                     left,
                     right,
@@ -1701,21 +1675,17 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
         }
         // An odd cumulene's drawing sets its configuration as a double
         // bond's does, read across the chain from end to end.
-        let (ends, chain) = match molecule.odd_cumulene_ends(mark.bond) {
-            Some(ends) => (
-                ends,
-                molecule.cumulated_chain(mark.bond).unwrap_or_default(),
-            ),
+        let chain = molecule
+            .cumulated_chain(mark.bond)
+            .filter(|chain| chain.center() == CumulatedChainCenter::Bond(mark.bond));
+        let (ends, bonds) = match &chain {
+            Some(chain) => (chain.ends(), chain.bonds()),
             None => (
                 [(bond.a(), bond.b()), (bond.b(), bond.a())],
-                vec![bond.a(), bond.b()],
+                std::slice::from_ref(&mark.bond),
             ),
         };
-        if chain.windows(2).any(|pair| {
-            molecule
-                .bond_between(pair[0], pair[1])
-                .is_some_and(|bond| crossed.contains(&bond))
-        }) {
+        if bonds.iter().any(|bond| crossed.contains(bond)) {
             continue;
         }
         let [(left, _), (right, _)] = ends;

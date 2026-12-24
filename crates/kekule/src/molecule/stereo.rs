@@ -1,7 +1,9 @@
 use super::*;
 
+mod cumulated_chain;
 mod violation;
 
+pub use cumulated_chain::{CumulatedChain, CumulatedChainCenter};
 pub use violation::{StereoValidationError, StereoViolation};
 
 /// A canonical local stereochemical assertion.
@@ -499,80 +501,6 @@ pub enum StereoGroupKind {
 }
 
 impl<L: SlotLiveness> Graph<L> {
-    /// Whether `atom` lies inside a cumulated chain: it has exactly two
-    /// bonds, both double.
-    pub(crate) fn is_cumulated_interior(&self, atom: AtomId) -> bool {
-        let Some(mut bonds) = self.incident_bonds(atom) else {
-            return false;
-        };
-        let (Some((_, first)), Some((_, second)), None) =
-            (bonds.next(), bonds.next(), bonds.next())
-        else {
-            return false;
-        };
-        first.order == BondOrder::Double && second.order == BondOrder::Double
-    }
-
-    /// The atoms of the maximal cumulated chain through the double bond
-    /// `bond`, from the end beyond `bond.a()` to the end beyond `bond.b()`;
-    /// `[a, b]` for a double bond with no cumulated neighbor. `None` when
-    /// `bond` is not double or the chain closes on itself.
-    pub(crate) fn cumulated_chain(&self, bond: BondId) -> Option<Vec<AtomId>> {
-        let focus = self.bond(bond)?;
-        if focus.order != BondOrder::Double {
-            return None;
-        }
-        let walk = |start: AtomId, from: AtomId| -> Option<Vec<AtomId>> {
-            let mut atoms = vec![start];
-            let (mut previous, mut current) = (from, start);
-            while self.is_cumulated_interior(current) {
-                let next = self
-                    .neighbors(current)?
-                    .find(|&neighbor| neighbor != previous)?;
-                if next == start || atoms.len() > self.atom_count() {
-                    return None;
-                }
-                atoms.push(next);
-                (previous, current) = (current, next);
-            }
-            Some(atoms)
-        };
-        let mut chain = walk(focus.a(), focus.b())?;
-        let forward = walk(focus.b(), focus.a())?;
-        if forward.iter().any(|atom| chain.contains(atom)) {
-            return None;
-        }
-        chain.reverse();
-        chain.extend(forward);
-        Some(chain)
-    }
-
-    /// The ends of the cumulated chain whose middle atom is `center`, each
-    /// with its chain neighbor, in chain order: `Some` when the chain has an
-    /// even number of double bonds, as an allene does.
-    pub(crate) fn allene_chain_ends(&self, center: AtomId) -> Option<[(AtomId, AtomId); 2]> {
-        if !self.is_cumulated_interior(center) {
-            return None;
-        }
-        let (bond, _) = self.incident_bonds(center)?.next()?;
-        let chain = self.cumulated_chain(bond)?;
-        let middle = (chain.len() - 1) / 2;
-        (chain.len() % 2 == 1 && chain[middle] == center).then(|| chain_ends(&chain))
-    }
-
-    /// The ends of the cumulated chain whose middle bond is `bond`, each with
-    /// its chain neighbor, in chain order: `Some` when the chain has an odd
-    /// number, at least three, of double bonds, as a butatriene does.
-    pub(crate) fn odd_cumulene_ends(&self, bond: BondId) -> Option<[(AtomId, AtomId); 2]> {
-        let chain = self.cumulated_chain(bond)?;
-        let focus = self.bond(bond)?;
-        let middle = chain.len() / 2;
-        (chain.len() >= 4
-            && chain.len() % 2 == 0
-            && focus.connects(chain[middle - 1], chain[middle]))
-        .then(|| chain_ends(&chain))
-    }
-
     /// The ends of a double-bond assertion's focus, `left` then `right`, each
     /// with the atom next to it on the way to the other: the endpoints of an
     /// ordinary double bond, or the ends of an odd cumulene whose middle
@@ -605,11 +533,6 @@ impl<L: SlotLiveness> Graph<L> {
             stereo.right,
         )
     }
-}
-
-fn chain_ends(chain: &[AtomId]) -> [(AtomId, AtomId); 2] {
-    let last = chain.len() - 1;
-    [(chain[0], chain[1]), (chain[last], chain[last - 1])]
 }
 
 fn ordered_ends(

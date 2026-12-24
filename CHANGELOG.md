@@ -23,6 +23,12 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `Graph::cumulated_chain`, so also `Molecule::cumulated_chain`, gives the
+  maximal chain of cumulated double bonds through a double bond as a
+  `stereo::CumulatedChain`: its `atoms` and `bonds` in order, its `ends`, and
+  its `center`, a `stereo::CumulatedChainCenter`: the middle atom of an
+  allene, or the middle bond of an odd cumulene. A chain that closes into a
+  ring gives `None`.
 - `structure::StructureSet` holds many `Geometry`s of one topology, copied on
   write, each with optional occupancies, B factors, velocities, and forces;
   `from_structures` takes structures of equal layout (`Topology::same_layout`).
