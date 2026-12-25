@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::search::{marginals, solve, Choice, Group, OpenBond};
+use super::search::{combine, marginals, solve, solve_for_total, Choice, Group, OpenBond};
 
 /// A sequence of numbers that is the same for the same seed.
 struct Sequence(u64);
@@ -291,4 +291,56 @@ fn one_pass_gives_the_lowest_penalty_of_every_state_of_every_atom() {
             }
         }
     }
+}
+
+#[test]
+fn a_stated_total_is_reached_as_cheaply_within_a_slack_as_without_one() {
+    let mut sequence = Sequence(0x9E37_79B9_7F4A_7C15);
+    let mut widened = 0;
+    for round in 0..200 {
+        let groups = (0..1 + sequence.below(3))
+            .map(|_| {
+                let atoms = 2 + sequence.below(4);
+                random_group(&mut sequence, atoms)
+            })
+            .collect::<Vec<_>>();
+        let references = groups.iter().collect::<Vec<_>>();
+        let every = groups
+            .iter()
+            .map(|group| solve(group, true, 1 << 20, f64::INFINITY).unwrap())
+            .collect::<Vec<_>>();
+        let cost = |tables: &[Vec<_>], target: i32| {
+            combine(tables, Some(target)).map(|picks| {
+                tables
+                    .iter()
+                    .zip(&picks)
+                    .map(|(table, &pick): (&Vec<super::search::Assignment>, _)| table[pick].cost)
+                    .sum::<f64>()
+            })
+        };
+        let target = round % 7 - 3;
+        let expected = cost(&every, target);
+        // Slacks small enough that the first seldom suffices.
+        let tables = solve_for_total(
+            &references,
+            target,
+            0.5,
+            1 << 20,
+            &[0.5, 3.0, f64::INFINITY],
+        )
+        .unwrap();
+        let found = cost(&tables, target);
+        match (expected, found) {
+            (None, None) => {}
+            (Some(expected), Some(found)) => {
+                assert!((expected - found).abs() < 1e-9, "{expected} {found}");
+            }
+            other => panic!("{other:?}"),
+        }
+        widened += usize::from(
+            tables.iter().map(Vec::len).sum::<usize>() < every.iter().map(Vec::len).sum(),
+        );
+    }
+    // The slack did leave total charges out in some rounds.
+    assert!(widened > 20, "{widened}");
 }

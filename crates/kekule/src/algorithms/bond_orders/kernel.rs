@@ -3,7 +3,10 @@
 
 use super::chemistry::{allowed_valences, is_metal};
 use super::reference::pair_lengths;
-use super::search::{marginals, solve, Assignment, Choice, Group, OpenBond, StateLimit};
+use super::search::{
+    combine, lone_atom, marginals, solve, solve_for_total, Assignment, Choice, Group, OpenBond,
+    StateLimit, COST_TOLERANCE,
+};
 use super::shape::{angle, distance, out_of_plane, pyramidality, torsion, Point, Shape};
 use super::states::{
     deficit, largest_excess, states, takes_part, AtomContext, AtomState, LENGTH_ERROR,
@@ -488,35 +491,18 @@ fn choices(states: &[Vec<Vec<AtomState>>]) -> Vec<Vec<Vec<Choice>>> {
         .collect()
 }
 
-/// The slack of penalty comparisons.
-const COST_TOLERANCE: f64 = 1.0e-9;
-
-/// The assignments of one part by total charge, cheapest first.
+/// The cheapest assignment of one part and, within the margin of it, the
+/// cheapest of each other total charge; cheapest first.
 fn solve_part(part: &Part, settings: &Settings) -> Result<Vec<Assignment>, StateLimit> {
     if part.group.bonds.is_empty() {
-        let mut assignments = part.group.choices[0][0]
-            .iter()
-            .enumerate()
-            .map(|(index, choice)| Assignment {
-                cost: choice.cost,
-                charge: i32::from(choice.charge),
-                orders: Vec::new(),
-                atoms: vec![(0, index as u8)],
-            })
-            .collect::<Vec<_>>();
-        assignments.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-        return Ok(assignments);
-    }
-    if settings.total_charge.is_some() {
-        // Any total charge may be the one a stated total needs.
-        return solve(&part.group, true, settings.max_states, f64::INFINITY);
+        return Ok(lone_atom(&part.group));
     }
     let cheapest = solve(&part.group, false, settings.max_states, f64::INFINITY)?;
     if settings.margin.is_nan() || settings.margin <= 0.0 {
         return Ok(cheapest);
     }
-    // The other total charges within the margin. The bound keeps the states
-    // near those of the cheapest assignment alone.
+    // The bound keeps the states near those of the cheapest assignment
+    // alone.
     let Some(lowest) = cheapest.first().map(|assignment| assignment.cost) else {
         return Ok(cheapest);
     };
@@ -528,42 +514,9 @@ fn solve_part(part: &Part, settings: &Settings) -> Result<Vec<Assignment>, State
     )
 }
 
-/// For each part the index of the assignment to take: the cheapest of each,
-/// or the cheapest combination that reaches `target`. `None` when no
-/// combination reaches it.
-fn combine(tables: &[Vec<Assignment>], target: Option<i32>) -> Option<Vec<usize>> {
-    let Some(target) = target else {
-        return Some(vec![0; tables.len()]);
-    };
-    // Cheapest penalty per reached charge, with the choice that reached it.
-    let mut reached: Vec<std::collections::BTreeMap<i32, (f64, usize, i32)>> = Vec::new();
-    let mut current = std::collections::BTreeMap::from([(0_i32, (0.0_f64, 0_usize, 0_i32))]);
-    for table in tables {
-        let mut next = std::collections::BTreeMap::new();
-        for (&charge, &(cost, ..)) in &current {
-            for (index, assignment) in table.iter().enumerate() {
-                let total = charge + assignment.charge;
-                let candidate = (cost + assignment.cost, index, charge);
-                let better = next
-                    .get(&total)
-                    .is_none_or(|&(best, ..): &(f64, usize, i32)| candidate.0 < best);
-                if better {
-                    next.insert(total, candidate);
-                }
-            }
-        }
-        reached.push(next.clone());
-        current = next;
-    }
-    let mut picks = vec![0; tables.len()];
-    let mut charge = target;
-    for (part, table) in reached.iter().enumerate().rev() {
-        let &(_, index, previous) = table.get(&charge)?;
-        picks[part] = index;
-        charge = previous;
-    }
-    Some(picks)
-}
+/// How far above its cheapest assignment each part is searched for the
+/// total charges a stated total may need, one attempt after another.
+const CHARGE_SLACKS: [f64; 4] = [16.0, 64.0, 256.0, f64::INFINITY];
 
 /// The orders, charges and hydrogens that the picked assignments give.
 struct Draft {
@@ -686,10 +639,6 @@ pub(crate) fn assign(
 ) -> Result<Output, StateLimit> {
     let problem = Problem::new(atoms, bonds, settings);
     let parts = problem.parts();
-    let tables = parts
-        .iter()
-        .map(|part| solve_part(part, settings))
-        .collect::<Result<Vec<_>, _>>()?;
     // Charges of atoms that are not assigned count toward the total.
     let fixed = atoms
         .iter()
@@ -698,6 +647,22 @@ pub(crate) fn assign(
         .map(|(atom, _)| i32::from(atom.charge))
         .sum::<i32>();
     let target = settings.total_charge.map(|total| total - fixed);
+    let tables = match target {
+        Some(target) => {
+            let groups = parts.iter().map(|part| &part.group).collect::<Vec<_>>();
+            solve_for_total(
+                &groups,
+                target,
+                settings.margin,
+                settings.max_states,
+                &CHARGE_SLACKS,
+            )?
+        }
+        None => parts
+            .iter()
+            .map(|part| solve_part(part, settings))
+            .collect::<Result<Vec<_>, _>>()?,
+    };
     let (picks, total_charge_met) = match combine(&tables, target) {
         Some(picks) => (picks, true),
         None => (vec![0; tables.len()], false),
@@ -833,16 +798,23 @@ fn alternatives(
                 continue;
             }
             changed.group.choices = choices(&changed.states);
+            // Nothing dearer than the bound is within the margin, whatever
+            // the other parts take.
             let table = if changed.group.bonds.is_empty() {
                 if changed.group.choices[0][0].is_empty() {
                     continue;
                 }
-                solve_part(&changed, problem.settings)?
+                lone_atom(&changed.group)
             } else {
-                solve_part(&changed, problem.settings)?
+                solve(
+                    &changed.group,
+                    target.is_some(),
+                    problem.settings.max_states,
+                    bound,
+                )?
             };
             if table.is_empty()
-                || table[0].cost - assignment.cost > margin + 1.0e-9 && target.is_none()
+                || table[0].cost - assignment.cost > margin + COST_TOLERANCE && target.is_none()
             {
                 continue;
             }

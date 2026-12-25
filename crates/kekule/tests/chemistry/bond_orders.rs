@@ -865,3 +865,26 @@ fn a_cage_of_fused_rings_is_assigned_within_the_default_limit() {
         60
     );
 }
+
+#[test]
+fn a_ring_sulfur_keeps_two_single_bonds() {
+    // The bonds of a thiophene's sulfur are as short as double bonds of
+    // carbon and sulfur, and a sulfur with four bonds leaves every atom
+    // valent, so only the rarity of that sulfur decides.
+    let thiophene = case("thiophene");
+    for text in [thiophene.with_hydrogens(), thiophene.without_hydrogens()] {
+        let (structure, _) = interpret(&text, perceiving(BondOrderOptions::default()));
+        let topology = structure.topology();
+        let molecule = topology.instances().next().unwrap().molecule();
+        let (sulfur, _) = molecule
+            .atoms()
+            .find(|(_, atom)| atom.element() == Element::S)
+            .unwrap();
+        let at_sulfur = molecule
+            .bonds()
+            .filter(|(_, bond)| bond.a() == sulfur || bond.b() == sulfur)
+            .map(|(_, bond)| bond.order())
+            .collect::<Vec<_>>();
+        assert_eq!(at_sulfur, [BondOrder::Single, BondOrder::Single]);
+    }
+}

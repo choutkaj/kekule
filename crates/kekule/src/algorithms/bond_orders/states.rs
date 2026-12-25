@@ -217,11 +217,18 @@ fn geometry_cost(context: &AtomContext, excess: u8, hydrogens: u8) -> f64 {
 
 /// The penalty of a valence that the atom's neighbours make implausible,
 /// whatever the coordinates say: sulfur or selenium with four neighbours is
-/// a sulfone's, not a sulfurane's, and a nitrogen with two terminal oxygens
-/// is a nitro group's, not a dihydroxylamine's.
+/// a sulfone's, not a sulfurane's, one with two neighbours holds two double
+/// bonds as sulfur dioxide does, not as a thiophene drawn with four bonds at
+/// its sulfur would, and a nitrogen with two terminal oxygens is a nitro
+/// group's, not a dihydroxylamine's.
 fn coordination_cost(context: &AtomContext, excess: u8) -> f64 {
     match context.z {
         16 | 34 if context.shape.neighbours == 4 && context.sigma + excess == 4 => 8.0,
+        // The bonds of a thiophene's sulfur are as short as double bonds
+        // to carbon are, so their lengths do not say this.
+        16 | 34 if context.shape.neighbours == 2 && excess == 2 => {
+            3.0 * f64::from(2 - context.terminal_oxygens.min(2))
+        }
         7 if context.terminal_oxygens >= 2 && excess == 0 => 6.0,
         _ => 0.0,
     }

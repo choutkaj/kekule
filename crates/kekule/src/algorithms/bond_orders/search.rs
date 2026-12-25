@@ -474,3 +474,119 @@ pub(super) fn solve(
     });
     Ok(assignments)
 }
+
+/// The slack of penalty comparisons.
+pub(super) const COST_TOLERANCE: f64 = 1.0e-9;
+
+/// The assignments of a group of one atom and no bond, cheapest first.
+pub(super) fn lone_atom(group: &Group) -> Vec<Assignment> {
+    let mut assignments = group.choices[0][0]
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| Assignment {
+            cost: choice.cost,
+            charge: i32::from(choice.charge),
+            orders: Vec::new(),
+            atoms: vec![(0, index as u8)],
+        })
+        .collect::<Vec<_>>();
+    assignments.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+    assignments
+}
+
+/// The assignments of every group by total charge, enough of them to hold
+/// the cheapest combination that reaches `target` and every combination
+/// within `margin` of it.
+///
+/// Every total charge of a large group is costly to search and seldom
+/// needed, so each group is searched within a slack of its cheapest
+/// assignment first, one of `slacks` after another. A combination that
+/// leaves a group's table costs more than the cheapest of all groups and
+/// the slack together; one found below that is therefore the cheapest
+/// there is. The last slack should be infinite: the tables of a finite one
+/// may lack a combination that exists.
+pub(super) fn solve_for_total(
+    groups: &[&Group],
+    target: i32,
+    margin: f64,
+    max_states: usize,
+    slacks: &[f64],
+) -> Result<Vec<Vec<Assignment>>, StateLimit> {
+    let lowest = groups
+        .iter()
+        .map(|group| {
+            Ok(if group.bonds.is_empty() {
+                lone_atom(group)
+            } else {
+                solve(group, false, max_states, f64::INFINITY)?
+            }
+            .first()
+            .map_or(0.0, |assignment| assignment.cost))
+        })
+        .collect::<Result<Vec<f64>, StateLimit>>()?;
+    let floor = lowest.iter().sum::<f64>();
+    let margin = if margin > 0.0 { margin } else { 0.0 };
+    let mut tables = Vec::new();
+    for &slack in slacks {
+        tables = groups
+            .iter()
+            .zip(&lowest)
+            .map(|(group, lowest)| {
+                if group.bonds.is_empty() {
+                    Ok(lone_atom(group))
+                } else {
+                    solve(group, true, max_states, lowest + slack + COST_TOLERANCE)
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let found = combine(&tables, Some(target)).is_some_and(|picks| {
+            let cost = tables
+                .iter()
+                .zip(&picks)
+                .map(|(table, &pick)| table[pick].cost)
+                .sum::<f64>();
+            cost + margin <= floor + slack
+        });
+        if found {
+            break;
+        }
+    }
+    Ok(tables)
+}
+
+/// For each table the index of the assignment to take: the cheapest of
+/// each, or the cheapest combination that reaches `target`. `None` when no
+/// combination reaches it.
+pub(super) fn combine(tables: &[Vec<Assignment>], target: Option<i32>) -> Option<Vec<usize>> {
+    let Some(target) = target else {
+        return Some(vec![0; tables.len()]);
+    };
+    // Cheapest penalty per reached charge, with the choice that reached it.
+    let mut reached: Vec<std::collections::BTreeMap<i32, (f64, usize, i32)>> = Vec::new();
+    let mut current = std::collections::BTreeMap::from([(0_i32, (0.0_f64, 0_usize, 0_i32))]);
+    for table in tables {
+        let mut next = std::collections::BTreeMap::new();
+        for (&charge, &(cost, ..)) in &current {
+            for (index, assignment) in table.iter().enumerate() {
+                let total = charge + assignment.charge;
+                let candidate = (cost + assignment.cost, index, charge);
+                let better = next
+                    .get(&total)
+                    .is_none_or(|&(best, ..): &(f64, usize, i32)| candidate.0 < best);
+                if better {
+                    next.insert(total, candidate);
+                }
+            }
+        }
+        reached.push(next.clone());
+        current = next;
+    }
+    let mut picks = vec![0; tables.len()];
+    let mut charge = target;
+    for (part, table) in reached.iter().enumerate().rev() {
+        let &(_, index, previous) = table.get(&charge)?;
+        picks[part] = index;
+        charge = previous;
+    }
+    Some(picks)
+}
