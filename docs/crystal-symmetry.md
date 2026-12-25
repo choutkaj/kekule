@@ -245,10 +245,11 @@ rest are in entries from before validation was routine (1KVS has 22, 1PPF
 
 **Time.** The search takes 5 ms for 3U7Q (18,698 atoms, `P 1 21 1`, 636
 mate atoms within 4 Å in 10 copies), 6 ms for 1KX5 (16,755 atoms,
-`P 21 21 21`, 1,151 mate atoms in 12 copies) and 11 ms for 3WU2 (53,592
-atoms), on one thread of a six-core desktop; reading 3U7Q takes over a
-second. A search this short gains nothing from threads, so an executor's
-threads are used only when each has half a million atoms to place.
+`P 21 21 21`, 1,151 mate atoms in 12 copies) and 12 to 30 ms for 3WU2
+(53,592 atoms), on a six-core desktop that was doing other work; reading
+3U7Q takes most of a second. The times are the same with an executor of 1,
+2 or 12 threads: a search this short gains nothing from threads, so they
+are used only when each has half a million atoms to place.
 
 ## Known gaps
 
