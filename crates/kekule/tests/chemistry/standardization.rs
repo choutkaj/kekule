@@ -191,9 +191,13 @@ fn charges_that_hydrogens_can_remove_are_removed() {
     expect("C[N+](C)(C)CC(=O)[O-]", &all, "C[N+](C)(C)CC(=O)O");
     // Hydrides move unless only protons may.
     expect("[BH4-]", &neutralize, "B");
+    expect("C[CH+]C", &neutralize, "CCC");
+    // A cation without a hydrogen, such as a triarylmethyl dye, stays.
+    expect("C[C+](C)C", &neutralize, "C[C+](C)C");
+    expect("C[C+](C)C", &all, "C[C+](C)C");
     let protons = neutralize.with_protonation_only(true);
     expect("[BH4-]", &protons, "[BH4-]");
-    expect("C[C+](C)C", &protons, "C[C+](C)C");
+    expect("C[CH+]C", &protons, "C[CH+]C");
 }
 
 #[test]
@@ -242,6 +246,18 @@ fn the_default_gives_one_form_for_every_salt_of_an_acid() {
     ] {
         expect(source, &options, "CC(C)c1ccccc1C(=O)O");
     }
+}
+
+/// Normalization comes first and separates the charges of the solvent.
+#[test]
+fn dimethyl_sulfoxide_is_a_solvent_in_either_form() {
+    let salts = only(StandardizationStep::RemoveSaltsAndSolvents);
+    for solvent in ["CS(C)=O", "C[S+](C)[O-]"] {
+        let source = format!("CCF.{solvent}");
+        expect(&source, &salts, "CCF");
+        expect(&source, &StandardizationOptions::default(), "CCF");
+    }
+    expect("CCF.CS(C)(=O)=O", &salts, "CCF.CS(C)(=O)=O");
 }
 
 #[test]

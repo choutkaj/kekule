@@ -98,8 +98,9 @@ impl StandardizationOptions {
     }
 
     /// Whether [`StandardizationStep::Neutralize`] only adds and removes
-    /// protons. Without it, a carbocation gains and a borohydride loses a
-    /// hydride.
+    /// protons. Without it, a borohydride loses a hydride and a carbocation
+    /// that has a hydrogen, such as `C[CH+]C`, gains one. A carbocation
+    /// without, such as a triarylmethyl dye, always stays.
     pub const fn protonation_only(&self) -> bool {
         self.protonation_only
     }
