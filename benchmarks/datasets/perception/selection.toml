@@ -1,0 +1,46 @@
+# Bond order perception dataset: hand-written selection rules.
+#
+# The whole wwPDB Chemical Component Dictionary (CC0) is the full tier: one
+# file, `components.cif.gz`, as wwPDB served it on the day of selection. The
+# dictionary is rewritten weekly under the same URL, so the SHA-256 in
+# `manifest.jsonl`, not the URL, names the snapshot. No component is chosen
+# by whether Kekule or a reference toolkit can read it: which components a
+# run compares follows from the dictionary's own fields alone (release
+# status, atom and bond counts, missing coordinates), and is decided by the
+# observer, not here.
+#
+# The curated tier is a sample of whole data blocks, verbatim: every
+# `stride`-th released component by sorted identifier.
+
+[dataset]
+name = "perception"
+version = 1
+seed = 20261225
+# Licence and attribution texts shipped under NOTICES/ in a snapshot.
+notices = ["LICENSES.md"]
+curated_smallest = 0
+curated_random = 0
+
+[ccd]
+url = "https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz"
+# The snapshot this version selects from: the file's SHA-256 on the day it
+# was retrieved. Selection refuses other bytes; to move to a newer
+# dictionary, change both and bump the version.
+retrieved = "2026-12-25"
+sha256 = "25d21514bfe1785ca4f75db07a73dde29a93f4b6f0e648c2dd506b85485cdac7"
+# Sampled components are those whose `_chem_comp.pdbx_release_status` is REL.
+status = "REL"
+stride = 125
+
+[[stratum]]
+id = "dictionary"
+source = "ccd"
+quota = 1
+description = "The whole Chemical Component Dictionary, one gzip-compressed mmCIF file"
+
+[[stratum]]
+id = "sample"
+source = "ccd"
+quota = 1
+curated = "all"
+description = "Every 125th released component by sorted identifier, as whole data blocks"

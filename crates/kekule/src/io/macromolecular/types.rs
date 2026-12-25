@@ -81,6 +81,7 @@ pub struct ConnectivityOptions {
     components: Option<Arc<ComponentLibrary>>,
     dictionary: Option<Arc<ComponentDictionary>>,
     infer_bonds_from_distance: bool,
+    perceive_bond_orders: bool,
 }
 
 impl ConnectivityOptions {
@@ -131,6 +132,28 @@ impl ConnectivityOptions {
         self.infer_bonds_from_distance = infer_bonds_from_distance;
         self
     }
+
+    /// Perceive the bond orders, formal charges and hydrogen counts of a
+    /// residue from its coordinates ([`bond_orders`](crate::bond_orders))
+    /// when no template, bond table or record states its bond orders: a
+    /// residue reported as
+    /// [`StructureInterpretIssue::ResidueBondsInferred`] or
+    /// [`StructureInterpretIssue::ResidueBondOrdersUnstated`]. Bonds to
+    /// other residues and to metals keep their order, and so does a bond of
+    /// the residue whose order a record gives; charges the source states
+    /// are kept, and each such residue is reported as
+    /// [`StructureInterpretIssue::ResidueBondOrdersPerceived`]. Off by
+    /// default, so those residues keep single bonds.
+    pub const fn perceive_bond_orders(&self) -> bool {
+        self.perceive_bond_orders
+    }
+
+    /// Sets [`Self::perceive_bond_orders`].
+    #[must_use]
+    pub fn with_perceive_bond_orders(mut self, perceive_bond_orders: bool) -> Self {
+        self.perceive_bond_orders = perceive_bond_orders;
+        self
+    }
 }
 
 impl Default for ConnectivityOptions {
@@ -139,6 +162,7 @@ impl Default for ConnectivityOptions {
             components: None,
             dictionary: None,
             infer_bonds_from_distance: true,
+            perceive_bond_orders: false,
         }
     }
 }
@@ -484,7 +508,8 @@ pub enum StructureInterpretIssue {
         force_field: String,
     },
     /// A residue without template or bond table had its bonds inferred from
-    /// covalent radii; inferred bonds are single.
+    /// covalent radii; inferred bonds are single, unless
+    /// [`ConnectivityOptions::perceive_bond_orders`] reads their orders.
     ResidueBondsInferred {
         /// The residue.
         residue: SourceResidueId,
@@ -515,6 +540,31 @@ pub enum StructureInterpretIssue {
         /// bond orders are unknown, with the hydrogens each took to its next
         /// allowed valence. Each may instead carry a charge or a double bond.
         neutral_centres: Vec<(String, u8)>,
+    },
+    /// The bond orders, formal charges and hydrogen counts of a residue
+    /// whose orders nothing states were perceived from its coordinates, as
+    /// [`ConnectivityOptions::perceive_bond_orders`] asks. It follows the
+    /// residue's [`Self::ResidueBondsInferred`] or
+    /// [`Self::ResidueBondOrdersUnstated`]. The result is the most plausible
+    /// reading of the geometry, not a statement of the source: without
+    /// hydrogens it is as good as the coordinates, and a group takes its
+    /// neutral form.
+    ResidueBondOrdersPerceived {
+        /// The residue.
+        residue: SourceResidueId,
+        /// Its component ID.
+        component_id: String,
+        /// The number of its bonds read as double or triple.
+        multiple_bonds: usize,
+        /// The atoms that took a charge, by atom name, with their formal
+        /// charge in e.
+        charged_atoms: Vec<(String, i8)>,
+        /// The atoms, by atom name, that no bond orders, charge and
+        /// hydrogen count give a valence their element allows.
+        unresolved_atoms: Vec<String>,
+        /// The number of other readings that are nearly as plausible, such
+        /// as a tautomer.
+        alternatives: usize,
     },
     /// The atoms of a residue, by name and element, fit no template of its
     /// name, and connection records bond each of its heavy atoms. It takes
@@ -1225,6 +1275,54 @@ impl fmt::Display for StructureInterpretIssue {
                     if *bonds == 1 { "is" } else { "are" }
                 )?;
                 write_neutral_centres(formatter, neutral_centres)
+            }
+            Self::ResidueBondOrdersPerceived {
+                residue,
+                component_id,
+                multiple_bonds,
+                charged_atoms,
+                unresolved_atoms,
+                alternatives,
+            } => {
+                write!(
+                    formatter,
+                    "{} (component {component_id:?}) takes its bond orders from its \
+                     coordinates: {}",
+                    Capitalized(residue),
+                    counted(*multiple_bonds, "multiple bond", "multiple bonds")
+                )?;
+                if !charged_atoms.is_empty() {
+                    write!(
+                        formatter,
+                        ", charged {}",
+                        listed(&Charged::all(charged_atoms))
+                    )?;
+                }
+                formatter.write_str(".")?;
+                if !unresolved_atoms.is_empty() {
+                    let quoted = unresolved_atoms
+                        .iter()
+                        .map(|name| format!("{name:?}"))
+                        .collect::<Vec<_>>();
+                    write!(
+                        formatter,
+                        " {} {} no valence.",
+                        listed(&quoted),
+                        if quoted.len() == 1 { "has" } else { "have" }
+                    )?;
+                }
+                if *alternatives > 0 {
+                    write!(
+                        formatter,
+                        " {} nearly as plausible.",
+                        counted(
+                            *alternatives,
+                            "other reading is",
+                            "other readings are"
+                        )
+                    )?;
+                }
+                Ok(())
             }
             Self::ResidueFitsNoTemplate {
                 residue,

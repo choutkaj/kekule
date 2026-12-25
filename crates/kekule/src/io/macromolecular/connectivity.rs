@@ -11,6 +11,10 @@ use crate::algorithms::{
     implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens, ImpliedCharges,
     MetalBondReading,
 };
+use crate::bond_orders::{
+    assign_sites, hydrogen_declaration, kept_valence, BondOrderError, BondOrderOptions, SiteAtom,
+    SiteBond,
+};
 use crate::ccd::{
     Component, ComponentBond as TemplateBond, ComponentBondOrder as TemplateOrder,
     ComponentDictionary, ComponentLibrary, ComponentLinking, DictionaryCharges, LoadedTemplates,
@@ -128,6 +132,7 @@ pub(crate) fn complete_editor_connectivity<'a>(
         model_id,
         cancellation,
         unstated_metal_bonds: Vec::new(),
+        stated_orders: BTreeSet::new(),
     };
     let residues = residue_atoms(atoms, cancellation)?;
     resolver.resolve(residues, listed)?;
@@ -353,6 +358,7 @@ pub(crate) struct ConnectivityCatalog {
     chain_lengths: BTreeMap<String, i32>,
     templates: LoadedTemplates,
     infer_bonds_from_distance: bool,
+    perceive_bond_orders: bool,
 }
 
 impl ConnectivityCatalog {
@@ -361,6 +367,7 @@ impl ConnectivityCatalog {
         Self {
             templates,
             infer_bonds_from_distance: options.infer_bonds_from_distance(),
+            perceive_bond_orders: options.perceive_bond_orders(),
             ..Self::default()
         }
     }
@@ -1084,6 +1091,10 @@ struct Resolver<'r, 'g> {
     /// Single bonds between a metal and a non-metal of one residue whose
     /// source states no type; see [`Self::decide_metal_bonds`].
     unstated_metal_bonds: Vec<[AtomId; 2]>,
+    /// The bonds of residues without a template whose order a record gives,
+    /// by statement or by a listing convention, each as its atoms in order.
+    /// Perception from coordinates keeps them.
+    stated_orders: BTreeSet<[AtomId; 2]>,
 }
 
 impl<'r> Resolver<'r, '_> {
@@ -1274,6 +1285,19 @@ impl<'r> Resolver<'r, '_> {
             .iter()
             .map(|residue| &residue.key)
             .collect::<BTreeSet<_>>();
+        if self.catalog.perceive_bond_orders {
+            let sites = residues
+                .values()
+                .flat_map(|residue| &residue.sites)
+                .map(|site| (site.atom, (site.element, site.point)))
+                .collect::<BTreeMap<_, _>>();
+            for residue in residues.values() {
+                raw::poll(self.cancellation)?;
+                if !templated.contains(&residue.key) {
+                    self.perceive_residue_bond_orders(residue, &sites)?;
+                }
+            }
+        }
         for residue in residues.values() {
             raw::poll(self.cancellation)?;
             if !templated.contains(&residue.key) {
@@ -1283,6 +1307,154 @@ impl<'r> Resolver<'r, '_> {
         raw::poll(self.cancellation)?;
         self.report_fragmented_residues(&residues);
         self.report_hydrogens_with_several_bonds(&residues)?;
+        Ok(())
+    }
+
+    /// Reads the bond orders, charges and hydrogen counts of a residue whose
+    /// orders nothing states from its coordinates, when the caller asks for
+    /// it ([`raw::ConnectivityOptions::perceive_bond_orders`]). `sites` has
+    /// the element and position of every atom, for the atoms of other
+    /// residues that this one is bonded to: those bonds keep their order.
+    fn perceive_residue_bond_orders(
+        &mut self,
+        residue: &ResidueAtoms,
+        sites: &BTreeMap<AtomId, (Element, Point3)>,
+    ) -> Result<(), FormatError> {
+        let id = residue.key.id(self.model_id);
+        let unstated = self.issues.iter().rposition(|issue| {
+            matches!(
+                issue,
+                raw::StructureInterpretIssue::ResidueBondsInferred { residue, .. }
+                    | raw::StructureInterpretIssue::ResidueBondOrdersUnstated { residue, .. }
+                    if *residue == id
+            )
+        });
+        let Some(unstated) = unstated else {
+            return Ok(());
+        };
+        let mut index = BTreeMap::new();
+        let mut ids = Vec::with_capacity(residue.sites.len());
+        let mut atoms = Vec::with_capacity(residue.sites.len());
+        for site in &residue.sites {
+            let atom = self
+                .graph
+                .require_atom(site.atom)
+                .map_err(interpret_error)?;
+            index.insert(site.atom, atoms.len());
+            ids.push(site.atom);
+            atoms.push(SiteAtom {
+                element: site.element,
+                position: [site.point.x, site.point.y, site.point.z],
+                in_scope: true,
+                charge: atom.formal_charge,
+                stated_charge: site.stated_charge,
+            });
+        }
+        let mut bond_ids = Vec::new();
+        let mut bonds = Vec::new();
+        for site in &residue.sites {
+            let incident = self
+                .graph
+                .incident_bonds(site.atom)
+                .into_iter()
+                .flatten()
+                .map(|(bond, state)| (bond, state.other_atom(site.atom), state.order))
+                .collect::<Vec<_>>();
+            for (bond, other, order) in incident {
+                if bond_ids.contains(&bond) {
+                    continue;
+                }
+                let other_index = match index.get(&other) {
+                    Some(&known) => known,
+                    None => {
+                        // An atom of another residue, or one without a site.
+                        let Some(&(element, point)) = sites.get(&other) else {
+                            continue;
+                        };
+                        index.insert(other, atoms.len());
+                        ids.push(other);
+                        atoms.push(SiteAtom {
+                            element,
+                            position: [point.x, point.y, point.z],
+                            in_scope: false,
+                            charge: 0,
+                            stated_charge: None,
+                        });
+                        atoms.len() - 1
+                    }
+                };
+                bond_ids.push(bond);
+                bonds.push(SiteBond {
+                    atoms: [index[&site.atom], other_index],
+                    order,
+                    // An order a record gives outranks the coordinates.
+                    fixed: self
+                        .stated_orders
+                        .contains(&[site.atom.min(other), site.atom.max(other)]),
+                });
+            }
+        }
+        let assignment = assign_sites(&atoms, &bonds, &BondOrderOptions::default()).map_err(
+            |error| match error {
+                BondOrderError::SearchLimit(limit) => structure_error(
+                    DiagnosticKind::Limit,
+                    residue.sites.first().map(|site| site.line),
+                    format!(
+                        "Bond order perception of component {:?} exceeds its search limit.",
+                        residue.key.component_id
+                    ),
+                )
+                .exceeding(limit),
+                other => interpret_error(other),
+            },
+        )?;
+        let mut valence = vec![0_usize; atoms.len()];
+        let mut multiple_bonds = 0;
+        for (bond, site) in bonds.iter().enumerate() {
+            let order = assignment.order(bond).unwrap_or(site.order);
+            if assignment.order(bond).is_some() {
+                self.graph
+                    .set_bond_order(bond_ids[bond], order)
+                    .map_err(interpret_error)?;
+                multiple_bonds += usize::from(order != BondOrder::Single);
+            }
+            for atom in site.atoms {
+                valence[atom] += usize::from(kept_valence(order));
+            }
+        }
+        let mut charged_atoms = Vec::new();
+        let mut unresolved_atoms = Vec::new();
+        for (atom, site) in residue.sites.iter().enumerate() {
+            if !assignment.is_assigned(atom) {
+                continue;
+            }
+            let charge = assignment.charge(atom);
+            let hydrogens = assignment.implicit_hydrogens(atom);
+            let mut state = self
+                .graph
+                .require_atom_mut(site.atom)
+                .map_err(interpret_error)?;
+            let declaration = hydrogen_declaration(&state, charge, valence[atom], hydrogens);
+            state.formal_charge = charge;
+            state.hydrogens = declaration;
+            if charge != 0 && site.stated_charge.is_none() {
+                charged_atoms.push((site.name.clone(), charge));
+            }
+            if assignment.is_unresolved(atom) {
+                unresolved_atoms.push(site.name.clone());
+            }
+        }
+        self.issues.insert(
+            unstated + 1,
+            raw::StructureInterpretIssue::ResidueBondOrdersPerceived {
+                residue: id,
+                component_id: residue.key.component_id.clone(),
+                multiple_bonds,
+                charged_atoms,
+                unresolved_atoms,
+                alternatives: assignment.alternative_count(),
+            },
+        );
         Ok(())
     }
 
@@ -1850,8 +2022,13 @@ impl<'r> Resolver<'r, '_> {
             if bond.unstated_metal_bond {
                 self.unstated_metal_bonds.push([left, right]);
             }
-            if bond.order_source == OrderSource::Unstated && heavy(left) && heavy(right) {
-                unstated += 1;
+            if bond.order_source == OrderSource::Unstated {
+                if heavy(left) && heavy(right) {
+                    unstated += 1;
+                }
+            } else {
+                self.stated_orders
+                    .insert([left.min(right), left.max(right)]);
             }
         }
         if unstated > 0 {

@@ -1,4 +1,5 @@
 mod aromaticity;
+mod bond_orders;
 mod canonical;
 mod cip;
 mod conjugation;
@@ -15,6 +16,10 @@ mod valence;
 
 pub(crate) use aromaticity::perceive_aromaticity_in_place;
 pub use aromaticity::{perceive_aromaticity, AromaticityError, AromaticityOptions};
+pub(crate) use bond_orders::{
+    assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
+    GeometryBond, GeometrySettings,
+};
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
 pub(crate) use cip::bond_reference_atoms;
 pub use cip::{

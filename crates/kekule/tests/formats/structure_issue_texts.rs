@@ -169,6 +169,28 @@ fn issues_read_as_sentences() {
             r#"Residue 401 of chain "A" in model "1" (component "LIG") has no template or bond table. Its bonds come from atom distances: 24 single bonds."#,
         ),
         (
+            Issue::ResidueBondOrdersPerceived {
+                residue: residue(401),
+                component_id: "LIG".into(),
+                multiple_bonds: 5,
+                charged_atoms: Vec::new(),
+                unresolved_atoms: Vec::new(),
+                alternatives: 0,
+            },
+            r#"Residue 401 of chain "A" in model "1" (component "LIG") takes its bond orders from its coordinates: 5 multiple bonds."#,
+        ),
+        (
+            Issue::ResidueBondOrdersPerceived {
+                residue: residue(401),
+                component_id: "LIG".into(),
+                multiple_bonds: 1,
+                charged_atoms: vec![("O2".into(), -1), ("N1".into(), 1)],
+                unresolved_atoms: names(&["C7"]),
+                alternatives: 2,
+            },
+            r#"Residue 401 of chain "A" in model "1" (component "LIG") takes its bond orders from its coordinates: 1 multiple bond, charged "O2" (-1) and "N1" (+1). "C7" has no valence. 2 other readings are nearly as plausible."#,
+        ),
+        (
             Issue::DictionaryHydrogensUnmatched {
                 residue: residue(401),
                 component_id: "GUN".into(),

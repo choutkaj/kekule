@@ -10,9 +10,14 @@
 //! comparison never depends on how either toolkit stores chemistry. Routing,
 //! selection and comparison live in the Python orchestrator; this binary only
 //! reports what Kekule's public API computes.
+//!
+//! `kekule-observe perception <components.cif>` instead reads a wwPDB
+//! Chemical Component Dictionary and reports bond orders perceived from its
+//! coordinates; see [`perception`].
 
 mod bio;
 mod input;
+mod perception;
 mod small;
 
 use std::io::{self, BufRead, Write};
@@ -104,6 +109,18 @@ fn jobs() -> Result<usize, String> {
 }
 
 fn main() -> ExitCode {
+    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    if arguments.first().map(String::as_str) == Some("perception") {
+        // A panic is reported for the observation it happened in.
+        panic::set_hook(Box::new(|_| {}));
+        return match perception::run(&arguments[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("kekule-observe: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let jobs = match jobs() {
         Ok(jobs) => jobs,
         Err(error) => {

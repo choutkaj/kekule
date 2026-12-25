@@ -10,7 +10,7 @@ use kekule::{
     units::{Quantity, ANGSTROM},
 };
 use kekule::{
-    molecule::{Atom, AtomId, BondOrder, Element, Molecule, MoleculeEditor},
+    molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor},
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
 };
 use kekule::{sdf, smiles, stereo};
@@ -537,4 +537,108 @@ pub(crate) fn singleton_loops_as_scalars(input: &str) -> String {
         }
     }
     output
+}
+
+/// One molecule of `bond_orders/functional_groups.xyz`: its name, the SMILES
+/// its coordinates were built from, the SMILES expected of its heavy atoms
+/// alone, and its atoms with their positions in ångström.
+pub(crate) struct CoordinateCase {
+    pub(crate) name: String,
+    pub(crate) drawn: String,
+    pub(crate) heavy: String,
+    pub(crate) atoms: Vec<(String, [f64; 3])>,
+}
+
+impl CoordinateCase {
+    fn xyz(&self, keep: impl Fn(&str) -> bool) -> String {
+        xyz_frame(
+            &self
+                .atoms
+                .iter()
+                .filter(|(element, _)| keep(element))
+                .map(|(element, position)| (element.as_str(), *position))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// The molecule as one XYZ frame.
+    pub(crate) fn with_hydrogens(&self) -> String {
+        self.xyz(|_| true)
+    }
+
+    /// Its heavy atoms as one XYZ frame.
+    pub(crate) fn without_hydrogens(&self) -> String {
+        self.xyz(|element| element != "H")
+    }
+}
+
+/// One XYZ frame of the atoms.
+pub(crate) fn xyz_frame(atoms: &[(&str, [f64; 3])]) -> String {
+    let mut text = format!("{}\n\n", atoms.len());
+    for (element, [x, y, z]) in atoms {
+        text.push_str(&format!("{element} {x:.4} {y:.4} {z:.4}\n"));
+    }
+    text
+}
+
+/// The molecules of `bond_orders/functional_groups.xyz`.
+pub(crate) fn coordinate_cases() -> Vec<CoordinateCase> {
+    let text = std::fs::read_to_string(fixture("bond_orders/functional_groups.xyz")).unwrap();
+    let mut lines = text.lines();
+    let mut cases = Vec::new();
+    while let Some(count) = lines.next() {
+        let count: usize = count.trim().parse().unwrap();
+        let mut fields = lines.next().unwrap().split('\t');
+        let mut field = || fields.next().unwrap().to_owned();
+        let (name, drawn, heavy) = (field(), field(), field());
+        let atoms = lines
+            .by_ref()
+            .take(count)
+            .map(|line| {
+                let mut tokens = line.split_whitespace();
+                let element = tokens.next().unwrap().to_owned();
+                let mut coordinate = || tokens.next().unwrap().parse::<f64>().unwrap();
+                (element, [coordinate(), coordinate(), coordinate()])
+            })
+            .collect();
+        cases.push(CoordinateCase {
+            name,
+            drawn,
+            heavy,
+            atoms,
+        });
+    }
+    cases
+}
+
+/// The molecule of `bond_orders/functional_groups.xyz` named `name`.
+pub(crate) fn coordinate_case(name: &str) -> CoordinateCase {
+    coordinate_cases()
+        .into_iter()
+        .find(|case| case.name == name)
+        .unwrap_or_else(|| panic!("no fixture molecule {name}"))
+}
+
+/// The canonical SMILES of a molecule without its hydrogen atoms and with
+/// every hydrogen count stated, so that a molecule read from SMILES and one
+/// assigned from coordinates compare by their chemistry alone.
+pub(crate) fn stated_hydrogen_smiles(molecule: &Molecule) -> String {
+    let mut molecule = molecule.clone();
+    molecule.perceive().unwrap();
+    molecule.remove_hydrogens().unwrap();
+    molecule.perceive().unwrap();
+    let counts = molecule
+        .atoms()
+        .map(|(id, _)| (id, molecule.implicit_hydrogens(id).unwrap()))
+        .collect::<Vec<_>>();
+    let mut editor = molecule.to_editor();
+    for (id, count) in counts {
+        editor
+            .atom_mut(id)
+            .unwrap()
+            .set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(count).unwrap()));
+    }
+    let mut molecule = editor.finish().unwrap();
+    molecule.perceive().unwrap();
+    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
 }

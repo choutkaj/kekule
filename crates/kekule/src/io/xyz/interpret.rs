@@ -3,6 +3,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
+use crate::bond_orders::{
+    assign_sites, BondOrderAssignment, BondOrderError, BondOrderIssue, BondOrderOptions, SiteAtom,
+    SiteBond,
+};
 use crate::diagnostics::{
     counted, DiagnosticKind, Format, FormatError, FormatErrorDetail, LimitExceeded, Resource,
     SourceLocation, UnsupportedContent,
@@ -158,6 +162,7 @@ macro_rules! common_options {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct XyzInterpretOptions {
     frame: XyzFrameSelection,
+    bond_orders: Option<BondOrderOptions>,
     common: Common,
 }
 
@@ -172,6 +177,26 @@ impl XyzInterpretOptions {
     #[must_use]
     pub const fn with_frame(mut self, frame: XyzFrameSelection) -> Self {
         self.frame = frame;
+        self
+    }
+
+    /// Whether, and how, bond orders, formal charges and hydrogen counts are
+    /// perceived from the coordinates
+    /// ([`bond_orders`](crate::bond_orders)); `None`, the default, leaves
+    /// every bond single or dative and every atom neutral. The frame is
+    /// assigned as a whole, so
+    /// [`BondOrderOptions::total_charge`] is the charge of all its atoms. The
+    /// report then has [`XyzInterpretIssue::BondOrdersAndChargesPerceived`]
+    /// in place of [`XyzInterpretIssue::BondOrdersAndChargesUnknown`], and
+    /// [`XyzInterpretationReport::bond_orders`] the assignment.
+    pub const fn bond_orders(&self) -> Option<BondOrderOptions> {
+        self.bond_orders
+    }
+
+    /// Sets [`Self::bond_orders`].
+    #[must_use]
+    pub const fn with_bond_orders(mut self, bond_orders: Option<BondOrderOptions>) -> Self {
+        self.bond_orders = bond_orders;
         self
     }
 
@@ -230,7 +255,8 @@ impl XyzInferredBond {
     }
 
     /// [`BondOrder::Dative`] between a metal and a non-metal, otherwise
-    /// [`BondOrder::Single`].
+    /// [`BondOrder::Single`], or the order perceived from the coordinates
+    /// under [`XyzInterpretOptions::bond_orders`].
     pub const fn order(&self) -> BondOrder {
         self.order
     }
@@ -256,8 +282,24 @@ pub enum XyzInterpretIssue {
     /// An XYZ file states no bond orders and no charges. Every inferred bond
     /// is single, or dative to a metal, and every atom is neutral, so the
     /// structure misrepresents any multiple bond, ion, or radical. Every
-    /// report has this issue.
+    /// report has this issue unless
+    /// [`XyzInterpretOptions::bond_orders`] asks for perception.
     BondOrdersAndChargesUnknown,
+    /// Bond orders, formal charges and hydrogen counts are perceived from
+    /// the coordinates, as [`XyzInterpretOptions::bond_orders`] asks. They
+    /// are the most plausible reading of the geometry, not a statement of
+    /// the file; [`XyzInterpretationReport::bond_orders`] has the evidence.
+    BondOrdersAndChargesPerceived,
+    /// What bond order perception reports: an atom without a valence, a
+    /// total charge that was not reached, or hydrogens found incomplete.
+    BondOrderPerception(BondOrderIssue<TopologyAtomIndex>),
+    /// Other assignments of bond orders are nearly as plausible as the
+    /// chosen one, such as a tautomer;
+    /// [`XyzInterpretationReport::bond_orders`] lists them.
+    BondOrdersAmbiguous {
+        /// The number of other assignments.
+        alternatives: usize,
+    },
     /// The element has no tabulated covalent radius, so distance inference
     /// used [`XyzInterpretationReport::fallback_covalent_radius`] for this
     /// atom.
@@ -322,6 +364,26 @@ impl fmt::Display for XyzInterpretIssue {
             Self::BondOrdersAndChargesUnknown => formatter.write_str(
                 "The XYZ file states no bond orders or charges. Bonds are read as single or \
                  dative, and atoms as neutral.",
+            ),
+            Self::BondOrdersAndChargesPerceived => formatter.write_str(
+                "The XYZ file states no bond orders or charges. They are perceived from the \
+                 coordinates.",
+            ),
+            Self::BondOrderPerception(BondOrderIssue::AtomUnresolved { atom, element }) => write!(
+                formatter,
+                "Atom {} ({element}) has no valence its element allows. Check its bonds and \
+                 hydrogens.",
+                AtomNumber(*atom)
+            ),
+            Self::BondOrderPerception(issue) => issue.fmt(formatter),
+            Self::BondOrdersAmbiguous { alternatives } => write!(
+                formatter,
+                "{} nearly as plausible as the perceived bond orders.",
+                counted(
+                    *alternatives,
+                    "other assignment is",
+                    "other assignments are"
+                )
             ),
             Self::FallbackCovalentRadius { atom, element } => write!(
                 formatter,
@@ -412,6 +474,7 @@ pub struct XyzInterpretationReport {
     frame: usize,
     comment: String,
     bonds: Vec<XyzInferredBond>,
+    bond_orders: Option<BondOrderAssignment<TopologyAtomIndex, [TopologyAtomIndex; 2]>>,
     issues: Vec<XyzInterpretIssue>,
 }
 
@@ -433,9 +496,21 @@ impl XyzInterpretationReport {
         &self.bonds
     }
 
-    /// [`XyzInterpretIssue::BondOrdersAndChargesUnknown`], then fallback
-    /// radii, close contacts, long contacts left unbonded, exceeded
-    /// valences, and omitted columns, in that order.
+    /// The bond orders, charges and hydrogen counts perceived from the
+    /// coordinates, with their evidence and the alternatives, when
+    /// [`XyzInterpretOptions::bond_orders`] asks for them. Atoms are dense
+    /// indices and a bond is its two atoms, lower index first.
+    pub const fn bond_orders(
+        &self,
+    ) -> Option<&BondOrderAssignment<TopologyAtomIndex, [TopologyAtomIndex; 2]>> {
+        self.bond_orders.as_ref()
+    }
+
+    /// [`XyzInterpretIssue::BondOrdersAndChargesUnknown`], or
+    /// [`XyzInterpretIssue::BondOrdersAndChargesPerceived`] with what
+    /// perception reports, then fallback radii, close contacts, long
+    /// contacts left unbonded, exceeded valences, and omitted columns, in
+    /// that order.
     pub fn issues(&self) -> &[XyzInterpretIssue] {
         &self.issues
     }
@@ -581,8 +656,13 @@ pub(crate) fn interpret_xyz(
             index
         }
     };
-    let frame = Frame::analyse(&frames[index], index, &options.common)
-        .map_err(|error| in_frame(error, index))?;
+    let frame = Frame::analyse(
+        &frames[index],
+        index,
+        &options.common,
+        options.bond_orders.as_ref(),
+    )
+    .map_err(|error| in_frame(error, index))?;
     let structure = frame
         .build_structure(options.common.length_unit)
         .map_err(|error| in_frame(error, index))?;
@@ -633,7 +713,7 @@ pub(crate) fn interpret_xyz_structure_set(
     }
     let common = &options.common;
     let first_index = selected[0];
-    let first = Frame::analyse(&frames[first_index], first_index, common)
+    let first = Frame::analyse(&frames[first_index], first_index, common, None)
         .map_err(|error| in_frame(error, first_index))?;
     let structure = first
         .build_structure(common.length_unit)
@@ -662,7 +742,7 @@ pub(crate) fn interpret_xyz_structure_set(
             }));
         }
         let analysed =
-            Frame::analyse(frame, index, common).map_err(|error| in_frame(error, index))?;
+            Frame::analyse(frame, index, common, None).map_err(|error| in_frame(error, index))?;
         if bond_identity(&analysed.report.bonds) != shared_bonds {
             return Err(interpret_error(
                 DiagnosticKind::Inconsistent,
@@ -738,11 +818,18 @@ fn resolve_element(atom: &XyzAtom) -> Result<Element, FormatError> {
 struct Frame {
     elements: Vec<Element>,
     points: Vec<Point3>,
+    /// The formal charge and implicit hydrogens of each atom.
+    states: Vec<(i8, u8)>,
     report: XyzInterpretationReport,
 }
 
 impl Frame {
-    fn analyse(frame: &XyzFrame, index: usize, common: &Common) -> Result<Self, FormatError> {
+    fn analyse(
+        frame: &XyzFrame,
+        index: usize,
+        common: &Common,
+        bond_orders: Option<&BondOrderOptions>,
+    ) -> Result<Self, FormatError> {
         let scale = Quantity::new(1.0, common.length_unit)
             .value_in(ANGSTROM)
             .expect("validated length unit converts to angstrom");
@@ -813,7 +900,7 @@ impl Frame {
             .iter()
             .map(|point| Point3::new(point.x * scale, point.y * scale, point.z * scale))
             .collect::<Vec<_>>();
-        let (bonds, contacts) = infer_contacts(&elements, &angstrom, common.max_atom_contacts)
+        let (mut bonds, contacts) = infer_contacts(&elements, &angstrom, common.max_atom_contacts)
             .map_err(|limit| {
                 interpret_error(
                     DiagnosticKind::Limit,
@@ -826,17 +913,45 @@ impl Frame {
                 .at(frame.atoms()[limit.1].location())
                 .exceeding(limit.0)
             })?;
-        let mut issues = vec![XyzInterpretIssue::BondOrdersAndChargesUnknown];
+        let mut states = vec![(0, 0); elements.len()];
+        let mut issues = Vec::new();
+        let perceived = match bond_orders {
+            None => {
+                issues.push(XyzInterpretIssue::BondOrdersAndChargesUnknown);
+                None
+            }
+            Some(options) => {
+                let assignment =
+                    perceive_bond_orders(&elements, &angstrom, &mut bonds, &mut states, options)
+                        .map_err(|error| error.at(frame.location()))?;
+                issues.push(XyzInterpretIssue::BondOrdersAndChargesPerceived);
+                issues.extend(
+                    assignment
+                        .issues()
+                        .iter()
+                        .cloned()
+                        .map(XyzInterpretIssue::BondOrderPerception),
+                );
+                if !assignment.alternatives().is_empty() {
+                    issues.push(XyzInterpretIssue::BondOrdersAmbiguous {
+                        alternatives: assignment.alternatives().len(),
+                    });
+                }
+                Some(assignment)
+            }
+        };
         issues.extend(fallback);
         issues.extend(contacts);
         issues.extend(omitted);
         Ok(Self {
             elements,
             points,
+            states,
             report: XyzInterpretationReport {
                 frame: index,
                 comment: frame.comment().to_owned(),
                 bonds,
+                bond_orders: perceived,
                 issues,
             },
         })
@@ -870,9 +985,12 @@ impl Frame {
             let mut editor = MoleculeEditor::new();
             let mut local = HashMap::with_capacity(rows.len());
             for &row in rows {
-                // XYZ lists every atom, so no hydrogen is implicit.
-                let atom =
-                    Atom::new(self.elements[row]).with_hydrogens(ImplicitHydrogens::Fixed(0));
+                // XYZ lists every atom, so no hydrogen is implicit unless
+                // perception finds the listed ones incomplete.
+                let (charge, hydrogens) = self.states[row];
+                let atom = Atom::new(self.elements[row])
+                    .with_formal_charge(charge)
+                    .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens));
                 let id = editor.add_atom(atom).map_err(structure_error)?;
                 local.insert(row, id);
             }
@@ -923,6 +1041,61 @@ impl Frame {
             .map_err(structure_error)?;
         builder.build().map_err(structure_error)
     }
+}
+
+/// Perceives the bond orders of the frame's bonds and the charge and
+/// implicit hydrogens of its atoms from the coordinates in ångström, and
+/// writes them into `bonds` and `states`.
+fn perceive_bond_orders(
+    elements: &[Element],
+    angstrom: &[Point3],
+    bonds: &mut [XyzInferredBond],
+    states: &mut [(i8, u8)],
+    options: &BondOrderOptions,
+) -> Result<BondOrderAssignment<TopologyAtomIndex, [TopologyAtomIndex; 2]>, FormatError> {
+    let atoms = elements
+        .iter()
+        .zip(angstrom)
+        .map(|(&element, point)| SiteAtom {
+            element,
+            position: [point.x, point.y, point.z],
+            in_scope: true,
+            charge: 0,
+            stated_charge: None,
+        })
+        .collect::<Vec<_>>();
+    let sites = bonds
+        .iter()
+        .map(|bond| SiteBond {
+            atoms: bond.atoms.map(TopologyAtomIndex::index),
+            order: bond.order,
+            fixed: false,
+        })
+        .collect::<Vec<_>>();
+    let assignment = assign_sites(&atoms, &sites, options).map_err(|error| match error {
+        BondOrderError::SearchLimit(limit) => interpret_error(
+            DiagnosticKind::Limit,
+            "Bond order perception exceeds its search limit. Raise the limit.",
+        )
+        .exceeding(limit),
+        other => interpret_error(
+            DiagnosticKind::InvalidValue,
+            "Cannot perceive bond orders from the coordinates.",
+        )
+        .with_source(other),
+    })?;
+    for (index, bond) in bonds.iter_mut().enumerate() {
+        if let Some(order) = assignment.order(index) {
+            bond.order = order;
+        }
+    }
+    for (atom, state) in states.iter_mut().enumerate() {
+        if assignment.is_assigned(atom) {
+            *state = (assignment.charge(atom), assignment.implicit_hydrogens(atom));
+        }
+    }
+    let report = assignment.report(&atoms, &sites, dense_index, |bond| bonds[bond].atoms);
+    Ok(report)
 }
 
 fn dense_index(row: usize) -> TopologyAtomIndex {

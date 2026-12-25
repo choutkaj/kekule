@@ -1,13 +1,14 @@
 # Scientific benchmark
 
-Measures where Kekule's results differ from established toolkits, on two
-purpose-built datasets, and keeps every known difference in one checked-in list.
+Measures where Kekule's results differ from established toolkits, on
+purpose-built datasets, and keeps every known difference in a checked-in list.
 A run passes when every difference is known and no known difference has grown.
 
 | Dataset | Contents | Reference toolkits |
 | --- | --- | --- |
 | `small` | ~4,800 small molecules: ChEMBL clinical, natural-product, large, isotope, uncommon-element, charged, multi-component, stereo-rich and uniform strata; wwPDB CCD ligands, including metal and cluster components; RDKit's atropisomer and V3000 test inputs; 519 RDKit SMARTS table rows | RDKit |
 | `bio` | 200 wwPDB entries across 11 strata: ultra-high-resolution, typical and cryo-EM structures, NMR ensembles, nucleic acids and complexes, glycans, modified residues, cofactors, antibodies, neutron structures | gemmi, Biotite, mkdssp |
+| `perception` | The wwPDB Chemical Component Dictionary: every released component with its ideal and model coordinates. See [Bond order perception](#bond-order-perception) | the dictionary itself; RDKit beside it |
 
 Records are chosen only from upstream metadata, never from whether either
 toolkit can read them. `datasets/<name>/selection.toml` states the rules,
@@ -88,3 +89,152 @@ change a dataset by editing `selection.toml`, bumping its version and running
 `bench.py reference <name>` and `bench.py pack <name>`, then uploading the
 archive to the release named in `selection.lock.json`. ChEMBL records are CC BY-SA: never copy them into
 `crates/*/tests/fixtures`.
+
+## Bond order perception
+
+`bench.py perception` measures `kekule::bond_orders`, which assigns bond
+orders, formal charges and hydrogen counts from coordinates, against the
+chemistry the Chemical Component Dictionary states for the same atoms. Its
+reference is the dictionary, not a toolkit; RDKit's
+`rdDetermineBonds.DetermineBondOrders` is scored beside Kekule by the same
+comparison.
+
+```sh
+python benchmarks/bench.py perception --tier curated
+python benchmarks/bench.py perception --ccd components.cif.gz
+```
+
+The curated tier is the committed sample
+`datasets/perception/curated/ccd/components-sample.cif.gz`: every 125th
+released component by sorted identifier, as whole data blocks. The full tier
+is a `components.cif` or `components.cif.gz` from
+<https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz>, which you
+supply with `--ccd`. It is not yet a release archive, so `bench.py fetch`
+does not download it. wwPDB rewrites that file weekly. `selection.toml` and
+`manifest.jsonl` record the SHA-256 of the snapshot the full-tier bounds
+were measured on (retrieved 2026-12-25), and each report records the SHA-256
+of the file it read and whether it is that snapshot. `--mode` runs one mode,
+`--jobs` sets the observer threads, and `--observations` compares a stored
+`observations.jsonl` again without observing.
+
+### What is compared
+
+The observer (`observer/src/perception.rs`) reads the dictionary with
+Kekule's mmCIF parser, one data block at a time. It compares every component
+whose `_chem_comp.pdbx_release_status` is `REL` and that has at least two
+heavy atoms and one bond. For each it builds the dictionary's atoms and
+connectivity with every bond single, every charge zero and no implicit
+hydrogens, and calls `kekule::bond_orders::assign_bond_orders` in six modes:
+
+| Mode | Coordinates | Hydrogen atoms | Options |
+| --- | --- | --- | --- |
+| `ideal+H`, `model+H` | ideal, model | kept | default |
+| `ideal-H`, `model-H` | ideal, model | removed | default |
+| `ideal-H+q`, `model-H+q` | ideal, model | removed | the total charge is stated |
+
+The default options leave the reading of the hydrogens to Kekule
+(`HydrogenCompleteness::Auto`); the report counts how each mode's inputs were
+read. A mode is skipped for a component that lacks a coordinate of an atom
+the mode keeps. Deuterium and tritium are hydrogen.
+
+Two things in the input and in the dictionary's side are not the dictionary
+verbatim:
+
+- A bond between a metal and a non-metal is given to Kekule as coordination
+  (`BondOrder::Dative`), as Kekule's readers represent it, not as a single
+  bond. Kekule assigns nothing at a metal.
+- The dictionary draws most metal bonds as covalent bonds from a neutral
+  donor. The comparison reads them as ionic: a donor whose drawn valence
+  counts bonds to metals is the anion that gives the pair, so an oxygen with
+  one bond to carbon and one to iron is compared as O(-). The charge stated in
+  the `+q` modes is the sum of these charges over the atoms that are not
+  metals. RDKit is given the dictionary's own net charge.
+
+Components fall into three classes. `metal` has a metal atom
+(`Element::is_metal`). `dictionary-valence` has no metal, and the
+dictionary's own orders and charges give some atom a valence that Kekule's
+valence model does not allow, so no assignment can match. Every other
+component is `organic`.
+
+### Equivalence tiers
+
+An assignment reaches the strictest tier whose rule holds. Each tier contains
+the previous one, and the report's percentages are cumulative. Charges,
+hydrogen counts and bond orders are compared on atoms that are not metals; a
+hydrogen count is the atom's hydrogen neighbours plus its implicit hydrogens.
+
+- `exact`: every bond order and every formal charge is equal.
+- `kekule`: every heavy atom has the same formal charge and hydrogen count;
+  only the placement of double bonds differs.
+- `kekule-symmetric`: the same up to a graph symmetry: the sorted
+  Weisfeiler-Leman colours of the heavy-atom graph under the labels (element,
+  hydrogen count, charge) are equal.
+- `resonance`: every heavy atom has the same hydrogen count, the net charge
+  is equal, and no atom is unresolved: two Lewis structures of one species.
+- `resonance-symmetric`: the same up to a graph symmetry, under the labels
+  (element, hydrogen count), with an equal net charge.
+- `tautomer`: hydrogen counts are equal on atoms other than N, O, S, Se and
+  P, up to a graph symmetry; the hydrogens on those atoms may sit elsewhere
+  but their sum is equal; the net charge is equal.
+- `protonation`: as `tautomer`, but only the sum of the hydrogens on N, O, S,
+  Se and P minus the net charge is equal.
+
+Colours are refined to their fixed point, on the dictionary's and the
+assigned labels together, so equal colours are never a hash collision. Above
+`exact`, an assignment with an unresolved atom reaches no tier.
+
+The pass tier is `resonance-symmetric` in every mode. Without hydrogens and
+without a stated charge the coordinates cannot tell a tautomer or a
+protonation state from another, so for `ideal-H` and `model-H` read the
+`protonation` column beside it. The report also counts, within `resonance`,
+the assignments with a larger sum of absolute formal charges than the
+dictionary's. Within the pass tier it counts those in which an atom with the
+dictionary's charge and hydrogen count has a larger sum of bond orders, as a
+thiophene sulfur drawn with two double bonds: such an assignment has equal
+charges and hydrogens, so the tiers pass it as a Kekulé structure. The
+report splits the model modes by coordinate quality: the root
+mean square difference of the model and ideal lengths of the bonds between
+heavy atoms, in buckets below 0.02, 0.04 and 0.08 Å and from 0.08 Å.
+
+### Known differences
+
+Every assignment below the pass tier is a failing case with a failure class:
+`tautomer` or `protonation` (the tier it does reach), `unresolved` (an atom
+Kekule could not give a valence), `search-limit`, `error`, or `other`.
+`perception-known-differences.toml` holds one entry per mode and class or
+failure class, in the format of `known-differences.toml`: the task is
+`perception.<mode>` and the signature is `class|failure`. Each entry has a
+verdict, a reason, example components and a bound for the curated tier and
+for the pinned snapshot. A run exits non-zero on a failing case no entry
+matches, on a count above its bound, and on a stale entry.
+`--update-known` lowers bounds to the counts of the run and never raises
+them.
+
+### RDKit
+
+`bench.py reference perception` stores RDKit's assignments for `ideal+H` and
+`model+H`, in the pinned environment. RDKit gets the dictionary's
+connectivity, every hydrogen atom and the dictionary's net charge, which
+`DetermineBondOrders` requires; Kekule is not told the charge in those modes.
+The modes without hydrogens are n/a for RDKit. Each assignment runs in a
+worker process under a time limit (`--timeout`, 10 s by default). A timeout
+or an exception is stored as a failure and counts against RDKit at every
+tier; it is never skipped. The stored file records the RDKit version, the
+input digest and the options, and also each assignment's time, so its bytes
+differ from run to run.
+
+```sh
+micromamba run -p target/bench-reference python benchmarks/bench.py reference perception
+micromamba run -p target/bench-reference python benchmarks/bench.py reference perception --ccd components.cif.gz
+```
+
+The first command writes `datasets/perception/references-curated.jsonl.gz`,
+which is committed. The second writes the full snapshot's file into the
+cache, where a full run finds it; `--sample N` computes one component in `N`,
+chosen by a hash of the identifier, and the report then compares Kekule and
+RDKit on those components. Regenerate both after changing
+`kbench/references/perception.py` or the sample.
+
+To change the sample, edit `datasets/perception/selection.toml`, bump its
+version and run `bench.py select perception`, which downloads the dictionary,
+or reads the file that `KEKULE_BENCH_CCD` names.
