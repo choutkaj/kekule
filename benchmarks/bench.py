@@ -3,12 +3,15 @@
 
 Comparison (standard library and the Kekule observer only):
   run DATASET --tier T     observe with Kekule, compare with stored references, triage
+  perception --ccd FILE    bond orders from coordinates over a Chemical Component
+                           Dictionary (`--tier curated` for the committed sample)
 Datasets:
   fetch [DATASET]          download and verify the published snapshot archives
   verify DATASET --tier T  check every file of a tier against the manifest
 Maintainers only (in the environment from environment.yml):
   select DATASET           resolve selection.toml against upstream databases
   reference DATASET        compute and store every reference observation once
+                           (`reference perception [--ccd FILE]` for RDKit's assignments)
   pack DATASET             build the snapshot archive (inputs and references)
 """
 from __future__ import annotations
@@ -67,12 +70,42 @@ def command_pack(arguments) -> None:
 
 
 def command_reference(arguments) -> None:
+    if arguments.dataset == perception_name():
+        from kbench import perception
+
+        perception.reference(arguments.ccd, arguments.jobs, arguments.timeout, arguments.sample,
+                             build=not arguments.no_build)
+        return
+    if arguments.ccd or arguments.sample != 1:
+        raise datasets.DatasetError("--ccd and --sample apply to the perception dataset")
     from kbench import generate
 
     generate.generate(arguments.dataset, arguments.jobs)
 
 
+def perception_name() -> str:
+    from kbench import perception
+
+    return perception.DATASET
+
+
+def command_perception(arguments) -> int:
+    from kbench import perception
+
+    tier = arguments.tier or ("full" if arguments.ccd else "curated")
+    return perception.run(tier, arguments.ccd, arguments.jobs, build=not arguments.no_build,
+                          update_known=arguments.update_known, modes=arguments.mode,
+                          observations=arguments.observations)
+
+
 def command_run(arguments) -> int:
+    if arguments.dataset == perception_name():
+        if arguments.task or arguments.limit:
+            raise datasets.DatasetError("the perception dataset takes no --task or --limit; see `bench.py perception`")
+        from kbench import perception
+
+        return perception.run(arguments.tier, None, arguments.jobs, build=not arguments.no_build,
+                              update_known=arguments.update_known)
     from kbench import run
 
     return run.run(arguments.dataset, arguments.tier, arguments.task, arguments.jobs, arguments.limit,
@@ -81,7 +114,11 @@ def command_run(arguments) -> int:
 
 def command_fetch(arguments) -> None:
     for name in [arguments.dataset] if arguments.dataset else dataset_names():
-        directory = datasets.Dataset(name).files("full")
+        dataset = datasets.Dataset(name)
+        if not arguments.dataset and "snapshot" not in dataset.lock:
+            print(f"{name}: no published snapshot")
+            continue
+        directory = dataset.files("full")
         print(f"{name}: {directory}")
 
 
@@ -103,6 +140,16 @@ def main(argv=None) -> int:
     run.add_argument("--no-build", action="store_true", help="use the existing release observer")
     run.add_argument("--update-known", action="store_true", help="lower known-difference bounds to observed counts")
     run.set_defaults(handler=command_run)
+    perception = commands.add_parser("perception", help="bond orders from coordinates over a component dictionary")
+    perception.add_argument("--ccd", help="a wwPDB components.cif or components.cif.gz: the full tier")
+    perception.add_argument("--tier", choices=["curated", "full"], help="default: full with --ccd, else curated")
+    perception.add_argument("--mode", action="append", help="one mode only; repeatable (default: all)")
+    perception.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="observer workers")
+    perception.add_argument("--no-build", action="store_true", help="use the existing release observer")
+    perception.add_argument("--update-known", action="store_true",
+                            help="lower known-difference bounds to observed counts")
+    perception.add_argument("--observations", help="compare this stored observer output instead of observing")
+    perception.set_defaults(handler=command_perception)
     fetch = commands.add_parser("fetch", help="download and verify snapshot archives")
     fetch.add_argument("dataset", nargs="?", choices=dataset_names())
     fetch.set_defaults(handler=command_fetch)
@@ -116,6 +163,10 @@ def main(argv=None) -> int:
     reference = commands.add_parser("reference", help="maintainers: store the reference observations")
     reference.add_argument("dataset", choices=dataset_names())
     reference.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="reference workers")
+    reference.add_argument("--ccd", help="perception: a components.cif[.gz] instead of the committed sample")
+    reference.add_argument("--sample", type=int, default=1, help="perception: one component in N of --ccd")
+    reference.add_argument("--timeout", type=float, default=10.0, help="perception: seconds per assignment")
+    reference.add_argument("--no-build", action="store_true", help="perception: use the existing release observer")
     reference.set_defaults(handler=command_reference)
     pack = commands.add_parser("pack", help="maintainers: build the snapshot archive")
     pack.add_argument("dataset", choices=dataset_names())

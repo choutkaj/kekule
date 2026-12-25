@@ -138,7 +138,7 @@ class Snapshot(unittest.TestCase):
 class CommittedDatasets(unittest.TestCase):
     def test_manifests_quotas_and_curated_files_are_consistent(self):
         names = sorted(path.parent.name for path in datasets.DATASETS.glob("*/manifest.jsonl"))
-        self.assertEqual(names, ["bio", "small"])
+        self.assertEqual(names, ["bio", "perception", "small"])
         for name in names:
             with self.subTest(dataset=name):
                 dataset = datasets.Dataset(name)
@@ -154,7 +154,7 @@ class CommittedDatasets(unittest.TestCase):
                 dataset.files("curated")
 
     def test_committed_curated_references_describe_the_curated_inputs(self):
-        for name in ("bio", "small"):
+        for name in ("bio", "perception", "small"):
             with self.subTest(dataset=name):
                 dataset = datasets.Dataset(name)
                 data = gzip.decompress((dataset.directory / "references-curated.jsonl.gz").read_bytes())

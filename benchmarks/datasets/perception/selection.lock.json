@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "dataset": "perception",
+  "selected": "2026-12-25",
+  "strata": {
+    "dictionary": {
+      "source": "ccd",
+      "pool_size": 52450,
+      "pool_sha256": "a9b945181a1161a6cbc08ecaf597f287af24ab94c624710d91220412990f1755",
+      "sha256_uncompressed": "919acf7491cac2f9c57bc1c17a0e3e3c25a8f0a23d991b723caa73b333386134",
+      "bytes": 121717739,
+      "retrieved": "2026-12-25"
+    },
+    "sample": {
+      "source": "ccd",
+      "pool_size": 413,
+      "pool_sha256": "be4e4d53162207a449b8e81aaf1a78433fec8caa3a7d4eaecee3150d0109a061",
+      "sha256_uncompressed": "f7ea8429a83d4f13704643a85dcbd7878002cef6b24f08e355ffcf1181ee4f7f"
+    }
+  }
+}
