@@ -20,7 +20,8 @@ use kekule::molecule::{Molecule, RepeatedSeparation};
 /// # Errors
 ///
 /// [`NaglErrorKind::UnsupportedMolecule`](crate::NaglErrorKind::UnsupportedMolecule)
-/// when atoms have implicit hydrogens or are radicals, naming every such
+/// when atoms have implicit hydrogens or are radicals (a metal ion without
+/// bonds is none, whatever its unpaired electrons), naming every such
 /// atom in [`NaglError::atoms`](crate::NaglError::atoms), and
 /// [`NaglErrorKind::Chemistry`](crate::NaglErrorKind::Chemistry) when
 /// perceiving or editing the copy fails.
@@ -51,7 +52,12 @@ pub fn prepare_molecule(molecule: &Molecule) -> Result<Molecule> {
     }
     let radicals: Vec<_> = copy
         .atoms()
-        .filter(|(_, atom)| atom.radical().is_some())
+        .filter(|&(id, atom)| {
+            // The unpaired d electrons of a bare metal ion, such as Cu2+, make
+            // no reactive radical; its element and charge say what it is.
+            let bare = copy.neighbors(id).is_some_and(|mut n| n.next().is_none());
+            atom.radical().is_some() && !(bare && atom.element().is_metal())
+        })
         .map(|(id, _)| id)
         .collect();
     if !radicals.is_empty() {

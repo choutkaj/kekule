@@ -1,10 +1,12 @@
 //! Small potentials that exercise the contract.
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Point3, Vector3};
+use kekule::parallel::{Executor, Run};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
 use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
@@ -285,6 +287,8 @@ pub(crate) struct Calls {
     pub(crate) evaluate: AtomicUsize,
     pub(crate) energy: AtomicUsize,
     pub(crate) evaluate_into: AtomicUsize,
+    /// The threads each `evaluate_into_with` was given.
+    pub(crate) threads: Mutex<Vec<usize>>,
 }
 
 pub(crate) struct Probe {
@@ -326,6 +330,31 @@ impl Potential for Probe {
             .begin(structure.atom_count())
             .copy_from_slice(evaluation.gradient().into_value());
         workspace.finish(structure, evaluation.into_energy())
+    }
+
+    fn evaluate_into_with(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
+        run.check()?;
+        let threads = run.executor().parallelism().get();
+        self.calls.threads.lock().unwrap().push(threads);
+        self.evaluate_into(structure, workspace)
+    }
+}
+
+/// An executor that claims `0` threads and works on the calling one.
+pub(crate) struct Claimed(pub(crate) usize);
+
+impl Executor for Claimed {
+    fn parallelism(&self) -> NonZeroUsize {
+        NonZeroUsize::new(self.0).unwrap()
+    }
+
+    fn run(&self, count: usize, body: &(dyn Fn(usize) + Sync)) {
+        (0..count).for_each(body);
     }
 }
 

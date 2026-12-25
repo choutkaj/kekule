@@ -209,29 +209,3 @@ fn inversions_reject_undefined_planes() {
     .unwrap_err();
     assert_eq!(error.kind, SingularGeometry::DegenerateOutOfPlane);
 }
-
-#[test]
-fn geometric_mixing_reproduces_uffs_lennard_jones_form() {
-    let (x1, x2, d1, d2) = (0.3851, 0.35, 0.4393, 0.251);
-    let nonbonded = Nonbonded {
-        mixing: SigmaMixing::Geometric,
-        cutoff: None,
-        sigma: vec![x1 * 2_f64.powf(-1.0 / 6.0), x2 * 2_f64.powf(-1.0 / 6.0)],
-        epsilon: vec![d1, d2],
-        charge: vec![0.0, 0.0],
-        exceptions: vec![vec![], vec![]],
-    };
-    let x = [p(0.0, 0.0, 0.0), p(0.31, 0.12, -0.05)];
-    let r = (x[1] - x[0]).norm();
-    let (xij, dij) = ((x1 * x2).sqrt(), (d1 * d2).sqrt());
-    let expected = dij * ((xij / r).powi(12) - 2.0 * (xij / r).powi(6));
-    let (vdw, coulomb) = nonbonded.evaluate(&x, &mut Gradients::None).unwrap();
-    assert!((vdw - expected).abs() < 1e-12 * expected.abs());
-    assert_eq!(coulomb, 0.0);
-    // The minimum sits at the geometric mean of the distances.
-    let at_minimum = [p(0.0, 0.0, 0.0), p(xij, 0.0, 0.0)];
-    let (vdw, _) = nonbonded
-        .evaluate(&at_minimum, &mut Gradients::None)
-        .unwrap();
-    assert!((vdw + dij).abs() < 1e-12);
-}

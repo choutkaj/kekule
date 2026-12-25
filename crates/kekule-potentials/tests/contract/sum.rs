@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
+use kekule::parallel::Run;
 use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
 use kekule_potentials::{
     minimize, Capabilities, ComponentKey, EnergyComponent, EvaluationError, KeyError,
@@ -13,8 +14,8 @@ use kekule_potentials::{
 };
 
 use crate::support::{
-    assert_into_matches, key, moved, start, structure_of, Cached, Calls, Capable, EnergyOnly,
-    Failing, Probe, Quadratic, Split,
+    assert_into_matches, key, moved, start, structure_of, Cached, Calls, Capable, Claimed,
+    EnergyOnly, Failing, Probe, Quadratic, Split,
 };
 
 fn energies(components: &[EnergyComponent]) -> Vec<(ComponentKey, f64)> {
@@ -344,6 +345,13 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
             .map(|c| c.energy().into_value())
             .sum::<f64>()
     );
+    // Its parts are given the sum's run.
+    calls.threads.lock().unwrap().clear();
+    let run = Run::new().with_executor(&Claimed(7));
+    let again = sum.evaluate_into_with(view, &mut workspace, run).unwrap();
+    assert_eq!(again, energy);
+    assert_eq!(workspace.gradient().into_value(), expected);
+    assert_eq!(*calls.threads.lock().unwrap(), [7]);
     assert_into_matches(&sum, view, &mut workspace);
     assert_into_matches(
         &sum,

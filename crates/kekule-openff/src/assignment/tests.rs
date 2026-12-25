@@ -56,8 +56,8 @@ fn fourteen_scaling_uses_shortest_bond_distance() {
         .collect::<Vec<_>>();
     let topology = Arc::new(Topology::from_molecule(molecule.clone()).unwrap());
     let ff = ForceField::rosemary().unwrap();
-    let p = ff
-        .parameterize_with(topology, |m| {
+    let (p, _) = ff
+        .parameterize_with(topology, false, |m| {
             Ok(ChargeAssignment {
                 charges: Quantity::new(vec![0.0; m.atom_count()], ELEMENTARY_CHARGE),
                 source: ChargeSource::Library {
@@ -85,8 +85,8 @@ fn reused_definitions_snapshot_trefoils_constraints_and_exceptions() {
     let topology = Arc::new(builder.build().unwrap());
     let ff = ForceField::rosemary().unwrap();
     let mut calls = 0;
-    let p = ff
-        .parameterize_with(topology.clone(), |m| {
+    let (p, _) = ff
+        .parameterize_with(topology.clone(), false, |m| {
             calls += 1;
             Ok(ChargeAssignment {
                 charges: Quantity::new(vec![0.0; m.atom_count()], ELEMENTARY_CHARGE),

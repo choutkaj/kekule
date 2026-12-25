@@ -13,8 +13,8 @@ use kekule::units::{
 
 use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError};
 use crate::{
-    CosineAngle, DistanceConstraint, HarmonicAngle, HarmonicBond, Inversion, PeriodicTorsion,
-    ScaledPair, SigmaMixing, VdwCutoff,
+    CosineAngle, CoulombCutoff, Dielectric, DistanceConstraint, HarmonicAngle, HarmonicBond,
+    Inversion, PeriodicTorsion, ScaledPair, SigmaMixing, VdwCutoff,
 };
 
 /// For each atom `i`, its listed pairs `(j, vdw scale, electrostatics scale)`
@@ -48,8 +48,10 @@ struct LennardJones {
 /// [scaled](Self::scaled_pairs) interacts at full strength, including pairs
 /// in different molecule instances: Lennard-Jones 12-6 when the system has
 /// [Lennard-Jones parameters](Self::sigma), and Coulomb when it has
-/// [charges](Self::charges). A pair appears at most once, in one of the two
-/// lists.
+/// [charges](Self::charges). By default no cutoff ends either and the
+/// charges interact as in vacuum; [`Self::with_vdw_cutoff`],
+/// [`Self::with_coulomb_cutoff`] and [`Self::with_dielectric`] change that.
+/// A pair appears at most once, in one of the two lists.
 #[derive(Debug, Clone)]
 pub struct MmSystem {
     topology: Arc<Topology>,
@@ -62,6 +64,8 @@ pub struct MmSystem {
     lennard_jones: Option<LennardJones>,
     vdw_cutoff: VdwCutoff,
     charges: Option<Vec<f64>>,
+    coulomb_cutoff: CoulombCutoff,
+    dielectric: Dielectric,
     exclusions: Vec<[TopologyAtomIndex; 2]>,
     scaled_pairs: Vec<ScaledPair>,
     constraints: Vec<DistanceConstraint>,
@@ -83,6 +87,8 @@ impl MmSystem {
             lennard_jones: None,
             vdw_cutoff: VdwCutoff::None,
             charges: None,
+            coulomb_cutoff: CoulombCutoff::None,
+            dielectric: Dielectric::default(),
             exclusions: Vec::new(),
             scaled_pairs: Vec::new(),
             constraints: Vec::new(),
@@ -151,7 +157,7 @@ impl MmSystem {
         self.lennard_jones.as_ref().map(|lj| lj.mixing)
     }
 
-    /// Which Lennard-Jones pairs are evaluated.
+    /// Which Lennard-Jones pairs are evaluated, and how their energy ends.
     pub const fn vdw_cutoff(&self) -> VdwCutoff {
         self.vdw_cutoff
     }
@@ -162,6 +168,18 @@ impl MmSystem {
         self.charges
             .as_ref()
             .map(|charges| Quantity::new(charges.as_slice(), CANONICAL_CHARGE_UNIT))
+    }
+
+    /// Which Coulomb pairs are evaluated, and how their energy ends. It
+    /// has no effect on a system without charges.
+    pub const fn coulomb_cutoff(&self) -> CoulombCutoff {
+        self.coulomb_cutoff
+    }
+
+    /// The dielectric that divides the Coulomb energies. It has no effect on
+    /// a system without charges.
+    pub const fn dielectric(&self) -> Dielectric {
+        self.dielectric
     }
 
     /// The atom pairs without nonbonded interactions.
@@ -208,14 +226,73 @@ impl MmSystem {
         Ok(self)
     }
 
-    /// Adds vacuum Coulomb electrostatics with these partial charges, in
-    /// dense topology atom order, to a system built without charges.
+    /// Sets which Lennard-Jones pairs are evaluated and how their energy
+    /// ends, for a system a force field was lowered to.
+    ///
+    /// ```
+    /// use kekule::smiles;
+    /// use kekule::units::{Quantity, NANOMETER};
+    /// use kekule_mm::{CoulombCutoff, Dielectric, MmSystem, VdwCutoff};
+    ///
+    /// let system = MmSystem::builder(smiles::to_topology("[Na+].[Cl-]")?).build()?;
+    /// let system = system
+    ///     .with_vdw_cutoff(VdwCutoff::Switched {
+    ///         start: Quantity::new(1.0, NANOMETER),
+    ///         end: Quantity::new(1.2, NANOMETER),
+    ///     })?
+    ///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(Quantity::new(1.2, NANOMETER)))?
+    ///     .with_dielectric(Dielectric::Constant(4.0))?;
+    /// assert_eq!(system.dielectric(), Dielectric::Constant(4.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// - [`MmSystemError::Unit`] for a distance that is not a length.
+    /// - [`MmSystemError::InvalidParameter`] for a distance or multiple that
+    ///   is not finite and positive.
+    /// - [`MmSystemError::SwitchBeyondCutoff`] for a switch that does not
+    ///   start before it ends.
+    pub fn with_vdw_cutoff(mut self, cutoff: VdwCutoff) -> Result<Self, MmSystemError> {
+        cutoff.range()?;
+        self.vdw_cutoff = cutoff;
+        Ok(self)
+    }
+
+    /// Sets which Coulomb pairs are evaluated and how their energy ends.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_vdw_cutoff`].
+    pub fn with_coulomb_cutoff(mut self, cutoff: CoulombCutoff) -> Result<Self, MmSystemError> {
+        cutoff.range()?;
+        self.coulomb_cutoff = cutoff;
+        Ok(self)
+    }
+
+    /// Sets the dielectric that divides the Coulomb energies.
+    ///
+    /// # Errors
+    ///
+    /// - [`MmSystemError::Unit`] for a dielectric per distance that is not an
+    ///   inverse length.
+    /// - [`MmSystemError::InvalidParameter`] for a dielectric that is not
+    ///   finite and positive.
+    pub fn with_dielectric(mut self, dielectric: Dielectric) -> Result<Self, MmSystemError> {
+        dielectric.value()?;
+        self.dielectric = dielectric;
+        Ok(self)
+    }
+
+    /// Adds Coulomb electrostatics with these partial charges, in dense
+    /// topology atom order, to a system built without charges.
     ///
     /// The pair lists stay as they are: an
     /// [exclusion](Self::exclusions) has no Coulomb interaction, a
     /// [scaled pair](Self::scaled_pairs) keeps its electrostatics scale, and
-    /// every other pair interacts with scale 1, unscreened and without a
-    /// cutoff. [`MmPotential`](crate::MmPotential) then reports the
+    /// every other pair interacts with scale 1, under the system's
+    /// [cutoff](Self::coulomb_cutoff) and [dielectric](Self::dielectric), by
+    /// default none and vacuum. [`MmPotential`](crate::MmPotential) then reports the
     /// electrostatics component. A scaled pair whose electrostatics scale is
     /// 0 stays without Coulomb interaction: to change any pair's scale, or to
     /// scale 1-4 pairs, rebuild the system with [`MmSystemBuilder`] and list
@@ -296,6 +373,8 @@ pub struct MmSystemBuilder {
     lennard_jones: Option<LennardJonesInput>,
     vdw_cutoff: VdwCutoff,
     charges: Option<Quantity<Vec<f64>>>,
+    coulomb_cutoff: CoulombCutoff,
+    dielectric: Dielectric,
     exclusions: Vec<[TopologyAtomIndex; 2]>,
     scaled_pairs: Vec<ScaledPair>,
     constraints: Vec<DistanceConstraint>,
@@ -351,8 +430,8 @@ impl MmSystemBuilder {
         self
     }
 
-    /// Sets which Lennard-Jones pairs are evaluated; the default is every
-    /// pair.
+    /// Sets which Lennard-Jones pairs are evaluated and how their energy
+    /// ends; the default is every pair.
     pub fn with_vdw_cutoff(mut self, cutoff: VdwCutoff) -> Self {
         self.vdw_cutoff = cutoff;
         self
@@ -362,6 +441,20 @@ impl MmSystemBuilder {
     /// Coulomb electrostatics.
     pub fn with_charges(mut self, charges: Quantity<Vec<f64>>) -> Self {
         self.charges = Some(charges);
+        self
+    }
+
+    /// Sets which Coulomb pairs are evaluated and how their energy ends; the
+    /// default is every pair.
+    pub fn with_coulomb_cutoff(mut self, cutoff: CoulombCutoff) -> Self {
+        self.coulomb_cutoff = cutoff;
+        self
+    }
+
+    /// Sets the dielectric that divides the Coulomb energies; the default is
+    /// vacuum.
+    pub fn with_dielectric(mut self, dielectric: Dielectric) -> Self {
+        self.dielectric = dielectric;
         self
     }
 
@@ -394,12 +487,16 @@ impl MmSystemBuilder {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::Unit`] for a per-atom array in the wrong unit.
+    /// - [`MmSystemError::Unit`] for a per-atom array, cutoff distance or
+    ///   dielectric in the wrong unit.
     /// - [`MmSystemError::ParameterCountMismatch`] for a per-atom array
     ///   without one entry per topology atom.
     /// - [`MmSystemError::InvalidParameter`] for a charge that is not
     ///   finite, a negative or nonfinite sigma or epsilon, or a cutoff
-    ///   multiple or mass that is not finite and positive.
+    ///   distance or multiple, dielectric or mass that is not finite and
+    ///   positive.
+    /// - [`MmSystemError::SwitchBeyondCutoff`] for a switched cutoff that
+    ///   does not start before it ends.
     /// - [`MmSystemError::InvalidAtom`] for an atom index the topology does
     ///   not have, and [`MmSystemError::RepeatedAtom`] for a term that names
     ///   an atom twice.
@@ -432,9 +529,9 @@ impl MmSystemBuilder {
                 }
                 None => None,
             };
-        if let VdwCutoff::SigmaMultiple(multiple) = self.vdw_cutoff {
-            positive(MmParameter::VdwCutoffMultiple, multiple)?;
-        }
+        self.vdw_cutoff.range()?;
+        self.coulomb_cutoff.range()?;
+        self.dielectric.value()?;
         let charges = self
             .charges
             .map(|charges| checked_charges(n, charges))
@@ -489,6 +586,8 @@ impl MmSystemBuilder {
             lennard_jones,
             vdw_cutoff: self.vdw_cutoff,
             charges,
+            coulomb_cutoff: self.coulomb_cutoff,
+            dielectric: self.dielectric,
             exclusions: self.exclusions,
             scaled_pairs: self.scaled_pairs,
             constraints: self.constraints,

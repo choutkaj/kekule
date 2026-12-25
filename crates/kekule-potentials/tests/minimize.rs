@@ -1,13 +1,14 @@
 //! L-BFGS minimization: convergence, observers, limits, line-search failures,
 //! options, fixed atoms and position restraints.
 
+use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
-use kekule::parallel::Run;
+use kekule::parallel::{Progress, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::{
@@ -668,4 +669,72 @@ fn invalid_scopes_and_restraints_are_rejected() {
         minimize_scoped(&bowl, structure.as_structure_view(), &zero, &tight(1e-6)).unwrap(),
         minimize(&bowl, structure.as_structure_view(), &tight(1e-6)).unwrap()
     );
+}
+
+/// A bowl that notes the threads and the progress its runs report to.
+struct Observed {
+    bowl: Bowl,
+    threads: Mutex<Vec<usize>>,
+    /// Fails as cancelled at this evaluation, counted from one.
+    cancelled_at: usize,
+}
+
+impl Potential for Observed {
+    fn topology(&self) -> &Topology {
+        self.bowl.topology()
+    }
+
+    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+        self.bowl.evaluate(structure)
+    }
+
+    fn evaluate_into_with(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
+        let mut threads = self.threads.lock().unwrap();
+        threads.push(run.executor().parallelism().get());
+        run.report(Progress::new(999, 999));
+        if threads.len() == self.cancelled_at {
+            let cancellation = Cancellation::new(|| true);
+            return Err(cancellation.check().unwrap_err().into());
+        }
+        self.bowl.evaluate_into(structure, workspace)
+    }
+}
+
+#[test]
+fn evaluations_share_the_executor_and_cancellation_but_not_the_progress() {
+    let structure = start();
+    let view = structure.as_structure_view();
+    let observed = |cancelled_at| Observed {
+        bowl: Bowl::new(&structure, centers()),
+        threads: Mutex::default(),
+        cancelled_at,
+    };
+    let executor = ScopedThreads::new(NonZeroUsize::new(3).unwrap());
+    let reports = Mutex::new(Vec::new());
+    let report = |progress: Progress| reports.lock().unwrap().push(progress.completed());
+    let run = Run::new().with_executor(&executor).with_progress(&report);
+    let minimize = |potential: &Observed| {
+        minimize_with(
+            potential,
+            view,
+            &tight(1e-6),
+            |_| ControlFlow::Continue(()),
+            run,
+        )
+    };
+    let potential = observed(0);
+    let result = minimize(&potential).unwrap();
+    let threads = potential.threads.into_inner().unwrap();
+    assert_eq!(threads, vec![3; result.evaluations()]);
+    assert!(!reports.lock().unwrap().contains(&999));
+    // Cancelled in its first evaluation, and in one of the line search.
+    for evaluation in [1, 4] {
+        let error = minimize(&observed(evaluation)).unwrap_err();
+        assert!(matches!(error, MinimizationError::Cancelled(_)), "{error}");
+    }
 }

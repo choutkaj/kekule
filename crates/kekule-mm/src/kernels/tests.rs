@@ -70,7 +70,7 @@ fn signed_dihedral_and_phase_are_preserved() {
 }
 
 #[test]
-fn analytic_gradients_differentiate_every_kernel() {
+fn analytic_gradients_differentiate_every_bonded_kernel() {
     let x = [
         p(0.01, -0.02, 0.03),
         p(0.15, 0.01, -0.01),
@@ -103,29 +103,11 @@ fn analytic_gradients_differentiate_every_kernel() {
             },
         ]),
     }];
-    let nonbonded = Nonbonded {
-        mixing: SigmaMixing::Arithmetic,
-        cutoff: None,
-        sigma: vec![0.3, 0.25, 0.32, 0.28, 0.31],
-        epsilon: vec![0.4, 0.1, 0.5, 0.2, 0.3],
-        charge: vec![-0.4, 0.2, 0.1, -0.3, 0.4],
-        exceptions: vec![
-            vec![(1, 0.0, 0.0), (3, 0.5, 0.8333)],
-            vec![],
-            vec![],
-            vec![],
-            vec![],
-        ],
-    };
     type Kernel<'a> = Box<dyn Fn(&[Point3], &mut Gradients) -> f64 + 'a>;
-    let kernels: [Kernel; 4] = [
+    let kernels: [Kernel; 3] = [
         Box::new(|x, g| bonds(&bond, x, g).unwrap()),
         Box::new(|x, g| angles(&angle, x, g).unwrap()),
         Box::new(|x, g| torsions(0, &TermKey::PROPER_TORSION, &torsion, x, g).unwrap()),
-        Box::new(|x, g| {
-            let (v, q) = nonbonded.evaluate(x, g).unwrap();
-            v + q
-        }),
     ];
     for kernel in kernels {
         let mut buffer = vec![Vector3::zero(); x.len()];
@@ -300,53 +282,6 @@ fn undefined_quantities_are_rejected_only_when_requested() {
         .kind,
         SingularGeometry::CoincidentAtoms
     );
-    let nonbonded = Nonbonded {
-        mixing: SigmaMixing::Arithmetic,
-        cutoff: None,
-        sigma: vec![0.3; 2],
-        epsilon: vec![0.1; 2],
-        charge: vec![0.0; 2],
-        exceptions: vec![vec![], vec![]],
-    };
-    let error = nonbonded
-        .evaluate(&coincident, &mut Gradients::None)
-        .unwrap_err();
-    assert_eq!(
-        (error.atoms, error.kind),
-        (vec![0, 1], SingularGeometry::CoincidentAtoms)
-    );
-    // Fully excluded pairs are never evaluated.
-    let excluded = Nonbonded {
-        mixing: SigmaMixing::Arithmetic,
-        cutoff: None,
-        exceptions: vec![vec![(1, 0.0, 0.0)], vec![]],
-        ..nonbonded
-    };
-    assert_eq!(
-        excluded
-            .evaluate(&coincident, &mut Gradients::None)
-            .unwrap(),
-        (0.0, 0.0)
-    );
-}
-
-#[test]
-fn lennard_jones_and_coulomb_match_closed_forms() {
-    let x = [p(0., 0., 0.), p(0.4, 0., 0.)];
-    let nonbonded = Nonbonded {
-        mixing: SigmaMixing::Arithmetic,
-        cutoff: None,
-        sigma: vec![0.3, 0.34],
-        epsilon: vec![0.5, 0.2],
-        charge: vec![0.5, -0.25],
-        exceptions: vec![vec![(1, 0.5, 0.25)], vec![]],
-    };
-    let (vdw, electrostatics) = nonbonded.evaluate(&x, &mut Gradients::None).unwrap();
-    let sigma: f64 = 0.32;
-    let epsilon = 0.1_f64.sqrt();
-    let sr6 = (sigma / 0.4).powi(6);
-    assert!((vdw - 0.5 * 4.0 * epsilon * (sr6 * sr6 - sr6)).abs() < 1e-15);
-    assert!((electrostatics - 0.25 * COULOMB * -0.125 / 0.4).abs() < 1e-13);
 }
 
 mod uff;

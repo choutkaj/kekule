@@ -162,6 +162,41 @@ impl ForceField {
     pub fn rosemary() -> Result<Self> {
         Self::from_offxml(include_str!("../data/rosemary.offxml"))
     }
+
+    /// Compile the bundled Lennard-Jones parameters and charges of monatomic
+    /// Mg²⁺, Ca²⁺, Mn²⁺, Fe²⁺, Co²⁺, Ni²⁺, Cu²⁺, Zn²⁺, Sr²⁺, Cd²⁺, Ba²⁺ and Hg²⁺.
+    ///
+    /// They are the 12-6 compromise ("CM") set for OPC3 water, Rosemary's
+    /// water model, from Table 4 of Z. Li, L. F. Song, P. Li and K. M. Merz,
+    /// *J. Chem. Theory Comput.* 2020, 16, 4429
+    /// (<https://doi.org/10.1021/acs.jctc.0c00194>). The set lies between
+    /// those fitted to the ions' hydration free energies and to their
+    /// distances from water oxygens, because no 12-6 potential reproduces
+    /// both. It describes neither the charge transfer nor the preferred
+    /// geometry of a metal site.
+    ///
+    /// The set is for [`Self::append`] to a force field with Rosemary's
+    /// nonbonded settings:
+    ///
+    /// ```
+    /// use kekule::smiles;
+    /// use kekule_openff::{ChargeMethod, ForceField};
+    ///
+    /// let mut force_field = ForceField::rosemary()?;
+    /// force_field.append(&ForceField::divalent_ions_opc3()?)?;
+    /// let zinc = smiles::to_topology("[Zn+2]")?;
+    /// let parameters = force_field.parameterize(zinc, ChargeMethod::LibraryOnly)?;
+    /// assert_eq!(parameters.charges().value(), &[2.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::rosemary`].
+    pub fn divalent_ions_opc3() -> Result<Self> {
+        Self::from_offxml(include_str!("../data/divalent-ions-opc3.offxml"))
+    }
+
     /// Read one UTF-8 OFFXML file and compile its supported rules.
     ///
     /// File paths are used literally, without registry lookup or network access.

@@ -479,9 +479,12 @@ pub fn minimize<P: Potential + ?Sized>(
 /// [`MinimizationStatus::Stopped`] and the result at the step just
 /// observed. Recording the observed positions, for example into a
 /// trajectory, is the caller's choice. The run's cancellation is polled
-/// before every potential evaluation and fails with no result; progress
-/// counts accepted steps, of [`MinimizeOptions::max_iterations`], which a
-/// converged run ends below. Minimization runs on the calling thread.
+/// before every potential evaluation, and within one by a potential that
+/// does, and fails with no result; progress counts accepted steps, of
+/// [`MinimizeOptions::max_iterations`], which a converged run ends below.
+/// The run's executor goes to [`Potential::evaluate_into_with`], which may
+/// spread each evaluation over it; the steps themselves are taken on the
+/// calling thread. The executor does not change the result.
 ///
 /// # Errors
 ///
@@ -550,7 +553,7 @@ pub fn minimize_scoped_with<P: Potential + ?Sized>(
     run.report(Progress::new(0, steps(options.max_iterations)));
     run.check()?;
     let mut workspace = Workspace::new();
-    let initial = potential.evaluate_into(structure, &mut workspace)?;
+    let initial = potential.evaluate_into_with(structure, &mut workspace, evaluation_run(run))?;
     let mut current = objective.point(structure.positions().clone(), initial, &workspace)?;
     let mut search = Search {
         potential,
@@ -672,6 +675,16 @@ pub fn minimize_scoped_with<P: Potential + ?Sized>(
         evaluations: search.evaluations,
         status,
     })
+}
+
+/// The part of a minimization's run its evaluations share: the executor and
+/// the cancellation. Progress counts steps, which only the minimizer sees.
+fn evaluation_run(run: Run<'_>) -> Run<'_> {
+    let evaluation = Run::new().with_executor(run.executor());
+    match run.cancellation() {
+        Some(cancellation) => evaluation.with_cancellation(cancellation),
+        None => evaluation,
+    }
 }
 
 /// A step count as progress units.
@@ -901,7 +914,7 @@ impl<P: Potential + ?Sized> Search<'_, P> {
         self.evaluations += 1;
         match self
             .potential
-            .evaluate_into(view, &mut self.workspace)
+            .evaluate_into_with(view, &mut self.workspace, evaluation_run(self.run))
             .and_then(|energy| self.objective.point(positions, energy, &self.workspace))
         {
             Ok(point) => Ok(Some(Sample {
@@ -1182,7 +1195,10 @@ impl std::error::Error for MinimizationError {
 
 impl From<EvaluationError> for MinimizationError {
     fn from(error: EvaluationError) -> Self {
-        Self::Evaluation(Box::new(error))
+        match error {
+            EvaluationError::Cancelled(cancelled) => Self::Cancelled(cancelled),
+            error => Self::Evaluation(Box::new(error)),
+        }
     }
 }
 

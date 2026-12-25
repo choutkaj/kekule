@@ -12,6 +12,17 @@ constraints hold its O–H and H–H distances. Its bond and angle terms are the
 generic hydroxyl ones, whose equilibrium geometry is not OPC3's, so a consumer
 takes water's geometry from the constraints and leaves these terms out.
 
+Rosemary has no divalent ions. `ForceField::divalent_ions_opc3()` compiles the
+packaged `divalent-ions-opc3.offxml`: Lennard-Jones parameters and charges of
++2 for monatomic Mg, Ca, Mn, Fe, Co, Ni, Cu, Zn, Sr, Cd, Ba and Hg, to
+`append` to Rosemary. They are the 12-6 compromise (CM) set for OPC3 of
+[Li, Song, Li and Merz (2020)](https://doi.org/10.1021/acs.jctc.0c00194),
+Table 4, chosen because Rosemary's water is OPC3 and because the set lies
+between those fitted to hydration free energies alone and to ion-oxygen
+distances alone; no 12-6 set reproduces both. The parameters describe ions in
+water. A metal bound in a protein site has neither its charge transfer nor its
+preferred geometry from them. The rules match only atoms without bonds.
+
 `ForceField::from_file(path)` reads a user-supplied UTF-8 OFFXML file;
 `ForceField::from_offxml(xml)` compiles a string. Paths are literal, without
 force-field registry resolution or downloads. File-loading errors include the
@@ -196,7 +207,14 @@ potential adapter can consume this result without changing its ownership.
 Rules apply in file order; the last matching rule wins. Matching enumerates
 tagged tuples, including automorphisms, and canonicalizes handler-specific
 symmetry. Every atom, bond, angle and proper torsion must receive parameters.
-Improper assignments are optional. Exhausted SMARTS searches fail explicitly.
+Improper assignments are optional. `ForceField::label_molecule` does not fail
+on what no rule matches: `MoleculeLabels::unassigned()` lists it by handler.
+`ForceField::parameterize` does, and `ForceField::parameterize_partially`
+returns the parameters without those bonds, angles and proper torsions, beside
+an `UnassignedInteractions` that lists them. Automatic torsion divisors still
+count the torsions left out, a constraint that takes its distance from a
+left-out bond is left out with it, and an atom without vdW parameters or a
+charge remains an error. Exhausted SMARTS searches fail explicitly.
 
 Lengths, energies, angles and charges use nm, kJ/mol, radians and e. Bond and
 angle energies include the harmonic one-half factor. A Fourier term means
