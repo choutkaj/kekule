@@ -1578,6 +1578,21 @@ the main branch migrates by the table under "From the SampleSet API".
   refuses a bare metal ion with unpaired electrons, such as `[Cu+2]`, as a
   radical. NAGL still refuses its element; a force field may have parameters
   for it.
+- SMILES reads ring bonds with equal directional marks at both ends, such as
+  `C\C=C/1OC(=C(O)C/1=O)C`, which failed. OpenSMILES has both ends repeat one
+  symbol, so the marks state one direction, from the opening atom to the
+  closing one. This is how the wwPDB Chemical Component Dictionary writes
+  them; its InChIs confirm it. RDKit reads the closing mark from the closing
+  atom instead, the opposite configuration. `/1` and `\1`, each relative to
+  its own atom, still state one direction too.
+- SMILES directional marks on both sides of a carbonyl or another double bond
+  with a terminal atom, as in `C/C=C/C(=O)\C=C/C`, belong to the double bonds
+  next to it and no longer fail as conflicting.
+- A SMILES `@` or `@@` at an atom that a multiple bond leaves with fewer than
+  four neighbors, such as `CC=[C@@]1CCCCC1`, is dropped and named by
+  `SmilesInterpretationReport::omitted_tetrahedral_stereo` instead of failing
+  the input. Marks at both atoms of the bond, the cis/trans notation that
+  OpenSMILES proposes, still fail, with an error that says so.
 - The mmCIF and PDB writers write the metal donors of clusters without a
   template, such as the sulfides of 3U7Q's iron-molybdenum cofactor. Readers
   fix them at no hydrogens, and the writers refused the count.

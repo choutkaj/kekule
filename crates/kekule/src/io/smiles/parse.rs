@@ -459,6 +459,10 @@ fn split_smiles_record(input: &str) -> Result<SmilesRecordSpans, FormatError> {
     })
 }
 
+/// The bond symbol at one end of a ring bond: its order, its direction, its
+/// offset, and the atom it follows.
+type PendingRingBond = (SmilesBondToken, Option<SmilesDirectionToken>, usize, usize);
+
 type ParsedSmiles = (SmilesProgram, Vec<SmilesDocumentToken>, Vec<Range<usize>>);
 
 /// Parses the base SMILES once into its token list, dot-delimited fragments,
@@ -483,14 +487,7 @@ fn parse_smiles_program(
     let mut current: Option<usize> = None;
     let mut stack = Vec::<usize>::new();
     let mut pending_bond = None::<(SmilesBondToken, Option<SmilesDirectionToken>, usize)>;
-    let mut rings = BTreeMap::<
-        usize,
-        (
-            usize,
-            Option<(SmilesBondToken, Option<SmilesDirectionToken>, usize, usize)>,
-            usize,
-        ),
-    >::new();
+    let mut rings = BTreeMap::<usize, (usize, Option<PendingRingBond>, usize)>::new();
     let mut pending_chirality = Vec::<PendingChirality>::new();
     let mut tetrahedral_carriers = BTreeMap::<usize, Vec<PendingStereoCarrier>>::new();
     let every_neighbor_order = chars.iter().any(|(_, ch)| *ch == '@');
@@ -640,14 +637,10 @@ fn parse_smiles_program(
                         (token, direction, source_offset, atom)
                     });
                 if let Some((other, open_bond, open_component)) = rings.remove(&label) {
-                    if let (
-                        Some((open_order, open_direction, _, _)),
-                        Some((close_order, close_direction, _, _)),
-                    ) = (open_bond, close_bond)
+                    if let (Some((open_order, ..)), Some((close_order, ..))) =
+                        (open_bond, close_bond)
                     {
-                        if open_order != close_order
-                            || matches!((open_direction, close_direction), (Some(a), Some(b)) if a == b)
-                        {
+                        if open_order != close_order {
                             return Err(parse_error(
                                 DiagnosticKind::Inconsistent,
                                 offset,
@@ -657,24 +650,34 @@ fn parse_smiles_program(
                             ));
                         }
                     }
-                    let (token, direction, direction_from, direction_offset) = match close_bond
-                        .filter(|(_, direction, _, _)| direction.is_some())
-                        .or(open_bond)
-                        .or(close_bond)
-                    {
-                        Some((token, direction, source_offset, source_from)) => (
-                            token,
-                            direction,
-                            direction.map(|_| source_from),
-                            direction.map(|_| source_offset),
-                        ),
-                        None => (
-                            default_smiles_bond_order(&imported_aromatic_atoms, other, atom),
-                            None,
-                            None,
-                            None,
-                        ),
+                    // OpenSMILES 3.4 has the two ends of a ring bond repeat
+                    // one symbol, so `/1` twice is `/` from the opening atom
+                    // to the closing one. Its section 6.3 instead relates
+                    // each mark to its own atom and writes `/1` and `\1` for
+                    // the same bond. Either way the opening mark, read from
+                    // the opening atom, is the bond's direction.
+                    let directed = |bond: &Option<PendingRingBond>| {
+                        bond.filter(|(_, direction, _, _)| direction.is_some())
                     };
+                    let (token, direction, direction_from, direction_offset) =
+                        match directed(&open_bond)
+                            .or(directed(&close_bond))
+                            .or(open_bond)
+                            .or(close_bond)
+                        {
+                            Some((token, direction, source_offset, source_from)) => (
+                                token,
+                                direction,
+                                direction.map(|_| source_from),
+                                direction.map(|_| source_offset),
+                            ),
+                            None => (
+                                default_smiles_bond_order(&imported_aromatic_atoms, other, atom),
+                                None,
+                                None,
+                                None,
+                            ),
+                        };
                     add_smiles_program_bond(
                         &mut bonds,
                         (other, atom),

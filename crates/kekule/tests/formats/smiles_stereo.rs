@@ -306,6 +306,229 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
     }
 }
 
+/// The canonical SMILES of `source` and its count of double-bond stereo.
+fn canonical_with_double_bonds(source: &str) -> (String, usize) {
+    let mut molecule = molecule(source);
+    molecule.perceive().unwrap();
+    let double_bonds = molecule
+        .stereo_elements()
+        .filter(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)))
+        .count();
+    let canonical = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap();
+    (canonical, double_bonds)
+}
+
+#[test]
+fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
+    // OpenSMILES 3.8.3: the ring bond and the methylene after the double
+    // bond both lie above it, so the double bond is Z.
+    let mut z = molecule(r"C/1=C/CCCCCC1");
+    z.perceive().unwrap();
+    stereo::cip::assign_cip_descriptors(&mut z, Default::default()).unwrap();
+    let id = z.stereo_element_ids().next().unwrap();
+    assert_eq!(
+        z.perception().cip().and_then(|cip| cip.cip_descriptor(id)),
+        Some(StereoDescriptor::Z)
+    );
+    for (one_mark, sources) in [
+        (
+            r"C/1=C/CCCCCC1",
+            [
+                // Read from the closing atom, the same bond points down.
+                r"C1=C/CCCCCC\1",
+                // OpenSMILES 6.3 relates each mark to its own atom.
+                r"C/1=C/CCCCCC\1",
+                r"C\1=C\CCCCCC/1",
+                // Equal symbols, the only pair OpenSMILES 3.4 allows, are
+                // the bond's one symbol, from the opening atom to the
+                // closing one.
+                r"C/1=C/CCCCCC/1",
+                r"C\1=C\CCCCCC\1",
+            ],
+        ),
+        // The same with the double bond at the closing end.
+        (
+            r"C1CCCCCC/C=C\1",
+            [
+                r"C/1CCCCCC/C=C1",
+                r"C/1CCCCCC/C=C\1",
+                r"C\1CCCCCC\C=C/1",
+                r"C/1CCCCCC/C=C/1",
+                r"C\1CCCCCC\C=C\1",
+            ],
+        ),
+    ] {
+        let expected = canonical_with_double_bonds(one_mark);
+        assert_eq!(expected.1, 1, "{one_mark}");
+        for source in sources {
+            assert_eq!(canonical_with_double_bonds(source), expected, "{source}");
+            let mut original = molecule(source);
+            original.perceive().unwrap();
+            for options in [
+                smiles::SmilesWriteOptions::isomeric(),
+                smiles::SmilesWriteOptions::canonical(),
+            ] {
+                let written = smiles::write(&original, options).unwrap();
+                assert_eq!(
+                    canonical_with_double_bonds(&written),
+                    expected,
+                    "{source} -> {written}"
+                );
+            }
+        }
+    }
+    assert_ne!(
+        canonical_with_double_bonds(r"C\1=C/CCCCCC\1"),
+        canonical_with_double_bonds(r"C/1=C/CCCCCC/1"),
+        "the E ring is another molecule"
+    );
+    // Symbols of different orders still contradict each other.
+    for source in ["C/1CCCCC=1", "C=1CCCCC\\1", "C-1CCCCC=1"] {
+        let error = smiles::parse_str(source, Default::default()).expect_err(source);
+        assert!(
+            error.message().contains("different bond symbols"),
+            "{source}: {error}"
+        );
+    }
+}
+
+#[test]
+fn component_dictionary_ring_marks_agree_with_their_second_smiles() {
+    // Chemical Component Dictionary entries, whose CACTVS SMILES repeats the
+    // mark at both ends of a ring bond and whose OpenEye SMILES does not:
+    // 3XX, EVO, 9UL, F5S, K5Q, OFT and KP9. The double bond is at the opening
+    // end, the closing end, or both. The InChI of each entry agrees.
+    for (cactvs, openeye, double_bonds) in [
+        (r"C\C=C/1OC(=C(O)C/1=O)C", r"C/C=C/1\C(=O)C(=C(O1)C)O", 1),
+        (
+            r"O=C/1Nc2ccccc2C/1=C/c3cccnc3",
+            r"c1ccc2c(c1)/C(=C\c3cccnc3)/C(=O)N2",
+            1,
+        ),
+        (
+            r"CN\1CCCC\1=C\2C=Nc3ccccc\23",
+            r"CN\1CCC/C1=C\2/C=Nc3c2cccc3",
+            1,
+        ),
+        (
+            r"COc1ccc(CO/N=C/2Cc3cc(O)cc(O)c3C(=O)O[C@H](C)C[C@H]4O[C@@H]4/C=C\C=C/2)cc1",
+            r"C[C@@H]1C[C@@H]2C(O2)/C=C\C=C\C(=N\OCc3ccc(cc3)OC)\Cc4cc(cc(c4C(=O)O1)O)O",
+            3,
+        ),
+        (
+            r"O\N=C\1Cc2ccccc2C\1=C\c3ccc4O[C@@H](CCC(O)=O)COc4c3C(O)=O",
+            r"c1ccc\2c(c1)C/C(=N\O)/C2=C/c3ccc4c(c3C(=O)O)OC[C@@H](O4)CCC(=O)O",
+            2,
+        ),
+        (
+            r"CCN(CC)[S](=O)(=O)c1ccc2NC(=O)C(=C/3Nc4ccccc4C/3=N/O)/c2c1",
+            r"CCN(CC)S(=O)(=O)c1ccc2c(c1)/C(=C/3\C(=N\O)\c4ccccc4N3)/C(=O)N2",
+            2,
+        ),
+        (
+            r"CCC/1=C(C)C(=O)NC/1=C/c2[nH]c(/C=C/3N=C(C[C@H]4NC(=O)C(=C4C)C=C)C(=C/3/C=C/C(O)=O)C)c(CCC(O)=O)c2C",
+            r"CCC\1=C(C(=O)N/C1=C\c2c(c(c([nH]2)/C=C\3/C(=C(C(=N3)C[C@@H]4C(=C(C(=O)N4)C=C)C)C)/C=C/C(=O)O)CCC(=O)O)C)C",
+            3,
+        ),
+    ] {
+        let double_bond_marks = |source: &str| {
+            // Without tetrahedral marks: the second SMILES of F5S lacks one.
+            let (canonical, count) = canonical_with_double_bonds(&source.replace('@', ""));
+            assert_eq!(count, double_bonds, "{source}");
+            canonical
+        };
+        assert_eq!(
+            double_bond_marks(cactvs),
+            double_bond_marks(openeye),
+            "{cactvs}"
+        );
+    }
+}
+
+#[test]
+fn marks_on_both_sides_of_a_carbonyl_belong_to_its_neighbors() {
+    // Chemical Component Dictionary entries CUR and 1FQ: a dienone whose
+    // marks beside the carbonyl put both neighbors on one side of it.
+    for (source, openeye, double_bonds) in [
+        (
+            r"COc1cc(/C=C/C(O)=C/C(=O)\C=C/c2ccc(O)c(OC)c2)ccc1O",
+            r"COc1cc(ccc1O)/C=C/C(=C/C(=O)/C=C\c2ccc(c(c2)OC)O)/O",
+            3,
+        ),
+        (
+            r"OC(=O)C(/O)=C/C(=O)\C=C\c1[nH]cc(c1)C(=O)c2ccc(F)cc2",
+            r"c1cc(ccc1C(=O)c2cc([nH]c2)/C=C/C(=O)/C=C(/C(=O)O)\O)F",
+            2,
+        ),
+    ] {
+        let expected = canonical_with_double_bonds(openeye);
+        assert_eq!(expected.1, double_bonds, "{openeye}");
+        assert_eq!(canonical_with_double_bonds(source), expected, "{source}");
+    }
+    // At a double bond that has E/Z the marks conflict: the invalid example
+    // of OpenSMILES 3.8.3, and the entry LMC.
+    for source in [r"C/C(\F)=C/F", r"CN1c2ccccc2C(C)(C)/C1=C\C=C\C(/C)=C/C=O"] {
+        let error = smiles::to_molecules(source).expect_err(source);
+        assert!(
+            kekule::diagnostics::ErrorChain::new(&error)
+                .to_string()
+                .contains("conflicting directional marks"),
+            "{source}: {error}"
+        );
+    }
+}
+
+#[test]
+fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
+    // Each source pairs with its flat marked atoms and the configurations it
+    // keeps: the entries AIM, S02 and 41V of the Chemical Component
+    // Dictionary, a carbonyl and an imine.
+    for (source, omitted, kept) in [
+        ("N[CH]1CC[C@@](CC1)=[C]2C=NC(=N2)N", vec![4], 0),
+        (
+            "OCCO[CH]1CC[C@@](CC1)=[CH][CH]=[C@@]2CC[CH](CC2)OCCO[P](O)(O)=O",
+            vec![7, 12],
+            0,
+        ),
+        (
+            r"C[C@H](CCCC(C)(C)O)[C@H]1CC[C@@H]2\C(CCC[C@]12C)=C/[CH]=[C@@]3C[C@@H](O)[CH2][C@H](O)C3",
+            vec![21],
+            7,
+        ),
+        ("C[C@](=O)O", vec![1], 0),
+        ("CC[N@]=C(C)C", vec![2], 0),
+    ] {
+        let document = smiles::parse_str(source, Default::default()).unwrap();
+        let interpretation = document
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        let component = &interpretation.components()[0];
+        assert_eq!(
+            component
+                .report()
+                .omitted_tetrahedral_stereo()
+                .iter()
+                .map(|atom| atom.index())
+                .collect::<Vec<_>>(),
+            omitted,
+            "{source}"
+        );
+        assert_eq!(
+            component.molecule().stereo_elements().count(),
+            kept,
+            "{source}"
+        );
+    }
+    // Marks at both atoms are the cis/trans notation OpenSMILES 6.3 proposes.
+    let error = smiles::to_molecules("F[C@@H]=[C@H]F").unwrap_err();
+    assert_eq!(
+        error.kind(),
+        kekule::diagnostics::DiagnosticKind::Unsupported
+    );
+    // A saturated atom with three neighbors lacks one, often its hydrogen.
+    assert!(smiles::to_molecules("C[C@](F)Cl").is_err());
+}
+
 #[test]
 fn cumulene_cis_trans_marks_are_read() {
     // A butatriene or longer odd cumulene has cis/trans isomers. Marks at both
