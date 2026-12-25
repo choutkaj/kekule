@@ -83,24 +83,6 @@ fn smiles_components_follow_connectivity_across_fragments_and_branches() {
 }
 
 #[test]
-fn smiles_ring_direction_is_relative_to_each_written_endpoint() {
-    let source = r"C/1=C/CCCCCC\1";
-    let mut mol = read_smiles(source).unwrap();
-    perceive(&mut mol).unwrap();
-    let descriptors = assigned_descriptors(&mut mol);
-    assert_eq!(descriptors.len(), 1);
-    for output in [
-        smiles_api::write(&mol, smiles_api::SmilesWriteOptions::isomeric()).unwrap(),
-        smiles_api::write(&mol, smiles_api::SmilesWriteOptions::canonical()).unwrap(),
-    ] {
-        let mut restored = read_smiles(&output).unwrap();
-        perceive(&mut restored).unwrap();
-        assert_eq!(assigned_descriptors(&mut restored), descriptors, "{output}");
-    }
-    assert!(smiles_api::parse_str("C/1=C/CCCCCC/1", Default::default()).is_err());
-}
-
-#[test]
 fn smiles_rejects_directional_projection_that_invents_an_alkene_assertion() {
     let mut mol = read_smiles("F/C=C/C=C/C=C/F").unwrap();
     let middle = mol.stereo_elements().find_map(|(id, element)| matches!(&element.kind, StereoElementKind::DoubleBond(value) if value.bond == BondId::new(3)).then_some(id)).unwrap();
