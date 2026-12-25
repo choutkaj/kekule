@@ -17,6 +17,7 @@ including the CCD, are available under CC0 1.0.
 | `charges.py` | Generates the formal-charge table from the complete dictionary |
 | `charges.lock.json` | URL, SHA-256 and latest modification date of the dictionary the charge table comes from, and the table's SHA-256 |
 | `test_charges.py` | Offline checks of the charge table generator |
+| `dictionary.lock.json` | URLs, byte counts, SHA-256 and release of the dictionaries a component dictionary file was built from, the file's byte count and SHA-256, and the components it lacks |
 
 ## Selection
 
@@ -65,6 +66,33 @@ the dictionary of entries modified up to 2026-11-13: 3,136 components with
 charged atoms and 836 with unknown charges, 728 of those also with charged
 atoms, out of 52,190. `charges.py` reads the dictionary as data and does not
 keep it.
+
+## Component dictionary file
+
+A [component dictionary file](../../docs/component-dictionary.md) holds the
+complete dictionary for programs that ship or download it. Neither this
+repository nor the crate holds the file. The `component_dictionary` example of
+`kekule` builds it from two files of the wwPDB:
+
+- <https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz>, 122 MB
+- <https://files.wwpdb.org/pub/pdb/data/monomers/aa-variants-v1.cif.gz>, 86 KB
+
+```sh
+cargo run --release -p kekule --example component_dictionary -- \
+    --components components.cif.gz --variants aa-variants-v1.cif.gz \
+    --output components.kekccd --lock tools/components/dictionary.lock.json \
+    --report report.tsv
+```
+
+It converts every entry, then reads the file back and compares each entry with
+its source exactly. Equal sources give equal bytes; `dictionary.lock.json`
+records the checksums. The wwPDB replaces its files weekly, so a later download
+gives another file.
+
+`--report` lists the components that are not converted, with a class for each.
+Of the 52,450 of release 2026-12-18, 52,445 are converted. The others are
+placeholders of the dictionary itself, not chemistry: `ASX`, `GLX`, `UNX`, and
+the obsolete `DUM` have atoms of the element `X`, and `UNL` defines no atoms.
 
 ## Reproduce
 

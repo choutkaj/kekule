@@ -6,7 +6,6 @@
 //! decoder here implement that specification and nothing else.
 
 mod chunks;
-mod crc;
 mod decode;
 mod encode;
 pub(crate) mod entry_points;

@@ -19,6 +19,7 @@ crates/kekule/tests/fixtures/cip/*.sdf binary
 crates/kekule/tests/fixtures/perception/*.sdf binary
 crates/kekule/src/build/solvent/data/*.bin binary
 fuzz/corpus/native/** binary
+fuzz/corpus/component_dictionary/** binary
 crates/kekule/tests/fixtures/native/** binary
 fuzz/corpus/trajectory_index/** binary
 crates/kekule-openff-ash/data/** binary
@@ -28,3 +29,5 @@ crates/kekule/data/components/codes.tsv -text
 crates/kekule/data/components/charges.tsv -text
 # Bundled ALPB parameter sets keep the exact bytes alpb-ff wrote.
 crates/kekule-alpb/data/parameters/** -text
+# Dictionary excerpts keep the exact bytes of their release.
+crates/kekule/tests/fixtures/components/*.cif -text

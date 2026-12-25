@@ -251,8 +251,8 @@ fn atom_names_the_dictionary_lacks_are_reported_and_take_no_charges() {
     assert_eq!(
         issues[0].to_string(),
         "The Chemical Component Dictionary entry of component \"TRS\" does not name atom \
-         \"N1\" of author residue \"1\" of chain \"A\" in model \"1\". It gives the residue no \
-         charges."
+         \"N1\" of author residue \"1\" of chain \"A\" in model \"1\". The residue takes nothing \
+         from it."
     );
 }
 

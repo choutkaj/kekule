@@ -1039,7 +1039,11 @@ is made unless a record bonds one of its atoms to another residue, and a
 missing linking atom is reported when both residues have linking atoms and
 no bond joins them. A covalent link to another residue takes the place of as many of an atom's
 hydrogens as its order, as a disulfide replaces cysteine's `HG`, so it
-charges no atom.
+charges no atom that has them. Where the template leaves an atom no hydrogen
+to give, the residue is what the bond made of it: a carbon opens its double or
+triple bond, as a ketone that a serine added to is a hemiketal, and another
+atom takes the charge its bonds need, as a boronic acid's boron takes -1. The
+report says so.
 Metal coordination between residues is not a bond: the
 provenance keeps it as connection metadata, which writers state again for the
 atoms that carry its partners' identity: chain, residue identifiers and
@@ -1068,8 +1072,15 @@ bond within one residue only when this reading gives its order back.
 Hydrogen bonds, salt bridges, and links to symmetry mates are never bonds.
 Kekule bundles Chemical Component Dictionary templates for standard residues,
 water, common ions, cofactors, and crystallization additives, plus the neutral
-histidine tautomers; callers supply more as context. It also bundles the
-formal charges of every dictionary component with a charged or unknown atom
+histidine tautomers; callers supply more as context: a `ComponentLibrary` held
+in memory, or a `ComponentDictionary`, a file of the complete dictionary whose
+entries are read when a residue names them (see
+[component dictionary files](docs/component-dictionary.md)). A residue takes
+the template of the caller's library, else the bundled one, else a force
+field's, else the dictionary file's, so a dictionary adds templates and never
+replaces one; one that does not fit the residue's atoms and hydrogens does
+not apply, and the report says so. An entry that cannot be read fails the interpretation. The file is
+never bundled. Kekule also bundles the formal charges of every dictionary component with a charged or unknown atom
 charge (`components::DictionaryCharges`). A residue of a component without a
 template takes them by atom name and element, where neither the source nor a
 bonded hydrogen states a charge, and is reported; a residue with atoms the
@@ -1241,7 +1252,7 @@ only layers below its own. From the bottom:
 
 1. Foundations: `units`, `math`, `properties`, `parallel`, and the private
    `failure` (payloads and wording that errors of every area share), `draft`,
-   `fixed_u32_id` and `named_enum`.
+   `crc32`, `fixed_u32_id` and `named_enum`.
 2. `molecule`, then what is derived from one molecule: `algorithms`, `query`,
    `perception`, `hydrogens`, `descriptors`; then `topology`.
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.

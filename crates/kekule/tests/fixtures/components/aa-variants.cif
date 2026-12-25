@@ -1,0 +1,620 @@
+data_HIS_LFOH_DHD1
+
+_chem_comp.id                                   HIS_LFOH_DHD1
+_chem_comp.name                                 "L-HISTIDINE-FREE NEUTRAL/WITH SIDE CHAIN DEPROTONATED ND1"
+_chem_comp.type                                 "L-PEPTIDE LINKING"
+_chem_comp.pdbx_type                            ATOMP
+_chem_comp.formula                              "C6 H9 N3 O2"
+_chem_comp.mon_nstd_parent_comp_id              HIS
+_chem_comp.pdbx_synonyms                        ?
+_chem_comp.pdbx_formal_charge                   0
+_chem_comp.pdbx_initial_date                    2006-12-22
+_chem_comp.pdbx_modified_date                   2007-01-09
+_chem_comp.pdbx_ambiguous_flag                  N
+_chem_comp.pdbx_release_status                  REL
+_chem_comp.pdbx_replaced_by                     ?
+_chem_comp.pdbx_replaces                        ?
+_chem_comp.formula_weight                       155.155
+_chem_comp.one_letter_code                      H
+_chem_comp.three_letter_code                    HIS
+_chem_comp.pdbx_model_coordinates_details       ?
+_chem_comp.pdbx_model_coordinates_missing_flag  N
+_chem_comp.pdbx_ideal_coordinates_details       "not provided"
+_chem_comp.pdbx_ideal_coordinates_missing_flag  Y
+#
+loop_
+_chem_comp_atom.comp_id
+_chem_comp_atom.atom_id
+_chem_comp_atom.alt_atom_id
+_chem_comp_atom.type_symbol
+_chem_comp_atom.charge
+_chem_comp_atom.pdbx_align
+_chem_comp_atom.pdbx_aromatic_flag
+_chem_comp_atom.pdbx_leaving_atom_flag
+_chem_comp_atom.pdbx_stereo_config
+_chem_comp_atom.model_Cartn_x
+_chem_comp_atom.model_Cartn_y
+_chem_comp_atom.model_Cartn_z
+_chem_comp_atom.pdbx_model_Cartn_x_ideal
+_chem_comp_atom.pdbx_model_Cartn_y_ideal
+_chem_comp_atom.pdbx_model_Cartn_z_ideal
+_chem_comp_atom.pdbx_ordinal
+HIS_LFOH_DHD1  N    N    N  0  1  N  N  N  33.472  42.685  -4.610  ?  ?  ?   1  
+HIS_LFOH_DHD1  CA   CA   C  0  1  N  N  S  33.414  41.686  -5.673  ?  ?  ?   2  
+HIS_LFOH_DHD1  C    C    C  0  1  N  N  N  33.773  42.279  -7.040  ?  ?  ?   3  
+HIS_LFOH_DHD1  O    O    O  0  1  N  N  N  33.497  43.444  -7.337  ?  ?  ?   4  
+HIS_LFOH_DHD1  CB   CB   C  0  1  N  N  N  32.005  41.080  -5.734  ?  ?  ?   5  
+HIS_LFOH_DHD1  CG   CG   C  0  1  Y  N  N  31.888  39.902  -6.651  ?  ?  ?   6  
+HIS_LFOH_DHD1  ND1  ND1  N  0  1  Y  N  N  32.539  38.710  -6.414  ?  ?  ?   7  
+HIS_LFOH_DHD1  CD2  CD2  C  0  1  Y  N  N  31.199  39.734  -7.804  ?  ?  ?   8  
+HIS_LFOH_DHD1  CE1  CE1  C  0  1  Y  N  N  32.251  37.857  -7.382  ?  ?  ?   9  
+HIS_LFOH_DHD1  NE2  NE2  N  0  1  Y  N  N  31.439  38.453  -8.237  ?  ?  ?  10  
+HIS_LFOH_DHD1  OXT  OXT  O  0  1  N  Y  N  34.382  41.455  -7.879  ?  ?  ?  11  
+HIS_LFOH_DHD1  HA   HA   H  0  1  N  N  N  34.155  40.908  -5.439  ?  ?  ?  12  
+HIS_LFOH_DHD1  HB2  1HB  H  0  1  N  N  N  31.733  40.750  -4.721  ?  ?  ?  13  
+HIS_LFOH_DHD1  HB3  2HB  H  0  1  N  N  N  31.337  41.860  -6.127  ?  ?  ?  14  
+HIS_LFOH_DHD1  HD2  HD2  H  0  1  N  N  N  30.577  40.470  -8.292  ?  ?  ?  15  
+HIS_LFOH_DHD1  HE1  HE1  H  0  1  N  N  N  32.618  36.844  -7.461  ?  ?  ?  16  
+HIS_LFOH_DHD1  HE2  HE2  H  0  1  N  N  N  31.061  38.039  -9.065  ?  ?  ?  17  
+HIS_LFOH_DHD1  HXT  HXT  H  0  1  N  Y  N  34.553  41.905  -8.698  ?  ?  ?  18  
+HIS_LFOH_DHD1  H1   H1   H  0  1  N  N  N  33.485  42.227  -3.721  ?  ?  ?  19  
+HIS_LFOH_DHD1  H2   H2   H  0  1  N  N  N  34.301  43.234  -4.714  ?  ?  ?  20  
+#
+loop_
+_chem_comp_bond.comp_id
+_chem_comp_bond.atom_id_1
+_chem_comp_bond.atom_id_2
+_chem_comp_bond.value_order
+_chem_comp_bond.pdbx_aromatic_flag
+_chem_comp_bond.pdbx_stereo_config
+_chem_comp_bond.pdbx_ordinal
+HIS_LFOH_DHD1  N    CA   SING  N  N   1  
+HIS_LFOH_DHD1  CA   C    SING  N  N   2  
+HIS_LFOH_DHD1  CA   CB   SING  N  N   3  
+HIS_LFOH_DHD1  CA   HA   SING  N  N   4  
+HIS_LFOH_DHD1  C    O    DOUB  N  N   5  
+HIS_LFOH_DHD1  C    OXT  SING  N  N   6  
+HIS_LFOH_DHD1  CB   CG   SING  N  N   7  
+HIS_LFOH_DHD1  CB   HB2  SING  N  N   8  
+HIS_LFOH_DHD1  CB   HB3  SING  N  N   9  
+HIS_LFOH_DHD1  CG   ND1  SING  Y  N  10  
+HIS_LFOH_DHD1  CG   CD2  DOUB  Y  N  11  
+HIS_LFOH_DHD1  ND1  CE1  DOUB  Y  N  12  
+HIS_LFOH_DHD1  CD2  NE2  SING  Y  N  13  
+HIS_LFOH_DHD1  CD2  HD2  SING  N  N  14  
+HIS_LFOH_DHD1  CE1  NE2  SING  Y  N  15  
+HIS_LFOH_DHD1  CE1  HE1  SING  N  N  16  
+HIS_LFOH_DHD1  NE2  HE2  SING  N  N  17  
+HIS_LFOH_DHD1  OXT  HXT  SING  N  N  18  
+HIS_LFOH_DHD1  H1   N    SING  N  N  19  
+HIS_LFOH_DHD1  H2   N    SING  N  N  20  
+#
+loop_
+_pdbx_chem_comp_descriptor.comp_id
+_pdbx_chem_comp_descriptor.type
+_pdbx_chem_comp_descriptor.program
+_pdbx_chem_comp_descriptor.program_version
+_pdbx_chem_comp_descriptor.descriptor
+HIS_LFOH_DHD1  SMILES_CANONICAL  OpenEye/OEToolkits  1.4.2  c1c(nc[nH]1)C[C@@H](C(=O)O)N  
+HIS_LFOH_DHD1  SMILES            OpenEye/OEToolkits  1.4.2  c1c(nc[nH]1)CC(C(=O)O)N       
+#
+_pdbx_chem_comp_identifier.comp_id          HIS_LFOH_DHD1
+_pdbx_chem_comp_identifier.type             "SYSTEMATIC NAME"
+_pdbx_chem_comp_identifier.program          OpenEye/Lexichem
+_pdbx_chem_comp_identifier.program_version  1.4
+_pdbx_chem_comp_identifier.identifier       "(2S)-2-amino-3-(1H-imidazol-4-yl)propanoic acid"
+##
+data_HIS_LFOH_DHE2
+
+_chem_comp.id                                   HIS_LFOH_DHE2
+_chem_comp.name                                 "L-HISTIDINE-FREE NEUTRAL/WITH SIDE CHAIN DEPROTONATED NE2"
+_chem_comp.type                                 "L-PEPTIDE LINKING"
+_chem_comp.pdbx_type                            ATOMP
+_chem_comp.formula                              "C6 H9 N3 O2"
+_chem_comp.mon_nstd_parent_comp_id              HIS
+_chem_comp.pdbx_synonyms                        ?
+_chem_comp.pdbx_formal_charge                   0
+_chem_comp.pdbx_initial_date                    2006-12-22
+_chem_comp.pdbx_modified_date                   2007-01-09
+_chem_comp.pdbx_ambiguous_flag                  N
+_chem_comp.pdbx_release_status                  REL
+_chem_comp.pdbx_replaced_by                     ?
+_chem_comp.pdbx_replaces                        ?
+_chem_comp.formula_weight                       155.155
+_chem_comp.one_letter_code                      H
+_chem_comp.three_letter_code                    HIS
+_chem_comp.pdbx_model_coordinates_details       ?
+_chem_comp.pdbx_model_coordinates_missing_flag  N
+_chem_comp.pdbx_ideal_coordinates_details       "not provided"
+_chem_comp.pdbx_ideal_coordinates_missing_flag  Y
+#
+loop_
+_chem_comp_atom.comp_id
+_chem_comp_atom.atom_id
+_chem_comp_atom.alt_atom_id
+_chem_comp_atom.type_symbol
+_chem_comp_atom.charge
+_chem_comp_atom.pdbx_align
+_chem_comp_atom.pdbx_aromatic_flag
+_chem_comp_atom.pdbx_leaving_atom_flag
+_chem_comp_atom.pdbx_stereo_config
+_chem_comp_atom.model_Cartn_x
+_chem_comp_atom.model_Cartn_y
+_chem_comp_atom.model_Cartn_z
+_chem_comp_atom.pdbx_model_Cartn_x_ideal
+_chem_comp_atom.pdbx_model_Cartn_y_ideal
+_chem_comp_atom.pdbx_model_Cartn_z_ideal
+_chem_comp_atom.pdbx_ordinal
+HIS_LFOH_DHE2  N    N    N   0  1  N  N  N  33.472  42.685  -4.610  ?  ?  ?   1  
+HIS_LFOH_DHE2  CA   CA   C   0  1  N  N  S  33.414  41.686  -5.673  ?  ?  ?   2  
+HIS_LFOH_DHE2  C    C    C   0  1  N  N  N  33.773  42.279  -7.040  ?  ?  ?   3  
+HIS_LFOH_DHE2  O    O    O   0  1  N  N  N  33.497  43.444  -7.337  ?  ?  ?   4  
+HIS_LFOH_DHE2  CB   CB   C   0  1  N  N  N  32.005  41.080  -5.734  ?  ?  ?   5  
+HIS_LFOH_DHE2  CG   CG   C   0  1  Y  N  N  31.888  39.902  -6.651  ?  ?  ?   6  
+HIS_LFOH_DHE2  ND1  ND1  N   1  1  Y  N  N  32.539  38.710  -6.414  ?  ?  ?   7  
+HIS_LFOH_DHE2  CD2  CD2  C   0  1  Y  N  N  31.199  39.734  -7.804  ?  ?  ?   8  
+HIS_LFOH_DHE2  CE1  CE1  C   0  1  Y  N  N  32.251  37.857  -7.382  ?  ?  ?   9  
+HIS_LFOH_DHE2  NE2  NE2  N  -1  1  Y  N  N  31.439  38.453  -8.237  ?  ?  ?  10  
+HIS_LFOH_DHE2  OXT  OXT  O   0  1  N  Y  N  34.382  41.455  -7.879  ?  ?  ?  11  
+HIS_LFOH_DHE2  HA   HA   H   0  1  N  N  N  34.155  40.908  -5.439  ?  ?  ?  12  
+HIS_LFOH_DHE2  HB2  1HB  H   0  1  N  N  N  31.733  40.750  -4.721  ?  ?  ?  13  
+HIS_LFOH_DHE2  HB3  2HB  H   0  1  N  N  N  31.337  41.860  -6.127  ?  ?  ?  14  
+HIS_LFOH_DHE2  HD1  HD1  H   0  1  N  N  N  33.135  38.521  -5.633  ?  ?  ?  15  
+HIS_LFOH_DHE2  HD2  HD2  H   0  1  N  N  N  30.577  40.470  -8.292  ?  ?  ?  16  
+HIS_LFOH_DHE2  HE1  HE1  H   0  1  N  N  N  32.618  36.844  -7.461  ?  ?  ?  17  
+HIS_LFOH_DHE2  HXT  HXT  H   0  1  N  Y  N  34.553  41.905  -8.698  ?  ?  ?  18  
+HIS_LFOH_DHE2  H1   H1   H   0  1  N  N  N  33.485  42.227  -3.721  ?  ?  ?  19  
+HIS_LFOH_DHE2  H2   H2   H   0  1  N  N  N  34.301  43.234  -4.714  ?  ?  ?  20  
+#
+loop_
+_chem_comp_bond.comp_id
+_chem_comp_bond.atom_id_1
+_chem_comp_bond.atom_id_2
+_chem_comp_bond.value_order
+_chem_comp_bond.pdbx_aromatic_flag
+_chem_comp_bond.pdbx_stereo_config
+_chem_comp_bond.pdbx_ordinal
+HIS_LFOH_DHE2  N    CA   SING  N  N   1  
+HIS_LFOH_DHE2  CA   C    SING  N  N   2  
+HIS_LFOH_DHE2  CA   CB   SING  N  N   3  
+HIS_LFOH_DHE2  CA   HA   SING  N  N   4  
+HIS_LFOH_DHE2  C    O    DOUB  N  N   5  
+HIS_LFOH_DHE2  C    OXT  SING  N  N   6  
+HIS_LFOH_DHE2  CB   CG   SING  N  N   7  
+HIS_LFOH_DHE2  CB   HB2  SING  N  N   8  
+HIS_LFOH_DHE2  CB   HB3  SING  N  N   9  
+HIS_LFOH_DHE2  CG   ND1  SING  Y  N  10  
+HIS_LFOH_DHE2  CG   CD2  DOUB  Y  N  11  
+HIS_LFOH_DHE2  ND1  CE1  DOUB  Y  N  12  
+HIS_LFOH_DHE2  ND1  HD1  SING  N  N  13  
+HIS_LFOH_DHE2  CD2  NE2  SING  Y  N  14  
+HIS_LFOH_DHE2  CD2  HD2  SING  N  N  15  
+HIS_LFOH_DHE2  CE1  NE2  SING  Y  N  16  
+HIS_LFOH_DHE2  CE1  HE1  SING  N  N  17  
+HIS_LFOH_DHE2  OXT  HXT  SING  N  N  18  
+HIS_LFOH_DHE2  H1   N    SING  N  N  19  
+HIS_LFOH_DHE2  H2   N    SING  N  N  20  
+#
+loop_
+_pdbx_chem_comp_descriptor.comp_id
+_pdbx_chem_comp_descriptor.type
+_pdbx_chem_comp_descriptor.program
+_pdbx_chem_comp_descriptor.program_version
+_pdbx_chem_comp_descriptor.descriptor
+HIS_LFOH_DHE2  SMILES_CANONICAL  OpenEye/OEToolkits  1.4.2  c1c([nH+]c[n-]1)C[C@@H](C(=O)O)N  
+HIS_LFOH_DHE2  SMILES            OpenEye/OEToolkits  1.4.2  c1c([nH+]c[n-]1)CC(C(=O)O)N       
+#
+_pdbx_chem_comp_identifier.comp_id          HIS_LFOH_DHE2
+_pdbx_chem_comp_identifier.type             "SYSTEMATIC NAME"
+_pdbx_chem_comp_identifier.program          OpenEye/Lexichem
+_pdbx_chem_comp_identifier.program_version  1.4
+_pdbx_chem_comp_identifier.identifier       "(2S)-2-amino-3-(1H-imidazol-5-yl)propanoic acid"
+##
+data_HIS_LL
+
+_chem_comp.id                                   HIS_LL
+_chem_comp.name                                 "L-HISTIDINE - LINKING EMBEDDED FRAGMENT"
+_chem_comp.type                                 "L-PEPTIDE LINKING"
+_chem_comp.pdbx_type                            ATOMP
+_chem_comp.formula                              "C6 H8 N3 O"
+_chem_comp.mon_nstd_parent_comp_id              HIS
+_chem_comp.pdbx_synonyms                        ?
+_chem_comp.pdbx_formal_charge                   -1
+_chem_comp.pdbx_initial_date                    2006-12-20
+_chem_comp.pdbx_modified_date                   2007-01-09
+_chem_comp.pdbx_ambiguous_flag                  N
+_chem_comp.pdbx_release_status                  REL
+_chem_comp.pdbx_replaced_by                     ?
+_chem_comp.pdbx_replaces                        ?
+_chem_comp.formula_weight                       138.147
+_chem_comp.one_letter_code                      H
+_chem_comp.three_letter_code                    HIS
+_chem_comp.pdbx_model_coordinates_details       ?
+_chem_comp.pdbx_model_coordinates_missing_flag  N
+_chem_comp.pdbx_ideal_coordinates_details       "not provided"
+_chem_comp.pdbx_ideal_coordinates_missing_flag  Y
+#
+loop_
+_chem_comp_atom.comp_id
+_chem_comp_atom.atom_id
+_chem_comp_atom.alt_atom_id
+_chem_comp_atom.type_symbol
+_chem_comp_atom.charge
+_chem_comp_atom.pdbx_align
+_chem_comp_atom.pdbx_aromatic_flag
+_chem_comp_atom.pdbx_leaving_atom_flag
+_chem_comp_atom.pdbx_stereo_config
+_chem_comp_atom.model_Cartn_x
+_chem_comp_atom.model_Cartn_y
+_chem_comp_atom.model_Cartn_z
+_chem_comp_atom.pdbx_model_Cartn_x_ideal
+_chem_comp_atom.pdbx_model_Cartn_y_ideal
+_chem_comp_atom.pdbx_model_Cartn_z_ideal
+_chem_comp_atom.pdbx_ordinal
+HIS_LL  N    N    N  -1  1  N  N  N  33.472  42.685  -4.610  ?  ?  ?   1  
+HIS_LL  CA   CA   C   0  1  N  N  S  33.414  41.686  -5.673  ?  ?  ?   2  
+HIS_LL  C    C    C  -1  1  N  N  N  33.773  42.279  -7.040  ?  ?  ?   3  
+HIS_LL  O    O    O   0  1  N  N  N  33.497  43.444  -7.337  ?  ?  ?   4  
+HIS_LL  CB   CB   C   0  1  N  N  N  32.005  41.080  -5.734  ?  ?  ?   5  
+HIS_LL  CG   CG   C   0  1  Y  N  N  31.888  39.902  -6.651  ?  ?  ?   6  
+HIS_LL  ND1  ND1  N   1  1  Y  N  N  32.539  38.710  -6.414  ?  ?  ?   7  
+HIS_LL  CD2  CD2  C   0  1  Y  N  N  31.199  39.734  -7.804  ?  ?  ?   8  
+HIS_LL  CE1  CE1  C   0  1  Y  N  N  32.251  37.857  -7.382  ?  ?  ?   9  
+HIS_LL  NE2  NE2  N   0  1  Y  N  N  31.439  38.453  -8.237  ?  ?  ?  10  
+HIS_LL  H    H    H   0  1  N  N  N  33.485  42.227  -3.721  ?  ?  ?  11  
+HIS_LL  HA   HA   H   0  1  N  N  N  34.155  40.908  -5.439  ?  ?  ?  12  
+HIS_LL  HB2  1HB  H   0  1  N  N  N  31.733  40.750  -4.721  ?  ?  ?  13  
+HIS_LL  HB3  2HB  H   0  1  N  N  N  31.337  41.860  -6.127  ?  ?  ?  14  
+HIS_LL  HD1  HD1  H   0  1  N  N  N  33.135  38.521  -5.633  ?  ?  ?  15  
+HIS_LL  HD2  HD2  H   0  1  N  N  N  30.577  40.470  -8.292  ?  ?  ?  16  
+HIS_LL  HE1  HE1  H   0  1  N  N  N  32.618  36.844  -7.461  ?  ?  ?  17  
+HIS_LL  HE2  HE2  H   0  1  N  N  N  31.061  38.039  -9.065  ?  ?  ?  18  
+#
+loop_
+_chem_comp_bond.comp_id
+_chem_comp_bond.atom_id_1
+_chem_comp_bond.atom_id_2
+_chem_comp_bond.value_order
+_chem_comp_bond.pdbx_aromatic_flag
+_chem_comp_bond.pdbx_stereo_config
+_chem_comp_bond.pdbx_ordinal
+HIS_LL  N    CA   SING  N  N   1  
+HIS_LL  N    H    SING  N  N   2  
+HIS_LL  CA   C    SING  N  N   3  
+HIS_LL  CA   CB   SING  N  N   4  
+HIS_LL  CA   HA   SING  N  N   5  
+HIS_LL  C    O    DOUB  N  N   6  
+HIS_LL  CB   CG   SING  N  N   7  
+HIS_LL  CB   HB2  SING  N  N   8  
+HIS_LL  CB   HB3  SING  N  N   9  
+HIS_LL  CG   ND1  SING  Y  N  10  
+HIS_LL  CG   CD2  DOUB  Y  N  11  
+HIS_LL  ND1  CE1  DOUB  Y  N  12  
+HIS_LL  ND1  HD1  SING  N  N  13  
+HIS_LL  CD2  NE2  SING  Y  N  14  
+HIS_LL  CD2  HD2  SING  N  N  15  
+HIS_LL  CE1  NE2  SING  Y  N  16  
+HIS_LL  CE1  HE1  SING  N  N  17  
+HIS_LL  NE2  HE2  SING  N  N  18  
+#
+loop_
+_pdbx_chem_comp_descriptor.comp_id
+_pdbx_chem_comp_descriptor.type
+_pdbx_chem_comp_descriptor.program
+_pdbx_chem_comp_descriptor.program_version
+_pdbx_chem_comp_descriptor.descriptor
+HIS_LL  SMILES_CANONICAL  OpenEye/OEToolkits  1.4.2  c1c([nH+]c[nH]1)C[C@@H]([C-]=O)[NH-]  
+HIS_LL  SMILES            OpenEye/OEToolkits  1.4.2  c1c([nH+]c[nH]1)CC([C-]=O)[NH-]       
+#
+_pdbx_chem_comp_identifier.comp_id          HIS_LL
+_pdbx_chem_comp_identifier.type             "SYSTEMATIC NAME"
+_pdbx_chem_comp_identifier.program          OpenEye/Lexichem
+_pdbx_chem_comp_identifier.program_version  1.4
+_pdbx_chem_comp_identifier.identifier       "[(2S)-1-(1,3-dihydroimidazol-5-yl)-3-oxo-propan-2-yl]azanide"
+##
+data_HIS_LL_DHD1
+
+_chem_comp.id                                   HIS_LL_DHD1
+_chem_comp.name                                 "L-HISTIDINE-LINKING EMBEDDED FRAGMENT/WITH SIDE CHAIN DEPROTONATED ND1"
+_chem_comp.type                                 "L-PEPTIDE LINKING"
+_chem_comp.pdbx_type                            ATOMP
+_chem_comp.formula                              "C6 H7 N3 O"
+_chem_comp.mon_nstd_parent_comp_id              HIS
+_chem_comp.pdbx_synonyms                        ?
+_chem_comp.pdbx_formal_charge                   -2
+_chem_comp.pdbx_initial_date                    2006-12-22
+_chem_comp.pdbx_modified_date                   2007-01-09
+_chem_comp.pdbx_ambiguous_flag                  N
+_chem_comp.pdbx_release_status                  REL
+_chem_comp.pdbx_replaced_by                     ?
+_chem_comp.pdbx_replaces                        ?
+_chem_comp.formula_weight                       137.139
+_chem_comp.one_letter_code                      H
+_chem_comp.three_letter_code                    HIS
+_chem_comp.pdbx_model_coordinates_details       ?
+_chem_comp.pdbx_model_coordinates_missing_flag  N
+_chem_comp.pdbx_ideal_coordinates_details       "not provided"
+_chem_comp.pdbx_ideal_coordinates_missing_flag  Y
+#
+loop_
+_chem_comp_atom.comp_id
+_chem_comp_atom.atom_id
+_chem_comp_atom.alt_atom_id
+_chem_comp_atom.type_symbol
+_chem_comp_atom.charge
+_chem_comp_atom.pdbx_align
+_chem_comp_atom.pdbx_aromatic_flag
+_chem_comp_atom.pdbx_leaving_atom_flag
+_chem_comp_atom.pdbx_stereo_config
+_chem_comp_atom.model_Cartn_x
+_chem_comp_atom.model_Cartn_y
+_chem_comp_atom.model_Cartn_z
+_chem_comp_atom.pdbx_model_Cartn_x_ideal
+_chem_comp_atom.pdbx_model_Cartn_y_ideal
+_chem_comp_atom.pdbx_model_Cartn_z_ideal
+_chem_comp_atom.pdbx_ordinal
+HIS_LL_DHD1  N    N    N  -1  1  N  N  N  33.472  42.685  -4.610  ?  ?  ?   1  
+HIS_LL_DHD1  CA   CA   C   0  1  N  N  S  33.414  41.686  -5.673  ?  ?  ?   2  
+HIS_LL_DHD1  C    C    C  -1  1  N  N  N  33.773  42.279  -7.040  ?  ?  ?   3  
+HIS_LL_DHD1  O    O    O   0  1  N  N  N  33.497  43.444  -7.337  ?  ?  ?   4  
+HIS_LL_DHD1  CB   CB   C   0  1  N  N  N  32.005  41.080  -5.734  ?  ?  ?   5  
+HIS_LL_DHD1  CG   CG   C   0  1  Y  N  N  31.888  39.902  -6.651  ?  ?  ?   6  
+HIS_LL_DHD1  ND1  ND1  N   0  1  Y  N  N  32.539  38.710  -6.414  ?  ?  ?   7  
+HIS_LL_DHD1  CD2  CD2  C   0  1  Y  N  N  31.199  39.734  -7.804  ?  ?  ?   8  
+HIS_LL_DHD1  CE1  CE1  C   0  1  Y  N  N  32.251  37.857  -7.382  ?  ?  ?   9  
+HIS_LL_DHD1  NE2  NE2  N   0  1  Y  N  N  31.439  38.453  -8.237  ?  ?  ?  10  
+HIS_LL_DHD1  H    H    H   0  1  N  N  N  33.485  42.227  -3.721  ?  ?  ?  11  
+HIS_LL_DHD1  HA   HA   H   0  1  N  N  N  34.155  40.908  -5.439  ?  ?  ?  12  
+HIS_LL_DHD1  HB2  1HB  H   0  1  N  N  N  31.733  40.750  -4.721  ?  ?  ?  13  
+HIS_LL_DHD1  HB3  2HB  H   0  1  N  N  N  31.337  41.860  -6.127  ?  ?  ?  14  
+HIS_LL_DHD1  HD2  HD2  H   0  1  N  N  N  30.577  40.470  -8.292  ?  ?  ?  15  
+HIS_LL_DHD1  HE1  HE1  H   0  1  N  N  N  32.618  36.844  -7.461  ?  ?  ?  16  
+HIS_LL_DHD1  HE2  HE2  H   0  1  N  N  N  31.061  38.039  -9.065  ?  ?  ?  17  
+#
+loop_
+_chem_comp_bond.comp_id
+_chem_comp_bond.atom_id_1
+_chem_comp_bond.atom_id_2
+_chem_comp_bond.value_order
+_chem_comp_bond.pdbx_aromatic_flag
+_chem_comp_bond.pdbx_stereo_config
+_chem_comp_bond.pdbx_ordinal
+HIS_LL_DHD1  N    CA   SING  N  N   1  
+HIS_LL_DHD1  N    H    SING  N  N   2  
+HIS_LL_DHD1  CA   C    SING  N  N   3  
+HIS_LL_DHD1  CA   CB   SING  N  N   4  
+HIS_LL_DHD1  CA   HA   SING  N  N   5  
+HIS_LL_DHD1  C    O    DOUB  N  N   6  
+HIS_LL_DHD1  CB   CG   SING  N  N   7  
+HIS_LL_DHD1  CB   HB2  SING  N  N   8  
+HIS_LL_DHD1  CB   HB3  SING  N  N   9  
+HIS_LL_DHD1  CG   ND1  SING  Y  N  10  
+HIS_LL_DHD1  CG   CD2  DOUB  Y  N  11  
+HIS_LL_DHD1  ND1  CE1  DOUB  Y  N  12  
+HIS_LL_DHD1  CD2  NE2  SING  Y  N  13  
+HIS_LL_DHD1  CD2  HD2  SING  N  N  14  
+HIS_LL_DHD1  CE1  NE2  SING  Y  N  15  
+HIS_LL_DHD1  CE1  HE1  SING  N  N  16  
+HIS_LL_DHD1  NE2  HE2  SING  N  N  17  
+#
+loop_
+_pdbx_chem_comp_descriptor.comp_id
+_pdbx_chem_comp_descriptor.type
+_pdbx_chem_comp_descriptor.program
+_pdbx_chem_comp_descriptor.program_version
+_pdbx_chem_comp_descriptor.descriptor
+HIS_LL_DHD1  SMILES_CANONICAL  OpenEye/OEToolkits  1.4.2  c1c(nc[nH]1)C[C@@H]([C-]=O)[NH-]  
+HIS_LL_DHD1  SMILES            OpenEye/OEToolkits  1.4.2  c1c(nc[nH]1)CC([C-]=O)[NH-]       
+#
+_pdbx_chem_comp_identifier.comp_id          HIS_LL_DHD1
+_pdbx_chem_comp_identifier.type             "SYSTEMATIC NAME"
+_pdbx_chem_comp_identifier.program          OpenEye/Lexichem
+_pdbx_chem_comp_identifier.program_version  1.4
+_pdbx_chem_comp_identifier.identifier       "[(2S)-1-(1H-imidazol-4-yl)-3-oxo-propan-2-yl]azanide"
+##
+data_HIS_LL_DHE2
+
+_chem_comp.id                                   HIS_LL_DHE2
+_chem_comp.name                                 "L-HISTIDINE-LINKING EMBEDDED FRAGMENT/WITH SIDE CHAIN DEPROTONATED NE2"
+_chem_comp.type                                 "L-PEPTIDE LINKING"
+_chem_comp.pdbx_type                            ATOMP
+_chem_comp.formula                              "C6 H7 N3 O"
+_chem_comp.mon_nstd_parent_comp_id              HIS
+_chem_comp.pdbx_synonyms                        ?
+_chem_comp.pdbx_formal_charge                   -2
+_chem_comp.pdbx_initial_date                    2006-12-22
+_chem_comp.pdbx_modified_date                   2007-01-09
+_chem_comp.pdbx_ambiguous_flag                  N
+_chem_comp.pdbx_release_status                  REL
+_chem_comp.pdbx_replaced_by                     ?
+_chem_comp.pdbx_replaces                        ?
+_chem_comp.formula_weight                       137.139
+_chem_comp.one_letter_code                      H
+_chem_comp.three_letter_code                    HIS
+_chem_comp.pdbx_model_coordinates_details       ?
+_chem_comp.pdbx_model_coordinates_missing_flag  N
+_chem_comp.pdbx_ideal_coordinates_details       "not provided"
+_chem_comp.pdbx_ideal_coordinates_missing_flag  Y
+#
+loop_
+_chem_comp_atom.comp_id
+_chem_comp_atom.atom_id
+_chem_comp_atom.alt_atom_id
+_chem_comp_atom.type_symbol
+_chem_comp_atom.charge
+_chem_comp_atom.pdbx_align
+_chem_comp_atom.pdbx_aromatic_flag
+_chem_comp_atom.pdbx_leaving_atom_flag
+_chem_comp_atom.pdbx_stereo_config
+_chem_comp_atom.model_Cartn_x
+_chem_comp_atom.model_Cartn_y
+_chem_comp_atom.model_Cartn_z
+_chem_comp_atom.pdbx_model_Cartn_x_ideal
+_chem_comp_atom.pdbx_model_Cartn_y_ideal
+_chem_comp_atom.pdbx_model_Cartn_z_ideal
+_chem_comp_atom.pdbx_ordinal
+HIS_LL_DHE2  N    N    N  -1  1  N  N  N  33.472  42.685  -4.610  ?  ?  ?   1  
+HIS_LL_DHE2  CA   CA   C   0  1  N  N  S  33.414  41.686  -5.673  ?  ?  ?   2  
+HIS_LL_DHE2  C    C    C  -1  1  N  N  N  33.773  42.279  -7.040  ?  ?  ?   3  
+HIS_LL_DHE2  O    O    O   0  1  N  N  N  33.497  43.444  -7.337  ?  ?  ?   4  
+HIS_LL_DHE2  CB   CB   C   0  1  N  N  N  32.005  41.080  -5.734  ?  ?  ?   5  
+HIS_LL_DHE2  CG   CG   C   0  1  Y  N  N  31.888  39.902  -6.651  ?  ?  ?   6  
+HIS_LL_DHE2  ND1  ND1  N   1  1  Y  N  N  32.539  38.710  -6.414  ?  ?  ?   7  
+HIS_LL_DHE2  CD2  CD2  C   0  1  Y  N  N  31.199  39.734  -7.804  ?  ?  ?   8  
+HIS_LL_DHE2  CE1  CE1  C   0  1  Y  N  N  32.251  37.857  -7.382  ?  ?  ?   9  
+HIS_LL_DHE2  NE2  NE2  N  -1  1  Y  N  N  31.439  38.453  -8.237  ?  ?  ?  10  
+HIS_LL_DHE2  H    H    H   0  1  N  N  N  33.485  42.227  -3.721  ?  ?  ?  11  
+HIS_LL_DHE2  HA   HA   H   0  1  N  N  N  34.155  40.908  -5.439  ?  ?  ?  12  
+HIS_LL_DHE2  HB2  1HB  H   0  1  N  N  N  31.733  40.750  -4.721  ?  ?  ?  13  
+HIS_LL_DHE2  HB3  2HB  H   0  1  N  N  N  31.337  41.860  -6.127  ?  ?  ?  14  
+HIS_LL_DHE2  HD1  HD1  H   0  1  N  N  N  33.135  38.521  -5.633  ?  ?  ?  15  
+HIS_LL_DHE2  HD2  HD2  H   0  1  N  N  N  30.577  40.470  -8.292  ?  ?  ?  16  
+HIS_LL_DHE2  HE1  HE1  H   0  1  N  N  N  32.618  36.844  -7.461  ?  ?  ?  17  
+#
+loop_
+_chem_comp_bond.comp_id
+_chem_comp_bond.atom_id_1
+_chem_comp_bond.atom_id_2
+_chem_comp_bond.value_order
+_chem_comp_bond.pdbx_aromatic_flag
+_chem_comp_bond.pdbx_stereo_config
+_chem_comp_bond.pdbx_ordinal
+HIS_LL_DHE2  N    CA   SING  N  N   1  
+HIS_LL_DHE2  N    H    SING  N  N   2  
+HIS_LL_DHE2  CA   C    SING  N  N   3  
+HIS_LL_DHE2  CA   CB   SING  N  N   4  
+HIS_LL_DHE2  CA   HA   SING  N  N   5  
+HIS_LL_DHE2  C    O    DOUB  N  N   6  
+HIS_LL_DHE2  CB   CG   SING  N  N   7  
+HIS_LL_DHE2  CB   HB2  SING  N  N   8  
+HIS_LL_DHE2  CB   HB3  SING  N  N   9  
+HIS_LL_DHE2  CG   ND1  SING  Y  N  10  
+HIS_LL_DHE2  CG   CD2  DOUB  Y  N  11  
+HIS_LL_DHE2  ND1  CE1  DOUB  Y  N  12  
+HIS_LL_DHE2  ND1  HD1  SING  N  N  13  
+HIS_LL_DHE2  CD2  NE2  SING  Y  N  14  
+HIS_LL_DHE2  CD2  HD2  SING  N  N  15  
+HIS_LL_DHE2  CE1  NE2  SING  Y  N  16  
+HIS_LL_DHE2  CE1  HE1  SING  N  N  17  
+#
+loop_
+_pdbx_chem_comp_descriptor.comp_id
+_pdbx_chem_comp_descriptor.type
+_pdbx_chem_comp_descriptor.program
+_pdbx_chem_comp_descriptor.program_version
+_pdbx_chem_comp_descriptor.descriptor
+HIS_LL_DHE2  SMILES_CANONICAL  OpenEye/OEToolkits  1.4.2  c1c([nH+]c[n-]1)C[C@@H]([C-]=O)[NH-]  
+HIS_LL_DHE2  SMILES            OpenEye/OEToolkits  1.4.2  c1c([nH+]c[n-]1)CC([C-]=O)[NH-]       
+#
+_pdbx_chem_comp_identifier.comp_id          HIS_LL_DHE2
+_pdbx_chem_comp_identifier.type             "SYSTEMATIC NAME"
+_pdbx_chem_comp_identifier.program          OpenEye/Lexichem
+_pdbx_chem_comp_identifier.program_version  1.4
+_pdbx_chem_comp_identifier.identifier       "[(2S)-1-(1H-imidazol-5-yl)-3-oxo-propan-2-yl]azanide"
+##
+data_HIS_LSN3
+
+_chem_comp.id                                   HIS_LSN3
+_chem_comp.name                                 "L-HISTIDINE N-TERMINAL PROTONATED FRAGMENT"
+_chem_comp.type                                 "L-PEPTIDE LINKING"
+_chem_comp.pdbx_type                            ATOMP
+_chem_comp.formula                              "C6 H10 N3 O"
+_chem_comp.mon_nstd_parent_comp_id              HIS
+_chem_comp.pdbx_synonyms                        ?
+_chem_comp.pdbx_formal_charge                   1
+_chem_comp.pdbx_initial_date                    2006-12-20
+_chem_comp.pdbx_modified_date                   2007-01-09
+_chem_comp.pdbx_ambiguous_flag                  N
+_chem_comp.pdbx_release_status                  REL
+_chem_comp.pdbx_replaced_by                     ?
+_chem_comp.pdbx_replaces                        ?
+_chem_comp.formula_weight                       140.163
+_chem_comp.one_letter_code                      H
+_chem_comp.three_letter_code                    HIS
+_chem_comp.pdbx_model_coordinates_details       ?
+_chem_comp.pdbx_model_coordinates_missing_flag  N
+_chem_comp.pdbx_ideal_coordinates_details       "not provided"
+_chem_comp.pdbx_ideal_coordinates_missing_flag  Y
+#
+loop_
+_chem_comp_atom.comp_id
+_chem_comp_atom.atom_id
+_chem_comp_atom.alt_atom_id
+_chem_comp_atom.type_symbol
+_chem_comp_atom.charge
+_chem_comp_atom.pdbx_align
+_chem_comp_atom.pdbx_aromatic_flag
+_chem_comp_atom.pdbx_leaving_atom_flag
+_chem_comp_atom.pdbx_stereo_config
+_chem_comp_atom.model_Cartn_x
+_chem_comp_atom.model_Cartn_y
+_chem_comp_atom.model_Cartn_z
+_chem_comp_atom.pdbx_model_Cartn_x_ideal
+_chem_comp_atom.pdbx_model_Cartn_y_ideal
+_chem_comp_atom.pdbx_model_Cartn_z_ideal
+_chem_comp_atom.pdbx_ordinal
+HIS_LSN3  N    N    N   1  1  N  N  N  33.472  42.685  -4.610  ?  ?  ?   1  
+HIS_LSN3  CA   CA   C   0  1  N  N  S  33.414  41.686  -5.673  ?  ?  ?   2  
+HIS_LSN3  C    C    C  -1  1  N  N  N  33.773  42.279  -7.040  ?  ?  ?   3  
+HIS_LSN3  O    O    O   0  1  N  N  N  33.497  43.444  -7.337  ?  ?  ?   4  
+HIS_LSN3  CB   CB   C   0  1  N  N  N  32.005  41.080  -5.734  ?  ?  ?   5  
+HIS_LSN3  CG   CG   C   0  1  Y  N  N  31.888  39.902  -6.651  ?  ?  ?   6  
+HIS_LSN3  ND1  ND1  N   1  1  Y  N  N  32.539  38.710  -6.414  ?  ?  ?   7  
+HIS_LSN3  CD2  CD2  C   0  1  Y  N  N  31.199  39.734  -7.804  ?  ?  ?   8  
+HIS_LSN3  CE1  CE1  C   0  1  Y  N  N  32.251  37.857  -7.382  ?  ?  ?   9  
+HIS_LSN3  NE2  NE2  N   0  1  Y  N  N  31.439  38.453  -8.237  ?  ?  ?  10  
+HIS_LSN3  HA   HA   H   0  1  N  N  N  34.155  40.908  -5.439  ?  ?  ?  11  
+HIS_LSN3  HB2  1HB  H   0  1  N  N  N  31.733  40.750  -4.721  ?  ?  ?  12  
+HIS_LSN3  HB3  2HB  H   0  1  N  N  N  31.337  41.860  -6.127  ?  ?  ?  13  
+HIS_LSN3  HD1  HD1  H   0  1  N  N  N  33.135  38.521  -5.633  ?  ?  ?  14  
+HIS_LSN3  HD2  HD2  H   0  1  N  N  N  30.577  40.470  -8.292  ?  ?  ?  15  
+HIS_LSN3  HE1  HE1  H   0  1  N  N  N  32.618  36.844  -7.461  ?  ?  ?  16  
+HIS_LSN3  HE2  HE2  H   0  1  N  N  N  31.061  38.039  -9.065  ?  ?  ?  17  
+HIS_LSN3  H1   H1   H   0  1  N  N  N  33.485  42.227  -3.721  ?  ?  ?  18  
+HIS_LSN3  H2   H2   H   0  1  N  N  N  34.301  43.234  -4.714  ?  ?  ?  19  
+HIS_LSN3  H3   H3   H   0  1  N  N  N  32.669  43.279  -4.667  ?  ?  ?  20  
+#
+loop_
+_chem_comp_bond.comp_id
+_chem_comp_bond.atom_id_1
+_chem_comp_bond.atom_id_2
+_chem_comp_bond.value_order
+_chem_comp_bond.pdbx_aromatic_flag
+_chem_comp_bond.pdbx_stereo_config
+_chem_comp_bond.pdbx_ordinal
+HIS_LSN3  N    CA   SING  N  N   1  
+HIS_LSN3  CA   C    SING  N  N   2  
+HIS_LSN3  CA   CB   SING  N  N   3  
+HIS_LSN3  CA   HA   SING  N  N   4  
+HIS_LSN3  C    O    DOUB  N  N   5  
+HIS_LSN3  CB   CG   SING  N  N   6  
+HIS_LSN3  CB   HB2  SING  N  N   7  
+HIS_LSN3  CB   HB3  SING  N  N   8  
+HIS_LSN3  CG   ND1  SING  Y  N   9  
+HIS_LSN3  CG   CD2  DOUB  Y  N  10  
+HIS_LSN3  ND1  CE1  DOUB  Y  N  11  
+HIS_LSN3  ND1  HD1  SING  N  N  12  
+HIS_LSN3  CD2  NE2  SING  Y  N  13  
+HIS_LSN3  CD2  HD2  SING  N  N  14  
+HIS_LSN3  CE1  NE2  SING  Y  N  15  
+HIS_LSN3  CE1  HE1  SING  N  N  16  
+HIS_LSN3  NE2  HE2  SING  N  N  17  
+HIS_LSN3  H1   N    SING  N  N  18  
+HIS_LSN3  H2   N    SING  N  N  19  
+HIS_LSN3  H3   N    SING  N  N  20  
+#
+loop_
+_pdbx_chem_comp_descriptor.comp_id
+_pdbx_chem_comp_descriptor.type
+_pdbx_chem_comp_descriptor.program
+_pdbx_chem_comp_descriptor.program_version
+_pdbx_chem_comp_descriptor.descriptor
+HIS_LSN3  SMILES_CANONICAL  OpenEye/OEToolkits  1.4.2  c1c([nH+]c[nH]1)C[C@@H]([C-]=O)[NH3+]  
+HIS_LSN3  SMILES            OpenEye/OEToolkits  1.4.2  c1c([nH+]c[nH]1)CC([C-]=O)[NH3+]       
+#
+_pdbx_chem_comp_identifier.comp_id          HIS_LSN3
+_pdbx_chem_comp_identifier.type             "SYSTEMATIC NAME"
+_pdbx_chem_comp_identifier.program          OpenEye/Lexichem
+_pdbx_chem_comp_identifier.program_version  1.4
+_pdbx_chem_comp_identifier.identifier       "[(2S)-1-(1,3-dihydroimidazol-5-yl)-3-oxo-propan-2-yl]azanium"
+##

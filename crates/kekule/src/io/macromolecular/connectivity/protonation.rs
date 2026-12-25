@@ -20,6 +20,11 @@
 //! terminus that no metal coordinates, and their least charged variant, such
 //! as neutral histidine.
 //!
+//! A bond to another residue can give an atom more bonds than its template
+//! allows. A carbon then opens a double or triple bond, as the carbonyl of an
+//! inhibitor that a catalytic serine adds to, and any other atom takes the
+//! charge its bonds allow, as the boron of a bound boronic acid -1.
+//!
 //! A stated charge must fit an allowed valence of its atom. A resonance form
 //! that gives it comes first: the charge moves along alternating single and
 //! double bonds from an atom of the same sign, as `OD1` -1 of an aspartate
@@ -93,6 +98,8 @@ pub(crate) struct AtomState {
     pub(crate) hydrogens: usize,
     /// The part of the charge the model's hydrogens change.
     pub(crate) from_hydrogens: i8,
+    /// The part of the charge its bonds to other residues require.
+    pub(crate) from_links: i8,
     /// Hydrogens the model lacks that no charge explains.
     pub(crate) missing: usize,
     /// Hydrogens metal coordination replaces.
@@ -123,6 +130,9 @@ pub(crate) struct Protonation<'c> {
     /// Candidate bonds, by template atom indices, whose order the state
     /// moves to another resonance form.
     reordered: Vec<([usize; 2], BondOrder)>,
+    /// The multiple bonds that bonds to other residues open, by template
+    /// atom indices, the atom that links first.
+    pub(crate) opened: Vec<[usize; 2]>,
 }
 
 impl Protonation<'_> {
@@ -218,11 +228,12 @@ pub(crate) fn choose<'c>(
         }
     }
     let evidence = &evidence;
-    let (candidate, atoms, reordered, assumed) = candidates
+    let (candidate, evaluation) = candidates
         .into_iter()
         .enumerate()
         .filter_map(|(order, candidate)| {
-            let (mut atoms, mut reordered, assumed) = evaluate(candidate, evidence, with_evidence)?;
+            let mut evaluation = evaluate(candidate, evidence, with_evidence)?;
+            let atoms = &evaluation.atoms;
             let missing = atoms.iter().map(|atom| atom.missing).sum::<usize>();
             let changed = atoms
                 .iter()
@@ -243,12 +254,13 @@ pub(crate) fn choose<'c>(
                 candidate,
                 evidence,
                 with_evidence,
-                &mut atoms,
-                &mut reordered,
+                &mut evaluation.atoms,
+                &mut evaluation.reordered,
             );
             // Stated charges the candidate gives only with other hydrogens,
             // or not at all.
-            let unfit = atoms
+            let unfit = evaluation
+                .atoms
                 .iter()
                 .filter(|atom| {
                     matches!(
@@ -262,16 +274,17 @@ pub(crate) fn choose<'c>(
             } else {
                 (unfit, coordination_charges, charged, order)
             };
-            Some((key, (candidate, atoms, reordered, assumed)))
+            Some((key, (candidate, evaluation)))
         })
         .min_by_key(|(key, _)| *key)
         .map(|(_, chosen)| chosen)?;
     Some(Protonation {
         candidate,
-        atoms,
+        atoms: evaluation.atoms,
         without_evidence: !with_evidence,
-        assumed,
-        reordered,
+        assumed: evaluation.assumed,
+        reordered: evaluation.reordered,
+        opened: evaluation.opened,
     })
 }
 
@@ -303,10 +316,19 @@ fn effective_links(atom: &AtomEvidence) -> usize {
     atom.links.max(usize::from(atom.gap))
 }
 
-type Evaluation = (Vec<AtomState>, Vec<([usize; 2], BondOrder)>, bool);
+/// The state a candidate gives a residue.
+struct Evaluation {
+    /// The state of each matched heavy atom.
+    atoms: Vec<AtomState>,
+    /// See [`Protonation::reordered`].
+    reordered: Vec<([usize; 2], BondOrder)>,
+    /// See [`Protonation::opened`].
+    opened: Vec<[usize; 2]>,
+    /// See [`Protonation::assumed`].
+    assumed: bool,
+}
 
-/// The state `candidate` gives each matched heavy atom, the bonds it
-/// reorders, and whether it assumes a state; `None` when the model
+/// The state `candidate` gives the residue; `None` when the model
 /// contradicts the candidate.
 fn evaluate(
     candidate: &Component,
@@ -317,13 +339,16 @@ fn evaluate(
     // lacks counts on its heavy atom.
     let mut atoms = Vec::with_capacity(evidence.heavy.len());
     let mut assumed = false;
+    let (opened, mut reordered) = opened_bonds(candidate, evidence, with_evidence);
     for (&name, atom) in &evidence.heavy {
         let (index, template_atom) = candidate.atom(name)?;
         let template_charge = template_atom.formal_charge();
         let base = template_charge.unwrap_or(0);
         let element = template_atom.element();
         let links = effective_links(atom);
-        let expected = expected_hydrogens(candidate, index, links);
+        // Each bond opened at the atom leaves room for a hydrogen.
+        let added = opened.iter().filter(|[_, end]| *end == index).count();
+        let expected = expected_hydrogens(candidate, index, links) + added;
         let fixed = atom.gap || (atom.links == 0 && anchors_missing(candidate, index, evidence));
         let mut state = AtomState {
             name: template_atom.name().to_owned(),
@@ -331,6 +356,7 @@ fn evaluate(
             charge_unknown: template_charge.is_none(),
             hydrogens: expected,
             from_hydrogens: 0,
+            from_links: 0,
             missing: 0,
             coordinated: 0,
             linked: atom.links > 0,
@@ -360,9 +386,7 @@ fn evaluate(
                 let open = open_valence(candidate, index, evidence);
                 let extra = present - expected - open.min(present - expected);
                 if extra > 0 {
-                    let ring_nitrogen =
-                        element.atomic_number() == 7 && extra == 1 && in_ring(candidate, index);
-                    if !only_single_bonds(candidate, index) && !ring_nitrogen {
+                    if !takes_protons(candidate, index, extra) {
                         return None;
                     }
                     state.from_hydrogens = i8::try_from(extra).ok()?;
@@ -430,15 +454,147 @@ fn evaluate(
                 charge -= count(state.coordinated);
             }
         }
+        if let Some(held) = linked_charge(candidate, index, evidence, &reordered, charge, hydrogens)
+        {
+            state.from_links = i8::try_from(held - charge).ok()?;
+            charge = held;
+        }
         state.charge = i8::try_from(charge).ok()?;
         state.hydrogens = hydrogens;
         atoms.push(state);
     }
-    let mut reordered = Vec::new();
     if with_evidence {
         release_resonance_partners(candidate, &mut atoms, &mut reordered);
     }
-    Some((atoms, reordered, assumed))
+    Some(Evaluation {
+        atoms,
+        reordered,
+        opened,
+        assumed,
+    })
+}
+
+/// The double and triple bonds of carbons that bonds to other residues give
+/// more valence than carbon has, as a nucleophile's addition to a carbonyl,
+/// an imine, or a nitrile does, with the orders that leaves them. The bond
+/// to a chalcogen opens first, then one to a nitrogen, then another.
+fn opened_bonds(
+    candidate: &Component,
+    evidence: &ResidueEvidence<'_>,
+    with_evidence: bool,
+) -> (Vec<[usize; 2]>, Vec<([usize; 2], BondOrder)>) {
+    let mut opened = Vec::new();
+    let mut reordered = Vec::new();
+    for (&name, atom) in &evidence.heavy {
+        let Some((index, template_atom)) = candidate.atom(name) else {
+            continue;
+        };
+        if atom.links == 0 || !is_carbon(template_atom.element()) {
+            continue;
+        }
+        let hydrogens = if with_evidence {
+            atom.hydrogens
+        } else {
+            expected_hydrogens(candidate, index, atom.links)
+        };
+        let charge = template_atom.formal_charge().map_or(0, i32::from);
+        let Some(valence) = matched_valence(candidate, index, evidence, &reordered) else {
+            continue;
+        };
+        // One bond less is what the atom holds, and it holds no more.
+        let valence = valence + atom.links + hydrogens;
+        if holds(candidate, index, charge, valence) || !holds(candidate, index, charge, valence - 1)
+        {
+            continue;
+        }
+        let bond = neighbours(candidate, index)
+            .filter(|&(end, _)| {
+                let end = &candidate.atoms()[end];
+                !is_hydrogen(end.element()) && evidence.heavy.contains_key(end.name())
+            })
+            .filter_map(|(end, bond)| {
+                let order = match current_order(&reordered, bond)? {
+                    BondOrder::Double => BondOrder::Single,
+                    BondOrder::Triple => BondOrder::Double,
+                    _ => return None,
+                };
+                let rank = match candidate.atoms()[end].element().atomic_number() {
+                    8 | 16 | 34 => 0,
+                    7 => 1,
+                    _ => 2,
+                };
+                Some((rank, end, bond.atoms(), order))
+            })
+            .min_by_key(|&(rank, end, ..)| (rank, end));
+        if let Some((_, end, pair, order)) = bond {
+            opened.push([index, end]);
+            reordered.push((pair, order));
+        }
+    }
+    (opened, reordered)
+}
+
+/// The charge, one above or else one below `charge`, that the heteroatom
+/// `index` takes when its bonds to other residues give it more valence than
+/// its template does and than `charge` allows. `None` when it keeps
+/// `charge`.
+fn linked_charge(
+    candidate: &Component,
+    index: usize,
+    evidence: &ResidueEvidence<'_>,
+    reordered: &[([usize; 2], BondOrder)],
+    charge: i32,
+    hydrogens: usize,
+) -> Option<i32> {
+    let links = evidence.heavy.get(candidate.atoms()[index].name())?.links;
+    if links == 0 {
+        return None;
+    }
+    let valence = matched_valence(candidate, index, evidence, reordered)? + links + hydrogens;
+    let mut own = 0;
+    for (_, bond) in neighbours(candidate, index).filter(|(_, bond)| !bond.metal_coordination()) {
+        own += valence_of(current_order(&[], bond)?);
+    }
+    if valence <= own || holds(candidate, index, charge, valence) {
+        return None;
+    }
+    [charge + 1, charge - 1]
+        .into_iter()
+        .find(|&charge| holds(candidate, index, charge, valence))
+}
+
+/// The valence a bond of this order gives each of its atoms.
+const fn valence_of(order: BondOrder) -> usize {
+    match order {
+        BondOrder::Single => 1,
+        BondOrder::Double => 2,
+        BondOrder::Triple => 3,
+        BondOrder::Quadruple => 4,
+        BondOrder::Zero | BondOrder::Dative => 0,
+    }
+}
+
+/// The valence the bonds of the template atom `index` to the heavy atoms
+/// the residue has give it, all but metal coordination, with the orders
+/// `reordered` gives. `None` when a bond has no localized order.
+fn matched_valence(
+    candidate: &Component,
+    index: usize,
+    evidence: &ResidueEvidence<'_>,
+    reordered: &[([usize; 2], BondOrder)],
+) -> Option<usize> {
+    let mut valence = 0;
+    for (other, bond) in neighbours(candidate, index) {
+        let other = &candidate.atoms()[other];
+        if is_hydrogen(other.element())
+            || bond.metal_coordination()
+            || !evidence.heavy.contains_key(other.name())
+        {
+            continue;
+        }
+        valence += valence_of(current_order(reordered, bond)?);
+    }
+    Some(valence)
 }
 
 /// A nitrogen that lacks a hydrogen next to a cationic nitrogen of the same
@@ -601,9 +757,9 @@ impl Context<'_, '_> {
         atoms.iter().position(|state| state.name == name)
     }
 
-    /// The hydrogens the template atom `index` holds with `charge` and the bond orders `reordered` gives: those
-    /// the model has where the residue's hydrogens decide, else the fewest
-    /// that give an allowed valence. `None` when no allowed valence holds
+    /// The hydrogens the template atom `index` holds with `charge` and the
+    /// bond orders `reordered` gives: those the model has where the residue's
+    /// hydrogens decide, else the fewest that give an allowed valence. `None` when no allowed valence holds
     /// it, or a bond of the atom has no localized order.
     fn held(
         &self,
@@ -615,23 +771,8 @@ impl Context<'_, '_> {
         let evidence = self.evidence.heavy.get(atom.name())?;
         // A gap is no bond: a stated charge sets the hydrogens of an atom
         // without its neighbour.
-        let mut valence = evidence.links;
-        for (other, bond) in neighbours(self.candidate, index) {
-            let other = &self.candidate.atoms()[other];
-            if is_hydrogen(other.element())
-                || bond.metal_coordination()
-                || !self.evidence.heavy.contains_key(other.name())
-            {
-                continue;
-            }
-            valence += match current_order(reordered, bond)? {
-                BondOrder::Single => 1,
-                BondOrder::Double => 2,
-                BondOrder::Triple => 3,
-                BondOrder::Quadruple => 4,
-                BondOrder::Zero | BondOrder::Dative => 0,
-            };
-        }
+        let valence =
+            evidence.links + matched_valence(self.candidate, index, self.evidence, reordered)?;
         let allowed = allowed_valences_with_charge(atom.element().atomic_number(), charge)?;
         // Metals hold any charge.
         if allowed.is_empty() {
@@ -975,6 +1116,68 @@ fn anchors_missing(component: &Component, index: usize, evidence: &ResidueEviden
     })
 }
 
+/// Whether a heteroatom takes `extra` hydrogens more than its template
+/// gives it as a cation: any with single bonds only, and a ring nitrogen or
+/// the nitrogen of an imine or amidine one.
+fn takes_protons(component: &Component, index: usize, extra: usize) -> bool {
+    let atom = &component.atoms()[index];
+    let imine = || {
+        let orders = neighbours(component, index).map(|(_, bond)| bond.order());
+        let orders = orders.collect::<Vec<_>>();
+        atom.formal_charge() == Some(0)
+            && orders.contains(&TemplateOrder::Double)
+            && (orders.iter())
+                .all(|order| matches!(order, TemplateOrder::Single | TemplateOrder::Double))
+    };
+    only_single_bonds(component, index)
+        || (atom.element().atomic_number() == 7
+            && extra == 1
+            && (in_ring(component, index) || imine()))
+}
+
+/// The heavy atoms of a residue that have more hydrogens than `component`
+/// leaves them room for, by name, given the `hydrogens` on each of its heavy
+/// atoms: the residue is another tautomer or another molecule.
+pub(crate) fn overfull_atoms<'a>(
+    component: &Component,
+    hydrogens: &BTreeMap<&'a str, usize>,
+) -> Vec<&'a str> {
+    let overfull = |name: &str, present: usize| {
+        let Some((index, atom)) = component.atom(name) else {
+            return false;
+        };
+        let absent = neighbours(component, index)
+            .filter(|&(other, bond)| {
+                let other = &component.atoms()[other];
+                !is_hydrogen(other.element())
+                    && !bond.metal_coordination()
+                    && !hydrogens.keys().any(|name| {
+                        component
+                            .atom(name)
+                            .is_some_and(|(_, atom)| atom.name() == other.name())
+                    })
+            })
+            .map(|(_, bond)| template_valence(bond))
+            .sum::<usize>();
+        let extra = present.saturating_sub(expected_hydrogens(component, index, 0) + absent);
+        extra > 0 && (is_carbon(atom.element()) || !takes_protons(component, index, extra))
+    };
+    hydrogens
+        .iter()
+        .filter(|&(name, &present)| overfull(name, present))
+        .map(|(&name, _)| name)
+        .collect()
+}
+
+/// The valence a template bond takes, a bond of no localized order's one.
+fn template_valence(bond: &ComponentBond) -> usize {
+    match bond.order() {
+        TemplateOrder::Double => 2,
+        TemplateOrder::Triple => 3,
+        _ => 1,
+    }
+}
+
 /// The valence of a template atom's bonds to template heavy atoms that the
 /// residue lacks and that do not leave when it links: places a hydrogen
 /// may fill.
@@ -987,11 +1190,7 @@ fn open_valence(component: &Component, index: usize, evidence: &ResidueEvidence<
                 && !bond.metal_coordination()
                 && !evidence.heavy.contains_key(atom.name())
         })
-        .map(|(_, bond)| match bond.order() {
-            TemplateOrder::Double => 2,
-            TemplateOrder::Triple => 3,
-            _ => 1,
-        })
+        .map(|(_, bond)| template_valence(bond))
         .sum()
 }
 
@@ -1113,13 +1312,7 @@ fn heavy_valence(
         {
             continue;
         }
-        valence += match current_order(&[], bond)? {
-            BondOrder::Single => 1,
-            BondOrder::Double => 2,
-            BondOrder::Triple => 3,
-            BondOrder::Quadruple => 4,
-            BondOrder::Zero | BondOrder::Dative => 0,
-        };
+        valence += valence_of(current_order(&[], bond)?);
     }
     Some(valence)
 }

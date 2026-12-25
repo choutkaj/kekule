@@ -9,16 +9,15 @@
 //! only when reading the block gives it back with its order.
 use super::prepare::{AtomRow, ConnectionRow, Implied};
 use crate::algorithms::is_metal;
-use crate::ccd::{Component, ComponentLibrary};
+use crate::ccd::{Component, ResidueTemplate, TemplateSources};
 use crate::io::macromolecular::connectivity::inference::{
     adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, match_template,
     polymer_sides, template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, PolymerPlace,
     TemplateMatch,
 };
 use crate::io::macromolecular::connectivity::{
-    reader_protonation, reader_state, reader_template, standard_link, true_ends,
-    within_bonding_distance, Protonation, ReaderState, ResidueEvidence, ResidueTemplate,
-    StandardLink,
+    overfull_atoms, reader_protonation, reader_state, standard_link, true_ends,
+    within_bonding_distance, Protonation, ReaderState, ResidueEvidence, StandardLink,
 };
 use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::math::Point3;
@@ -78,8 +77,8 @@ struct Matched<'c> {
 /// The block's rows and connections as a reader sees them: residues,
 /// neighbours, and coordination.
 pub(super) struct ReadBlock<'c> {
-    /// The caller's component library, which readers prefer.
-    library: Option<&'c ComponentLibrary>,
+    /// The templates readers consult.
+    templates: TemplateSources<'c>,
     residues: Vec<ReadResidue<'c>>,
     residue_of: Vec<usize>,
     /// Each row's partners, with the connection's index or `None` for
@@ -94,11 +93,11 @@ impl<'c> ReadBlock<'c> {
     /// the rows, given their elements in row order, the connections, and the provenance's
     /// metal coordination, which the block states as `metalc` rows, with
     /// coordinates written to `precision` decimal places and polymer
-    /// entities of `lengths` monomers, by entity ID. `library` is the
-    /// caller's component library, which readers prefer.
+    /// entities of `lengths` monomers, by entity ID. `templates` are
+    /// those readers consult.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        library: Option<&'c ComponentLibrary>,
+        templates: TemplateSources<'c>,
         rows: &[AtomRow],
         elements: &[Element],
         connections: &[ConnectionRow],
@@ -166,7 +165,14 @@ impl<'c> ReadBlock<'c> {
                 let atoms = members
                     .iter()
                     .map(|&row| (rows[row].label_atom_id.as_str(), elements[row]));
-                let template = reader_template(library, id, atoms.clone())?;
+                let template = templates.for_residue(id, atoms.clone(), |component| {
+                    let hydrogens = members
+                        .iter()
+                        .filter(|&&row| !hydrogen(row))
+                        .map(|&row| (rows[row].label_atom_id.as_str(), evidence_of(row).hydrogens))
+                        .collect();
+                    overfull_atoms(component, &hydrogens).is_empty()
+                })?;
                 let component = template.component;
                 let atoms = atoms
                     .zip(members)
@@ -241,7 +247,7 @@ impl<'c> ReadBlock<'c> {
             })
             .collect();
         Self {
-            library,
+            templates,
             residues,
             residue_of,
             neighbours,
@@ -612,7 +618,7 @@ fn polymer_links(
             continue;
         }
         let Some(link) = undeclared_link(
-            block.library,
+            block.templates,
             [&left_row.label_comp_id, &right_row.label_comp_id],
         ) else {
             continue;

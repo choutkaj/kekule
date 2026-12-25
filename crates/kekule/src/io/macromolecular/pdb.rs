@@ -31,7 +31,7 @@ use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, ConnectionRecord, DeclaredBond,
     DeclaredOrder, PartnerSpec,
 };
-use super::connectivity::{within_bonding_distance, ConnectivityCatalog};
+use super::connectivity::{load_templates, within_bonding_distance, ConnectivityCatalog};
 use super::sequences::sequence_entities;
 use super::structure_set::{interpret_conformations, interpret_models};
 use super::types::{
@@ -40,7 +40,7 @@ use super::types::{
     StructureSetInterpretOptions, StructureSetInterpretation,
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
-use crate::ccd::{parse_structure_element_symbol, ComponentLibrary, ComponentLinking};
+use crate::ccd::{parse_structure_element_symbol, ComponentLinking, TemplateSources};
 use crate::math::{DisjointSets, Point3};
 use crate::topology::{is_ion, is_water};
 
@@ -95,7 +95,7 @@ pub(crate) fn interpret_pdb_conformations(
 pub(crate) fn pdb_alternate_locations(
     document: &PdbDocument,
 ) -> Result<Vec<AltLocResidue>, FormatError> {
-    inventory(&read_rows(document, None, None)?.0)
+    inventory(&read_rows(document, TemplateSources::default(), None)?.0)
 }
 
 fn pdb_source(
@@ -111,23 +111,21 @@ fn pdb_source(
             "A PDB entry declares no entity types. Turn off strict entity metadata.",
         ));
     }
-    let (mut rows, mut issues) = read_rows(
-        document,
-        connectivity.components().map(AsRef::as_ref),
-        cancellation,
+    let templates = load_templates(
+        connectivity,
+        document
+            .atoms()
+            .iter()
+            .map(PdbAtom::residue_name)
+            .chain(sequence_names(document).flat_map(|(_, names)| names)),
     )?;
-    let sequences = align_sequences(
-        document,
-        &mut rows,
-        connectivity.components().map(AsRef::as_ref),
-        &mut issues,
-    );
+    let (mut rows, mut issues) = read_rows(document, templates.sources(), cancellation)?;
+    let sequences = align_sequences(document, &mut rows, templates.sources(), &mut issues);
     let chain_lengths = sequences
         .iter()
         .filter_map(|(chain, monomers)| Some((chain.clone(), i32::try_from(monomers.len()).ok()?)))
         .collect();
-    let polymer_entities =
-        sequence_entities(&sequences, connectivity.components().map(AsRef::as_ref));
+    let polymer_entities = sequence_entities(&sequences, templates.sources());
     poll(cancellation)?;
     let mut polymer_order = BTreeMap::new();
     for row in rows.iter().filter(|row| row.polymer_position.is_some()) {
@@ -175,7 +173,8 @@ fn pdb_source(
         conformations: BTreeMap::new(),
         polymer_order,
         connections,
-        catalog: ConnectivityCatalog::new(connectivity).with_chain_lengths(chain_lengths),
+        catalog: ConnectivityCatalog::new(connectivity, templates)
+            .with_chain_lengths(chain_lengths),
         cell,
         space_group,
         issues,
@@ -192,10 +191,10 @@ fn pdb_source(
 fn align_sequences(
     document: &PdbDocument,
     rows: &mut [AtomRow],
-    components: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
     issues: &mut Vec<StructureInterpretIssue>,
 ) -> BTreeMap<String, Vec<String>> {
-    let (sequences, places, unplaced) = sequence_places(document, rows, components);
+    let (sequences, places, unplaced) = sequence_places(document, rows, templates);
     issues.extend(
         unplaced
             .into_iter()
@@ -228,21 +227,11 @@ type SequencePlaces = (
 fn sequence_places(
     document: &PdbDocument,
     rows: &[AtomRow],
-    components: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> SequencePlaces {
     let mut sequences = BTreeMap::<String, Vec<&str>>::new();
-    for record in document.other_records() {
-        if record.name() != "SEQRES" {
-            continue;
-        }
-        let text = record.text();
-        let Some(chain) = text.get(11..12) else {
-            continue;
-        };
-        sequences
-            .entry(chain.to_owned())
-            .or_default()
-            .extend(text.get(19..).unwrap_or("").split_whitespace());
+    for (chain, names) in sequence_names(document) {
+        sequences.entry(chain.to_owned()).or_default().extend(names);
     }
     if sequences.is_empty() {
         return Default::default();
@@ -279,7 +268,7 @@ fn sequence_places(
         let Some(sequence) = sequences.get(chain) else {
             continue;
         };
-        match place_sequence(sequence, &residues, components) {
+        match place_sequence(sequence, &residues, templates) {
             Some((names, placed)) => {
                 aligned.insert(chain.to_owned(), names);
                 places.insert(chain.to_owned(), placed);
@@ -288,6 +277,21 @@ fn sequence_places(
         }
     }
     (aligned, places, unplaced)
+}
+
+/// The chain and residue names of each `SEQRES` record.
+fn sequence_names(
+    document: &PdbDocument,
+) -> impl Iterator<Item = (&str, std::str::SplitWhitespace<'_>)> {
+    document
+        .other_records()
+        .iter()
+        .filter(|record| record.name() == "SEQRES")
+        .filter_map(|record| {
+            let text = record.text();
+            let names = text.get(19..).unwrap_or("").split_whitespace();
+            Some((text.get(11..12)?, names))
+        })
 }
 
 /// A modelled polymer residue of a chain.
@@ -307,11 +311,11 @@ pub(crate) struct ChainMember<'a> {
 pub(crate) fn place_sequence(
     sequence: &[&str],
     residues: &[ChainMember<'_>],
-    components: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> Option<(Vec<String>, BTreeMap<i32, i32>)> {
     let unlisted_cap = |residue: Option<&ChainMember<'_>>| {
         residue.is_some_and(|residue| {
-            !polymer_template(residue.name, components) && !sequence.contains(&residue.name)
+            !polymer_template(residue.name, templates) && !sequence.contains(&residue.name)
         })
     };
     let mut residues = residues.to_vec();
@@ -761,7 +765,7 @@ impl ChainRuns {
 /// what their records read as. `poll` runs once per record.
 pub(crate) fn read_residues<'a, E>(
     sites: impl IntoIterator<Item = PdbSite<'a>>,
-    components: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
     mut poll: impl FnMut(usize) -> Result<(), E>,
 ) -> Result<(Vec<PdbResidue>, Vec<usize>), E> {
     let mut residues = Vec::<PdbResidue>::new();
@@ -799,7 +803,7 @@ pub(crate) fn read_residues<'a, E>(
         let residue = match &current {
             Some((current_identity, residue)) if *current_identity == identity => *residue,
             _ => {
-                let linking = polymer_linking(site.residue_name, components);
+                let linking = polymer_linking(site.residue_name, templates);
                 let repeat = repeats.entry(identity.clone()).or_insert(0);
                 let residue = residues.len();
                 residues.push(PdbResidue {
@@ -853,7 +857,7 @@ pub(crate) fn read_residues<'a, E>(
 /// that read as hexadecimal or go back.
 fn read_rows(
     document: &PdbDocument,
-    components: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
     cancellation: Option<&Cancellation>,
 ) -> Result<(Vec<AtomRow>, Vec<StructureInterpretIssue>), FormatError> {
     let atoms = document.atoms();
@@ -886,7 +890,7 @@ fn read_rows(
         terminated: terminated.contains(&index),
     });
     let (residues, residue_of) =
-        read_residues(sites, components, |index| poll_every(cancellation, index))?;
+        read_residues(sites, templates, |index| poll_every(cancellation, index))?;
 
     let conventional = follows_name_alignment(atoms);
     let (mut from_templates, mut from_names, mut unsigned) = (Vec::new(), Vec::new(), Vec::new());
@@ -907,9 +911,7 @@ fn read_rows(
                 )
             })?,
             None => {
-                if let Some(element) =
-                    ComponentLibrary::template_element(components, atom.residue_name(), atom.name())
-                {
+                if let Some(element) = templates.element(atom.residue_name(), atom.name()) {
                     from_templates.push(line);
                     (element, None)
                 } else {
@@ -990,26 +992,20 @@ fn read_rows(
     Ok((rows, issues))
 }
 
-/// Whether the template of a residue named `name` is a polymer one: the
-/// caller's library first, then the bundled one.
-fn polymer_template(name: &str, components: Option<&ComponentLibrary>) -> bool {
-    polymer_linking(name, components).is_some()
+/// Whether the template of a residue named `name` is a polymer one.
+fn polymer_template(name: &str, templates: TemplateSources<'_>) -> bool {
+    polymer_linking(name, templates).is_some()
 }
 
 /// The polymer linkage of the template of a residue named `name`, peptide or
-/// nucleotide, if a polymer one: the caller's library first, then the
-/// bundled one.
-fn polymer_linking(name: &str, components: Option<&ComponentLibrary>) -> Option<ComponentLinking> {
-    components
-        .and_then(|library| library.get(name))
-        .or_else(|| ComponentLibrary::bundled().get(name))
-        .map(|template| template.linking())
-        .filter(|linking| {
-            matches!(
-                linking,
-                ComponentLinking::Peptide | ComponentLinking::Nucleotide
-            )
-        })
+/// nucleotide, if a polymer one.
+fn polymer_linking(name: &str, templates: TemplateSources<'_>) -> Option<ComponentLinking> {
+    templates.linking(name).filter(|linking| {
+        matches!(
+            linking,
+            ComponentLinking::Peptide | ComponentLinking::Nucleotide
+        )
+    })
 }
 
 /// Whether an atom of this name is a polymer link's head (`N`, `P`), which

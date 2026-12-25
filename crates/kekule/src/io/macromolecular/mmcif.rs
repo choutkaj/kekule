@@ -1,6 +1,6 @@
 //! Reads an mmCIF data block into the source-neutral interpretation input.
 use crate::cif::{structure_error, MmcifBlock, MmcifCategory, MmcifDocument};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::poll;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError, FormatErrorDetail};
@@ -11,13 +11,13 @@ use super::altloc::{inventory, source::conformations};
 use super::assemblies::read_mmcif_assemblies;
 use super::atom_site::{
     coordinate_model_ids, optional, optional_i32, read_asym_entities, read_atom_rows,
-    read_entity_types, required, row_error,
+    read_entity_types, required, row_error, AtomRow,
 };
 use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, ConnectionRecord, DeclaredBond,
     DeclaredOrder, LabelConnectionSelector, PartnerSpec,
 };
-use super::connectivity::ConnectivityCatalog;
+use super::connectivity::{load_templates, ConnectivityCatalog};
 use super::sequences::read_polymer_entities;
 use super::structure_set::{interpret_conformations, interpret_models, no_coordinate_models};
 use super::types::{
@@ -154,6 +154,20 @@ fn atom_site_block(document: &MmcifDocument) -> Result<&MmcifBlock, FormatError>
     Ok(block)
 }
 
+/// The components of the block's residues and polymer sequences.
+fn component_ids(block: &MmcifBlock, rows: &[AtomRow]) -> Result<BTreeSet<String>, FormatError> {
+    let mut ids = rows
+        .iter()
+        .map(|row| row.comp_id.clone())
+        .collect::<BTreeSet<_>>();
+    if let Some(table) = block.category("_entity_poly_seq")? {
+        for row in 0..table.row_count() {
+            ids.extend(optional(&table, row, "_entity_poly_seq.mon_id").map(str::to_owned));
+        }
+    }
+    Ok(ids)
+}
+
 fn mmcif_source(
     block: &MmcifBlock,
     strict_entity_metadata: bool,
@@ -192,10 +206,11 @@ fn mmcif_source(
     poll(cancellation)?;
     let connections = read_struct_conn(block)?;
     poll(cancellation)?;
-    let catalog = ConnectivityCatalog::from_block(block, connectivity)?;
+    let ids = component_ids(block, &rows)?;
+    let templates = load_templates(connectivity, ids.iter().map(String::as_str))?;
+    let polymer_entities = read_polymer_entities(block, &rows, templates.sources())?;
     poll(cancellation)?;
-    let polymer_entities =
-        read_polymer_entities(block, &rows, connectivity.components().map(AsRef::as_ref))?;
+    let catalog = ConnectivityCatalog::from_block(block, connectivity, templates)?;
     poll(cancellation)?;
     let (cell, space_group) = read_cell(block, &mut report.issues)?;
     Ok(SourceContent {

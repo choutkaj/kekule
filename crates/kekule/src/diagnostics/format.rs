@@ -119,6 +119,8 @@ pub enum Format {
     Selection,
     /// XYZ coordinate files.
     Xyz,
+    /// Kekule's indexed file of component templates.
+    ComponentDictionary,
 }
 
 impl fmt::Display for Format {
@@ -133,6 +135,7 @@ impl fmt::Display for Format {
             Self::Native => "native",
             Self::Selection => "selection",
             Self::Xyz => "XYZ",
+            Self::ComponentDictionary => "component dictionary",
         })
     }
 }
@@ -645,7 +648,8 @@ impl FormatError {
     }
 
     /// The 0-based byte offset of binary input the failure concerns, for
-    /// the native format, whose input has no lines.
+    /// the native format and component dictionaries, whose input has no
+    /// lines.
     pub fn byte_offset(&self) -> Option<u64> {
         self.0.byte_offset
     }

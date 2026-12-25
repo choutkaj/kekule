@@ -47,6 +47,26 @@ class DictionaryCodeProvenance(unittest.TestCase):
             self.assertIn(identifier, identifiers)
 
 
+class DictionaryFileProvenance(unittest.TestCase):
+    def test_lock_describes_one_build(self):
+        lock = json.loads((HERE / "dictionary.lock.json").read_text(encoding="utf-8"))
+        for file in [lock["output"], *lock["sources"]]:
+            self.assertRegex(file["sha256"], r"\A[0-9a-f]{64}\Z")
+            self.assertGreater(file["bytes"], 0)
+        release = lock["sources"][0]["latest_modified"]
+        converted = lock["output"]["components"]
+        total = converted + lock["output"]["not_converted"]
+        readme = " ".join((HERE / "README.md").read_text(encoding="utf-8").split())
+        stated = f"Of the {total:,} of release {release}, {converted:,} are converted."
+        self.assertIn(stated, readme)
+
+    def test_lock_states_the_format_version_of_the_library(self):
+        lock = json.loads((HERE / "dictionary.lock.json").read_text(encoding="utf-8"))
+        source = (ROOT / "crates/kekule/src/ccd/dictionary_file.rs").read_text(encoding="utf-8")
+        version = re.search(r"COMPONENT_DICTIONARY_VERSION: u32 = (\d+);", source)
+        self.assertIsNotNone(version)
+        self.assertEqual(lock["output"]["format_version"], int(version.group(1)))
+
 
 class DictionaryChargeProvenance(unittest.TestCase):
     def setUp(self):

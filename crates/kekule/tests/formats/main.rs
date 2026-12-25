@@ -11,10 +11,13 @@ mod assembly_bonds;
 mod bond_sources;
 mod cancellation;
 mod canonical_smiles;
+mod component_dictionary;
 mod component_structures;
 mod components;
 mod cumulene_stereo;
 mod dictionary_charges;
+#[path = "../support/dictionary_contract.rs"]
+mod dictionary_contract;
 mod disulfides;
 mod documents;
 mod edited_structures;

@@ -27,7 +27,10 @@ use std::sync::Arc;
 
 use super::document::PdbAtomKind;
 use crate::algorithms::{is_metal, MetalBondReading};
-use crate::ccd::{structure_element_symbol, Component, ComponentLibrary};
+use crate::ccd::{
+    structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, ResidueTemplate,
+    TemplateSources,
+};
 use crate::diagnostics::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail,
 };
@@ -40,8 +43,8 @@ use crate::io::macromolecular::connectivity::inference::{
     template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
 };
 use crate::io::macromolecular::connectivity::{
-    link_sides, reader_protonation, reader_template, standard_link, true_ends,
-    within_bonding_distance, Protonation, ResidueEvidence, ResidueTemplate, StandardLink,
+    link_sides, overfull_atoms, reader_protonation, standard_link, true_ends,
+    within_bonding_distance, writer_templates, Protonation, ResidueEvidence, StandardLink,
 };
 use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::io::macromolecular::pdb::{
@@ -112,6 +115,7 @@ pub struct PdbWriteOptions {
     chemistry: UnrepresentablePolicy,
     chain_ids: PdbChainIdPolicy,
     components: Option<Arc<ComponentLibrary>>,
+    dictionary: Option<Arc<ComponentDictionary>>,
 }
 
 impl PdbWriteOptions {
@@ -254,6 +258,22 @@ impl PdbWriteOptions {
     #[must_use]
     pub fn with_components(mut self, components: Option<Arc<ComponentLibrary>>) -> Self {
         self.components = components;
+        self
+    }
+
+    /// The component dictionary readers of the entry consult, as
+    /// [`ConnectivityOptions::dictionary`](crate::macromolecular::ConnectivityOptions::dictionary)
+    /// gives it. Without it, a reader cannot tell the bonds the writer
+    /// leaves out, so set it only when readers have the dictionary. `None`
+    /// by default.
+    pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
+        self.dictionary.as_ref()
+    }
+
+    /// Sets [`Self::dictionary`].
+    #[must_use]
+    pub fn with_dictionary(mut self, dictionary: Option<Arc<ComponentDictionary>>) -> Self {
+        self.dictionary = dictionary;
         self
     }
 }
@@ -441,7 +461,20 @@ pub(crate) fn write_pdb_to<'a>(
         .iter()
         .map(|view| written_positions(*view))
         .collect::<Vec<_>>();
-    let mut plan = Plan::new(views[0].topology(), &positions, &options, &mut omissions)?;
+    let templates = writer_templates(
+        Format::Pdb,
+        views[0].topology(),
+        options.components(),
+        options.dictionary(),
+    )?;
+    let templates = templates.sources();
+    let mut plan = Plan::new(
+        views[0].topology(),
+        &positions,
+        templates,
+        &options,
+        &mut omissions,
+    )?;
 
     let links = match source.provenance {
         Some(provenance) if provenance.len() != views.len() => {
@@ -457,6 +490,7 @@ pub(crate) fn write_pdb_to<'a>(
         &positions,
         &links,
         source.provenance.and_then(<[_]>::first),
+        templates,
         &options,
         &mut omissions,
     )?;
@@ -600,13 +634,13 @@ impl AtomRecord {
 fn read_records(
     records: &[AtomRecord],
     positions: &[Option<Point3>],
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> (Vec<PdbResidue>, Vec<usize>) {
     let sites = records
         .iter()
         .zip(positions)
         .map(|(record, &point)| record.site(point));
-    let Ok(read) = read_residues(sites, library, |_| Ok::<_, Infallible>(()));
+    let Ok(read) = read_residues(sites, templates, |_| Ok::<_, Infallible>(()));
     read
 }
 
@@ -739,7 +773,8 @@ impl<'o> Plan<'o> {
     fn new(
         topology: &Topology,
         positions: &[Vec<Option<Point3>>],
-        options: &'o PdbWriteOptions,
+        sources: TemplateSources<'o>,
+        options: &PdbWriteOptions,
         omissions: &mut Omissions,
     ) -> Result<Self, FormatError> {
         let strict = options.chemistry == UnrepresentablePolicy::Fail;
@@ -910,8 +945,7 @@ impl<'o> Plan<'o> {
 
         // `TER` follows the last polymer residue of each chain and takes the
         // next serial number.
-        let library = options.components().map(|library| &**library);
-        let (read, read_of) = read_records(&records, &positions[0], library);
+        let (read, read_of) = read_records(&records, &positions[0], sources);
         let last_polymer_atom = polymer_ends(topology, &records, &residues, |index| {
             read[read_of[index]].is_polymer_before_ter()
         });
@@ -931,7 +965,7 @@ impl<'o> Plan<'o> {
             }
         }
 
-        let templates = residue_templates(library, topology, &records, &residues);
+        let templates = residue_templates(sources, topology, &records, &residues);
         let templated = templated_residues(&records, &residues, &templates);
         let ConectPlan {
             listings: conect,
@@ -1563,11 +1597,11 @@ fn listed_metal_bond(
 }
 
 /// The template a reader applies to each residue (see
-/// `reader_template`), with the caller's `library` first, when its atoms
-/// fit one. A reader takes the bonds of a residue that fits none from its
-/// `CONECT` records, so all of them are listed.
+/// [`TemplateSources::for_residue`]) when its atoms fit one. A reader takes
+/// the bonds of a residue that fits none from its `CONECT` records, so all of
+/// them are listed.
 fn residue_templates<'r, 'c>(
-    library: Option<&'c ComponentLibrary>,
+    templates: TemplateSources<'c>,
     topology: &Topology,
     records: &'r [AtomRecord],
     residues: &'r [AtomResidue],
@@ -1587,10 +1621,26 @@ fn residue_templates<'r, 'c>(
         .into_iter()
         .filter_map(|(key, atoms)| {
             let id = &records[atoms[0]].residue_name;
-            let atoms = atoms
+            let is_hydrogen = |index: usize| element(index).atomic_number() == 1;
+            let named = atoms
                 .iter()
                 .map(|&index| (records[index].name.trim(), element(index)));
-            let template = reader_template(library, id, atoms)?;
+            let template = templates.for_residue(id, named, |component| {
+                let hydrogens = atoms
+                    .iter()
+                    .filter(|&&index| !is_hydrogen(index))
+                    .map(|&index| {
+                        let atom = topology
+                            .atom_at(TopologyAtomIndex::from_index(index))
+                            .expect("records follow dense atoms");
+                        let hydrogens = atom
+                            .neighbors()
+                            .filter(|neighbor| is_hydrogen(neighbor.index().index()));
+                        (records[index].name.trim(), hydrogens.count())
+                    })
+                    .collect();
+                overfull_atoms(component, &hydrogens).is_empty()
+            })?;
             template.fits.then_some((key, template))
         })
         .collect()
@@ -1672,7 +1722,7 @@ fn seqres_names(
     places: &[i32],
     length: i32,
     known: &BTreeMap<i32, &str>,
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> Option<Vec<String>> {
     let modelled = places
         .iter()
@@ -1698,7 +1748,7 @@ fn seqres_names(
     [sequence(true), sequence(false)]
         .into_iter()
         .find_map(|sequence| {
-            let (names, placed) = place_sequence(&sequence, residues, library)?;
+            let (names, placed) = place_sequence(&sequence, residues, templates)?;
             (placed == wanted).then_some(names)
         })
 }
@@ -1748,6 +1798,7 @@ impl<'o> Plan<'o> {
         structures: &[Vec<Option<Point3>>],
         links: &[[usize; 2]],
         provenance: Option<&StructureProvenance>,
+        templates: TemplateSources<'_>,
         options: &PdbWriteOptions,
         omissions: &mut Omissions,
     ) -> Result<(), FormatError> {
@@ -1762,9 +1813,8 @@ impl<'o> Plan<'o> {
                 .expect("records follow dense atoms")
         };
         let hydrogen = |index: usize| atom(index).atom().element.atomic_number() == 1;
-        let library = options.components().map(|library| &**library);
         let positions = &structures[0];
-        let (read_residues, read_of) = read_records(&self.records, positions, library);
+        let (read_residues, read_of) = read_records(&self.records, positions, templates);
         let mut chains = BTreeMap::<&str, Vec<PolymerMember<'_>>>::new();
         // The hierarchy chains whose polymer residues come before the last
         // `TER` of each reader's chain. Readers would join the `SEQRES`
@@ -1972,7 +2022,7 @@ impl<'o> Plan<'o> {
                 })
                 .collect::<Vec<_>>();
             let names = gapped
-                .then(|| seqres_names(&members, &places, length, &known, library))
+                .then(|| seqres_names(&members, &places, length, &known, templates))
                 .flatten();
             let Some(names) = names else {
                 place_all(&in_order);
@@ -2005,7 +2055,7 @@ impl<'o> Plan<'o> {
 
         let strict = options.chemistry == UnrepresentablePolicy::Fail;
         let neighbours = adjacent_residues(&polymer);
-        let [rebuilt, linked] = self.reader_links(topology, structures, &neighbours, library);
+        let [rebuilt, linked] = self.reader_links(topology, structures, &neighbours, templates);
         let mut conect = self.conect.clone();
         for &[left, right] in &self.polymer_links {
             if !rebuilt.contains(&[left.min(right), left.max(right)]) {
@@ -2197,7 +2247,7 @@ impl<'o> Plan<'o> {
         topology: &Topology,
         structures: &[Vec<Option<Point3>>],
         neighbours: &[[usize; 2]],
-        library: Option<&ComponentLibrary>,
+        templates: TemplateSources<'_>,
     ) -> [BTreeSet<[usize; 2]>; 2] {
         let key = |index: usize| &self.residues[index].key;
         let named = |start: usize| {
@@ -2211,7 +2261,7 @@ impl<'o> Plan<'o> {
         let mut ever = BTreeSet::new();
         for &[earlier, later] in neighbours {
             let names = [earlier, later].map(|start| self.records[start].residue_name.as_str());
-            let Some(link) = undeclared_link(library, names) else {
+            let Some(link) = undeclared_link(templates, names) else {
                 continue;
             };
             let outcome = standard_link(

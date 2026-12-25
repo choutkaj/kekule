@@ -76,7 +76,7 @@ fn stated_components_come_first() {
             },
         ),
     ]);
-    let sources = CodeSources::new(Some(&stated), None);
+    let sources = CodeSources::new(Some(&stated), TemplateSources::default());
     // A stated component without a code still takes the libraries' code.
     assert_eq!(
         sources.code("ALA", None).map(|code| code.code),

@@ -53,6 +53,10 @@ serde_json.workspace = true
 flate2.workspace = true
 
 [[bench]]
+name = "component_dictionary"
+harness = false
+
+[[bench]]
 name = "selection_dense"
 harness = false
 

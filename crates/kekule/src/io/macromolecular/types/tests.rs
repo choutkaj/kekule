@@ -165,6 +165,14 @@ fn issues_read_as_sentences() {
             r#"Residue 401 of chain "A" in model "1" (component "LIG") has no template or bond table. Its bonds come from atom distances: 24 single bonds."#,
         ),
         (
+            Issue::DictionaryHydrogensUnmatched {
+                residue: residue(401),
+                component_id: "GUN".into(),
+                atoms: vec!["O6".into()],
+            },
+            r#"The Chemical Component Dictionary entry of component "GUN" has no room for the hydrogens of atom "O6" of residue 401 of chain "A" in model "1". The residue is read without it."#,
+        ),
+        (
             Issue::HydrogenAttachedByDistance {
                 residue: residue(401),
                 atom_name: "H12".into(),
@@ -194,6 +202,24 @@ fn issues_read_as_sentences() {
                 charged_atoms: vec![("N1".into(), 1), ("B2".into(), -1)],
             },
             r#"Residue 5 of chain "A" in model "1" (component "XYZ") has no template charges. Atoms "N1" (+1) and "B2" (-1) take charges from their bonds."#,
+        ),
+        (
+            Issue::LinksExceedTemplate {
+                residue: residue(5),
+                component_id: "BO2".into(),
+                charged_atoms: vec![("B26".into(), -1)],
+                opened_bonds: Vec::new(),
+            },
+            r#"Bonds to other residues give residue 5 of chain "A" in model "1" (component "BO2") more bonds than its template allows. Atom "B26" (-1) takes that charge."#,
+        ),
+        (
+            Issue::LinksExceedTemplate {
+                residue: residue(5),
+                component_id: "FRW".into(),
+                charged_atoms: Vec::new(),
+                opened_bonds: vec![["C31".into(), "O32".into()]],
+            },
+            r#"Bonds to other residues give residue 5 of chain "A" in model "1" (component "FRW") more bonds than its template allows. The multiple bond from "C31" to "O32" loses one order."#,
         ),
         (
             Issue::ProtonationFromHydrogens {
@@ -506,6 +532,12 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
             component_id: "XYZ".into(),
             charged_atoms: vec![("N1".into(), 1), ("B2".into(), -1)],
         },
+        Issue::LinksExceedTemplate {
+            residue: residue(5),
+            component_id: "XYZ".into(),
+            charged_atoms: vec![("N1".into(), 1), ("B2".into(), -1)],
+            opened_bonds: vec![["C3".into(), "O4".into()]],
+        },
         Issue::MetalValenceIncomplete {
             residue: residue(6),
             component_id: "XNA".into(),
@@ -684,9 +716,14 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
             unheld: vec![("CL".into(), -1)],
         },
         Issue::DictionaryAtomsUnmatched {
-            residue: first,
+            residue: first.clone(),
             component_id: "TRS".into(),
             atoms: names(&["N1", "O4"]),
+        },
+        Issue::DictionaryHydrogensUnmatched {
+            residue: first,
+            component_id: "GUN".into(),
+            atoms: names(&["O6"]),
         },
         Issue::AtomsMissing {
             residue: second,
@@ -704,7 +741,7 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 56] = [
+const ISSUE_KINDS: [&str; 58] = [
     "EntityTypeInferred",
     "ChainIdentifierMissing",
     "AtomNamesRepeated",
@@ -739,6 +776,7 @@ const ISSUE_KINDS: [&str; 56] = [
     "PolymerLinkSkipped",
     "LinkingAtomMissing",
     "ChargesFromBonds",
+    "LinksExceedTemplate",
     "MetalValenceIncomplete",
     "MetalDonors",
     "ProtonationFromHydrogens",
@@ -756,6 +794,7 @@ const ISSUE_KINDS: [&str; 56] = [
     "TemplateMissing",
     "ChargesFromDictionary",
     "DictionaryAtomsUnmatched",
+    "DictionaryHydrogensUnmatched",
     "AtomsMissing",
     "TerminalAtomMissing",
     "ResidueFragmented",
@@ -804,6 +843,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::PolymerLinkSkipped { .. } => "PolymerLinkSkipped",
         Issue::LinkingAtomMissing { .. } => "LinkingAtomMissing",
         Issue::ChargesFromBonds { .. } => "ChargesFromBonds",
+        Issue::LinksExceedTemplate { .. } => "LinksExceedTemplate",
         Issue::MetalValenceIncomplete { .. } => "MetalValenceIncomplete",
         Issue::MetalDonors { .. } => "MetalDonors",
         Issue::ProtonationFromHydrogens { .. } => "ProtonationFromHydrogens",
@@ -821,6 +861,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::TemplateMissing { .. } => "TemplateMissing",
         Issue::ChargesFromDictionary { .. } => "ChargesFromDictionary",
         Issue::DictionaryAtomsUnmatched { .. } => "DictionaryAtomsUnmatched",
+        Issue::DictionaryHydrogensUnmatched { .. } => "DictionaryHydrogensUnmatched",
         Issue::AtomsMissing { .. } => "AtomsMissing",
         Issue::TerminalAtomMissing { .. } => "TerminalAtomMissing",
         Issue::ResidueFragmented { .. } => "ResidueFragmented",

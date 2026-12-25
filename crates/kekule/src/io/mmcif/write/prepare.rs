@@ -7,13 +7,13 @@ use super::implied::{
 };
 use super::one_based_serial;
 use super::{fail, invalid_structure, MmcifWriteOptions};
-use crate::ccd::{structure_element_symbol, ComponentLibrary};
+use crate::ccd::{structure_element_symbol, TemplateSources};
 use crate::diagnostics::AtomField;
-use crate::diagnostics::{Capitalized, FormatError};
+use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{
     MmcifSharedCategory, MmcifWriteErrorKind, UnrepresentablePolicy, WriteOmission,
 };
-use crate::io::macromolecular::connectivity::{dictionary_template, link_sides};
+use crate::io::macromolecular::connectivity::{link_sides, writer_templates};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondOrder, ImplicitHydrogens};
 use crate::structure::placement::ResidueNames;
@@ -126,8 +126,14 @@ pub(super) fn prepare_model(
 
     let mut atoms = Vec::new();
     let mut omitted = OmittedChemistry::default();
-    let library = options.components().map(|library| &**library);
-    let names = unnamed_site_names(structure, library);
+    let templates = writer_templates(
+        Format::Mmcif,
+        structure.topology(),
+        options.components(),
+        options.dictionary(),
+    )?;
+    let templates = templates.sources();
+    let names = unnamed_site_names(structure, templates);
     for (id, molecule) in structure.topology().instance_records() {
         let definition = structure
             .topology()
@@ -162,7 +168,7 @@ pub(super) fn prepare_model(
             .atom_index(row.atom)
             .expect("prepared atom-site row references a topology atom")
     });
-    number_unsequenced_polymers(&mut atoms, &entities, &asyms, structure, library);
+    number_unsequenced_polymers(&mut atoms, &entities, &asyms, structure, templates);
 
     let atom_indexes = atoms
         .iter()
@@ -206,7 +212,7 @@ pub(super) fn prepare_model(
     let mut lengths = sequence_lengths(&atoms, &entities, &known);
     let read_block = |lengths: &BTreeMap<String, i32>| {
         ReadBlock::new(
-            library,
+            templates,
             &atoms,
             &elements,
             &connections,
@@ -221,7 +227,7 @@ pub(super) fn prepare_model(
         &atoms,
         &block.fixed_hydrogens(&elements),
         structure,
-        library,
+        templates,
         &lengths,
     );
     if !open.is_empty() {
@@ -648,7 +654,7 @@ fn type_symbol(atom: &Atom) -> &'static str {
 /// readers do not bond the atom where the name says.
 fn unnamed_site_names(
     structure: StructureView<'_>,
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> BTreeMap<InstanceAtomId, String> {
     let stated = |site: AtomSiteView<'_>| {
         site.metadata()
@@ -662,7 +668,7 @@ fn unnamed_site_names(
             continue;
         }
         let mut residue_names = ResidueNames::new(
-            dictionary_template(library, residue.label_comp_id().unwrap_or(residue.name())),
+            templates.named(residue.label_comp_id().unwrap_or(residue.name())),
             residue.atom_sites().filter_map(stated),
         );
         for site in residue.atom_sites().filter(|site| stated(*site).is_none()) {
@@ -759,7 +765,7 @@ fn number_unsequenced_polymers(
     entities: &[EntityRow],
     asyms: &[AsymRow],
     structure: StructureView<'_>,
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) {
     let hierarchy = structure.topology().hierarchy();
     let polymers = entities
@@ -796,7 +802,7 @@ fn number_unsequenced_polymers(
         residues.sort_by_key(|residue| chain_position(*residue));
         let open = residues
             .first()
-            .is_some_and(|&first| opens_before(rows, first, structure, library));
+            .is_some_and(|&first| opens_before(rows, first, structure, templates));
         let numbers = residues
             .into_iter()
             .zip(if open { 2 } else { 1 }..)
@@ -814,13 +820,13 @@ fn opens_before(
     rows: &[AtomRow],
     residue: ResidueId,
     structure: StructureView<'_>,
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> bool {
     let topology = structure.topology();
     rows.iter()
         .filter(|row| row.residue == Some(residue))
         .any(|row| {
-            let Some((component, _)) = dictionary_template(library, &row.label_comp_id) else {
+            let Some((component, _)) = templates.named(&row.label_comp_id) else {
                 return false;
             };
             if !link_sides(component.linking())[0].contains(&row.label_atom_id.as_str()) {
@@ -879,7 +885,7 @@ fn open_after(
     rows: &[AtomRow],
     fixed: &BTreeMap<usize, ImplicitHydrogens>,
     structure: StructureView<'_>,
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
     lengths: &BTreeMap<String, i32>,
 ) -> BTreeSet<String> {
     let topology = structure.topology();
@@ -891,7 +897,7 @@ fn open_after(
             {
                 return false;
             }
-            let Some((component, _)) = dictionary_template(library, &row.label_comp_id) else {
+            let Some((component, _)) = templates.named(&row.label_comp_id) else {
                 return false;
             };
             if !link_sides(component.linking())[1].contains(&row.label_atom_id.as_str()) {

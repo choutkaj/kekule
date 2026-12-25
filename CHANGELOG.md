@@ -402,6 +402,19 @@ the main branch migrates by the table under "From the SampleSet API".
 - The bundled components include the ions `LI`, `RB`, `CS`, `SR`, `BA`,
   `AL`, and `F`, so PDB and mmCIF ions without a charge column read as
   Li+, Rb+, Cs+, Sr2+, Ba2+, Al3+, and F-.
+- `components::ComponentDictionary` opens a file of the complete Chemical
+  Component Dictionary and its Protonation Variants Companion Dictionary,
+  about 52 MB, and reads single entries when they are asked for
+  (`ComponentDictionaryEntry`: the template, `ComponentDetails`, and the
+  companion's variants). `ConnectivityOptions`, `MmcifWriteOptions`, and
+  `PdbWriteOptions` take one with `with_dictionary`: residues that neither
+  the caller's library, the bundle, nor a force field has a template for
+  take the dictionary's, with its bond orders and charges. The file is
+  not part of the crate: `cargo run --release -p kekule --example
+  component_dictionary` builds it from the wwPDB's files,
+  `ComponentDictionaryWriter` writes one of any templates, and
+  [docs/component-dictionary.md](docs/component-dictionary.md) specifies the
+  format and says how to ship it.
 - `components::DictionaryCharges` holds the formal charges of the complete
   Chemical Component Dictionary (entries modified up to 2026-11-13): every
   component with a charged atom or one whose charge it states as unknown,
@@ -1425,6 +1438,15 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- A bond to another residue on an atom whose template leaves it no hydrogen
+  to give no longer gives the atom an impossible valence, for templates of
+  the caller's library as well: a carbon opens its double or triple bond, so
+  a ketone bound to a serine is the hemiketal, and another atom takes a
+  charge, so the boron of a boronic acid bound to a serine takes -1. Each
+  such residue is reported (`StructureInterpretIssue::LinksExceedTemplate`).
+- A residue whose model has one hydrogen more on the nitrogen of an imine or
+  amidine than its template, such as benzamidine as benzamidinium, takes +1
+  there instead of failing to read.
 - `kekule_nagl::prepare_molecule` counts a nitrogen's or phosphorus' valence
   as RDKit does: fixed hydrogens count, and dative and zero-order bonds count
   nothing. A nitro group on an atom that also has such a bond is

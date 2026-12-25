@@ -43,25 +43,57 @@ pub(super) fn library() -> ComponentLibrary {
             .unwrap_or_else(|error| panic!("bundled component {id} is valid: {error}"));
         library.insert(component);
     }
-    let histidine = library.get("HIS").expect("HIS is bundled").clone();
-    for variant in histidine_tautomers(&histidine) {
-        library
-            .insert_variant(variant)
-            .expect("histidine variants name HIS");
-    }
-    for (id, carbon, oxygens, hydrogen) in [
-        ("ASP", "CG", ["OD1", "OD2"], ["HD2", "HD1"]),
-        ("GLU", "CD", ["OE1", "OE2"], ["HE2", "HE1"]),
-    ] {
-        let acid = library
-            .get(id)
-            .expect("acidic amino acids are bundled")
-            .clone();
-        library
-            .insert_variant(acid_on_other_oxygen(&acid, carbon, oxygens, hydrogen))
-            .expect("acid variants name their component");
+    for id in ["HIS", "ASP", "GLU"] {
+        let component = library.get(id).expect("amino acids are bundled").clone();
+        let variants = derived_variants(&component);
+        assert!(!variants.is_empty(), "{id} has protonation variants");
+        for variant in variants {
+            library
+                .insert_variant(variant)
+                .expect("variants name their component");
+        }
     }
     library
+}
+
+/// The protonation variants Kekule derives from the dictionary template of
+/// `HIS`, `ASP`, or `GLU`; none for another component, or for a template of
+/// that name without the atoms and bonds the dictionary gives it.
+pub(super) fn derived_variants(component: &Component) -> Vec<Component> {
+    let bonded = |pairs: &[(&str, &str)]| {
+        component.force_field().is_none()
+            && component.variant().is_none()
+            && pairs.iter().all(|&(a, b)| component.bonds_named(a, b))
+    };
+    match component.id() {
+        "HIS"
+            if bonded(&[
+                ("ND1", "HD1"),
+                ("NE2", "HE2"),
+                ("ND1", "CE1"),
+                ("CE1", "NE2"),
+            ]) =>
+        {
+            histidine_tautomers(component).into()
+        }
+        "ASP" if bonded(&[("CG", "OD1"), ("CG", "OD2"), ("OD2", "HD2")]) => {
+            vec![acid_on_other_oxygen(
+                component,
+                "CG",
+                ["OD1", "OD2"],
+                ["HD2", "HD1"],
+            )]
+        }
+        "GLU" if bonded(&[("CD", "OE1"), ("CD", "OE2"), ("OE2", "HE2")]) => {
+            vec![acid_on_other_oxygen(
+                component,
+                "CD",
+                ["OE1", "OE2"],
+                ["HE2", "HE1"],
+            )]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The carboxylic acid protonated on its other oxygen: aspartic acid on

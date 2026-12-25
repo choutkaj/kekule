@@ -1,0 +1,21 @@
+schema_version = 1
+
+[[fixture]]
+path = "components.cif"
+source = "wwPDB Chemical Component Dictionary, release of 2026-12-18"
+url = "https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz"
+retrieved = "2026-12-25"
+sha256 = "5490a4235bcd1cd8df7c8ab8eb895f8c7fa79df20564a603f13b136394a3645e"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Data blocks A1A0I, ACN, BO3, HIS, MAN, SEP, TRS and ZN2, unmodified and in the dictionary's order"
+purpose = "Component dictionary regressions: a five-character ID, a parent of protonation variants, a sugar, a modified residue, a charged ligand, a ketone and a boric acid that bind covalently, and an obsolete component; not a scientific benchmark"
+
+[[fixture]]
+path = "aa-variants.cif"
+source = "wwPDB Protonation Variants Companion Dictionary, version 1"
+url = "https://files.wwpdb.org/pub/pdb/data/monomers/aa-variants-v1.cif.gz"
+retrieved = "2026-12-25"
+sha256 = "29093c20ac9d4bea31133c0c8ec25a5d8e8f147f20ab6a32750ab157a4982ee2"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Data blocks HIS_LFOH_DHD1, HIS_LFOH_DHE2, HIS_LL, HIS_LL_DHD1, HIS_LL_DHE2 and HIS_LSN3, unmodified, sorted by name"
+purpose = "Component dictionary regressions for protonation variants; not a scientific benchmark"

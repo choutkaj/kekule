@@ -1,5 +1,5 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
-use crate::ccd::ComponentLibrary;
+use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::diagnostics::{
@@ -55,6 +55,7 @@ pub struct MmcifWriteOptions {
     implicit_hydrogens: UnrepresentablePolicy,
     chemistry: UnrepresentablePolicy,
     components: Option<Arc<ComponentLibrary>>,
+    dictionary: Option<Arc<ComponentDictionary>>,
 }
 
 impl MmcifWriteOptions {
@@ -232,6 +233,22 @@ impl MmcifWriteOptions {
         self.components = components;
         self
     }
+
+    /// The component dictionary readers of the block consult, as
+    /// [`ConnectivityOptions::dictionary`](crate::macromolecular::ConnectivityOptions::dictionary)
+    /// gives it. Without it, a reader cannot tell the bonds the writer
+    /// leaves out, so set it only when readers have the dictionary. `None`
+    /// by default.
+    pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
+        self.dictionary.as_ref()
+    }
+
+    /// Sets [`Self::dictionary`].
+    #[must_use]
+    pub fn with_dictionary(mut self, dictionary: Option<Arc<ComponentDictionary>>) -> Self {
+        self.dictionary = dictionary;
+        self
+    }
 }
 
 impl Default for MmcifWriteOptions {
@@ -245,6 +262,7 @@ impl Default for MmcifWriteOptions {
             implicit_hydrogens: UnrepresentablePolicy::Fail,
             chemistry: UnrepresentablePolicy::Fail,
             components: None,
+            dictionary: None,
         }
     }
 }

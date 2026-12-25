@@ -8,14 +8,24 @@
 mod bundled;
 mod charges;
 mod codes;
+mod companion;
+mod details;
 mod dictionary;
+mod dictionary_file;
 mod element_symbol;
 mod force_field;
+mod sources;
 
 pub use charges::{DictionaryAtomCharge, DictionaryCharges};
 pub(crate) use codes::dictionary_code;
+pub use details::ComponentDetails;
 pub(crate) use dictionary::parent_ids;
+pub use dictionary_file::{
+    ComponentDictionary, ComponentDictionaryEntry, ComponentDictionaryWriter,
+    COMPONENT_DICTIONARY_FILE_EXTENSION, COMPONENT_DICTIONARY_VERSION,
+};
 pub(crate) use element_symbol::{parse_structure_element_symbol, structure_element_symbol};
+pub(crate) use sources::{LoadedTemplates, ResidueTemplate, TemplateSources};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -444,21 +454,6 @@ pub struct ComponentLibrary {
     entries: BTreeMap<String, ComponentEntry>,
 }
 
-/// A template a reader applies by default (see
-/// [`ComponentLibrary::default_template`]), with the library that holds its
-/// protonation variants.
-#[derive(Clone, Copy)]
-pub(crate) struct DefaultTemplate {
-    pub(crate) library: &'static ComponentLibrary,
-    pub(crate) component: &'static Component,
-    /// The force field whose names the template has, when they are not the
-    /// dictionary's.
-    pub(crate) force_field: Option<&'static str>,
-    /// Whether the residue's atoms fit the template. A residue that fits
-    /// none takes the bonds its connection records state.
-    pub(crate) fits: bool,
-}
-
 impl ComponentLibrary {
     /// An empty library.
     pub fn new() -> Self {
@@ -533,45 +528,6 @@ impl ComponentLibrary {
         force_field::charmm()
     }
 
-    /// The template a reader applies to a residue named `id` whose atoms, by
-    /// name and element, are `atoms`, when the caller's library does not
-    /// define `id`. The bundled template applies when the atoms
-    /// [fit](Component::fits) it. A dictionary residue under CHARMM atom
-    /// names, such as isoleucine with `CD` or a C-terminal residue with `OT1`
-    /// and `OT2`, takes the bundled template under those names, with its
-    /// hydrogens and charges. Other residues take the AMBER template of that
-    /// name, else the CHARMM one, the first that fits. Otherwise the bundled template applies although the atoms do
-    /// not fit it, and a reader rejects or reports the residue. `None` when
-    /// no template of that name exists or fits.
-    pub(crate) fn default_template<'a>(
-        id: &str,
-        atoms: impl IntoIterator<Item = (&'a str, Element)> + Clone,
-    ) -> Option<DefaultTemplate> {
-        let fitting = |library: &'static ComponentLibrary, force_field| {
-            let component = library.get(id)?;
-            component.fits(atoms.clone()).then_some(DefaultTemplate {
-                library,
-                component,
-                force_field,
-                fits: true,
-            })
-        };
-        let bundled = Self::bundled();
-        let [dictionary, amber, charmm] = Self::force_fields();
-        fitting(bundled, None)
-            .or_else(|| fitting(dictionary.0, Some(dictionary.1)))
-            .or_else(|| fitting(amber.0, Some(amber.1)))
-            .or_else(|| fitting(charmm.0, Some(charmm.1)))
-            .or_else(|| {
-                Some(DefaultTemplate {
-                    library: bundled,
-                    component: bundled.get(id)?,
-                    force_field: None,
-                    fits: false,
-                })
-            })
-    }
-
     /// The force-field libraries in the order readers consult them after the
     /// bundled one: the dictionary under CHARMM names, AMBER, and CHARMM.
     fn force_fields() -> [(&'static Self, &'static str); 3] {
@@ -586,18 +542,6 @@ impl ComponentLibrary {
             (AMBER.get_or_init(force_field::amber), "AMBER"),
             (CHARMM.get_or_init(force_field::charmm), "CHARMM"),
         ]
-    }
-
-    /// The element of the atom named `atom` in the first template of a
-    /// residue named `id` that names it: the caller's library, the bundled
-    /// one, then the force-field ones, as a reader without element symbols
-    /// takes it.
-    pub(crate) fn template_element(caller: Option<&Self>, id: &str, atom: &str) -> Option<Element> {
-        caller
-            .into_iter()
-            .chain([Self::bundled()])
-            .chain(Self::force_fields().map(|(library, _)| library))
-            .find_map(|library| Some(library.get(id)?.atom(atom)?.1.element()))
     }
 
     /// Reads every data block that defines component atoms, such as a CCD
@@ -630,6 +574,17 @@ impl ComponentLibrary {
                 },
             )
             .map(|entry| entry.component)
+    }
+
+    /// Adds or replaces a shared component with its variants.
+    fn insert_shared(&mut self, component: Arc<Component>, variants: Vec<Component>) {
+        self.entries.insert(
+            component.id.to_ascii_uppercase(),
+            ComponentEntry {
+                component,
+                variants: variants.into_iter().map(Arc::new).collect(),
+            },
+        );
     }
 
     /// Adds a protonation variant of a component already in the library. The
