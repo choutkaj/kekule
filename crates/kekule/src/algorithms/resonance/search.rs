@@ -11,6 +11,10 @@ pub(super) struct Work {
     limit: usize,
 }
 impl Work {
+    pub(super) const fn new(limit: usize) -> Self {
+        Self { left: limit, limit }
+    }
+
     pub(super) fn charge(&mut self, n: usize) -> Result<(), ResonanceError> {
         self.left = self
             .left

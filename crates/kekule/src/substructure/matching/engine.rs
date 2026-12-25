@@ -2,7 +2,7 @@ use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{
-    BondId, DoubleBondOrientation, RingBasisState, RingPerception, StereoElementKind,
+    BondId, DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
 };
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use std::cmp::Reverse;
@@ -18,6 +18,7 @@ pub(super) struct AtomFacts {
     ring_count: usize,
     ring_size: usize,
     ring_bonds: usize,
+    hetero_neighbors: usize,
 }
 
 #[derive(Debug)]
@@ -69,6 +70,14 @@ impl<'a> TargetData<'a> {
                             .unwrap_or_default();
                         Arc::new(AtomFacts {
                             degree: neighbors.len(),
+                            hetero_neighbors: neighbors
+                                .iter()
+                                .filter(|&&neighbor| {
+                                    let element =
+                                        molecule.atom(neighbor).expect("neighbor").element;
+                                    element != Element::C && element != Element::H
+                                })
+                                .count(),
                             nongraph_hydrogens,
                             hydrogens: nongraph_hydrogens
                                 + molecule.explicit_hydrogens(local).expect("valid atom"),
@@ -314,6 +323,7 @@ impl Context<'_, '_> {
                 .map(|rings| rings.membership())
                 .is_some_and(|s| s.atom_in_ring(id) == *r),
             AtomPredicate::RingBondCount(n) => f.ring_bonds == usize::from(*n),
+            AtomPredicate::HeteroatomNeighbors(n) => f.hetero_neighbors == usize::from(*n),
             AtomPredicate::RingCount(n) => f.ring_count == usize::from(*n),
             AtomPredicate::SmallestRingSize(n) => f.ring_size == usize::from(*n),
             AtomPredicate::Recursive(_) | AtomPredicate::Tetrahedral(_) => {

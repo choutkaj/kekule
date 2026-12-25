@@ -597,6 +597,19 @@ impl Graph {
         self.atoms.get_mut(id.index())
     }
 
+    /// A published bond's payload, under the terms of
+    /// [`Self::projected_atom_mut`].
+    pub(crate) fn projected_bond_mut(&mut self, id: BondId) -> Option<&mut Bond> {
+        self.bonds.get_mut(id.index())
+    }
+
+    /// Drops all stereo of a projection, under the terms of
+    /// [`Self::projected_atom_mut`].
+    pub(crate) fn clear_projected_stereo(&mut self) {
+        self.stereo_elements = Slots::default();
+        self.stereo_groups = Slots::default();
+    }
+
     /// The same chemistry as a draft whose IDs equal the published ones.
     pub(crate) fn into_draft(self) -> DraftGraph {
         Graph {

@@ -1,0 +1,255 @@
+//! When two tautomers are the same: their canonical SMILES.
+use std::collections::BTreeSet;
+use std::num::NonZeroU16;
+
+use super::error::TautomerError;
+use super::frame::{Frame, State};
+use crate::algorithms::{
+    perceive_aromaticity_in_place, perceive_valence, stereo_is_stale, AddHydrogensOptions,
+    PerceptionError, ValenceOptions,
+};
+use crate::bond_orders::hydrogen_declaration;
+use crate::io::smiles::{self, SmilesWriteOptions};
+use crate::molecule::valence_model::explicit_valence;
+use crate::molecule::{
+    AromaticityModel, Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens,
+    Molecule, MoleculeEditor, StereoElementId, StereoElementKind, ValenceModel, ValenceValidation,
+};
+
+/// A represented stereo element and what must not change for it to stay.
+#[derive(Debug)]
+pub(super) struct Label {
+    pub(super) id: StereoElementId,
+    atoms: Vec<usize>,
+    bonds: Vec<usize>,
+}
+
+impl Label {
+    pub(super) fn all_of(molecule: &Molecule) -> Vec<Self> {
+        molecule
+            .stereo_elements()
+            .map(|(id, element)| {
+                let (atoms, bonds) = match &element.kind {
+                    StereoElementKind::Tetrahedral(stereo) => (vec![stereo.center], vec![]),
+                    // Another double bond at an end leaves no plane to be on one
+                    // side of.
+                    StereoElementKind::DoubleBond(stereo) => {
+                        (vec![stereo.left, stereo.right], vec![stereo.bond])
+                    }
+                    StereoElementKind::Axis(stereo) => {
+                        let (a, b) = molecule.bond(stereo.axis).expect("live axis").endpoints();
+                        (vec![a, b], vec![stereo.axis])
+                    }
+                    StereoElementKind::Allene(stereo) => {
+                        (vec![stereo.center, stereo.left, stereo.right], vec![])
+                    }
+                };
+                Self {
+                    id,
+                    atoms: atoms.into_iter().map(|atom| atom.index()).collect(),
+                    bonds: bonds.into_iter().map(BondId::index).collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// Whether a transform along these atoms and bonds destroys the element.
+    pub(super) fn is_destroyed_by(&self, atoms: &[usize], bonds: &[usize]) -> bool {
+        self.atoms.iter().any(|atom| atoms.contains(atom))
+            || self.bonds.iter().any(|bond| bonds.contains(bond))
+    }
+}
+
+/// The stereo elements that mean nothing in `state` once `cleared` are gone.
+pub(super) fn stale_stereo(
+    frame: &Frame,
+    state: &State,
+    cleared: &BTreeSet<StereoElementId>,
+) -> Result<BTreeSet<StereoElementId>, TautomerError> {
+    let mut editor = frame.project_with_stereo(state).into_editor();
+    for &id in cleared {
+        editor
+            .remove_stereo_element(id)
+            .expect("a cleared element is live");
+    }
+    let (molecule, ids) = editor
+        .finish_with_correspondence()
+        .map_err(TautomerError::Publication)?;
+    let (own, dense): (Vec<_>, Vec<_>) = ids.stereo_elements().iter().unzip();
+    Ok(own
+        .into_iter()
+        .zip(stereo_is_stale(&molecule, &dense))
+        .filter_map(|(id, stale)| stale.then_some(id))
+        .collect())
+}
+
+/// What tells one tautomer from another.
+#[derive(Debug, Default)]
+pub(super) struct Key {
+    pub(super) text: String,
+    /// Whether the text is the SMILES of the tautomer; `false` when it needed
+    /// marker atoms for what SMILES cannot state.
+    pub(super) is_smiles: bool,
+}
+
+/// The canonical SMILES of a state without the stereo of `cleared`. Atoms that
+/// are not `mobile` are marked by an isotope no nuclide has; every atom is
+/// mobile when it is empty.
+///
+/// SMILES has no zero-order or dative bonds. A state with one is written with
+/// marker atoms in their place, which identifies it as well.
+///
+/// Bond directions cannot leave a double bond unlabelled between two labelled
+/// ones that share its substituents. Hydrogens are then written as marked
+/// atoms, whose bonds can take the directions.
+pub(super) fn canonical_key(
+    frame: &Frame,
+    state: &State,
+    cleared: &BTreeSet<StereoElementId>,
+    mobile: &[bool],
+) -> Result<Key, TautomerError> {
+    let molecule = frame.molecule();
+    let keeps_stereo = molecule
+        .stereo_elements()
+        .any(|(id, _)| !cleared.contains(&id));
+    let marked = has_unwritable_bonds(molecule);
+    let mut projected = if keeps_stereo {
+        frame.project_with_stereo(state)
+    } else {
+        frame.project(state)
+    };
+    for index in 0..frame.atom_count() {
+        let id = AtomId::new(index as u32);
+        let valence = explicit_valence(&projected, id);
+        let atom = projected.graph.projected_atom_mut(id).expect("live atom");
+        if let Some(radical) = atom.radical {
+            atom.radical = AtomRadical::new(radical.electron_count(), None);
+        }
+        if mobile.get(index) == Some(&false) {
+            let isotope = atom.isotope.map_or(0, NonZeroU16::get);
+            atom.isotope = NonZeroU16::new(isotope.saturating_add(500));
+        }
+        // However the input declares its hydrogens, one form is written.
+        atom.hydrogens = ImplicitHydrogens::Inferred;
+        atom.hydrogens =
+            hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
+    }
+    let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
+    let perceive_hydrogens = |projected: &mut Molecule| {
+        perceive_valence(projected, ValenceModel::RdkitLike, permissive)
+            .map_err(|error| TautomerError::Perception(Box::new(PerceptionError::Valence(error))))
+    };
+    // Valence comes first: installing it drops aromaticity.
+    perceive_hydrogens(&mut projected)?;
+    // The default model, so that the text is what `smiles::write` gives for
+    // the published tautomer.
+    perceive_aromaticity_in_place(&mut projected, AromaticityModel::RdkitLike).map_err(
+        |error| TautomerError::Perception(Box::new(PerceptionError::Aromaticity(error))),
+    )?;
+    let mut ends = Vec::new();
+    if keeps_stereo || marked {
+        let aromatic = projected
+            .perception()
+            .aromaticity()
+            .expect("aromaticity is perceived")
+            .clone();
+        ends.extend(
+            (aromatic.bonds()).map(|bond| projected.bond(bond).expect("live bond").endpoints()),
+        );
+        let mut editor = projected.into_editor();
+        for &id in cleared.iter().filter(|_| keeps_stereo) {
+            editor
+                .remove_stereo_element(id)
+                .expect("a cleared element is live");
+        }
+        if marked {
+            mark_unwritable_bonds(&mut editor);
+        }
+        projected = editor.finish().map_err(TautomerError::Publication)?;
+        perceive_hydrogens(&mut projected)?;
+        restore_aromaticity(&mut projected, &ends);
+    }
+    let write = |molecule: &Molecule| {
+        smiles::write(molecule, SmilesWriteOptions::canonical())
+            .map_err(|error| TautomerError::Identity(Box::new(error)))
+    };
+    let has_directions = (projected.stereo_elements())
+        .any(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)));
+    match write(&projected) {
+        Err(_) if has_directions => {
+            let heavy = projected.atom_count();
+            projected
+                .add_hydrogens(AddHydrogensOptions::default())
+                .map_err(|error| TautomerError::Hydrogens(Box::new(error)))?;
+            perceive_hydrogens(&mut projected)?;
+            restore_aromaticity(&mut projected, &ends);
+            // Ordinary hydrogen atoms would be written as counts again.
+            for index in heavy..projected.atom_count() {
+                let id = AtomId::new(index as u32);
+                let atom = projected.graph.projected_atom_mut(id).expect("live atom");
+                atom.isotope = NonZeroU16::new(999);
+            }
+            let text = write(&projected)?;
+            Ok(Key {
+                text,
+                is_smiles: false,
+            })
+        }
+        written => Ok(Key {
+            text: written?,
+            is_smiles: !marked,
+        }),
+    }
+}
+
+/// Installs the aromatic bonds between `ends` after an edit. Atoms keep their
+/// IDs, but replaced bonds renumber the others.
+fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomId, AtomId)]) {
+    molecule.begin_aromaticity(AromaticityModel::RdkitLike);
+    for &(a, b) in ends {
+        let bond = molecule.bond_between(a, b).expect("a kept bond");
+        molecule.set_atom_aromatic(a, true);
+        molecule.set_atom_aromatic(b, true);
+        molecule.set_bond_aromatic(bond, true);
+    }
+}
+
+fn has_unwritable_bonds(molecule: &Molecule) -> bool {
+    molecule
+        .bonds()
+        .any(|(_, bond)| matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
+}
+
+/// Replaces every zero-order bond by a marker atom and every dative bond by
+/// two that tell donor from acceptor.
+fn mark_unwritable_bonds(editor: &mut MoleculeEditor) {
+    let bonds = editor
+        .graph()
+        .bonds()
+        .filter(|(_, bond)| matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
+        .map(|(id, bond)| (id, bond.a(), bond.b(), bond.order()))
+        .collect::<Vec<_>>();
+    let oganesson = Element::from_atomic_number(118).expect("element 118");
+    for (id, a, b, order) in bonds {
+        editor.delete_bond(id).expect("live bond");
+        let marks: &[u16] = if order == BondOrder::Dative {
+            &[1, 2]
+        } else {
+            &[3]
+        };
+        let mut last = a;
+        for &mark in marks {
+            let marker = Atom::new(oganesson)
+                .with_isotope(NonZeroU16::new(mark))
+                .with_hydrogens(ImplicitHydrogens::Fixed(0));
+            let marker = editor.add_atom(marker).expect("room for a marker atom");
+            editor
+                .add_bond(last, marker, BondOrder::Single)
+                .expect("a new bond");
+            last = marker;
+        }
+        editor
+            .add_bond(last, b, BondOrder::Single)
+            .expect("a new bond");
+    }
+}

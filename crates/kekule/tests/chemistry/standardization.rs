@@ -1,0 +1,282 @@
+//! Standard forms of records. The parity with RDKit is measured on external
+//! molecules by `tools/tautomer-reference`.
+use kekule::molecule::{AtomId, Molecule};
+use kekule::smiles::{self, SmilesWriteOptions};
+use kekule::standardization::{
+    standardize, NormalizationRule, Standardization, StandardizationChange, StandardizationOptions,
+    StandardizationStep,
+};
+
+fn canonical(molecule: &Molecule) -> String {
+    let mut molecule = molecule.clone();
+    molecule.perceive().unwrap();
+    smiles::write(&molecule, SmilesWriteOptions::canonical()).unwrap()
+}
+
+fn text(source: &str) -> String {
+    let mut parts = (smiles::to_molecules(source).unwrap().iter())
+        .map(canonical)
+        .collect::<Vec<_>>();
+    parts.sort();
+    parts.join(".")
+}
+
+fn run(source: &str, options: &StandardizationOptions) -> Standardization {
+    standardize(&smiles::to_molecules(source).unwrap(), options).unwrap()
+}
+
+fn written(result: &Standardization) -> String {
+    let mut parts = (result.molecules().iter())
+        .map(|part| canonical(part.molecule()))
+        .collect::<Vec<_>>();
+    parts.sort();
+    parts.join(".")
+}
+
+fn only(step: StandardizationStep) -> StandardizationOptions {
+    StandardizationOptions::default().with_steps([step])
+}
+
+fn expect(source: &str, options: &StandardizationOptions, expected: &str) {
+    assert_eq!(written(&run(source, options)), text(expected), "{source}");
+}
+
+#[test]
+fn functional_groups_are_written_one_way() {
+    let normalize = only(StandardizationStep::Normalize);
+    for (source, expected, rule) in [
+        ("CN(=O)=O", "C[N+](=O)[O-]", NormalizationRule::Nitro),
+        (
+            "C[S+2]([O-])([O-])C",
+            "CS(C)(=O)=O",
+            NormalizationRule::Sulfone,
+        ),
+        ("CS(C)=O", "C[S+](C)[O-]", NormalizationRule::Sulfoxide),
+        ("CN=N#N", "CN=[N+]=[N-]", NormalizationRule::Azide),
+        ("C=N#N", "C=[N+]=[N-]", NormalizationRule::Diazo),
+        (
+            "C[N-]C=[N+](C)C",
+            "CN=CN(C)C",
+            NormalizationRule::Recombine13,
+        ),
+        ("C[C+](N)N", "CC(N)=[NH2+]", NormalizationRule::Amidinium),
+        (
+            "C[N-]c1cccc[n+]1C",
+            "CN=c1ccccn1C",
+            NormalizationRule::Recombine13AromaticCation,
+        ),
+        (
+            "[O-][n+]1ccccc1",
+            "[O-][n+]1ccccc1",
+            NormalizationRule::PyridineOxide,
+        ),
+    ] {
+        let result = run(source, &normalize);
+        assert_eq!(written(&result), text(expected), "{source}");
+        let rules = (result.changes().iter())
+            .map(|change| match change {
+                StandardizationChange::Normalized { rule, .. } => *rule,
+                other => panic!("{source}: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        if source == expected {
+            assert!(rules.is_empty(), "{source}");
+        } else {
+            assert_eq!(rules, [rule], "{source}");
+        }
+    }
+}
+
+#[test]
+fn a_change_names_the_input_atoms_it_touched() {
+    let result = run("O.CC(C)CN(=O)=O", &only(StandardizationStep::Normalize));
+    let [StandardizationChange::Normalized { atoms, .. }] = result.changes() else {
+        panic!("one rule applies");
+    };
+    let atoms = (atoms.iter())
+        .map(|atom| (atom.molecule(), atom.atom().index()))
+        .collect::<Vec<_>>();
+    assert_eq!(atoms[0], (1, 4));
+    assert!(atoms.contains(&(1, 5)) && atoms.contains(&(1, 6)));
+}
+
+#[test]
+fn a_standard_record_comes_back_unchanged() {
+    let mut input = smiles::to_molecules("CC(=O)Nc1ccc(O)cc1").unwrap();
+    input[0].perceive().unwrap();
+    let result = standardize(&input, &StandardizationOptions::default()).unwrap();
+    assert!(result.changes().is_empty());
+    assert_eq!(result.molecules()[0].molecule(), &input[0]);
+}
+
+#[test]
+fn sulfoxide_stereo_survives_normalization() {
+    let result = run("CC[S@](C)=O", &only(StandardizationStep::Normalize));
+    assert_eq!(result.changes().len(), 1);
+    assert_eq!(
+        result.molecules()[0].molecule().stereo_elements().count(),
+        1
+    );
+}
+
+#[test]
+fn protons_leave_the_strongest_acids() {
+    let reionize = only(StandardizationStep::Reionize);
+    expect(
+        "C1=C(C=CC(=C1)[S]([O-])=O)[S](O)(=O)=O",
+        &reionize,
+        "O=S(O)c1ccc(S(=O)(=O)[O-])cc1",
+    );
+    expect("[Na].O=C(O)c1ccccc1", &reionize, "[Na+].O=C([O-])c1ccccc1");
+    expect("[Na].[Cl]", &reionize, "[Na+].[Cl-]");
+    // A proton moves between components.
+    let result = run("CC(=O)O.CC[O-]", &reionize);
+    assert_eq!(written(&result), text("CC(=O)[O-].CCO"));
+    let [StandardizationChange::ProtonMoved {
+        from,
+        from_group,
+        to,
+        to_group,
+    }] = result.changes()
+    else {
+        panic!("one proton moves");
+    };
+    assert_eq!((from.molecule(), from.atom().index()), (0, 3));
+    assert_eq!((to.molecule(), to.atom().index()), (1, 2));
+    assert_eq!(
+        (*from_group, *to_group),
+        ("-CO2H", "-OH (aliphatic alcohol)")
+    );
+}
+
+#[test]
+fn the_order_of_atoms_and_components_does_not_choose_among_equal_groups() {
+    let reionize = only(StandardizationStep::Reionize);
+    let neutralize = only(StandardizationStep::Neutralize);
+    for (options, sources) in [
+        (
+            &reionize,
+            ["[Na].OC(=O)CC(C)C(O)=O", "OC(=O)C(C)CC(O)=O.[Na]"],
+        ),
+        (
+            &neutralize,
+            [
+                "C[N+](C)(C)CC(C(=O)[O-])CC(=O)[O-]",
+                "[O-]C(=O)CC(C([O-])=O)C[N+](C)(C)C",
+            ],
+        ),
+    ] {
+        let [first, second] = sources.map(|source| written(&run(source, options)));
+        assert_eq!(first, second);
+    }
+}
+
+#[test]
+fn charges_that_hydrogens_can_remove_are_removed() {
+    let neutralize = only(StandardizationStep::Neutralize);
+    expect("C[NH3+]", &neutralize, "CN");
+    expect("CC(=O)[O-]", &neutralize, "CC(=O)O");
+    expect("[NH3+]CC(=O)[O-]", &neutralize, "NCC(=O)O");
+    expect("C[N+](=O)[O-]", &neutralize, "C[N+](=O)[O-]");
+    // A betaine is neutral as it is; one of two carboxylates balances it.
+    expect(
+        "C[N+](C)(C)CC(=O)[O-]",
+        &neutralize,
+        "C[N+](C)(C)CC(=O)[O-]",
+    );
+    // So does one carboxylate beside two such cations.
+    let excess = "C[N+](C)(C)CC[N+](C)(C)CC(=O)[O-]";
+    expect(excess, &neutralize, excess);
+    let all = neutralize.clone().with_neutralize_all(true);
+    expect("C[N+](C)(C)CC(=O)[O-]", &all, "C[N+](C)(C)CC(=O)O");
+    // Hydrides move unless only protons may.
+    expect("[BH4-]", &neutralize, "B");
+    let protons = neutralize.with_protonation_only(true);
+    expect("[BH4-]", &protons, "[BH4-]");
+    expect("C[C+](C)C", &protons, "C[C+](C)C");
+}
+
+#[test]
+fn salts_solvents_and_smaller_components_are_removed() {
+    let salts = only(StandardizationStep::RemoveSaltsAndSolvents);
+    let result = run("CCCCCCN.Cl.O.c1ccncc1", &salts);
+    assert_eq!(written(&result), text("CCCCCCN"));
+    assert_eq!(result.molecules()[0].source(), 0);
+    let names = (result.changes().iter())
+        .map(|change| match change {
+            StandardizationChange::Removed { molecule, name } => (*molecule, name.unwrap()),
+            other => panic!("{other:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [(1, "chlorine"), (2, "water/hydroxide"), (3, "pyridine")]
+    );
+    // Something always stays.
+    expect("[Na+].[Cl-]", &salts, "[Na+]");
+
+    let largest = only(StandardizationStep::KeepLargestFragment);
+    expect("CCO.CCCN", &largest, "CCCN");
+    let result = run("CCO.CCCN", &largest);
+    assert!(matches!(
+        result.changes(),
+        [StandardizationChange::Removed {
+            molecule: 0,
+            name: None
+        }]
+    ));
+    expect("CC.O=[Pb]=O", &largest, "CC");
+    expect("OS(=O)(=O)O.CC", &largest, "CC");
+    let organic = largest.with_prefer_organic(true);
+    expect("[Na+].F[P-](F)(F)(F)(F)F.C", &organic, "C");
+}
+
+#[test]
+fn the_default_gives_one_form_for_every_salt_of_an_acid() {
+    let options = StandardizationOptions::default();
+    for source in [
+        "CC(C)c1ccccc1C(=O)O",
+        "CC(C)c1ccccc1C(=O)[O-].[Na+]",
+        "[K].CC(C)c1ccccc1C(=O)O",
+        "CC(C)c1ccccc1C(=O)O.CS(C)=O.O",
+    ] {
+        expect(source, &options, "CC(C)c1ccccc1C(=O)O");
+    }
+}
+
+#[test]
+fn hydrogen_atoms_are_added_and_removed_as_atoms() {
+    let neutralize = only(StandardizationStep::Neutralize);
+    let result = run("[H]C([H])([H])[N+]([H])([H])[H]", &neutralize);
+    let [amine] = result.molecules() else {
+        panic!("one component");
+    };
+    assert_eq!(amine.molecule().atom_count(), 7);
+    assert_eq!(amine.atom_map().iter().flatten().count(), 7);
+    // The highest numbered hydrogen went.
+    assert!(!amine.atom_map().contains(&Some(AtomId::new(7))));
+
+    let result = run("[H]C([H])([H])[O-]", &neutralize);
+    let [alcohol] = result.molecules() else {
+        panic!("one component");
+    };
+    assert_eq!(alcohol.molecule().atom_count(), 6);
+    assert_eq!(
+        alcohol
+            .atom_map()
+            .iter()
+            .filter(|atom| atom.is_none())
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn steps_and_rules_read_back_by_name() {
+    for step in StandardizationStep::ALL {
+        assert_eq!(step.name().parse(), Ok(step));
+    }
+    for rule in NormalizationRule::ALL {
+        assert_eq!(rule.name().parse(), Ok(rule));
+    }
+}
