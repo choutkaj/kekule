@@ -41,7 +41,9 @@ let (_model, _around) = (environment.model(), environment.environment());
 - A **symmetry copy** is an operation followed by whole cells. It is written
   `n_klm`, as `_struct_conn.ptnr2_symmetry` writes it: operation `n` counted
   from one, then five plus the cells along a, b and c. `1_555` is the model
-  and `2_655` is operation 2 moved one cell along a. A number that does not
+  and `2_655` is operation 2 moved one cell along a. The model is the copy
+  of the identity (`SpaceGroup::identity_copy`), which every tabulated
+  setting and every entry of the archive lists first. A number that does not
   fit a digit puts the three in parentheses: `2_(10,5,5)` is five cells
   along a. PDB `LINK` and `SSBOND` records write the same copy without the
   underscore, `2655`, which reads too.
@@ -82,14 +84,14 @@ setting.
 
 PDB and mmCIF interpretation puts the crystal into the provenance
 (`StructureProvenance::crystal`). The structure itself has a periodic cell
-only when the model is the whole cell, in P 1; under any other space group
-the model is an asymmetric unit, its structure has no cell, and
-`CellOmitted` says so.
+only when the model is the whole cell, in P 1; under any other space
+group, named or given by listed operations, the model is an asymmetric
+unit, its structure has no cell, and `CellOmitted` says so.
 
 | Source | Rule |
 | --- | --- |
 | `CRYST1`, `_cell` | The cell. The 1 Å placeholder cube of NMR and microscopy entries is no crystal |
-| `REMARK 290`, `_space_group_symop.operation_xyz`, `_symmetry_equiv.pos_as_xyz` | The operations, in the stated order, when they are a group. They outrank the name |
+| `REMARK 290`, `_space_group_symop.operation_xyz`, `_symmetry_equiv.pos_as_xyz` | The operations, in the stated order, when they are a group. They outrank the name. mmCIF identifiers that are whole numbers order them, and connection records name an operation by its identifier, also when the identifiers are not one to their count |
 | `CRYST1` space group, `_symmetry.space_group_name_H-M`, `_space_group.name_H-M_alt` | The setting by name, when no operations are listed or the listed ones are no group |
 | `SCALEn`, `_atom_sites.fract_transf_matrix`, `fract_transf_vector` | The cell's orientation and origin, when they differ from the standard ones and the matrix is of a cell with the stated lengths (within 0.1 %) and angles (within 0.1°). The stated lengths and angles stay the cell's |
 | `MTRIXn` without the given flag, `_struct_ncs_oper.code` `generate` | Reported; nothing applies them |
@@ -198,21 +200,21 @@ the 323 that have one, as PDB-format files. Mates were searched to 4 Å.
 | | mmCIF | PDB format |
 | --- | ---: | ---: |
 | Entries | 326 | 323 |
-| Read | 314 | 311 |
-| With a crystal | 273 | 271 |
+| Read | 325 | 322 |
+| With a crystal | 284 | 282 |
 | Without: no space group stated, or the placeholder cell | 41 | 40 |
 | Stated space group not read | 0 | 0 |
-| Links to symmetry mates, all placed | 79 | 79 |
+| Links to symmetry mates, all placed | 82 | 82 |
 | Largest difference from the stated distance, Å | 0.0005 | 0.0055 |
 | Crystals whose mates differ between 1, 2 and 12 threads | 0 | 0 |
-| Crystals that agree with cctbx | 273 of 273 | 271 of 271 |
-| Pairs within 4 Å of a model atom and a mate | 283,622 | 275,087 |
-| Atoms on special positions | 84 in 29 entries | 81 in 28 entries |
+| Crystals that agree with cctbx | 284 of 284 | 282 of 282 |
+| Pairs within 4 Å of a model atom and a mate | 318,068 | 309,533 |
+| Atoms on special positions | 94 in 31 entries | 91 in 30 entries |
 
-The twelve entries that are not read fail before any symmetry is looked at:
-eleven have a residue without a complete alternate-location combination and
-one an atom of element `X`. The crystals are in 27 settings, from `P 1 21 1`
-(78 entries) and `P 21 21 21` (70) to `R 3 :H`, `R 3 2 :H` and `I 2 3`. PDB
+The entry that is not read, 5PTI, has an atom of element `X`, which
+interpretation refuses unless it is told to leave such atoms out. The
+crystals are in 27 settings, from `P 1 21 1`
+(80 entries) and `P 21 21 21` (75) to `R 3 :H`, `R 3 2 :H` and `I 2 3`. PDB
 `LINK` records state a distance to two decimals, hence the larger
 difference. Two entries, 1I7K and 3EBX, state a matrix that is not of their
 cell, which is refused and reported. Five others state one written from
@@ -224,19 +226,20 @@ operations as a set, the same number of pairs over all atoms and over heavy
 atoms, and the same shortest heavy-atom distance to 10⁻⁶ Å. cctbx 2026.11
 read each entry's cell and space group itself, and counted pairs over the
 atoms Kekule read, with two of its settings chosen to count what Kekule
-counts. With cctbx's defaults, 5 of the 273 mmCIF crystals differ by one or
-two pairs: cctbx then takes a pair up to a millionth beyond the distance
-(two entries), and moves an atom within 0.5 Å of a special position onto it
-before it measures (three entries). An independent direct search over all
-copies gives Kekule's counts for these five.
+counts. With cctbx's defaults instead, measured on 273 of the mmCIF
+crystals, 5 differ by one or two pairs: cctbx then takes a pair up to a
+millionth beyond the distance (two entries), and moves an atom within 0.5 Å
+of a special position onto it before it measures (three entries). An
+independent direct search over all copies gives Kekule's counts for these
+five.
 
-**Close contacts.** 722 pairs of heavy atoms of different copies are nearer
-than 2.2 Å, counted from both atoms, in 81 of the mmCIF entries. 444 have
-an atom of partial occupancy, 28 are stated links, 18 are an atom beside its
-own image at a symmetry element, and 232, which are 116 contacts in 42
+**Close contacts.** 742 pairs of heavy atoms of different copies are nearer
+than 2.2 Å, counted from both atoms, in 85 of the mmCIF entries. 460 have
+an atom of partial occupancy, 30 are stated links, 18 are an atom beside its
+own image at a symmetry element, and 234, which are 117 contacts in 43
 entries, have no such reason. They are the entries' own: the shortest,
 0.794 Å between two serine hydroxyl oxygens in 1FEZ, is also the shortest
-distance cctbx finds there. Most are waters, 85 of the 116, and most of the
+distance cctbx finds there. Most are waters, 85 of the 117, and most of the
 rest are in entries from before validation was routine (1KVS has 22, 1PPF
 13). `bench.py crystal` lists them.
 

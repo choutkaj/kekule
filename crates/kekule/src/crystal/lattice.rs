@@ -203,7 +203,9 @@ impl Placement {
 /// It is written `n_klm`, as `_struct_conn.ptnr2_symmetry` writes it: `n`
 /// numbers the operation from one, and `k`, `l` and `m` are five plus the
 /// cells added along a, b and c, so `1_555` is the model itself and `2_655`
-/// operation 2 moved one cell along a. A translation of more than four
+/// operation 2 moved one cell along a. The model is the copy of the
+/// identity, [`SpaceGroup::identity_copy`](super::SpaceGroup::identity_copy),
+/// which a list of operations may have elsewhere than first. A translation of more than four
 /// cells, which one digit cannot hold, is written as `2_(10,5,5)`. Both
 /// forms are read, and so is the PDB's `2655` without the underscore.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -2040,6 +2040,13 @@ pub enum CellOmissionReason {
         /// The space-group symbol as stated.
         name: String,
     },
+    /// The coordinates are the asymmetric unit under the symmetry
+    /// operations the source lists, without a space-group name or beside
+    /// the name `P 1`.
+    SymmetryOperations {
+        /// The number of operations listed.
+        operations: usize,
+    },
     /// PDB's 1 Å cube, recorded for structures without a crystal lattice
     /// such as NMR and EM models.
     Placeholder,
@@ -2054,6 +2061,11 @@ impl fmt::Display for CellOmissionReason {
             Self::SpaceGroup { name } => write!(
                 formatter,
                 "The coordinates are the asymmetric unit of space group {name:?}."
+            ),
+            Self::SymmetryOperations { operations } => write!(
+                formatter,
+                "The coordinates are the asymmetric unit under the {operations} listed symmetry \
+                 operations."
             ),
             Self::Placeholder => formatter.write_str("The cell is the 1 Å placeholder cube."),
         }

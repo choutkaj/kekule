@@ -368,6 +368,13 @@ fn issues_read_as_sentences() {
             r#"The unit cell at line 8 is not the structure's periodic cell. The coordinates are the asymmetric unit of space group "P 21 21 21"."#,
         ),
         (
+            Issue::CellOmitted {
+                reason: CellOmissionReason::SymmetryOperations { operations: 4 },
+                location: SourceLocation::at_line(8),
+            },
+            "The unit cell at line 8 is not the structure's periodic cell. The coordinates are the asymmetric unit under the 4 listed symmetry operations.",
+        ),
+        (
             Issue::Crystal(CrystalIssue::SpaceGroupUnknown { name: "P 5".into() }),
             r#"Space group "P 5" is not known. The crystal's symmetry is not read."#,
         ),

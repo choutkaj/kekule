@@ -697,6 +697,220 @@ metalc1 metalc W HOH O 1_555 Z ZN ZN 2_654
     assert!(interpretation.provenance().coordination().is_empty());
 }
 
+/// `_struct_conn` rows between the water and the zinc, each with the copy
+/// of either partner.
+fn struct_conn(rows: &[(&str, [&str; 2])]) -> String {
+    let mut text = "
+loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr1_symmetry
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_atom_id
+_struct_conn.ptnr2_symmetry
+"
+    .to_owned();
+    for (id, [water, zinc]) in rows {
+        text.push_str(&format!("{id} metalc W HOH O {water} Z ZN ZN {zinc}\n"));
+    }
+    text
+}
+
+fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [String; 2], f64)> {
+    crystal_issues(interpretation)
+        .into_iter()
+        .filter_map(|issue| match issue {
+            CrystalIssue::SymmetryLink {
+                connection_id,
+                copies,
+                distance,
+                ..
+            } => Some((
+                connection_id.unwrap_or_default(),
+                copies.map(|copy| copy.to_string()),
+                distance.value_in(ANGSTROM).unwrap(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn connection_records_name_operations_by_their_listed_numbers() {
+    // Identifiers that are not one to four still number the operations.
+    let listed = r#"
+loop_
+_space_group_symop.id
+_space_group_symop.operation_xyz
+7 x+1/2,-y+1/2,-z
+1 x,y,z
+5 -x,y+1/2,-z+1/2
+3 -x+1/2,-y,z+1/2
+"#;
+    let connections = struct_conn(&[
+        ("metalc1", ["1_555", "3_654"]),
+        ("metalc2", ["1_555", "2_654"]),
+    ]);
+    let interpretation = interpret_mmcif(&format!("{MMCIF}{listed}{connections}"));
+    let crystal = interpretation.provenance().crystal().expect("a crystal");
+    assert_eq!(operations(crystal)[1], "-x+1/2,-y,z+1/2");
+    // Operation 3 of the block is the crystal's second.
+    let links = symmetry_links(&interpretation);
+    let [(id, copies, distance)] = links.as_slice() else {
+        panic!("{links:?}");
+    };
+    assert_eq!(id, "metalc1");
+    assert_eq!(copies, &["1_555", "2_654"]);
+    let zinc = Point3::new(6.5, -2.5, -2.0);
+    let expected = (zinc - Point3::new(1.0, 2.0, 3.0)).norm();
+    assert!((distance - expected).abs() < 1e-9);
+    // The block numbers no operation 2.
+    let unresolved = interpretation
+        .report()
+        .issues()
+        .iter()
+        .filter_map(|issue| match issue {
+            StructureInterpretIssue::ConnectionUnresolved {
+                connection_id,
+                reason,
+                ..
+            } => Some((connection_id.as_deref(), reason.clone())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        unresolved,
+        [(
+            Some("metalc2"),
+            ConnectionResolutionReason::UnsupportedSymmetry {
+                symmetry: "2_654".to_owned()
+            }
+        )]
+    );
+}
+
+#[test]
+fn the_model_is_the_copy_of_the_identity_wherever_it_is_listed() {
+    let listed = r#"
+loop_
+_space_group_symop.id
+_space_group_symop.operation_xyz
+1 -x+1/2,-y,z+1/2
+2 x,y,z
+3 -x,y+1/2,-z+1/2
+4 x+1/2,-y+1/2,-z
+"#;
+    // A partner without a copy is the model, the block's operation 2; its
+    // operation 1 is the screw axis.
+    let connections = struct_conn(&[
+        ("metalc1", [".", "1_654"]),
+        ("metalc2", ["2_555", "1_555"]),
+        ("metalc3", ["2_555", "."]),
+    ]);
+    let interpretation = interpret_mmcif(&format!("{MMCIF}{listed}{connections}"));
+    let crystal = interpretation.provenance().crystal().expect("a crystal");
+    assert_eq!(crystal.space_group().identity_copy().to_string(), "2_555");
+    let links = symmetry_links(&interpretation);
+    let water = Point3::new(1.0, 2.0, 3.0);
+    let expected = [
+        ("metalc1", "1_654", Point3::new(6.5, -2.5, -2.0)),
+        ("metalc2", "1_555", Point3::new(-3.5, -2.5, 28.0)),
+    ];
+    assert_eq!(links.len(), expected.len(), "{links:?}");
+    for ((id, copies, distance), (expected_id, copy, zinc)) in links.iter().zip(expected) {
+        assert_eq!(id, expected_id);
+        assert_eq!(copies, &["2_555", copy]);
+        assert!((distance - (zinc - water).norm()).abs() < 1e-9, "{id}");
+    }
+    // Both partners of the third record are the model: it is coordination.
+    assert_eq!(interpretation.provenance().symmetry_links().len(), 2);
+    assert_eq!(interpretation.provenance().coordination().len(), 1);
+}
+
+#[test]
+fn listed_operations_decide_whether_the_cell_is_periodic() {
+    let screw = r#"
+loop_
+_space_group_symop.id
+_space_group_symop.operation_xyz
+1 x,y,z
+2 -x,y+1/2,-z
+"#;
+    let omitted = |interpretation: &StructureInterpretation| {
+        interpretation
+            .report()
+            .issues()
+            .iter()
+            .filter_map(|issue| match issue {
+                StructureInterpretIssue::CellOmitted { reason, .. } => Some(reason.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let unnamed = MMCIF.replace("_symmetry.space_group_name_H-M 'P 21 21 21'\n", "");
+    let triclinic = MMCIF.replace("'P 21 21 21'", "'P 1'");
+    assert_ne!(unnamed, MMCIF);
+    assert_ne!(triclinic, MMCIF);
+
+    // Without operations the coordinates are a whole cell.
+    for block in [&unnamed, &triclinic] {
+        let interpretation = interpret_mmcif(block);
+        assert!(interpretation.structure().cell().is_some());
+        assert!(omitted(&interpretation).is_empty());
+    }
+    // Under listed operations they are an asymmetric unit, whatever the
+    // name says.
+    for (block, issues) in [
+        (&unnamed, vec![]),
+        (
+            &triclinic,
+            vec![CrystalIssue::OperationsDifferFromName {
+                name: "P 1".to_owned(),
+            }],
+        ),
+    ] {
+        let interpretation = interpret_mmcif(&format!("{block}{screw}"));
+        assert!(interpretation.structure().cell().is_none());
+        assert_eq!(
+            omitted(&interpretation),
+            [CellOmissionReason::SymmetryOperations { operations: 2 }]
+        );
+        assert_eq!(crystal_issues(&interpretation), issues);
+        let crystal = interpretation.provenance().crystal().expect("a crystal");
+        assert_eq!(crystal.space_group().name(), Some("P 1 21 1"));
+    }
+    // The identity alone leaves the cell periodic.
+    let identity = "
+loop_
+_space_group_symop.id
+_space_group_symop.operation_xyz
+1 x,y,z
+";
+    let interpretation = interpret_mmcif(&format!("{triclinic}{identity}"));
+    assert!(interpretation.structure().cell().is_some());
+
+    // PDB format: `REMARK 290` beside the name `P 1`.
+    let (lengths, angles) = ORTHORHOMBIC;
+    let entry = [
+        remark_290(&["X,Y,Z", "-X,Y+1/2,-Z"]),
+        cryst1(lengths, angles, "P 1"),
+        atoms(),
+    ]
+    .concat();
+    let interpretation = interpret(&entry);
+    assert!(interpretation.structure().cell().is_none());
+    assert_eq!(
+        omitted(&interpretation),
+        [CellOmissionReason::SymmetryOperations { operations: 2 }]
+    );
+    let entry = [cryst1(lengths, angles, "P 1"), atoms()].concat();
+    assert!(interpret(&entry).structure().cell().is_some());
+}
+
 #[test]
 fn the_native_format_keeps_the_crystal_and_its_links() {
     let (lengths, angles) = ORTHORHOMBIC;

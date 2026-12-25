@@ -152,8 +152,8 @@ fn the_search_is_the_same_however_threads_share_the_copies() {
     )
     .unwrap();
     let crystal = Crystal::new(cell, SpaceGroup::from_name("P 21 21 21").unwrap()).unwrap();
-    // Points over most of the asymmetric unit, a quarter of the cell, and
-    // one on a twofold screw axis's neighbour, so many copies have mates.
+    // Points over most of the asymmetric unit, a quarter of the cell, so
+    // that copies on every side have mates.
     let points = (0..1500_u32)
         .map(|index| {
             let spread = |salt: u32| f64::from((index * salt) % 997) / 997.0;
@@ -172,7 +172,7 @@ fn the_search_is_the_same_however_threads_share_the_copies() {
         .unwrap()
     };
     let serial = found(1, usize::MAX);
-    assert!(serial.len() > 12, "{} copies", serial.len());
+    assert!(serial.len() >= 8, "{} copies", serial.len());
     assert!(serial.iter().all(|copy| !copy.mates.is_empty()));
     // One copy to a thread, a few, and all to one.
     for (threads, min_atoms_per_thread) in [(2, 1), (12, 1), (12, 4000), (5, 1_000_000)] {

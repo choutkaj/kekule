@@ -412,6 +412,7 @@ fn candidates(
     reach: [f64; 3],
 ) -> Result<Vec<SymmetryCopy>, CrystalError> {
     let mut candidates = Vec::new();
+    let itself = crystal.space_group().identity_copy();
     for (index, operation) in crystal.space_group().operations().iter().enumerate() {
         let rotation = operation.rotation();
         let shift = operation.translation();
@@ -453,18 +454,14 @@ fn candidates(
         // Whole numbers within the bound.
         #[allow(clippy::cast_possible_truncation)]
         let whole = |value: f64| value as i32;
-        // The cells that undo a whole-cell translation give the structure
-        // itself.
-        let itself = (operation.is_translation()
-            && operation.within_cell().translation_parts() == [0; 3])
-            .then(|| operation.whole_cells().map(|cell| -cell));
         for a in whole(ranges[0].0)..=whole(ranges[0].1) {
             for b in whole(ranges[1].0)..=whole(ranges[1].1) {
                 for c in whole(ranges[2].0)..=whole(ranges[2].1) {
-                    if itself == Some([a, b, c]) {
-                        continue;
+                    let copy = SymmetryCopy::new(index, [a, b, c]);
+                    // The structure itself is no copy of it.
+                    if copy != itself {
+                        candidates.push(copy);
                     }
-                    candidates.push(SymmetryCopy::new(index, [a, b, c]));
                 }
             }
         }

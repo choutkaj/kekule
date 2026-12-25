@@ -61,6 +61,9 @@ the main branch migrates by the table under "From the SampleSet API".
   its distance (`CrystalIssue::SymmetryLink`); it is never a bond. The
   native format stores the crystal and these links at the end of a
   provenance record, and edits carry them (`follow_edit`).
+- `CellOmissionReason::SymmetryOperations`: an entry whose listed symmetry
+  operations are more than the identity has no periodic cell, also when it
+  names no space group or names `P 1`. Its structure had the cell.
 - `bench.py crystal` checks space groups, links to symmetry mates and
   symmetry mates over PDB or mmCIF entries the caller supplies, and against
   stored counts of cctbx (`kbench.references.crystal`).
@@ -800,7 +803,6 @@ the main branch migrates by the table under "From the SampleSet API".
   "The partner is symmetry mate "2_655", which cannot be placed.", and the
   message of `StructureInterpretIssue::CellOmitted` begins "The unit cell
   at … is not the structure's periodic cell.".
-
 - The PDB writer leaves the charge columns of a neutral atom blank, as wwPDB
   files do. It wrote `0`, which stays only where a reader would otherwise
   charge the atom or report its charge as unstated.

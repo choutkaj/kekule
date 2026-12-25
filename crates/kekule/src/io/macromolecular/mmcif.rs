@@ -3,6 +3,7 @@ use crate::cif::{structure_error, MmcifBlock, MmcifCategory, MmcifDocument};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::poll;
+use crate::crystal::Crystal;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError, FormatErrorDetail};
 use crate::math::PeriodicCell;
 use crate::molecule::BondOrder;
@@ -18,7 +19,7 @@ use super::connections::{
     DeclaredOrder, LabelConnectionSelector, PartnerSpec,
 };
 use super::connectivity::{load_templates, ConnectivityCatalog};
-use super::crystal::{block_crystal, stated_copy};
+use super::crystal::{asymmetric_unit_operations, block_crystal, stated_copy, CopyNames};
 use super::sequences::read_polymer_entities;
 use super::structure_set::{interpret_conformations, interpret_models, no_coordinate_models};
 use super::types::{
@@ -211,7 +212,10 @@ fn mmcif_source(
     let conformations = conformations(block, &rows)?;
     let polymer_order = polymer_asym_order(block)?;
     poll(cancellation)?;
-    let connections = read_struct_conn(block)?;
+    // The crystal's issues follow the cell's, which its operations decide.
+    let mut crystal_issues = Vec::new();
+    let crystal = block_crystal(block, &mut crystal_issues)?;
+    let connections = read_struct_conn(block, &crystal.copies)?;
     poll(cancellation)?;
     let ids = component_ids(block, &rows)?;
     let templates = load_templates(connectivity, ids.iter().map(String::as_str))?;
@@ -219,8 +223,9 @@ fn mmcif_source(
     poll(cancellation)?;
     let catalog = ConnectivityCatalog::from_block(block, connectivity, templates)?;
     poll(cancellation)?;
-    let (cell, space_group) = read_cell(block, &mut report.issues)?;
-    let crystal = block_crystal(block, &mut report.issues)?;
+    let (cell, space_group) = read_cell(block, crystal.crystal.as_ref(), &mut report.issues)?;
+    report.issues.append(&mut crystal_issues);
+    let crystal = crystal.crystal;
     Ok(SourceContent {
         name: block.name().to_owned(),
         entity_definitions: entities.len(),
@@ -239,10 +244,12 @@ fn mmcif_source(
 }
 
 /// The periodic cell of the block's coordinates: `_cell` when it is a whole
-/// unit cell under [`stated_cell`]'s rule. Stated parameters that are not the
-/// cell are reported, not dropped, with the space group that made them so.
+/// unit cell under [`stated_cell`]'s rule and `crystal`, the block's, has
+/// no operation but the identity. Stated parameters that are not the cell
+/// are reported, not dropped, with the space group that made them so.
 fn read_cell(
     block: &MmcifBlock,
+    crystal: Option<&Crystal>,
     issues: &mut Vec<StructureInterpretIssue>,
 ) -> Result<(Option<PeriodicCell>, Option<String>), FormatError> {
     let Some(table) = block.category("_cell")? else {
@@ -301,7 +308,16 @@ fn read_cell(
         .map(|(name, _)| name.as_str())
         .collect::<Vec<_>>();
     match stated_cell(parameters, &names) {
-        Ok(Ok(cell)) => Ok((Some(cell), None)),
+        Ok(Ok(cell)) => match asymmetric_unit_operations(crystal) {
+            None => Ok((Some(cell), None)),
+            Some(operations) => {
+                issues.push(StructureInterpretIssue::CellOmitted {
+                    reason: CellOmissionReason::SymmetryOperations { operations },
+                    location,
+                });
+                Ok((None, None))
+            }
+        },
         Ok(Err(reason)) => {
             let mut space_group = None;
             if let CellOmissionReason::SpaceGroup { name } = &reason {
@@ -340,7 +356,10 @@ pub(super) fn polymer_asym_order(
     Ok(order)
 }
 
-fn read_struct_conn(block: &MmcifBlock) -> Result<Vec<ConnectionRecord>, FormatError> {
+fn read_struct_conn(
+    block: &MmcifBlock,
+    copies: &CopyNames,
+) -> Result<Vec<ConnectionRecord>, FormatError> {
     let Some(table) = block.category("_struct_conn")? else {
         return Ok(Vec::new());
     };
@@ -368,8 +387,8 @@ fn read_struct_conn(block: &MmcifBlock) -> Result<Vec<ConnectionRecord>, FormatE
                 .map_or(DeclaredOrder::Unstated, DeclaredOrder::Stated)
         };
         let partners = [
-            connection_partner(table, row, 1)?,
-            connection_partner(table, row, 2)?,
+            connection_partner(table, row, 1, copies)?,
+            connection_partner(table, row, 2, copies)?,
         ];
         records.push(ConnectionRecord::Bond(Box::new(DeclaredBond {
             connection_id: optional(table, row, "_struct_conn.id").map(str::to_owned),
@@ -427,10 +446,11 @@ fn connection_partner(
     table: &MmcifCategory<'_>,
     row: usize,
     partner: u8,
+    copies: &CopyNames,
 ) -> Result<PartnerSpec, FormatError> {
     let symmetry_tag = format!("_struct_conn.ptnr{partner}_symmetry");
     let symmetry = optional(table, row, &symmetry_tag);
-    let copy = match stated_copy(symmetry) {
+    let copy = match stated_copy(symmetry, copies) {
         None => None,
         Some(Ok(copy)) => Some(copy),
         Some(Err(())) => {

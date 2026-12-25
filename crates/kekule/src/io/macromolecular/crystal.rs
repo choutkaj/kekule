@@ -191,6 +191,9 @@ pub(super) struct StatedSymmetry {
     /// The symmetry operations the source lists, in the order that numbers
     /// them.
     pub(super) operations: Vec<String>,
+    /// The number the source gives each listed operation, when they are not
+    /// one to their count: connection records name operations by them.
+    pub(super) operation_numbers: Vec<usize>,
     /// The rows of the fractionalization matrix, per ångström, each with its
     /// part of the vector.
     pub(super) fractionalization: Option<[[f64; 4]; 3]>,
@@ -242,6 +245,10 @@ impl StatedSymmetry {
             // numbers; else the rows do.
             if listed.iter().all(|(id, _)| id.is_some()) {
                 listed.sort_by_key(|(id, _)| *id);
+                let numbers = listed.iter().filter_map(|(id, _)| *id);
+                if !numbers.clone().eq(1..=listed.len()) {
+                    stated.operation_numbers = numbers.collect();
+                }
             }
             stated.operations = listed.into_iter().map(|(_, text)| text).collect();
             break;
@@ -348,12 +355,72 @@ impl StatedSymmetry {
     }
 }
 
+/// A source's crystal, if it states one that can be read, and how its
+/// connection records name the crystal's copies.
+#[derive(Debug, Clone, Default)]
+pub(super) struct SourceCrystal {
+    pub(super) crystal: Option<Crystal>,
+    pub(super) copies: CopyNames,
+}
+
+/// How connection records name the copies of a source's crystal.
+#[derive(Debug, Clone, Default)]
+pub(super) struct CopyNames {
+    /// The number the source gives each operation of the crystal, in the
+    /// crystal's order; empty when they are one to their count.
+    numbers: Vec<usize>,
+    /// The copy that is the model itself; `None` for `1_555`.
+    model: Option<SymmetryCopy>,
+}
+
+impl CopyNames {
+    /// The model itself.
+    fn model(&self) -> SymmetryCopy {
+        self.model.unwrap_or(SymmetryCopy::new(0, [0; 3]))
+    }
+
+    /// The copy of the crystal that `stated` names by the source's
+    /// numbers, or `None` when the source lists no such operation.
+    fn copy(&self, stated: SymmetryCopy) -> Option<SymmetryCopy> {
+        if self.numbers.is_empty() {
+            return Some(stated);
+        }
+        let number = stated.operation() + 1;
+        let operation = self.numbers.iter().position(|&listed| listed == number)?;
+        Some(SymmetryCopy::new(operation, stated.translation()))
+    }
+}
+
 /// The crystal of stated cell lengths in ångström and angles in degrees
-/// with `stated`, or `None` when the source states no crystal that can be
-/// read; `issues` takes what was found on the way.
+/// with `stated`, if the source states one that can be read; `issues` takes
+/// what was found on the way.
 pub(super) fn stated_crystal(
     parameters: [Option<f64>; 6],
     stated: &StatedSymmetry,
+    issues: &mut Vec<StructureInterpretIssue>,
+) -> SourceCrystal {
+    let mut listed_is_read = false;
+    let crystal = read_crystal(parameters, stated, &mut listed_is_read, issues);
+    let copies = crystal.as_ref().map_or_else(CopyNames::default, |crystal| {
+        let model = crystal.space_group().identity_copy();
+        CopyNames {
+            numbers: if listed_is_read {
+                stated.operation_numbers.clone()
+            } else {
+                Vec::new()
+            },
+            model: (model != SymmetryCopy::new(0, [0; 3])).then_some(model),
+        }
+    });
+    SourceCrystal { crystal, copies }
+}
+
+/// [`stated_crystal`]'s crystal; `listed_is_read` is set when its
+/// operations are the ones the source lists.
+fn read_crystal(
+    parameters: [Option<f64>; 6],
+    stated: &StatedSymmetry,
+    listed_is_read: &mut bool,
     issues: &mut Vec<StructureInterpretIssue>,
 ) -> Option<Crystal> {
     let mut issue = |issue: CrystalIssue| issues.push(StructureInterpretIssue::Crystal(issue));
@@ -408,9 +475,13 @@ pub(super) fn stated_crystal(
             if !agrees {
                 issue(CrystalIssue::OperationsDifferFromName { name: name.clone() });
             }
+            *listed_is_read = true;
             listed
         }
-        (Some(listed), None) => listed,
+        (Some(listed), None) => {
+            *listed_is_read = true;
+            listed
+        }
         (None, Some((name, _, Some(on_hexagonal)))) => {
             issue(CrystalIssue::HexagonalAxes { name: name.clone() });
             on_hexagonal
@@ -550,27 +621,43 @@ fn placed_cell(
         .map_or(Fractionalization::Inconsistent, Fractionalization::Stated)
 }
 
-/// The copy a connection record states for a partner; `None` for the model
-/// itself, stated or not, and `Some(Err)` for text that is no copy.
-pub(super) fn stated_copy(symmetry: Option<&str>) -> Option<Result<SymmetryCopy, ()>> {
+/// The copy a connection record states for a partner, of the crystal whose
+/// copies `names` name; `None` for the model itself, stated or not, and
+/// `Some(Err)` for text that is no copy or names an operation the source
+/// does not list.
+pub(super) fn stated_copy(
+    symmetry: Option<&str>,
+    names: &CopyNames,
+) -> Option<Result<SymmetryCopy, ()>> {
     let symmetry = symmetry?.trim();
     if symmetry.is_empty() {
         return None;
     }
-    match symmetry.parse::<SymmetryCopy>() {
-        Ok(copy) if copy == SymmetryCopy::new(0, [0; 3]) => None,
-        Ok(copy) => Some(Ok(copy)),
-        Err(_) => Some(Err(())),
+    match symmetry
+        .parse::<SymmetryCopy>()
+        .ok()
+        .map(|copy| names.copy(copy))
+    {
+        Some(Some(copy)) if copy == names.model() => None,
+        Some(Some(copy)) => Some(Ok(copy)),
+        Some(None) | None => Some(Err(())),
     }
+}
+
+/// The number of operations of `crystal` when coordinates under it are an
+/// asymmetric unit, which is no periodic cell: every space group but P 1.
+pub(super) fn asymmetric_unit_operations(crystal: Option<&Crystal>) -> Option<usize> {
+    let operations = crystal?.space_group().operations().len();
+    (operations > 1).then_some(operations)
 }
 
 /// The crystal an mmCIF block states; `issues` takes what reading it found.
 pub(super) fn block_crystal(
     block: &MmcifBlock,
     issues: &mut Vec<StructureInterpretIssue>,
-) -> Result<Option<Crystal>, FormatError> {
+) -> Result<SourceCrystal, FormatError> {
     let Some(table) = block.category("_cell")? else {
-        return Ok(None);
+        return Ok(SourceCrystal::default());
     };
     let parameters = [
         "_cell.length_a",
@@ -597,8 +684,10 @@ pub(super) fn block_crystal(
 pub(super) fn document_crystal(
     document: &PdbDocument,
     issues: &mut Vec<StructureInterpretIssue>,
-) -> Option<Crystal> {
-    let record = document.cryst1()?;
+) -> SourceCrystal {
+    let Some(record) = document.cryst1() else {
+        return SourceCrystal::default();
+    };
     let [a, b, c] = record.lengths();
     let [alpha, beta, gamma] = record.angles();
     stated_crystal(
@@ -631,8 +720,10 @@ impl SymmetryLink {
         self.atoms
     }
 
-    /// The copy of the crystal each partner is in; the model itself is
-    /// `1_555`.
+    /// The copy of the crystal each partner is in, numbered by the
+    /// crystal's operations. The model itself is
+    /// [the identity's copy](crate::crystal::SpaceGroup::identity_copy),
+    /// `1_555` in every entry of the archive.
     pub const fn copies(&self) -> [SymmetryCopy; 2] {
         self.copies
     }
@@ -676,7 +767,9 @@ pub(super) fn resolve_symmetry_link(
     rows: [&AtomRow; 2],
     report: &mut StructureInterpretationReport,
 ) -> Option<DeclaredSymmetryLink> {
-    let model = SymmetryCopy::new(0, [0; 3]);
+    let model = crystal.map_or(SymmetryCopy::new(0, [0; 3]), |crystal| {
+        crystal.space_group().identity_copy()
+    });
     let placed = |partner: usize| {
         crystal?
             .image(

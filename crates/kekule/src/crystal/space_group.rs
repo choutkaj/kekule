@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
-use super::{CrystalError, SymmetryOperation};
+use super::{CrystalError, SymmetryCopy, SymmetryOperation};
 
 /// The settings of the 230 space groups; `tools/space-groups` generates the
 /// table and records where it comes from.
@@ -208,6 +208,23 @@ impl SpaceGroup {
             tabulated,
             operations: operations.into(),
         })
+    }
+
+    /// The copy that leaves a structure where it is: the identity among the
+    /// operations, with the whole cells that undo a translation it is
+    /// listed with. It is `1_555` for every tabulated setting; a list given
+    /// to [`SpaceGroup::from_operations`] may have the identity elsewhere.
+    pub fn identity_copy(&self) -> SymmetryCopy {
+        self.operations
+            .iter()
+            .enumerate()
+            .find(|(_, operation)| {
+                operation.is_translation() && operation.within_cell().translation_parts() == [0; 3]
+            })
+            .map(|(index, operation)| {
+                SymmetryCopy::new(index, operation.whole_cells().map(|cells| -cells))
+            })
+            .expect("a space group has the identity")
     }
 
     /// The group's number in International Tables A, 1 to 230; `None` when

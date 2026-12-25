@@ -270,6 +270,43 @@ fn operations_that_are_a_group_are_a_space_group() {
 }
 
 #[test]
+fn the_identity_may_be_listed_anywhere() {
+    let named = SpaceGroup::from_name("P 1 21 1").unwrap();
+    assert_eq!(named.identity_copy(), SymmetryCopy::new(0, [0; 3]));
+    // Listed second, and a cell along a away.
+    let listed = SpaceGroup::from_operations(["-x,y+1/2,-z", "x+1,y,z"].map(operation)).unwrap();
+    assert_eq!(listed.number(), Some(4));
+    assert_eq!(listed.identity_copy().to_string(), "2_455");
+
+    // The structure itself is no mate of it, and the mates are the same
+    // atoms at the same places under other names.
+    let structure = small_model();
+    let lattice = cell([10.0, 12.0, 14.0], [90.0, 105.0, 90.0]);
+    let distance = Quantity::new(6.0, ANGSTROM);
+    let search = |group: SpaceGroup| {
+        let crystal = Crystal::new(lattice, group).unwrap();
+        let mates = symmetry_mates(&structure, &crystal, distance).unwrap();
+        let mut places = mates
+            .mates()
+            .map(|mate| {
+                let point = mate.position().value_in(ANGSTROM).unwrap();
+                (
+                    mate.atom().index(),
+                    [point.x, point.y, point.z].map(|value| (value * 1e6).round() as i64),
+                )
+            })
+            .collect::<Vec<_>>();
+        places.sort_unstable();
+        (places, mates.copies().to_vec())
+    };
+    let (expected, _) = search(named);
+    let (found, copies) = search(listed.clone());
+    assert!(!expected.is_empty());
+    assert_eq!(found, expected);
+    assert!(!copies.contains(&listed.identity_copy()));
+}
+
+#[test]
 fn copies_read_the_notations_of_both_formats() {
     let copy = |text: &str| text.parse::<SymmetryCopy>().unwrap();
     assert_eq!(copy("1_555"), SymmetryCopy::new(0, [0, 0, 0]));
