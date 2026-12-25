@@ -109,9 +109,9 @@ pub fn parse_reader(
 /// use kekule::pdb;
 ///
 /// let text = "\
-/// HETATM    1  O   HOH A   1       0.000   0.000   0.000  1.00  0.00           O0
-/// HETATM    2  H1  HOH A   1       0.960   0.000   0.000  1.00  0.00           H0
-/// HETATM    3  H2  HOH A   1      -0.240   0.930   0.000  1.00  0.00           H0
+/// HETATM    1  O   HOH A   1       0.000   0.000   0.000  1.00  0.00           O
+/// HETATM    2  H1  HOH A   1       0.960   0.000   0.000  1.00  0.00           H
+/// HETATM    3  H2  HOH A   1      -0.240   0.930   0.000  1.00  0.00           H
 /// END
 /// ";
 /// let structure = pdb::parse_str(text, Default::default())?

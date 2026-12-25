@@ -231,7 +231,7 @@ END
         issues,
         [
             format!(r#"Alternate location "B" of {residue} lacks atom "HD2". It is not read."#),
-            r#"Author residue "1" of chain "A" in model "1" is read at alternate location "A" without atom "H1". No alternate location has them all."#.to_owned(),
+            r#"Author residue "1" of chain "A" in model "1" is read at alternate location "A" without atom "H1"."#.to_owned(),
             format!(
                 r#"Alternate location "B" of atom "CE" at line 9 is not read. The atom is in {residue}."#
             ),

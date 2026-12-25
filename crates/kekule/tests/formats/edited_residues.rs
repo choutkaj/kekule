@@ -33,6 +33,61 @@ ATOM   4615  O   UNK A 753     -37.851  -2.688  18.503  1.00 30.00           O
 ATOM   4616  CB  UNK A 753     -37.194  -1.206  15.586  1.00 20.00           C
 ";
 
+/// Selenomethionine 15 of chains A and B of PDB entry 3S6E at alternate
+/// location A, with its neighbours in the sequence the chains share.
+const COPIES: &str = "\
+data_3S6E
+loop_
+_entity.id
+_entity.type
+1 polymer
+loop_
+_entity_poly_seq.entity_id
+_entity_poly_seq.num
+_entity_poly_seq.mon_id
+1 14 ASN
+1 15 MSE
+1 16 PHE
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_entity_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.pdbx_formal_charge
+_atom_site.auth_seq_id
+_atom_site.auth_comp_id
+_atom_site.auth_asym_id
+_atom_site.auth_atom_id
+_atom_site.pdbx_PDB_model_num
+HETATM 106 N N . MSE A 1 15 ? 25.354 23.726 11.836 1.00 7.46 ? 431 MSE A N 1
+HETATM 107 C CA A MSE A 1 15 ? 24.273 24.499 12.474 0.80 7.48 ? 431 MSE A CA 1
+HETATM 109 C C . MSE A 1 15 ? 23.639 25.531 11.547 1.00 8.53 ? 431 MSE A C 1
+HETATM 110 O O . MSE A 1 15 ? 22.605 26.111 11.883 1.00 9.61 ? 431 MSE A O 1
+HETATM 111 C CB A MSE A 1 15 ? 24.782 25.198 13.739 0.80 7.43 ? 431 MSE A CB 1
+HETATM 113 C CG A MSE A 1 15 ? 25.116 24.219 14.829 0.80 8.61 ? 431 MSE A CG 1
+HETATM 115 SE SE A MSE A 1 15 ? 23.532 23.475 15.700 0.60 10.42 ? 431 MSE A SE 1
+HETATM 117 C CE A MSE A 1 15 ? 22.943 25.017 16.638 0.80 12.87 ? 431 MSE A CE 1
+HETATM 1104 N N . MSE B 1 15 ? 4.141 23.826 14.335 1.00 8.39 ? 431 MSE B N 1
+HETATM 1105 C CA A MSE B 1 15 ? 4.347 22.837 13.298 0.50 9.30 ? 431 MSE B CA 1
+HETATM 1107 C C . MSE B 1 15 ? 5.369 21.764 13.704 1.00 9.98 ? 431 MSE B C 1
+HETATM 1108 O O . MSE B 1 15 ? 5.461 20.739 13.027 1.00 11.76 ? 431 MSE B O 1
+HETATM 1109 C CB A MSE B 1 15 ? 4.828 23.511 11.982 0.50 9.41 ? 431 MSE B CB 1
+HETATM 1111 C CG A MSE B 1 15 ? 3.736 24.328 11.220 0.50 10.91 ? 431 MSE B CG 1
+HETATM 1113 SE SE A MSE B 1 15 ? 2.408 23.208 10.274 0.38 14.62 ? 431 MSE B SE 1
+HETATM 1115 C CE A MSE B 1 15 ? 3.503 22.480 8.905 0.50 15.08 ? 431 MSE B CE 1
+";
+
 fn read_pdb(text: &str) -> StructureInterpretation {
     pdb::parse_str(text, Default::default())
         .unwrap()
@@ -264,7 +319,7 @@ fn an_inserted_residue_keeps_its_place_when_its_neighbour_is_deleted() {
     assert_eq!(order.collect::<Vec<_>>(), ["SER", "ALA", "GLY", "UNK"]);
 }
 
-/// 1EMA with residue `author` renamed to methionine, its selenium a sulfur
+/// `source` with its first residue `author` renamed to methionine, its selenium a sulfur
 /// `SD`, as published with its provenance.
 fn methionine(
     source: &StructureInterpretation,
@@ -359,45 +414,17 @@ fn a_renamed_residue_changes_its_labels_and_its_monomer() {
 
 #[test]
 fn a_monomer_renamed_in_one_of_two_chains_keeps_the_other_as_an_alternative() {
-    // Two chains of one entity, each two atoms of a selenomethionine after a
-    // glycine.
-    let mut text = String::from(
-        "data_copies\nloop_\n_entity.id\n_entity.type\n1 polymer\n\
-         loop_\n_entity_poly_seq.entity_id\n_entity_poly_seq.num\n_entity_poly_seq.mon_id\n\
-         1 1 GLY\n1 2 MSE\nloop_\n_atom_site.group_PDB\n_atom_site.id\n\
-         _atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
-         _atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.label_seq_id\n\
-         _atom_site.auth_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n",
-    );
-    let mut serial = 0;
-    for (chain, y) in [("A", 0.0), ("B", 30.0)] {
-        for (element, name, component, number, x) in [
-            ("C", "CA", "GLY", 1, 0.0),
-            ("C", "CA", "MSE", 2, 3.8),
-            ("C", "CB", "MSE", 2, 5.3),
-        ] {
-            serial += 1;
-            text += &format!(
-                "ATOM {serial} {element} {name} {component} {chain} 1 {number} {number} {x} {y} 0\n"
-            );
-        }
-    }
-    let source = read_mmcif(&text);
-    let mut editor = source.structure().to_editor();
-    let first = residue(&editor, "2");
-    editor.set_residue_name(first, "MET").unwrap();
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
-    let followed =
-        source
-            .provenance()
-            .follow_edit(source.topology(), edited.topology(), &correspondence);
+    let source = read_mmcif(COPIES);
+    let (edited, followed) = methionine(&source, "431");
     let monomer = &followed.polymer_entities()[0].monomers()[1];
     assert_eq!(monomer.component_id(), "MET");
     assert_eq!(monomer.alternatives(), ["MSE"]);
 
     let (written, _) = mmcif::write(
         [MmcifBlockSource::structure(&edited).with_provenance(std::slice::from_ref(&followed))],
-        MmcifWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit),
+        MmcifWriteOptions::default()
+            .with_implicit_hydrogens(UnrepresentablePolicy::Omit)
+            .with_chemistry(UnrepresentablePolicy::Omit),
     )
     .unwrap();
     let read = read_mmcif(&written);

@@ -417,23 +417,22 @@ impl TopologyEditor {
     /// `Inferred` before the bond that closes the gap.
     ///
     /// ```
-    /// use kekule::molecule::{Atom, BondOrder, Element};
-    /// use kekule::topology::{AtomSiteMetadata, edit::TopologyEditor};
+    /// use kekule::smiles;
+    /// use kekule::topology::{AtomSiteMetadata, Topology, edit::TopologyEditor};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut editor = TopologyEditor::new();
+    /// let molecule = smiles::to_molecules("CCC")?.pop().unwrap();
+    /// let topology = Topology::from_molecule(molecule)?;
+    /// let atoms = topology.atom_ids().to_vec();
+    /// let mut editor = TopologyEditor::from_topology(topology);
     /// let chain = editor.add_chain("A", None)?;
-    /// let mut place = |editor: &mut TopologyEditor, residue| {
-    ///     let atom = editor.add_atom(Atom::new(Element::from_symbol("C").unwrap()))?;
-    ///     editor.add_atom_site(residue, atom, AtomSiteMetadata::default())?;
-    ///     Ok::<_, kekule::topology::edit::TopologyEditError>(atom)
-    /// };
     /// let first = editor.add_residue(chain, "ALA", Some(1), None, None)?;
-    /// place(&mut editor, first)?;
     /// let last = editor.add_residue(chain, "GLY", Some(4), None, None)?;
-    /// place(&mut editor, last)?;
     /// let cap = editor.add_residue_after(first, "NME", None, None, None)?;
-    /// place(&mut editor, cap)?;
+    /// for (residue, atom) in [first, cap, last].into_iter().zip(atoms) {
+    ///     let atom = editor.atom_handle(atom).unwrap();
+    ///     editor.add_atom_site(residue, atom, AtomSiteMetadata::default())?;
+    /// }
     ///
     /// let topology = editor.finish()?;
     /// let names = topology.residues().map(|residue| residue.name().to_owned());
@@ -801,13 +800,17 @@ impl TopologyEditor {
     ///
     /// ```
     /// use kekule::molecule::{Atom, Element};
-    /// use kekule::topology::{AtomSiteMetadata, edit::TopologyEditor};
+    /// use kekule::smiles;
+    /// use kekule::topology::{AtomSiteMetadata, Topology, edit::TopologyEditor};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut editor = TopologyEditor::new();
+    /// let molecule = smiles::to_molecules("[SeH2]")?.pop().unwrap();
+    /// let topology = Topology::from_molecule(molecule)?;
+    /// let atom = topology.atom_ids()[0];
+    /// let mut editor = TopologyEditor::from_topology(topology);
+    /// let atom = editor.atom_handle(atom).unwrap();
     /// let chain = editor.add_chain("A", None)?;
     /// let residue = editor.add_residue(chain, "MSE", Some(1), None, None)?;
-    /// let atom = editor.add_atom(Atom::new(Element::from_symbol("Se").unwrap()))?;
     /// let named = |name: &str| AtomSiteMetadata::default().with_label_atom_id(Some(name.into()));
     /// let site = editor.add_atom_site(residue, atom, named("SE"))?;
     ///

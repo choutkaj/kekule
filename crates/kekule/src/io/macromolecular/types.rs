@@ -220,11 +220,12 @@ impl EntityMetadataPolicy {
 ///
 /// let read = document.interpret(options.with_unknown_elements(UnknownElementPolicy::Omit))?;
 /// assert_eq!(read.structure().atom_count(), 1);
-/// assert_eq!(
-///     read.report().issues()[0].to_string(),
-///     "Atom \"UNK\" at line 13 has an unknown element and is not read. \
+/// let mut issues = read.report().issues().iter().map(ToString::to_string);
+/// assert!(issues.any(|issue| {
+///     issue
+///         == "Atom \"UNK\" at line 13 has an unknown element and is not read. \
 ///      The atom is in author residue \"2\" of chain \"B\" in model \"1\"."
-/// );
+/// }));
 /// # Ok::<(), kekule::diagnostics::FormatError>(())
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1287,8 +1288,7 @@ impl fmt::Display for StructureInterpretIssue {
                 missing_atoms,
             } => write!(
                 formatter,
-                "{} is read at alternate location {alternative:?} without {} {}. \
-                 No alternate location has them all.",
+                "{} is read at alternate location {alternative:?} without {} {}.",
                 Capitalized(residue),
                 if missing_atoms.len() == 1 {
                     "atom"

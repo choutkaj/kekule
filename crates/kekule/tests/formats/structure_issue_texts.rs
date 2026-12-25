@@ -136,7 +136,7 @@ fn issues_read_as_sentences() {
                 alternative: "B".into(),
                 missing_atoms: names(&["CD", "NE"]),
             },
-            r#"Residue 12 of chain "A" in model "1" is read at alternate location "B" without atoms "CD" and "NE". No alternate location has them all."#,
+            r#"Residue 12 of chain "A" in model "1" is read at alternate location "B" without atoms "CD" and "NE"."#,
         ),
         (
             Issue::UnknownElementOmitted {
