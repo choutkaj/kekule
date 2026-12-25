@@ -5,7 +5,8 @@
 //! 2021 Greg Landrum, and `Fragment.cpp`, Copyright (C) 2018-2021 Susan H.
 //! Leung and other RDKit contributors); BSD 3-Clause, see LICENSE-RDKit.
 //! RDKit's pattern for pyridine has localized bonds and matches nothing; the
-//! one here has aromatic bonds.
+//! one here has aromatic bonds. That for dimethyl sulfoxide also matches the
+//! form with separated charges, which normalization writes.
 use std::sync::OnceLock;
 
 use super::error::StandardizationError;
@@ -77,7 +78,7 @@ const KNOWN: [(&str, &str); 61] = [
         "[#6]-[#6](-[#6])-[#8]-[#6](-[#6])-[#6]",
     ),
     ("dimethyl formamide", "[#6]-[#7](-[#6])-[#6]=[#8]"),
-    ("dimethyl sulfoxide", "[#6]-[S](-[#6])=[#8]"),
+    ("dimethyl sulfoxide", "[#6]-[S](-[#6])-,=[#8]"),
     ("ethanol", "[#8]-[#6]-[#6]"),
     ("ethyl acetate", "[#6]-[#6]-[#8]-[#6](-[#6])=[#8]"),
     ("formic acid", "[#8]-[#6]=[#8]"),

@@ -75,7 +75,7 @@ keep the largest fragment, neutralize, normalize, reionize.
 | Reionize | Charges bare Li, Na, K, Mg, Ca and Cl, then moves protons from the strongest acid to the weakest base over 33 acid and base pairs |
 | Remove salts and solvents | 61 counterions and solvents; never the last component |
 | Keep the largest fragment | Most atoms, then greatest weight, then least canonical SMILES |
-| Neutralize | Adds and removes hydrogens; anions that balance a quaternary cation stay unless `with_neutralize_all(true)` |
+| Neutralize | Adds and removes hydrogens; anions that balance a quaternary cation stay unless `with_neutralize_all(true)`, and so do cations without a hydrogen |
 
 Differences from RDKit, all intended:
 
@@ -86,6 +86,9 @@ Differences from RDKit, all intended:
   neutralizes them all, which moves the total charge away from zero.
 - Pyridine is recognized as a solvent. RDKit's pattern for it has localized
   bonds and matches nothing.
+- Dimethyl sulfoxide is removed as a solvent also after normalization has
+  written it `C[S+](C)[O-]`. RDKit then misses it and may keep it as the largest
+  fragment.
 - Metals are not disconnected from organic ligands. RDKit's `Cleanup` does so
   first.
 - An isotope-labelled hydrogen is removed only when no ordinary one is left,
