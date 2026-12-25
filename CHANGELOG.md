@@ -23,6 +23,24 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- mmCIF and PDB interpretation reads a residue whose every alternate location
+  lacks atoms, such as lysine 1 of 2VB1, from the alternative that lacks the
+  fewest heavy atoms and the unlabelled atoms.
+  `StructureInterpretIssue::AlternateLocationAtomsMissing` and
+  `AltLocDecision::missing_atoms` name what it lacks. An exact label selects
+  such an alternative too.
+- `UnknownElementPolicy::Omit`, set by `with_unknown_elements` on
+  `StructureInterpretOptions` and `StructureSetInterpretOptions`, leaves out
+  atoms of element `X`, such as the `UNX` of 5PTI, and reports each as
+  `StructureInterpretIssue::UnknownElementOmitted`. They fail by default.
+- `TopologyEditor::add_residue_before` and `add_residue_after` insert a
+  residue in chain order, and `set_residue_name` renames one with its component
+  identifiers. `StructureEditor` has all three.
+  `StructureProvenance::follow_edit` renames the monomer of a renamed residue
+  and gives polymer entities the chains and residues of the edited structure.
+- `StructureEditor::set_components` names added hydrogens by the templates of a
+  supplied `ComponentLibrary`, such as `ComponentDictionary::library` loads.
+- The bundled component library has the chain caps `ACE` and `NME`.
 - `bond_orders` reads bond orders, formal charges and hydrogen counts from
   coordinates, with hydrogens present, partly present or absent.
   `infer_bond_orders` returns a `BondOrderAssignment` without changing the
@@ -732,6 +750,9 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- The PDB writer leaves the charge columns of a neutral atom blank, as wwPDB
+  files do. It wrote `0`, which stays only where a reader would otherwise
+  charge the atom or report its charge as unstated.
 - **Breaking:** Seven types have names that say what they are:
 
   | Before | Now |
@@ -1459,6 +1480,13 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- The mmCIF and PDB writers write the metal donors of clusters without a
+  template, such as the sulfides of 3U7Q's iron-molybdenum cofactor. Readers
+  fix them at no hydrogens, and the writers refused the count.
+- The mmCIF writer writes B factors without the noise of their unit
+  conversion: `13.77`, not `13.769999999999998`.
+- The mmCIF writer lists every component that the chains of one entity have at
+  a place of its sequence in `_entity_poly_seq`, not only the first chain's.
 - A bond to another residue on an atom whose template leaves it no hydrogen
   to give no longer gives the atom an impossible valence, for templates of
   the caller's library as well: a carbon opens its double or triple bond, so

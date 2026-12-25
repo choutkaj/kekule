@@ -38,6 +38,7 @@ pub use macromolecular::{
     SourceResiduePosition, SourcedStructure, SourcedStructureSet, StructureInterpretIssue,
     StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
     StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation,
+    UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};

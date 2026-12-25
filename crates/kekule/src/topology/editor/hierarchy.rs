@@ -114,6 +114,11 @@ pub(super) struct EditHierarchy {
     // The atoms of residues whose membership changed; other source residues
     // keep their source atoms, read through `residue_atom_list`.
     pub(super) residue_atoms: DenseMap<EditResidueId, BTreeSet<EditAtomId>>,
+    // The residues of each chain that holds one added before or after another,
+    // in chain order; other chains keep handle order.
+    chain_orders: BTreeMap<EditChainId, Vec<EditResidueId>>,
+    // The residues added before or after another.
+    placed_residues: BTreeSet<EditResidueId>,
 }
 
 impl EditHierarchy {
@@ -125,6 +130,8 @@ impl EditHierarchy {
         self.added_atom_sites.clear();
         self.cleared = true;
         self.residue_atoms.clear();
+        self.chain_orders.clear();
+        self.placed_residues.clear();
     }
 }
 
@@ -174,6 +181,26 @@ impl<'a> SourceHierarchy<'a> {
             slot: index,
         }
     }
+}
+
+/// Where publication puts the residues added before or after another, all
+/// of which `moved` holds: by the residue of handle order they stand next to,
+/// each list in chain order.
+#[derive(Debug, Default)]
+pub(super) struct ResiduePlaces {
+    pub(super) before: BTreeMap<EditResidueId, Vec<EditResidueId>>,
+    pub(super) after: BTreeMap<EditResidueId, Vec<EditResidueId>>,
+    pub(super) moved: BTreeSet<EditResidueId>,
+}
+
+/// The added atoms publication moves, as `(anchor, moved)` slot pairs, each
+/// list sorted by anchor and in published order within one.
+#[derive(Debug, Default)]
+pub(super) struct AtomPlaces {
+    /// Atoms that stand before their anchor.
+    pub(super) before: Vec<(usize, usize)>,
+    /// Atoms that follow their anchor.
+    pub(super) after: Vec<(usize, usize)>,
 }
 
 impl TopologyEditor {
@@ -336,6 +363,8 @@ impl TopologyEditor {
     }
     /// Appends a residue to `chain`. `name` also becomes the label component ID;
     /// the class is inferred at publication unless assigned.
+    /// [`Self::add_residue_before`] and [`Self::add_residue_after`] put one
+    /// between others.
     ///
     /// # Errors
     ///
@@ -358,6 +387,94 @@ impl TopologyEditor {
             )),
         )
     }
+    /// Adds a residue to the chain of `next`, just before it. Otherwise as
+    /// [`Self::add_residue`].
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidResidue`] when `next` is deleted or foreign.
+    pub fn add_residue_before(
+        &mut self,
+        next: EditResidueId,
+        name: impl Into<String>,
+        label_seq: Option<i32>,
+        author_seq: Option<String>,
+        insertion: Option<String>,
+    ) -> Result<EditResidueId, TopologyEditError> {
+        let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
+        self.insert_residue_beside(next, 0, labels)
+    }
+    /// Adds a residue to the chain of `previous`, just after it. Otherwise as
+    /// [`Self::add_residue`].
+    ///
+    /// The published chain lists the residue there, and the atoms added to it
+    /// follow those of the residue before it, so a writer puts a cap or a
+    /// rebuilt residue where the chain has it. A cap is no monomer of the
+    /// sequence: give it an author number but no `label_seq`, and its atom
+    /// sites no label chain ID, so that the two caps of a gap of one residue
+    /// stay apart in mmCIF. Readers fix the hydrogens of an atom beside a gap,
+    /// so set its [`ImplicitHydrogens`](crate::molecule::ImplicitHydrogens) to
+    /// `Inferred` before the bond that closes the gap.
+    ///
+    /// ```
+    /// use kekule::smiles;
+    /// use kekule::topology::{AtomSiteMetadata, Topology, edit::TopologyEditor};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let molecule = smiles::to_molecules("CCC")?.pop().unwrap();
+    /// let topology = Topology::from_molecule(molecule)?;
+    /// let atoms = topology.atom_ids().to_vec();
+    /// let mut editor = TopologyEditor::from_topology(topology);
+    /// let chain = editor.add_chain("A", None)?;
+    /// let first = editor.add_residue(chain, "ALA", Some(1), None, None)?;
+    /// let last = editor.add_residue(chain, "GLY", Some(4), None, None)?;
+    /// let cap = editor.add_residue_after(first, "NME", None, None, None)?;
+    /// for (residue, atom) in [first, cap, last].into_iter().zip(atoms) {
+    ///     let atom = editor.atom_handle(atom).unwrap();
+    ///     editor.add_atom_site(residue, atom, AtomSiteMetadata::default())?;
+    /// }
+    ///
+    /// let topology = editor.finish()?;
+    /// let names = topology.residues().map(|residue| residue.name().to_owned());
+    /// assert_eq!(names.collect::<Vec<_>>(), ["ALA", "NME", "GLY"]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidResidue`] when `previous` is deleted or
+    /// foreign.
+    pub fn add_residue_after(
+        &mut self,
+        previous: EditResidueId,
+        name: impl Into<String>,
+        label_seq: Option<i32>,
+        author_seq: Option<String>,
+        insertion: Option<String>,
+    ) -> Result<EditResidueId, TopologyEditError> {
+        let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
+        self.insert_residue_beside(previous, 1, labels)
+    }
+    /// Adds a residue `offset` places after `anchor` in its chain.
+    fn insert_residue_beside(
+        &mut self,
+        anchor: EditResidueId,
+        offset: usize,
+        labels: ResidueLabels,
+    ) -> Result<EditResidueId, TopologyEditError> {
+        let chain = self.require_residue(anchor)?.chain;
+        let mut order = self.chain_residues(chain);
+        let position = order
+            .iter()
+            .position(|&residue| residue == anchor)
+            .expect("a chain lists its residues");
+        let id = self.insert_residue(chain, SharedRow::new(labels))?;
+        order.insert(position + offset, id);
+        self.hierarchy.chain_orders.insert(chain, order);
+        self.hierarchy.placed_residues.insert(id);
+        Ok(id)
+    }
     /// [`Self::add_residue`] with its labels as a shared row.
     pub(super) fn insert_residue(
         &mut self,
@@ -378,6 +495,9 @@ impl TopologyEditor {
             },
         );
         self.hierarchy.residue_atoms.insert(id, BTreeSet::new());
+        if let Some(order) = self.hierarchy.chain_orders.get_mut(&chain) {
+            order.push(id);
+        }
         self.properties.residues_mut().resize_missing(slot + 1);
         self.changed();
         Ok(id)
@@ -471,47 +591,130 @@ impl TopologyEditor {
             residues: self.hierarchy.residues.block(),
         }
     }
-    /// The added atoms publication moves, as `(anchor, follower)` slot
-    /// pairs sorted by anchor, then follower. Publication order is handle
-    /// order, which is slot order, except that an added atom placed in a
-    /// residue that holds atoms before it follows the last of them, in
-    /// creation order, so the residue stays contiguous. The anchor is the
-    /// residue's last source atom, or else its first added atom. Only
-    /// publication reorders; the editor's own per-atom APIs keep handle
-    /// order. This costs what the added sites and their residues hold.
-    pub(super) fn residue_followers(&self) -> Vec<(usize, usize)> {
-        let block = self.atoms.block();
-        let slot = |atom| self.atom_location(atom).expect("live site atom").slot;
-        let mut anchors = BTreeMap::<EditResidueId, usize>::new();
-        let mut followers = Vec::new();
-        for (&atom, &site) in self.hierarchy.added_atom_sites.iter() {
-            let residue = self.require_atom_site(site).expect("live site").residue;
-            let follower = slot(atom);
-            match anchors.entry(residue) {
-                std::collections::btree_map::Entry::Occupied(anchor) => {
-                    followers.push((*anchor.get(), follower));
-                }
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    // Residue atoms are in handle order, source atoms first.
-                    let last_source = self
-                        .residue_atom_list(residue)
-                        .into_iter()
-                        .rfind(|&atom| block.source(atom).is_some());
-                    match last_source {
-                        Some(anchor) => {
-                            let anchor = slot(anchor);
-                            entry.insert(anchor);
-                            followers.push((anchor, follower));
-                        }
-                        None => {
-                            entry.insert(follower);
-                        }
+    /// Where publication puts the residues added before or after another.
+    /// Publication order is handle order except for those.
+    pub(super) fn residue_places(&self) -> ResiduePlaces {
+        let mut places = ResiduePlaces::default();
+        for order in self.hierarchy.chain_orders.values() {
+            let placed = |residue: &EditResidueId| self.hierarchy.placed_residues.contains(residue);
+            // With no other residue left in the chain, the first added one
+            // keeps its place in handle order.
+            let first = order.iter().copied().min();
+            let kept = |residue: &EditResidueId| {
+                !placed(residue) || (order.iter().all(placed) && Some(*residue) == first)
+            };
+            let mut host = None;
+            let mut leading = Vec::new();
+            for residue in order {
+                if kept(residue) {
+                    if host.is_none() && !leading.is_empty() {
+                        places.before.insert(*residue, std::mem::take(&mut leading));
                     }
+                    host = Some(*residue);
+                    continue;
+                }
+                places.moved.insert(*residue);
+                match host {
+                    Some(host) => places.after.entry(host).or_default().push(*residue),
+                    None => leading.push(*residue),
                 }
             }
         }
-        followers.sort_unstable();
-        followers
+        places
+    }
+    /// The added atoms publication moves. Publication order is handle order,
+    /// which is slot order, with two exceptions that keep a residue's atoms
+    /// together and in chain order. An added atom placed in a residue that
+    /// holds atoms before it follows the last of them, in creation order:
+    /// the anchor is the residue's last source atom, or else its first added
+    /// atom. And the atoms of a residue added before or after another follow
+    /// those of the last residue before it in the chain that has atoms, or
+    /// stand before those of the next one where there is none. Source atoms
+    /// stay in their order, also where an edit placed them in another residue.
+    /// Only publication reorders; the editor's own per-atom APIs keep handle
+    /// order. This costs what the added sites, their residues and the chains
+    /// with placed residues hold.
+    pub(super) fn atom_places(&self) -> AtomPlaces {
+        let block = self.atoms.block();
+        let slot = |atom| self.atom_location(atom).expect("live site atom").slot;
+        // The last source atom of a residue, whose atoms are in handle order
+        // with source atoms first.
+        let last_source = |residue| {
+            self.residue_atom_list(residue)
+                .into_iter()
+                .rfind(|&atom| block.source(atom).is_some())
+        };
+        // Residues placed next to another, unless they hold source atoms.
+        let mut placed = BTreeSet::new();
+        // The moved atoms by anchor, then by the number of their residue among
+        // those at that anchor, 0 for the anchor's own.
+        let mut after = Vec::new();
+        let mut before = Vec::new();
+        for order in self.hierarchy.chain_orders.values() {
+            let mut anchor = None;
+            let mut leading = Vec::new();
+            let mut rank = 0usize;
+            for &residue in order {
+                let atoms = self.residue_atom_list(residue);
+                let Some(&first) = atoms.first() else {
+                    continue;
+                };
+                let source = last_source(residue);
+                if source.is_none() && self.hierarchy.placed_residues.contains(&residue) {
+                    placed.insert(residue);
+                    match anchor {
+                        Some(anchor) => {
+                            rank += 1;
+                            after.extend(atoms.into_iter().map(|atom| (anchor, rank, slot(atom))));
+                        }
+                        None => leading.extend(atoms.into_iter().map(slot)),
+                    }
+                    continue;
+                }
+                if anchor.is_none() {
+                    before.extend(leading.drain(..).map(|atom| (slot(first), atom)));
+                }
+                anchor = Some(slot(source.unwrap_or(first)));
+                rank = 0;
+            }
+            // Placed residues alone: they follow the first one's first atom.
+            if let Some((&first, rest)) = leading.split_first() {
+                after.extend(rest.iter().map(|&atom| (first, 0, atom)));
+            }
+        }
+        let mut anchors = BTreeMap::<EditResidueId, usize>::new();
+        for (&atom, &site) in self.hierarchy.added_atom_sites.iter() {
+            let residue = self.require_atom_site(site).expect("live site").residue;
+            if placed.contains(&residue) {
+                continue;
+            }
+            let follower = slot(atom);
+            match anchors.entry(residue) {
+                std::collections::btree_map::Entry::Occupied(anchor) => {
+                    after.push((*anchor.get(), 0, follower));
+                }
+                std::collections::btree_map::Entry::Vacant(entry) => match last_source(residue) {
+                    Some(anchor) => {
+                        let anchor = slot(anchor);
+                        entry.insert(anchor);
+                        after.push((anchor, 0, follower));
+                    }
+                    None => {
+                        entry.insert(follower);
+                    }
+                },
+            }
+        }
+        // Stable, so that atoms of one residue keep the order given here.
+        after.sort_by_key(|&(anchor, rank, _)| (anchor, rank));
+        before.sort_by_key(|&(anchor, _)| anchor);
+        AtomPlaces {
+            before,
+            after: after
+                .into_iter()
+                .map(|(anchor, _, atom)| (anchor, atom))
+                .collect(),
+        }
     }
     /// Replaces a chain's label and author identifiers. Its sites that named
     /// the old identifiers take the new ones, so writers name the chain as it
@@ -561,7 +764,8 @@ impl TopologyEditor {
         }
     }
     /// Replaces a residue's label and author component identifiers, invalidating
-    /// its inferred class.
+    /// its inferred class. The residue keeps its name;
+    /// [`Self::set_residue_name`] replaces all three.
     ///
     /// # Errors
     ///
@@ -580,6 +784,58 @@ impl TopologyEditor {
         }
         self.residue_mut(id).labels =
             SharedRow::new(residue.labels.with_component_ids(label, author));
+        self.invalidate_residue_class(id, false);
+        self.changed();
+        Ok(())
+    }
+    /// Renames a residue in place, as after an edit that turned one component
+    /// into another: its name, and its label and author component identifiers
+    /// where it states them. Its atoms, its place in the chain, its numbers and
+    /// its properties stay. The inferred class is invalidated; one assigned
+    /// with [`Self::set_residue_class`] stays.
+    ///
+    /// The name says which component template and charges a reader applies, so
+    /// rename the atoms too where the two components name them differently
+    /// ([`Self::set_atom_site_metadata`]).
+    ///
+    /// ```
+    /// use kekule::molecule::{Atom, Element};
+    /// use kekule::smiles;
+    /// use kekule::topology::{AtomSiteMetadata, Topology, edit::TopologyEditor};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let molecule = smiles::to_molecules("[SeH2]")?.pop().unwrap();
+    /// let topology = Topology::from_molecule(molecule)?;
+    /// let atom = topology.atom_ids()[0];
+    /// let mut editor = TopologyEditor::from_topology(topology);
+    /// let atom = editor.atom_handle(atom).unwrap();
+    /// let chain = editor.add_chain("A", None)?;
+    /// let residue = editor.add_residue(chain, "MSE", Some(1), None, None)?;
+    /// let named = |name: &str| AtomSiteMetadata::default().with_label_atom_id(Some(name.into()));
+    /// let site = editor.add_atom_site(residue, atom, named("SE"))?;
+    ///
+    /// editor.replace_atom(atom, Atom::new(Element::from_symbol("S").unwrap()))?;
+    /// editor.set_atom_site_metadata(site, named("SD"))?;
+    /// editor.set_residue_name(residue, "MET")?;
+    /// assert_eq!(editor.residue(residue).unwrap().label_comp_id(), Some("MET"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidResidue`] when `id` is deleted or foreign.
+    pub fn set_residue_name(
+        &mut self,
+        id: EditResidueId,
+        name: impl Into<String>,
+    ) -> Result<(), TopologyEditError> {
+        let residue = self.require_residue(id)?;
+        let labels = residue.labels.renamed(name.into());
+        if labels == *residue.labels {
+            return Ok(());
+        }
+        self.residue_mut(id).labels = SharedRow::new(labels);
         self.invalidate_residue_class(id, false);
         self.changed();
         Ok(())
@@ -751,8 +1007,12 @@ impl TopologyEditor {
         }
         Ok(previous)
     }
-    /// The live residues of a live chain, in handle order.
+    /// The live residues of a live chain, in chain order: handle order,
+    /// except for those added before or after another.
     fn chain_residues(&self, chain: EditChainId) -> Vec<EditResidueId> {
+        if let Some(order) = self.hierarchy.chain_orders.get(&chain) {
+            return order.clone();
+        }
         // A residue keeps the chain it was added to.
         let residues = &self.hierarchy.residues;
         let mut listed = match (
@@ -883,6 +1143,10 @@ impl TopologyEditor {
             .remove(&residue, |index| source.residue(index))
             .unwrap();
         self.properties.residues_mut().clear_index(removed.slot);
+        self.hierarchy.placed_residues.remove(&residue);
+        if let Some(order) = self.hierarchy.chain_orders.get_mut(&removed.chain) {
+            order.retain(|&listed| listed != residue);
+        }
         if self.chain_residues(removed.chain).is_empty() {
             let chain = self
                 .hierarchy
@@ -890,6 +1154,7 @@ impl TopologyEditor {
                 .remove(&removed.chain, |index| source.chain(index))
                 .unwrap();
             self.properties.chains_mut().clear_index(chain.slot);
+            self.hierarchy.chain_orders.remove(&removed.chain);
         }
     }
     pub(super) fn import_hierarchy(&mut self, source: &Topology) {

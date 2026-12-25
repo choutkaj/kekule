@@ -26,10 +26,10 @@ use std::io::Write;
 use std::sync::Arc;
 
 use super::document::PdbAtomKind;
-use crate::algorithms::{is_metal, MetalBondReading};
+use crate::algorithms::{implied_charges, is_metal, MetalBondReading};
 use crate::ccd::{
-    structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, ResidueTemplate,
-    TemplateSources,
+    structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, DictionaryCharges,
+    ResidueTemplate, TemplateSources,
 };
 use crate::diagnostics::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail,
@@ -43,8 +43,9 @@ use crate::io::macromolecular::connectivity::inference::{
     template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
 };
 use crate::io::macromolecular::connectivity::{
-    link_sides, overfull_atoms, reader_protonation, standard_link, true_ends,
-    within_bonding_distance, writer_templates, Protonation, ResidueEvidence, StandardLink,
+    is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
+    standard_link, true_ends, within_bonding_distance, writer_templates, Protonation,
+    ResidueEvidence, StandardLink,
 };
 use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::io::macromolecular::pdb::{
@@ -63,8 +64,8 @@ use crate::math::{PeriodicCell, PeriodicCellError, Point3};
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
 use crate::topology::{
-    ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId, Topology,
-    TopologyAtomIndex,
+    is_water, ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId,
+    Topology, TopologyAtomIndex,
 };
 use crate::units::{ANGSTROM, SQUARE_ANGSTROM};
 
@@ -746,8 +747,8 @@ fn aligned_name(name: &str, element: &str) -> String {
     }
 }
 
-/// Columns 79-80, such as `2+`, `1-`, or `0`. A neutral atom states its
-/// zero, which readers take as evidence in residues with hydrogens.
+/// Columns 79-80, such as `2+`, `1-`, or `0`. [`Plan::blank_zeros`] blanks the
+/// zeros readers do not need.
 fn charge_field(charge: i8) -> String {
     match charge {
         0 => "0".to_owned(),
@@ -1763,6 +1764,90 @@ struct PolymerMember<'a> {
 }
 
 impl<'o> Plan<'o> {
+    /// Leaves the charge columns of neutral atoms blank, as wwPDB files do.
+    /// The columns hold a digit and a sign, so a lone `0` is no charge other
+    /// programs expect. It stays in the residues where a reader derives another
+    /// charge, or reports a missing one, without it: those of `templated` that
+    /// are not in `unneeded`, water with other than none or two hydrogens, and
+    /// the residues without a template for which [`Self::implies_charges`].
+    fn blank_zeros(&mut self, topology: &Topology, unneeded: &BTreeSet<ResidueKey>) {
+        let templated = self
+            .templated
+            .iter()
+            .map(|residue| &residue.key)
+            .collect::<BTreeSet<_>>();
+        let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
+        for (index, residue) in self.residues.iter().enumerate() {
+            members.entry(&residue.key).or_default().push(index);
+        }
+        let blank = members
+            .into_iter()
+            .filter(|(key, atoms)| {
+                if templated.contains(key) {
+                    unneeded.contains(key)
+                } else {
+                    !self.implies_charges(topology, atoms)
+                }
+            })
+            .flat_map(|(_, atoms)| atoms)
+            .collect::<Vec<_>>();
+        for index in blank {
+            let charge = &mut self.records[index].charge;
+            if charge == "0" {
+                charge.clear();
+            }
+        }
+    }
+
+    /// Whether a reader that finds no charge on the neutral atoms of a residue
+    /// without a template, `atoms` by dense index, may give one a charge or
+    /// report that none is stated: the residue is one atom or holds a metal, the
+    /// bonds of an atom [imply a charge](implied_charges), or the Chemical
+    /// Component Dictionary charges a neutral atom of the component or, by its
+    /// bonds, an acid hydroxyl.
+    fn implies_charges(&self, topology: &Topology, atoms: &[usize]) -> bool {
+        let atom = |index: usize| {
+            topology
+                .atom_at(TopologyAtomIndex::from_index(index))
+                .expect("records follow dense atoms")
+        };
+        let name = &self.records[atoms[0]].residue_name;
+        if is_water(name) {
+            let hydrogens = atoms
+                .iter()
+                .filter(|&&index| atom(index).atom().element.atomic_number() == 1)
+                .count();
+            return !matches!((hydrogens, atoms.len() - hydrogens), (0 | 2, 1));
+        }
+        if atoms.len() == 1
+            || atoms
+                .iter()
+                .any(|&index| is_metal(atom(index).atom().element))
+        {
+            return true;
+        }
+        let entry = DictionaryCharges::get(name);
+        atoms.iter().any(|&index| {
+            let view = atom(index);
+            let id = view.id().atom();
+            let graph = view.instance().definition().molecule().graph();
+            let mut read = view.atom().clone();
+            if read.formal_charge != 0 {
+                return false;
+            }
+            // The entry states no hydrogen count.
+            read.hydrogens = ImplicitHydrogens::default();
+            let charged = entry.is_some_and(|entry| {
+                entry
+                    .atoms()
+                    .find(|charged| charged.name() == self.records[index].name.trim())
+                    .is_some_and(|charged| charged.formal_charge() != Some(0))
+                    || is_acid_hydroxyl(graph, id)
+            });
+            charged || implied_charges(graph, id, &read, |_| true).is_some()
+        })
+    }
+
     /// Asks the reader's rules for the protonation states of the templated
     /// residues, given the coordination the entry states as `LINK` records (`links`,
     /// as dense indices) and the first structure's occupancies, and checks
@@ -2054,6 +2139,35 @@ impl<'o> Plan<'o> {
             })
             .collect::<Vec<_>>();
 
+        // Neutral atoms leave their charge columns blank, except in residues
+        // that read otherwise without the zeros.
+        let unneeded = states
+            .iter()
+            .enumerate()
+            .filter(|&(templated, state)| {
+                let residue = &self.templated[templated];
+                let evidence = &evidences[templated];
+                if !evidence.has_hydrogens {
+                    // Readers take no zero as evidence there.
+                    return true;
+                }
+                let mut blank = evidence.clone();
+                for atom in blank.heavy.values_mut() {
+                    atom.stated = atom.stated.filter(|&charge| charge != 0);
+                }
+                let ends = sides.get(&residue.key).copied().unwrap_or_default().ends;
+                let variants = residue.variants.iter().copied();
+                match (
+                    state,
+                    reader_protonation(residue.component, variants, blank, ends),
+                ) {
+                    (Some(state), Some(blank)) => state.same_state(&blank),
+                    _ => false,
+                }
+            })
+            .map(|(templated, _)| self.templated[templated].key.clone())
+            .collect::<BTreeSet<_>>();
+
         let strict = options.chemistry == UnrepresentablePolicy::Fail;
         let neighbours = adjacent_residues(&polymer);
         let [rebuilt, linked] = self.reader_links(topology, structures, &neighbours, templates);
@@ -2119,6 +2233,13 @@ impl<'o> Plan<'o> {
                 .expect("dense atoms name topology atoms")
                 .index();
             if refixed.get(&index) == Some(&hydrogens) {
+                continue;
+            }
+            let graph = atom(index).instance().definition().molecule().graph();
+            if hydrogens == ImplicitHydrogens::Fixed(0)
+                && !templated_of.contains_key(&self.residues[index].key)
+                && reads_as_metal_donor(graph, atom_id.atom())
+            {
                 continue;
             }
             if options.implicit_hydrogens == UnrepresentablePolicy::Fail {
@@ -2191,6 +2312,8 @@ impl<'o> Plan<'o> {
                 first: Some(atom),
             });
         }
+
+        self.blank_zeros(topology, &unneeded);
 
         // No record keeps apart atoms that readers bond from their distance.
         let mut inferred = linked

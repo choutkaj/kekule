@@ -2,7 +2,7 @@
 //! next free number in a residue; for a fragment placed alone, its ring
 //! locants.
 use super::Fragment;
-use crate::ccd::{Component, ComponentLibrary};
+use crate::ccd::{Component, ComponentLibrary, TemplateSources};
 use crate::molecule::Element;
 use crate::topology::edit::{EditAtomId, EditResidueId, TopologyEditor};
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,8 +118,9 @@ impl<'c> ResidueNames<'c> {
     }
 
     /// The first free hydrogen name that readers place on the atom named
-    /// `parent`: one that every template naming it bonds to `parent`, else
-    /// a terminal hydrogen's that no template names.
+    /// `parent`: one that every template naming it bonds to `parent`, a
+    /// hydrogen that leaves when the residue links last, as `HN1` of `NME`,
+    /// else a terminal hydrogen's that no template names.
     fn hydrogen_on(&self, parent: &str) -> Option<&'c str> {
         let free = |name: &str| !self.is_taken(name);
         let unnamed = |name: &str| {
@@ -127,18 +128,20 @@ impl<'c> ResidueNames<'c> {
                 .iter()
                 .all(|template| template.atom(name).is_none())
         };
-        let templated = self
-            .templates
-            .iter()
-            .flat_map(|template| template.atoms())
-            .filter(|atom| atom.element().atomic_number() == 1)
-            .map(|atom| atom.name())
-            .find(|&name| {
-                free(name)
-                    && self.templates.iter().all(|template| {
-                        template.atom(name).is_none() || template.bonds_named(name, parent)
-                    })
-            });
+        let named = |leaving: bool| {
+            self.templates
+                .iter()
+                .flat_map(|template| template.atoms())
+                .filter(move |atom| atom.element().atomic_number() == 1)
+                .filter(move |atom| atom.leaving() == leaving)
+                .map(|atom| atom.name())
+        };
+        let templated = named(false).chain(named(true)).find(|&name| {
+            free(name)
+                && self.templates.iter().all(|template| {
+                    template.atom(name).is_none() || template.bonds_named(name, parent)
+                })
+        });
         templated.or_else(|| {
             self.templates
                 .first()?
@@ -153,12 +156,21 @@ impl<'c> ResidueNames<'c> {
 
 /// Allocates names within residues for one placement operation, reading each
 /// residue's names once.
-#[derive(Debug, Default)]
-pub(crate) struct NameAllocator {
-    residues: BTreeMap<EditResidueId, ResidueNames<'static>>,
+#[derive(Debug)]
+pub(crate) struct NameAllocator<'c> {
+    templates: TemplateSources<'c>,
+    residues: BTreeMap<EditResidueId, ResidueNames<'c>>,
 }
 
-impl NameAllocator {
+impl<'c> NameAllocator<'c> {
+    /// Names by the templates of `components`, else the bundled ones.
+    pub(crate) fn new(components: Option<&'c ComponentLibrary>) -> Self {
+        Self {
+            templates: TemplateSources::of_caller(components),
+            residues: BTreeMap::new(),
+        }
+    }
+
     /// A free name for `atom`, of `element`, in `residue` by
     /// [`ResidueNames::allocate`], reserved for this allocator's later
     /// calls. The atom's parent is its first heavy neighbor in the residue.
@@ -172,22 +184,21 @@ impl NameAllocator {
         let parent = parent_name(topology, residue, atom);
         self.residues
             .entry(residue)
-            .or_insert_with(|| residue_names(topology, residue))
+            .or_insert_with(|| residue_names(topology, residue, self.templates))
             .allocate(element, parent.as_deref())
     }
 }
 
-/// The names of `residue`: its label and author atom names, and the bundled
+/// The names of `residue`: its label and author atom names, and the
 /// templates of its component.
-pub(crate) fn residue_names(
+pub(crate) fn residue_names<'c>(
     topology: &TopologyEditor,
     residue: EditResidueId,
-) -> ResidueNames<'static> {
-    let library = ComponentLibrary::bundled();
-    let templates = topology.residue(residue).and_then(|residue| {
-        let id = residue.label_comp_id().unwrap_or(residue.name());
-        Some((library.get(id)?, library.variants(id).collect()))
-    });
+    templates: TemplateSources<'c>,
+) -> ResidueNames<'c> {
+    let templates = topology
+        .residue(residue)
+        .and_then(|residue| templates.named(residue.label_comp_id().unwrap_or(residue.name())));
     let taken = topology
         .residue_atom_ids(residue)
         .into_iter()

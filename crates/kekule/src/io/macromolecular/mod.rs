@@ -61,7 +61,7 @@ pub use types::{
     EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField, SourcedStructure,
     SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
     StructureInterpretation, StructureInterpretationReport, StructureProvenance,
-    StructureSetInterpretOptions, StructureSetInterpretation,
+    StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
 };
 
 /// The cell PDB records for structures without a crystal lattice, such as
@@ -317,6 +317,8 @@ impl PreparedSource {
         report.issues.retain(|issue| match issue {
             StructureInterpretIssue::AlternateLocationOmitted { residue, .. }
             | StructureInterpretIssue::AlternateLocationIncomplete { residue, .. }
+            | StructureInterpretIssue::AlternateLocationAtomsMissing { residue, .. }
+            | StructureInterpretIssue::UnknownElementOmitted { residue, .. }
             | StructureInterpretIssue::AlternateLocationCombinationRejected { residue, .. }
             | StructureInterpretIssue::AlternateLocationOccupancyMissing { residue, .. }
             | StructureInterpretIssue::AtomNamesRepeated { residue, .. } => {

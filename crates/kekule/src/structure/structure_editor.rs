@@ -7,6 +7,7 @@ use super::scalars::{b_factor_quantity, canonical_b_factor};
 use super::{
     DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Structure, StructureError,
 };
+use crate::ccd::ComponentLibrary;
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::draft::{Draft, DraftError};
 use crate::fixed_u32_id::FixedId;
@@ -23,6 +24,7 @@ use crate::topology::{
 };
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use std::fmt;
+use std::sync::Arc;
 
 /// Detached structural editing for one geometry-bearing molecular system.
 ///
@@ -61,6 +63,8 @@ pub struct StructureEditor {
     topology: TopologyEditor,
     /// Geometry state in private editor slot order.
     slots: GeometryData,
+    /// The caller's templates, which name new atoms before the bundled ones.
+    components: Option<Arc<ComponentLibrary>>,
 }
 
 impl Structure {
@@ -77,6 +81,7 @@ impl Structure {
         StructureEditor {
             topology: TopologyEditor::from_topology(topology),
             slots: geometry.into_data(),
+            components: None,
         }
     }
 }
@@ -103,9 +108,47 @@ impl StructureEditor {
         Self {
             topology: TopologyEditor::empty(),
             slots: GeometryData::default(),
+            components: None,
         }
     }
+    /// The templates that name new atoms, besides the
+    /// [bundled](ComponentLibrary::bundled) ones; none in a new draft.
+    pub fn components(&self) -> Option<&Arc<ComponentLibrary>> {
+        self.components.as_ref()
+    }
+    /// Sets [`Self::components`]. A hydrogen that a placement edit adds, as
+    /// [`Self::add_hydrogens`] and [`Self::attach_atom`] do, takes the name its
+    /// residue's component gives the hydrogens of the atom it is bonded to.
+    /// Without a template it takes a number, `H1`. The caller's template of a
+    /// component applies before the bundled one, as in
+    /// [`ConnectivityOptions::with_components`](crate::macromolecular::ConnectivityOptions::with_components).
+    ///
+    /// For the components of a dictionary, load those the structure names:
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use kekule::components::ComponentDictionary;
+    /// use kekule::hydrogens::AddHydrogensOptions;
+    /// use kekule::structure::Structure;
+    ///
+    /// fn protonate(
+    ///     structure: &Structure,
+    ///     dictionary: &ComponentDictionary,
+    /// ) -> Result<Structure, Box<dyn std::error::Error>> {
+    ///     let names = structure.topology().residues().map(|residue| residue.name());
+    ///     let components = dictionary.library(names)?;
+    ///     let mut editor = structure.to_editor();
+    ///     editor.set_components(Some(Arc::new(components)));
+    ///     let atoms = editor.topology().atoms().map(|(atom, _)| atom).collect::<Vec<_>>();
+    ///     editor.add_hydrogens(atoms, AddHydrogensOptions::default())?;
+    ///     Ok(editor.finish()?)
+    /// }
+    /// ```
+    pub fn set_components(&mut self, components: Option<Arc<ComponentLibrary>>) {
+        self.components = components;
+    }
     /// Clears structure, geometry, hierarchy, cell and annotations in the draft.
+    /// [`Self::components`] stay.
     pub fn clear(&mut self) {
         self.topology.clear();
         self.slots = GeometryData::default();
@@ -424,6 +467,30 @@ impl StructureEditor {
     ) -> Result<EditResidueId, StructureEditError> {
         self.structural(|t| t.add_residue(chain, name, label_seq, author_seq, insertion))
     }
+    /// Adds a residue just before another in its chain; see
+    /// [`TopologyEditor::add_residue_before`].
+    pub fn add_residue_before(
+        &mut self,
+        next: EditResidueId,
+        name: impl Into<String>,
+        label_seq: Option<i32>,
+        author_seq: Option<String>,
+        insertion: Option<String>,
+    ) -> Result<EditResidueId, StructureEditError> {
+        self.structural(|t| t.add_residue_before(next, name, label_seq, author_seq, insertion))
+    }
+    /// Adds a residue just after another in its chain; see
+    /// [`TopologyEditor::add_residue_after`].
+    pub fn add_residue_after(
+        &mut self,
+        previous: EditResidueId,
+        name: impl Into<String>,
+        label_seq: Option<i32>,
+        author_seq: Option<String>,
+        insertion: Option<String>,
+    ) -> Result<EditResidueId, StructureEditError> {
+        self.structural(|t| t.add_residue_after(previous, name, label_seq, author_seq, insertion))
+    }
     /// Places one atom in a residue as an atom site; see
     /// [`TopologyEditor::add_atom_site`].
     pub fn add_atom_site(
@@ -433,6 +500,14 @@ impl StructureEditor {
         metadata: AtomSiteMetadata,
     ) -> Result<EditAtomSiteId, StructureEditError> {
         self.structural(|t| t.add_atom_site(residue, atom, metadata))
+    }
+    /// Renames one residue in place; see [`TopologyEditor::set_residue_name`].
+    pub fn set_residue_name(
+        &mut self,
+        id: EditResidueId,
+        name: impl Into<String>,
+    ) -> Result<(), StructureEditError> {
+        self.structural(|t| t.set_residue_name(id, name))
     }
     /// See [`TopologyEditor::set_residue_component_ids`].
     pub fn set_residue_component_ids(

@@ -18,9 +18,17 @@ pub(super) use select::{inventory, select_alt_locations};
 /// The default ranks complete residue alternatives by their mean labelled-atom
 /// occupancy. Missing occupancies contribute zero and are reported; shared atoms
 /// do not affect ranking. Explicit groups use the mean of their residue scores.
-/// Ties choose the lexicographically smallest label and are reported. Incomplete
-/// alternatives are reported and excluded, never filled from another label.
+/// Ties choose the lexicographically smallest label and are reported.
 /// Different chemical components at one residue position are mutually exclusive.
+///
+/// An alternative that lacks atoms another alternative of the same component has
+/// is incomplete. It is excluded and reported while a complete one meets the
+/// policy. Where none does, as where the deposited alternatives cover different
+/// atoms, the one that lacks the fewest heavy atoms is kept, and among those the
+/// preferred and the highest occupied one as above. The residue then has that
+/// alternative's atoms and the unlabelled ones, never atoms of another label,
+/// and [`StructureInterpretIssue::AlternateLocationAtomsMissing`](super::StructureInterpretIssue::AlternateLocationAtomsMissing)
+/// names the atoms it lacks.
 ///
 /// Supplied `_atom_sites_alt_gen` configurations constrain selection across the
 /// structure. Only declared combinations are considered, without enumeration or
@@ -31,7 +39,8 @@ pub(super) use select::{inventory, select_alt_locations};
 pub enum AltLocPolicy {
     /// Rank alternatives by occupancy as described above; the default.
     HighestOccupancy,
-    /// Require this label at every residue with alternatives; retain shared atoms.
+    /// Require this label at every residue with alternatives, complete or not;
+    /// retain shared atoms.
     SelectLabel(String),
     /// Prefer this label, falling back to occupancy ranking where unavailable.
     PreferLabel(String),
@@ -484,6 +493,7 @@ pub struct AltLocDecision {
     pub(crate) available_labels: Vec<String>,
     pub(crate) selected_labels: Vec<String>,
     pub(crate) reason: AltLocSelectionReason,
+    pub(crate) missing_atoms: Vec<String>,
     pub(crate) selected_source_lines: Vec<usize>,
     pub(crate) omitted_source_lines: Vec<usize>,
 }
@@ -508,6 +518,12 @@ impl AltLocDecision {
     /// How the selected labels were chosen.
     pub fn reason(&self) -> &AltLocSelectionReason {
         &self.reason
+    }
+
+    /// Names of the atoms that other alternatives of the same component have
+    /// and the selected one lacks; empty for a complete alternative.
+    pub fn missing_atoms(&self) -> &[String] {
+        &self.missing_atoms
     }
 
     /// One-based source lines, including retained unlabelled shared atoms.

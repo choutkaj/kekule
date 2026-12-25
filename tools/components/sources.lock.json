@@ -29,6 +29,10 @@
       "PYL",
       "MSE"
     ],
+    "caps": [
+      "ACE",
+      "NME"
+    ],
     "nucleotides": [
       "A",
       "C",
@@ -289,6 +293,22 @@
       "url": "https://files.rcsb.org/ligands/view/MSE.cif",
       "bytes": 7035,
       "sha256": "2f8373207105fd6e18aa25ec22cfb229987da61cc79a3980e64d7ee31fb4d31c",
+      "modified": "2024-09-27"
+    },
+    {
+      "id": "ACE",
+      "path": "crates/kekule/data/components/ACE.cif",
+      "url": "https://files.rcsb.org/ligands/view/ACE.cif",
+      "bytes": 8656,
+      "sha256": "463cfab0e3ed37e0c6308546855d30c14408b2031fe9c0996acd67185c314074",
+      "modified": "2025-12-15"
+    },
+    {
+      "id": "NME",
+      "path": "crates/kekule/data/components/NME.cif",
+      "url": "https://files.rcsb.org/ligands/view/NME.cif",
+      "bytes": 4377,
+      "sha256": "fb95b4cd28ade57c1c72e41fbdbdc243bb5770d4f8d45586f6a1c52d21767447",
       "modified": "2024-09-27"
     },
     {

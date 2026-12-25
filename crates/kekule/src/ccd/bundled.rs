@@ -18,6 +18,8 @@ const ENTRIES: &[(&str, &str)] = bundled_components![
     "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
     "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
     "SEC", "PYL", "MSE",
+    // Chain caps.
+    "ACE", "NME",
     // Nucleotides.
     "A", "C", "G", "U", "DA", "DC", "DG", "DT",
     // Water.

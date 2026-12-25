@@ -100,12 +100,15 @@
 //! by its element's uppercase symbol and the next free number in that
 //! residue, as chemical components name theirs (`C21`, `H31`): one more than
 //! the largest number following that symbol in a name of the residue. Names
-//! that the bundled template of the residue's component places elsewhere are
+//! that the template of the residue's component places elsewhere are
 //! skipped, as are the terminal hydrogen names readers bond by convention
 //! (`H1` to `H3` of a peptide's `N`), so that a reader does not bond the atom
 //! where its name says. A hydrogen takes the first free name the template
 //! gives a hydrogen on its heavy neighbor instead (`HA` on a `CA`, `HB2` and
 //! `HB3` on a `CB`), or a free terminal name that readers bond to that atom.
+//! The template is the one of
+//! [`StructureEditor::components`](crate::structure::StructureEditor::components),
+//! else the bundled one.
 //! An atom without a residue gives its new neighbors none. A new molecule gets a
 //! chain and a residue `UNL` of its own; a fragment placed alone names its
 //! ring atoms by locant (pyridine `N1`, `C2`, …; naphthalene `C4A`) and its

@@ -1,6 +1,7 @@
 //! Builder placement on structure drafts: hydrogens with coordinates, ideal
 //! geometry, attaching atoms, and names.
 use kekule::build::{fragment, fragments};
+use kekule::components::ComponentLibrary;
 use kekule::hydrogens::{AddHydrogensOptions, AddHydrogensScope, RetainedHydrogenReason};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
@@ -12,8 +13,10 @@ use kekule::structure::placement::{
 };
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
+use kekule::topology::AtomSiteMetadata;
 use kekule::units::{Quantity, ANGSTROM, NANOMETER};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 const TETRAHEDRAL: f64 = 109.471_220_634_490_7;
 
@@ -1643,4 +1646,50 @@ fn an_atom_attached_to_a_flat_center_takes_the_side_its_stereo_requires() {
         let structure = editor.finish().unwrap();
         assert_eq!(coordinate_disagreements(&structure), 0, "wedge {wedge}");
     }
+}
+
+#[test]
+fn added_hydrogens_take_the_names_of_a_supplied_template() {
+    // TRS is not among the bundled templates.
+    let document = kekule::mmcif::parse_str(
+        include_str!("../fixtures/components/components.cif"),
+        Default::default(),
+    )
+    .unwrap();
+    let library = ComponentLibrary::from_mmcif(&document).unwrap();
+    let protonate = |components: Option<Arc<ComponentLibrary>>| {
+        let mut editor = StructureEditor::new();
+        let position = |x| Quantity::new(Point3::new(x, 0.0, 0.0), ANGSTROM);
+        let nitrogen = Atom::new(element("N")).with_formal_charge(1);
+        let carbon = editor
+            .add_atom(Atom::new(element("C")), position(0.0))
+            .unwrap();
+        let nitrogen = editor.add_atom(nitrogen, position(1.5)).unwrap();
+        editor
+            .add_bond(carbon, nitrogen, BondOrder::Single)
+            .unwrap();
+        let chain = editor.add_chain("A", None).unwrap();
+        let residue = editor.add_residue(chain, "TRS", None, None, None).unwrap();
+        for (atom, name) in [(carbon, "C1"), (nitrogen, "N")] {
+            let metadata = AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned()));
+            editor.add_atom_site(residue, atom, metadata).unwrap();
+        }
+        editor.set_components(components);
+        editor
+            .add_hydrogens([carbon, nitrogen], AddHydrogensOptions::default())
+            .unwrap();
+        let edited = editor.finish().unwrap();
+        let sites = edited.topology().atom_sites();
+        sites
+            .map(|site| site.metadata().label_atom_id().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        protonate(Some(Arc::new(library)))[..],
+        ["C1", "N", "H11", "H12", "H13", "HN1", "HN2", "HN3"]
+    );
+    assert_eq!(
+        protonate(None)[..],
+        ["C1", "N", "H1", "H2", "H3", "H4", "H5", "H6"]
+    );
 }

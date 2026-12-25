@@ -13,7 +13,7 @@ use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{
     MmcifSharedCategory, MmcifWriteErrorKind, UnrepresentablePolicy, WriteOmission,
 };
-use crate::io::macromolecular::connectivity::{link_sides, writer_templates};
+use crate::io::macromolecular::connectivity::{link_sides, reads_as_metal_donor, writer_templates};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondOrder, ImplicitHydrogens};
 use crate::structure::placement::ResidueNames;
@@ -21,7 +21,7 @@ use crate::structure::StructureView;
 use crate::topology::{
     AtomSiteView, InstanceAtomId, MoleculeDefinition, MoleculeInstance, ResidueId,
 };
-use crate::units::ANGSTROM;
+use crate::units::{Quantity, UnitError, ANGSTROM, SQUARE_ANGSTROM};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,7 +80,7 @@ pub(super) struct PreparedModel {
     pub(super) entities: Vec<EntityRow>,
     pub(super) asyms: Vec<AsymRow>,
     /// Each polymer entity's monomers, `_entity_poly_seq`, numbered from 1.
-    pub(super) sequences: Vec<(String, Vec<String>)>,
+    pub(super) sequences: Vec<EntitySequence>,
     pub(super) atoms: Vec<AtomRow>,
     pub(super) connections: Vec<ConnectionRow>,
     /// The `_chem_comp_bond` tables of components no template covers.
@@ -307,12 +307,19 @@ pub(super) fn prepare_model(
     // are written as they are.
     let fixed = block.fixed_hydrogens(&elements);
     for (index, row) in atoms.iter().enumerate() {
-        let hydrogens = structure
+        let atom = structure
             .topology()
             .atom(row.atom)
-            .map(|atom| atom.atom().hydrogens)
             .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))?;
+        let hydrogens = atom.atom().hydrogens;
         if hydrogens == ImplicitHydrogens::default() || fixed.get(&index) == Some(&hydrogens) {
+            continue;
+        }
+        let graph = atom.instance().definition().molecule().graph();
+        if hydrogens == ImplicitHydrogens::Fixed(0)
+            && block.reads_without_template(index)
+            && reads_as_metal_donor(graph, row.atom.atom())
+        {
             continue;
         }
         if options.implicit_hydrogens == UnrepresentablePolicy::Fail {
@@ -547,7 +554,7 @@ fn collect_macro_rows(
             occupancy: structure.occupancy(dense_index(structure, qualified)?),
             b_factor: structure
                 .b_factor(dense_index(structure, qualified)?)
-                .map(|value| value.value_in(crate::units::SQUARE_ANGSTROM))
+                .map(written_b_factor)
                 .transpose()
                 .map_err(|error| invalid_b_factor(qualified).with_source(error))?,
             formal_charge: atom.formal_charge,
@@ -615,7 +622,7 @@ fn collect_small_rows(
             occupancy: structure.occupancy(dense_index(structure, qualified)?),
             b_factor: structure
                 .b_factor(dense_index(structure, qualified)?)
-                .map(|value| value.value_in(crate::units::SQUARE_ANGSTROM))
+                .map(written_b_factor)
                 .transpose()
                 .map_err(|error| invalid_b_factor(qualified).with_source(error))?,
             formal_charge: atom.formal_charge,
@@ -913,20 +920,24 @@ fn open_after(
         .collect()
 }
 
-/// Each polymer entity's monomers: the modelled residue at each number, the
-/// provenance's monomer where none is modelled, and `UNK` where neither is
-/// known.
+/// A polymer entity's ID and the components at each of its places.
+pub(super) type EntitySequence = (String, Vec<Vec<String>>);
+
+/// Each polymer entity's monomers: the modelled residues at each number, more
+/// than one where the entity's asyms differ, the provenance's monomer where
+/// none is modelled, and `UNK` where neither is known.
 fn entity_sequences(
     rows: &[AtomRow],
     lengths: &BTreeMap<String, i32>,
     known: &BTreeMap<String, BTreeMap<i32, String>>,
-) -> Vec<(String, Vec<String>)> {
-    let mut modelled = BTreeMap::<(&str, i32), &str>::new();
+) -> Vec<EntitySequence> {
+    let mut modelled = BTreeMap::<(&str, i32), Vec<String>>::new();
     for row in rows {
         if let Some(position) = row.label_seq_id {
-            modelled
-                .entry((&row.entity_id, position))
-                .or_insert(&row.label_comp_id);
+            let components = modelled.entry((&row.entity_id, position)).or_default();
+            if !components.contains(&row.label_comp_id) {
+                components.push(row.label_comp_id.clone());
+            }
         }
     }
     lengths
@@ -935,16 +946,12 @@ fn entity_sequences(
             let monomers = (1..=length)
                 .map(|number| {
                     modelled
-                        .get(&(entity.as_str(), number))
-                        .copied()
-                        .or_else(|| {
-                            known
-                                .get(entity)
-                                .and_then(|monomers| monomers.get(&number))
-                                .map(String::as_str)
+                        .remove(&(entity.as_str(), number))
+                        .unwrap_or_else(|| {
+                            let known =
+                                known.get(entity).and_then(|monomers| monomers.get(&number));
+                            vec![known.map_or("UNK", String::as_str).to_owned()]
                         })
-                        .unwrap_or("UNK")
-                        .to_owned()
                 })
                 .collect();
             (entity.clone(), monomers)
@@ -973,6 +980,22 @@ fn validate_atom_identities(rows: &[AtomRow]) -> Result<(), FormatError> {
         }
     }
     Ok(())
+}
+
+/// A B factor in Å²: rounded to 15 significant digits where that reads back
+/// as the same stored value, so that the noise of the unit conversion does not
+/// show (`13.77`, not `13.769999999999998`).
+fn written_b_factor(stored: Quantity<f64>) -> Result<f64, UnitError> {
+    let value = stored.value_in(SQUARE_ANGSTROM)?;
+    let rounded = format!("{value:.14e}")
+        .parse()
+        .expect("a formatted number reads back");
+    let read = Quantity::new(rounded, SQUARE_ANGSTROM).value_in(stored.unit())?;
+    Ok(if read == stored.into_value() {
+        rounded
+    } else {
+        value
+    })
 }
 
 fn missing_position(atom: InstanceAtomId) -> FormatError {

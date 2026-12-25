@@ -30,6 +30,7 @@ SELECTION = {
         "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
         "SEC", "PYL", "MSE",
     ],
+    "caps": ["ACE", "NME"],
     "nucleotides": ["A", "C", "G", "U", "DA", "DC", "DG", "DT"],
     "water": ["HOH", "DOD"],
     "ions": [

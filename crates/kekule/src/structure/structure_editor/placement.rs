@@ -3,6 +3,7 @@ use super::{checked_point, StructureEditor};
 use crate::algorithms::{
     AddHydrogensOptions, AddHydrogensScope, AddedHydrogenOrigin, RetainedHydrogenReason,
 };
+use crate::ccd::TemplateSources;
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
@@ -199,7 +200,8 @@ impl StructureEditor {
         self.slots
             .try_reserve_atoms(total)
             .map_err(super::StructureEditError::from)?;
-        let mut names = NameAllocator::default();
+        let components = self.components.clone();
+        let mut names = NameAllocator::new(components.as_deref());
         let mut report = Vec::with_capacity(plans.len());
         for (atom, origin, points) in plans {
             let added = self
@@ -322,7 +324,9 @@ impl StructureEditor {
             .map_err(super::StructureEditError::from)?;
         let attached = self.attach_first(parent, atom, order, &replaced, revision)?;
         self.place_row(attached.atom, center + direction * length);
-        self.join_residue_of(parent, attached.atom, &mut NameAllocator::default())?;
+        let components = self.components.clone();
+        let mut names = NameAllocator::new(components.as_deref());
+        self.join_residue_of(parent, attached.atom, &mut names)?;
         Ok(AttachedAtom {
             atom: attached.atom,
             bond: attached.bond,
@@ -348,7 +352,8 @@ impl StructureEditor {
         checked_point(position, None)?;
         let id = self.add_atom(atom, position)?;
         let residue = self.new_residue()?;
-        self.name_in(residue, id, &mut NameAllocator::default())?;
+        // No template names the atoms of a `UNL` residue.
+        self.name_in(residue, id, &mut NameAllocator::new(None))?;
         Ok(id)
     }
 
@@ -356,7 +361,7 @@ impl StructureEditor {
     /// placement names new heavy atoms with: the element's uppercase symbol
     /// and one more than the largest number following it in a label or
     /// author atom name of the residue, skipping the names its component's
-    /// bundled template places (see [`crate::structure::placement`]).
+    /// template places (see [`crate::structure::placement`]).
     ///
     /// # Errors
     ///
@@ -367,7 +372,8 @@ impl StructureEditor {
         element: Element,
     ) -> Result<String, PlacementError> {
         self.topology.require_residue(residue)?;
-        Ok(residue_names(&self.topology, residue).numbered_name(element))
+        let templates = TemplateSources::of_caller(self.components.as_deref());
+        Ok(residue_names(&self.topology, residue, templates).numbered_name(element))
     }
 
     /// Renames `atom` by the placement rule for its current element, as after
@@ -534,7 +540,8 @@ impl StructureEditor {
             }
         }
         self.sync_slots(revision);
-        let mut names = NameAllocator::default();
+        let components = self.components.clone();
+        let mut names = NameAllocator::new(components.as_deref());
         for (_, atom) in &atoms {
             self.join_residue_of(parent, *atom, &mut names)?;
         }
@@ -849,7 +856,7 @@ impl StructureEditor {
         &mut self,
         parent: EditAtomId,
         atom: EditAtomId,
-        names: &mut NameAllocator,
+        names: &mut NameAllocator<'_>,
     ) -> Result<(), PlacementError> {
         match self.residue_of(parent)? {
             Some((residue, metadata)) => self.join_residue(residue, &metadata, atom, names),
@@ -877,7 +884,7 @@ impl StructureEditor {
         residue: EditResidueId,
         metadata: &AtomSiteMetadata,
         atom: EditAtomId,
-        names: &mut NameAllocator,
+        names: &mut NameAllocator<'_>,
     ) -> Result<(), PlacementError> {
         let element = self.element(atom);
         let name = names.allocate(&self.topology, residue, atom, element);
@@ -903,7 +910,7 @@ impl StructureEditor {
         &mut self,
         residue: EditResidueId,
         atom: EditAtomId,
-        names: &mut NameAllocator,
+        names: &mut NameAllocator<'_>,
     ) -> Result<(), PlacementError> {
         let name = names.allocate(&self.topology, residue, atom, self.element(atom));
         self.site_in(residue, atom, name)

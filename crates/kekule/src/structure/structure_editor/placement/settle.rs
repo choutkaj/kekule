@@ -243,7 +243,8 @@ impl StructureEditor {
                 .try_reserve_atoms(total)
                 .map_err(super::super::StructureEditError::from)?;
         }
-        let mut names = NameAllocator::default();
+        let components = self.components.clone();
+        let mut names = NameAllocator::new(components.as_deref());
         let mut report = Vec::with_capacity(plans.len());
         for ((plan, hydrogen_plan), settlement) in plans.iter().zip(&hydrogens).zip(angles) {
             let atom = plan.atom;

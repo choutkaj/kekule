@@ -287,6 +287,11 @@ impl<'c> ReadBlock<'c> {
         fixed
     }
 
+    /// Whether a reader applies no template to the residue of row `row`.
+    pub(super) fn reads_without_template(&self, row: usize) -> bool {
+        self.residues[self.residue_of[row]].matched.is_none()
+    }
+
     /// The rows whose charge a reader derives differently, with that
     /// charge, in row order: atoms of residues it reads with their template,
     /// given the bond orders `connections` the block states

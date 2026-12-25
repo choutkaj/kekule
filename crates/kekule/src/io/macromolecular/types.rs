@@ -188,15 +188,69 @@ impl EntityMetadataPolicy {
     }
 }
 
+/// What interpretation does with atoms whose element symbol is `X`, with which
+/// the wwPDB marks atoms nobody identified, such as the one of a `UNX` residue.
+///
+/// A [`Structure`] has no atom without an element. A symbol that is neither
+/// an element nor `X` always fails.
+///
+/// ```
+/// use kekule::macromolecular::{StructureInterpretOptions, UnknownElementPolicy};
+/// use kekule::mmcif;
+///
+/// let document = mmcif::parse_str(
+///     "data_example
+/// loop_
+/// _atom_site.id
+/// _atom_site.type_symbol
+/// _atom_site.label_atom_id
+/// _atom_site.label_comp_id
+/// _atom_site.label_asym_id
+/// _atom_site.auth_seq_id
+/// _atom_site.Cartn_x
+/// _atom_site.Cartn_y
+/// _atom_site.Cartn_z
+/// 1 O O HOH A 1 0 0 0
+/// 2 X UNK UNX B 2 5 0 0
+/// ",
+///     Default::default(),
+/// )?;
+/// let options = StructureInterpretOptions::default();
+/// assert!(document.interpret(options.clone()).is_err());
+///
+/// let read = document.interpret(options.with_unknown_elements(UnknownElementPolicy::Omit))?;
+/// assert_eq!(read.structure().atom_count(), 1);
+/// let mut issues = read.report().issues().iter().map(ToString::to_string);
+/// assert!(issues.any(|issue| {
+///     issue
+///         == "Atom \"UNK\" at line 13 has an unknown element and is not read. \
+///      The atom is in author residue \"2\" of chain \"B\" in model \"1\"."
+/// }));
+/// # Ok::<(), kekule::diagnostics::FormatError>(())
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnknownElementPolicy {
+    /// Fail interpretation.
+    #[default]
+    Reject,
+    /// Leave each such atom out and report it with
+    /// [`StructureInterpretIssue::UnknownElementOmitted`]. Its bonds are
+    /// reported as unresolved connections.
+    Omit,
+}
+
 /// Policy for interpreting one coordinate model of an mmCIF data block or a
 /// PDB entry as a [`Structure`].
 ///
 /// The default requires a single coordinate model, keeps the
-/// highest-occupancy alternate locations, infers missing entity types, uses
-/// the default [`ConnectivityOptions`], and cannot be cancelled.
+/// highest-occupancy alternate locations, infers missing entity types, rejects
+/// atoms of unknown elements, uses the default [`ConnectivityOptions`], and
+/// cannot be cancelled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretOptions {
     entity_metadata: EntityMetadataPolicy,
+    unknown_elements: UnknownElementPolicy,
     altloc_policy: AltLocPolicy,
     model_selection: ModelSelection,
     connectivity: ConnectivityOptions,
@@ -218,6 +272,18 @@ impl StructureInterpretOptions {
 
     pub(crate) const fn requires_entity_metadata(&self) -> bool {
         self.entity_metadata.requires_declared()
+    }
+
+    /// Whether atoms of the element symbol `X` are rejected or left out.
+    pub const fn unknown_elements(&self) -> UnknownElementPolicy {
+        self.unknown_elements
+    }
+
+    /// Sets [`Self::unknown_elements`].
+    #[must_use]
+    pub fn with_unknown_elements(mut self, unknown_elements: UnknownElementPolicy) -> Self {
+        self.unknown_elements = unknown_elements;
+        self
     }
 
     /// Which alternate locations the selected model keeps;
@@ -280,6 +346,7 @@ impl Default for StructureInterpretOptions {
     fn default() -> Self {
         Self {
             entity_metadata: EntityMetadataPolicy::InferMissing,
+            unknown_elements: UnknownElementPolicy::Reject,
             altloc_policy: AltLocPolicy::HighestOccupancy,
             model_selection: ModelSelection::RequireSingle,
             connectivity: ConnectivityOptions::default(),
@@ -451,6 +518,8 @@ pub enum StructureInterpretIssue {
     },
     /// An alternative lacks sites present in another alternative of the same
     /// chemical component. It is excluded rather than completed from other labels.
+    /// Where it is kept because no complete one is available, the issue is
+    /// [`Self::AlternateLocationAtomsMissing`].
     AlternateLocationIncomplete {
         /// The residue.
         residue: SourceResidueId,
@@ -458,6 +527,28 @@ pub enum StructureInterpretIssue {
         alternative: String,
         /// Names of the atoms the alternative lacks.
         missing_atoms: Vec<String>,
+    },
+    /// The alternative kept for a residue lacks sites that other alternatives
+    /// of the same chemical component have, as every alternative that meets the
+    /// selection does. The residue has the kept alternative's atoms and the
+    /// unlabelled ones; the missing atoms are not taken from other labels.
+    AlternateLocationAtomsMissing {
+        /// The residue.
+        residue: SourceResidueId,
+        /// The kept alternative.
+        alternative: String,
+        /// Names of the atoms the residue lacks.
+        missing_atoms: Vec<String>,
+    },
+    /// An atom whose element symbol is `X` was left out, as
+    /// [`UnknownElementPolicy::Omit`] asks.
+    UnknownElementOmitted {
+        /// The atom name of the row.
+        atom_name: String,
+        /// The residue of the row.
+        residue: SourceResidueId,
+        /// The 1-based source line of the row.
+        source_line: usize,
     },
     /// Alternate-location rows of a residue state no occupancy.
     AlternateLocationOccupancyMissing {
@@ -1190,6 +1281,30 @@ impl fmt::Display for StructureInterpretIssue {
                     "atoms"
                 },
                 listed(&Quoted::all(missing_atoms))
+            ),
+            Self::AlternateLocationAtomsMissing {
+                residue,
+                alternative,
+                missing_atoms,
+            } => write!(
+                formatter,
+                "{} is read at alternate location {alternative:?} without {} {}.",
+                Capitalized(residue),
+                if missing_atoms.len() == 1 {
+                    "atom"
+                } else {
+                    "atoms"
+                },
+                listed(&Quoted::all(missing_atoms))
+            ),
+            Self::UnknownElementOmitted {
+                atom_name,
+                residue,
+                source_line,
+            } => write!(
+                formatter,
+                "Atom {atom_name:?} at line {source_line} has an unknown element and is not \
+                 read. The atom is in {residue}."
             ),
             Self::AlternateLocationOccupancyMissing {
                 residue,
@@ -2877,6 +2992,7 @@ pub(in crate::io) fn structure_set_error(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureSetInterpretOptions {
     entity_metadata: EntityMetadataPolicy,
+    unknown_elements: UnknownElementPolicy,
     altloc_policy: AltLocPolicy,
     connectivity: ConnectivityOptions,
     model_ids: Option<Vec<String>>,
@@ -2898,6 +3014,18 @@ impl StructureSetInterpretOptions {
 
     pub(crate) const fn requires_entity_metadata(&self) -> bool {
         self.entity_metadata.requires_declared()
+    }
+
+    /// Whether atoms of the element symbol `X` are rejected or left out.
+    pub const fn unknown_elements(&self) -> UnknownElementPolicy {
+        self.unknown_elements
+    }
+
+    /// Sets [`Self::unknown_elements`].
+    #[must_use]
+    pub fn with_unknown_elements(mut self, unknown_elements: UnknownElementPolicy) -> Self {
+        self.unknown_elements = unknown_elements;
+        self
     }
 
     /// Which alternate locations each member keeps;
@@ -2967,6 +3095,7 @@ impl Default for StructureSetInterpretOptions {
     fn default() -> Self {
         Self {
             entity_metadata: EntityMetadataPolicy::InferMissing,
+            unknown_elements: UnknownElementPolicy::Reject,
             altloc_policy: AltLocPolicy::HighestOccupancy,
             connectivity: ConnectivityOptions::default(),
             model_ids: None,

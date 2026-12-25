@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::ccd::{parent_ids, ComponentLinking, TemplateSources};
 use crate::diagnostics::{DiagnosticKind, FormatError};
 use crate::sequence::{CodeOrigin, CodeSources, ResidueCode, StatedComponent};
-use crate::topology::{ChainId, ResidueId, Topology};
+use crate::topology::{ChainId, InstanceAtomId, ResidueId, Topology};
 
 use super::atom_site::{optional, optional_i32, required, row_error, AtomRow, Field, FieldKey};
 use crate::cif::{MmcifBlock, MmcifCategory};
@@ -669,6 +669,103 @@ pub(super) fn sequence_entities(
             },
         )
         .collect()
+}
+
+/// The polymer `entities` of `source` for `edited`, with `published` naming
+/// each source atom's published atom: a chain or residue is the one its first
+/// surviving atom is in, and residues that changed their name rename their
+/// monomers.
+pub(super) fn follow_polymer_entities(
+    entities: &[PolymerEntity],
+    source: &Topology,
+    edited: &Topology,
+    published: impl Fn(InstanceAtomId) -> Option<InstanceAtomId>,
+) -> Vec<PolymerEntity> {
+    let sources = CodeSources::new(None, TemplateSources::of_caller(None));
+    let followed_residue = |id: ResidueId| {
+        source
+            .residue(id)?
+            .atom_sites()
+            .find_map(|site| edited.atom(published(site.atom().id())?)?.atom_site())
+            .map(|site| site.residue())
+    };
+    let mut followed = entities.to_vec();
+    for entity in &mut followed {
+        // The source and edited names of each monomer's modelled residues, in
+        // instance order.
+        let mut names = vec![Vec::<(&str, &str)>::new(); entity.monomers.len()];
+        for instance in &mut entity.instances {
+            let source_chain = instance.chain.take();
+            for (position, names) in instance.positions.iter_mut().zip(&mut names) {
+                let Some(id) = position.residue.take() else {
+                    continue;
+                };
+                let (Some(before), Some(after)) = (source.residue(id), followed_residue(id)) else {
+                    continue;
+                };
+                position.residue = Some(after.id());
+                instance.chain.get_or_insert(after.chain().id());
+                names.push((before.name(), after.name()));
+            }
+            if instance.chain.is_none() {
+                instance.chain = source_chain.and_then(|id| {
+                    let mut residues = source.chain(id)?.residues();
+                    Some(
+                        residues
+                            .find_map(|residue| followed_residue(residue.id()))?
+                            .chain()
+                            .id(),
+                    )
+                });
+            }
+        }
+        let joined = |monomers: &[EntityMonomer]| {
+            monomers
+                .iter()
+                .map(|monomer| monomer.code.as_str())
+                .collect::<String>()
+        };
+        // Letters the monomers do not add up to cannot be told apart.
+        let spelled = joined(&entity.monomers) == entity.sequence;
+        let mut renamed = false;
+        for (monomer, names) in entity.monomers.iter_mut().zip(&names) {
+            if names.iter().all(|(before, after)| before == after) {
+                continue;
+            }
+            renamed = true;
+            let others = std::iter::once(monomer.component_id.as_str())
+                .chain(monomer.alternatives.iter().map(String::as_str))
+                .filter(|other| names.iter().all(|(before, _)| before != other));
+            let mut components = Vec::<String>::new();
+            for name in names.iter().map(|&(_, after)| after).chain(others) {
+                if components.iter().all(|component| component != name) {
+                    components.push(name.to_owned());
+                }
+            }
+            let mut components = components.into_iter();
+            let name = components.next().expect("a renamed monomer has a name");
+            if name != monomer.component_id {
+                let unknown = match &entity.polymer_type {
+                    Some(kind) if kind.is_nucleic_acid() => "N",
+                    None if sources.linking(&name) == Some(ComponentLinking::Nucleotide) => "N",
+                    _ => "X",
+                };
+                monomer.code = sources
+                    .code(&name, Some(unknown))
+                    .expect("an unknown is supplied");
+                monomer.component_id = name;
+            }
+            monomer.alternatives = components.collect();
+        }
+        if renamed && spelled {
+            let sequence = joined(&entity.monomers);
+            if sequence != entity.sequence {
+                entity.sequence = sequence;
+                entity.sequence_source = SequenceSource::Derived;
+            }
+        }
+    }
+    followed
 }
 
 /// Adds the structure's chains and residues to the entities' instances.
