@@ -24,9 +24,11 @@
 //!
 //! # Hamiltonian and components
 //!
-//! - Vacuum, nonperiodic evaluation. Every pair of atoms that is not
-//!   excluded is evaluated, which costs `O(N^2)` per call. Views with a
-//!   periodic cell are rejected with
+//! - Nonperiodic evaluation, in vacuum unless a [`Dielectric`] is set. By
+//!   default every pair of atoms that is not excluded is evaluated, in time
+//!   that grows with the square of their number; with a [`VdwCutoff`] and a
+//!   [`CoulombCutoff`] it grows with their number ([the
+//!   cost](MmPotential#cost)). Views with a periodic cell are rejected with
 //!   [`EvaluationError::UnsupportedPeriodicCell`](kekule_potentials::EvaluationError::UnsupportedPeriodicCell).
 //! - The energy decomposes into
 //!   [`ComponentKey::BONDS`](kekule_potentials::ComponentKey::BONDS),
@@ -35,15 +37,15 @@
 //!   `VAN_DER_WAALS`, and, only for a system with charges,
 //!   `ELECTROSTATICS`.
 //! - Lennard-Jones 12-6 with sigma combined by [`SigmaMixing`] and epsilon
-//!   geometrically, optionally only within a [`VdwCutoff`] multiple of sigma,
-//!   and Coulomb with fixed charges. Both are scaled for [`ScaledPair`]s and
-//!   absent for exclusions.
+//!   geometrically, and Coulomb with fixed charges, each optionally with a
+//!   cutoff. Both are scaled for [`ScaledPair`]s and absent for exclusions.
 //! - Distance constraints and masses are carried for dynamics engines and
 //!   exporters; evaluation ignores them, so every bond term, including those
 //!   of constrained bonds, contributes to the energy and gradient.
-//! - The collapse penalty of periodic [`CosineAngleForm`]s and a van der Waals
-//!   cutoff make the energy discontinuous at that angle and distance;
-//!   elsewhere gradients are exact.
+//! - The collapse penalty of periodic [`CosineAngleForm`]s and
+//!   [`VdwCutoff::SigmaMultiple`] make the energy discontinuous at that angle
+//!   and distance. Elsewhere, and across the other cutoffs, the energy and
+//!   its gradient are continuous, and gradients are exact.
 //!
 //! # Singular geometries
 //!
@@ -105,7 +107,7 @@ mod system;
 mod terms;
 
 pub use error::{MmParameter, MmSystemError};
-pub use nonbonded::{ScaledPair, SigmaMixing, VdwCutoff};
+pub use nonbonded::{CoulombCutoff, Dielectric, ScaledPair, SigmaMixing, VdwCutoff};
 pub use potential::MmPotential;
 pub use system::{MmSystem, MmSystemBuilder};
 pub use terms::{

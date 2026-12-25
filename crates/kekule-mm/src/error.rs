@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use kekule::diagnostics::{IndexOutOfRange, LengthMismatch};
+use kekule::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use kekule::topology::TopologyAtomIndex;
 use kekule::units::UnitError;
 
@@ -46,6 +46,19 @@ pub enum MmParameter {
     /// The van der Waals cutoff as a multiple of sigma, which must be
     /// positive.
     VdwCutoffMultiple,
+    /// The distance from which on a nonbonded energy is zero, which must be
+    /// positive.
+    CutoffDistance,
+    /// The distance at which a nonbonded energy starts to be switched off,
+    /// which must be positive.
+    SwitchDistance,
+    /// A constant dielectric, which must be positive.
+    Dielectric,
+    /// A dielectric per distance, which must be positive.
+    DielectricPerDistance,
+    /// How far a neighbor list reaches beyond the cutoff, which must not be
+    /// negative.
+    ListSkin,
     /// An atomic mass, which must be positive.
     Mass,
     /// A constrained distance, which must be positive.
@@ -72,6 +85,11 @@ impl fmt::Display for MmParameter {
             Self::InversionK => "inversion k",
             Self::InversionCoefficient => "inversion coefficient",
             Self::VdwCutoffMultiple => "vdW cutoff multiple",
+            Self::CutoffDistance => "cutoff distance",
+            Self::SwitchDistance => "switch distance",
+            Self::Dielectric => "dielectric",
+            Self::DielectricPerDistance => "dielectric per distance",
+            Self::ListSkin => "neighbor list skin",
             Self::Mass => "mass",
             Self::ConstraintDistance => "constraint distance",
         })
@@ -83,7 +101,13 @@ impl MmParameter {
     const fn unit(self) -> Option<&'static str> {
         match self {
             Self::BondK => Some("kJ/(mol nm²)"),
-            Self::BondLength | Self::Sigma | Self::ConstraintDistance => Some("nm"),
+            Self::BondLength
+            | Self::Sigma
+            | Self::CutoffDistance
+            | Self::SwitchDistance
+            | Self::ListSkin
+            | Self::ConstraintDistance => Some("nm"),
+            Self::DielectricPerDistance => Some("1/nm"),
             Self::AngleK => Some("kJ/(mol rad²)"),
             Self::Angle | Self::TorsionPhase => Some("rad"),
             Self::TorsionK | Self::Epsilon | Self::CosineAngleK | Self::InversionK => {
@@ -96,7 +120,8 @@ impl MmParameter {
             | Self::ElectrostaticsExceptionScale
             | Self::CosineAngleCoefficient
             | Self::InversionCoefficient
-            | Self::VdwCutoffMultiple => None,
+            | Self::VdwCutoffMultiple
+            | Self::Dielectric => None,
         }
     }
 
@@ -105,7 +130,13 @@ impl MmParameter {
     const fn positive(self) -> bool {
         matches!(
             self,
-            Self::VdwCutoffMultiple | Self::Mass | Self::ConstraintDistance
+            Self::VdwCutoffMultiple
+                | Self::CutoffDistance
+                | Self::SwitchDistance
+                | Self::Dielectric
+                | Self::DielectricPerDistance
+                | Self::Mass
+                | Self::ConstraintDistance
         )
     }
 }
@@ -124,6 +155,18 @@ pub enum MmSystemError {
         /// Its value in the canonical unit.
         value: f64,
     },
+    /// A switched cutoff does not start before it ends.
+    SwitchBeyondCutoff {
+        /// The distance at which the switch starts, in nm.
+        start: f64,
+        /// The distance from which on the energy is zero, in nm.
+        end: f64,
+    },
+    /// The fixed atoms given to
+    /// [`MmPotential::with_fixed_atoms`](crate::MmPotential::with_fixed_atoms)
+    /// ([`TopologyMismatch::Selection`]) do not share the system's topology
+    /// layout.
+    TopologyMismatch(TopologyMismatch),
     /// A periodic cosine angle's periodicity is not 1, 2, 3 or 4.
     InvalidAnglePeriodicity(u8),
     /// A term or pair names an atom index that the topology does not have.
@@ -186,6 +229,11 @@ impl fmt::Display for MmSystemError {
                     None => write!(f, "{article} {parameter} of {value} is {problem}."),
                 }
             }
+            Self::SwitchBeyondCutoff { start, end } => write!(
+                f,
+                "The switch at {start} nm does not start before the cutoff at {end} nm."
+            ),
+            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
             Self::InvalidAnglePeriodicity(n) => {
                 write!(f, "An angle periodicity of {n} is not 1, 2, 3 or 4.")
             }
