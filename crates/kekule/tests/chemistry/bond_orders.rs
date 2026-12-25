@@ -795,3 +795,73 @@ fn a_hundred_and_fifty_atoms_are_assigned_within_the_default_limit() {
         );
     }
 }
+
+/// The sixty carbons of a truncated icosahedron with bonds of 1.42 Å.
+fn fullerene() -> String {
+    let phi = (1.0 + 5.0_f64.sqrt()) / 2.0;
+    let seeds = [
+        [0.0, 1.0, 3.0 * phi],
+        [1.0, 2.0 + phi, 2.0 * phi],
+        [phi, 2.0, 2.0 * phi + 1.0],
+    ];
+    let mut atoms: Vec<(&str, [f64; 3])> = Vec::new();
+    for seed in seeds {
+        for signs in 0..8_u8 {
+            let signed: [f64; 3] = std::array::from_fn(|axis| {
+                if signs >> axis & 1 == 1 {
+                    -seed[axis]
+                } else {
+                    seed[axis]
+                }
+            });
+            // A coordinate of zero has one sign.
+            if (0..3).any(|axis| seed[axis] == 0.0 && signs >> axis & 1 == 1) {
+                continue;
+            }
+            for shift in 0..3 {
+                atoms.push((
+                    "C",
+                    std::array::from_fn(|axis| 0.71 * signed[(axis + shift) % 3]),
+                ));
+            }
+        }
+    }
+    assert_eq!(atoms.len(), 60);
+    frame(&atoms)
+}
+
+#[test]
+fn a_cage_of_fused_rings_is_assigned_within_the_default_limit() {
+    // Every bond of the cage has the same length, so the search has nothing
+    // to prune by; the listing of alternatives must not solve it again for
+    // each atom.
+    let text = fullerene();
+    let complete = BondOrderOptions::default().with_hydrogens(HydrogenCompleteness::Complete);
+    let (structure, report) = interpret(&text, perceiving(complete));
+    let topology = structure.topology();
+    let molecule = topology.instances().next().unwrap().molecule();
+    assert_eq!(molecule.atom_count(), 60);
+    assert_eq!(
+        molecule
+            .bonds()
+            .filter(|(_, bond)| bond.order() == BondOrder::Double)
+            .count(),
+        30
+    );
+    assert!(molecule
+        .atoms()
+        .all(|(_, atom)| atom.formal_charge() == 0
+            && atom.hydrogens() == ImplicitHydrogens::Fixed(0)));
+    let assignment = report.bond_orders().unwrap();
+    assert_eq!(assignment.unresolved_atoms().count(), 0);
+    assert!(assignment.alternatives().is_empty());
+
+    // Without the statement the carbons, none of which is planar, may each
+    // lack a hydrogen; that reading is found as fast.
+    let (structure, _) = interpret(&text, perceiving(BondOrderOptions::default()));
+    let topology = structure.topology();
+    assert_eq!(
+        topology.instances().next().unwrap().molecule().atom_count(),
+        60
+    );
+}

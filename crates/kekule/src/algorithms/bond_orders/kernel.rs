@@ -3,7 +3,7 @@
 
 use super::chemistry::{allowed_valences, is_metal};
 use super::reference::pair_lengths;
-use super::search::{solve, Assignment, Choice, Group, OpenBond, StateLimit};
+use super::search::{marginals, solve, Assignment, Choice, Group, OpenBond, StateLimit};
 use super::shape::{angle, distance, out_of_plane, pyramidality, torsion, Point, Shape};
 use super::states::{
     deficit, largest_excess, states, takes_part, AtomContext, AtomState, LENGTH_ERROR,
@@ -488,6 +488,9 @@ fn choices(states: &[Vec<Vec<AtomState>>]) -> Vec<Vec<Vec<Choice>>> {
         .collect()
 }
 
+/// The slack of penalty comparisons.
+const COST_TOLERANCE: f64 = 1.0e-9;
+
 /// The assignments of one part by total charge, cheapest first.
 fn solve_part(part: &Part, settings: &Settings) -> Result<Vec<Assignment>, StateLimit> {
     if part.group.bonds.is_empty() {
@@ -504,8 +507,25 @@ fn solve_part(part: &Part, settings: &Settings) -> Result<Vec<Assignment>, State
         assignments.sort_by(|a, b| a.cost.total_cmp(&b.cost));
         return Ok(assignments);
     }
-    let every_charge = settings.total_charge.is_some() || settings.margin > 0.0;
-    solve(&part.group, every_charge, settings.max_states)
+    if settings.total_charge.is_some() {
+        // Any total charge may be the one a stated total needs.
+        return solve(&part.group, true, settings.max_states, f64::INFINITY);
+    }
+    let cheapest = solve(&part.group, false, settings.max_states, f64::INFINITY)?;
+    if settings.margin.is_nan() || settings.margin <= 0.0 {
+        return Ok(cheapest);
+    }
+    // The other total charges within the margin. The bound keeps the states
+    // near those of the cheapest assignment alone.
+    let Some(lowest) = cheapest.first().map(|assignment| assignment.cost) else {
+        return Ok(cheapest);
+    };
+    solve(
+        &part.group,
+        true,
+        settings.max_states,
+        lowest + settings.margin + COST_TOLERANCE,
+    )
 }
 
 /// For each part the index of the assignment to take: the cheapest of each,
@@ -764,8 +784,23 @@ fn alternatives(
                 consider(tables, picks, &mut found);
             }
         }
-        // Another hydrogen count of one atom.
+        // Another hydrogen count of one atom. The lowest penalty of each
+        // state of each atom says which atoms have one within the margin, so
+        // that only those are solved again.
         let assignment = &tables[index][picks[index]];
+        let others = (0..parts.len())
+            .filter(|&other| other != index)
+            .map(|other| tables[other][0].cost)
+            .sum::<f64>();
+        let chosen_cost = (0..parts.len())
+            .map(|part| tables[part][picks[part]].cost)
+            .sum::<f64>();
+        let bound = chosen_cost - others + margin + COST_TOLERANCE;
+        let marginal = if part.group.bonds.is_empty() {
+            None
+        } else {
+            Some(marginals(&part.group, problem.settings.max_states, bound)?)
+        };
         for (local, &(excess, option)) in assignment.atoms.iter().enumerate() {
             let state = part.states[local][usize::from(excess)][usize::from(option)];
             if problem.atoms[part.atoms[local]]
@@ -773,6 +808,20 @@ fn alternatives(
                 .is_infinite()
             {
                 continue;
+            }
+            if let Some(marginal) = &marginal {
+                let within =
+                    part.states[local]
+                        .iter()
+                        .zip(&marginal[local])
+                        .any(|(states, lowest)| {
+                            states.iter().zip(lowest).any(|(other, &lowest)| {
+                                other.hydrogens != state.hydrogens && lowest <= bound
+                            })
+                        });
+                if !within {
+                    continue;
+                }
             }
             let mut changed = part.clone();
             let mut any = false;

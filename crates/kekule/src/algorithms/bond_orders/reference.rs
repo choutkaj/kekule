@@ -106,7 +106,10 @@ pub(super) fn saturated_floor(saturated: u8, other: u8) -> Option<f64> {
         (6, 16) => 1.76,
         (6, 34) => 1.90,
         (7, 6) => 1.345,
-        (7, 7) => 1.30,
+        // Above the formal double bonds of the azoles, 1.29 to 1.32 Å, and
+        // below the single bond of a ring nitrogen with a hydrogen to its
+        // unsaturated neighbour, 1.33 to 1.36 Å.
+        (7, 7) => 1.33,
         (7, 8) => 1.33,
         (7, 15) => 1.55,
         (7, 16) => 1.52,

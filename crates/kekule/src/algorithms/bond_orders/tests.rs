@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::search::{solve, Choice, Group, OpenBond};
+use super::search::{marginals, solve, Choice, Group, OpenBond};
 
 /// A sequence of numbers that is the same for the same seed.
 struct Sequence(u64);
@@ -82,6 +82,22 @@ fn random_group(sequence: &mut Sequence, atoms: usize) -> Group {
 
 /// The lowest penalty of each total charge, by trying every assignment.
 fn exhaustive(group: &Group) -> BTreeMap<i32, f64> {
+    exhaustive_with_states(group).0
+}
+
+/// The lowest penalty of each total charge and, for each atom, added valence
+/// and choice, of the assignments in which the atom takes that choice.
+fn exhaustive_with_states(group: &Group) -> (BTreeMap<i32, f64>, Vec<Vec<Vec<f64>>>) {
+    let mut lowest = group
+        .choices
+        .iter()
+        .map(|by_excess| {
+            by_excess
+                .iter()
+                .map(|choices| vec![f64::INFINITY; choices.len()])
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
     let mut best = BTreeMap::new();
     let mut orders = vec![1_u8; group.bonds.len()];
     'orders: loop {
@@ -115,6 +131,10 @@ fn exhaustive(group: &Group) -> BTreeMap<i32, f64> {
                 );
                 let entry = best.entry(charge).or_insert(f64::INFINITY);
                 *entry = entry.min(cost);
+                for (atom, &pick) in picks.iter().enumerate() {
+                    let slot = &mut lowest[atom][excess[atom]][pick];
+                    *slot = slot.min(cost);
+                }
                 for (pick, choices) in picks.iter_mut().zip(&states) {
                     *pick += 1;
                     if *pick < choices.len() {
@@ -132,7 +152,7 @@ fn exhaustive(group: &Group) -> BTreeMap<i32, f64> {
             }
             *order = 1;
         }
-        return best;
+        return (best, lowest);
     }
 }
 
@@ -160,7 +180,7 @@ fn the_search_finds_the_minimum_of_every_total_charge() {
         let atoms = 2 + sequence.below(5);
         let group = random_group(&mut sequence, atoms);
         let expected = exhaustive(&group);
-        let found = solve(&group, true, 1 << 20).unwrap();
+        let found = solve(&group, true, 1 << 20, f64::INFINITY).unwrap();
         // One assignment per total charge the group can reach.
         let mut charges = found
             .iter()
@@ -191,7 +211,7 @@ fn the_search_finds_the_minimum_of_every_total_charge() {
             }
         }
         // Without every charge, the one result is the cheapest of them.
-        let cheapest = solve(&group, false, 1 << 20).unwrap();
+        let cheapest = solve(&group, false, 1 << 20, f64::INFINITY).unwrap();
         let lowest = expected.values().copied().fold(f64::INFINITY, f64::min);
         assert_eq!(cheapest.len(), 1);
         assert!((cheapest[0].cost - lowest).abs() < 1e-9, "{group:?}");
@@ -202,8 +222,73 @@ fn the_search_finds_the_minimum_of_every_total_charge() {
 fn the_search_stops_at_its_state_limit_and_repeats_itself() {
     let mut sequence = Sequence(0x2545_F491_4F6C_DD1D);
     let group = random_group(&mut sequence, 6);
-    let limit = solve(&group, true, 1).unwrap_err();
+    let limit = solve(&group, true, 1, f64::INFINITY).unwrap_err();
     assert!(limit.states > 1);
-    let first = solve(&group, true, 1 << 20).unwrap();
-    assert_eq!(first, solve(&group, true, 1 << 20).unwrap());
+    let first = solve(&group, true, 1 << 20, f64::INFINITY).unwrap();
+    assert_eq!(first, solve(&group, true, 1 << 20, f64::INFINITY).unwrap());
+}
+
+#[test]
+fn a_bound_keeps_the_assignments_within_it() {
+    let mut sequence = Sequence(0xD1B5_4A32_D192_ED03);
+    for _ in 0..200 {
+        let atoms = 2 + sequence.below(5);
+        let group = random_group(&mut sequence, atoms);
+        let expected = exhaustive(&group);
+        let lowest = expected.values().copied().fold(f64::INFINITY, f64::min);
+        let bound = lowest + 3.0;
+        let found = solve(&group, true, 1 << 20, bound).unwrap();
+        let within = expected
+            .iter()
+            .filter(|(_, &cost)| cost <= bound)
+            .collect::<Vec<_>>();
+        assert_eq!(found.len(), within.len(), "{group:?}");
+        for assignment in &found {
+            assert!((assignment.cost - expected[&assignment.charge]).abs() < 1e-9);
+        }
+        // The cheapest is the first, as without a bound.
+        assert!((found[0].cost - lowest).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn one_pass_gives_the_lowest_penalty_of_every_state_of_every_atom() {
+    let mut sequence = Sequence(0xA076_1D64_78BD_642F);
+    for _ in 0..200 {
+        let atoms = 2 + sequence.below(5);
+        let group = random_group(&mut sequence, atoms);
+        let (totals, expected) = exhaustive_with_states(&group);
+        let found = marginals(&group, 1 << 20, f64::INFINITY).unwrap();
+        assert_eq!(found.len(), expected.len());
+        for (found, expected) in found
+            .iter()
+            .flatten()
+            .flatten()
+            .zip(expected.iter().flatten().flatten())
+        {
+            assert!(
+                (found - expected).abs() < 1e-9 || (found.is_infinite() && expected.is_infinite()),
+                "{found} {expected} {group:?}"
+            );
+        }
+        // Under a bound, the states within it keep their penalty, and the
+        // others are beyond it.
+        let bound = totals.values().copied().fold(f64::INFINITY, f64::min) + 2.0;
+        let bounded = marginals(&group, 1 << 20, bound).unwrap();
+        for (found, expected) in bounded
+            .iter()
+            .flatten()
+            .flatten()
+            .zip(expected.iter().flatten().flatten())
+        {
+            if *expected <= bound {
+                assert!(
+                    (found - expected).abs() < 1e-9,
+                    "{found} {expected} {group:?}"
+                );
+            } else {
+                assert!(*found > bound, "{found} {expected} {group:?}");
+            }
+        }
+    }
 }

@@ -157,15 +157,105 @@ fn plan(group: &Group) -> Option<Vec<Step>> {
     Some(steps)
 }
 
-/// The cheapest assignment of `group` for each total charge it can reach,
-/// or for the cheapest one only unless `every_charge`. Equal penalties
-/// resolve to the lower orders on the bonds decided first.
-pub(super) fn solve(
+/// One way to decide the bond of a step from one state.
+struct Transition {
+    /// The state it leads to.
+    key: u128,
+    /// The penalty of the order and of the states of the atoms it closes.
+    cost: f64,
+    /// The order and the choices of the closed atoms, packed.
+    choice: u16,
+    /// What the multiple bonds of each atom of the bond add to its valence
+    /// once this one is decided.
+    sums: [u8; 2],
+    /// The choice of each atom the step closes.
+    options: [usize; 2],
+}
+
+/// Calls `visit` with every way to decide the bond of `step` from the state
+/// `from`.
+fn transitions(
     group: &Group,
+    step: &Step,
+    from: u128,
+    every_charge: bool,
+    mut visit: impl FnMut(Transition),
+) {
+    let bond = &group.bonds[step.bond];
+    let sums = [0, 1].map(|side| slot_value(from, step.slots[side]));
+    for (order_index, order_cost) in bond.costs.iter().enumerate() {
+        let Some(order_cost) = *order_cost else {
+            continue;
+        };
+        let added = order_index as u8;
+        let next = [sums[0] + added, sums[1] + added];
+        if (0..2).any(|side| usize::from(next[side]) >= group.choices[step.atoms[side]].len()) {
+            continue;
+        }
+        let mut key = from;
+        let mut lists: [&[Choice]; 2] = [&[], &[]];
+        let mut feasible = true;
+        for side in 0..2 {
+            if step.closes[side] {
+                key = with_slot(key, step.slots[side], 0);
+                let list = &group.choices[step.atoms[side]][usize::from(next[side])];
+                feasible &= !list.is_empty();
+                lists[side] = if every_charge || list.is_empty() {
+                    list
+                } else {
+                    &list[..1]
+                };
+            } else {
+                key = with_slot(key, step.slots[side], next[side]);
+            }
+        }
+        if !feasible {
+            continue;
+        }
+        let none = [Choice {
+            charge: 0,
+            cost: 0.0,
+        }];
+        let left: &[Choice] = if step.closes[0] { lists[0] } else { &none };
+        let right: &[Choice] = if step.closes[1] { lists[1] } else { &none };
+        for (left_index, left_choice) in left.iter().enumerate() {
+            for (right_index, right_choice) in right.iter().enumerate() {
+                let charge = key_charge(key)
+                    + i32::from(left_choice.charge)
+                    + i32::from(right_choice.charge);
+                visit(Transition {
+                    key: if every_charge {
+                        with_charge(key, charge)
+                    } else {
+                        key
+                    },
+                    cost: order_cost + left_choice.cost + right_choice.cost,
+                    choice: (order_index as u16)
+                        | ((left_index as u16) << 2)
+                        | ((right_index as u16) << 6),
+                    sums: next,
+                    options: [left_index, right_index],
+                });
+            }
+        }
+    }
+}
+
+/// The states after each step, each with its lowest penalty and the
+/// transition that reaches it, in the order of their keys.
+///
+/// With a `guide`, a state is kept only where its penalty and the lowest
+/// penalty from it to the end are within `bound` together, so that every
+/// state kept lies on an assignment within the bound and none of those is
+/// lost.
+fn forward(
+    group: &Group,
+    steps: &[Step],
     every_charge: bool,
     max_states: usize,
-) -> Result<Vec<Assignment>, StateLimit> {
-    let steps = plan(group).ok_or(StateLimit { states: usize::MAX })?;
+    bound: f64,
+    guide: Option<&Guide>,
+) -> Result<Vec<Vec<Entry>>, StateLimit> {
     let mut layers: Vec<Vec<Entry>> = Vec::with_capacity(steps.len() + 1);
     layers.push(vec![Entry {
         key: with_charge(0, 0),
@@ -174,70 +264,25 @@ pub(super) fn solve(
         choice: 0,
     }]);
     let mut candidates: Vec<Entry> = Vec::new();
-    for step in &steps {
+    for (layer, step) in steps.iter().enumerate() {
         let previous = layers.last().expect("the first layer exists");
         candidates.clear();
-        let bond = &group.bonds[step.bond];
         for (index, entry) in previous.iter().enumerate() {
-            let sums = [0, 1].map(|side| slot_value(entry.key, step.slots[side]));
-            for (order_index, order_cost) in bond.costs.iter().enumerate() {
-                let Some(order_cost) = *order_cost else {
-                    continue;
+            transitions(group, step, entry.key, every_charge, |transition| {
+                let cost = entry.cost + transition.cost;
+                let rest = match guide {
+                    None => 0.0,
+                    Some(guide) => guide.rest(layer + 1, transition.key),
                 };
-                let added = order_index as u8;
-                let next = [sums[0] + added, sums[1] + added];
-                if (0..2)
-                    .any(|side| usize::from(next[side]) >= group.choices[step.atoms[side]].len())
-                {
-                    continue;
+                if cost + rest <= bound {
+                    candidates.push(Entry {
+                        key: transition.key,
+                        cost,
+                        back: index as u32,
+                        choice: transition.choice,
+                    });
                 }
-                let mut key = entry.key;
-                let mut lists: [&[Choice]; 2] = [&[], &[]];
-                let mut feasible = true;
-                for side in 0..2 {
-                    if step.closes[side] {
-                        key = with_slot(key, step.slots[side], 0);
-                        let list = &group.choices[step.atoms[side]][usize::from(next[side])];
-                        feasible &= !list.is_empty();
-                        lists[side] = if every_charge || list.is_empty() {
-                            list
-                        } else {
-                            &list[..1]
-                        };
-                    } else {
-                        key = with_slot(key, step.slots[side], next[side]);
-                    }
-                }
-                if !feasible {
-                    continue;
-                }
-                let base = entry.cost + order_cost;
-                let none = [Choice {
-                    charge: 0,
-                    cost: 0.0,
-                }];
-                let left: &[Choice] = if step.closes[0] { lists[0] } else { &none };
-                let right: &[Choice] = if step.closes[1] { lists[1] } else { &none };
-                for (left_index, left_choice) in left.iter().enumerate() {
-                    for (right_index, right_choice) in right.iter().enumerate() {
-                        let charge = key_charge(key)
-                            + i32::from(left_choice.charge)
-                            + i32::from(right_choice.charge);
-                        candidates.push(Entry {
-                            key: if every_charge {
-                                with_charge(key, charge)
-                            } else {
-                                key
-                            },
-                            cost: base + left_choice.cost + right_choice.cost,
-                            back: index as u32,
-                            choice: (order_index as u16)
-                                | ((left_index as u16) << 2)
-                                | ((right_index as u16) << 6),
-                        });
-                    }
-                }
-            }
+            });
         }
         candidates.sort_by(|a, b| {
             a.key
@@ -254,6 +299,133 @@ pub(super) fn solve(
         }
         layers.push(candidates.clone());
     }
+    Ok(layers)
+}
+
+/// The lowest penalty from each state to the end, whatever the total charge.
+struct Guide {
+    layers: Vec<Vec<Entry>>,
+    rest: Vec<Vec<f64>>,
+}
+
+impl Guide {
+    /// The guide of `group`: the search for its cheapest assignment, and
+    /// from each of its states the lowest penalty of what is left.
+    fn new(group: &Group, steps: &[Step], max_states: usize) -> Result<Self, StateLimit> {
+        let layers = forward(group, steps, false, max_states, f64::INFINITY, None)?;
+        let rest = backward(group, steps, &layers, false, None);
+        Ok(Self { layers, rest })
+    }
+
+    /// The lowest penalty from the state `key` after `layer` steps to the
+    /// end; infinite where no assignment passes through it.
+    fn rest(&self, layer: usize, key: u128) -> f64 {
+        // The states of the guide carry no charge.
+        let key = with_charge(key, 0);
+        self.layers[layer]
+            .binary_search_by(|other| other.key.cmp(&key))
+            .map_or(f64::INFINITY, |index| self.rest[layer][index])
+    }
+}
+
+/// For each state of each layer the lowest penalty from it to the end. Into
+/// `lowest`, for each atom, added valence and choice, the lowest penalty of
+/// an assignment through `layers` in which the atom takes that choice.
+fn backward(
+    group: &Group,
+    steps: &[Step],
+    layers: &[Vec<Entry>],
+    every_charge: bool,
+    mut lowest: Option<&mut Vec<Vec<Vec<f64>>>>,
+) -> Vec<Vec<f64>> {
+    let mut rest = vec![Vec::new(); layers.len()];
+    rest[steps.len()] = vec![0.0; layers[steps.len()].len()];
+    for (layer, step) in steps.iter().enumerate().rev() {
+        let next = &layers[layer + 1];
+        let mut here = vec![f64::INFINITY; layers[layer].len()];
+        for (index, entry) in layers[layer].iter().enumerate() {
+            transitions(group, step, entry.key, every_charge, |transition| {
+                let Ok(target) = next.binary_search_by(|other| other.key.cmp(&transition.key))
+                else {
+                    // A state the bound dropped.
+                    return;
+                };
+                let after = transition.cost + rest[layer + 1][target];
+                here[index] = here[index].min(after);
+                if let Some(lowest) = lowest.as_deref_mut() {
+                    for side in 0..2 {
+                        if step.closes[side] {
+                            let slot = &mut lowest[step.atoms[side]]
+                                [usize::from(transition.sums[side])][transition.options[side]];
+                            *slot = slot.min(entry.cost + after);
+                        }
+                    }
+                }
+            });
+        }
+        rest[layer] = here;
+    }
+    rest
+}
+
+/// The states of the search for every total charge within `bound`.
+fn bounded(
+    group: &Group,
+    steps: &[Step],
+    max_states: usize,
+    bound: f64,
+) -> Result<Vec<Vec<Entry>>, StateLimit> {
+    if bound.is_finite() {
+        let guide = Guide::new(group, steps, max_states)?;
+        forward(group, steps, true, max_states, bound, Some(&guide))
+    } else {
+        forward(group, steps, true, max_states, bound, None)
+    }
+}
+
+/// For each atom, each valence its multiple bonds add and each of its
+/// choices, the lowest penalty of an assignment of `group` in which the atom
+/// takes that choice, at any total charge. Where none within `bound` does,
+/// the value is above the bound or infinite.
+///
+/// One pass forward and one back give every one of them, where solving the
+/// group again with a choice forbidden would give one.
+pub(super) fn marginals(
+    group: &Group,
+    max_states: usize,
+    bound: f64,
+) -> Result<Vec<Vec<Vec<f64>>>, StateLimit> {
+    let steps = plan(group).ok_or(StateLimit { states: usize::MAX })?;
+    let layers = bounded(group, &steps, max_states, bound)?;
+    let mut lowest = group
+        .choices
+        .iter()
+        .map(|by_excess| {
+            by_excess
+                .iter()
+                .map(|choices| vec![f64::INFINITY; choices.len()])
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    backward(group, &steps, &layers, true, Some(&mut lowest));
+    Ok(lowest)
+}
+
+/// The cheapest assignment of `group` for each total charge it can reach
+/// within `bound`, or for the cheapest one only unless `every_charge`.
+/// Equal penalties resolve to the lower orders on the bonds decided first.
+pub(super) fn solve(
+    group: &Group,
+    every_charge: bool,
+    max_states: usize,
+    bound: f64,
+) -> Result<Vec<Assignment>, StateLimit> {
+    let steps = plan(group).ok_or(StateLimit { states: usize::MAX })?;
+    let layers = if every_charge {
+        bounded(group, &steps, max_states, bound)?
+    } else {
+        forward(group, &steps, false, max_states, bound, None)?
+    };
     let last = layers.last().expect("the first layer exists");
     let mut assignments = Vec::with_capacity(last.len());
     for (index, entry) in last.iter().enumerate() {
