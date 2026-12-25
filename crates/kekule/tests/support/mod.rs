@@ -541,7 +541,9 @@ pub(crate) fn singleton_loops_as_scalars(input: &str) -> String {
 
 /// One molecule of `bond_orders/functional_groups.xyz`: its name, the SMILES
 /// its coordinates were built from, the SMILES expected of its heavy atoms
-/// alone, and its atoms with their positions in ångström.
+/// alone, and its atoms with their positions in ångström. For a molecule of
+/// `bond_orders/deposited_models.xyz`, `drawn` is the molecule the entry
+/// says it is and `heavy` the one its coordinates show.
 pub(crate) struct CoordinateCase {
     pub(crate) name: String,
     pub(crate) drawn: String,
@@ -583,7 +585,20 @@ pub(crate) fn xyz_frame(atoms: &[(&str, [f64; 3])]) -> String {
 
 /// The molecules of `bond_orders/functional_groups.xyz`.
 pub(crate) fn coordinate_cases() -> Vec<CoordinateCase> {
-    let text = std::fs::read_to_string(fixture("bond_orders/functional_groups.xyz")).unwrap();
+    coordinate_cases_of("bond_orders/functional_groups.xyz")
+}
+
+/// The molecule of `bond_orders/deposited_models.xyz` named `name`: the
+/// heavy atoms of one residue of a deposited entry.
+pub(crate) fn deposited_model(name: &str) -> CoordinateCase {
+    coordinate_cases_of("bond_orders/deposited_models.xyz")
+        .into_iter()
+        .find(|case| case.name == name)
+        .unwrap_or_else(|| panic!("no deposited model {name}"))
+}
+
+fn coordinate_cases_of(path: &str) -> Vec<CoordinateCase> {
+    let text = std::fs::read_to_string(fixture(path)).unwrap();
     let mut lines = text.lines();
     let mut cases = Vec::new();
     while let Some(count) = lines.next() {

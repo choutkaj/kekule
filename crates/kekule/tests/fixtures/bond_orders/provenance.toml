@@ -7,3 +7,12 @@ retrieved = "2026-12-25"
 preprocessing = "One XYZ frame per molecule; the comment line holds a name, the SMILES the frame was built from, and the SMILES expected when its hydrogens are left out, separated by tabs"
 reference = "The SMILES of each comment line: the molecule as drawn, and its neutral form where the frame is an ion that only its hydrogens distinguish"
 purpose = "Focused regressions of bond order perception over functional groups; not a scientific benchmark"
+
+[[fixture]]
+path = "deposited_models.xyz"
+source = "RCSB PDB / wwPDB entries 1Q4G, 1M2Z, 1DXR, 1QJP, 1MBC, 1DG9, 1HWI and 2DCG (https://files.rcsb.org/download/<entry>.pdb)"
+retrieved = "2026-12-25"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "One XYZ frame per residue: the element and the coordinates of its atoms other than hydrogens, with alternate location blank or A, in the order and to the three decimals of the entry's HETATM records. The comment line holds, separated by tabs, a name, the SMILES of the component as the Chemical Component Dictionary draws it (without stereo; for octyl glucoside 501 of 1M2Z, which lacks O1, the two molecules its atoms make), the SMILES the coordinates read as, and the entry, component, chain and residue number"
+reference = "The third field of each comment line is the reading these coordinates have, checked by hand against their bond lengths and angles; where it differs from the second, the model has the bond lengths of another molecule than the one it names"
+purpose = "Regressions of bond order perception on deposited coordinates without hydrogens: short and long bonds between carbons, carbon monoxide, and strong acids; not a scientific benchmark"

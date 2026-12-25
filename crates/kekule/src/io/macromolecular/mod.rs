@@ -37,7 +37,7 @@ use connectivity::{inference::unobserved_hydrogens, ConnectivityCatalog};
 
 pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
+    AltLocSelectionReason, ResidueAlternativeReason, SourceResidueId, SourceResiduePosition,
 };
 pub use assemblies::{
     Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
@@ -325,6 +325,7 @@ impl PreparedSource {
             StructureInterpretIssue::AlternateLocationOmitted { residue, .. }
             | StructureInterpretIssue::AlternateLocationIncomplete { residue, .. }
             | StructureInterpretIssue::AlternateLocationAtomsMissing { residue, .. }
+            | StructureInterpretIssue::ResidueAlternativeOmitted { residue, .. }
             | StructureInterpretIssue::UnknownElementOmitted { residue, .. }
             | StructureInterpretIssue::AlternateLocationCombinationRejected { residue, .. }
             | StructureInterpretIssue::AlternateLocationOccupancyMissing { residue, .. }

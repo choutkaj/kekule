@@ -94,6 +94,16 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
             alternative: "B".into(),
             missing_atoms: names(&["CD", "NE"]),
         },
+        Issue::ResidueAlternativeOmitted {
+            residue: residue(1291),
+            component_id: "SO4".into(),
+            alternative: "B".into(),
+            reason: ResidueAlternativeReason::PlaceTaken {
+                residue: residue(300),
+                component_id: "BZB".into(),
+                alternative: "A".into(),
+            },
+        },
         Issue::UnknownElementOmitted {
             atom_name: "UNK".into(),
             residue: residue(12),
@@ -459,7 +469,7 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 62] = [
+const ISSUE_KINDS: [&str; 63] = [
     "EntityTypeInferred",
     "ChainIdentifierMissing",
     "AtomNamesRepeated",
@@ -476,6 +486,7 @@ const ISSUE_KINDS: [&str; 62] = [
     "AlternateLocationOmitted",
     "AlternateLocationIncomplete",
     "AlternateLocationAtomsMissing",
+    "ResidueAlternativeOmitted",
     "UnknownElementOmitted",
     "AlternateLocationOccupancyMissing",
     "AlternateLocationCombinationRejected",
@@ -545,6 +556,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::AlternateLocationOmitted { .. } => "AlternateLocationOmitted",
         Issue::AlternateLocationIncomplete { .. } => "AlternateLocationIncomplete",
         Issue::AlternateLocationAtomsMissing { .. } => "AlternateLocationAtomsMissing",
+        Issue::ResidueAlternativeOmitted { .. } => "ResidueAlternativeOmitted",
         Issue::UnknownElementOmitted { .. } => "UnknownElementOmitted",
         Issue::AlternateLocationOccupancyMissing { .. } => "AlternateLocationOccupancyMissing",
         Issue::AlternateLocationCombinationRejected { .. } => {

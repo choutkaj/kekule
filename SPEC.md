@@ -1055,7 +1055,10 @@ is never converted into a weight. Interpretation selects whole alternate-locatio
 alternatives and records its choices in the report; occupancy ranks
 representatives, not structure probabilities. A residue without a complete
 alternative takes the one that lacks the fewest heavy atoms, never atoms of
-another, and the report names what it lacks. An atom of element `X`, which the
+another, and the report names what it lacks. A ligand, ion or water whose atoms
+all carry one label is an alternative as a whole: it is left out and reported
+where kept atoms of another label lie at its place, unless the selection keeps
+such residues. An atom of element `X`, which the
 wwPDB gives atoms nobody identified, fails; `UnknownElementPolicy::Omit`
 leaves it out and reports it.
 

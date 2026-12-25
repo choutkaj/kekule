@@ -1,7 +1,7 @@
 use kekule::diagnostics::SourceLocation;
 use kekule::macromolecular::{
-    CellOmissionReason, ConnectionResolutionReason, CrystalIssue, EntityKind, SourceResidueId,
-    SourceResiduePosition, StructureInterpretIssue,
+    CellOmissionReason, ConnectionResolutionReason, CrystalIssue, EntityKind,
+    ResidueAlternativeReason, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
 };
 use kekule::molecule::BondOrder;
 use kekule::units::{Quantity, ANGSTROM};
@@ -138,6 +138,19 @@ fn issues_read_as_sentences() {
                 missing_atoms: names(&["CD", "NE"]),
             },
             r#"Residue 12 of chain "A" in model "1" is read at alternate location "B" without atoms "CD" and "NE"."#,
+        ),
+        (
+            Issue::ResidueAlternativeOmitted {
+                residue: residue(1291),
+                component_id: "SO4".into(),
+                alternative: "B".into(),
+                reason: ResidueAlternativeReason::PlaceTaken {
+                    residue: residue(300),
+                    component_id: "BZB".into(),
+                    alternative: "A".into(),
+                },
+            },
+            r#"Residue 1291 of chain "A" in model "1" (component "SO4") has only alternate location "B" and is not read. Alternate location "A" of residue 300 of chain "A" in model "1" (component "BZB") is kept at its place."#,
         ),
         (
             Issue::UnknownElementOmitted {

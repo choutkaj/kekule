@@ -1,0 +1,256 @@
+//! Residues that are alternatives as a whole: a ligand, ion or water whose
+//! atoms all carry one alternate-location label, modelled at the place of
+//! atoms of another label.
+//!
+//! The inhibitor and the sulfate are an excerpt of entry 4BD0 (see
+//! `fixtures/pdb/provenance.toml`).
+
+use kekule::macromolecular::*;
+use kekule::mmcif::{self, MmcifDocument};
+use kekule::pdb;
+
+use crate::support::fixture;
+
+/// Serine 70 of 4BD0 with the inhibitor bound to it (label `A`, occupancy
+/// 0.67) and the sulfate modelled at the same place (label `B`, 0.33).
+fn site() -> pdb::PdbDocument {
+    let text = std::fs::read_to_string(fixture("pdb/excerpts/4BD0-site.pdb")).unwrap();
+    pdb::parse_str(&text, Default::default()).unwrap()
+}
+
+fn read(document: &pdb::PdbDocument, policy: AltLocPolicy) -> StructureInterpretation {
+    document
+        .interpret(StructureInterpretOptions::default().with_altloc_policy(policy))
+        .unwrap()
+}
+
+fn components(result: &StructureInterpretation) -> Vec<String> {
+    let mut names = result
+        .structure()
+        .topology()
+        .residues()
+        .map(|residue| residue.name().to_owned())
+        .collect::<Vec<_>>();
+    names.dedup();
+    names
+}
+
+/// Each residue left out as another's alternative: its component and label,
+/// then the component and label kept at its place.
+fn left_out(result: &StructureInterpretation) -> Vec<[String; 4]> {
+    result
+        .report()
+        .issues()
+        .iter()
+        .filter_map(|issue| match issue {
+            StructureInterpretIssue::ResidueAlternativeOmitted {
+                component_id,
+                alternative,
+                reason:
+                    ResidueAlternativeReason::PlaceTaken {
+                        component_id: kept,
+                        alternative: kept_alternative,
+                        ..
+                    },
+                ..
+            } => Some([
+                component_id.clone(),
+                alternative.clone(),
+                kept.clone(),
+                kept_alternative.clone(),
+            ]),
+            _ => None,
+        })
+        .collect()
+}
+
+fn strings<const N: usize>(names: [&str; N]) -> [String; N] {
+    names.map(str::to_owned)
+}
+
+#[test]
+fn a_sulfate_at_the_place_of_a_more_occupied_inhibitor_is_left_out() {
+    let result = read(&site(), AltLocPolicy::HighestOccupancy);
+    assert_eq!(components(&result), ["SER", "BZB"]);
+    assert_eq!(left_out(&result), [strings(["SO4", "B", "BZB", "A"])]);
+    // The report says which rows were left out, and the kept atoms say
+    // which label they had.
+    let decisions = result.report().alternate_locations();
+    let sulfate = decisions
+        .iter()
+        .find(|decision| decision.reason() == &AltLocSelectionReason::ResidueOmitted)
+        .unwrap();
+    assert_eq!(sulfate.available_labels(), ["B"]);
+    assert!(sulfate.selected_labels().is_empty());
+    assert_eq!(sulfate.omitted_source_lines().len(), 5);
+    let labels = result
+        .provenance()
+        .instances()
+        .iter()
+        .flat_map(|instance| instance.atoms())
+        .filter(|atom| atom.component_id() == "BZB")
+        .map(|atom| atom.selected_alternate_location())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, [Some("A"); 12]);
+}
+
+#[test]
+fn the_preferred_label_decides_which_residue_stays() {
+    let result = read(&site(), AltLocPolicy::PreferLabel("B".into()));
+    assert_eq!(components(&result), ["SER", "SO4"]);
+    assert_eq!(left_out(&result), [strings(["BZB", "A", "SO4", "B"])]);
+}
+
+#[test]
+fn a_selection_can_keep_every_residue() {
+    let kept = AltLocSelection::default().with_overlapping_residues_kept(true);
+    let result = read(&site(), AltLocPolicy::Configured(kept));
+    assert_eq!(components(&result), ["SER", "BZB", "SO4"]);
+    assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
+}
+
+#[test]
+fn an_override_reads_the_residue_it_names_and_the_other_gives_way() {
+    let document = site();
+    let sulfate = document
+        .alternate_locations()
+        .unwrap()
+        .into_iter()
+        .find(|residue| residue.labels() == ["B"])
+        .unwrap();
+    let selection = AltLocSelection::default().with_override(sulfate.residue().clone(), "B");
+    let result = read(&document, AltLocPolicy::Configured(selection));
+    assert_eq!(components(&result), ["SER", "SO4"]);
+    assert_eq!(left_out(&result), [strings(["BZB", "A", "SO4", "B"])]);
+}
+
+fn rows(rows: &str) -> MmcifDocument {
+    mmcif::parse_str(
+        &format!(
+            "data_alternatives\nloop_\n\
+_atom_site.group_PDB\n\
+_atom_site.id\n\
+_atom_site.type_symbol\n\
+_atom_site.label_atom_id\n\
+_atom_site.label_comp_id\n\
+_atom_site.label_asym_id\n\
+_atom_site.auth_seq_id\n\
+_atom_site.label_alt_id\n\
+_atom_site.occupancy\n\
+_atom_site.Cartn_x\n\
+_atom_site.Cartn_y\n\
+_atom_site.Cartn_z\n{rows}\n"
+        ),
+        Default::default(),
+    )
+    .unwrap()
+}
+
+fn interpret(document: &MmcifDocument, policy: AltLocPolicy) -> StructureInterpretation {
+    document
+        .interpret(StructureInterpretOptions::default().with_altloc_policy(policy))
+        .unwrap()
+}
+
+// Synthetic coordinates: focused regressions of one rule each.
+
+/// A serine side chain in two conformations, and a water with label `B`
+/// where the hydroxyl of conformation `A` is.
+const WATER_AT_A_SIDE_CHAIN: &str = "\
+ATOM 1 C CA SER A 1 . 1.0 0 0 0
+ATOM 2 C CB SER A 1 . 1.0 1.5 0 0
+ATOM 3 O OG SER A 1 A 0.6 2.2 1.2 0
+ATOM 4 O OG SER A 1 B 0.4 2.2 -1.2 0
+HETATM 5 O O HOH W 101 B 0.4 2.6 1.6 0";
+
+#[test]
+fn a_water_at_the_place_of_a_kept_side_chain_conformation_is_left_out() {
+    let document = rows(WATER_AT_A_SIDE_CHAIN);
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 3);
+    assert_eq!(left_out(&result), [strings(["HOH", "B", "SER", "A"])]);
+    // With the other conformation the water has its place.
+    let other = interpret(&document, AltLocPolicy::PreferLabel("B".into()));
+    assert_eq!(other.structure().atom_count(), 4);
+    assert_eq!(left_out(&other), Vec::<[String; 4]>::new());
+}
+
+#[test]
+fn of_two_waters_at_one_place_the_more_occupied_stays() {
+    let document = rows(
+        "HETATM 1 O O HOH W 101 A 0.3 0 0 0\n\
+         HETATM 2 O O HOH W 102 B 0.7 0.9 0 0\n\
+         HETATM 3 O O HOH W 103 B 0.7 5.0 0 0",
+    );
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 2);
+    assert_eq!(left_out(&result), [strings(["HOH", "A", "HOH", "B"])]);
+    // Equal occupancies keep the first label and say so.
+    let tied = rows(
+        "HETATM 1 O O HOH W 101 A 0.5 0 0 0\n\
+         HETATM 2 O O HOH W 102 B 0.5 0.9 0 0",
+    );
+    let result = interpret(&tied, AltLocPolicy::HighestOccupancy);
+    assert_eq!(left_out(&result), [strings(["HOH", "B", "HOH", "A"])]);
+    assert!(result.report().issues().iter().any(|issue| matches!(
+        issue,
+        StructureInterpretIssue::AlternateLocationOccupancyTie { alternatives, .. }
+            if alternatives == &["A", "B"]
+    )));
+}
+
+#[test]
+fn waters_without_labels_are_both_read_however_near() {
+    let document = rows(
+        "HETATM 1 O O HOH W 101 . 0.5 0 0 0\n\
+         HETATM 2 O O HOH W 102 . 0.5 0.9 0 0",
+    );
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 2);
+    assert!(result.report().issues().iter().all(|issue| !matches!(
+        issue,
+        StructureInterpretIssue::ResidueAlternativeOmitted { .. }
+    )));
+}
+
+#[test]
+fn a_water_bound_to_the_hydrogen_of_a_kept_conformation_is_read() {
+    // The hydroxyl hydrogen of conformation `A` lies 1.7 Å from the water
+    // it binds, the oxygens 2.7 Å apart: hydrogens take no place.
+    let document = rows(
+        "ATOM 1 C CA SER A 1 . 1.0 0 0 0\n\
+         ATOM 2 C CB SER A 1 . 1.0 1.5 0 0\n\
+         ATOM 3 O OG SER A 1 A 0.6 2.2 1.2 0\n\
+         ATOM 4 H HG SER A 1 A 0.6 2.2 2.16 0\n\
+         ATOM 5 O OG SER A 1 B 0.4 2.2 -1.2 0\n\
+         HETATM 6 O O HOH W 101 B 0.4 2.2 3.9 0",
+    );
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 5);
+    assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
+}
+
+#[test]
+fn a_labelled_residue_with_a_place_of_its_own_is_read() {
+    // A hydrogen bond's distance from the kept conformation is no overlap.
+    let document = rows(&WATER_AT_A_SIDE_CHAIN.replace("2.6 1.6 0", "2.2 3.9 0"));
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 4);
+    assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
+}
+
+#[test]
+fn a_polymer_residue_with_one_label_is_read_beside_its_neighbours_alternative() {
+    // The nitrogen of the next residue has one label and lies at bonding
+    // distance from the carbonyl carbon of the other.
+    let document = rows(
+        "ATOM 1 C CA GLY A 1 . 1.0 0 0 0\n\
+         ATOM 2 C C GLY A 1 A 0.5 1.5 0 0\n\
+         ATOM 3 C C GLY A 1 B 0.5 1.5 0.4 0\n\
+         ATOM 4 N N ALA A 2 B 0.5 2.8 0.4 0\n\
+         ATOM 5 C CA ALA A 2 B 0.5 3.6 1.6 0",
+    );
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 4);
+    assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
+}

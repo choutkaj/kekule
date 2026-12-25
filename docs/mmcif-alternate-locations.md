@@ -39,6 +39,39 @@ thermodynamic distribution. Labels shared across distant residues do not by
 themselves establish correlation. See the [wwPDB occupancy definition](https://mmcif.wwpdb.org/dictionaries/mmcif_pdbx_v50.dic/Items/_atom_site.occupancy.html)
 and [alternate-conformation relationships](https://mmcif.wwpdb.org/docs/tutorials/intro/atom.htm).
 
+## Residues that are alternatives as a whole
+
+Some alternatives are whole residues: 4BD0 models an inhibitor with label `A`
+(occupancy 0.67) and a sulfate with label `B` (0.33) at one place, and many
+entries put a water with one label where a side chain's other conformation
+lies. Such a residue has a single label, so within the residue there is
+nothing to choose. Reading both gives atoms that overlap.
+
+A ligand, ion or water whose atoms all carry one label is therefore left out
+when atoms of another label that are kept lie at its place: within 2.2 Å of
+one of its atoms other than hydrogens, in the same coordinate model. Atoms
+that are not bonded do not come this close, and the oxygens of a hydrogen
+bond stay 2.4 Å apart. Where several such residues overlap each other, those
+of one label stay: the label the policy prefers, then the label whose
+residues are most occupied on average, then the first by label, with the tie
+reported as for alternatives within a residue. Each residue left out is
+reported as `ResidueAlternativeOmitted`, with the residue kept at its place,
+and has an entry in the report's alternate locations with the reason
+`ResidueOmitted`, no selected label, and its source lines as omitted.
+
+The rule does not apply to residues of polymers and oligosaccharides, whose
+bonded neighbours lie at bonding distance whatever their labels, nor where the
+source declares its combinations (`_atom_sites_alt_gen`). Residues without a
+label are never left out: two partly occupied waters that the source does not
+label as alternatives are both read, however near they lie. A labelled residue
+with a place of its own is read whatever its label, as before.
+
+An override or a group of an `AltLocSelection` that names the residue reads
+it as the selection says, and the residues of another label at its place give
+way to it. `with_overlapping_residues_kept(true)` reads every such residue. The label each kept atom had is in the provenance
+(`AtomProvenance::selected_alternate_location`); atoms without a label have
+none.
+
 ## Explicit choices
 
 `SelectLabel("A".into())` requires A at every residue with alternatives, while

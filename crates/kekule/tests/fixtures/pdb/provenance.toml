@@ -49,3 +49,23 @@ sha256 = "bf8b1fd1d88d4642aca3148a094d1a7924250c3f18bf8dcd467a5d2fcae9ddbd"
 license = "CC0 1.0 (wwPDB archive data)"
 preprocessing = "Excerpt: the SEQRES and ATOM records of chain A, verbatim, then TER and END; sha256 is of the downloaded file"
 purpose = "Sequence-guided superposition regression (chicken Src kinase domain, numbered 256-533, the reference for Abl in 1IEP); not a scientific benchmark"
+
+[[fixture]]
+path = "1ZNF-model1.pdb"
+source = "RCSB PDB / wwPDB entry 1ZNF"
+url = "https://files.rcsb.org/download/1ZNF.pdb"
+retrieved = "2026-12-25"
+sha256 = "5efda0fe08328493647f4434bcd9de97f9656f4bb160a0ddfecdb2ad74647183"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Excerpt: the SEQRES, LINK and CRYST1 records and the first model from MODEL to ENDMDL, verbatim, then END; sha256 is of the downloaded file"
+purpose = "Regression for capping groups read with a component dictionary (a peptide between an acetyl group and an amide cap, with hydrogens); not a scientific benchmark"
+
+[[fixture]]
+path = "excerpts/4BD0-site.pdb"
+source = "RCSB PDB / wwPDB entry 4BD0"
+url = "https://files.rcsb.org/download/4BD0.pdb"
+retrieved = "2026-12-25"
+sha256 = "528fc8b482ddb98f620b3992b8302d28d2e02d858e4ecc3883a37306771baf65"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Excerpt: the CRYST1 record, the LINK record of the inhibitor, the ATOM records of serine 70 and the HETATM records of BZB 300 and SO4 1291, verbatim, then END; sha256 is of the downloaded file. The serine stands alone, so it reads as both ends of a chain; the file is kept apart from the whole chains of this directory, which other tests read as such"
+purpose = "Regression for residues that are alternatives as a whole (an inhibitor with label A and a sulfate with label B at one place); not a scientific benchmark"

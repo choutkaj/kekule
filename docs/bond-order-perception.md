@@ -52,7 +52,10 @@ length. Beyond that:
 - `alternatives()`: the other assignments within
   `BondOrderOptions::ambiguity_margin` of the best, each as the atoms and
   bonds that differ. Resonance forms of the result are not alternatives; a
-  tautomer, another protonation state or another total charge is.
+  tautomer, another protonation state or another total charge is. One more
+  is listed whatever its penalty, the reading without disputed bonds
+  (`BondOrderAlternative::is_without_disputed_bonds`, see
+  [models that are wrong](#models-that-are-wrong)).
 - `issues()`: atoms that no bond orders, charge and hydrogen count give an
   allowed valence (`AtomUnresolved`; they are left neutral and nothing is
   made a radical), a requested total charge no assignment has
@@ -80,10 +83,92 @@ With ideal coordinates the right one is usually found; with coordinates from
 a 2 Å crystal structure it often is not, and the alternatives say so when the
 two fit about equally.
 
+Strong acids are an exception a caller can ask for.
+`BondOrderOptions::with_strong_acids_ionized(true)` gives the acids of
+phosphorus, sulfur, arsenic and selenium their anions where hydrogens are
+missing: an oxygen whose only neighbour is one of these elements takes -1
+where it would take a hydrogen. A phosphate monoester is then the dianion, a
+phosphate diester and a sulfonate the anion, free phosphate and sulfate the
+ions without a hydrogen. This is the state the wwPDB's dictionary gives the
+nucleotides of a chain and most reference force fields expect. It is off by
+default because the dictionary draws the same groups of free ligands, ATP
+among them, as neutral acids, and because the second hydrogen of a phosphate
+(pKa near 6.5) is a question of pH. Carboxylic acids and other weak acids
+stay neutral: their state depends on their surroundings, and a protonation
+step decides it. The oxygens of an oxo-anion of a metal, such as tungstate,
+are not covered either: perception assigns a metal no charge, so it cannot
+state the charge of the whole ion.
+
 Metal complexes are assigned ligand by ligand: bonds to metals stay as they
 are and donors take the charge of their anion. The oxidation state of the
 metal, and carbon donors such as carbenes and cyclopentadienyl rings, are
 outside the model.
+
+### Models that are wrong
+
+Perception reads the coordinates it is given. A deposited model can hold a
+bond that the molecule does not have at that length, because a restraint was
+wrong or missing, and three such errors are common enough to name:
+
+- A bond between two carbons as short as a double or triple bond, while the
+  other bonds of both stand as those of saturated carbons do. The octyl chain
+  of the octyl glucoside 752 of 1Q4G has bonds of 1.37 Å between carbons whose
+  angles are near 112°.
+- A bond between two carbons as short as a triple bond, while the bonds of
+  neither are in line. The detergent `C8E` 1174 of 1QJP has a bond of 1.14 Å
+  between carbons with angles of 146° and 139°.
+- A bond between two carbons as long as a single bond, 1.48 Å or more, while
+  the carbons lie flat among their neighbours. The pyranose ring of the octyl
+  glucoside 501 of 1M2Z has flat carbons 1.54 Å apart.
+
+From the lengths and angles alone, the first two are an alkene and an
+alkyne and the third an alkene drawn too long, and the assignment says so,
+since a strained ring or a conjugated chain has exactly these shapes.
+Outside rings, where a double bond of 1.48 Å or more is wrong two times in
+three over the dictionary's model coordinates, it is not assigned where
+hydrogens are missing, unless the valence of both atoms needs it. In rings such a bond is right nineteen times
+in twenty, mostly in aromatic systems refined loosely, and stays.
+
+In each case the assignment lists one more alternative, the reading in
+which every such bond is single, with its penalty, however large
+(`BondOrderAlternative::is_without_disputed_bonds`). A caller that knows what
+the ligand is, or that shows the choice to a person, finds there what else
+the atoms may be. It is listed only where hydrogens are missing: hydrogen
+atoms decide these cases.
+
+Two more rules weigh what such errors most often make of a group, where
+hydrogens are missing. A double bond from a carbon to a nitrogen that has no
+other neighbour costs a penalty of 1, and one to a carbon that has no other
+neighbour a penalty of 3: an amino group and a methyl group are far more
+common than an imino group and a methylidene group, and an error of 0.05 Å
+makes one of the other. An amidine drawn as `C(=N)N` in the dictionary can
+come out as its other tautomer for it.
+
+A carbon and an oxygen bonded to nothing else but a metal, without hydrogen
+atoms, are carbon monoxide up to 1.20 Å and formaldehyde beyond: two atoms
+have no geometry but their distance.
+
+What stays undecided on deposited coordinates, and is no error of the
+assignment:
+
+- A group whose bonds have the lengths of another group. The quinone and
+  the ketone of the doxorubicin of 1D12 have C–O bonds of 1.36 to 1.42 Å,
+  those of a hydroquinone and an enol, and read as such. The keto forms cost
+  far more than the margin; a larger margin lists them among many others.
+- A bond to another residue that should be double. Bonds to atoms out of
+  scope keep their order, so the retinal of 2L6X, bound to its lysine as a
+  Schiff base by a single bond, has a carbon with three bonds and a hydrogen,
+  which reads as a carbanion.
+- Hydrogens that are atoms on some heteroatoms and missing on others, as in a
+  model from neutron diffraction with partly exchanged deuterium (0QS of
+  2JJJ). Detection reads the hydrogens of heteroatoms as complete, and an
+  amide without its hydrogen atom becomes an imidate. State
+  `HydrogenCompleteness::Missing` for such a model: its hydrogen atoms still
+  count, and every atom takes the hydrogens its valence lacks.
+- A residue whose neighbours are not in the model. The first modelled
+  residue of a chain reads with a free amine, and a sugar whose bond to its
+  asparagine the entry does not state, as N-acetylglucosamine 1 of 1HZH, with
+  two hydrogens on its anomeric carbon.
 
 ## Validation
 
@@ -131,11 +216,11 @@ coordinates), in per cent of components:
 | Coordinates | Hydrogens | Total charge | `kekule-symmetric` | `resonance-symmetric` | `tautomer` | `protonation` |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | ideal | present | not given | 99.60 | **99.86** | 99.86 | 99.90 |
-| model | present | not given | 99.34 | **99.76** | 99.76 | 99.80 |
-| ideal | absent | not given | 96.99 | **97.09** | 97.57 | 99.45 |
-| ideal | absent | given | 97.96 | **98.12** | 99.51 | 99.51 |
-| model | absent | not given | 75.66 | **75.72** | 84.23 | 86.29 |
-| model | absent | given | 76.77 | **76.95** | 86.44 | 86.44 |
+| model | present | not given | 99.34 | **99.76** | 99.76 | 99.81 |
+| ideal | absent | not given | 97.05 | **97.15** | 97.63 | 99.50 |
+| ideal | absent | given | 98.00 | **98.16** | 99.56 | 99.56 |
+| model | absent | not given | 78.60 | **78.69** | 84.90 | 86.98 |
+| model | absent | given | 79.80 | **80.01** | 87.14 | 87.14 |
 
 With hydrogens, RDKit's `rdDetermineBonds.DetermineBondOrders` (2026.03.3)
 reaches 98.97 % on the ideal and 98.98 % on the model coordinates of the same
@@ -149,10 +234,10 @@ bonds between heavy atoms:
 
 | Difference of bond lengths | Components | With hydrogens | Without: `resonance-symmetric` | Without: `tautomer` | Without: `protonation` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| below 0.02 Å | 9,349 | 99.97 | 94.12 | 97.48 | 99.05 |
-| 0.02 to 0.04 Å | 20,239 | 99.90 | 83.85 | 93.52 | 95.22 |
-| 0.04 to 0.08 Å | 16,195 | 99.68 | 62.80 | 73.37 | 75.70 |
-| 0.08 Å and above | 2,817 | 98.76 | 31.59 | 37.10 | 41.43 |
+| below 0.02 Å | 9,349 | 99.97 | 95.72 | 97.59 | 99.18 |
+| 0.02 to 0.04 Å | 20,239 | 99.90 | 87.74 | 94.19 | 95.88 |
+| 0.04 to 0.08 Å | 16,195 | 99.68 | 65.75 | 74.33 | 76.70 |
+| 0.08 Å and above | 2,817 | 98.79 | 32.62 | 37.84 | 42.35 |
 
 So with hydrogens the assignment stays above 98 % through coordinate errors
 of 0.1 Å.
@@ -171,7 +256,7 @@ on ideal and 75 % on model coordinates at `resonance`, 94 % and 93 % at
 `protonation`. Of the complete components of the benchmark it reads 0.06 %
 and 0.12 % as incomplete.
 
-Components with a metal reach 49 % with and 20 % without hydrogens. The
+Components with a metal reach 50 % with and 22 % without hydrogens. The
 dictionary draws metal bonds as covalent bonds of a neutral donor; Kekule
 keeps them as coordination and gives the donor the charge of its anion, and
 the comparison reads the dictionary that way. What remains are donors with
@@ -183,15 +268,16 @@ the slowest component takes 0.2 s, and 8 s when a total charge is stated.
 
 ### Failures
 
-With hydrogens, 68 organic components fail on ideal and 116 on model
+With hydrogens, 68 organic components fail on ideal and 115 on model
 coordinates:
 
 - 18 and 20 are ions without a hydrogen atom, such as phosphate, carbonate,
   nitrate and azide. The default takes a component without hydrogen atoms as
   one whose hydrogens are missing and assigns the neutral acid. Stating
   `HydrogenCompleteness::Complete` or the total charge gives the ion.
-- 7 and 9 are other components without a hydrogen atom, read the same way:
-  the fullerene becomes its hydride, carbon monoxide formaldehyde.
+- 7 and 8 are other components without a hydrogen atom, read the same way:
+  the fullerene becomes its hydride, and carbon monoxide at the 1.21 Å of
+  its ideal coordinates formaldehyde.
 - 5 and 35 are read as lacking hydrogens although the dictionary gives every
   one, because the geometry contradicts them: an azide bent to 123° in its
   model coordinates reads as a triazene.
@@ -206,10 +292,10 @@ higher valence than the dictionary does, as a thiophene sulfur with four
 bonds would be (RDKit: 21 and 19). 2 and 12 with hydrogens have more
 charged atoms than the dictionary's drawing of the same species.
 
-Without hydrogens, of the 1,466 organic failures on ideal coordinates 946
-are another protonation state of the dictionary's compound, 242 another
-tautomer, and 278 another compound. On model coordinates 4,146 of 11,830 are
-another tautomer and 1,003 another protonation state; the rest follow the
+Without hydrogens, of the 1,436 organic failures on ideal coordinates 941
+are another protonation state of the dictionary's compound, 245 another
+tautomer, and 250 another compound. On model coordinates 3,025 of 10,385 are
+another tautomer and 1,015 another protonation state; the rest follow the
 coordinate error, as the table above shows.
 
 181 components are compared apart, because the dictionary's own orders and

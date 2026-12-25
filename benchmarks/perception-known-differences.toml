@@ -8,8 +8,10 @@
 # Verdicts: kekule-bug, kekule-gap, reference-limitation, intended-policy.
 # `max_cases` are the measured counts of the curated sample and of the pinned
 # full snapshot (selection.lock.json). They only move down
-# (`bench.py perception ... --update-known`). An entry whose example passes
-# is stale and fails the run.
+# (`bench.py perception ... --update-known`), but for a class that takes
+# cases from a worse one while the failing cases of its mode fall: such a
+# rise is by hand, with the movement stated at the entry. An entry whose
+# example passes is stale and fails the run.
 
 # --- ideal+H ---------------------------------------------------------------
 
@@ -38,7 +40,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 5, full = 435 }
+max_cases = { curated = 5, full = 424 }
 
 [[known]]
 id = "ideal+H.dictionary-valence"
@@ -58,7 +60,11 @@ match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. Kekule assigns another tautomer of the dictionary's species, with the same net charge and the same hydrogens on every other atom."
 examples = ["J9Y", "VE4", "0BC"]
-max_cases = { curated = 2, full = 242 }
+# Raised from 242 with the rules for deposited coordinates: 9 components that
+# were another compound now reach this tier, 7 of this tier now pass, and
+# one that passed (AGQ, an amidine) is now its other tautomer. The mode's
+# failing organic components fell from 1466 to 1436.
+max_cases = { curated = 2, full = 245 }
 
 [[known]]
 id = "ideal-H.organic.protonation"
@@ -67,7 +73,7 @@ match = ["organic|protonation"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent and no total charge is stated, so the protonation state is open. Kekule assigns the neutral form of acids and amines where the dictionary draws the ion, or the reverse; the heavy-atom skeleton and its other hydrogens agree."
 examples = ["0ZE", "4VA", "AA"]
-max_cases = { curated = 11, full = 946 }
+max_cases = { curated = 11, full = 941 }
 
 [[known]]
 id = "ideal-H.organic.other"
@@ -76,7 +82,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon, or on heteroatoms without the matching charge, as an azo group read as a hydrazine."
 examples = ["GSI", "02E", "05M"]
-max_cases = { curated = 1, full = 278 }
+max_cases = { curated = 1, full = 250 }
 
 [[known]]
 id = "ideal-H.metal"
@@ -85,7 +91,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 7, full = 689 }
+max_cases = { curated = 6, full = 666 }
 
 [[known]]
 id = "ideal-H.dictionary-valence"
@@ -105,7 +111,11 @@ match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. With the total charge stated Kekule assigns another tautomer of the dictionary's species; zwitterions drawn by the dictionary come out as their neutral tautomers."
 examples = ["0ZE", "4VA", "AA"]
-max_cases = { curated = 11, full = 701 }
+# Raised from 701 with the rules for deposited coordinates: 11 components
+# that were another compound now reach this tier, 9 of this tier now pass,
+# and two that passed (AGQ and GND, amidines) are now their other tautomer.
+# The mode's failing organic components fell from 946 to 926.
+max_cases = { curated = 11, full = 705 }
 
 [[known]]
 id = "ideal-H+q.organic.other"
@@ -114,7 +124,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's at the stated total charge: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon or on heteroatoms, as an azo group read as a hydrazine."
 examples = ["GSI", "02E", "05M"]
-max_cases = { curated = 1, full = 245 }
+max_cases = { curated = 1, full = 221 }
 
 [[known]]
 id = "ideal-H+q.metal"
@@ -123,7 +133,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 5, full = 440 }
+max_cases = { curated = 4, full = 395 }
 
 [[known]]
 id = "ideal-H+q.dictionary-valence"
@@ -152,7 +162,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's although every hydrogen atom is present: a different net charge, or hydrogens added to carbon after the default detection read the hydrogens as incomplete. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["VE4", "SX", "118"]
-max_cases = { curated = 1, full = 96 }
+max_cases = { curated = 1, full = 95 }
 
 [[known]]
 id = "model+H.metal"
@@ -161,7 +171,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 5, full = 405 }
+max_cases = { curated = 5, full = 399 }
 
 [[known]]
 id = "model+H.dictionary-valence"
@@ -180,8 +190,8 @@ task = "perception.model-H"
 match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. Kekule assigns another tautomer of the dictionary's species, with the same net charge and the same hydrogens on every other atom. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
-examples = ["242", "38Z", "0C"]
-max_cases = { curated = 36, full = 4146 }
+examples = ["16X", "38Z", "01R"]
+max_cases = { curated = 27, full = 3025 }
 
 [[known]]
 id = "model-H.organic.protonation"
@@ -190,7 +200,12 @@ match = ["organic|protonation"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent and no total charge is stated, so the protonation state is open. Kekule assigns the neutral form of acids and amines where the dictionary draws the ion, or the reverse; the heavy-atom skeleton and its other hydrogens agree."
 examples = ["4VA", "HEL", "CH"]
-max_cases = { curated = 10, full = 1003 }
+# Raised from 1003 with the rules for deposited coordinates: 16 components
+# that were another compound and one that was another tautomer now reach
+# this tier, 5 left it for another compound, one of this tier now passes and
+# one that passed (Q6S) joined it. The mode's failing organic components
+# fell from 11830 to 10385.
+max_cases = { curated = 10, full = 1015 }
 
 [[known]]
 id = "model-H.organic.unresolved"
@@ -208,7 +223,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon, or on heteroatoms without the matching charge, as an azo group read as a hydrazine. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["000", "03K", "0A"]
-max_cases = { curated = 58, full = 6678 }
+max_cases = { curated = 58, full = 6342 }
 
 [[known]]
 id = "model-H.metal"
@@ -217,7 +232,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 6, full = 627 }
+max_cases = { curated = 6, full = 619 }
 
 [[known]]
 id = "model-H.dictionary-valence"
@@ -236,8 +251,8 @@ task = "perception.model-H+q"
 match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. With the total charge stated Kekule assigns another tautomer of the dictionary's species; zwitterions drawn by the dictionary come out as their neutral tautomers. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
-examples = ["242", "38Z", "0C"]
-max_cases = { curated = 45, full = 4624 }
+examples = ["16X", "38Z", "01R"]
+max_cases = { curated = 36, full = 3477 }
 
 [[known]]
 id = "model-H+q.organic.unresolved"
@@ -255,7 +270,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's at the stated total charge: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon or on heteroatoms, as an azo group read as a hydrazine. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["000", "03K", "0A"]
-max_cases = { curated = 57, full = 6603 }
+max_cases = { curated = 57, full = 6262 }
 
 [[known]]
 id = "model-H+q.metal"
@@ -264,7 +279,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 4, full = 416 }
+max_cases = { curated = 4, full = 410 }
 
 [[known]]
 id = "model-H+q.dictionary-valence"

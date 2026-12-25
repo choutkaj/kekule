@@ -20,6 +20,11 @@
 //! terminus that no metal coordinates, and their least charged variant, such
 //! as neutral histidine.
 //!
+//! A bond to another residue takes the place of a hydrogen, but first fills
+//! a valence the template leaves open: the amino group `NH2`, a nitrogen
+//! with two hydrogens and one bond to make, keeps both as the amide cap of
+//! a chain.
+//!
 //! A bond to another residue can give an atom more bonds than its template
 //! allows. A carbon then opens a double or triple bond, as the carbonyl of an
 //! inhibitor that a catalytic serine adds to, and any other atom takes the
@@ -1366,6 +1371,10 @@ fn only_single_bonds(component: &Component, index: usize) -> bool {
 /// the amine's leaving `H2`, a disulfide replaces cysteine's `HG`, which the
 /// dictionary does not mark leaving, and a Schiff base's double bond
 /// replaces two of lysine's `NZ` hydrogens.
+///
+/// Links first fill the valence the template leaves open (see
+/// [`open_template_valence`]) and replace no hydrogen for it: the amino
+/// group `NH2` that caps a C terminus keeps both its hydrogens.
 pub(crate) fn expected_hydrogens(component: &Component, index: usize, links: usize) -> usize {
     let (mut hydrogens, mut leaving) = (0, 0);
     for (other, _) in neighbours(component, index) {
@@ -1375,11 +1384,45 @@ pub(crate) fn expected_hydrogens(component: &Component, index: usize, links: usi
             leaving += usize::from(atom.leaving());
         }
     }
+    let links = links.saturating_sub(open_template_valence(component, index));
     if links == 0 {
         hydrogens
     } else {
         hydrogens.saturating_sub(leaving.max(links))
     }
+}
+
+/// The valence a template atom leaves open: how far its bonds, those to
+/// hydrogens included, fall short of the lowest valence its element allows
+/// at its template charge. The dictionary draws a group that exists only
+/// bonded to another residue with the place of that bond empty, as the
+/// nitrogen of the amino group `NH2` with two hydrogens and nothing else.
+/// Zero for a hydrogen, for an atom a metal coordinates, whose valence the
+/// coordination completes, and where a bond has no localized order.
+pub(crate) fn open_template_valence(component: &Component, index: usize) -> usize {
+    let atom = &component.atoms()[index];
+    if is_hydrogen(atom.element()) {
+        return 0;
+    }
+    let mut valence = 0;
+    for (_, bond) in neighbours(component, index) {
+        if bond.metal_coordination() {
+            return 0;
+        }
+        let Some(order) = current_order(&[], bond) else {
+            return 0;
+        };
+        valence += valence_of(order);
+    }
+    let charge = atom.formal_charge().unwrap_or(0);
+    allowed_valences_with_charge(atom.element().atomic_number(), charge)
+        .and_then(|allowed| {
+            allowed
+                .iter()
+                .map(|&value| usize::from(value))
+                .find(|&value| value >= valence)
+        })
+        .map_or(0, |lowest| lowest - valence)
 }
 
 /// Whether a template atom lies on a ring: some neighbour reaches it again

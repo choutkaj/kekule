@@ -1,7 +1,7 @@
 //! Alternate-location selection and inventory over typed atom rows.
 use super::super::types::{poll, poll_every};
 use crate::cif::structure_error;
-use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, EntityKind, FormatError};
 use crate::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,7 +10,7 @@ use super::super::connectivity::{share_hydrogen_site, HydrogenSite};
 use super::super::{StructureInterpretIssue, StructureInterpretationReport};
 use super::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, SourceResidueId,
+    AltLocSelectionReason, ResidueAlternativeReason, SourceResidueId,
 };
 
 struct Residue<'a> {
@@ -356,6 +356,30 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
     }
     let grouped = groups(&residues, &selection, !conformations.is_empty())?;
     poll(cancellation)?;
+    let whole = whole_residue_alternatives(&residues, &selection, !conformations.is_empty());
+    let left_out = if whole.contains(&true) {
+        // The choices of the other residues say which places are taken.
+        let mut scratch = StructureInterpretationReport::empty();
+        let mut kept = Vec::new();
+        for group in grouped.iter().filter(|group| !whole[group[0]]) {
+            poll(cancellation)?;
+            let alternatives = (residues[group[0]].labels.iter())
+                .map(|label| (label.clone(), BTreeSet::from([label.clone()])))
+                .collect();
+            let chosen = choose(
+                &residues,
+                group,
+                &selection,
+                &alternatives,
+                false,
+                &mut scratch,
+            )?;
+            kept.extend(chosen.rows.into_iter().flatten());
+        }
+        residue_alternatives_left_out(&residues, &whole, &kept, &selection, report)
+    } else {
+        BTreeMap::new()
+    };
     let mut selected = Vec::new();
     for (step, residue) in residues.iter().enumerate() {
         poll_every(cancellation, step)?;
@@ -406,6 +430,27 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
     }
     for group in grouped {
         poll(cancellation)?;
+        if let Some(reason) = left_out.get(&group[0]) {
+            let residue = &residues[group[0]];
+            report
+                .issues
+                .push(StructureInterpretIssue::ResidueAlternativeOmitted {
+                    residue: residue.id.clone(),
+                    component_id: residue.rows[0].comp_id.clone(),
+                    alternative: residue.labels.first().cloned().unwrap_or_default(),
+                    reason: reason.clone(),
+                });
+            report.alternate_locations.push(AltLocDecision {
+                residue: residue.id.clone(),
+                available_labels: residue.labels.iter().cloned().collect(),
+                selected_labels: Vec::new(),
+                reason: AltLocSelectionReason::ResidueOmitted,
+                missing_atoms: Vec::new(),
+                selected_source_lines: Vec::new(),
+                omitted_source_lines: residue.rows.iter().map(|row| row.line).collect(),
+            });
+            continue;
+        }
         let alternatives = if conformations.is_empty() {
             residues[group[0]]
                 .labels
@@ -514,6 +559,219 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
     poll(cancellation)?;
     selected.sort_by_key(|&(_, order)| order);
     Ok(selected)
+}
+
+/// Atoms of two alternate locations nearer than this, in ångström, are at
+/// one place: no two atoms that are not bonded come this close, a hydrogen
+/// bond's oxygens stay 2.4 Å apart.
+const SAME_PLACE: f64 = 2.2;
+
+/// Which residues are alternatives as a whole: every atom carries the one
+/// label the residue has, as an inhibitor modelled at the place of a sulfate
+/// or a water at the place of a side chain's other conformation. Residues of
+/// polymers and oligosaccharides are not: their neighbours' alternatives lie
+/// at bonding distance. Neither are residues the selection names, and none
+/// is where the source declares its combinations.
+fn whole_residue_alternatives(
+    residues: &[Residue<'_>],
+    selection: &AltLocSelection,
+    source_declared: bool,
+) -> Vec<bool> {
+    residues
+        .iter()
+        .map(|residue| {
+            !source_declared
+                && !selection.overlapping_residues_kept
+                && residue.labels.len() == 1
+                && residue.rows.iter().all(|row| {
+                    row.alt_id.is_some()
+                        && matches!(row.kind, EntityKind::NonPolymer | EntityKind::Water)
+                })
+                && !selection.overrides.contains_key(&residue.id)
+                && !selection
+                    .groups
+                    .iter()
+                    .flatten()
+                    .any(|id| *id == residue.id)
+        })
+        .collect()
+}
+
+/// The atoms that say where a residue is: all but hydrogens, or all of a
+/// residue of hydrogens only.
+fn place<'a, 'r>(rows: &'r [&'a AtomRow]) -> impl Iterator<Item = &'a AtomRow> + 'r {
+    let heavy = rows.iter().any(|row| row.element.atomic_number() != 1);
+    rows.iter()
+        .copied()
+        .filter(move |row| !heavy || row.element.atomic_number() != 1)
+}
+
+/// The cell of a grid of [`SAME_PLACE`] that holds a point.
+fn cell(point: crate::math::Point3) -> [i64; 3] {
+    [point.x, point.y, point.z].map(|value| (value / SAME_PLACE).floor() as i64)
+}
+
+/// The residues that are alternatives as a whole (`whole`) and are left out,
+/// with the reason: each lies at the place of atoms of another label that
+/// are kept. `kept` holds the rows the other residues keep. Among residues
+/// that are alternatives of each other, the label the selection prefers
+/// stays, then the most occupied, then the first by label; an equal
+/// occupancy is reported.
+fn residue_alternatives_left_out(
+    residues: &[Residue<'_>],
+    whole: &[bool],
+    kept: &[&AtomRow],
+    selection: &AltLocSelection,
+    report: &mut StructureInterpretationReport,
+) -> BTreeMap<usize, ResidueAlternativeReason> {
+    let label = |index: usize| residues[index].labels.first().expect("a labelled residue");
+    let near = |a: &AtomRow, b: &AtomRow| {
+        a.model_id == b.model_id
+            && matches!((a.point, b.point), (Some(a), Some(b))
+                if (a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2)
+                    < SAME_PLACE.powi(2))
+    };
+    // Every labelled atom that may take a place, by grid cell: those kept
+    // already, without a residue, and those of the residues in question.
+    // Hydrogens take no place: the hydrogen of a kept hydroxyl lies 1.7 Å
+    // from the water it binds.
+    let mut grid = BTreeMap::<[i64; 3], Vec<(Option<usize>, &AtomRow)>>::new();
+    for row in kept
+        .iter()
+        .filter(|row| row.alt_id.is_some() && row.element.atomic_number() != 1)
+    {
+        if let Some(point) = row.point {
+            grid.entry(cell(point)).or_default().push((None, row));
+        }
+    }
+    let members = (0..residues.len())
+        .filter(|&index| whole[index])
+        .collect::<Vec<_>>();
+    for &index in &members {
+        for row in place(&residues[index].rows) {
+            if let Some(point) = row.point {
+                grid.entry(cell(point))
+                    .or_default()
+                    .push((Some(index), row));
+            }
+        }
+    }
+    let mut left_out = BTreeMap::new();
+    // Pairs of residues in question at one place, with different labels.
+    let mut pairs = BTreeSet::new();
+    for &index in &members {
+        for row in place(&residues[index].rows) {
+            let Some(point) = row.point else {
+                continue;
+            };
+            let [x, y, z] = cell(point);
+            for (dx, dy, dz) in (-1..=1)
+                .flat_map(|dx| (-1..=1).flat_map(move |dy| (-1..=1).map(move |dz| (dx, dy, dz))))
+            {
+                let Some(others) = grid.get(&[x + dx, y + dy, z + dz]) else {
+                    continue;
+                };
+                for &(other_index, other) in others {
+                    if other.alt_id.as_ref() == Some(label(index)) || !near(row, other) {
+                        continue;
+                    }
+                    match other_index {
+                        Some(other_index) => {
+                            pairs.insert((index.min(other_index), index.max(other_index)));
+                        }
+                        None => {
+                            left_out.entry(index).or_insert_with(|| {
+                                ResidueAlternativeReason::PlaceTaken {
+                                    residue: SourceResidueId::of(other),
+                                    component_id: other.comp_id.clone(),
+                                    alternative: other.alt_id.clone().unwrap_or_default(),
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Residues that are alternatives of each other keep one label.
+    let mut joined = DisjointSets::new(residues.len());
+    for &(a, b) in &pairs {
+        if !left_out.contains_key(&a) && !left_out.contains_key(&b) {
+            joined.union_into(a, b);
+        }
+    }
+    let mut sites = BTreeMap::<usize, Vec<usize>>::new();
+    for &index in &members {
+        if !left_out.contains_key(&index) {
+            sites.entry(joined.find(index)).or_default().push(index);
+        }
+    }
+    let preferred = match &selection.default {
+        AltLocPreference::SelectLabel(label) | AltLocPreference::PreferLabel(label) => Some(label),
+        _ => None,
+    };
+    for site in sites.into_values().filter(|site| site.len() > 1) {
+        // The mean occupancy of the residues of each label.
+        let mut labels = BTreeMap::<&String, (f64, usize)>::new();
+        for &index in &site {
+            let entry = labels.entry(label(index)).or_default();
+            entry.0 += score(&residues[index].rows);
+            entry.1 += 1;
+        }
+        let mut ranked = labels
+            .into_iter()
+            .map(|(label, (sum, count))| (Some(label) == preferred, sum / count as f64, label))
+            .collect::<Vec<_>>();
+        ranked.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.total_cmp(&a.1))
+                .then_with(|| a.2.cmp(b.2))
+        });
+        let (first, occupancy, chosen) = ranked[0];
+        let tied = ranked
+            .iter()
+            .filter(|other| other.0 == first && other.1.total_cmp(&occupancy).is_eq())
+            .map(|other| other.2.clone())
+            .collect::<Vec<_>>();
+        if tied.len() > 1 {
+            report
+                .issues
+                .push(StructureInterpretIssue::AlternateLocationOccupancyTie {
+                    residues: site
+                        .iter()
+                        .map(|&index| residues[index].id.clone())
+                        .collect(),
+                    alternatives: tied,
+                });
+        }
+        let keeper = site
+            .iter()
+            .copied()
+            .find(|&index| label(index) == chosen)
+            .expect("the chosen label is a residue's");
+        for &index in site.iter().filter(|&&index| label(index) != chosen) {
+            // The residue of the kept label it shares a place with, or the
+            // first kept one of the site.
+            let partner = pairs
+                .iter()
+                .filter_map(|&(a, b)| match (a == index, b == index) {
+                    (true, _) => Some(b),
+                    (_, true) => Some(a),
+                    _ => None,
+                })
+                .find(|&other| label(other) == chosen && !left_out.contains_key(&other))
+                .unwrap_or(keeper);
+            left_out.insert(
+                index,
+                ResidueAlternativeReason::PlaceTaken {
+                    residue: residues[partner].id.clone(),
+                    component_id: residues[partner].rows[0].comp_id.clone(),
+                    alternative: chosen.clone(),
+                },
+            );
+        }
+    }
+    left_out
 }
 
 /// The hydrogen site of a row of a hydrogen or deuterium.

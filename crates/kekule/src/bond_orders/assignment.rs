@@ -80,6 +80,7 @@ pub struct BondOrderOptions {
     total_charge: Option<i32>,
     ambiguity_margin: f64,
     max_search_states: usize,
+    strong_acids_ionized: bool,
 }
 
 impl Default for BondOrderOptions {
@@ -89,6 +90,7 @@ impl Default for BondOrderOptions {
             total_charge: None,
             ambiguity_margin: DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
             max_search_states: DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
+            strong_acids_ionized: false,
         }
     }
 }
@@ -125,7 +127,9 @@ impl BondOrderOptions {
     /// assignments are reported as [`BondOrderAssignment::alternatives`];
     /// [`DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN`] by default. A penalty of one
     /// is a bond length one standard error (0.04 Å) outside the range of its
-    /// order. Zero, a negative number or NaN reports none.
+    /// order. Zero, a negative number or NaN reports none. An alternative
+    /// that [`BondOrderAlternative::is_without_disputed_bonds`] is reported
+    /// whatever its penalty and whatever the margin.
     pub const fn ambiguity_margin(&self) -> f64 {
         self.ambiguity_margin
     }
@@ -147,6 +151,27 @@ impl BondOrderOptions {
     #[must_use]
     pub const fn with_max_search_states(mut self, max_search_states: usize) -> Self {
         self.max_search_states = max_search_states;
+        self
+    }
+
+    /// Whether the acids of phosphorus, sulfur, arsenic and selenium are
+    /// assigned as their anions where hydrogens are missing; `false` by
+    /// default. An oxygen whose only neighbor is one of these elements, and
+    /// that may take implicit hydrogens, then takes -1 where it would take
+    /// a hydrogen: a phosphate monoester is the dianion, a sulfonate and a
+    /// phosphate diester the anion. These acids are ionized in water at any
+    /// pH a structure is determined at, the second hydrogen of a phosphate
+    /// (pKa near 6.5) mostly so. An oxygen with a hydrogen atom or a stated
+    /// charge keeps it, and so do carboxylic acids and the oxygens that
+    /// metals hold.
+    pub const fn strong_acids_ionized(&self) -> bool {
+        self.strong_acids_ionized
+    }
+
+    /// Sets [`Self::strong_acids_ionized`].
+    #[must_use]
+    pub const fn with_strong_acids_ionized(mut self, strong_acids_ionized: bool) -> Self {
+        self.strong_acids_ionized = strong_acids_ionized;
         self
     }
 }
@@ -230,9 +255,11 @@ impl<B: Copy> AssignedBond<B> {
 
 /// Another assignment within [`BondOrderOptions::ambiguity_margin`] of the
 /// chosen one: a tautomer, another protonation state, or another total
-/// charge.
+/// charge. One more is listed whatever its penalty: the assignment
+/// [`Self::is_without_disputed_bonds`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BondOrderAlternative<A = AtomId, B = BondId> {
+    without_disputed_bonds: bool,
     penalty: f64,
     atoms: Vec<AssignedAtom<A>>,
     bonds: Vec<AssignedBond<B>>,
@@ -242,6 +269,22 @@ impl<A, B> BondOrderAlternative<A, B> {
     /// Its penalty less the chosen assignment's; never negative.
     pub const fn penalty(&self) -> f64 {
         self.penalty
+    }
+
+    /// Whether this is the assignment in which no bond between two carbons
+    /// is multiple where its length and the shape of its atoms disagree.
+    /// The chosen assignment has such a bond where one is as short as a
+    /// double or triple bond between carbons whose other bonds stand as a
+    /// saturated carbon's do, as short as a triple bond between carbons
+    /// whose bonds are not in line, or as long as a single bond (1.48 Å or
+    /// more) between carbons that lie flat. Deposited models have all
+    /// three: a restraint that was too short, or a group refined flat.
+    /// Geometry alone cannot tell such a model from the molecule it shows,
+    /// so the reading with these bonds single is listed even when its
+    /// penalty is beyond the margin. It is listed only where atoms take
+    /// implicit hydrogens.
+    pub const fn is_without_disputed_bonds(&self) -> bool {
+        self.without_disputed_bonds
     }
 
     /// The atoms whose charge or implicit hydrogens differ from the chosen
@@ -474,6 +517,7 @@ pub(crate) struct SiteAssignment {
     hydrogens: HydrogenCompleteness,
     assumed_incomplete: bool,
     requested_charge: Option<i32>,
+    margin: f64,
 }
 
 impl SiteAssignment {
@@ -499,7 +543,11 @@ impl SiteAssignment {
 
     /// The number of other assignments within the margin.
     pub(crate) fn alternative_count(&self) -> usize {
-        self.output.alternatives.len()
+        self.output
+            .alternatives
+            .iter()
+            .filter(|alternative| alternative.penalty <= self.margin)
+            .count()
     }
 
     /// The assigned order of the bond, or `None` when it keeps its own.
@@ -575,6 +623,7 @@ impl SiteAssignment {
                 .alternatives
                 .iter()
                 .map(|alternative: &GeometryAlternative| BondOrderAlternative {
+                    without_disputed_bonds: alternative.disputed,
                     penalty: alternative.penalty.max(0.0),
                     atoms: alternative
                         .atoms
@@ -691,6 +740,7 @@ pub(crate) fn assign_sites(
         total_charge: options.total_charge,
         margin: options.ambiguity_margin,
         max_states: options.max_search_states,
+        ionize_oxoacids: options.strong_acids_ionized,
     };
     let run = |hydrogens: HydrogenCompleteness, geometry_decides: bool| {
         let kernel_atoms = atoms
@@ -754,6 +804,7 @@ pub(crate) fn assign_sites(
         hydrogens,
         assumed_incomplete,
         requested_charge: options.total_charge,
+        margin: options.ambiguity_margin,
     })
 }
 

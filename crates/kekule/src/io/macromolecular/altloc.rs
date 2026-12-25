@@ -30,6 +30,21 @@ pub(super) use select::{inventory, select_alt_locations};
 /// and [`StructureInterpretIssue::AlternateLocationAtomsMissing`](super::StructureInterpretIssue::AlternateLocationAtomsMissing)
 /// names the atoms it lacks.
 ///
+/// A ligand, ion, or water all of whose atoms carry one label is an
+/// alternative as a whole: an inhibitor modelled at the place of a sulfate, a
+/// water at the place of a side chain's other conformation. It is read unless
+/// atoms of another label that are kept lie at its place, within 2.2 Å of one
+/// of its atoms. Of several such residues at one place, those of one label
+/// stay: the preferred label, then the most occupied, then the first by label.
+/// The others are left out and reported as
+/// [`StructureInterpretIssue::ResidueAlternativeOmitted`](super::StructureInterpretIssue::ResidueAlternativeOmitted).
+/// A residue that an [`AltLocSelection`] names by an override or a group is
+/// read as the selection says, the residues of another label at its place
+/// give way to it, and
+/// [`AltLocSelection::with_overlapping_residues_kept`] reads them all. Residues without labels are never left out,
+/// however near they lie: two partly occupied waters that the source does not
+/// label as alternatives are both read.
+///
 /// Supplied `_atom_sites_alt_gen` configurations constrain selection across the
 /// structure. Only declared combinations are considered, without enumeration or
 /// occupancy-derived ensemble weights. In their absence, residues are independent
@@ -100,6 +115,7 @@ pub struct AltLocSelection {
     pub(crate) overrides: BTreeMap<SourceResidueId, String>,
     pub(crate) groups: Vec<Vec<SourceResidueId>>,
     pub(crate) source_conformation: Option<String>,
+    pub(crate) overlapping_residues_kept: bool,
 }
 
 impl AltLocSelection {
@@ -157,6 +173,20 @@ impl AltLocSelection {
     #[must_use]
     pub fn with_source_conformation(mut self, source_conformation: Option<String>) -> Self {
         self.source_conformation = source_conformation;
+        self
+    }
+
+    /// Whether a ligand, ion, or water that carries one label on every atom
+    /// is read even where kept atoms of another label lie at its place;
+    /// `false` by default, which leaves it out as [`AltLocPolicy`] describes.
+    pub fn overlapping_residues_kept(&self) -> bool {
+        self.overlapping_residues_kept
+    }
+
+    /// Sets [`Self::overlapping_residues_kept`].
+    #[must_use]
+    pub fn with_overlapping_residues_kept(mut self, kept: bool) -> Self {
+        self.overlapping_residues_kept = kept;
         self
     }
 }
@@ -484,6 +514,26 @@ pub enum AltLocSelectionReason {
         /// The `_atom_sites_alt_gen.ens_id` of the combination.
         id: String,
     },
+    /// The residue as a whole is an alternative that was not kept: none of
+    /// it is read. [`StructureInterpretIssue::ResidueAlternativeOmitted`](super::StructureInterpretIssue::ResidueAlternativeOmitted)
+    /// says why.
+    ResidueOmitted,
+}
+
+/// Why a residue all of whose atoms carry one alternate-location label was
+/// left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ResidueAlternativeReason {
+    /// Atoms of another alternate location that were kept lie at its place.
+    PlaceTaken {
+        /// The residue of those atoms.
+        residue: SourceResidueId,
+        /// That residue's component.
+        component_id: String,
+        /// Their alternate-location label.
+        alternative: String,
+    },
 }
 
 /// Source correspondence for one residue's alternate-location decision.
@@ -510,7 +560,8 @@ impl AltLocDecision {
     }
 
     /// Usually one label; source-declared combinations may include several
-    /// non-overlapping labelled subsets of one residue.
+    /// non-overlapping labelled subsets of one residue. Empty for a residue
+    /// that was left out as a whole ([`AltLocSelectionReason::ResidueOmitted`]).
     pub fn selected_labels(&self) -> &[String] {
         &self.selected_labels
     }

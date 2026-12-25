@@ -54,6 +54,9 @@ pub(crate) struct Settings {
     pub(crate) margin: f64,
     /// The most states the search may hold at once.
     pub(crate) max_states: usize,
+    /// Whether the oxygens of oxoacids of phosphorus, sulfur, arsenic and
+    /// selenium take no hydrogen where the model has none.
+    pub(crate) ionize_oxoacids: bool,
 }
 
 /// An assignment that differs from the chosen one in some atom's hydrogens
@@ -66,6 +69,10 @@ pub(crate) struct Alternative {
     pub(crate) atoms: Vec<(usize, i8, u8)>,
     /// The bonds whose order differs, with the order.
     pub(crate) bonds: Vec<(usize, u8)>,
+    /// Whether it is the assignment without the multiple bonds between
+    /// carbons that length and shape disagree on, which is listed whatever
+    /// its penalty.
+    pub(crate) disputed: bool,
 }
 
 /// What assignment found.
@@ -93,6 +100,23 @@ pub(crate) struct Output {
     /// Whether the stated total charge was reached.
     pub(crate) total_charge_met: bool,
 }
+
+/// The penalty of the single and the double bond of a carbon and an oxygen
+/// that are bonded to nothing else, where their distance allows a triple
+/// bond.
+const MONOXIDE_PRIOR: f64 = 3.0;
+
+/// The length, in ångström, from which a bond between two carbons is as long
+/// as a single bond between unsaturated ones.
+const SINGLE_CARBON_BOND: f64 = 1.48;
+
+/// The penalty of a double bond from a carbon to a nitrogen that has no
+/// other neighbour.
+const IMINE_PRIOR: f64 = 1.0;
+
+/// The penalty of a double bond from a carbon to a carbon that has no other
+/// neighbour.
+const METHYLIDENE_PRIOR: f64 = 3.0;
 
 /// One independent part of the problem: a group of atoms joined by open
 /// bonds, or a single atom without any.
@@ -152,9 +176,13 @@ impl<'a> Problem<'a> {
         for atom in 0..atoms.len() {
             let acidic = problem.is_acidic(atom);
             let oxide = problem.is_oxide(atom);
+            let oxoacid = settings.ionize_oxoacids && problem.is_oxoacid(atom);
+            let monoxide = problem.is_monoxide(atom);
             if let Some(context) = &mut problem.contexts[atom] {
                 context.acidic = acidic;
                 context.oxide = oxide;
+                context.oxoacid = oxoacid;
+                context.monoxide = monoxide;
             }
         }
         problem
@@ -242,6 +270,8 @@ impl<'a> Problem<'a> {
             stated_charge: input.stated_charge,
             acidic: false,
             oxide: false,
+            oxoacid: false,
+            monoxide: false,
             terminal_oxygens: self.neighbours[atom]
                 .iter()
                 .filter(|&&(other, _)| {
@@ -307,6 +337,68 @@ impl<'a> Problem<'a> {
             })
     }
 
+    /// Whether `atom` is an oxygen of an oxoacid of phosphorus, sulfur,
+    /// arsenic or selenium whose hydrogens the model lacks: a terminal
+    /// oxygen on one of them, with no hydrogen atom and no stated charge.
+    fn is_oxoacid(&self, atom: usize) -> bool {
+        let Some(context) = &self.contexts[atom] else {
+            return false;
+        };
+        context.z == 8
+            && context.heavy == 1
+            && context.metals == 0
+            && context.hydrogen_penalty == 0.0
+            && context.stated_charge.is_none()
+            && self.neighbours[atom].iter().all(|&(other, _)| {
+                // Its one neighbour, which is no hydrogen.
+                matches!(self.atoms[other].z, 15 | 16 | 33 | 34)
+            })
+    }
+
+    /// Whether `atom` is the carbon or the oxygen of a pair that is bonded
+    /// to nothing else but metals, as carbon monoxide is, and takes its
+    /// state from its geometry.
+    fn is_monoxide(&self, atom: usize) -> bool {
+        let alone = |atom: usize| {
+            self.contexts[atom].as_ref().is_some_and(|context| {
+                context.heavy == 1
+                    && context.stated_charge.is_none()
+                    && self.neighbours[atom]
+                        .iter()
+                        .all(|&(other, _)| self.atoms[other].z != 1)
+            })
+        };
+        alone(atom)
+            && self.neighbours[atom].iter().any(|&(other, _)| {
+                matches!((self.atoms[atom].z, self.atoms[other].z), (6, 8) | (8, 6)) && alone(other)
+            })
+    }
+
+    /// Whether the shape of a carbon says it holds a multiple bond: it is
+    /// flat among three neighbours, or its two bonds open wider than a
+    /// tetrahedral carbon's or are both eclipsed.
+    fn looks_unsaturated(&self, atom: usize) -> bool {
+        let shape = &self.shapes[atom];
+        shape.pyramidality.is_some_and(|value| value < 0.5)
+            || shape.angle.is_some_and(|angle| angle > 117.0)
+            || (shape.eclipsed == 2 && !shape.small_ring)
+    }
+
+    /// Whether length and shape disagree on a bond of `order` between two
+    /// carbons: it is as short as a multiple bond while neither carbon
+    /// looks unsaturated, it is as long as a single bond, or it is triple
+    /// while the bonds of neither carbon are in line.
+    fn is_disputed(&self, bond: usize, order: u8) -> bool {
+        let ([a, b], input) = self.bonds[bond];
+        let in_line = |atom: usize| self.shapes[atom].angle.is_none_or(|angle| angle > 150.0);
+        input == InputOrder::Open
+            && self.atoms[a].z == 6
+            && self.atoms[b].z == 6
+            && (self.lengths[bond] >= SINGLE_CARBON_BOND
+                || !(self.looks_unsaturated(a) || self.looks_unsaturated(b))
+                || (order >= 3 && !(in_line(a) || in_line(b))))
+    }
+
     /// Whether the atom's explicit hydrogens leave it short of its valence,
     /// so that it needs a multiple bond whatever its bond lengths are.
     fn needs_multiple_bond(&self, atom: usize, by: u8) -> bool {
@@ -345,12 +437,48 @@ impl<'a> Problem<'a> {
         let length = self.lengths[bond];
         let mut costs = [None; 3];
         costs[0] = Some(weight * squared_excess(window.double_min + 0.04 - length, LENGTH_ERROR));
+        let mut stretched = false;
         if length <= window.double_max + 3.5 * error
             || (self.needs_multiple_bond(a, 1) && self.needs_multiple_bond(b, 1))
         {
-            let lengths = squared_excess(length - window.double_max, LENGTH_ERROR)
+            let mut lengths = squared_excess(length - window.double_max, LENGTH_ERROR)
                 + squared_excess(window.double_min - length, 0.03);
-            costs[1] = Some(weight * (lengths + self.twist(a, b)));
+            // The rules below weigh readings that differ in implicit
+            // hydrogens, so they hold where the atoms may take them.
+            let takes_hydrogens = |context: &AtomContext| context.hydrogen_penalty.is_finite();
+            // Over the model coordinates of the dictionary, two of three
+            // double bonds read between carbons this far apart outside a
+            // ring are single, and one in twenty in a ring.
+            let needed = self.needs_multiple_bond(a, 1) && self.needs_multiple_bond(b, 1);
+            stretched = left.z == 6
+                && right.z == 6
+                && length >= SINGLE_CARBON_BOND
+                && !needed
+                && takes_hydrogens(left)
+                && takes_hydrogens(right)
+                && !self.in_ring(a, b);
+            // An amine and a methyl group are far more common than an imine
+            // and a methylidene group, which errors of a model make of them.
+            let terminal = |context: &AtomContext| context.heavy == 1 && context.metals == 0;
+            let bent =
+                |context: &AtomContext| !context.shape.angle.is_some_and(|angle| angle > 150.0);
+            for (carbon, other) in [(left, right), (right, left)] {
+                if carbon.z == 6
+                    && terminal(other)
+                    && takes_hydrogens(other)
+                    && !terminal(carbon)
+                    && bent(carbon)
+                {
+                    lengths += match other.z {
+                        6 => METHYLIDENE_PRIOR,
+                        7 => IMINE_PRIOR,
+                        _ => 0.0,
+                    };
+                }
+            }
+            if !stretched {
+                costs[1] = Some(weight * (lengths + self.twist(a, b)));
+            }
         }
         let linear = |atom: usize| self.neighbours[atom].len() <= 2;
         if capacity >= 2
@@ -362,7 +490,42 @@ impl<'a> Problem<'a> {
         {
             costs[2] = Some(weight * squared_excess(length - window.triple_max, 0.03));
         }
-        (costs[1].is_some() || costs[2].is_some()).then_some(costs)
+        // Two atoms cannot tell carbon monoxide from formaldehyde or
+        // methanol but by their distance, and structures hold carbon
+        // monoxide far more often: it is read up to 1.20 Å.
+        if costs[2].is_some() && left.monoxide {
+            for cost in costs.iter_mut().take(2).flatten() {
+                *cost += weight * MONOXIDE_PRIOR;
+            }
+        }
+        // A stretched bond stays in the search with its single order alone,
+        // so that the bonds are decided in the order they were without the
+        // rule and equal penalties resolve as they did.
+        (costs[1].is_some() || costs[2].is_some() || stretched).then_some(costs)
+    }
+
+    /// Whether the bond between `a` and `b` closes a ring of at most eight
+    /// atoms.
+    fn in_ring(&self, a: usize, b: usize) -> bool {
+        let mut reached = vec![a];
+        let mut frontier = vec![a];
+        for _ in 0..7 {
+            let mut next = Vec::new();
+            for &atom in &frontier {
+                for &(other, _) in &self.neighbours[atom] {
+                    if (atom == a && other == b) || reached.contains(&other) {
+                        continue;
+                    }
+                    if other == b {
+                        return true;
+                    }
+                    reached.push(other);
+                    next.push(other);
+                }
+            }
+            frontier = next;
+        }
+        false
     }
 
     /// The penalty of a double bond between `a` and `b` for the torsions
@@ -714,9 +877,9 @@ fn alternatives(
     chosen: &Draft,
 ) -> Result<Vec<Alternative>, StateLimit> {
     let margin = problem.settings.margin;
-    let mut found: Vec<(f64, Draft)> = Vec::new();
+    let mut found: Vec<(f64, Draft, bool)> = Vec::new();
     let consider =
-        |tables: &[Vec<Assignment>], picks: Vec<usize>, found: &mut Vec<(f64, Draft)>| {
+        |tables: &[Vec<Assignment>], picks: Vec<usize>, found: &mut Vec<(f64, Draft, bool)>| {
             let other = draft(problem, parts, tables, &picks);
             let penalty = other.penalty - chosen.penalty;
             let same = other.hydrogens == chosen.hydrogens
@@ -724,20 +887,23 @@ fn alternatives(
                     == chosen.charges.iter().map(|&c| i32::from(c)).sum::<i32>();
             if penalty <= margin
                 && !same
-                && found.iter().all(|(_, known)| {
+                && found.iter().all(|(_, known, _)| {
                     known.orders != other.orders
                         || known.charges != other.charges
                         || known.hydrogens != other.hydrogens
                 })
             {
-                found.push((penalty, other));
+                found.push((penalty, other, false));
             }
         };
-    // No margin, or one that is not a number, lists nothing.
-    if margin.is_nan() || margin <= 0.0 {
-        return Ok(Vec::new());
-    }
-    for (index, part) in parts.iter().enumerate() {
+    // No margin, or one that is not a number, lists nothing within it; the
+    // assignment without disputed bonds below does not depend on it.
+    let searched = if margin.is_nan() || margin <= 0.0 {
+        0
+    } else {
+        parts.len()
+    };
+    for (index, part) in parts.iter().enumerate().take(searched) {
         // Another total charge of this part.
         if target.is_none() {
             for other in 1..tables[index].len() {
@@ -835,20 +1001,102 @@ fn alternatives(
             let other = draft(problem, &changed_parts, &changed_tables, &changed_picks);
             let penalty = other.penalty - chosen.penalty;
             if penalty <= margin
-                && found.iter().all(|(_, known)| {
+                && found.iter().all(|(_, known, _)| {
                     known.orders != other.orders
                         || known.charges != other.charges
                         || known.hydrogens != other.hydrogens
                 })
             {
-                found.push((penalty, other));
+                found.push((penalty, other, false));
             }
         }
     }
+    // The assignment without the multiple bonds between carbons that length
+    // and shape disagree on, whatever it costs: a bond a model leaves too
+    // short reads as double, and so does a long one between carbons a model
+    // leaves flat. A search limit here leaves it out.
+    let mut changed_parts = parts.to_vec();
+    let mut changed_tables = tables.to_vec();
+    let mut changed_picks = picks.to_vec();
+    let mut any = false;
+    for (index, part) in parts.iter().enumerate() {
+        let disputed = part
+            .bonds
+            .iter()
+            .zip(&tables[index][picks[index]].orders)
+            .map(|(&bond, &order)| (problem.is_disputed(bond, order), order))
+            .collect::<Vec<_>>();
+        if !disputed
+            .iter()
+            .any(|&(disputed, order)| disputed && order >= 2)
+        {
+            continue;
+        }
+        let disputed = disputed
+            .into_iter()
+            .map(|(disputed, _)| disputed)
+            .collect::<Vec<_>>();
+        let changed = &mut changed_parts[index];
+        for (bond, _) in changed
+            .group
+            .bonds
+            .iter_mut()
+            .zip(&disputed)
+            .filter(|(_, &disputed)| disputed)
+        {
+            bond.costs[1] = None;
+            bond.costs[2] = None;
+        }
+        let max_states = problem.settings.max_states;
+        let Ok(cheapest) = solve(&changed.group, false, max_states, f64::INFINITY) else {
+            return Ok(listed(problem, chosen, found));
+        };
+        let Some(lowest) = cheapest.first().map(|assignment| assignment.cost) else {
+            return Ok(listed(problem, chosen, found));
+        };
+        changed_tables[index] = if target.is_some() {
+            // The other charges this part may need for the stated total.
+            let bound = lowest + CHARGE_SLACKS[0] + COST_TOLERANCE;
+            solve(&changed.group, true, max_states, bound).unwrap_or(cheapest)
+        } else {
+            cheapest
+        };
+        changed_picks[index] = 0;
+        any = true;
+    }
+    let changed_picks = match target {
+        None => Some(changed_picks),
+        Some(_) => combine(&changed_tables, target),
+    };
+    if let Some(changed_picks) = changed_picks.filter(|_| any) {
+        let other = draft(problem, &changed_parts, &changed_tables, &changed_picks);
+        let penalty = other.penalty - chosen.penalty;
+        let known = found.iter_mut().find(|(_, known, _)| {
+            known.orders == other.orders
+                && known.charges == other.charges
+                && known.hydrogens == other.hydrogens
+        });
+        match known {
+            Some(known) => known.2 = true,
+            None if other.hydrogens != chosen.hydrogens => found.push((penalty, other, true)),
+            None => {}
+        }
+    }
+    Ok(listed(problem, chosen, found))
+}
+
+/// The alternatives found, cheapest first, as their differences from the
+/// chosen assignment.
+fn listed(
+    problem: &Problem<'_>,
+    chosen: &Draft,
+    mut found: Vec<(f64, Draft, bool)>,
+) -> Vec<Alternative> {
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    Ok(found
+    found
         .into_iter()
-        .map(|(penalty, other)| Alternative {
+        .map(|(penalty, other, disputed)| Alternative {
+            disputed,
             penalty,
             atoms: (0..problem.atoms.len())
                 .filter(|&atom| {
@@ -862,5 +1110,5 @@ fn alternatives(
                 .map(|bond| (bond, other.orders[bond]))
                 .collect(),
         })
-        .collect())
+        .collect()
 }

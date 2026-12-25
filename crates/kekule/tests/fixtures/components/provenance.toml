@@ -19,3 +19,13 @@ sha256 = "29093c20ac9d4bea31133c0c8ec25a5d8e8f147f20ab6a32750ab157a4982ee2"
 license = "CC0 1.0 (wwPDB archive data)"
 preprocessing = "Data blocks HIS_LFOH_DHD1, HIS_LFOH_DHE2, HIS_LL, HIS_LL_DHD1, HIS_LL_DHE2 and HIS_LSN3, unmodified, sorted by name"
 purpose = "Component dictionary regressions for protonation variants; not a scientific benchmark"
+
+[[fixture]]
+path = "caps.cif"
+source = "wwPDB Chemical Component Dictionary, as retrieved on 2026-12-25"
+url = "https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz"
+retrieved = "2026-12-25"
+sha256 = "d8197c4660a7a89d0319552db5bc7f5b7e483750f5cc7802f8ed01a3dae9461d"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "Data blocks 74C, ACE, FOR, NAG, NH2 and NME, unmodified, sorted by name"
+purpose = "Regressions for capping and linking groups read with a component dictionary: an amino group and a methyl radical that leave a valence open, an acetyl, a formyl and a methylamine that give up a hydrogen, and a sugar that gives up a hydroxyl; not a scientific benchmark"

@@ -121,6 +121,26 @@
 //! listed as [`BondOrderAssignment::alternatives`] when their penalty is
 //! within [`BondOrderOptions::ambiguity_margin`] of the best.
 //!
+//! A multiple bond between two carbons is disputed where its length and the
+//! shape of its atoms disagree: it is short while the other bonds of both
+//! carbons stand as a saturated carbon's do, it is triple while the bonds
+//! of neither carbon are in line, or it is 1.48 Å or longer between carbons
+//! that lie flat. Deposited models have all three, and the coordinates
+//! cannot tell such a model from the molecule it shows. Where hydrogens are
+//! missing, the assignment with every disputed bond single is listed
+//! whatever its penalty
+//! ([`BondOrderAlternative::is_without_disputed_bonds`]).
+//!
+//! Three rules weigh what errors of deposited coordinates most often turn
+//! into another molecule, and only where atoms take implicit hydrogens. A
+//! bond of 1.48 Å or more between two carbons outside a ring of up to eight
+//! atoms is single unless both carbons need a multiple bond. A double bond
+//! from a carbon to a nitrogen without another neighbour costs a penalty of
+//! 1, and one to a carbon without another neighbour a penalty of 3: an
+//! amine and a methyl group are far more common than an imine and a
+//! methylidene group. A carbon and an oxygen bonded to nothing else are
+//! carbon monoxide where their distance allows a triple bond, up to 1.20 Å.
+//!
 //! # Accuracy
 //!
 //! `docs/bond-order-perception.md` reports the comparison with every
@@ -129,7 +149,7 @@
 //! charges up to resonance from ideal coordinates and 99.8 % from deposited
 //! model coordinates. Without hydrogens, 97 % have them from ideal
 //! coordinates; from model coordinates as many as their bond lengths are
-//! accurate, 94 % where those are within 0.02 Å of the ideal ones and 76 %
+//! accurate, 96 % where those are within 0.02 Å of the ideal ones and 79 %
 //! overall.
 //!
 //! # References

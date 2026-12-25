@@ -906,3 +906,199 @@ fn a_ring_sulfur_keeps_two_single_bonds() {
         assert_eq!(at_sulfur, [BondOrder::Single, BondOrder::Single]);
     }
 }
+
+/// The hydrogens a SMILES of molecules joined by dots gives its atoms.
+fn hydrogens_of(source: &str) -> usize {
+    source
+        .split('.')
+        .map(|part| {
+            let mut molecule = read_smiles(part).unwrap();
+            molecule.perceive().unwrap();
+            molecule
+                .atoms()
+                .map(|(id, _)| molecule.implicit_hydrogens(id).unwrap())
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+/// The canonical SMILES of molecules joined by dots, as [`molecules`]
+/// joins them.
+fn canonical_parts(source: &str) -> String {
+    canonical_set(&source.split('.').collect::<Vec<_>>())
+}
+
+/// What a deposited model reads as, and the reading without its disputed
+/// bonds: the hydrogens it gives the atoms, how many bonds it makes single,
+/// and its penalty.
+fn disputed(name: &str) -> (String, Option<(usize, usize, f64)>) {
+    disputed_with(name, BondOrderOptions::default())
+}
+
+/// [`disputed`] with other options.
+fn disputed_with(name: &str, options: BondOrderOptions) -> (String, Option<(usize, usize, f64)>) {
+    let case = support::deposited_model(name);
+    let (structure, report) = interpret(&case.without_hydrogens(), perceiving(options));
+    let assignment = report.bond_orders().unwrap();
+    let mut listed = assignment
+        .alternatives()
+        .iter()
+        .filter(|alternative| alternative.is_without_disputed_bonds());
+    let alternative = listed.next().map(|alternative| {
+        assert!(alternative
+            .bonds()
+            .iter()
+            .all(|bond| bond.order() == BondOrder::Single));
+        let hydrogens = assignment
+            .atoms()
+            .iter()
+            .map(|atom| {
+                alternative
+                    .atoms()
+                    .iter()
+                    .find(|other| other.atom() == atom.atom())
+                    .unwrap_or(atom)
+                    .implicit_hydrogens()
+            })
+            .map(usize::from)
+            .sum();
+        (hydrogens, alternative.bonds().len(), alternative.penalty())
+    });
+    assert!(listed.next().is_none());
+    (molecules(&structure), alternative)
+}
+
+#[test]
+fn a_short_bond_between_carbons_that_stand_as_saturated_ones_is_listed_as_single() {
+    // The octyl chain of octyl glucoside 752 of 1Q4G has two bonds of
+    // 1.37 Å between carbons whose angles are near 112°. They read as
+    // double bonds, and the octyl chain is listed beside them, far beyond
+    // the margin.
+    let case = support::deposited_model("glucoside-short-chain");
+    let (read, alternative) = disputed(&case.name);
+    assert_eq!(read, canonical_smiles(&case.heavy));
+    let (hydrogens, bonds, penalty) = alternative.unwrap();
+    assert_eq!(hydrogens, hydrogens_of(&case.drawn));
+    assert_eq!(bonds, 2);
+    assert!(penalty > BondOrderOptions::default().ambiguity_margin());
+
+    // The detergent 1174 of 1QJP has a bond of 1.14 Å between carbons whose
+    // bonds make angles of 146° and 139°, and the spermine 14 of 2DCG one of
+    // 1.33 Å.
+    for (name, orders) in [("polyether-short-end", 1), ("spermine-short-bond", 1)] {
+        let case = support::deposited_model(name);
+        let (read, alternative) = disputed(name);
+        assert_eq!(read, canonical_smiles(&case.heavy), "{name}");
+        let (hydrogens, bonds, _) = alternative.unwrap();
+        assert_eq!(hydrogens, hydrogens_of(&case.drawn), "{name}");
+        assert_eq!(bonds, orders, "{name}");
+    }
+}
+
+#[test]
+fn the_reading_without_disputed_bonds_is_listed_without_a_margin() {
+    // A margin of zero lists no other alternative.
+    let name = "glucoside-short-chain";
+    let without_margin = BondOrderOptions::default().with_ambiguity_margin(0.0);
+    assert_eq!(disputed_with(name, without_margin), disputed(name));
+    let case = support::deposited_model(name);
+    let (_, report) = interpret(&case.without_hydrogens(), perceiving(without_margin));
+    assert_eq!(report.bond_orders().unwrap().alternatives().len(), 1);
+}
+
+#[test]
+fn a_long_bond_between_flat_carbons_is_single_outside_a_ring_and_listed_in_one() {
+    // The pyranose ring of octyl glucoside 501 of 1M2Z has flat carbons
+    // 1.54 Å apart. In a ring such bonds are mostly those of aromatic
+    // systems, so they read as double, and the sugar is listed.
+    // The entry lacks the oxygen between ring and chain.
+    let case = support::deposited_model("glucoside-flat-ring");
+    let (read, alternative) = disputed(&case.name);
+    assert_eq!(read, canonical_parts(&case.heavy));
+    let (hydrogens, bonds, penalty) = alternative.unwrap();
+    assert_eq!(hydrogens, hydrogens_of(&case.drawn));
+    assert_eq!(bonds, 2);
+    assert!(penalty > BondOrderOptions::default().ambiguity_margin());
+
+    // The chain of the amine oxide 1325 of 1DXR starts with a bond of
+    // 1.53 Å at a carbon with an angle of 127°: outside a ring it is single.
+    let case = support::deposited_model("amine-oxide-long-bond");
+    let (read, alternative) = disputed(&case.name);
+    assert_eq!(read, canonical_smiles(&case.heavy));
+    assert_eq!(case.heavy, case.drawn);
+    assert_eq!(alternative, None);
+}
+
+#[test]
+fn a_carbon_and_an_oxygen_alone_are_carbon_monoxide_at_its_length() {
+    // The ligand of the haem of 1MBC, 1.17 Å long.
+    let case = support::deposited_model("carbon-monoxide");
+    assert_eq!(
+        perceived(&case.without_hydrogens(), BondOrderOptions::default()),
+        canonical_smiles("[C-]#[O+]")
+    );
+    // At the length of a carbonyl group they are formaldehyde, and at that
+    // of a single bond methanol.
+    for (length, expected) in [(1.13, "[C-]#[O+]"), (1.22, "C=O"), (1.42, "CO")] {
+        let text = frame(&[("C", [0.0, 0.0, 0.0]), ("O", [length, 0.0, 0.0])]);
+        assert_eq!(
+            perceived(&text, BondOrderOptions::default()),
+            canonical_smiles(expected),
+            "{length}"
+        );
+    }
+}
+
+#[test]
+fn strong_acids_take_their_anion_on_request() {
+    let ionized = BondOrderOptions::default().with_strong_acids_ionized(true);
+    assert!(!BondOrderOptions::default().strong_acids_ionized());
+    for (name, expected) in [
+        ("methanesulfonate", "CS(=O)(=O)[O-]"),
+        ("methyl_phosphate", "COP(=O)([O-])[O-]"),
+        ("dimethyl_phosphate", "COP(=O)([O-])OC"),
+        ("methylphosphonic_acid", "CP(=O)([O-])[O-]"),
+        // Weak acids and groups that are no acid stay as they are.
+        ("acetic_acid", "CC(=O)O"),
+        ("phenylboronic_acid", "OB(O)c1ccccc1"),
+        ("dimethyl_sulfone", "CS(C)(=O)=O"),
+        ("dimethyl_sulfoxide", "CS(C)=O"),
+        ("methanesulfonamide", "CS(N)(=O)=O"),
+    ] {
+        let case = case(name);
+        assert_eq!(
+            perceived(&case.without_hydrogens(), ionized),
+            canonical_smiles(expected),
+            "{name}"
+        );
+        // Hydrogen atoms say what the acid is.
+        assert_eq!(
+            perceived(&case.with_hydrogens(), ionized),
+            perceived(&case.with_hydrogens(), BondOrderOptions::default()),
+            "{name}"
+        );
+    }
+
+    // The buffer of 1DG9 and the nucleotide of 1HWI, as deposited.
+    for (name, expected) in [
+        ("sulfonic-acid", "OCCN1CCN(CCS(=O)(=O)[O-])CC1"),
+        (
+            "diphosphate",
+            "Nc1ncnc2n(cnc12)C1OC(COP([O-])(=O)OP([O-])([O-])=O)C(O)C1O",
+        ),
+    ] {
+        let case = support::deposited_model(name);
+        let text = case.without_hydrogens();
+        assert_eq!(
+            perceived(&text, BondOrderOptions::default()),
+            canonical_smiles(&case.heavy),
+            "{name}"
+        );
+        assert_eq!(case.heavy, case.drawn, "{name}");
+        assert_eq!(
+            perceived(&text, ionized),
+            canonical_smiles(expected),
+            "{name}"
+        );
+    }
+}
