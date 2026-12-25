@@ -127,8 +127,11 @@ fn entries_state_what_the_dictionary_does_beside_the_template() {
     assert_eq!(Some(dictionary.release().to_owned()), latest);
 }
 
+type NamedCharges = Vec<(String, Option<i8>)>;
+type NamedBonds = Vec<(String, String, bool)>;
+
 /// The heavy atoms' charges and bond orders of a template.
-fn heavy_state(component: &Component) -> (Vec<(String, Option<i8>)>, Vec<(String, String, bool)>) {
+fn heavy_state(component: &Component) -> (NamedCharges, NamedBonds) {
     let heavy = |index: usize| component.atoms()[index].element().atomic_number() != 1;
     let mut atoms = component
         .atoms()
@@ -711,7 +714,9 @@ fn bound_to_serine(component: &Component, target: &str) -> String {
     )
 }
 
-fn excess(result: &StructureInterpretation) -> Vec<(Vec<(String, i8)>, Vec<[String; 2]>)> {
+type NamedExcess = (Vec<(String, i8)>, Vec<[String; 2]>);
+
+fn excess(result: &StructureInterpretation) -> Vec<NamedExcess> {
     result
         .report()
         .issues()
