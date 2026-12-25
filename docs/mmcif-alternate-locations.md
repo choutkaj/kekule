@@ -8,7 +8,7 @@ interpretation report; canonical `Structure` and `StructureSet` keep their exist
 ## Representative models
 
 The default `AltLocPolicy::HighestOccupancy` chooses a complete alternative
-for each residue. Unlabelled atoms are shared. It does not independently choose
+for each residue that has one. Unlabelled atoms are shared. It does not independently choose
 each atom's highest-occupancy row.
 
 The score is the arithmetic mean of labelled-atom occupancies. Shared atoms do not
@@ -21,8 +21,15 @@ because they have more atoms.
 Completeness is relative to the source atom names for the same chemical component,
 not a promise that all chemically expected atoms were experimentally observed.
 An alternative missing sites present in another alternative of that component is
-excluded and reported. Exact selection of an incomplete alternative fails. Atoms
-are never borrowed from a different label to complete it. Alternative component
+excluded and reported while the residue has a complete one. Where every
+alternative is incomplete, as in 2VB1 where each lacks hydrogens the other has,
+the one that lacks the fewest heavy atoms is read, then the best by score. It
+gives its own atoms and the unlabelled ones; atoms that exist only under another
+label are not read, and the `AlternateLocationAtomsMissing` issue names them.
+Exact selection of an incomplete alternative reads it the same way. This is the
+default because the choice is still one alternative the source models and the
+report says what it lacks, while the alternative is a file that cannot be read.
+Atoms are never borrowed from a different label to complete it. Alternative component
 identities at a numbered residue position are mutually exclusive; they can produce
 separate structures but may be incompatible with a shared-topology structure set.
 
@@ -62,7 +69,8 @@ selection uses residue-sized groups and makes no claim about unknown correlation
 `report.alternate_locations()` records the selected labels, available labels,
 selection reason and selected/omitted source lines for the selected coordinate
 model. `report.issues()` records ties, missing occupancies, incomplete alternatives
-and omissions. All source rows remain validated, even in unselected models.
+and omissions. `AltLocDecision::missing_atoms` lists what a chosen alternative
+lacks. All source rows remain validated, even in unselected models.
 
 ## Structure sets
 

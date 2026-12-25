@@ -131,6 +131,22 @@ fn issues_read_as_sentences() {
             r#"Alternate location "B" of residue 12 of chain "A" in model "1" lacks atoms "CD" and "NE". It is not read."#,
         ),
         (
+            Issue::AlternateLocationAtomsMissing {
+                residue: residue(12),
+                alternative: "B".into(),
+                missing_atoms: names(&["CD", "NE"]),
+            },
+            r#"Residue 12 of chain "A" in model "1" is read at alternate location "B" without atoms "CD" and "NE". No alternate location has them all."#,
+        ),
+        (
+            Issue::UnknownElementOmitted {
+                atom_name: "UNK".into(),
+                residue: residue(12),
+                source_line: 300,
+            },
+            r#"Atom "UNK" at line 300 has an unknown element and is not read. The atom is in residue 12 of chain "A" in model "1"."#,
+        ),
+        (
             Issue::AlternateLocationOccupancyMissing {
                 residue: residue(12),
                 source_lines: vec![300],

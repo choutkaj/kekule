@@ -367,6 +367,8 @@ Append-oriented construction preserves existing IDs and dense order. General
 structural edits keep surviving atoms in source dense order and append new
 atoms in creation order, except that an added atom placed in a residue that
 holds earlier atoms follows the last of them, so residues stay contiguous.
+An added residue ends its chain, or stands just before or after the residue
+the edit names, and its atoms follow the same order.
 The editor's own per-atom APIs, `atom_ids` and position and property columns
 among them, keep handle order: surviving source atoms, then added atoms in
 creation order. Repartitioned molecules receive deterministic new definitions and
@@ -1031,7 +1033,11 @@ formats state no weights: every coordinate model becomes a geometry, a host
 that reads the models as draws builds `Weights` beside the set, and occupancy
 is never converted into a weight. Interpretation selects whole alternate-location
 alternatives and records its choices in the report; occupancy ranks
-representatives, not structure probabilities.
+representatives, not structure probabilities. A residue without a complete
+alternative takes the one that lacks the fewest heavy atoms, never atoms of
+another, and the report names what it lacks. An atom of element `X`, which the
+wwPDB gives atoms nobody identified, fails; `UnknownElementPolicy::Omit`
+leaves it out and reports it.
 
 Macromolecular formats do not carry complete bonds, and molecule boundaries
 follow bonds, so one resolver shared by mmCIF and PDB derives connectivity
@@ -1072,7 +1078,8 @@ atoms that carry its partners' identity: chain, residue identifiers and
 occurrence among the chain's residues that share them, and atom names, with
 the recorded atom ID deciding between equals.
 `StructureProvenance::follow_edit` re-keys provenance through an
-edit's correspondence, so renamed chains and residues keep it, and
+edit's correspondence, so renamed chains and residues keep it, and a renamed
+residue renames its monomer of the source's sequence;
 `follow_append` re-keys an appended structure's provenance. Coordination
 within one residue is a dative bond, so a metal complex that is one component
 stays one molecule.
@@ -1093,7 +1100,7 @@ would, donates to them and takes no hydrogens. The PDB writer lists a metal
 bond within one residue only when this reading gives its order back.
 Hydrogen bonds, salt bridges, and links to symmetry mates are never bonds.
 Kekule bundles Chemical Component Dictionary templates for standard residues,
-water, common ions, cofactors, and crystallization additives, plus the neutral
+the chain caps `ACE` and `NME`, water, common ions, cofactors, and crystallization additives, plus the neutral
 histidine tautomers; callers supply more as context: a `ComponentLibrary` held
 in memory, or a `ComponentDictionary`, a file of the complete dictionary whose
 entries are read when a residue names them (see

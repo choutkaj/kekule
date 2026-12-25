@@ -98,15 +98,17 @@ _symmetry.space_group_name_H-M 'P 1'
             ],
         )?;
         for (entity, monomers) in &model.sequences {
-            for (number, monomer) in (1..).zip(monomers) {
-                write_row(
-                    writer,
-                    vec![
-                        cif_value(entity, "_entity_poly_seq.entity_id")?,
-                        format!("{number}"),
-                        cif_value(monomer, "_entity_poly_seq.mon_id")?,
-                    ],
-                )?;
+            for (number, components) in (1..).zip(monomers) {
+                for component in components {
+                    write_row(
+                        writer,
+                        vec![
+                            cif_value(entity, "_entity_poly_seq.entity_id")?,
+                            format!("{number}"),
+                            cif_value(component, "_entity_poly_seq.mon_id")?,
+                        ],
+                    )?;
+                }
             }
         }
         writer.write_all(b"#\n").map_err(mmcif_io)?;

@@ -257,7 +257,11 @@ with that charge:
 
 A stated 0 in a residue without hydrogens is no evidence, since files
 without charges write 0 for every atom. Nonzero stated charges stay
-evidence. The PDB writer states every charge, 0 included.
+evidence. The PDB writer leaves the charge columns of neutral atoms blank, as
+wwPDB files do. It writes `0` only for the neutral atoms of a residue that
+readers would charge, or report as unstated, without it: a residue whose
+hydrogens leave its state open, a lone atom or metal without a template, or an
+atom that its bonds or the dictionary would charge.
 
 Both writers compare each charge with the one their reader derives. A
 charge the reader would change, such as that of a neutral lysine `NZ`

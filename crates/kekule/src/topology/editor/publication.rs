@@ -1,3 +1,4 @@
+use super::hierarchy::AtomPlaces;
 use super::overlay::{Entry, Run};
 use super::*;
 use crate::draft::{Draft, DraftError};
@@ -587,18 +588,23 @@ impl TopologyEditor {
         }
         // Publish atoms in slot order: survivors keep their source dense
         // order, and added atoms follow in creation order, except that an
-        // added atom placed in a residue follows the residue's earlier atoms
-        // (see `Self::residue_followers`). Touched atoms are in slot order
-        // too.
+        // added atom placed in a residue joins the residue's atoms, and those
+        // of a residue placed next to another join that one's (see
+        // `Self::atom_places`). Touched atoms are in slot order too.
         staged.touched.sort_unstable_by_key(|&(slot, _, _)| slot);
-        let followers = self.residue_followers();
-        let mut moved = followers.iter().map(|&(_, slot)| slot).collect::<Vec<_>>();
+        let places = self.atom_places();
+        let mut moved = places
+            .before
+            .iter()
+            .chain(&places.after)
+            .map(|&(_, slot)| slot)
+            .collect::<Vec<_>>();
         moved.sort_unstable();
         let added_base = if sourced { self.atoms.block().len } else { 0 };
         let mut atoms = PublishedAtoms::new(
             self.atoms.len(),
             SlotIndex::new(self.atoms.block().len, added_base, self.atom_slot_count()),
-            &followers,
+            &places,
         );
         let mut next = staged.touched.iter().peekable();
         if let (Some(source), true) = (source, sourced) {
@@ -618,7 +624,10 @@ impl TopologyEditor {
                 atoms.push(slot, target, None, &staged.touched);
             }
         }
-        debug_assert!(atoms.followers.is_empty(), "every anchor is published");
+        debug_assert!(
+            atoms.before.rest.is_empty() && atoms.after.rest.is_empty(),
+            "every anchor is published"
+        );
         let PublishedAtoms {
             order,
             slots: atom_slots,
@@ -692,8 +701,9 @@ impl TopologyEditor {
     }
 
     /// The published hierarchy: chains, residues and atom sites in handle
-    /// order, each residue's sites in site handle order and each chain's
-    /// residues in residue handle order. Unchanged source nodes carry their
+    /// order, except that a residue placed next to another is published there;
+    /// each residue's sites in site handle order and each chain's residues in
+    /// chain order. Unchanged source nodes carry their
     /// labels and metadata over by key. `slots` gives the published index of
     /// each live atom's slot, and `order` the published atoms.
     fn publish_hierarchy(
@@ -761,7 +771,7 @@ impl TopologyEditor {
         let mut residue_handles = Vec::with_capacity(residue_count);
         let mut residue_slots = Vec::with_capacity(residue_count);
         let mut infer = Vec::new();
-        for (handle, entry) in hierarchy.residues.entries() {
+        let mut publish = |handle: EditResidueId, entry: Entry<'_, EditResidue>| {
             let id = residue_chains.len() as u32;
             let (chain, class, explicit, key, slot) = match entry {
                 Entry::Source(index) => {
@@ -801,6 +811,26 @@ impl TopologyEditor {
             residue_labels.push(key);
             residue_handles.push(handle);
             residue_slots.push(slot);
+        };
+        let places = self.residue_places();
+        let publish_placed =
+            |placed: Option<&Vec<EditResidueId>>,
+             publish: &mut dyn FnMut(EditResidueId, Entry<'_, EditResidue>)| {
+                for &handle in placed.into_iter().flatten() {
+                    let residue = hierarchy.residues.added().get(&handle);
+                    publish(
+                        handle,
+                        Entry::Stored(residue.expect("placed residues are added")),
+                    );
+                }
+            };
+        for (handle, entry) in hierarchy.residues.entries() {
+            if places.moved.contains(&handle) {
+                continue;
+            }
+            publish_placed(places.before.get(&handle), &mut publish);
+            publish(handle, entry);
+            publish_placed(places.after.get(&handle), &mut publish);
         }
         let residue_of = |handle: EditResidueId| match residue_block.source(handle) {
             Some(index) => residue_ids[index as usize],
@@ -948,6 +978,35 @@ impl SlotIndex {
     }
 }
 
+/// Added atoms that stand next to an anchor atom, as `(anchor, atom)` slot
+/// pairs sorted by anchor, those not yet published.
+struct Anchored<'a> {
+    rest: &'a [(usize, usize)],
+    /// The first pending anchor, or `usize::MAX`.
+    next: usize,
+}
+
+impl<'a> Anchored<'a> {
+    fn new(rest: &'a [(usize, usize)]) -> Self {
+        Self {
+            rest,
+            next: rest.first().map_or(usize::MAX, |&(anchor, _)| anchor),
+        }
+    }
+
+    /// The atoms of the pending anchor.
+    fn take(&mut self) -> &'a [(usize, usize)] {
+        let count = self
+            .rest
+            .iter()
+            .take_while(|&&(anchor, _)| anchor == self.next)
+            .count();
+        let (taken, rest) = self.rest.split_at(count);
+        *self = Self::new(rest);
+        taken
+    }
+}
+
 /// The published atoms as publication orders them, with each one's slot and
 /// source index.
 struct PublishedAtoms<'a> {
@@ -955,27 +1014,25 @@ struct PublishedAtoms<'a> {
     slots: Vec<usize>,
     sources: Vec<Option<TopologyAtomIndex>>,
     index: SlotIndex,
-    /// The `(anchor, follower)` slots not yet published, by anchor.
-    followers: &'a [(usize, usize)],
-    /// The first pending anchor, or `usize::MAX`.
-    next_anchor: usize,
+    before: Anchored<'a>,
+    after: Anchored<'a>,
 }
 
 impl<'a> PublishedAtoms<'a> {
-    /// Room for `atom_count` atoms, which follow `followers`.
-    fn new(atom_count: usize, index: SlotIndex, followers: &'a [(usize, usize)]) -> Self {
+    /// Room for `atom_count` atoms, some of which stand at `places`.
+    fn new(atom_count: usize, index: SlotIndex, places: &'a AtomPlaces) -> Self {
         Self {
             order: Vec::with_capacity(atom_count),
             slots: Vec::with_capacity(atom_count),
             sources: Vec::with_capacity(atom_count),
             index,
-            followers,
-            next_anchor: followers.first().map_or(usize::MAX, |&(anchor, _)| anchor),
+            before: Anchored::new(&places.before),
+            after: Anchored::new(&places.after),
         }
     }
 
-    /// Publishes the atom at `slot` as `target`, then the added atoms that
-    /// follow it, whose targets `touched` holds by slot.
+    /// Publishes the atom at `slot` as `target`, between the added atoms that
+    /// stand before and after it, whose targets `touched` holds by slot.
     #[inline]
     fn push(
         &mut self,
@@ -984,33 +1041,34 @@ impl<'a> PublishedAtoms<'a> {
         source: Option<usize>,
         touched: &[(usize, EditAtomId, InstanceAtomId)],
     ) {
+        if slot == self.before.next {
+            let atoms = self.before.take();
+            self.push_anchored(atoms, touched);
+        }
         self.index.set(slot, source, self.order.len());
         self.sources.push(source.map(TopologyAtomIndex::from_index));
         self.order.push(target);
         self.slots.push(slot);
-        if slot == self.next_anchor {
-            self.push_followers(slot, touched);
+        if slot == self.after.next {
+            let atoms = self.after.take();
+            self.push_anchored(atoms, touched);
         }
     }
 
-    fn push_followers(&mut self, anchor: usize, touched: &[(usize, EditAtomId, InstanceAtomId)]) {
-        while let Some((&(next, follower), rest)) = self.followers.split_first() {
-            if next != anchor {
-                break;
-            }
-            self.followers = rest;
+    fn push_anchored(
+        &mut self,
+        atoms: &[(usize, usize)],
+        touched: &[(usize, EditAtomId, InstanceAtomId)],
+    ) {
+        for &(_, atom) in atoms {
             let position = touched
-                .binary_search_by_key(&follower, |&(slot, _, _)| slot)
-                .expect("followers are touched");
-            self.index.set(follower, None, self.order.len());
+                .binary_search_by_key(&atom, |&(slot, _, _)| slot)
+                .expect("moved atoms are touched");
+            self.index.set(atom, None, self.order.len());
             self.sources.push(None);
             self.order.push(touched[position].2);
-            self.slots.push(follower);
+            self.slots.push(atom);
         }
-        self.next_anchor = self
-            .followers
-            .first()
-            .map_or(usize::MAX, |&(anchor, _)| anchor);
     }
 }
 

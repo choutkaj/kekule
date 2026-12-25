@@ -186,9 +186,9 @@ fn candidate_rows<'a>(
 /// The atoms of the residue that the selected rows leave out. A hydrogen
 /// whose site a selected deuterium holds, or the reverse, is not missing
 /// (see [`share_hydrogen_site`]).
-fn missing_atoms(residue: &Residue<'_>, selected: &[&AtomRow]) -> Vec<String> {
+fn missing_atoms(residue: &Residue<'_>, selected: &[&AtomRow]) -> Missing {
     let Some(first) = selected.first() else {
-        return Vec::new();
+        return Missing::default();
     };
     let present = selected
         .iter()
@@ -207,16 +207,26 @@ fn missing_atoms(residue: &Residue<'_>, selected: &[&AtomRow]) -> Vec<String> {
                     }
             })
     };
-    residue
+    let missing = residue
         .rows
         .iter()
         .filter(|row| {
             row.comp_id == first.comp_id && !present.contains(row.atom_name.as_str()) && !held(row)
         })
-        .map(|row| row.atom_name.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+        .map(|row| (row.atom_name.as_str(), row.element.atomic_number()))
+        .collect::<BTreeMap<_, _>>();
+    Missing {
+        heavy: missing.values().filter(|&&number| number != 1).count(),
+        names: missing.into_keys().map(str::to_owned).collect(),
+    }
+}
+
+/// The atoms a residue lacks at one alternative.
+#[derive(Debug, Clone, Default)]
+struct Missing {
+    names: Vec<String>,
+    /// How many of them are not hydrogens.
+    heavy: usize,
 }
 
 fn score(rows: &[&AtomRow]) -> f64 {
@@ -308,8 +318,16 @@ fn groups(
 struct Candidate<'a> {
     id: String,
     rows: Vec<Vec<&'a AtomRow>>,
+    /// The atoms each residue lacks.
+    missing: Vec<Missing>,
     score: f64,
     preferred: usize,
+}
+
+impl Candidate<'_> {
+    fn missing_heavy(&self) -> usize {
+        self.missing.iter().map(|missing| missing.heavy).sum()
+    }
 }
 
 /// The selected rows as their positions in `rows` (each row's `row_index`)
@@ -405,9 +423,18 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
             !conformations.is_empty(),
             report,
         )?;
-        for (index, retained) in group.iter().zip(chosen.rows) {
+        for ((index, retained), missing) in group.iter().zip(chosen.rows).zip(chosen.missing) {
             let residue = &residues[*index];
             let labels = labels_of(&retained);
+            if !missing.names.is_empty() {
+                report
+                    .issues
+                    .push(StructureInterpretIssue::AlternateLocationAtomsMissing {
+                        residue: residue.id.clone(),
+                        alternative: chosen.id.clone(),
+                        missing_atoms: missing.names.clone(),
+                    });
+            }
             let kept = retained
                 .iter()
                 .map(|row| row.row_index)
@@ -449,6 +476,7 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
                 available_labels: residue.labels.iter().cloned().collect(),
                 selected_labels: labels.into_iter().collect(),
                 reason,
+                missing_atoms: missing.names,
                 selected_source_lines: retained.iter().map(|row| row.line).collect(),
                 omitted_source_lines: omitted.iter().map(|row| row.line).collect(),
             });
@@ -548,6 +576,9 @@ fn shared_hydrogen_sites(
     dropped
 }
 
+/// The best alternative of the residues of `group`: a complete one that meets
+/// the selection, or where there is none, the incomplete one that lacks the
+/// fewest heavy atoms.
 fn choose<'a>(
     residues: &[Residue<'a>],
     group: &[usize],
@@ -556,6 +587,95 @@ fn choose<'a>(
     source_declared: bool,
     report: &mut StructureInterpretationReport,
 ) -> Result<Candidate<'a>, FormatError> {
+    let reported = report.issues.len();
+    let mut candidates = Vec::new();
+    let mut last_error = None;
+    for accept_incomplete in [false, true] {
+        // The second pass reports the alternatives anew.
+        report.issues.truncate(reported);
+        (candidates, last_error) = candidates_of(
+            residues,
+            group,
+            selection,
+            alternatives,
+            source_declared,
+            accept_incomplete,
+            report,
+        )?;
+        if !candidates.is_empty() {
+            break;
+        }
+    }
+    if candidates.is_empty() {
+        return Err(last_error.unwrap_or_else(|| {
+            selection_error(
+                &residues[group[0]],
+                DiagnosticKind::Inconsistent,
+                format!(
+                    "has no alternate location that meets the selection. It has {}.",
+                    alternatives
+                        .keys()
+                        .map(|id| format!("{id:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        }));
+    }
+    let rank = |a: &Candidate<'_>, b: &Candidate<'_>| {
+        a.missing_heavy()
+            .cmp(&b.missing_heavy())
+            .then_with(|| b.preferred.cmp(&a.preferred))
+            .then_with(|| b.score.total_cmp(&a.score))
+    };
+    candidates.sort_by(|a, b| rank(a, b).then_with(|| a.id.cmp(&b.id)));
+    let best = candidates.remove(0);
+    let tied = std::iter::once(&best)
+        .chain(&candidates)
+        .filter(|candidate| rank(candidate, &best).is_eq())
+        .map(|candidate| candidate.id.clone())
+        .collect::<Vec<_>>();
+    // The other incomplete alternatives are not read.
+    for candidate in &candidates {
+        for (index, missing) in group.iter().zip(&candidate.missing) {
+            if !missing.names.is_empty() {
+                report
+                    .issues
+                    .push(StructureInterpretIssue::AlternateLocationIncomplete {
+                        residue: residues[*index].id.clone(),
+                        alternative: candidate.id.clone(),
+                        missing_atoms: missing.names.clone(),
+                    });
+            }
+        }
+    }
+    if tied.len() > 1 {
+        report
+            .issues
+            .push(StructureInterpretIssue::AlternateLocationOccupancyTie {
+                residues: group
+                    .iter()
+                    .map(|index| residues[*index].id.clone())
+                    .collect(),
+                alternatives: tied,
+            });
+    }
+    Ok(best)
+}
+
+/// The alternatives of the residues of `group` that meet the selection, and
+/// the error of the last one whose sites clash. Reports each excluded one, an
+/// incomplete one only when `accept_incomplete` is off.
+#[allow(clippy::type_complexity)]
+fn candidates_of<'a>(
+    residues: &[Residue<'a>],
+    group: &[usize],
+    selection: &AltLocSelection,
+    alternatives: &BTreeMap<String, BTreeSet<String>>,
+    source_declared: bool,
+    accept_incomplete: bool,
+    report: &mut StructureInterpretationReport,
+) -> Result<(Vec<Candidate<'a>>, Option<FormatError>), FormatError> {
     let mut candidates = Vec::new();
     let mut last_error = None;
     for (id, labels) in alternatives {
@@ -569,6 +689,7 @@ fn choose<'a>(
         let mut candidate = Candidate {
             id: id.clone(),
             rows: Vec::new(),
+            missing: Vec::new(),
             score: 0.0,
             preferred: 0,
         };
@@ -593,14 +714,14 @@ fn choose<'a>(
                 }
             };
             let missing = missing_atoms(residue, &retained);
-            let incomplete = !missing.is_empty();
+            let incomplete = !accept_incomplete && !missing.names.is_empty();
             if incomplete {
                 report
                     .issues
                     .push(StructureInterpretIssue::AlternateLocationIncomplete {
                         residue: residue.id.clone(),
                         alternative: id.clone(),
-                        missing_atoms: missing,
+                        missing_atoms: missing.names.clone(),
                     });
             }
             if retained.is_empty() || incomplete {
@@ -647,6 +768,7 @@ fn choose<'a>(
             }
             candidate.score += score(&retained) / group.len() as f64;
             candidate.rows.push(retained);
+            candidate.missing.push(missing);
         }
         // Source combinations must also satisfy user-declared same-label groups.
         if valid && source_declared {
@@ -673,34 +795,5 @@ fn choose<'a>(
             candidates.push(candidate);
         }
     }
-    if candidates.is_empty() {
-        return Err(last_error.unwrap_or_else(|| selection_error(&residues[group[0]], DiagnosticKind::Inconsistent, format!(
-            "has no complete alternate-location combination that meets the selection. The source conformations are {}.",
-            alternatives.keys().map(|id| format!("{id:?}")).collect::<Vec<_>>().join(", ")
-        ))));
-    }
-    candidates.sort_by(|a, b| {
-        b.preferred
-            .cmp(&a.preferred)
-            .then_with(|| b.score.total_cmp(&a.score))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    let best = &candidates[0];
-    let tied = candidates
-        .iter()
-        .filter(|candidate| candidate.preferred == best.preferred && candidate.score == best.score)
-        .map(|candidate| candidate.id.clone())
-        .collect::<Vec<_>>();
-    if tied.len() > 1 {
-        report
-            .issues
-            .push(StructureInterpretIssue::AlternateLocationOccupancyTie {
-                residues: group
-                    .iter()
-                    .map(|index| residues[*index].id.clone())
-                    .collect(),
-                alternatives: tied,
-            });
-    }
-    Ok(candidates.remove(0))
+    Ok((candidates, last_error))
 }

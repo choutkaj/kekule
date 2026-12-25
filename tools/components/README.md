@@ -25,6 +25,7 @@ The selection was fixed before use, by role rather than by observed frequency:
 
 - Amino acids: the 20 standard residues, selenocysteine (`SEC`),
   pyrrolysine (`PYL`) and selenomethionine (`MSE`).
+- Chain caps: the acetyl group `ACE` and methylamine `NME`.
 - Nucleotides: `A`, `C`, `G`, `U`, `DA`, `DC`, `DG`, `DT`.
 - Water: `HOH` and heavy water `DOD`.
 - Ions: `ZN`, `MG`, `CA`, `NA`, `K`, `CL`, `MN`, `FE`, `FE2`, `CU`, `CU1`,

@@ -503,7 +503,8 @@ impl StructureEditor {
             );
         }
         if let Some((residue, metadata)) = &residue {
-            let mut names = NameAllocator::default();
+            let components = self.components.clone();
+            let mut names = NameAllocator::new(components.as_deref());
             for atom in &fused.atoms {
                 self.join_residue(*residue, metadata, *atom, &mut names)?;
             }

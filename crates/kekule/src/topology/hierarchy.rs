@@ -934,6 +934,18 @@ impl ResidueLabels {
         }
     }
 
+    /// These labels with another name, which is also the label and author
+    /// component identifier where they state one.
+    pub(crate) fn renamed(&self, name: String) -> Self {
+        let name = Arc::<str>::from(name);
+        Self {
+            label_comp_id: self.label_comp_id.as_ref().map(|_| Arc::clone(&name)),
+            author_comp_id: self.author_comp_id.as_ref().map(|_| Arc::clone(&name)),
+            name,
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn name(&self) -> &str {
         &self.name
     }

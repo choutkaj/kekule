@@ -23,7 +23,9 @@ use crate::ccd::{
 use crate::io::localize_source_aromatic_bonds;
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
-use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use crate::molecule::{
+    AtomId, BondOrder, Element, Graph, ImplicitHydrogens, MoleculeEditor, SlotLiveness,
+};
 use crate::topology::Topology;
 
 use crate::io::macromolecular as raw;
@@ -1026,11 +1028,23 @@ fn holds_charge(graph: &MoleculeEditor, atom_id: AtomId, charge: i8) -> bool {
     })
 }
 
+/// Whether readers fix the hydrogens of an atom at none because its bonds to
+/// metals are donor bonds ([`is_metal_donor`]), as they do in residues they read
+/// without a template, whatever hydrogen count `graph` gives it. Writers call
+/// it too.
+pub(crate) fn reads_as_metal_donor<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomId) -> bool {
+    graph.atom(atom_id).is_some_and(|atom| {
+        let mut read = atom.clone();
+        read.hydrogens = ImplicitHydrogens::default();
+        is_metal_donor(graph, atom_id, &read)
+    })
+}
+
 /// Whether a neutral chalcogen with inferred hydrogens is the hydroxyl of a
 /// strong acid, as a template's would be: its one non-metal heavy neighbour,
 /// bonded by a single bond, is a carbon with a double bond to another
 /// chalcogen, or a phosphorus, arsenic, sulfur, or selenium atom.
-fn is_acid_hydroxyl(graph: &MoleculeEditor, atom_id: AtomId) -> bool {
+pub(crate) fn is_acid_hydroxyl<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomId) -> bool {
     let Some(atom) = graph.atom(atom_id) else {
         return false;
     };

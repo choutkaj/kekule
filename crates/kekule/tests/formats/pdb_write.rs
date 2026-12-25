@@ -303,7 +303,7 @@ fn bonds_without_a_template_are_conect_listings_by_order() {
     let lines = written.lines().collect::<Vec<_>>();
     assert_eq!(
         lines[0],
-        "HETATM    1  C1  MOL     1       0.000   0.000   0.000                       C0"
+        "HETATM    1  C1  MOL     1       0.000   0.000   0.000                       C"
     );
     assert_eq!(
         lines[3],
@@ -323,8 +323,8 @@ fn bonds_without_a_template_are_conect_listings_by_order() {
 #[test]
 fn large_residue_numbers_use_hybrid_36() {
     let text = "\
-HETATM    1  O   HOH A9999       0.000   0.000   0.000  1.00  0.00           O0
-HETATM    2  O   HOH AA000       3.000   0.000   0.000  1.00  0.00           O0
+HETATM    1  O   HOH A9999       0.000   0.000   0.000  1.00  0.00           O
+HETATM    2  O   HOH AA000       3.000   0.000   0.000  1.00  0.00           O
 END
 ";
     let structure = interpret(text);

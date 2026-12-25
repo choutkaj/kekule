@@ -18,4 +18,5 @@ pub use crate::io::{
     SourceResiduePosition, SourcedStructure, SourcedStructureSet, StructureInterpretIssue,
     StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
     StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation,
+    UnknownElementPolicy,
 };

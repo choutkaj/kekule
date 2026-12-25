@@ -137,9 +137,114 @@ fn mmcif_altloc_incomplete_alternatives_are_never_patched() {
     assert_eq!(choices(&result), [vec!["B"]]);
     assert_eq!(result.structure().atom_count(), 2);
     assert!(result.report().issues().iter().any(|issue| matches!(issue, StructureInterpretIssue::AlternateLocationIncomplete { alternative, missing_atoms, .. } if alternative == "A" && missing_atoms == &["O1"])));
-    assert!(selected(&source, AltLocPolicy::SelectLabel("A".into())).is_err());
+    // The label asked for is read as it is.
+    let exact = selected(&source, AltLocPolicy::SelectLabel("A".into())).unwrap();
+    assert_eq!(choices(&exact), [vec!["A"]]);
+    assert_eq!(exact.structure().atom_count(), 1);
+    assert_eq!(
+        exact.report().alternate_locations()[0].missing_atoms(),
+        ["O1"]
+    );
+}
+
+/// Residues without a complete alternative take the one that lacks the fewest
+/// heavy atoms, then the preferred one, then the highest occupied one.
+#[test]
+fn incomplete_alternatives_are_read_where_none_is_complete() {
     let disjoint = document("1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 O O1 LIG X 1 1 . B 0.1 5 0 0 1");
-    assert!(disjoint.interpret(Default::default()).is_err());
+    let read = |policy| {
+        let result = selected(&disjoint, policy).unwrap();
+        let [decision] = result.report().alternate_locations() else {
+            panic!("one residue has alternatives");
+        };
+        (
+            decision.selected_labels().join(""),
+            decision.missing_atoms().join(" "),
+        )
+    };
+    let text = |labels: &str, missing: &str| (labels.to_owned(), missing.to_owned());
+    assert_eq!(read(AltLocPolicy::HighestOccupancy), text("A", "O1"));
+    assert_eq!(read(AltLocPolicy::PreferLabel("B".into())), text("B", "C1"));
+    assert_eq!(read(AltLocPolicy::SelectLabel("B".into())), text("B", "C1"));
+    assert!(selected(&disjoint, AltLocPolicy::SelectLabel("C".into())).is_err());
+
+    // B lacks a hydrogen, A a heavy atom.
+    let heavy = document(
+        "1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 H H1 LIG X 1 1 . A 0.9 1 0 0 1\n\
+         3 C C1 LIG X 1 1 . B 0.1 0 0 1 1\n4 O O1 LIG X 1 1 . B 0.1 0 1.4 1 1",
+    );
+    let result = selected(&heavy, AltLocPolicy::PreferLabel("A".into())).unwrap();
+    assert_eq!(choices(&result), [vec!["B"]]);
+}
+
+/// Lysine 1 of PDB entry 2VB1, whose alternatives each lack a hydrogen the
+/// other has.
+#[test]
+fn an_entry_whose_alternatives_all_lack_hydrogens_reads() {
+    let document = kekule::pdb::parse_str(
+        "\
+ATOM      1  N   LYS A   1       1.984   5.113  14.226  1.00  6.14           N
+ATOM      2  CA  LYS A   1       1.811   6.069  13.092  1.00  5.23           C
+ATOM      3  C   LYS A   1       2.502   7.339  13.503  1.00  4.84           C
+ATOM      4  O   LYS A   1       2.414   7.746  14.659  1.00  5.74           O
+ATOM      5  CB  LYS A   1       0.325   6.305  12.891  1.00  5.48           C
+ATOM      6  CG  LYS A   1       0.013   7.371  11.851  1.00  5.12           C
+ATOM      7  CD  LYS A   1      -1.494   7.455  11.617  1.00  5.56           C
+ATOM      8  CE ALYS A   1      -1.966   8.606  10.745  0.69  5.10           C
+ATOM      9  CE BLYS A   1      -1.791   8.575  10.680  0.31  5.79           C
+ATOM     10  NZ ALYS A   1      -1.548   8.473   9.287  0.69  4.56           N
+ATOM     11  NZ BLYS A   1      -3.148   8.376  10.084  0.31  6.86           N
+ATOM     12  H1 BLYS A   1       2.852   4.975  14.368  0.50  9.20           H
+ATOM     20  HD2ALYS A   1      -1.786   6.625  11.210  0.50  6.67           H
+END
+",
+        Default::default(),
+    )
+    .unwrap();
+    let result = document.interpret(Default::default()).unwrap();
+    assert_eq!(result.structure().atom_count(), 10);
+    let [decision] = result.report().alternate_locations() else {
+        panic!("one residue has alternatives");
+    };
+    assert_eq!(decision.selected_labels(), ["A"]);
+    assert_eq!(decision.missing_atoms(), ["H1"]);
+    assert_eq!(
+        decision.selected_source_lines(),
+        [8, 10, 13, 1, 2, 3, 4, 5, 6, 7]
+    );
+    let issues = result
+        .report()
+        .issues()
+        .iter()
+        .filter(|issue| {
+            matches!(
+                issue,
+                StructureInterpretIssue::AlternateLocationAtomsMissing { .. }
+                    | StructureInterpretIssue::AlternateLocationIncomplete { .. }
+                    | StructureInterpretIssue::AlternateLocationOmitted { .. }
+            )
+        })
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    let residue = r#"author residue "1" of chain "A" in model "1""#;
+    assert_eq!(
+        issues,
+        [
+            format!(r#"Alternate location "B" of {residue} lacks atom "HD2". It is not read."#),
+            format!(
+                r#"Author residue "1" of chain "A" in model "1" is read at alternate location "A" without atom "H1". No alternate location has them all."#
+            ),
+            format!(
+                r#"Alternate location "B" of atom "CE" at line 9 is not read. The atom is in {residue}."#
+            ),
+            format!(
+                r#"Alternate location "B" of atom "NZ" at line 11 is not read. The atom is in {residue}."#
+            ),
+            format!(
+                r#"Alternate location "B" of atom "H1" at line 12 is not read. The atom is in {residue}."#
+            ),
+        ]
+    );
 }
 
 fn two_residues() -> MmcifDocument {

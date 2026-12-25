@@ -11,7 +11,7 @@ use super::altloc::{inventory, source::conformations};
 use super::assemblies::read_mmcif_assemblies;
 use super::atom_site::{
     coordinate_model_ids, optional, optional_i32, read_asym_entities, read_atom_rows,
-    read_entity_types, required, row_error, AtomRow,
+    read_entity_types, require_atoms, required, row_error, AtomRow,
 };
 use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, ConnectionRecord, DeclaredBond,
@@ -26,7 +26,7 @@ use super::types::{
     StructureInterpretation, StructureInterpretationReport, StructureSetInterpretOptions,
     StructureSetInterpretation,
 };
-use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
+use super::{interpret_source, stated_cell, AltLocResidue, SourceContent, UnknownElementPolicy};
 
 pub(crate) fn interpret_mmcif(
     document: &MmcifDocument,
@@ -61,6 +61,7 @@ pub(crate) fn interpret_mmcif_block(
     let source = mmcif_source(
         block,
         options.requires_entity_metadata(),
+        options.unknown_elements(),
         options.connectivity(),
         options.cancellation(),
     )?;
@@ -90,6 +91,7 @@ pub(crate) fn interpret_mmcif_structure_set_block(
         mmcif_source(
             block,
             options.requires_entity_metadata(),
+            options.unknown_elements(),
             options.connectivity(),
             options.cancellation(),
         )
@@ -131,6 +133,7 @@ pub(crate) fn alternate_location_inventory(
         &entities,
         &asym,
         false,
+        UnknownElementPolicy::Omit,
         &mut StructureInterpretationReport::empty(),
         None,
     )?;
@@ -171,6 +174,7 @@ fn component_ids(block: &MmcifBlock, rows: &[AtomRow]) -> Result<BTreeSet<String
 fn mmcif_source(
     block: &MmcifBlock,
     strict_entity_metadata: bool,
+    unknown_elements: UnknownElementPolicy,
     connectivity: &ConnectivityOptions,
     cancellation: Option<&Cancellation>,
 ) -> Result<SourceContent, FormatError> {
@@ -197,9 +201,11 @@ fn mmcif_source(
         &entities,
         &asym_entities,
         strict_entity_metadata,
+        unknown_elements,
         &mut report,
         cancellation,
     )?;
+    require_atoms(&rows)?;
     poll(cancellation)?;
     let conformations = conformations(block, &rows)?;
     let polymer_order = polymer_asym_order(block)?;

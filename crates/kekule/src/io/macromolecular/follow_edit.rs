@@ -1,6 +1,7 @@
 //! Provenance re-keyed to structures edited from their source.
 use std::collections::BTreeMap;
 
+use super::sequences::follow_polymer_entities;
 use super::types::{
     AtomProvenance, CoordinationProvenance, InstanceProvenance, StructureProvenance,
 };
@@ -20,8 +21,13 @@ impl StructureProvenance {
     /// edited atom site. Its source line and order, atom-site ID, residue key,
     /// occurrence, entity, and alternate location stay source facts. Deleted
     /// atoms lose their provenance, and added atoms have none. A coordination
-    /// record stays while both partners survive. The rest describes the
-    /// source and stays as it is.
+    /// record stays while both partners survive. The chains and residues of
+    /// each polymer entity's instances are the published ones, and a residue
+    /// the edit [renamed](crate::topology::edit::TopologyEditor::set_residue_name)
+    /// renames its monomer in the sequence. Where the instances of an entity
+    /// then differ, the monomer is the first instance's and the others are its
+    /// [alternatives](super::EntityMonomer::alternatives). The rest describes
+    /// the source and stays as it is.
     #[must_use]
     pub fn follow_edit(
         &self,
@@ -29,7 +35,7 @@ impl StructureProvenance {
         edited: &Topology,
         correspondence: &EditCorrespondence,
     ) -> Self {
-        self.follow(edited, |atom| {
+        self.follow(source, edited, |atom| {
             let index = correspondence.atoms().published(source.atom_index(atom)?)?;
             Some(edited.atom_at(index)?.id())
         })
@@ -47,15 +53,16 @@ impl StructureProvenance {
         edited: &Topology,
         correspondence: &EditCorrespondence,
     ) -> Self {
-        self.follow(edited, |atom| {
+        self.follow(append.source_topology(), edited, |atom| {
             Some(correspondence.atom(append.atom(atom)?)?.0)
         })
     }
 
-    /// This provenance re-keyed to `edited`, with `published` naming each source
-    /// atom's published atom.
+    /// This provenance of `source` re-keyed to `edited`, with `published`
+    /// naming each source atom's published atom.
     fn follow(
         &self,
+        source: &Topology,
         edited: &Topology,
         published: impl Fn(InstanceAtomId) -> Option<InstanceAtomId>,
     ) -> Self {
@@ -121,7 +128,12 @@ impl StructureProvenance {
             selected_model: self.selected_model.clone(),
             ignored_coordinate_models: self.ignored_coordinate_models.clone(),
             space_group: self.space_group.clone(),
-            polymer_entities: self.polymer_entities.clone(),
+            polymer_entities: follow_polymer_entities(
+                &self.polymer_entities,
+                source,
+                edited,
+                &published,
+            ),
             assemblies: self.assemblies.clone(),
         }
     }

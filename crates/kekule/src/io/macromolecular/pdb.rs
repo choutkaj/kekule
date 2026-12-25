@@ -26,7 +26,7 @@ use crate::molecule::{BondOrder, Element};
 use super::super::{PdbAtom, PdbAtomKind, PdbConect, PdbDocument, PdbPartner};
 use super::altloc::inventory;
 use super::assemblies::read_pdb_assemblies;
-use super::atom_site::AtomRow;
+use super::atom_site::{read_element, require_atoms, AtomRow};
 use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, ConnectionRecord, DeclaredBond,
     DeclaredOrder, PartnerSpec,
@@ -39,7 +39,10 @@ use super::types::{
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
     StructureSetInterpretOptions, StructureSetInterpretation,
 };
-use super::{interpret_source, stated_cell, AltLocResidue, SourceContent};
+use super::{
+    interpret_source, stated_cell, AltLocResidue, SourceContent, SourceResidueId,
+    UnknownElementPolicy,
+};
 use crate::ccd::{parse_structure_element_symbol, ComponentLinking, TemplateSources};
 use crate::math::{DisjointSets, Point3};
 use crate::topology::{is_ion, is_water};
@@ -51,6 +54,7 @@ pub(crate) fn interpret_pdb(
     let source = pdb_source(
         document,
         options.requires_entity_metadata(),
+        options.unknown_elements(),
         options.connectivity(),
         options.cancellation(),
     )?;
@@ -75,6 +79,7 @@ pub(crate) fn interpret_pdb_structure_set(
         pdb_source(
             document,
             options.requires_entity_metadata(),
+            options.unknown_elements(),
             options.connectivity(),
             options.cancellation(),
         )
@@ -95,12 +100,14 @@ pub(crate) fn interpret_pdb_conformations(
 pub(crate) fn pdb_alternate_locations(
     document: &PdbDocument,
 ) -> Result<Vec<AltLocResidue>, FormatError> {
-    inventory(&read_rows(document, TemplateSources::default(), None)?.0)
+    let templates = TemplateSources::default();
+    inventory(&read_rows(document, templates, UnknownElementPolicy::Omit, None)?.0)
 }
 
 fn pdb_source(
     document: &PdbDocument,
     strict_entity_metadata: bool,
+    unknown_elements: UnknownElementPolicy,
     connectivity: &ConnectivityOptions,
     cancellation: Option<&Cancellation>,
 ) -> Result<SourceContent, FormatError> {
@@ -119,7 +126,13 @@ fn pdb_source(
             .map(PdbAtom::residue_name)
             .chain(sequence_names(document).flat_map(|(_, names)| names)),
     )?;
-    let (mut rows, mut issues) = read_rows(document, templates.sources(), cancellation)?;
+    let (mut rows, mut issues) = read_rows(
+        document,
+        templates.sources(),
+        unknown_elements,
+        cancellation,
+    )?;
+    require_atoms(&rows)?;
     let sequences = align_sequences(document, &mut rows, templates.sources(), &mut issues);
     let chain_lengths = sequences
         .iter()
@@ -858,6 +871,7 @@ pub(crate) fn read_residues<'a, E>(
 fn read_rows(
     document: &PdbDocument,
     templates: TemplateSources<'_>,
+    unknown_elements: UnknownElementPolicy,
     cancellation: Option<&Cancellation>,
 ) -> Result<(Vec<AtomRow>, Vec<StructureInterpretIssue>), FormatError> {
     let atoms = document.atoms();
@@ -895,6 +909,7 @@ fn read_rows(
     let conventional = follows_name_alignment(atoms);
     let (mut from_templates, mut from_names, mut unsigned) = (Vec::new(), Vec::new(), Vec::new());
     let mut rows = Vec::with_capacity(atoms.len());
+    let mut issues = Vec::new();
     for (index, atom) in atoms.iter().enumerate() {
         poll_every(cancellation, index)?;
         let residue = &residues[residue_of[index]];
@@ -902,21 +917,15 @@ fn read_rows(
         if atom.charge_is_unsigned() {
             unsigned.push(line);
         }
-        let (element, isotope) = match atom.element() {
-            Some(symbol) => parse_structure_element_symbol(symbol).ok_or_else(|| {
-                structure_error(
-                    DiagnosticKind::InvalidValue,
-                    Some(line),
-                    format!("The element symbol {symbol:?} is unknown."),
-                )
-            })?,
+        let element = match atom.element() {
+            Some(symbol) => read_element(symbol, line, unknown_elements)?,
             None => {
                 if let Some(element) = templates.element(atom.residue_name(), atom.name()) {
                     from_templates.push(line);
-                    (element, None)
+                    Some((element, None))
                 } else {
                     from_names.push(line);
-                    (name_element(atom, conventional)?, None)
+                    Some((name_element(atom, conventional)?, None))
                 }
             }
         };
@@ -939,10 +948,28 @@ fn read_rows(
         } else {
             format!("small:{}:{residue_key}", residue.asym_id)
         };
+        let occurrence = (residue.repeat > 0).then_some(residue.repeat);
+        let Some((element, isotope)) = element else {
+            issues.push(StructureInterpretIssue::UnknownElementOmitted {
+                residue: SourceResidueId::new(
+                    &model_id(atom.model()),
+                    &residue.asym_id,
+                    None,
+                    None,
+                    Some(&sequence),
+                    insertion_code.as_deref(),
+                    occurrence,
+                    atom.residue_name(),
+                ),
+                atom_name: atom.name().to_owned(),
+                source_line: line,
+            });
+            continue;
+        };
         rows.push(AtomRow {
             line,
-            row_index: index,
-            site_order: index,
+            row_index: rows.len(),
+            site_order: rows.len(),
             model_id: model_id(atom.model()),
             entity_id: None,
             kind,
@@ -955,7 +982,7 @@ fn read_rows(
             polymer_position: residue.polymer_position,
             auth_seq_id: Some(sequence),
             insertion_code,
-            occurrence: (residue.repeat > 0).then_some(residue.repeat),
+            occurrence,
             label_comp_id: None,
             comp_id: atom.residue_name().to_owned(),
             auth_comp_id: Some(atom.residue_name().to_owned()),
@@ -972,7 +999,6 @@ fn read_rows(
             formal_charge: atom.formal_charge(),
         });
     }
-    let mut issues = Vec::new();
     if !from_templates.is_empty() {
         issues.push(StructureInterpretIssue::ElementsFromTemplates {
             source_lines: from_templates,

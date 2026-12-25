@@ -89,6 +89,16 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
             alternative: "B".into(),
             missing_atoms: names(&["CD", "NE"]),
         },
+        Issue::AlternateLocationAtomsMissing {
+            residue: residues[3].clone(),
+            alternative: "B".into(),
+            missing_atoms: names(&["CD", "NE"]),
+        },
+        Issue::UnknownElementOmitted {
+            atom_name: "UNK".into(),
+            residue: residue(12),
+            source_line: 300,
+        },
         Issue::AlternateLocationOccupancyMissing {
             residue: residue(12),
             source_lines: vec![300],
@@ -428,7 +438,7 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 59] = [
+const ISSUE_KINDS: [&str; 61] = [
     "EntityTypeInferred",
     "ChainIdentifierMissing",
     "AtomNamesRepeated",
@@ -444,6 +454,8 @@ const ISSUE_KINDS: [&str; 59] = [
     "CoordinateModelIgnored",
     "AlternateLocationOmitted",
     "AlternateLocationIncomplete",
+    "AlternateLocationAtomsMissing",
+    "UnknownElementOmitted",
     "AlternateLocationOccupancyMissing",
     "AlternateLocationCombinationRejected",
     "AlternateLocationOccupancyTie",
@@ -510,6 +522,8 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::CoordinateModelIgnored { .. } => "CoordinateModelIgnored",
         Issue::AlternateLocationOmitted { .. } => "AlternateLocationOmitted",
         Issue::AlternateLocationIncomplete { .. } => "AlternateLocationIncomplete",
+        Issue::AlternateLocationAtomsMissing { .. } => "AlternateLocationAtomsMissing",
+        Issue::UnknownElementOmitted { .. } => "UnknownElementOmitted",
         Issue::AlternateLocationOccupancyMissing { .. } => "AlternateLocationOccupancyMissing",
         Issue::AlternateLocationCombinationRejected { .. } => {
             "AlternateLocationCombinationRejected"

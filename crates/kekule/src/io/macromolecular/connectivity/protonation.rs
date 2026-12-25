@@ -147,6 +147,19 @@ impl Protonation<'_> {
             .or_else(|| super::template_bond_order(bond))
     }
 
+    /// Whether `other` gives the residue the same state, whatever became of
+    /// the charges the sources state.
+    pub(crate) fn same_state(&self, other: &Self) -> bool {
+        let atom = |state: &AtomState| AtomState {
+            stated: None,
+            ..state.clone()
+        };
+        std::ptr::eq(self.candidate, other.candidate)
+            && self.atoms.iter().map(atom).eq(other.atoms.iter().map(atom))
+            && self.reordered == other.reordered
+            && self.opened == other.opened
+    }
+
     /// Whether the state changes any bond order of the candidate.
     pub(crate) fn reorders(&self) -> bool {
         !self.reordered.is_empty()

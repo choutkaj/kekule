@@ -72,7 +72,7 @@ fn bundled_templates_match_their_dictionary_entries() {
     let none = ComponentLinking::None;
     let peptide = "L-PEPTIDE LINKING";
     let library = ComponentLibrary::bundled();
-    assert_eq!(library.len(), 89);
+    assert_eq!(library.len(), 91);
 
     // Counted directly from the CCD entry files by an independent CIF reader;
     // tools/components records the files and their checksums.
@@ -352,7 +352,7 @@ fn component_libraries_read_dictionary_blocks_and_replace_by_identifier() {
     // the variants derived from its previous definition.
     let mut combined = ComponentLibrary::bundled().clone();
     combined.extend(&library);
-    assert_eq!(combined.len(), 90);
+    assert_eq!(combined.len(), 92);
     assert_eq!(combined.variants("HIS").len(), 2);
     let histidine = combined.get("HIS").unwrap().clone();
     assert!(combined.insert(histidine).is_some());

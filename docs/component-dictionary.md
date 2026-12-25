@@ -83,6 +83,12 @@ states every such bond. The PDB writer lists every bond of `HETATM` residues
 that `CONECT` records can state in either case, and with a dictionary relies
 on it for the others, such as dative bonds.
 
+A `StructureEditor` takes a library, `set_components`: the hydrogens it adds
+then take the names their residue's template has for them, and heavy atoms none
+that the template has for another atom. Load
+the components of the structure with `ComponentDictionary::library`. Without a
+template, a ligand's hydrogens are numbered, `H1`, `H2`.
+
 `SequenceOptions` takes a library only: the codes of every polymer component
 are bundled, so a dictionary adds none.
 `DictionaryCharges`, the bundled charges of the whole dictionary, apply to

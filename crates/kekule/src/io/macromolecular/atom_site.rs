@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::math::Point3;
 use crate::molecule::Element;
 
-use super::types::{StructureInterpretIssue, StructureInterpretationReport};
+use super::types::{StructureInterpretIssue, StructureInterpretationReport, UnknownElementPolicy};
+use super::SourceResidueId;
 use crate::ccd::parse_structure_element_symbol;
 
 /// A tag whose column is resolved once per table, for reads in row loops.
@@ -235,6 +236,7 @@ pub(super) fn read_atom_rows(
     entities: &BTreeMap<String, EntityKind>,
     asym_entities: &BTreeMap<String, String>,
     strict_entity_metadata: bool,
+    unknown_elements: UnknownElementPolicy,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
 ) -> Result<Vec<AtomRow>, FormatError> {
@@ -247,13 +249,7 @@ pub(super) fn read_atom_rows(
         poll_every(cancellation, row)?;
         let type_symbol = required(table, row, fields.type_symbol)?;
         let type_value = fields.type_symbol.lookup(table, row).expect("required");
-        let (element, isotope) = parse_structure_element_symbol(type_symbol).ok_or_else(|| {
-            structure_error(
-                DiagnosticKind::InvalidValue,
-                Some(type_value.line()),
-                format!("The element symbol {type_symbol:?} is unknown."),
-            )
-        })?;
+        let element = read_element(type_symbol, type_value.line(), unknown_elements)?;
         let label_asym_id = optional(table, row, fields.label_asym_id).map(str::to_owned);
         // A site without a chain reads in a blank one, as a PDB record does.
         let asym_id = match label_asym_id
@@ -376,10 +372,33 @@ pub(super) fn read_atom_rows(
         };
         let formal_charge = optional_charge(table, row, fields.formal_charge)?;
         let point = optional_point(table, row, fields.cartn)?;
+        let Some((element, isotope)) = element else {
+            report
+                .issues
+                .push(StructureInterpretIssue::UnknownElementOmitted {
+                    residue: SourceResidueId::new(
+                        &model_id,
+                        &asym_id,
+                        SourceResidueId::naming_chain(
+                            label_asym_id.as_deref(),
+                            label_seq_id,
+                            auth_asym_id.as_deref(),
+                        ),
+                        label_seq_id,
+                        auth_seq_id.as_deref(),
+                        insertion_code.as_deref(),
+                        occurrence,
+                        &comp_id,
+                    ),
+                    atom_name,
+                    source_line: type_value.line(),
+                });
+            continue;
+        };
         rows.push(AtomRow {
             line: type_value.line(),
-            row_index: row,
-            site_order: row,
+            row_index: rows.len(),
+            site_order: rows.len(),
             model_id,
             entity_id,
             kind,
@@ -417,6 +436,38 @@ pub(super) fn read_atom_rows(
             });
     }
     Ok(rows)
+}
+
+/// The element and mass number an element symbol states; `None` for the symbol
+/// `X` of an unknown element when `policy` leaves such atoms out.
+pub(super) fn read_element(
+    symbol: &str,
+    line: usize,
+    policy: UnknownElementPolicy,
+) -> Result<Option<(Element, Option<u16>)>, FormatError> {
+    match parse_structure_element_symbol(symbol) {
+        None if policy == UnknownElementPolicy::Omit && symbol.eq_ignore_ascii_case("X") => {
+            Ok(None)
+        }
+        None => Err(structure_error(
+            DiagnosticKind::InvalidValue,
+            Some(line),
+            format!("The element symbol {symbol:?} is unknown."),
+        )),
+        element => Ok(element),
+    }
+}
+
+/// Fails when no atom is left to read, as when all had unknown elements.
+pub(super) fn require_atoms(rows: &[AtomRow]) -> Result<(), FormatError> {
+    if rows.is_empty() {
+        return Err(structure_error(
+            DiagnosticKind::Inconsistent,
+            None,
+            "No atom has a known element.",
+        ));
+    }
+    Ok(())
 }
 
 fn infer_entity_kind(group_pdb: Option<&str>, comp_id: &str) -> EntityKind {
