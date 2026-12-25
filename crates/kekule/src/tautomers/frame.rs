@@ -10,7 +10,8 @@
 //! is perceived on the result. The choice of the atoms that need a double
 //! bond follows RDKit 2026.03.3 `Kekulize.cpp`, Copyright (C) 2001-2021 Greg
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
-use std::collections::{BTreeSet, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use super::error::TautomerError;
 use crate::algorithms::{
@@ -59,6 +60,9 @@ pub(super) struct Frame {
     bond_in_ring: Vec<bool>,
     /// Canonical ranks of the bare connectivity.
     skeleton_ranks: Vec<usize>,
+    /// What [`State::canonicalize`] made of the states given to it, without
+    /// their aromatic membership. Most come up several times.
+    canonicalized: RefCell<HashMap<State, State>>,
 }
 
 /// One tautomer over a [`Frame`], indexed by frame atom and bond.
@@ -124,8 +128,7 @@ impl Frame {
             aromatic_atoms: vec![false; frame.atom_count()],
             aromatic_bonds: vec![false; frame.bond_count()],
         };
-        state.perceive(&frame)?;
-        state.localize(&frame)?;
+        state.canonicalize(&frame)?;
         Ok((frame, state, removal))
     }
 
@@ -206,6 +209,7 @@ impl Frame {
             rings,
             bond_in_ring,
             skeleton_ranks: Vec::new(),
+            canonicalized: RefCell::default(),
             molecule,
         };
         let bare = State {
@@ -273,12 +277,14 @@ impl Frame {
             + usize::from(state.hydrogens[atom])
     }
 
-    /// Whether an atom's valence breaks the valence model.
-    pub(super) fn valence_is_invalid(&self, state: &State, atom: usize) -> bool {
-        let projected = self.project_atoms(state, [atom]);
-        let id = AtomId::new(atom as u32);
-        let site = projected.atom(id).expect("live atom");
-        rdkit_valence_violation(&projected, id, site).is_some()
+    /// Whether the valence of one of `atoms` breaks the valence model.
+    fn has_invalid_valence(&self, state: &State, atoms: &[usize]) -> bool {
+        let projected = self.project_atoms(state, atoms.iter().copied());
+        atoms.iter().any(|&atom| {
+            let id = AtomId::new(atom as u32);
+            let site = projected.atom(id).expect("live atom");
+            rdkit_valence_violation(&projected, id, site).is_some()
+        })
     }
 
     /// A private copy with the chemistry of `state`, its rings installed and
@@ -334,15 +340,11 @@ impl State {
                 return Ok(None);
             }
         }
-        if path
-            .iter()
-            .any(|&atom| frame.valence_is_invalid(&self, atom))
-        {
+        if frame.has_invalid_valence(&self, path) {
             return Ok(None);
         }
         if in_ring {
-            self.perceive(frame)?;
-            self.localize(frame)?;
+            self.canonicalize(frame)?;
         }
         Ok(Some(self))
     }
@@ -387,15 +389,11 @@ impl State {
             }
         }
         undo(&mut state);
-        if path
-            .iter()
-            .any(|&atom| frame.valence_is_invalid(&state, atom))
-        {
+        if frame.has_invalid_valence(&state, path) {
             return Ok(None);
         }
         if path.iter().any(|&atom| frame.site(atom).ring_bonds > 0) {
-            state.perceive(frame)?;
-            state.localize(frame)?;
+            state.canonicalize(frame)?;
         }
         Ok(Some(state))
     }
@@ -543,10 +541,25 @@ impl State {
         false
     }
 
-    /// Perceives aromatic membership from the localized orders.
-    fn perceive(&mut self, frame: &Frame) -> Result<(), TautomerError> {
+    /// Perceives aromatic membership from the localized orders and gives
+    /// aromatic bonds the orders of the canonical Kekulé form.
+    fn canonicalize(&mut self, frame: &Frame) -> Result<(), TautomerError> {
         self.aromatic_atoms.fill(false);
         self.aromatic_bonds.fill(false);
+        if let Some(known) = frame.canonicalized.borrow().get(self) {
+            self.clone_from(known);
+            return Ok(());
+        }
+        let given = self.clone();
+        self.perceive(frame)?;
+        self.localize(frame)?;
+        (frame.canonicalized.borrow_mut()).insert(given, self.clone());
+        Ok(())
+    }
+
+    /// Perceives aromatic membership from the localized orders. None is
+    /// marked yet.
+    fn perceive(&mut self, frame: &Frame) -> Result<(), TautomerError> {
         if frame.rings.is_empty() {
             return Ok(());
         }

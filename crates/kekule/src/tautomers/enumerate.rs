@@ -3,7 +3,7 @@
 //! The control flow, its limits and the treatment of stereo follow RDKit
 //! 2026.03.3 `Tautomer.cpp`, Copyright (C) 2018-2021 Susan H. Leung and other
 //! RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::error::TautomerError;
 use super::frame::{Frame, State};
@@ -94,7 +94,8 @@ impl Closure {
             mobile: &mobile,
             cleared: BTreeSet::new(),
             cleared_at: Vec::new(),
-            states: HashSet::new(),
+            states: HashMap::new(),
+            taken: HashSet::new(),
             keys: HashSet::new(),
             members: Vec::new(),
             applications: 0,
@@ -117,7 +118,15 @@ impl Closure {
             for transform in &transforms {
                 let state = &search.members[from].state;
                 let paths: Vec<_> = if reversed {
-                    let sources = transform.sources(&frame, state)?;
+                    let place = search.states[state];
+                    let sources = transform.sources(&frame, state, |path| {
+                        path.iter().all(|&atom| mobile[atom])
+                            && !(search.taken).contains(&(
+                                transform.transform,
+                                path.to_vec(),
+                                place,
+                            ))
+                    })?;
                     (sources.into_iter())
                         .map(|(path, source)| (path, Some(source)))
                         .collect()
@@ -160,9 +169,12 @@ impl Closure {
                         parent: from,
                         transform: transform.transform,
                         reversed,
-                        path,
+                        path: path.clone(),
                     };
-                    search.add(state, Some(origin))?;
+                    let place = search.add(state, Some(origin))?;
+                    if !reversed {
+                        search.taken.insert((transform.transform, path, place));
+                    }
                 }
             }
         };
@@ -202,18 +214,25 @@ struct Search<'a> {
     /// How many elements were cleared when the key of each member was
     /// written.
     cleared_at: Vec<usize>,
-    states: HashSet<State>,
+    /// Every state seen, in the order seen.
+    states: HashMap<State, usize>,
+    /// The transforms applied, each with its path and the state it gave.
+    /// Undoing one leads back to where it came from.
+    taken: HashSet<(TautomerTransform, Vec<usize>, usize)>,
     keys: HashSet<String>,
     members: Vec<Member>,
     applications: usize,
 }
 
 impl Search<'_> {
-    /// Adds a state unless it or one written the same is known.
-    fn add(&mut self, state: State, origin: Option<Origin>) -> Result<(), TautomerError> {
-        if !self.states.insert(state.clone()) {
-            return Ok(());
+    /// Adds a state unless it or one written the same is known. Returns its
+    /// place among the states.
+    fn add(&mut self, state: State, origin: Option<Origin>) -> Result<usize, TautomerError> {
+        if let Some(&place) = self.states.get(&state) {
+            return Ok(place);
         }
+        let place = self.states.len();
+        self.states.insert(state.clone(), place);
         let mut member = Member {
             state,
             key: String::new(),
@@ -225,7 +244,7 @@ impl Search<'_> {
             self.cleared_at.push(self.cleared.len());
             self.members.push(member);
         }
-        Ok(())
+        Ok(place)
     }
 }
 
@@ -302,7 +321,8 @@ impl CompiledTransform {
         changed.settled(frame, path)
     }
 
-    /// The states this transform turns into `state`, each with its path.
+    /// The states this transform turns into `state`, each with its path, for
+    /// the paths `wanted`.
     ///
     /// None has cumulated double bonds that `state` lacks. The patterns read
     /// them, but undoing an enol to them would give every enone an allenol and
@@ -311,12 +331,16 @@ impl CompiledTransform {
         &self,
         frame: &Frame,
         state: &State,
+        wanted: impl Fn(&[usize]) -> bool,
     ) -> Result<Vec<(Vec<usize>, State)>, TautomerError> {
         let product = (self.orders.iter().enumerate())
             .map(|(index, &order)| self.product_order(index, order))
             .collect::<Vec<_>>();
         let mut sources = Vec::new();
         for path in (self.pattern).product_paths(frame, state, &product, self.charge_changes) {
+            if !wanted(&path) {
+                continue;
+            }
             let bonds = self.bonds(frame, &path);
             let fixed = bonds
                 .iter()
