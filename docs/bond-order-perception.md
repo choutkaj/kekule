@@ -121,11 +121,100 @@ hydrogens divide.
 
 ### Results
 
-RESULTS
+Components without a metal whose dictionary valences Kekule's valence model
+allows ("organic", about 50,300 with ideal and 48,700 with model
+coordinates), in per cent of components:
+
+| Coordinates | Hydrogens | Total charge | `kekule-symmetric` | `resonance-symmetric` | `tautomer` | `protonation` |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| ideal | present | not given | 99.60 | **99.86** | 99.86 | 99.90 |
+| model | present | not given | 99.34 | **99.76** | 99.76 | 99.80 |
+| ideal | absent | not given | 96.99 | **97.09** | 97.57 | 99.45 |
+| ideal | absent | given | 97.96 | **98.12** | 99.51 | 99.51 |
+| model | absent | not given | 75.66 | **75.72** | 84.23 | 86.29 |
+| model | absent | given | 76.77 | **76.95** | 86.44 | 86.44 |
+
+With hydrogens, RDKit's `rdDetermineBonds.DetermineBondOrders` (2026.03.3)
+reaches 98.97 % on the ideal and 98.98 % on the model coordinates of the same
+components at `resonance-symmetric`, given the net charge that Kekule is not
+given; it fails or exceeds ten seconds on 1.0 % of them, and takes 1,390 s
+where Kekule takes 23 s. It has no mode without hydrogens.
+
+Model coordinates are those of one deposited structure and carry its errors.
+By the root mean square difference of the model and ideal lengths of the
+bonds between heavy atoms:
+
+| Difference of bond lengths | Components | With hydrogens | Without: `resonance-symmetric` | Without: `tautomer` | Without: `protonation` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| below 0.02 Å | 9,349 | 99.97 | 94.12 | 97.48 | 99.05 |
+| 0.02 to 0.04 Å | 20,239 | 99.90 | 83.85 | 93.52 | 95.22 |
+| 0.04 to 0.08 Å | 16,195 | 99.68 | 62.80 | 73.37 | 75.70 |
+| 0.08 Å and above | 2,817 | 98.76 | 31.59 | 37.10 | 41.43 |
+
+So with hydrogens the assignment stays above 98 % through coordinate errors
+of 0.1 Å.
+Without them it holds on coordinates as good as the ideal ones and decays
+with the error: hydrogen atoms fix the valence of every atom, and without
+them a carbon with an error of 0.05 Å in its bonds is as well trigonal as
+tetrahedral. Where hydrogens are absent and the coordinates are
+experimental, read the alternatives, or supply the hydrogens' count from
+elsewhere: a template, a SMILES, or the total charge.
+
+Hydrogens that are partly present are not a mode of the benchmark. Measured
+once during development, with each hydrogen atom of the dictionary removed
+with a probability of 0.2: the default detection reads 96 % of the
+components that then lack a hydrogen as incomplete, and assigns 79 % of them
+on ideal and 75 % on model coordinates at `resonance`, 94 % and 93 % at
+`protonation`. Of the complete components of the benchmark it reads 0.06 %
+and 0.12 % as incomplete.
+
+Components with a metal reach 49 % with and 20 % without hydrogens. The
+dictionary draws metal bonds as covalent bonds of a neutral donor; Kekule
+keeps them as coordination and gives the donor the charge of its anion, and
+the comparison reads the dictionary that way. What remains are donors with
+charges below −1, carbon donors, and clusters.
+
+Every assignment of the six runs finishes within the default search limit.
+The whole dictionary takes 23 s with hydrogens and 34 s without on one core;
+the slowest component takes 0.2 s, and 8 s when a total charge is stated.
 
 ### Failures
 
-FAILURES
+With hydrogens, 68 organic components fail on ideal and 116 on model
+coordinates:
+
+- 18 and 20 are ions without a hydrogen atom, such as phosphate, carbonate,
+  nitrate and azide. The default takes a component without hydrogen atoms as
+  one whose hydrogens are missing and assigns the neutral acid. Stating
+  `HydrogenCompleteness::Complete` or the total charge gives the ion.
+- 7 and 9 are other components without a hydrogen atom, read the same way:
+  the fullerene becomes its hydride, carbon monoxide formaldehyde.
+- 5 and 35 are read as lacking hydrogens although the dictionary gives every
+  one, because the geometry contradicts them: an azide bent to 123° in its
+  model coordinates reads as a triazene.
+- 38 and 51 take another net charge than the dictionary's. With every
+  hydrogen present, a cation and the anion two electrons richer are both
+  closed-shell drawings of the same atoms, and the geometry seldom tells them
+  apart. The total charge decides them.
+
+Besides the tiers, the benchmark counts two kinds of assignment that pass
+them but that a chemist would not draw. None with hydrogens gives an atom a
+higher valence than the dictionary does, as a thiophene sulfur with four
+bonds would be (RDKit: 21 and 19). 2 and 12 with hydrogens have more
+charged atoms than the dictionary's drawing of the same species.
+
+Without hydrogens, of the 1,466 organic failures on ideal coordinates 946
+are another protonation state of the dictionary's compound, 242 another
+tautomer, and 278 another compound. On model coordinates 4,146 of 11,830 are
+another tautomer and 1,003 another protonation state; the rest follow the
+coordinate error, as the table above shows.
+
+181 components are compared apart, because the dictionary's own orders and
+charges give an atom a valence that Kekule's valence model does not allow,
+so that no assignment could equal them.
+
+`benchmarks/perception-known-differences.toml` bounds each of these classes,
+so that a change that adds failures fails the benchmark.
 
 ## Known gaps
 

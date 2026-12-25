@@ -98,6 +98,14 @@
 //! of a hundred atoms holds some thousands. Ties resolve by atom and bond
 //! order, so the result is deterministic.
 //!
+//! The alternatives and a stated total charge need assignments other than
+//! the cheapest, and those are searched no wider than they can matter. The
+//! search knows from each state the lowest penalty still to come, so it
+//! drops what cannot end within the margin, and a total charge is sought
+//! within a slack of the cheapest assignment that grows until the cheapest
+//! assignment found is provably the cheapest there is. A total charge far
+//! from every plausible one therefore costs the most, up to the limit.
+//!
 //! Where hydrogens are atoms, they and the valence model nearly decide the
 //! result, and geometry chooses among the assignments that fit them; its
 //! weight is then a tenth. Where they are missing, geometry decides alone,
@@ -115,11 +123,13 @@
 //! # Accuracy
 //!
 //! `docs/bond-order-perception.md` reports the comparison with every
-//! component of the Chemical Component Dictionary. From ideal coordinates
-//! with hydrogens, 99.9 % of non-metal components have the dictionary's
-//! bond orders and charges up to resonance, and 97 % without hydrogens.
-//! Deposited model coordinates without hydrogens are assigned as well as
-//! their bond lengths are accurate.
+//! component of the Chemical Component Dictionary. With hydrogens, 99.9 %
+//! of the components without a metal have the dictionary's bond orders and
+//! charges up to resonance from ideal coordinates and 99.8 % from deposited
+//! model coordinates. Without hydrogens, 97 % have them from ideal
+//! coordinates; from model coordinates as many as their bond lengths are
+//! accurate, 94 % where those are within 0.02 Å of the ideal ones and 76 %
+//! overall.
 //!
 //! # References
 //!

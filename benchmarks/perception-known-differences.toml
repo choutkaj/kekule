@@ -58,7 +58,7 @@ match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. Kekule assigns another tautomer of the dictionary's species, with the same net charge and the same hydrogens on every other atom."
 examples = ["J9Y", "VE4", "0BC"]
-max_cases = { curated = 2, full = 241 }
+max_cases = { curated = 2, full = 242 }
 
 [[known]]
 id = "ideal-H.organic.protonation"
@@ -67,7 +67,7 @@ match = ["organic|protonation"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent and no total charge is stated, so the protonation state is open. Kekule assigns the neutral form of acids and amines where the dictionary draws the ion, or the reverse; the heavy-atom skeleton and its other hydrogens agree."
 examples = ["0ZE", "4VA", "AA"]
-max_cases = { curated = 11, full = 945 }
+max_cases = { curated = 11, full = 946 }
 
 [[known]]
 id = "ideal-H.organic.other"
@@ -76,7 +76,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon, or on heteroatoms without the matching charge, as an azo group read as a hydrazine."
 examples = ["GSI", "02E", "05M"]
-max_cases = { curated = 1, full = 283 }
+max_cases = { curated = 1, full = 278 }
 
 [[known]]
 id = "ideal-H.metal"
@@ -105,7 +105,7 @@ match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. With the total charge stated Kekule assigns another tautomer of the dictionary's species; zwitterions drawn by the dictionary come out as their neutral tautomers."
 examples = ["0ZE", "4VA", "AA"]
-max_cases = { curated = 11, full = 695 }
+max_cases = { curated = 11, full = 701 }
 
 [[known]]
 id = "ideal-H+q.organic.other"
@@ -114,7 +114,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's at the stated total charge: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon or on heteroatoms, as an azo group read as a hydrazine."
 examples = ["GSI", "02E", "05M"]
-max_cases = { curated = 1, full = 254 }
+max_cases = { curated = 1, full = 245 }
 
 [[known]]
 id = "ideal-H+q.metal"
@@ -181,7 +181,7 @@ match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. Kekule assigns another tautomer of the dictionary's species, with the same net charge and the same hydrogens on every other atom. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["242", "38Z", "0C"]
-max_cases = { curated = 36, full = 4148 }
+max_cases = { curated = 36, full = 4146 }
 
 [[known]]
 id = "model-H.organic.protonation"
@@ -190,7 +190,7 @@ match = ["organic|protonation"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent and no total charge is stated, so the protonation state is open. Kekule assigns the neutral form of acids and amines where the dictionary draws the ion, or the reverse; the heavy-atom skeleton and its other hydrogens agree."
 examples = ["4VA", "HEL", "CH"]
-max_cases = { curated = 10, full = 997 }
+max_cases = { curated = 10, full = 1003 }
 
 [[known]]
 id = "model-H.organic.unresolved"
@@ -208,7 +208,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon, or on heteroatoms without the matching charge, as an azo group read as a hydrazine. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["000", "03K", "0A"]
-max_cases = { curated = 59, full = 6764 }
+max_cases = { curated = 58, full = 6678 }
 
 [[known]]
 id = "model-H.metal"
@@ -237,7 +237,7 @@ match = ["organic|tautomer"]
 verdict = "intended-policy"
 reason = "Hydrogen atoms are absent, so nothing in the input says which N, O, S, Se or P atom of a tautomeric group carries the hydrogen. With the total charge stated Kekule assigns another tautomer of the dictionary's species; zwitterions drawn by the dictionary come out as their neutral tautomers. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["242", "38Z", "0C"]
-max_cases = { curated = 45, full = 4625 }
+max_cases = { curated = 45, full = 4624 }
 
 [[known]]
 id = "model-H+q.organic.unresolved"
@@ -255,7 +255,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's at the stated total charge: without hydrogen atoms the degree of saturation rests on bond lengths and angles alone, and Kekule read a different number of hydrogens on carbon or on heteroatoms, as an azo group read as a hydrazine. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["000", "03K", "0A"]
-max_cases = { curated = 58, full = 6679 }
+max_cases = { curated = 57, full = 6603 }
 
 [[known]]
 id = "model-H+q.metal"
