@@ -518,6 +518,26 @@ and table dimensions on insertion, replacement, or publication. Empty property
 tables may acquire their owner's dimensions; populated tables may not be
 silently resized or discarded.
 
+`crystal` holds space groups and the copies of a model in its crystal. A
+`SpaceGroup` is one setting: its operations in order, read by name from a
+bundled table of the 230 groups in the settings and spellings of the
+International Tables and the wwPDB archive, or from a list of operations
+that is a group. The library parses no Hall or Hermann-Mauguin symbol;
+`tools/space-groups` generates the table and records its sources. A
+`Crystal` is a periodic cell with a space group whose operations keep the
+cell's lengths and angles. A `SymmetryCopy` is an operation followed by
+whole cells, written `2_655`, and the model is `1_555`. `symmetry_mates`
+gives, for a structure and a distance, every atom of another copy within
+that distance of an atom of the structure, with its source atom, copy and
+position, in the order of copies and then atoms on any number of threads.
+An image within 0.5 Å of its own source atom is that atom on a special
+position, never a mate, and is listed apart. `SymmetryMates::to_structure`
+gives the structure followed by the residues or molecules of its mates as
+one structure without a cell, with the source atom and copy of every atom,
+so that perception runs across the contact; it refuses a copy by an
+improper operation, whose represented stereo would be the mirror image's.
+See [crystal symmetry](docs/crystal-symmetry.md).
+
 Measurements and spatial selections operate on borrowed structures. Cartesian
 measurements do not silently apply periodic imaging. A spatial selection is
 one structure's result; reevaluating it across frames is explicit. Cartesian
@@ -1099,6 +1119,29 @@ to metals leave it at a valence its element does not allow, while fewer
 would, donates to them and takes no hydrogens. The PDB writer lists a metal
 bond within one residue only when this reading gives its order back.
 Hydrogen bonds, salt bridges, and links to symmetry mates are never bonds.
+A crystallographic entry's model is its asymmetric unit, so its structure has
+no periodic cell, and the provenance holds its `Crystal` instead
+(`StructureProvenance::crystal`): the cell and the space group, also when
+the space group is P 1 and the structure has the cell too. The operations an
+entry lists (`REMARK 290`, `_space_group_symop`, `_symmetry_equiv`) outrank
+its space-group name, and their order numbers the copies its records name; a
+list that is another group than the named one is used and reported, and a
+list that is no group is reported and the name read. An unqualified
+rhombohedral name on a hexagonal cell reads as the hexagonal setting and is
+reported. A fractionalization the entry states (`SCALEn`,
+`_atom_sites.fract_transf_matrix`) places the cell when it orients it or
+sets its origin otherwise than the standard one and is of the same lengths
+and angles, and is reported either way; the stated lengths and angles are
+always the cell's. A crystal that cannot be read, from an unknown name or a
+cell the operations do not keep, is left out and reported. So are operators
+of non-crystallographic symmetry whose copies the entry leaves out
+(`MTRIXn` without the given flag, `_struct_ncs_oper` with code `generate`):
+nothing applies them, so the model is then less than the asymmetric unit. A
+link whose partners are in different copies is kept in the provenance as a
+`SymmetryLink` with both copies and reported with the distance between the
+placed partners; when no crystal places the partner it is an unresolved
+connection. The native format stores the crystal and these links; the PDB
+and mmCIF writers state neither.
 Kekule bundles Chemical Component Dictionary templates for standard residues,
 the chain caps `ACE` and `NME`, water, common ions, cofactors, and crystallization additives, plus the neutral
 histidine tautomers; callers supply more as context: a `ComponentLibrary` held
@@ -1271,7 +1314,7 @@ The public modules of `kekule`, by domain:
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
-| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders` |
+| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
@@ -1287,7 +1330,7 @@ only layers below its own. From the bottom:
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `statistics`,
-   `clustering`, `charges`, `dssp`, `interactions`, `select`.
+   `clustering`, `charges`, `crystal`, `dssp`, `interactions`, `select`.
 5. `io`, and above it the format modules, `build`, `traj` and `prelude`.
 
 The `module_layers` test holds the exact list and names the file and line of a

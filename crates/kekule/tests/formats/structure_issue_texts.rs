@@ -1,9 +1,10 @@
 use kekule::diagnostics::SourceLocation;
 use kekule::macromolecular::{
-    CellOmissionReason, ConnectionResolutionReason, EntityKind, SourceResidueId,
+    CellOmissionReason, ConnectionResolutionReason, CrystalIssue, EntityKind, SourceResidueId,
     SourceResiduePosition, StructureInterpretIssue,
 };
 use kekule::molecule::BondOrder;
+use kekule::units::{Quantity, ANGSTROM};
 
 fn residue(sequence: i32) -> SourceResidueId {
     SourceResidueId::from_parts("1", "A", SourceResiduePosition::Label(sequence), None)
@@ -364,7 +365,74 @@ fn issues_read_as_sentences() {
                 },
                 location: SourceLocation::at_line(8),
             },
-            r#"The unit cell at line 8 is not read. The coordinates are the asymmetric unit of space group "P 21 21 21"."#,
+            r#"The unit cell at line 8 is not the structure's periodic cell. The coordinates are the asymmetric unit of space group "P 21 21 21"."#,
+        ),
+        (
+            Issue::CellOmitted {
+                reason: CellOmissionReason::SymmetryOperations { operations: 4 },
+                location: SourceLocation::at_line(8),
+            },
+            "The unit cell at line 8 is not the structure's periodic cell. The coordinates are the asymmetric unit under the 4 listed symmetry operations.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::SpaceGroupUnknown { name: "P 5".into() }),
+            r#"Space group "P 5" is not known. The crystal's symmetry is not read."#,
+        ),
+        (
+            Issue::Crystal(CrystalIssue::OperationsInvalid { operations: 3 }),
+            "The 3 listed symmetry operations are not those of a space group. The space-group name is used.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::OperationsDifferFromName {
+                name: "P 1 21 1".into(),
+            }),
+            r#"The listed symmetry operations are not those of space group "P 1 21 1". The operations are used."#,
+        ),
+        (
+            Issue::Crystal(CrystalIssue::HexagonalAxes { name: "R 3".into() }),
+            r#"Space group "R 3" is read on hexagonal axes, which the cell has."#,
+        ),
+        (
+            Issue::Crystal(CrystalIssue::CellInvalid),
+            "The cell lengths and angles do not make a cell. The crystal's symmetry is not read.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::CellContradictsSpaceGroup { operation: 2 }),
+            "Symmetry operation 2 does not keep the lengths and angles of the cell. The crystal's symmetry is not read.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::FractionalizationStated),
+            "The stated fractionalization places the cell another way than the standard one. It is used.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::FractionalizationIgnored),
+            "The stated fractionalization is not one of the cell. The standard one is used.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::NcsCopiesAbsent { operators: 2 }),
+            "2 non-crystallographic operators make copies that are not given. Symmetry mates lack them.",
+        ),
+        (
+            Issue::Crystal(CrystalIssue::SymmetryLink {
+                connection_id: Some("disulf1".into()),
+                connection_type: "disulf".into(),
+                source_line: Some(40),
+                copies: ["1_555".parse().unwrap(), "2_655".parse().unwrap()],
+                distance: Quantity::new(2.04, ANGSTROM),
+            }),
+            r#"Symmetry copies 1_555 and 2_655 meet in connection "disulf1" of type "disulf" at line 40, 2.04 Å apart. It is not a bond."#,
+        ),
+        (
+            Issue::ConnectionUnresolved {
+                connection_id: None,
+                connection_type: "LINK".into(),
+                partner: 2,
+                source_line: Some(8),
+                reason: ConnectionResolutionReason::UnsupportedSymmetry {
+                    symmetry: "2_555".into(),
+                },
+            },
+            r#"Partner 2 of a connection of type "LINK" at line 8 is not found. The partner is symmetry mate "2_555", which cannot be placed."#,
         ),
     ];
     for (issue, text) in cases {

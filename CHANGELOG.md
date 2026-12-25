@@ -23,6 +23,50 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `crystal` gives a model its crystal neighbours. `SpaceGroup::from_name`
+  reads the 230 space groups in 532 settings by the names the wwPDB archive
+  and the International Tables write (`P 1 21 1`, `C 1 2 1`, `P 21 21 2 A`,
+  `H 3`, `R 3 :H`, `P 1-`, `I 41/a :2`), with the operations in the order
+  the archive's `REMARK 290` numbers them, and `SpaceGroup::from_operations`
+  takes a list that is a group. A `Crystal` is a periodic cell with a space
+  group that keeps its lengths and angles, and a `SymmetryCopy` an operation
+  followed by whole cells, written `2_655`. `symmetry_mates` and
+  `symmetry_mates_with` find every atom of another copy within a distance of
+  a structure, each with its source atom, copy and position
+  (`SymmetryMates`, `SymmetryMate`), the same on any number of threads;
+  atoms on special positions are not their own mates and are listed
+  (`SpecialPosition`). `SymmetryMates::to_structure` gives the model and the
+  residues or molecules of its mates (`MateScope`) as one structure
+  (`CrystalEnvironment`) whose `model` and `environment` selections feed
+  `interactions`, so hydrogen bonds are found across a crystal contact.
+  Failures are `CrystalError`. The table of settings is bundled data that
+  `tools/space-groups` generates with cctbx's `sgtbx` and the archive's
+  operator lists. See [crystal symmetry](docs/crystal-symmetry.md), which
+  gives the conventions and the validation against cctbx.
+- PDB and mmCIF interpretation reads an entry's crystal into its provenance
+  (`StructureProvenance::crystal`): the cell with the space group, from the
+  operations the entry lists (`REMARK 290`, `_space_group_symop`,
+  `_symmetry_equiv`) or else its space-group name, placed by the
+  fractionalization it states (`SCALEn`, `_atom_sites.fract_transf_matrix`)
+  when that differs from the standard one. What it finds is reported as
+  `StructureInterpretIssue::Crystal` (`CrystalIssue`): a name that cannot be
+  read, listed operations that are no group or another group than the named
+  one, a rhombohedral name read on hexagonal axes, a cell the operations do
+  not keep, a stated fractionalization used or refused, and
+  non-crystallographic operators whose copies the entry leaves out
+  (`MTRIXn`, `_struct_ncs_oper`), which nothing applies. A link to a
+  symmetry mate (`_struct_conn.ptnr2_symmetry`, the symmetry fields of
+  `LINK` and `SSBOND`) is placed by the crystal, kept in the provenance
+  (`StructureProvenance::symmetry_links`, `SymmetryLink`) and reported with
+  its distance (`CrystalIssue::SymmetryLink`); it is never a bond. The
+  native format stores the crystal and these links at the end of a
+  provenance record, and edits carry them (`follow_edit`).
+- `CellOmissionReason::SymmetryOperations`: an entry whose listed symmetry
+  operations are more than the identity has no periodic cell, also when it
+  names no space group or names `P 1`. Its structure had the cell.
+- `bench.py crystal` checks space groups, links to symmetry mates and
+  symmetry mates over PDB or mmCIF entries the caller supplies, and against
+  stored counts of cctbx (`kbench.references.crystal`).
 - mmCIF and PDB interpretation reads a residue whose every alternate location
   lacks atoms, such as lysine 1 of 2VB1, from the alternative that lacks the
   fewest heavy atoms and the unlabelled atoms.
@@ -750,6 +794,15 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** a link to a symmetry mate in an entry with a crystal is no
+  longer `StructureInterpretIssue::ConnectionUnresolved`: it is reported as
+  `CrystalIssue::SymmetryLink` and kept in the provenance. A link whose
+  partner cannot be placed is still unresolved, and
+  `ConnectionResolutionReason::UnsupportedSymmetry` then names the copy as
+  `2_655` for PDB `LINK` records too, which gave `2655`. Its message is now
+  "The partner is symmetry mate "2_655", which cannot be placed.", and the
+  message of `StructureInterpretIssue::CellOmitted` begins "The unit cell
+  at … is not the structure's periodic cell.".
 - The PDB writer leaves the charge columns of a neutral atom blank, as wwPDB
   files do. It wrote `0`, which stays only where a reader would otherwise
   charge the atom or report its charge as unstated.

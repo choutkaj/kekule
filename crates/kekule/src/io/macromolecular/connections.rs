@@ -5,12 +5,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use crate::algorithms::is_metal;
+use crate::crystal::{Crystal, SymmetryCopy};
 use crate::diagnostics::{Cancellation, FormatError};
 use crate::math::DisjointSets;
 use crate::molecule::BondOrder;
 
 use super::atom_site::AtomRow;
 use super::connectivity::{inference::is_coordination, OrderSource};
+use super::crystal::{resolve_symmetry_link, DeclaredSymmetryLink};
 use super::types::{
     poll, BondEvidence, ConnectionResolutionReason, StructureInterpretIssue,
     StructureInterpretationReport,
@@ -100,15 +102,20 @@ pub(super) struct DeclaredCoordination {
 pub(super) struct ResolvedConnections {
     pub(super) bonds: Vec<DeclaredConnection>,
     pub(super) coordination: Vec<DeclaredCoordination>,
+    /// Records between atoms of two symmetry copies, which are no bonds.
+    pub(super) symmetry_links: Vec<DeclaredSymmetryLink>,
 }
 
 /// Resolves every record against the selected rows of one coordinate model,
-/// uniting the instances that resolved bonds join.
+/// uniting the instances that resolved bonds join. A record between two
+/// symmetry copies of `crystal` is a link, not a bond.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_connections(
     records: &[ConnectionRecord],
     rows: &[&AtomRow],
     all_rows: &[AtomRow],
     selected_model: &str,
+    crystal: Option<&Crystal>,
     union: &mut InstanceUnion,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
@@ -170,6 +177,17 @@ pub(super) fn resolve_connections(
         let (Some(left), Some(right)) = (left, right) else {
             continue;
         };
+        let copies = [0, 1].map(|partner| {
+            bond.partners[partner]
+                .as_ref()
+                .ok()
+                .and_then(|selector| selector.copy)
+        });
+        if copies[0] != copies[1] {
+            let link = resolve_symmetry_link(crystal, bond, copies, [left, right], report);
+            resolved.symmetry_links.extend(link);
+            continue;
+        }
         // Partners resolve to selected rows, one per atom, so a row names an
         // atom even where its residue repeats the atom's name.
         let rows = [left.row_index, right.row_index];
@@ -356,6 +374,9 @@ pub(super) struct ConnectionPartnerSelector {
     pub(super) label: LabelConnectionSelector,
     pub(super) author: AuthorConnectionSelector,
     pub(super) site_id: Option<String>,
+    /// The symmetry copy the record states for the partner, other than the
+    /// model itself.
+    pub(super) copy: Option<SymmetryCopy>,
 }
 
 impl ConnectionPartnerSelector {

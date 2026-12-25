@@ -127,6 +127,7 @@ mod cif;
 pub mod clustering;
 pub mod components;
 mod crc32;
+pub mod crystal;
 pub mod descriptors;
 pub mod diagnostics;
 mod draft;

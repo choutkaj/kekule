@@ -37,6 +37,7 @@ const LAYERS: &[&[&str]] = &[
         "alignment",
         "bond_orders",
         "charges",
+        "crystal",
         "dssp",
         "selection_language",
         "statistics",

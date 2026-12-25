@@ -32,6 +32,7 @@ use super::connections::{
     DeclaredOrder, PartnerSpec,
 };
 use super::connectivity::{load_templates, within_bonding_distance, ConnectivityCatalog};
+use super::crystal::{asymmetric_unit_operations, document_crystal, stated_copy, CopyNames};
 use super::sequences::sequence_entities;
 use super::structure_set::{interpret_conformations, interpret_models};
 use super::types::{
@@ -145,6 +146,9 @@ fn pdb_source(
         let next = polymer_order.len();
         polymer_order.entry(row.asym_id.clone()).or_insert(next);
     }
+    // The crystal's issues follow the cell's, which its operations decide.
+    let mut crystal_issues = Vec::new();
+    let crystal = document_crystal(document, &mut crystal_issues);
     let mut space_group = None;
     let cell = match document.cryst1() {
         None => None,
@@ -153,7 +157,16 @@ fn pdb_source(
             let [alpha, beta, gamma] = record.angles();
             let space_groups = record.space_group().into_iter().collect::<Vec<_>>();
             match stated_cell([a, b, c, alpha, beta, gamma], &space_groups) {
-                Ok(Ok(cell)) => Some(cell),
+                Ok(Ok(cell)) => match asymmetric_unit_operations(crystal.crystal.as_ref()) {
+                    None => Some(cell),
+                    Some(operations) => {
+                        issues.push(StructureInterpretIssue::CellOmitted {
+                            reason: CellOmissionReason::SymmetryOperations { operations },
+                            location: record.location(),
+                        });
+                        None
+                    }
+                },
                 Ok(Err(reason)) => {
                     if let CellOmissionReason::SpaceGroup { name } = &reason {
                         space_group = Some(name.clone());
@@ -176,7 +189,9 @@ fn pdb_source(
         }
     };
     poll(cancellation)?;
-    let connections = connection_records(document)?;
+    issues.append(&mut crystal_issues);
+    let connections = connection_records(document, &crystal.copies)?;
+    let crystal = crystal.crystal;
     let assemblies = read_pdb_assemblies(document.biomolecules(), &mut issues);
     poll(cancellation)?;
     Ok(SourceContent {
@@ -190,6 +205,7 @@ fn pdb_source(
             .with_chain_lengths(chain_lengths),
         cell,
         space_group,
+        crystal,
         issues,
         polymer_entities,
         assemblies,
@@ -1213,7 +1229,10 @@ fn element_from_atom_name(name_field: &str, residue_name: &str, conventional: bo
     }
 }
 
-fn connection_records(document: &PdbDocument) -> Result<Vec<ConnectionRecord>, FormatError> {
+fn connection_records(
+    document: &PdbDocument,
+    copies: &CopyNames,
+) -> Result<Vec<ConnectionRecord>, FormatError> {
     let mut records = Vec::new();
     for record in document.ssbond_records() {
         let [left, right] = record.partners();
@@ -1222,7 +1241,10 @@ fn connection_records(document: &PdbDocument) -> Result<Vec<ConnectionRecord>, F
             connection_type: "SSBOND".to_owned(),
             line: Some(record.location().line()),
             order: DeclaredOrder::Stated(BondOrder::Single),
-            partners: [partner(left, Some("SG")), partner(right, Some("SG"))],
+            partners: [
+                partner(left, Some("SG"), copies),
+                partner(right, Some("SG"), copies),
+            ],
             connectivity_only: false,
             model: None,
         })));
@@ -1236,7 +1258,7 @@ fn connection_records(document: &PdbDocument) -> Result<Vec<ConnectionRecord>, F
             connection_type: "LINK".to_owned(),
             line: Some(record.location().line()),
             order: DeclaredOrder::ByElements(None),
-            partners: [partner(left, None), partner(right, None)],
+            partners: [partner(left, None, copies), partner(right, None, copies)],
             connectivity_only: false,
             model: None,
         })));
@@ -1346,15 +1368,18 @@ impl ConectGroups {
     }
 }
 
-fn partner(partner: &PdbPartner, atom_name: Option<&str>) -> PartnerSpec {
-    if let Some(symmetry) = partner.symmetry() {
-        if symmetry != "1555" && symmetry != "1_555" {
+fn partner(partner: &PdbPartner, atom_name: Option<&str>, copies: &CopyNames) -> PartnerSpec {
+    let copy = match stated_copy(partner.symmetry(), copies) {
+        None => None,
+        Some(Ok(copy)) => Some(copy),
+        Some(Err(())) => {
             return Err(ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry: symmetry.to_owned(),
+                symmetry: partner.symmetry().unwrap_or_default().to_owned(),
             });
         }
-    }
+    };
     Ok(ConnectionPartnerSelector {
+        copy,
         author: AuthorConnectionSelector {
             asym_id: partner.chain_id().map(String::from),
             component_id: Some(partner.residue_name().to_owned()),

@@ -13,9 +13,12 @@
 //!
 //! `kekule-observe perception <components.cif>` instead reads a wwPDB
 //! Chemical Component Dictionary and reports bond orders perceived from its
-//! coordinates; see [`perception`].
+//! coordinates; see [`perception`]. `kekule-observe crystal <entry>...`
+//! reports the crystal symmetry of wwPDB entries and the symmetry mates
+//! around each model; see [`crystal`].
 
 mod bio;
+mod crystal;
 mod input;
 mod perception;
 mod small;
@@ -114,6 +117,15 @@ fn main() -> ExitCode {
         // A panic is reported for the observation it happened in.
         panic::set_hook(Box::new(|_| {}));
         return match perception::run(&arguments[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("kekule-observe: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if arguments.first().map(String::as_str) == Some("crystal") {
+        return match crystal::run(&arguments[1..]) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("kekule-observe: {error}");

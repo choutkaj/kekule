@@ -3,16 +3,18 @@
 use std::io::Read;
 
 use super::{Decoder, Result};
+use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::{EntityKind, Resource};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
     EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
-    SequencePosition, SequenceSource, StructureProvenance,
+    SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
 };
-use crate::math::{Matrix3, Vector3};
+use crate::math::{Matrix3, PeriodicCell, Vector3};
 use crate::molecule::AtomId;
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
+use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -181,7 +183,7 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     pub(super) fn provenance(&mut self) -> Result<StructureProvenance> {
-        Ok(StructureProvenance {
+        let mut provenance = StructureProvenance {
             block_name: self.str()?,
             selected_model: self.opt_str()?,
             entity_definitions: self.usize()?,
@@ -192,6 +194,58 @@ impl<R: Read> Decoder<'_, R> {
             coordination: self.coordination()?,
             polymer_entities: self.entries(Self::polymer_entity)?,
             assemblies: self.entries(Self::assembly)?,
+            crystal: None,
+            symmetry_links: Vec::new(),
+        };
+        // A record without a crystal or links to symmetry mates ends here.
+        if self.more()? {
+            if self.tag("crystal")? {
+                provenance.crystal = Some(self.entry(Self::crystal)?);
+            }
+            provenance.symmetry_links = self.entries(Self::symmetry_link)?;
+        }
+        Ok(provenance)
+    }
+
+    fn crystal(&mut self) -> Result<Crystal> {
+        let vectors = self.vectors(3)?;
+        let origin = self.points(1)?[0];
+        let count = self.items()?;
+        let mut operations = Vec::with_capacity(count.min(super::CHUNK_BYTES));
+        for _ in 0..count {
+            let text = self.str()?;
+            operations.push(text.parse::<SymmetryOperation>().map_err(|error| {
+                self.invalid("A stored symmetry operation is not valid.")
+                    .with_source(error)
+            })?);
+        }
+        PeriodicCell::new(
+            Quantity::new([vectors[0], vectors[1], vectors[2]], CANONICAL_LENGTH_UNIT),
+            [true; 3],
+        )
+        .and_then(|cell| cell.with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT)))
+        .map_err(|error| CrystalError::Cell(Some(error)))
+        .and_then(|cell| Crystal::new(cell, SpaceGroup::from_operations(operations)?))
+        .map_err(|error| {
+            self.invalid("The stored crystal is not valid.")
+                .with_source(error)
+        })
+    }
+
+    fn symmetry_link(&mut self) -> Result<SymmetryLink> {
+        let mut atoms = [InstanceAtomId::from_bits(0); 2];
+        let mut copies = [SymmetryCopy::new(0, [0; 3]); 2];
+        for (atom, copy) in atoms.iter_mut().zip(&mut copies) {
+            *atom = InstanceAtomId::from_bits(self.u64()?);
+            let operation = self.usize()?;
+            *copy = SymmetryCopy::new(operation, [self.i32()?, self.i32()?, self.i32()?]);
+        }
+        Ok(SymmetryLink {
+            atoms,
+            copies,
+            connection_id: self.opt_str()?,
+            connection_type: self.str()?,
+            source_line: self.opt_usize()?,
         })
     }
 

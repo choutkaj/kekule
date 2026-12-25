@@ -548,6 +548,8 @@ PROV        := block_name:str selected_model:opt str
                coordination
                polymer_entities:list(entry(entity))
                assemblies:list(entry(assembly))
+               [crystal:opt entry(crystal)
+                symmetry_links:list(entry(symmetry_link))]
 entry(T)    := length:u32 T
 instances   := n:count
                molecule:packed(n)
@@ -581,7 +583,9 @@ coordination := n:count a:u64[n] b:u64[n]
 ```
 
 `space_group` is the source's space group when its symmetry made the reader
-omit the cell. `atom_name`, `component_id`, and `asym_id` are required. The
+omit the cell. `crystal` and `symmetry_links` are trailing fields: they
+stand only when the provenance has a crystal or a link to a symmetry mate,
+and a record that ends before them has neither. `atom_name`, `component_id`, and `asym_id` are required. The
 atoms of every instance are stored in instance order, each instance's in its
 own order. `refs` mode `0` holds local atom IDs when every reference is to the
 molecule instance of its provenance; mode `1` holds full IDs. Coordination
@@ -601,7 +605,18 @@ assembly     := id:str details:opt str oligomeric_details:opt str
                 oligomeric_count:opt usize list(generator)
 generator    := chains:list(str) list(operation)
 operation    := operators:list(str) rotation:f64[9] translation:f64[3]
+crystal      := vectors:f64[9] origin:f64[3] operations:list(str)
+symmetry_link := partner partner connection_id:opt str connection_type:str
+                 source_line:opt usize
+partner      := atom:u64 operation:usize cells:i32[3]
 ```
+
+A crystal's vectors and origin are in the canonical length unit, each
+`x y z`, and its operations are in the order that numbers its copies, each
+as its text, such as `-x+1/2,y,-z`. The reader requires them to be a group
+whose operations keep the cell's lengths and angles. A partner's atom is
+`InstanceAtomId::to_bits`, its operation the index of a crystal operation
+from zero, and its cells the whole cells along the three vectors.
 
 An operation's rotation is its three columns, each `x y z`; its translation
 is in the canonical length unit. Polymer types: `0` polypeptide(L), `1`

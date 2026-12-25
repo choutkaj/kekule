@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use super::altloc::{AltLocDecision, AltLocPolicy, SourceResidueId};
 use super::assemblies::Assembly;
+use super::crystal::{CrystalIssue, SymmetryLink};
 use super::sequences::PolymerEntity;
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
+use crate::crystal::Crystal;
 use crate::diagnostics::{
     counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
     Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
@@ -1084,6 +1086,10 @@ pub enum StructureInterpretIssue {
         /// The source location of the cell parameters.
         location: SourceLocation,
     },
+    /// What reading the source's crystal symmetry found: its space group,
+    /// symmetry operations and fractionalization, and links to symmetry
+    /// mates.
+    Crystal(CrystalIssue),
     /// The source states a biological assembly that cannot be read, so the
     /// provenance does not list it.
     AssemblyOmitted {
@@ -1880,8 +1886,12 @@ impl fmt::Display for StructureInterpretIssue {
                 counted(*fragments, "molecule", "molecules")
             ),
             Self::CellOmitted { reason, location } => {
-                write!(formatter, "The unit cell at {location} is not read. {reason}")
+                write!(
+                    formatter,
+                    "The unit cell at {location} is not the structure's periodic cell. {reason}"
+                )
             }
+            Self::Crystal(issue) => issue.fmt(formatter),
             Self::AssemblyOmitted {
                 assembly,
                 reason,
@@ -1902,10 +1912,10 @@ impl fmt::Display for StructureInterpretIssue {
 
 /// A connection record as a noun phrase, such as `connection "covale1" of
 /// type "covale" at line 40`.
-struct Connection<'a> {
-    id: Option<&'a str>,
-    kind: &'a str,
-    line: Option<usize>,
+pub(super) struct Connection<'a> {
+    pub(super) id: Option<&'a str>,
+    pub(super) kind: &'a str,
+    pub(super) line: Option<usize>,
 }
 
 impl fmt::Display for Connection<'_> {
@@ -2030,6 +2040,13 @@ pub enum CellOmissionReason {
         /// The space-group symbol as stated.
         name: String,
     },
+    /// The coordinates are the asymmetric unit under the symmetry
+    /// operations the source lists, without a space-group name or beside
+    /// the name `P 1`.
+    SymmetryOperations {
+        /// The number of operations listed.
+        operations: usize,
+    },
     /// PDB's 1 Å cube, recorded for structures without a crystal lattice
     /// such as NMR and EM models.
     Placeholder,
@@ -2044,6 +2061,11 @@ impl fmt::Display for CellOmissionReason {
             Self::SpaceGroup { name } => write!(
                 formatter,
                 "The coordinates are the asymmetric unit of space group {name:?}."
+            ),
+            Self::SymmetryOperations { operations } => write!(
+                formatter,
+                "The coordinates are the asymmetric unit under the {operations} listed symmetry \
+                 operations."
             ),
             Self::Placeholder => formatter.write_str("The cell is the 1 Å placeholder cube."),
         }
@@ -2380,9 +2402,13 @@ impl fmt::Display for ConflictingSelector {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConnectionResolutionReason {
-    /// The record requests a symmetry mate outside the asymmetric unit.
+    /// The record names a symmetry mate that cannot be placed: its symmetry
+    /// field is no copy, the source's crystal is not read, or the crystal's
+    /// space group has no such operation. A mate that can be placed is
+    /// reported as [`CrystalIssue::SymmetryLink`].
     UnsupportedSymmetry {
-        /// The symmetry operator as stated.
+        /// The symmetry copy, as `2_655`, or the field as stated when it is
+        /// no copy.
         symmetry: String,
     },
     /// No label or author atom-identity selector was supplied.
@@ -2410,7 +2436,7 @@ impl fmt::Display for ConnectionResolutionReason {
         match self {
             Self::UnsupportedSymmetry { symmetry } => write!(
                 formatter,
-                "The partner is symmetry mate {symmetry:?}. Symmetry mates are not supported."
+                "The partner is symmetry mate {symmetry:?}, which cannot be placed."
             ),
             Self::MissingSelector => formatter.write_str("The record names no partner atom."),
             Self::ConflictingSelectorValues { selector } => {
@@ -2623,7 +2649,8 @@ impl InstanceProvenance {
 
 /// What the source of one structure states beyond the structure itself: the
 /// block and coordinate model it was read from, each atom's source identity,
-/// metal coordination, polymer entities, and biological assemblies.
+/// metal coordination, the crystal and links to its symmetry mates, polymer
+/// entities, and biological assemblies.
 ///
 /// It holds facts of the source, not how well reading went; the
 /// [`StructureInterpretationReport`] holds that. Writers state it again, the
@@ -2637,8 +2664,10 @@ pub struct StructureProvenance {
     pub(crate) selected_model: Option<String>,
     pub(crate) ignored_coordinate_models: Vec<String>,
     pub(crate) space_group: Option<String>,
+    pub(crate) crystal: Option<Crystal>,
     pub(crate) instances: Vec<InstanceProvenance>,
     pub(crate) coordination: Vec<CoordinationProvenance>,
+    pub(crate) symmetry_links: Vec<SymmetryLink>,
     pub(crate) polymer_entities: Vec<PolymerEntity>,
     pub(crate) assemblies: Vec<Assembly>,
 }
@@ -2675,6 +2704,32 @@ impl StructureProvenance {
     /// structure has no periodic cell. `None` for any other source.
     pub fn space_group(&self) -> Option<&str> {
         self.space_group.as_deref()
+    }
+
+    /// The crystal the source states: its unit cell, placed as the source
+    /// fractionalizes its coordinates, and its space group, P 1 included.
+    /// [`symmetry_mates`](crate::crystal::symmetry_mates) finds the
+    /// structure's neighbours in it. `None` when the source states no cell
+    /// or space group, or states ones that cannot be read; the report's
+    /// [`StructureInterpretIssue::Crystal`] issues say which.
+    ///
+    /// The space group's operations are those the source lists, in its
+    /// order, when it lists them (`_space_group_symop.operation_xyz`,
+    /// `_symmetry_equiv.pos_as_xyz`, PDB `REMARK 290`), and else those of
+    /// the setting it names.
+    ///
+    /// The crystal is in the coordinate frame of the source. An edit of the
+    /// structure keeps it, also one that moves the atoms: after a rigid
+    /// motion of the whole structure the crystal no longer fits the
+    /// coordinates.
+    pub fn crystal(&self) -> Option<&Crystal> {
+        self.crystal.as_ref()
+    }
+
+    /// The connection records between atoms of two symmetry copies, in
+    /// record order; see [`SymmetryLink`].
+    pub fn symmetry_links(&self) -> &[SymmetryLink] {
+        &self.symmetry_links
     }
 
     /// The number of molecule instances with a polymer or branched entity.

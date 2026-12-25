@@ -5,6 +5,8 @@ Comparison (standard library and the Kekule observer only):
   run DATASET --tier T     observe with Kekule, compare with stored references, triage
   perception --ccd FILE    bond orders from coordinates over a Chemical Component
                            Dictionary (`--tier curated` for the committed sample)
+  crystal ENTRY...         space groups, symmetry mates and links to them over
+                           PDB or mmCIF entries (`--references` for cctbx's counts)
 Datasets:
   fetch [DATASET]          download and verify the published snapshot archives
   verify DATASET --tier T  check every file of a tier against the manifest
@@ -98,6 +100,13 @@ def command_perception(arguments) -> int:
                           observations=arguments.observations)
 
 
+def command_crystal(arguments) -> int:
+    from kbench import crystal
+
+    return crystal.run(arguments.entries, arguments.list, arguments.distance, arguments.threads,
+                       arguments.references, build=not arguments.no_build, observations=arguments.observations)
+
+
 def command_run(arguments) -> int:
     if arguments.dataset == perception_name():
         if arguments.task or arguments.limit:
@@ -150,6 +159,15 @@ def main(argv=None) -> int:
                             help="lower known-difference bounds to observed counts")
     perception.add_argument("--observations", help="compare this stored observer output instead of observing")
     perception.set_defaults(handler=command_perception)
+    crystal = commands.add_parser("crystal", help="space groups and symmetry mates of PDB or mmCIF entries")
+    crystal.add_argument("entries", nargs="*", help="PDB or mmCIF files of wwPDB entries")
+    crystal.add_argument("--list", help="a file of entry paths, one per line")
+    crystal.add_argument("--distance", type=float, default=4.0, help="the mate distance in ångström")
+    crystal.add_argument("--threads", default="1,2,12", help="thread counts whose results must agree")
+    crystal.add_argument("--references", help="stored cctbx facts of these entries (kbench.references.crystal)")
+    crystal.add_argument("--no-build", action="store_true", help="use the existing release observer")
+    crystal.add_argument("--observations", help="judge this stored observer output instead of observing")
+    crystal.set_defaults(handler=command_crystal)
     fetch = commands.add_parser("fetch", help="download and verify snapshot archives")
     fetch.add_argument("dataset", nargs="?", choices=dataset_names())
     fetch.set_defaults(handler=command_fetch)

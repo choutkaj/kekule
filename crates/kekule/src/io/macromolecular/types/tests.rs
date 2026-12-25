@@ -282,6 +282,27 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
             reason: CellOmissionReason::Placeholder,
             location: SourceLocation::at_line(9),
         },
+        Issue::Crystal(CrystalIssue::SpaceGroupUnknown { name: "P 5".into() }),
+        Issue::Crystal(CrystalIssue::OperationsInvalid { operations: 3 }),
+        Issue::Crystal(CrystalIssue::OperationsDifferFromName {
+            name: "P 1 21 1".into(),
+        }),
+        Issue::Crystal(CrystalIssue::HexagonalAxes { name: "R 3".into() }),
+        Issue::Crystal(CrystalIssue::CellInvalid),
+        Issue::Crystal(CrystalIssue::CellContradictsSpaceGroup { operation: 2 }),
+        Issue::Crystal(CrystalIssue::FractionalizationStated),
+        Issue::Crystal(CrystalIssue::FractionalizationIgnored),
+        Issue::Crystal(CrystalIssue::NcsCopiesAbsent { operators: 2 }),
+        Issue::Crystal(CrystalIssue::SymmetryLink {
+            connection_id: Some("disulf1".into()),
+            connection_type: "disulf".into(),
+            source_line: Some(40),
+            copies: [
+                crate::crystal::SymmetryCopy::new(0, [0; 3]),
+                crate::crystal::SymmetryCopy::new(1, [1, 0, 0]),
+            ],
+            distance: crate::units::Quantity::new(2.04, crate::units::ANGSTROM),
+        }),
         Issue::AssemblyOmitted {
             assembly: None,
             reason: AssemblyOmissionReason::Unidentified,
@@ -438,7 +459,7 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 61] = [
+const ISSUE_KINDS: [&str; 62] = [
     "EntityTypeInferred",
     "ChainIdentifierMissing",
     "AtomNamesRepeated",
@@ -499,6 +520,7 @@ const ISSUE_KINDS: [&str; 61] = [
     "TerminalAtomMissing",
     "ResidueFragmented",
     "CellOmitted",
+    "Crystal",
     "AssemblyOmitted",
 ];
 
@@ -569,6 +591,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::TerminalAtomMissing { .. } => "TerminalAtomMissing",
         Issue::ResidueFragmented { .. } => "ResidueFragmented",
         Issue::CellOmitted { .. } => "CellOmitted",
+        Issue::Crystal(_) => "Crystal",
         Issue::AssemblyOmitted { .. } => "AssemblyOmitted",
     }
 }
