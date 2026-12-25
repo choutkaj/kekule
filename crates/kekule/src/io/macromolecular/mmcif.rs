@@ -18,6 +18,7 @@ use super::connections::{
     DeclaredOrder, LabelConnectionSelector, PartnerSpec,
 };
 use super::connectivity::{load_templates, ConnectivityCatalog};
+use super::crystal::{block_crystal, stated_copy};
 use super::sequences::read_polymer_entities;
 use super::structure_set::{interpret_conformations, interpret_models, no_coordinate_models};
 use super::types::{
@@ -219,6 +220,7 @@ fn mmcif_source(
     let catalog = ConnectivityCatalog::from_block(block, connectivity, templates)?;
     poll(cancellation)?;
     let (cell, space_group) = read_cell(block, &mut report.issues)?;
+    let crystal = block_crystal(block, &mut report.issues)?;
     Ok(SourceContent {
         name: block.name().to_owned(),
         entity_definitions: entities.len(),
@@ -229,6 +231,7 @@ fn mmcif_source(
         catalog,
         cell,
         space_group,
+        crystal,
         assemblies: read_mmcif_assemblies(block, &mut report.issues)?,
         issues: report.issues,
         polymer_entities,
@@ -426,13 +429,16 @@ fn connection_partner(
     partner: u8,
 ) -> Result<PartnerSpec, FormatError> {
     let symmetry_tag = format!("_struct_conn.ptnr{partner}_symmetry");
-    if let Some(symmetry) = optional(table, row, &symmetry_tag) {
-        if symmetry != "1_555" {
+    let symmetry = optional(table, row, &symmetry_tag);
+    let copy = match stated_copy(symmetry) {
+        None => None,
+        Some(Ok(copy)) => Some(copy),
+        Some(Err(())) => {
             return Ok(Err(ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry: symmetry.to_owned(),
+                symmetry: symmetry.unwrap_or_default().to_owned(),
             }));
         }
-    }
+    };
 
     let label_alt_tag = format!("_struct_conn.ptnr{partner}_label_alt_id");
     let pdbx_label_alt_tag = format!("_struct_conn.pdbx_ptnr{partner}_label_alt_id");
@@ -472,6 +478,7 @@ fn connection_partner(
             alternate_location: text(&format!("pdbx_ptnr{partner}_auth_alt_id")),
         },
         site_id: None,
+        copy,
     };
     if let (Some(label), Some(author)) = (
         selector.label.alternate_location.as_deref(),

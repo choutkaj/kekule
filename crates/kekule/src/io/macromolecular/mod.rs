@@ -7,6 +7,7 @@ mod atom_site;
 mod build;
 mod connections;
 pub(super) mod connectivity;
+mod crystal;
 pub(super) mod disulfides;
 mod follow_edit;
 use crate::algorithms::is_metal;
@@ -17,6 +18,7 @@ mod structure_set;
 mod types;
 
 use crate::cif::structure_error;
+use crate::crystal::Crystal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
@@ -41,6 +43,7 @@ pub use assemblies::{
     Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
     AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };
+pub use crystal::{CrystalIssue, SymmetryLink};
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
     interpret_mmcif_conformations, interpret_mmcif_conformations_block,
@@ -120,6 +123,8 @@ struct SourceContent {
     cell: Option<PeriodicCell>,
     /// The space group whose asymmetric unit the coordinates are.
     space_group: Option<String>,
+    /// The crystal the source states, P 1 included.
+    crystal: Option<Crystal>,
     /// Issues found while reading the source.
     issues: Vec<StructureInterpretIssue>,
     /// The polymer entities the source states, not yet placed in a structure.
@@ -195,6 +200,7 @@ impl PreparedSource {
             catalog,
             cell,
             space_group,
+            crystal,
             issues,
             polymer_entities,
             assemblies,
@@ -267,6 +273,7 @@ impl PreparedSource {
             entity_definitions,
             coordinate_models: model_sizes.len(),
             space_group,
+            crystal,
             assemblies,
             ..StructureProvenance::default()
         };
@@ -445,11 +452,13 @@ fn publish_structure(
     let ResolvedConnections {
         bonds: mut connections,
         coordination,
+        symmetry_links,
     } = resolve_connections(
         connections,
         &selected_rows,
         &rows,
         &selected_model,
+        provenance.crystal.as_ref(),
         &mut union,
         &mut report,
         cancellation,
@@ -500,6 +509,7 @@ fn publish_structure(
             .map(|row| (row.row_index, row.site_order))
             .collect::<HashMap<_, _>>()
     };
+    let link_sites = crystal::link_site_orders(&symmetry_links, &selected);
     let mut coordinated = HashMap::<usize, usize>::new();
     for record in &coordination {
         for row in record.rows {
@@ -552,6 +562,8 @@ fn publish_structure(
             })
             .collect();
     }
+    provenance.symmetry_links =
+        crystal::bind_symmetry_links(symmetry_links, &link_sites, &provenance.instances);
     poll(cancellation)?;
     // Dense atom order follows the selected atom-site rows, so coordinate
     // files in this row order address the same atoms.

@@ -5,10 +5,11 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Write;
 
 use super::{Encoder, Result};
+use crate::crystal::Crystal;
 use crate::diagnostics::EntityKind;
 use crate::io::{
     Assembly, AtomProvenance, EntityPolymerType, InstanceProvenance, PolymerEntity, SequenceSource,
-    StructureProvenance,
+    StructureProvenance, SymmetryLink,
 };
 use crate::math::Vector3;
 use crate::sequence::CodeOrigin;
@@ -149,7 +150,48 @@ impl<W: Write> Encoder<'_, W> {
         for assembly in &provenance.assemblies {
             self.entry(|e| e.assembly(assembly))?;
         }
+        // The crystal and its links end the record, and a record without
+        // them ends before them.
+        if provenance.crystal.is_none() && provenance.symmetry_links.is_empty() {
+            return Ok(());
+        }
+        match &provenance.crystal {
+            None => self.u8(0)?,
+            Some(crystal) => {
+                self.u8(1)?;
+                self.entry(|e| e.crystal(crystal))?;
+            }
+        }
+        self.count(provenance.symmetry_links.len())?;
+        for link in &provenance.symmetry_links {
+            self.entry(|e| e.symmetry_link(link))?;
+        }
         Ok(())
+    }
+
+    fn crystal(&mut self, crystal: &Crystal) -> Result {
+        let cell = crystal.cell();
+        self.vectors(cell.vectors().value())?;
+        self.points(&[*cell.origin().value()])?;
+        let operations = crystal.space_group().operations();
+        self.count(operations.len())?;
+        for operation in operations {
+            self.str(&operation.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn symmetry_link(&mut self, link: &SymmetryLink) -> Result {
+        for (atom, copy) in link.atoms.iter().zip(link.copies) {
+            self.u64(atom.to_bits())?;
+            self.usize(copy.operation())?;
+            for cells in copy.translation() {
+                self.i32(cells)?;
+            }
+        }
+        self.opt_str(link.connection_id.as_deref())?;
+        self.str(&link.connection_type)?;
+        self.opt_usize(link.source_line)
     }
 
     fn assembly(&mut self, assembly: &Assembly) -> Result {

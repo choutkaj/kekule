@@ -691,7 +691,8 @@ fn link_and_ssbond_records_bond_their_partners() {
             1,
             vec![],
         ),
-        // Links to symmetry mates are never bonds.
+        // Links to symmetry mates are never bonds; without a crystal the
+        // mate cannot be placed.
         (
             [cysteine_a(), vec![zinc.clone(), zinc_link("2555")]].concat(),
             None,
@@ -703,7 +704,7 @@ fn link_and_ssbond_records_bond_their_partners() {
                 partner: 2,
                 source_line: Some(8),
                 reason: ConnectionResolutionReason::UnsupportedSymmetry {
-                    symmetry: "2555".to_owned(),
+                    symmetry: "2_555".to_owned(),
                 },
             }],
         ),

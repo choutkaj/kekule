@@ -32,12 +32,12 @@ pub use macromolecular::{
     AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOmissionReason, AssemblyOperation,
     AssemblyReport, AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence,
     BondProvenance, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
-    ConnectivityOptions, CoordinationProvenance, EntityMetadataPolicy, EntityMonomer,
+    ConnectivityOptions, CoordinationProvenance, CrystalIssue, EntityMetadataPolicy, EntityMonomer,
     EntityPolymerType, InstanceProvenance, ModelSelection, NumberField, PolymerEntity,
     PolymerEntityInstance, SequencePosition, SequenceSource, SourceResidueId,
     SourceResiduePosition, SourcedStructure, SourcedStructureSet, StructureInterpretIssue,
     StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
-    StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation,
+    StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink,
     UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};

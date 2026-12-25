@@ -14,6 +14,7 @@ mod canonical_smiles;
 mod component_dictionary;
 mod component_structures;
 mod components;
+mod crystal_reading;
 mod cumulene_stereo;
 mod dictionary_charges;
 #[path = "../support/dictionary_contract.rs"]

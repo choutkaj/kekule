@@ -27,6 +27,8 @@ include = [
     "/data/components/codes.tsv",
     "/data/components/charges.tsv",
     "/data/components/PROVENANCE.md",
+    "/data/space_groups/settings.tsv",
+    "/data/space_groups/PROVENANCE.md",
     "/LICENSE-APACHE",
     "/LICENSE-MIT",
     "/LICENSE-RDKit",

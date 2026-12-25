@@ -1,18 +1,20 @@
 //! Native round trips of provenance that holds every variant of every field,
 //! and rejection of corrupt provenance.
 
+use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::{DiagnosticKind, EntityKind, Format};
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
     EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
-    SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance,
+    SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance, SymmetryLink,
 };
-use crate::math::{Matrix3, Vector3};
+use crate::math::{Matrix3, PeriodicCell, Point3, Vector3};
 use crate::molecule::AtomId;
 use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
+use crate::units::{Quantity, NANOMETER};
 
 const MODELS: &str = "data_demo
 loop_
@@ -69,6 +71,33 @@ fn atom_provenance(id: InstanceAtomId, order: usize, full: bool) -> AtomProvenan
         occurrence: (!full).then_some(u32::MAX as usize + 3),
         selected_alternate_location: text("A"),
     }
+}
+
+/// A crystal whose cell is off the coordinate origin and whose operations
+/// are in another order than the table's.
+fn crystal() -> Crystal {
+    let cell = PeriodicCell::new(
+        Quantity::new(
+            [
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(0.0, 2.0, 0.0),
+                Vector3::new(0.0, 0.0, 3.0),
+            ],
+            NANOMETER,
+        ),
+        [true; 3],
+    )
+    .unwrap()
+    .with_origin(Quantity::new(Point3::new(-0.25, 0.0, 0.5), NANOMETER))
+    .unwrap();
+    let operations = [
+        "x,y,z",
+        "x+1/2,-y+1/2,-z",
+        "-x,y+1/2,-z+1/2",
+        "-x+1/2,-y,z+1/2",
+    ]
+    .map(|operation| operation.parse::<SymmetryOperation>().unwrap());
+    Crystal::new(cell, SpaceGroup::from_operations(operations).unwrap()).unwrap()
 }
 
 /// Provenance with every field, polymer type, and code origin. Its atoms all
@@ -191,6 +220,29 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
         selected_model: Some("1".into()),
         ignored_coordinate_models: strings(&["2", "3"]),
         space_group: Some("P 21 21 21".into()),
+        crystal: Some(crystal()),
+        symmetry_links: vec![
+            SymmetryLink {
+                atoms: [atom(0, 0), atom(1, 0)],
+                copies: [
+                    SymmetryCopy::new(0, [0; 3]),
+                    SymmetryCopy::new(3, [1, 0, -1]),
+                ],
+                connection_id: Some("disulf1".into()),
+                connection_type: "disulf".into(),
+                source_line: Some(78),
+            },
+            SymmetryLink {
+                atoms: [atom(1, 0), atom(0, 0)],
+                copies: [
+                    SymmetryCopy::new(1, [-12, 0, 3]),
+                    SymmetryCopy::new(0, [0; 3]),
+                ],
+                connection_id: None,
+                connection_type: "LINK".into(),
+                source_line: None,
+            },
+        ],
         instances,
         coordination: vec![
             CoordinationProvenance {

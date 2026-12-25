@@ -32,6 +32,7 @@ use super::connections::{
     DeclaredOrder, PartnerSpec,
 };
 use super::connectivity::{load_templates, within_bonding_distance, ConnectivityCatalog};
+use super::crystal::{document_crystal, stated_copy};
 use super::sequences::sequence_entities;
 use super::structure_set::{interpret_conformations, interpret_models};
 use super::types::{
@@ -176,6 +177,7 @@ fn pdb_source(
         }
     };
     poll(cancellation)?;
+    let crystal = document_crystal(document, &mut issues);
     let connections = connection_records(document)?;
     let assemblies = read_pdb_assemblies(document.biomolecules(), &mut issues);
     poll(cancellation)?;
@@ -190,6 +192,7 @@ fn pdb_source(
             .with_chain_lengths(chain_lengths),
         cell,
         space_group,
+        crystal,
         issues,
         polymer_entities,
         assemblies,
@@ -1347,14 +1350,17 @@ impl ConectGroups {
 }
 
 fn partner(partner: &PdbPartner, atom_name: Option<&str>) -> PartnerSpec {
-    if let Some(symmetry) = partner.symmetry() {
-        if symmetry != "1555" && symmetry != "1_555" {
+    let copy = match stated_copy(partner.symmetry()) {
+        None => None,
+        Some(Ok(copy)) => Some(copy),
+        Some(Err(())) => {
             return Err(ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry: symmetry.to_owned(),
+                symmetry: partner.symmetry().unwrap_or_default().to_owned(),
             });
         }
-    }
+    };
     Ok(ConnectionPartnerSelector {
+        copy,
         author: AuthorConnectionSelector {
             asym_id: partner.chain_id().map(String::from),
             component_id: Some(partner.residue_name().to_owned()),

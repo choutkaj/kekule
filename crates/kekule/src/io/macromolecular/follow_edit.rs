@@ -1,6 +1,7 @@
 //! Provenance re-keyed to structures edited from their source.
 use std::collections::BTreeMap;
 
+use super::crystal::SymmetryLink;
 use super::sequences::follow_polymer_entities;
 use super::types::{
     AtomProvenance, CoordinationProvenance, InstanceProvenance, StructureProvenance,
@@ -21,7 +22,8 @@ impl StructureProvenance {
     /// edited atom site. Its source line and order, atom-site ID, residue key,
     /// occurrence, entity, and alternate location stay source facts. Deleted
     /// atoms lose their provenance, and added atoms have none. A coordination
-    /// record stays while both partners survive. The chains and residues of
+    /// record or a link to a symmetry mate stays while both partners survive,
+    /// and the crystal stays. The chains and residues of
     /// each polymer entity's instances are the published ones, and a residue
     /// the edit [renamed](crate::topology::edit::TopologyEditor::set_residue_name)
     /// renames its monomer in the sequence. Where the instances of an entity
@@ -119,9 +121,22 @@ impl StructureProvenance {
                 })
             })
             .collect();
+        let symmetry_links = self
+            .symmetry_links
+            .iter()
+            .filter_map(|link| {
+                let [a, b] = link.atoms;
+                Some(SymmetryLink {
+                    atoms: [published(a)?, published(b)?],
+                    ..link.clone()
+                })
+            })
+            .collect();
         Self {
             instances,
             coordination,
+            symmetry_links,
+            crystal: self.crystal.clone(),
             block_name: self.block_name.clone(),
             entity_definitions: self.entity_definitions,
             coordinate_models: self.coordinate_models,
