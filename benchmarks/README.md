@@ -10,6 +10,9 @@ A run passes when every difference is known and no known difference has grown.
 | `bio` | 200 wwPDB entries across 11 strata: ultra-high-resolution, typical and cryo-EM structures, NMR ensembles, nucleic acids and complexes, glycans, modified residues, cofactors, antibodies, neutron structures | gemmi, Biotite, mkdssp |
 | `perception` | The wwPDB Chemical Component Dictionary: every released component with its ideal and model coordinates. See [Bond order perception](#bond-order-perception) | the dictionary itself; RDKit beside it |
 
+`bench.py crystal` checks crystal symmetry on entries the caller supplies,
+against cctbx; see [Crystal symmetry](#crystal-symmetry).
+
 Records are chosen only from upstream metadata, never from whether either
 toolkit can read them. `datasets/<name>/selection.toml` states the rules,
 `selection.lock.json` what they resolved to, `manifest.jsonl` every file with
@@ -238,3 +241,63 @@ RDKit on those components. Regenerate both after changing
 To change the sample, edit `datasets/perception/selection.toml`, bump its
 version and run `bench.py select perception`, which downloads the dictionary,
 or reads the file that `KEKULE_BENCH_CCD` names.
+
+## Crystal symmetry
+
+`bench.py crystal` measures `kekule::crystal` and the crystal that PDB and
+mmCIF interpretation reads, on wwPDB entries the caller supplies as files or
+as a list of files. Nothing is bundled, and no dataset is pinned: any set of
+entries does.
+
+```sh
+python benchmarks/bench.py crystal 1ert.cif 1k4c.pdb
+python benchmarks/bench.py crystal --list entries.txt --references references.jsonl
+```
+
+The observer (`observer/src/crystal.rs`, `kekule-observe crystal`) reads
+each entry and writes its crystal, its links to symmetry mates with their
+atoms, copies, distance and the distance the record states, the symmetry
+mates within `--distance` (4 Å) of the model on each thread count of
+`--threads` (`1,2,12`) with a digest of the result, and the pairs of heavy
+atoms of different copies nearer than 2.2 Å. `kbench/crystal.py` judges
+every entry by itself. An entry fails when:
+
+- it is not read (`read error`);
+- it states a space group and no crystal is read (`space group unread`);
+- a link to a symmetry mate is not placed (`link unplaced`), or is placed
+  more than 0.01 Å from the distance its record states (`link distance`);
+- the mates differ between thread counts (`threads differ`).
+
+Close pairs fail nothing, because they are the entry's own. Each is classed
+by what explains it: a stated link, an atom of partial occupancy, or an atom
+beside its own image at a symmetry element. The report lists the
+unexplained ones.
+
+### cctbx
+
+With `--references`, each crystal is also compared with cctbx: the space
+group's number, its operations as a set, the number of pairs of a model atom
+and an atom of another copy within the distance, over all atoms and over
+heavy atoms, and the shortest heavy-atom distance to 10⁻⁶ Å. A crystal
+without a reference fails as `reference missing`.
+
+`kbench/references/crystal.py` writes the references from the observer's
+lines, so that cctbx counts over the atoms Kekule read. It needs `cctbx-base`,
+which `environment.yml` does not hold:
+
+```sh
+micromamba create -p target/crystal-reference -c conda-forge python=3.12 cctbx-base
+cargo build --release -p kekule-bench
+target/release/kekule-observe crystal --sites --list entries.txt > observations.jsonl
+micromamba run -p target/crystal-reference python -m kbench.references.crystal observations.jsonl > references.jsonl
+python benchmarks/bench.py crystal --observations observations.jsonl --references references.jsonl
+```
+
+Run the reference module from `benchmarks/`. cctbx is used as a program:
+`iotbx.pdb` reads each entry's cell and space group, `sgtbx` gives the
+operations, and `crystal.pair_asu_table` finds the pairs. Two of its
+settings are chosen so that it counts what Kekule counts, and the module
+states both: cctbx moves a site within 0.5 Å of a special position onto it
+before it measures, and its table holds pairs up to a millionth beyond the
+distance. [Crystal symmetry](../docs/crystal-symmetry.md) gives the
+measured agreement, and what cctbx's defaults change.
