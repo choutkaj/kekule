@@ -428,7 +428,8 @@ fn a_monomer_renamed_in_one_of_two_chains_keeps_the_other_as_an_alternative() {
     )
     .unwrap();
     let read = read_mmcif(&written);
-    let monomer = &read.provenance().polymer_entities()[0].monomers()[1];
+    let mut monomers = read.provenance().polymer_entities()[0].monomers().iter();
+    let monomer = monomers.find(|monomer| monomer.number() == 15).unwrap();
     assert_eq!(monomer.component_id(), "MET");
     assert_eq!(monomer.alternatives(), ["MSE"]);
 }
