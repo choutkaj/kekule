@@ -40,6 +40,7 @@ mod residue_charges;
 mod residue_links;
 mod sequences;
 mod smiles_stereo;
+mod structure_issue_texts;
 mod structure_sets;
 mod writer_inference;
 mod writers;
