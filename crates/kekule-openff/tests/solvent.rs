@@ -184,3 +184,50 @@ fn library_charges_and_parameters_match_interchange() {
         }
     }
 }
+
+/// Table 4 of Li, Song, Li and Merz (2020): Rmin/2 in Å and the well depth in
+/// kcal/mol of the compromise set for OPC3.
+const DIVALENT: [(&str, f64, f64); 12] = [
+    ("Mg", 1.363, 0.010_553_78),
+    ("Ca", 1.628, 0.093_990_72),
+    ("Mn", 1.410, 0.017_383_40),
+    ("Fe", 1.356, 0.009_748_13),
+    ("Co", 1.306, 0.005_302_14),
+    ("Ni", 1.251, 0.002_472_82),
+    ("Cu", 1.228, 0.001_740_80),
+    ("Zn", 1.280, 0.003_745_05),
+    ("Sr", 1.778, 0.195_494_90),
+    ("Cd", 1.413, 0.017_911_52),
+    ("Ba", 1.966, 0.358_538_65),
+    ("Hg", 1.410, 0.017_383_40),
+];
+
+#[test]
+fn divalent_ions_have_their_published_parameters() {
+    let mut ff = ForceField::rosemary().unwrap();
+    ff.append(&ForceField::divalent_ions_opc3().unwrap())
+        .unwrap();
+    for (element, rmin_half, depth) in DIVALENT {
+        // The paper's curve through the noble gases, its Eq. 4, ties the two
+        // columns together, so a digit misread in either would show.
+        let curve = 10_f64.powf(-57.36 * (-2.471 * rmin_half).exp());
+        assert!((curve - depth).abs() < 1e-8, "{element}: {curve}");
+        let ion = smiles::to_topology(&format!("[{element}+2]")).unwrap();
+        let p = ff.parameterize(ion, ChargeMethod::LibraryOnly).unwrap();
+        assert_eq!(p.charges().value(), &[2.0]);
+        let vdw = &p.vdw()[0];
+        let sigma = 0.2 * rmin_half / 2_f64.powf(1.0 / 6.0);
+        assert!((vdw.sigma().into_value() - sigma).abs() < 1e-12);
+        assert!((vdw.epsilon().into_value() - 4.184 * depth).abs() < 1e-12);
+    }
+    // Other ions, and atoms with bonds, keep Rosemary's rules.
+    let rosemary = ForceField::rosemary().unwrap();
+    for text in ["[Na+]", "[H]O[H]", "[Cl-]"] {
+        let m = smiles::to_molecules(text).unwrap().remove(0);
+        let labels = ff.label_molecule(&m).unwrap();
+        assert_eq!(labels, rosemary.label_molecule(&m).unwrap());
+    }
+    let bound = smiles::to_molecules("[H][Zn+]").unwrap().remove(0);
+    let labels = ff.label_molecule(&bound).unwrap();
+    assert_eq!(labels.unassigned().vdw().len(), 1);
+}

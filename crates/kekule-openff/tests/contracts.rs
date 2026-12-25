@@ -2,7 +2,7 @@
 //! unsupported functional forms and unassigned chemistry.
 
 use kekule::{molecule::Molecule, smiles};
-use kekule_openff::ForceField;
+use kekule_openff::{ChargeMethod, ForceField};
 
 fn molecule(s: &str) -> Molecule {
     smiles::to_molecules(s).unwrap().remove(0)
@@ -61,6 +61,7 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
         let m = molecule(r["mapped_smiles"].as_str().unwrap());
         let before = m.clone();
         let labels = ff.label_molecule(&m).unwrap();
+        assert!(labels.unassigned().is_empty());
         assert_eq!(m, before);
         let check = |handler: &str, observed: Vec<(Vec<u32>, String, String)>| {
             let canonical = |mut atoms: Vec<u32>| {
@@ -135,8 +136,13 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
 
 #[test]
 fn unassigned_chemistry_fails() {
-    assert!(ForceField::rosemary()
-        .unwrap()
-        .label_molecule(&molecule("[Zn+2]"))
-        .is_err());
+    let rosemary = ForceField::rosemary().unwrap();
+    let zinc = molecule("[Zn+2]");
+    let labels = rosemary.label_molecule(&zinc).unwrap();
+    assert!(labels.vdw().is_empty());
+    assert_eq!(labels.unassigned().vdw().len(), 1);
+    let error = rosemary
+        .parameterize_molecule(zinc, ChargeMethod::LibraryOnly)
+        .unwrap_err();
+    assert_eq!(error.kind(), kekule_openff::ErrorKind::Unparameterized);
 }

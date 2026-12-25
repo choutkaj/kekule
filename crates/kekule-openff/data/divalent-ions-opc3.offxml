@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The 12-6 compromise (CM) parameters of divalent metal ions in OPC3 water:
+     Z. Li, L. F. Song, P. Li, K. M. Merz Jr., J. Chem. Theory Comput. 2020, 16,
+     4429-4442, doi:10.1021/acs.jctc.0c00194, Table 4. The nonbonded settings
+     are those of openff-3.0.0-rc1, so that the two force fields combine. -->
+<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL">
+    <Bonds version="0.4"/>
+    <Angles version="0.3"/>
+    <ProperTorsions version="0.4"/>
+    <vdW version="0.4" potential="Lennard-Jones-12-6" combining_rules="Lorentz-Berthelot" scale12="0.0" scale13="0.0" scale14="0.5" scale15="1.0" cutoff="9.0 * angstrom ** 1" switch_width="1.0 * angstrom ** 1" periodic_method="cutoff" nonperiodic_method="no-cutoff">
+        <Atom smirks="[#12X0+2:1]" epsilon="0.01055378 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Mg2+" rmin_half="1.363 * angstrom ** 1"/>
+        <Atom smirks="[#20X0+2:1]" epsilon="0.09399072 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Ca2+" rmin_half="1.628 * angstrom ** 1"/>
+        <Atom smirks="[#25X0+2:1]" epsilon="0.01738340 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Mn2+" rmin_half="1.410 * angstrom ** 1"/>
+        <Atom smirks="[#26X0+2:1]" epsilon="0.00974813 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Fe2+" rmin_half="1.356 * angstrom ** 1"/>
+        <Atom smirks="[#27X0+2:1]" epsilon="0.00530214 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Co2+" rmin_half="1.306 * angstrom ** 1"/>
+        <Atom smirks="[#28X0+2:1]" epsilon="0.00247282 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Ni2+" rmin_half="1.251 * angstrom ** 1"/>
+        <Atom smirks="[#29X0+2:1]" epsilon="0.00174080 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Cu2+" rmin_half="1.228 * angstrom ** 1"/>
+        <Atom smirks="[#30X0+2:1]" epsilon="0.00374505 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Zn2+" rmin_half="1.280 * angstrom ** 1"/>
+        <Atom smirks="[#38X0+2:1]" epsilon="0.19549490 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Sr2+" rmin_half="1.778 * angstrom ** 1"/>
+        <Atom smirks="[#48X0+2:1]" epsilon="0.01791152 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Cd2+" rmin_half="1.413 * angstrom ** 1"/>
+        <Atom smirks="[#56X0+2:1]" epsilon="0.35853865 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Ba2+" rmin_half="1.966 * angstrom ** 1"/>
+        <Atom smirks="[#80X0+2:1]" epsilon="0.01738340 * kilocalorie_per_mole ** 1" id="n-ions-cm-opc3-Hg2+" rmin_half="1.410 * angstrom ** 1"/>
+    </vdW>
+    <Electrostatics version="0.4" scale12="0.0" scale13="0.0" scale14="0.8333333333" scale15="1.0" cutoff="9.0 * angstrom ** 1" switch_width="0.0 * angstrom ** 1" periodic_potential="Ewald3D-ConductingBoundary" nonperiodic_potential="Coulomb" exception_potential="Coulomb"/>
+    <LibraryCharges version="0.3">
+        <LibraryCharge smirks="[#12X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Mg2+"/>
+        <LibraryCharge smirks="[#20X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Ca2+"/>
+        <LibraryCharge smirks="[#25X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Mn2+"/>
+        <LibraryCharge smirks="[#26X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Fe2+"/>
+        <LibraryCharge smirks="[#27X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Co2+"/>
+        <LibraryCharge smirks="[#28X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Ni2+"/>
+        <LibraryCharge smirks="[#29X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Cu2+"/>
+        <LibraryCharge smirks="[#30X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Zn2+"/>
+        <LibraryCharge smirks="[#38X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Sr2+"/>
+        <LibraryCharge smirks="[#48X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Cd2+"/>
+        <LibraryCharge smirks="[#56X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Ba2+"/>
+        <LibraryCharge smirks="[#80X0+2:1]" charge1="2 * elementary_charge ** 1" id="q-ions-opc3-Hg2+"/>
+    </LibraryCharges>
+</SMIRNOFF>

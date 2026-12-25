@@ -23,6 +23,29 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `kekule-mm` evaluates proteins. `VdwCutoff::Switched` and the new
+  `CoulombCutoff` (`ShiftedForce`, `Switched`) end the nonbonded interactions
+  at a distance with a continuous energy and gradient, and a new `Dielectric`
+  divides the Coulomb energy by a constant or by a multiple of the distance;
+  `MmSystem` and its builder take each (`with_vdw_cutoff`,
+  `with_coulomb_cutoff`, `with_dielectric`). When both interactions end, pairs
+  come from a neighbor list that the caller's `Workspace` keeps between
+  evaluations, with a skin set by `MmPotential::with_list_skin`.
+  `MmPotential::with_fixed_atoms` leaves out the pairs of atoms that do not
+  move. Defaults are unchanged, and lists and threads change no bit of any
+  energy or gradient.
+- `kekule-potentials`: `Potential::evaluate_into_with` evaluates under a
+  `Run`, whose executor a potential may use; `MmPotential` spreads its
+  nonbonded pairs over it. The minimizers pass on their run's executor and
+  cancellation. A cancelled evaluation is `EvaluationError::Cancelled`, and
+  `MinimizationError::Cancelled` from a minimizer.
+- `kekule-openff`: `ForceField::parameterize_partially` leaves out the bonds,
+  angles and proper torsions that match no rule and returns them as
+  `UnassignedInteractions`.
+- `kekule-openff`: `ForceField::divalent_ions_opc3` gives Lennard-Jones
+  parameters and charges of twelve divalent metal ions (Mg, Ca, Mn, Fe, Co,
+  Ni, Cu, Zn, Sr, Cd, Ba, Hg) to append to Rosemary: the 12-6 compromise set
+  of Li, Song, Li and Merz (2020) for OPC3 water.
 - `tautomers::enumerate_tautomers` gives the tautomers of a molecule under the
   37 transforms of RDKit 2026.03.3, each with its atom map to the input, the
   hydrogens that moved, the transforms that lead to it, and a score.
@@ -848,6 +871,11 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `kekule-openff`'s `ForceField::label_molecule` succeeds when
+  interactions match no rule and lists them in `MoleculeLabels::unassigned()`,
+  beside the labels of all others. It failed as `Unparameterized` and gave no
+  labels. Check `labels.unassigned().is_empty()` where the failure mattered;
+  `parameterize` fails as before.
 - **Breaking:** a link to a symmetry mate in an entry with a crystal is no
   longer `StructureInterpretIssue::ConnectionUnresolved`: it is reported as
   `CrystalIssue::SymmetryLink` and kept in the provenance. A link whose
@@ -1587,6 +1615,25 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- `kekule-nagl`'s `prepare_molecule`, and with it `kekule-openff`, no longer
+  refuses a bare metal ion with unpaired electrons, such as `[Cu+2]`, as a
+  radical. NAGL still refuses its element; a force field may have parameters
+  for it.
+- SMILES reads ring bonds with equal directional marks at both ends, such as
+  `C\C=C/1OC(=C(O)C/1=O)C`, which failed. OpenSMILES has both ends repeat one
+  symbol, so the marks state one direction, from the opening atom to the
+  closing one. This is how the wwPDB Chemical Component Dictionary writes
+  them; its InChIs confirm it. RDKit reads the closing mark from the closing
+  atom instead, the opposite configuration. `/1` and `\1`, each relative to
+  its own atom, still state one direction too.
+- SMILES directional marks on both sides of a carbonyl or another double bond
+  with a terminal atom, as in `C/C=C/C(=O)\C=C/C`, belong to the double bonds
+  next to it and no longer fail as conflicting.
+- A SMILES `@` or `@@` at an atom that a multiple bond leaves with fewer than
+  four neighbors, such as `CC=[C@@]1CCCCC1`, is dropped and named by
+  `SmilesInterpretationReport::omitted_tetrahedral_stereo` instead of failing
+  the input. Marks at both atoms of the bond, the cis/trans notation that
+  OpenSMILES proposes, still fail, with an error that says so.
 - The mmCIF and PDB writers write the metal donors of clusters without a
   template, such as the sulfides of 3U7Q's iron-molybdenum cofactor. Readers
   fix them at no hydrogens, and the writers refused the count.

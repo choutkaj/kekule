@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
+use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::Topology;
 use kekule::units::{Quantity, CANONICAL_GRADIENT_UNIT};
@@ -31,7 +32,8 @@ use crate::workspace::Workspace;
 /// its components. The gradient is the sum of the parts' gradients.
 /// [`Potential::energy`] asks each part for its energy alone, and
 /// [`Potential::evaluate_into`] gives each part its own child
-/// [`Workspace::part`], so the parts keep their buffers between calls. The
+/// [`Workspace::part`], so the parts keep their buffers between calls.
+/// [`Potential::evaluate_into_with`] passes its run on to each part. The
 /// first part that fails fails the sum with its error.
 ///
 /// The sum supports periodic cells only when every part does, and reports a
@@ -255,13 +257,23 @@ impl Potential for Sum {
         structure: StructureView<'_>,
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
+        self.evaluate_into_with(structure, workspace, Run::new())
+    }
+
+    /// Evaluates the parts one after another, each under `run`.
+    fn evaluate_into_with(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         self.check_topology(structure)?;
         let atom_count = structure.atom_count();
         let mut components = Vec::with_capacity(self.keys.len());
         let mut split = workspace.begin_split::<()>(atom_count);
         for (index, part) in self.parts.iter().enumerate() {
             let child = split.parts.part(index);
-            let energy = part.potential.evaluate_into(structure, child)?;
+            let energy = part.potential.evaluate_into_with(structure, child, run)?;
             self.collect(part, &energy, &mut components)?;
             let gradient = child.gradient().into_value();
             if gradient.len() != atom_count {

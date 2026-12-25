@@ -147,8 +147,10 @@ impl SmilesInterpretationReport {
     /// open-chain amine (`C[N@](CC)CCC`), or exchanges its hydrogen, as a
     /// protonated amine (`C[N@H+](CC)CCC`) does; a phosphate phosphorus
     /// (`CO[P@](=O)(O)OC`); a bridgehead of an achiral cage, as of norbornane
-    /// (`C1C[C@@H]2CC[C@H]1C2`); or an atom with two equivalent ligands. The
-    /// rules are those of
+    /// (`C1C[C@@H]2CC[C@H]1C2`); an atom with two equivalent ligands; or an
+    /// atom that a multiple bond leaves with fewer than four neighbors, as the
+    /// ring atom of `CC=[C@@]1CCC[C@H](O)C1`. Except for the last, the rules
+    /// are those of
     /// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates).
     /// The molecule omits the configuration, as Molfile interpretation drops
     /// such a wedge and coordinates give it none; the mark stays in the
@@ -631,7 +633,7 @@ fn interpret_smiles_program_component(
         }
     }
 
-    let mut omitted_allene_stereo = add_smiles_chirality_elements(
+    let (mut omitted_allene_stereo, unsaturated_marks) = add_smiles_chirality_elements(
         &mut editor,
         &source_to_atom,
         &component.chirality,
@@ -665,7 +667,8 @@ fn interpret_smiles_program_component(
         publication_report.warnings.len()
     );
     super::cx::install_stereo_groups(&mut editor, &source_to_atom, &component.groups)?;
-    let (mut omitted_tetrahedral_stereo, mut omitted_double_bond_stereo) = (Vec::new(), Vec::new());
+    let (mut omitted_tetrahedral_stereo, mut omitted_double_bond_stereo) =
+        (unsaturated_marks, Vec::new());
     for element in remove_nonstereogenic_source_stereo(
         &mut editor,
         &mut publication_report.created_stereo_elements,
@@ -898,9 +901,10 @@ fn add_smiles_bond(
     })
 }
 
-/// Adds the tetrahedral and allene elements of the `@` and `@@` marks, and
-/// returns the middle atoms of the allenes whose marks no configuration can
-/// hold, as an end with two hydrogens.
+/// Adds the tetrahedral and allene elements of the `@` and `@@` marks.
+/// Returns the atoms whose marks no configuration can hold: the middle atoms
+/// of allenes, as one with two hydrogens at an end, and then the atoms a
+/// multiple bond makes flat.
 ///
 /// An allene's mark follows OpenSMILES: the neighbors of the end written
 /// first, in the order its own `@` would list them, then those of the other
@@ -913,8 +917,12 @@ fn add_smiles_chirality_elements(
     centers: &[PendingChirality],
     program: &SmilesProgram,
     offset: usize,
-) -> Result<Vec<AtomId>, FormatError> {
-    let mut omitted = Vec::new();
+) -> Result<(Vec<AtomId>, Vec<AtomId>), FormatError> {
+    let (mut omitted_allenes, mut omitted_centers) = (Vec::new(), Vec::new());
+    let marked = centers
+        .iter()
+        .filter_map(|pending| source_to_atom.get(&pending.center).copied())
+        .collect::<BTreeSet<_>>();
     for pending in centers {
         let Some(&center) = source_to_atom.get(&pending.center) else {
             continue;
@@ -945,7 +953,7 @@ fn add_smiles_chirality_elements(
                     ends,
                     atom_offset,
                 )? {
-                    omitted.push(center);
+                    omitted_allenes.push(center);
                 }
                 continue;
             }
@@ -969,6 +977,20 @@ fn add_smiles_chirality_elements(
                 .unwrap_or_default(),
             offset,
         )?;
+        if carriers.len() < 4 {
+            if let Some(partner) = multiple_bond_partner(editor.graph(), center) {
+                // OpenSMILES 6.3 proposes marks at both ends as cis/trans.
+                if marked.contains(&partner) {
+                    return Err(interpret_error(
+                        DiagnosticKind::Unsupported,
+                        atom_offset,
+                        "Both atoms of the multiple bond have chirality. Write cis and trans with / and \\.",
+                    ));
+                }
+                omitted_centers.push(center);
+                continue;
+            }
+        }
         let carriers = editor
             .tetrahedral_carriers(center, carriers)
             .map_err(|error| {
@@ -999,7 +1021,20 @@ fn add_smiles_chirality_elements(
                 .with_source(error)
             })?;
     }
-    Ok(omitted)
+    Ok((omitted_allenes, omitted_centers))
+}
+
+/// The atom at the other end of a double, triple or quadruple bond of `atom`.
+fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomId) -> Option<AtomId> {
+    molecule
+        .incident_bonds(atom)?
+        .find(|(_, bond)| {
+            matches!(
+                bond.order,
+                BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple
+            )
+        })
+        .map(|(_, bond)| bond.other_atom(atom))
 }
 
 /// Adds the allene element of the mark `pending` at `center`, or returns

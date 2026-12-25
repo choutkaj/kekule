@@ -4,16 +4,23 @@ use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
+use kekule::parallel::Run;
 use kekule::structure::StructureView;
-use kekule::topology::{Topology, TopologyAtomIndex};
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::units::{
+    Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, CANONICAL_LENGTH_UNIT,
+};
 use kekule_potentials::{
     Capabilities, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, Evaluation,
     EvaluationError, Potential, TermKey, Workspace,
 };
 
-use crate::kernels::{self, Gradients, Nonbonded, Singular};
-use crate::{CosineAngleForm, MmSystem, VdwCutoff};
+use crate::error::{non_negative, MmParameter, MmSystemError};
+use crate::kernels::{self, Failure, Gradients, NeighborList, Nonbonded, PairScales, Singular};
+use crate::{CosineAngleForm, Dielectric, MmSystem};
+
+/// How far a neighbor list reaches beyond the cutoff by default, in nm.
+const LIST_SKIN: f64 = 0.15;
 
 /// Every component an [`MmPotential`] can report, in [`Energy::components`]
 /// order and in kernel index order. A system without charges reports the
@@ -33,6 +40,66 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 /// [`StructureView`] sharing it. See the crate documentation for the
 /// Hamiltonian, the components and the coordinates at which an energy or
 /// gradient is undefined.
+///
+/// # Cost
+///
+/// Without cutoffs, or with only one of the two, every pair of atoms is
+/// visited at each evaluation. When both the
+/// [van der Waals](crate::VdwCutoff) and the
+/// [Coulomb](crate::CoulombCutoff) interactions end at some distance, or the
+/// only one the system has does, the pairs come from a neighbor list, and the
+/// time grows with the number of atoms. [`Potential::evaluate_into`] and
+/// [`Potential::evaluate_into_with`] keep the list in the workspace until an
+/// atom has moved half of [its skin](Self::with_list_skin), as over most
+/// steps of a minimization; the other methods build one for each call. A
+/// list takes four bytes a pair, or eight when several threads evaluate. One
+/// that would exceed 1 GiB is not kept, and every pair is visited.
+///
+/// [`Potential::evaluate_into_with`] spreads the nonbonded pairs over the
+/// executor of its [`Run`], which [`kekule_potentials::minimize_with`] and
+/// its scoped twin pass on. Two threads gain little over one, because
+/// each then computes the pairs of its own atoms in full; more gain more.
+///
+/// None of this changes a result: for one system and structure, energies
+/// and gradients have the same bits on any number of threads, with a new, a
+/// kept or no neighbor list, and with any skin.
+///
+/// ```
+/// use std::ops::ControlFlow;
+/// use kekule::parallel::{Run, ScopedThreads};
+/// use kekule::units::{Quantity, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE, NANOMETER};
+/// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
+/// use kekule_mm::{CoulombCutoff, MmPotential, MmSystem, SigmaMixing, VdwCutoff};
+/// use kekule_potentials::{minimize_with, MinimizationStatus, MinimizeOptions};
+///
+/// let nm = |value| Quantity::new(value, NANOMETER);
+/// # let topology = smiles::to_topology("[Na+].[Cl-]")?;
+/// # let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.4, 0.0, 0.0)];
+/// # let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+/// # let system = MmSystem::builder(structure.shared_topology())
+/// #     .with_lennard_jones(
+/// #         Quantity::new(vec![0.26, 0.41], NANOMETER),
+/// #         Quantity::new(vec![0.13, 2.7], KILOJOULE_PER_MOLE),
+/// #         SigmaMixing::Arithmetic,
+/// #     )
+/// #     .with_charges(Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE))
+/// #     .build()?;
+/// // `structure`, and its `system` from a force field's `to_mm_system`.
+/// let system = system
+///     .with_vdw_cutoff(VdwCutoff::Switched { start: nm(1.0), end: nm(1.2) })?
+///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(nm(1.2)))?;
+/// let potential = MmPotential::new(system);
+/// let threads = ScopedThreads::new(std::thread::available_parallelism()?);
+/// let result = minimize_with(
+///     &potential,
+///     structure.as_structure_view(),
+///     &MinimizeOptions::default(),
+///     |_| ControlFlow::Continue(()),
+///     Run::new().with_executor(&threads),
+/// )?;
+/// assert_eq!(result.status(), MinimizationStatus::Converged);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct MmPotential {
     system: Arc<MmSystem>,
@@ -43,7 +110,7 @@ pub struct MmPotential {
     proper_torsions: Vec<kernels::PeriodicTorsion>,
     improper_torsions: Vec<kernels::PeriodicTorsion>,
     inversions: Vec<kernels::Inversion>,
-    nonbonded: Nonbonded,
+    nonbonded: Arc<Nonbonded>,
 }
 
 impl MmPotential {
@@ -127,19 +194,39 @@ impl MmPotential {
             Some(quantity) => quantity.into_value().to_vec(),
             None => vec![0.0; n],
         };
-        let nonbonded = Nonbonded {
+        let mut exceptions = vec![Vec::new(); n];
+        for (i, pairs) in system.pair_table().iter().enumerate() {
+            for &(j, vdw, electrostatics) in pairs {
+                for (atom, other) in [(i, j), (j, i)] {
+                    exceptions[atom].push(PairScales {
+                        // Topology atom indices are `u32`.
+                        atom: other as u32,
+                        vdw,
+                        electrostatics,
+                    });
+                }
+            }
+        }
+        for pairs in &mut exceptions {
+            pairs.sort_unstable_by_key(|pair| pair.atom);
+        }
+        let checked = "the system's cutoffs and dielectric were checked";
+        let dielectric = system.dielectric().value().expect(checked);
+        let nonbonded = Arc::new(Nonbonded {
             mixing: system
                 .sigma_mixing()
                 .unwrap_or(crate::SigmaMixing::Arithmetic),
-            cutoff: match system.vdw_cutoff() {
-                VdwCutoff::None => None,
-                VdwCutoff::SigmaMultiple(multiple) => Some(multiple),
-            },
+            vdw: system.vdw_cutoff().range().expect(checked),
+            coulomb: system.coulomb_cutoff().range().expect(checked),
+            inverse_square: matches!(system.dielectric(), Dielectric::ProportionalToDistance(_)),
+            coulomb_constant: kernels::COULOMB / dielectric,
             sigma: values(system.sigma()),
             epsilon: values(system.epsilon()),
             charge: values(system.charges()),
-            exceptions: system.pair_table().clone(),
-        };
+            exceptions,
+            fixed: Vec::new(),
+            skin: LIST_SKIN,
+        });
         let keys = if system.charges().is_some() {
             &KEYS[..]
         } else {
@@ -156,6 +243,50 @@ impl MmPotential {
             inversions,
             nonbonded,
         }
+    }
+
+    /// Leaves out the nonbonded pairs of two atoms of `atoms`, for a
+    /// minimization that keeps those atoms where they are; an empty selection
+    /// leaves out none.
+    ///
+    /// The energy is then lower or higher by those pairs' energy, a constant
+    /// while the atoms do not move. The gradient on every other atom is
+    /// unchanged; on the atoms themselves it lacks the pairs left out, as
+    /// that of the energy returned. Bonds, angles and torsions are always
+    /// evaluated.
+    ///
+    /// # Errors
+    ///
+    /// [`MmSystemError::TopologyMismatch`] if `atoms` does not share the
+    /// system's topology layout.
+    pub fn with_fixed_atoms(mut self, atoms: &AtomSelection) -> Result<Self, MmSystemError> {
+        if !self.system.topology().shares_layout(atoms.topology()) {
+            return Err(MmSystemError::TopologyMismatch(TopologyMismatch::Selection));
+        }
+        let mut fixed = Vec::new();
+        if !atoms.is_empty() {
+            fixed.resize(self.system.topology().atom_count(), false);
+            for index in atoms.indices() {
+                fixed[index.index()] = true;
+            }
+        }
+        Arc::make_mut(&mut self.nonbonded).fixed = fixed;
+        Ok(self)
+    }
+
+    /// Sets how far a neighbor list reaches beyond the cutoff, by default
+    /// 0.15 nm. A wider skin makes the list longer and serves more steps. It
+    /// has no effect on any result; see [the cost](Self#cost).
+    ///
+    /// # Errors
+    ///
+    /// [`MmSystemError::Unit`] for a skin that is not a length, and
+    /// [`MmSystemError::InvalidParameter`] for one that is negative or not
+    /// finite.
+    pub fn with_list_skin(mut self, skin: Quantity<f64>) -> Result<Self, MmSystemError> {
+        let skin = non_negative(MmParameter::ListSkin, skin.value_in(CANONICAL_LENGTH_UNIT)?)?;
+        Arc::make_mut(&mut self.nonbonded).skin = skin;
+        Ok(self)
     }
 
     /// The evaluated system.
@@ -183,7 +314,7 @@ impl MmPotential {
         structure: StructureView<'_>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
         let mut gradients = Gradients::components(structure.atom_count());
-        let energies = self.run(structure, &mut gradients)?;
+        let energies = self.run(structure, &mut gradients, None, Run::new())?;
         let Gradients::Components(gradients) = gradients else {
             unreachable!("component gradients were requested");
         };
@@ -206,6 +337,8 @@ impl MmPotential {
         &self,
         structure: StructureView<'_>,
         gradients: &mut Gradients<'_>,
+        list: Option<&mut NeighborList>,
+        run: Run<'_>,
     ) -> Result<[f64; kernels::COMPONENTS], EvaluationError> {
         let topology = self.system.topology();
         if !topology.shares_layout(structure.topology()) {
@@ -249,7 +382,11 @@ impl MmPotential {
         .map_err(located)?;
         let inversions = kernels::inversions(&self.inversions, x, gradients).map_err(located)?;
         energies[kernels::IMPROPER_TORSIONS] = impropers + inversions;
-        let (vdw, electrostatics) = self.nonbonded.evaluate(x, gradients).map_err(located)?;
+        let nonbonded = self.nonbonded.evaluate(x, gradients, list, run);
+        let (vdw, electrostatics) = nonbonded.map_err(|failure| match failure {
+            Failure::Singular(error) => located(error),
+            Failure::Cancelled(cancelled) => EvaluationError::Cancelled(cancelled),
+        })?;
         energies[kernels::VAN_DER_WAALS] = vdw;
         energies[kernels::ELECTROSTATICS] = electrostatics;
         Ok(energies)
@@ -269,7 +406,12 @@ impl Potential for MmPotential {
 
     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
         let mut gradient = vec![Vector3::zero(); structure.atom_count()];
-        let energies = self.run(structure, &mut Gradients::Total(&mut gradient))?;
+        let energies = self.run(
+            structure,
+            &mut Gradients::Total(&mut gradient),
+            None,
+            Run::new(),
+        )?;
         Evaluation::new(
             structure,
             self.energy_from(energies)?,
@@ -281,7 +423,7 @@ impl Potential for MmPotential {
     /// coordinates whose energy is defined but whose gradient is not are
     /// accepted here.
     fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        self.energy_from(self.run(structure, &mut Gradients::None)?)
+        self.energy_from(self.run(structure, &mut Gradients::None, None, Run::new())?)
     }
 
     /// Energy-only evaluation skips every gradient; periodic cells are not
@@ -296,14 +438,31 @@ impl Potential for MmPotential {
         self.keys
     }
 
-    /// Accumulates the gradient in the workspace's buffer.
+    /// Accumulates the gradient in the workspace's buffer, and keeps the
+    /// neighbor list in its scratch.
     fn evaluate_into(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
-        let gradient = workspace.begin(structure.atom_count());
-        let energies = self.run(structure, &mut Gradients::Total(gradient))?;
+        self.evaluate_into_with(structure, workspace, Run::new())
+    }
+
+    /// Spreads the nonbonded pairs and the building of the neighbor list over
+    /// the run's executor.
+    fn evaluate_into_with(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
+        let parts = workspace.begin_split::<NeighborList>(structure.atom_count());
+        let energies = self.run(
+            structure,
+            &mut Gradients::Total(parts.gradient),
+            Some(parts.scratch),
+            run,
+        )?;
         workspace.finish(structure, self.energy_from(energies)?)
     }
 }

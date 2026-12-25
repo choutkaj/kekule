@@ -42,7 +42,8 @@ stable `NaglErrorKind` for programmatic handling. The display text is one or
 two sentences: the file that failed to load, then the detail. File failures
 name the file through `NaglError::path()`. Failures caused by particular atoms
 name every such atom through `NaglError::atoms()`, as IDs of the molecule
-passed in: all atoms with implicit hydrogens or radicals, all atoms of
+passed in: all atoms with implicit hydrogens or radicals (a metal ion without
+bonds is no radical), all atoms of
 elements outside the model's domain, all atoms a forbidden domain pattern
 matches, and the atoms whose element, connectivity, or delocalized bonds the
 features cannot encode. `NaglModel::elements()` and

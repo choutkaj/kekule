@@ -104,3 +104,14 @@ fn a_nitrogen_counts_its_bonds_and_hydrogens_as_rdkit_does() {
         assert_eq!(charges, [0, 0, 0, 0, 1, -1, 0, 0], "{order:?}");
     }
 }
+
+#[test]
+fn unpaired_electrons_of_bare_metal_ions_are_no_radical() {
+    for text in ["[Cu+2]", "[Mn+2]", "[Fe+3]", "[Zn+2]"] {
+        let ion = molecule(text);
+        assert_eq!(prepare_molecule(&ion).unwrap().atom_count(), 1, "{text}");
+    }
+    // Those of a bare atom of another element are.
+    let error = prepare_molecule(&molecule("[Cl]")).unwrap_err();
+    assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+}

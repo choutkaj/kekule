@@ -11,7 +11,11 @@
 use kekule::math::{Point3, Vector3};
 use kekule_potentials::{SingularGeometry, TermKey};
 
-use crate::SigmaMixing;
+mod neighbors;
+mod nonbonded;
+
+pub(crate) use neighbors::NeighborList;
+pub(crate) use nonbonded::{CoulombRange, Failure, Nonbonded, PairScales, VdwRange};
 
 /// Coulomb conversion factor, kJ mol^-1 nm e^-2, matching OpenMM.
 pub(crate) const COULOMB: f64 = 138.935_457_644_381_98;
@@ -432,89 +436,6 @@ fn dihedral_gradient([a, b, c, d]: [Point3; 4]) -> [Vector3; 4] {
         combine(-alpha, -(beta + 1.0)),
         g3,
     ]
-}
-
-/// Lennard-Jones 12-6 plus Coulomb, over every atom pair without cutoff.
-/// Listed exceptions scale individual pairs.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Nonbonded {
-    pub mixing: SigmaMixing,
-    /// Lennard-Jones pairs farther apart than this multiple of their sigma
-    /// contribute nothing; `None` evaluates every pair.
-    pub cutoff: Option<f64>,
-    pub sigma: Vec<f64>,
-    pub epsilon: Vec<f64>,
-    pub charge: Vec<f64>,
-    /// For each atom `i`, exceptions `(j, vdw scale, electrostatics scale)`
-    /// with `j > i`, sorted by `j`.
-    pub exceptions: Vec<Vec<(usize, f64, f64)>>,
-}
-
-impl Nonbonded {
-    pub(crate) fn evaluate(
-        &self,
-        x: &[Point3],
-        gradients: &mut Gradients<'_>,
-    ) -> Result<(f64, f64), Singular> {
-        let (mut vdw, mut electrostatics) = (0.0, 0.0);
-        let n = x.len();
-        for i in 0..n {
-            let exceptions = &self.exceptions[i];
-            let mut next = 0;
-            for j in i + 1..n {
-                let (vs, qs) = match exceptions.get(next) {
-                    Some(&(atom, vs, qs)) if atom == j => {
-                        next += 1;
-                        (vs, qs)
-                    }
-                    _ => (1.0, 1.0),
-                };
-                let lj = vs != 0.0 && self.epsilon[i] != 0.0 && self.epsilon[j] != 0.0;
-                let coulomb = qs != 0.0 && self.charge[i] != 0.0 && self.charge[j] != 0.0;
-                if !lj && !coulomb {
-                    continue;
-                }
-                let r = x[i] - x[j];
-                let r2 = r.norm_squared();
-                if r2 < MIN_DISTANCE_SQUARED {
-                    return Err(singular(
-                        TermKey::NONBONDED_PAIR,
-                        &[i, j],
-                        SingularGeometry::CoincidentAtoms,
-                    ));
-                }
-                if lj {
-                    let sigma = match self.mixing {
-                        SigmaMixing::Arithmetic => (self.sigma[i] + self.sigma[j]) / 2.0,
-                        SigmaMixing::Geometric => (self.sigma[i] * self.sigma[j]).sqrt(),
-                    };
-                    let s2 = sigma * sigma / r2;
-                    if self.cutoff.is_some_and(|cutoff| s2 * cutoff * cutoff < 1.0) {
-                        if !coulomb {
-                            continue;
-                        }
-                    } else {
-                        let epsilon = (self.epsilon[i] * self.epsilon[j]).sqrt();
-                        let s6 = s2 * s2 * s2;
-                        let s12 = s6 * s6;
-                        vdw += vs * 4.0 * epsilon * (s12 - s6);
-                        // (dE/dr) / r
-                        let scale = vs * 24.0 * epsilon * (s6 - 2.0 * s12) / r2;
-                        gradients.add(VAN_DER_WAALS, i, r, scale);
-                        gradients.add(VAN_DER_WAALS, j, r, -scale);
-                    }
-                }
-                if coulomb {
-                    let energy = qs * COULOMB * self.charge[i] * self.charge[j] / r2.sqrt();
-                    electrostatics += energy;
-                    let scale = -energy / r2;
-                    gradients.add(ELECTROSTATICS, i, r, scale);
-                    gradients.add(ELECTROSTATICS, j, r, -scale);
-                }
-            }
-        }
-        Ok((vdw, electrostatics))
-    }
 }
 
 #[cfg(test)]

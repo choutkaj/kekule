@@ -106,10 +106,11 @@ sides. Tautomers are compared with `with_reversible(false)`.
 
 ### Tautomers
 
-51,642 components of one fragment. Kekule cannot read 303 of them: in 284 the
-two ends of a ring bond carry different `/` and `\` marks, which RDKit accepts,
-and 19 are malformed or have stereo marks that contradict each other or stand
-where no stereocenter is. Two more were enumerated only after this run.
+51,642 components of one fragment. Kekule could not read 303 of them when this
+was run: in 284 the two ends of a ring bond carry equal `/` or `\` marks, and 19
+are malformed or have stereo marks that contradict each other or stand where no
+stereocenter is. It now reads all but two; see
+[stereo support](stereo-support.md). Two more were enumerated only after this run.
 
 | Both complete: 50,311 | Molecules | Share |
 | --- | ---: | ---: |

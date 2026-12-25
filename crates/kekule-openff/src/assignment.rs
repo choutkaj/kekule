@@ -131,21 +131,24 @@ struct Assigned {
     impropers: BTreeMap<[AtomId; 4], usize>,
     constraints: BTreeMap<[AtomId; 2], usize>,
     vdw: BTreeMap<[AtomId; 1], usize>,
+    unassigned: UnassignedInteractions<AtomId>,
 }
 impl ForceField {
+    /// The rules of each handler, and the interactions without one.
     fn assign(&self, input: &Molecule) -> Result<Assigned> {
         let mut molecule = kekule_nagl::prepare_molecule(input)?;
         aromaticity::perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, Default::default())
             .map_err(|e| Error::chemistry("Cannot perceive the aromaticity of the molecule.", e))?;
         let target = PreparedTarget::new(&molecule);
         let options = options(molecule.atom_count());
-        let assigned = Assigned {
+        let mut assigned = Assigned {
             bonds: assignments(&target, &self.bonds, false, options)?,
             angles: assignments(&target, &self.angles, false, options)?,
             propers: assignments(&target, &self.propers, false, options)?,
             impropers: assignments(&target, &self.impropers, true, options)?,
             constraints: assignments(&target, &self.constraints, false, options)?,
             vdw: assignments(&target, &self.vdw, false, options)?,
+            unassigned: UnassignedInteractions::default(),
             molecule,
         };
         let m = &assigned.molecule;
@@ -181,20 +184,18 @@ impl ForceField {
                 }
             }
         }
-        complete("bond", "bond", &bonds, &assigned.bonds)?;
-        complete("angle", "angle", &angles, &assigned.angles)?;
-        complete(
-            "proper torsion",
-            "proper torsion",
-            &propers,
-            &assigned.propers,
-        )?;
-        complete(
-            "atom",
-            "vdW",
-            &m.atom_ids().map(|a| [a]).collect(),
-            &assigned.vdw,
-        )?;
+        let atoms = m.atom_ids().map(|a| [a]).collect();
+        let unassigned = UnassignedInteractions {
+            bonds: missing("bond", "bond", &bonds, &assigned.bonds)?,
+            angles: missing("angle", "angle", &angles, &assigned.angles)?,
+            proper_torsions: missing(
+                "proper torsion",
+                "proper torsion",
+                &propers,
+                &assigned.propers,
+            )?,
+            vdw: missing("atom", "vdW", &atoms, &assigned.vdw)?,
+        };
         for atoms in assigned.impropers.keys() {
             for i in [0, 2, 3] {
                 if m.bond_between(atoms[1], atoms[i]).is_none() {
@@ -223,16 +224,31 @@ impl ForceField {
                 .with_atoms(*pair));
             }
         }
+        assigned.unassigned = unassigned;
         Ok(assigned)
     }
     /// Assign ordered SMIRKS rules using last-match-wins precedence, without loading NAGL.
+    ///
+    /// Interactions that match no rule are not an error here:
+    /// [`MoleculeLabels::unassigned`] lists them beside the labels of all others.
+    ///
+    /// ```
+    /// use kekule::smiles;
+    /// use kekule_openff::ForceField;
+    ///
+    /// // Rosemary has no parameters for boron.
+    /// let borane = smiles::to_molecules("[H]C([H])([H])B([H])[H]")?.remove(0);
+    /// let labels = ForceField::rosemary()?.label_molecule(&borane)?;
+    /// assert_eq!(labels.bonds().len(), 3);
+    /// assert_eq!(labels.unassigned().bonds().len(), 3);
+    /// assert_eq!(labels.unassigned().vdw().len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::UnsupportedMolecule`] if the molecule has implicit
     ///   hydrogens or radicals.
-    /// - [`ErrorKind::Unparameterized`] if a bond, angle, proper torsion or
-    ///   atom matches no rule.
     /// - [`ErrorKind::ForceField`] if a rule matches invalid connectivity or a
     ///   nonbonded constraint has no explicit distance.
     /// - [`ErrorKind::ResourceLimit`] if a bounded match search exceeds its
@@ -270,6 +286,7 @@ impl ForceField {
                 .iter()
                 .map(|(k, i)| (*k, self.vdw[*i].parameter.source.clone()))
                 .collect(),
+            unassigned: a.unassigned,
         })
     }
     /// Parameterizes every molecule of `topology`, assigning charges with
@@ -324,6 +341,9 @@ impl ForceField {
     ///   NAGLCharges handler declares, or the force field declares none.
     /// - [`ErrorKind::Charges`] if charges cannot be assigned, for example
     ///   [`ChargeMethod::LibraryOnly`] without complete library coverage.
+    /// - [`ErrorKind::Unparameterized`] if a bond, angle, proper torsion or
+    ///   atom matches no rule; [`Self::parameterize_partially`] leaves out
+    ///   such bonds, angles and torsions instead.
     /// - Any error of [`Self::label_molecule`] or [`NaglModel::assign_charges`]
     ///   for one definition, which [`Error::definition`] names; a NAGL
     ///   failure keeps its kind, detail, and atoms.
@@ -332,8 +352,66 @@ impl ForceField {
         topology: impl Into<Arc<Topology>>,
         charges: impl Into<ChargeMethod<'a>>,
     ) -> Result<ParameterizedTopology> {
-        let topology = topology.into();
-        match charges.into() {
+        let (parameters, _) = self.parameterize_as(topology.into(), charges.into(), false)?;
+        Ok(parameters)
+    }
+
+    /// Parameterizes every molecule of `topology` as [`Self::parameterize`]
+    /// does, but leaves out the bonds, angles and proper torsions that match
+    /// no rule and returns them beside the parameters.
+    ///
+    /// The left-out terms are for the caller to supply: without them the
+    /// result does not hold those atoms together. A constraint that takes its
+    /// distance from a left-out bond is left out with it. Every atom still
+    /// needs a vdW parameter and a charge, so the returned interactions never
+    /// list an atom under [`UnassignedInteractions::vdw`].
+    ///
+    #[cfg_attr(
+        feature = "ash",
+        doc = r#"
+```
+use kekule::smiles;
+use kekule_nagl::NaglModel;
+use kekule_openff::ForceField;
+
+// A chain that ends at an aldehyde with a hydrogen missing.
+let topology = smiles::to_topology("[H]N([H])C([H])([H])[C+]=O")?;
+let model = NaglModel::ash()?;
+let rosemary = ForceField::rosemary()?;
+assert!(rosemary.parameterize(topology.clone(), &model).is_err());
+let (parameters, unassigned) = rosemary.parameterize_partially(topology, &model)?;
+assert!(!parameters.bonds().is_empty());
+assert!(!unassigned.is_empty() && unassigned.vdw().is_empty());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+"#
+    )]
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parameterize`], with [`ErrorKind::Unparameterized`] only
+    /// for atoms without a vdW parameter.
+    pub fn parameterize_partially<'a>(
+        &self,
+        topology: impl Into<Arc<Topology>>,
+        charges: impl Into<ChargeMethod<'a>>,
+    ) -> Result<(
+        ParameterizedTopology,
+        UnassignedInteractions<InstanceAtomId>,
+    )> {
+        self.parameterize_as(topology.into(), charges.into(), true)
+    }
+
+    fn parameterize_as(
+        &self,
+        topology: Arc<Topology>,
+        charges: ChargeMethod<'_>,
+        partially: bool,
+    ) -> Result<(
+        ParameterizedTopology,
+        UnassignedInteractions<InstanceAtomId>,
+    )> {
+        match charges {
             ChargeMethod::Nagl(model) => {
                 match self.charge_model() {
                     Some(required) if required == model.identity() => {}
@@ -357,11 +435,11 @@ impl ForceField {
                         ))
                     }
                 }
-                self.parameterize_with(topology, |m| {
+                self.parameterize_with(topology, partially, |m| {
                     self.charges(m, |m| Ok(model.assign_charges(m)?.into()))
                 })
             }
-            ChargeMethod::LibraryOnly => self.parameterize_with(topology, |m| {
+            ChargeMethod::LibraryOnly => self.parameterize_with(topology, partially, |m| {
                 self.charges(m, |_| {
                     Err(Error::new(
                         ErrorKind::Charges,
@@ -392,12 +470,17 @@ impl ForceField {
     fn parameterize_with(
         &self,
         topology: Arc<Topology>,
+        partially: bool,
         mut charges_for: impl FnMut(&Molecule) -> Result<ChargeAssignment>,
-    ) -> Result<ParameterizedTopology> {
+    ) -> Result<(
+        ParameterizedTopology,
+        UnassignedInteractions<InstanceAtomId>,
+    )> {
         let mut definitions = BTreeMap::new();
         for definition in topology.definitions() {
             let id = definition.id();
             let parameterized = self.assign(definition.molecule()).and_then(|assigned| {
+                assigned.unassigned.check(partially)?;
                 let charges = charges_for(&assigned.molecule)?;
                 if charges.charges.value().len() != assigned.molecule.atom_count() {
                     return Err(Error::new(
@@ -426,6 +509,7 @@ impl ForceField {
             exceptions: vec![],
             settings: self.settings.clone(),
         };
+        let mut unassigned = UnassignedInteractions::default();
         // One shared allocation per rule (or per derived parameter variant).
         let bonds: Vec<Arc<BondParameter>> = shared(&self.bonds);
         let angles: Vec<Arc<AngleParameter>> = shared(&self.angles);
@@ -439,6 +523,7 @@ impl ForceField {
         for instance in topology.instances() {
             let (a, charges) = &definitions[&instance.definition_id()];
             let qualify = |atom| InstanceAtomId::new(instance.id(), atom);
+            unassigned.extend(&a.unassigned, qualify);
             for (atoms, &i) in &a.bonds {
                 result.bonds.push(ParameterAssignment {
                     atoms: atoms.map(qualify),
@@ -452,7 +537,7 @@ impl ForceField {
                 });
             }
             let mut around = BTreeMap::<[AtomId; 2], usize>::new();
-            for t in a.propers.keys() {
+            for t in a.propers.keys().chain(&a.unassigned.proper_torsions) {
                 *around.entry(ordered([t[1], t[2]])).or_default() += 1;
             }
             for (atoms, &i) in &a.propers {
@@ -482,12 +567,16 @@ impl ForceField {
             }
             for (atoms, &i) in &a.constraints {
                 let (source, distance) = &self.constraints[i].parameter;
-                let bond = distance.is_none().then(|| a.bonds[atoms]);
+                let (bond, distance) = match (*distance, a.bonds.get(atoms)) {
+                    (Some(distance), _) => (None, distance),
+                    (None, Some(&bond)) => (Some(bond), self.bonds[bond].parameter.length),
+                    // The bond is among the unassigned ones.
+                    (None, None) => continue,
+                };
                 let parameter = constraints.entry((i, bond)).or_insert_with(|| {
                     Arc::new(ConstraintParameter {
                         source: source.clone(),
-                        distance: (*distance)
-                            .unwrap_or_else(|| self.bonds[a.bonds[atoms]].parameter.length),
+                        distance,
                     })
                 });
                 result.constraints.push(ParameterAssignment {
@@ -566,7 +655,7 @@ impl ForceField {
         }
         result.vdw = atom_vdw.into_iter().flatten().collect();
         result.charges = Quantity::new(atom_charges, result.charges.unit());
-        Ok(result)
+        Ok((result, unassigned))
     }
     fn charges(
         &self,
@@ -624,34 +713,14 @@ fn shared<P: Clone>(rules: &[Rule<P>]) -> Vec<Arc<P>> {
         .collect()
 }
 
-/// Fails naming every atom of the handler's unassigned interactions, or of
-/// the matches with invalid connectivity.
-fn complete<const N: usize>(
+/// The handler's interactions that no rule matches. Fails naming every atom
+/// of the matches with invalid connectivity.
+fn missing<const N: usize>(
     noun: &str,
     parameter: &str,
     expected: &BTreeSet<[AtomId; N]>,
     actual: &BTreeMap<[AtomId; N], usize>,
-) -> Result<()> {
-    let missing: Vec<_> = expected
-        .iter()
-        .filter(|atoms| !actual.contains_key(*atoms))
-        .collect();
-    if let Some(first) = missing.first() {
-        let error = Error::new(
-            ErrorKind::Unparameterized,
-            match missing.len() {
-                1 => format!(
-                    "The {noun} of {} has no {parameter} parameter.",
-                    atom_list(&first[..])
-                ),
-                count => format!(
-                    "{count} {noun}s have no {parameter} parameter. The first involves {}.",
-                    atom_list(&first[..])
-                ),
-            },
-        );
-        return Err(error.with_atoms(missing.into_iter().flatten().copied()));
-    }
+) -> Result<Vec<[AtomId; N]>> {
     let invalid: Vec<_> = actual
         .keys()
         .filter(|atoms| !expected.contains(*atoms))
@@ -668,7 +737,38 @@ fn complete<const N: usize>(
         );
         return Err(error.with_atoms(invalid.into_iter().flatten().copied()));
     }
-    Ok(())
+    let missing = expected.iter().filter(|a| !actual.contains_key(*a));
+    Ok(missing.copied().collect())
+}
+
+impl UnassignedInteractions<AtomId> {
+    /// Fails naming every atom of the first handler that left interactions
+    /// unassigned; with `partially`, only for the atoms' vdW parameters.
+    fn check(&self, partially: bool) -> Result<()> {
+        if !partially {
+            require("bond", "bond", &self.bonds)?;
+            require("angle", "angle", &self.angles)?;
+            require("proper torsion", "proper torsion", &self.proper_torsions)?;
+        }
+        require("atom", "vdW", &self.vdw)
+    }
+}
+
+fn require<const N: usize>(noun: &str, parameter: &str, missing: &[[AtomId; N]]) -> Result<()> {
+    let detail = match missing {
+        [] => return Ok(()),
+        [only] => format!(
+            "The {noun} of {} has no {parameter} parameter.",
+            atom_list(only)
+        ),
+        [first, ..] => format!(
+            "{} {noun}s have no {parameter} parameter. The first involves {}.",
+            missing.len(),
+            atom_list(first)
+        ),
+    };
+    let error = Error::new(ErrorKind::Unparameterized, detail);
+    Err(error.with_atoms(missing.iter().flatten().copied()))
 }
 
 #[cfg(test)]

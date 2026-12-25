@@ -1458,6 +1458,15 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
         }
         let left = bond.a();
         let right = bond.b();
+        // A bond to an atom without another neighbor, such as a carbonyl's,
+        // has no configuration to mark. The marks beside it state those of
+        // the double bonds next to it and need not agree with each other.
+        if [left, right]
+            .into_iter()
+            .any(|end| molecule.neighbors(end).is_none_or(|all| all.count() < 2))
+        {
+            continue;
+        }
         let left_marks = directional_marks_for_endpoint(molecule, source_marks, left, bond_id);
         let right_marks = directional_marks_for_endpoint(molecule, source_marks, right, bond_id);
         if has_double_bond_stereo(molecule, bond_id) {

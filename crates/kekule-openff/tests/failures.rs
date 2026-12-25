@@ -86,8 +86,9 @@ fn system_failures_name_atoms_of_the_failing_definition() {
 fn unassigned_interactions_name_all_their_atoms() {
     let ff = ForceField::from_offxml(WATER).unwrap();
     // H0 C1 H2 H3 O4 H5: three C-H bonds and C-O lack parameters; O-H has one.
+    let methanol = molecule("[H]C([H])([H])O[H]");
     let error = ff
-        .label_molecule(&molecule("[H]C([H])([H])O[H]"))
+        .parameterize_molecule(methanol.clone(), ChargeMethod::LibraryOnly)
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unparameterized);
     assert_eq!(error.atoms(), ids(&[0, 1, 2, 3, 4]));
@@ -95,6 +96,20 @@ fn unassigned_interactions_name_all_their_atoms() {
         error.detail(),
         "4 bonds have no bond parameter. The first involves atoms 0 and 1."
     );
+    // Labels list the same interactions beside those with a rule.
+    let labels = ff.label_molecule(&methanol).unwrap();
+    let unassigned = labels.unassigned();
+    let pairs = [[0, 1], [1, 2], [1, 3], [1, 4]].map(|pair| pair.map(AtomId::new));
+    assert_eq!(unassigned.bonds(), pairs);
+    assert_eq!(
+        labels.bonds().keys().collect::<Vec<_>>(),
+        [&[4, 5].map(AtomId::new)]
+    );
+    assert_eq!((labels.angles().len(), unassigned.angles().len()), (7, 0));
+    let torsions = [[0, 1, 4, 5], [2, 1, 4, 5], [3, 1, 4, 5]];
+    let torsions = torsions.map(|atoms| atoms.map(AtomId::new));
+    assert_eq!(unassigned.proper_torsions(), torsions);
+    assert!(unassigned.vdw().is_empty() && !unassigned.is_empty());
 }
 
 #[test]

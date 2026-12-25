@@ -6,7 +6,9 @@ use kekule::{
     topology::{Topology, TopologyBuilder},
     units::{ELEMENTARY_CHARGE, NANOMETER},
 };
-use kekule_openff::{ChargeSource, ElectrostaticsMethod, ForceField, VdwMethod};
+use kekule_openff::{
+    ChargeMethod, ChargeSource, ElectrostaticsMethod, ErrorKind, ForceField, VdwMethod,
+};
 use std::sync::Arc;
 
 // Deliberately simple numerical parameters isolate assignment contracts.
@@ -106,6 +108,68 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
         .bonds()
         .values()
         .all(|p| p.id() != "water-bond"));
+}
+
+/// Rules for every bond to hydrogen, but few others.
+const PARTIAL: &str = r##"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL">
+<Bonds version="0.4"><Bond smirks="[*:1]-[#1:2]" id="any-h" length="0.1*nanometer" k="100*kilojoule_per_mole/nanometer**2"/></Bonds>
+<Angles version="0.3"><Angle smirks="[#1:1]-[*:2]-[#1:3]" id="h-h" angle="90*degree" k="100*kilojoule_per_mole/radian**2"/></Angles>
+<ProperTorsions version="0.4"><Proper smirks="[#1:1]-[#6:2]-[#8:3]-[#1:4]" id="hcoh" periodicity1="3" phase1="0*degree" k1="6*kilojoule_per_mole"/></ProperTorsions>
+<Constraints version="0.3"><Constraint smirks="[*:1]-[*:2]" id="every-bond"/></Constraints>
+<vdW version="0.4"><Atom smirks="[*:1]" id="v" sigma="0.3*nanometer" epsilon="0.1*kilojoule_per_mole"/></vdW>
+<Electrostatics version="0.4"/>
+<LibraryCharges version="0.3"><LibraryCharge smirks="[*:1]" id="q" charge1="0*elementary_charge"/></LibraryCharges>
+</SMIRNOFF>"##;
+
+#[test]
+fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
+    let ff = ForceField::from_offxml(PARTIAL).unwrap();
+    // H0 C1 H2 F3 O4 H5 has torsions H-C-O-H with a rule and F-C-O-H without.
+    let alcohol = "[H]C([H])(F)O[H]";
+    let topology = smiles::to_topology(&format!("[H]O[H].{alcohol}.{alcohol}")).unwrap();
+    let complete = ff.parameterize(topology.clone(), ChargeMethod::LibraryOnly);
+    assert_eq!(complete.unwrap_err().kind(), ErrorKind::Unparameterized);
+    let (p, unassigned) = ff
+        .parameterize_partially(topology, ChargeMethod::LibraryOnly)
+        .unwrap();
+    let dense = |atoms: &[_]| -> Vec<usize> {
+        let index = |&atom| p.topology().atom_index(atom).unwrap().index();
+        atoms.iter().map(index).collect()
+    };
+    let bonds: Vec<_> = unassigned.bonds().iter().map(|a| dense(a)).collect();
+    // Both alcohols lack C-F and C-O, after the three atoms of water.
+    assert_eq!(bonds, [[4, 6], [4, 7], [10, 12], [10, 13]]);
+    assert_eq!((p.bonds().len(), p.angles().len()), (2 + 2 * 3, 1 + 2));
+    assert_eq!(unassigned.angles().len(), 2 * 6);
+    let torsions = unassigned.proper_torsions().iter();
+    let torsions: Vec<_> = torsions.map(|a| dense(a)).collect();
+    assert_eq!(torsions, [[6, 4, 7, 8], [12, 10, 13, 14]]);
+    // The missing torsion still counts towards the automatic divisor.
+    assert_eq!(p.proper_torsions().len(), 4);
+    for torsion in p.proper_torsions() {
+        assert_eq!(torsion.parameter().terms()[0].idivf(), 3.0);
+    }
+    // A constraint without a distance needs its bond's length.
+    assert_eq!(p.constraints().len(), p.bonds().len());
+    assert_eq!((p.vdw().len(), p.charges().value().len()), (15, 15));
+
+    // Water alone has every rule, and the same result either way.
+    let water = smiles::to_topology("[H]O[H]").unwrap();
+    let (partial, unassigned) = ff
+        .parameterize_partially(water.clone(), ChargeMethod::LibraryOnly)
+        .unwrap();
+    assert!(unassigned.is_empty());
+    let whole = ff.parameterize(water, ChargeMethod::LibraryOnly).unwrap();
+    assert_eq!(partial.bonds().len(), whole.bonds().len());
+
+    // Every atom needs a vdW parameter.
+    let no_fluorine = PARTIAL.replace("Atom smirks=\"[*:1]\"", "Atom smirks=\"[!#9:1]\"");
+    let error = ForceField::from_offxml(&no_fluorine)
+        .unwrap()
+        .parameterize_partially(p.shared_topology(), ChargeMethod::LibraryOnly)
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unparameterized);
+    assert_eq!(error.detail(), "The atom of atom 3 has no vdW parameter.");
 }
 
 #[test]

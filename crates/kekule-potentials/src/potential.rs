@@ -11,8 +11,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::{LengthMismatch, TopologyMismatch};
+use kekule::diagnostics::{Cancelled, LengthMismatch, TopologyMismatch};
 use kekule::math::Vector3;
+use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
@@ -59,11 +60,12 @@ use crate::workspace::{check_gradient, count_mismatch, Workspace};
 /// - Every returned [`Energy`] has exactly the components of
 ///   [`Self::component_keys`], in that order, or none when that list is
 ///   empty.
-/// - [`Self::evaluate`], [`Self::energy`] and [`Self::evaluate_into`] agree:
-///   the same structure gives the same energy and gradient through each.
+/// - [`Self::evaluate`], [`Self::energy`], [`Self::evaluate_into`] and
+///   [`Self::evaluate_into_with`] agree: the same structure gives the same
+///   energy and gradient through each, on any executor.
 /// - Evaluation does not mutate the potential, which is `Send + Sync`.
 ///
-/// [`Self::evaluate_into`] adds these rules:
+/// [`Self::evaluate_into`] and [`Self::evaluate_into_with`] add these rules:
 ///
 /// 1. On success, [`Workspace::gradient`] is exactly the gradient
 ///    [`Self::evaluate`] would return, and the method returns the value of
@@ -74,7 +76,8 @@ use crate::workspace::{check_gradient, count_mismatch, Workspace};
 ///    one of the same type. Scratch such as a neighbor list checks itself
 ///    against the potential and the coordinates, or is rebuilt.
 /// 4. A composite potential gives each part its own child workspace,
-///    [`Workspace::part`], never its own scratch.
+///    [`Workspace::part`], never its own scratch, and passes its run on to
+///    each.
 ///
 /// ```
 /// use std::sync::Arc;
@@ -169,6 +172,28 @@ pub trait Potential: Send + Sync {
             .copy_from_slice(&evaluation.gradient);
         workspace.finish(structure, evaluation.into_energy())
     }
+
+    /// [`Self::evaluate_into`] under a [`Run`], which an optimizer passes on
+    /// from its own.
+    ///
+    /// The result does not depend on the run: not on its executor, nor on how
+    /// many threads that has. An evaluation reports no progress. The default
+    /// polls the run's cancellation once and calls [`Self::evaluate_into`] on
+    /// the calling thread; a potential that can spread its work overrides it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate_into`], and [`EvaluationError::Cancelled`] once
+    /// the run's cancellation is requested.
+    fn evaluate_into_with(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
+        run.check()?;
+        self.evaluate_into(structure, workspace)
+    }
 }
 
 macro_rules! forward_potential {
@@ -204,6 +229,15 @@ macro_rules! forward_potential {
                 workspace: &mut Workspace,
             ) -> Result<Energy, EvaluationError> {
                 (**self).evaluate_into(structure, workspace)
+            }
+
+            fn evaluate_into_with(
+                &self,
+                structure: StructureView<'_>,
+                workspace: &mut Workspace,
+                run: Run<'_>,
+            ) -> Result<Energy, EvaluationError> {
+                (**self).evaluate_into_with(structure, workspace, run)
             }
         }
     };
@@ -545,6 +579,9 @@ pub enum EvaluationError {
     /// A quantity could not be converted to the canonical unit; see the
     /// source.
     Unit(UnitError),
+    /// The cancellation of the run given to
+    /// [`Potential::evaluate_into_with`] stopped the evaluation.
+    Cancelled(Cancelled),
     /// A backend reported a non-geometric failure; see the source.
     Backend(Arc<dyn std::error::Error + Send + Sync>),
 }
@@ -554,6 +591,7 @@ impl PartialEq for EvaluationError {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::UnsupportedPeriodicCell, Self::UnsupportedPeriodicCell)
+            | (Self::Cancelled(_), Self::Cancelled(_))
             | (Self::NonFiniteEnergy, Self::NonFiniteEnergy) => true,
             (Self::TopologyMismatch(subject), Self::TopologyMismatch(other)) => subject == other,
             (
@@ -627,6 +665,7 @@ impl fmt::Display for EvaluationError {
                 write!(f, "The gradient on {atom} is not finite.")
             }
             Self::Unit(_) => f.write_str("Cannot convert a quantity to its canonical unit."),
+            Self::Cancelled(_) => f.write_str("The evaluation stopped."),
             Self::Backend(_) => f.write_str("The potential backend failed."),
         }
     }
@@ -636,9 +675,16 @@ impl std::error::Error for EvaluationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Unit(error) => Some(error),
+            Self::Cancelled(cancelled) => Some(cancelled),
             Self::Backend(error) => Some(error.as_ref()),
             _ => None,
         }
+    }
+}
+
+impl From<Cancelled> for EvaluationError {
+    fn from(cancelled: Cancelled) -> Self {
+        Self::Cancelled(cancelled)
     }
 }
 

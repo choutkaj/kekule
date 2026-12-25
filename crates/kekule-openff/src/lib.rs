@@ -74,7 +74,8 @@ pub use offxml::ForceField;
 pub use parameters::{
     AngleParameter, BondParameter, ConstraintParameter, ElectrostaticsMethod, MoleculeLabels,
     NonbondedSettings, PairException, ParameterAssignment, ParameterIdentity,
-    ParameterizedTopology, TorsionParameter, TorsionTerm, VdwMethod, VdwParameter,
+    ParameterizedTopology, TorsionParameter, TorsionTerm, UnassignedInteractions, VdwMethod,
+    VdwParameter,
 };
 
 pub(crate) use charges::ChargeAssignment;

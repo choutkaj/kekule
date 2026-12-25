@@ -329,6 +329,11 @@ impl NonbondedSettings {
 }
 /// Complete parameterization tied to one exact topology snapshot.
 ///
+/// Only one from [`ForceField::parameterize_partially`] may lack terms, which
+/// that method returns beside it.
+///
+/// [`ForceField::parameterize_partially`]: crate::ForceField::parameterize_partially
+///
 /// Atom parameters and charges follow `topology().atom_ids()` dense order.
 /// Bond terms remain present for constrained bonds; an evaluation backend must
 /// decide how to handle constrained degrees of freedom. Atom vdW parameters
@@ -465,6 +470,7 @@ pub struct MoleculeLabels {
     pub(crate) improper_torsions: BTreeMap<[AtomId; 4], ParameterIdentity>,
     pub(crate) constraints: BTreeMap<[AtomId; 2], ParameterIdentity>,
     pub(crate) vdw: BTreeMap<[AtomId; 1], ParameterIdentity>,
+    pub(crate) unassigned: UnassignedInteractions<AtomId>,
 }
 
 impl MoleculeLabels {
@@ -497,5 +503,78 @@ impl MoleculeLabels {
     /// Lennard-Jones rule per atom.
     pub fn vdw(&self) -> &BTreeMap<[AtomId; 1], ParameterIdentity> {
         &self.vdw
+    }
+
+    /// The bonds, angles, proper torsions and atoms that match no rule.
+    pub fn unassigned(&self) -> &UnassignedInteractions<AtomId> {
+        &self.unassigned
+    }
+}
+
+/// The interactions of a molecule or topology that no rule of a force field
+/// matches, by handler.
+///
+/// Improper torsions, constraints and library charges are never listed: a
+/// force field need not have a rule for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnassignedInteractions<A> {
+    pub(crate) bonds: Vec<[A; 2]>,
+    pub(crate) angles: Vec<[A; 3]>,
+    pub(crate) proper_torsions: Vec<[A; 4]>,
+    pub(crate) vdw: Vec<[A; 1]>,
+}
+
+impl<A> Default for UnassignedInteractions<A> {
+    fn default() -> Self {
+        Self {
+            bonds: Vec::new(),
+            angles: Vec::new(),
+            proper_torsions: Vec::new(),
+            vdw: Vec::new(),
+        }
+    }
+}
+
+impl<A> UnassignedInteractions<A> {
+    /// Whether every interaction has a rule.
+    pub fn is_empty(&self) -> bool {
+        self.bonds.is_empty()
+            && self.angles.is_empty()
+            && self.proper_torsions.is_empty()
+            && self.vdw.is_empty()
+    }
+
+    /// Bonded atom pairs without a bond rule.
+    pub fn bonds(&self) -> &[[A; 2]] {
+        &self.bonds
+    }
+
+    /// Angles without an angle rule, with the central atom in position 1.
+    pub fn angles(&self) -> &[[A; 3]] {
+        &self.angles
+    }
+
+    /// Bonded atom quadruples without a proper torsion rule.
+    pub fn proper_torsions(&self) -> &[[A; 4]] {
+        &self.proper_torsions
+    }
+
+    /// Atoms without a Lennard-Jones rule.
+    pub fn vdw(&self) -> &[[A; 1]] {
+        &self.vdw
+    }
+
+    /// Appends the interactions of `other`, with its atoms renamed.
+    pub(crate) fn extend<B: Copy>(
+        &mut self,
+        other: &UnassignedInteractions<B>,
+        name: impl Fn(B) -> A,
+    ) {
+        self.bonds.extend(other.bonds.iter().map(|a| a.map(&name)));
+        self.angles
+            .extend(other.angles.iter().map(|a| a.map(&name)));
+        let torsions = other.proper_torsions.iter();
+        self.proper_torsions.extend(torsions.map(|a| a.map(&name)));
+        self.vdw.extend(other.vdw.iter().map(|a| a.map(&name)));
     }
 }

@@ -1601,7 +1601,9 @@ rather than in molecule properties. The crate is pure Rust. Charges come from
 complete library charges, then a supplied `kekule-nagl` model; OFFXML keeps
 the required checkpoint identity, which parameterization checks against the
 supplied model, and the result's charges convert to checked
-`kekule::charges::PartialCharges`. The default `ash` feature enables the
+`kekule::charges::PartialCharges`. Labels list what no rule matches beside
+what one does; parameterization fails on it unless the caller asks for a
+partial result, which returns the same list and never invents a parameter. The default `ash` feature enables the
 Rosemary preset's Ash model in `kekule-nagl`; a dependent that needs neither
 the Ash model nor the lowering disables `kekule-openff`'s default features.
 Every failure is one typed error with a stable kind, the failing molecule
@@ -1638,6 +1640,9 @@ component keys and `Capabilities` for its whole life, and `Sum` composes
 potentials of one layout, keying each undecomposed part by its label. Buffers
 and coordinate-dependent caches that repeated evaluations reuse live in a
 caller-owned `Workspace`, never in the potential, and never change a result.
+Nor does the `Run` that `evaluate_into_with` takes: the potential may spread
+its work over the run's executor, and the minimizer passes its own run's
+executor and cancellation to every evaluation.
 Unsupported geometry state, such as a periodic cell, is rejected rather than
 ignored. Gradients are exact and never capped. Minimization reads a borrowed
 view and returns new positions without changing chemistry, topology, cell, or
@@ -1659,7 +1664,12 @@ so that provenance stays readable by index in their own results, and
 exporters read it. `MmPotential` prepares a system once and evaluates it
 through the `kekule-potentials` contract with private kernels; it reports
 electrostatics only for a system with charges, and ignores constraints and
-masses. A system built without charges opts into vacuum Coulomb
+masses. Cutoffs and the dielectric are part of the Hamiltonian, so the
+`MmSystem` holds them and defaults to none. How pairs are found and on how
+many threads is not: neighbor lists live in the caller's `Workspace`, the
+executor in its `Run`, and energies and gradients have the same bits as the
+plain sum over pairs in order, whatever list, skin or executor serves them. A
+system built without charges opts into vacuum Coulomb
 electrostatics only through `MmSystem::with_electrostatics`, which keeps its
 exclusions and scaled pairs; no force-field lowering adds charges a force
 field does not define. The crate depends on `kekule` and `kekule-potentials` and never, even
