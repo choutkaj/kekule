@@ -66,7 +66,7 @@ mod alignment;
 pub(crate) use alignment::scores_alike;
 pub use alignment::{align, SequenceAlignment, SequenceScoring};
 
-use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking};
+use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking, TemplateSources};
 use crate::topology::{
     ChainId, InstanceView, MoleculeInstanceId, ResidueClass, ResidueId, ResidueView, Topology,
 };
@@ -179,14 +179,21 @@ impl SequenceOptions {
 /// any other component, or one no library knows. A residue of the component
 /// has the code only as a monomer of a polymer ([`residue_code`]).
 pub fn component_code(id: &str, options: &SequenceOptions) -> Option<ResidueCode> {
-    CodeSources::new(None, options.components.as_deref()).code(id, None)
+    CodeSources::new(
+        None,
+        TemplateSources::of_caller(options.components.as_deref()),
+    )
+    .code(id, None)
 }
 
 /// The code of a monomer of a polymer, from its component; an amino acid or
 /// nucleotide whose component has no code takes the unknown, `X` or `N`.
 /// `None` for other residues, such as ligands and free monomers.
 pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Option<ResidueCode> {
-    let sources = CodeSources::new(None, options.components.as_deref());
+    let sources = CodeSources::new(
+        None,
+        TemplateSources::of_caller(options.components.as_deref()),
+    );
     let code = candidate_code(&sources, residue)?;
     let in_polymer = residue.label_seq_id().is_some()
         || is_trace(residue)
@@ -277,7 +284,10 @@ impl ChainMonomer {
 /// Water, ions, ligands and free monomers a chain holds are left out
 /// ([`residue_code`]).
 pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<ChainSequence> {
-    let sources = CodeSources::new(None, options.components.as_deref());
+    let sources = CodeSources::new(
+        None,
+        TemplateSources::of_caller(options.components.as_deref()),
+    );
     let mut known =
         HashMap::<(&str, Option<&'static str>), Option<(ResidueCode, PolymerKind)>>::new();
     // The code, kind, and molecules of each residue whose component is a
@@ -429,10 +439,11 @@ struct Facts<'a> {
 }
 
 /// The sources of codes in precedence order: a file's own components, the
-/// caller's library, the bundled templates, and the dictionary's codes.
+/// caller's library, the bundled templates, those of the caller's component
+/// dictionary, and the dictionary's codes.
 pub(crate) struct CodeSources<'a> {
     stated: Option<&'a BTreeMap<String, StatedComponent>>,
-    library: Option<&'a ComponentLibrary>,
+    templates: TemplateSources<'a>,
 }
 
 /// How many generations of parents a code is looked up through.
@@ -442,9 +453,9 @@ impl<'a> CodeSources<'a> {
     /// `stated` is keyed by upper-case component identifier.
     pub(crate) const fn new(
         stated: Option<&'a BTreeMap<String, StatedComponent>>,
-        library: Option<&'a ComponentLibrary>,
+        templates: TemplateSources<'a>,
     ) -> Self {
-        Self { stated, library }
+        Self { stated, templates }
     }
 
     /// The code of component `id`, or `unknown` when it has none and its
@@ -514,11 +525,7 @@ impl<'a> CodeSources<'a> {
                 stated.linking,
             );
         }
-        for library in self
-            .library
-            .into_iter()
-            .chain([ComponentLibrary::bundled()])
-        {
+        for library in self.templates.libraries() {
             if let Some(component) = library.get(id) {
                 add(
                     component.one_letter_code(),

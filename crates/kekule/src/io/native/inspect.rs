@@ -10,8 +10,8 @@ use std::fmt;
 use std::io::{ErrorKind, Read};
 
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
-use super::crc::Crc32;
 use super::{NativeKind, NATIVE_MAGIC, PRE_RELEASE_MAGIC};
+use crate::crc32::Crc32;
 use crate::diagnostics::{counted, Count, DiagnosticKind, Format, FormatError, FormatErrorDetail};
 
 /// Bytes skipped per read of a block's payload.

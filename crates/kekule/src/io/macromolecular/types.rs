@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::altloc::{AltLocDecision, AltLocPolicy, SourceResidueId};
 use super::assemblies::Assembly;
 use super::sequences::PolymerEntity;
-use crate::ccd::ComponentLibrary;
+use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::diagnostics::{
     counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
     Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
@@ -40,8 +40,9 @@ pub enum ModelSelection {
 /// [`ComponentLibrary::bundled`] when the residue's atoms fit it, then the
 /// bundled template under CHARMM atom names, such as an isoleucine with `CD`,
 /// then the [`ComponentLibrary::amber`] or [`ComponentLibrary::charmm`]
-/// template of its name, such as AMBER `CYX`: the first that names all its
-/// heavy atoms. A residue that none covers takes the bonds connection
+/// template of its name, such as AMBER `CYX`, then the template of the
+/// caller's component [`dictionary`](Self::dictionary): the first that names
+/// all its heavy atoms. A residue that none covers takes the bonds connection
 /// records list within it, and otherwise has its bonds inferred from
 /// covalent radii when
 /// [`infer_bonds_from_distance`](Self::infer_bonds_from_distance) is set, and
@@ -78,6 +79,7 @@ pub enum ModelSelection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectivityOptions {
     components: Option<Arc<ComponentLibrary>>,
+    dictionary: Option<Arc<ComponentDictionary>>,
     infer_bonds_from_distance: bool,
 }
 
@@ -92,6 +94,26 @@ impl ConnectivityOptions {
     #[must_use]
     pub fn with_components(mut self, components: Option<Arc<ComponentLibrary>>) -> Self {
         self.components = components;
+        self
+    }
+
+    /// The component dictionary that gives templates to components the
+    /// [caller's library](Self::components) and the bundled one lack, such
+    /// as ligands, sugars, and modified residues. `None` by default.
+    ///
+    /// Its templates come last, after the force-field ones, so a residue
+    /// that has a template without the dictionary keeps it. One applies only
+    /// to a residue whose atoms it names with their elements and whose
+    /// hydrogens it has room for; a molecule of one's own named `LIG` reads as
+    /// it does without a dictionary, and the report names it.
+    pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
+        self.dictionary.as_ref()
+    }
+
+    /// Sets [`Self::dictionary`].
+    #[must_use]
+    pub fn with_dictionary(mut self, dictionary: Option<Arc<ComponentDictionary>>) -> Self {
+        self.dictionary = dictionary;
         self
     }
 
@@ -115,6 +137,7 @@ impl Default for ConnectivityOptions {
     fn default() -> Self {
         Self {
             components: None,
+            dictionary: None,
             infer_bonds_from_distance: true,
         }
     }
@@ -624,6 +647,23 @@ pub enum StructureInterpretIssue {
         /// The charged atoms, by atom name, with their formal charge in e.
         charged_atoms: Vec<(String, i8)>,
     },
+    /// Bonds to other residues give atoms of a residue more bonds than its
+    /// template allows. A carbon opens a double or triple bond: a ketone that
+    /// a catalytic serine added to reads as the hemiketal. Any other atom
+    /// takes the charge its bonds allow: the boron of a boronic acid bound
+    /// to a serine takes -1.
+    LinksExceedTemplate {
+        /// The residue.
+        residue: SourceResidueId,
+        /// Its component ID.
+        component_id: String,
+        /// The atoms that take another charge than the template's, by atom
+        /// name, with that charge in e.
+        charged_atoms: Vec<(String, i8)>,
+        /// The bonds of a lower order than the template's, by atom name, the
+        /// linking carbon first.
+        opened_bonds: Vec<[String; 2]>,
+    },
     /// An alkali, alkaline-earth, or p-block metal atom that no template
     /// gives a charge has a valence its element and charge do not allow, as
     /// a tin atom with three bonds or an unbonded neutral sodium atom. It
@@ -837,14 +877,28 @@ pub enum StructureInterpretIssue {
     },
     /// A residue of a component without a template has atoms that the
     /// Chemical Component Dictionary's entry of that component does not name
-    /// with their element, so it takes none of the dictionary's charges.
-    /// Its charges follow from its bonds.
+    /// with their element, so it takes nothing from that entry: not the
+    /// charges bundled with the crate, nor the template of the caller's
+    /// [component dictionary](ConnectivityOptions::dictionary).
     DictionaryAtomsUnmatched {
         /// The residue.
         residue: SourceResidueId,
         /// Its component ID.
         component_id: String,
         /// The atoms the entry does not name, by atom name.
+        atoms: Vec<String>,
+    },
+    /// The template the caller's
+    /// [component dictionary](ConnectivityOptions::dictionary) has for a
+    /// residue leaves some of its atoms no room for the hydrogens the model
+    /// gives them, as another tautomer has, so the residue is read without
+    /// it.
+    DictionaryHydrogensUnmatched {
+        /// The residue.
+        residue: SourceResidueId,
+        /// Its component ID.
+        component_id: String,
+        /// The atoms with too many hydrogens, by atom name.
         atoms: Vec<String>,
     },
     /// Heavy atoms of a residue's template that the residue lacks, other
@@ -1305,6 +1359,34 @@ impl fmt::Display for StructureInterpretIssue {
                     format!("charges of {}", listed(&Charged::all(charged_atoms)))
                 }
             ),
+            Self::LinksExceedTemplate {
+                residue,
+                component_id,
+                charged_atoms,
+                opened_bonds,
+            } => {
+                write!(
+                    formatter,
+                    "Bonds to other residues give {residue} (component {component_id:?}) more \
+                     bonds than its template allows."
+                )?;
+                if !charged_atoms.is_empty() {
+                    let (atoms, verb) = if charged_atoms.len() == 1 {
+                        ("Atom", "takes that charge")
+                    } else {
+                        ("Atoms", "take those charges")
+                    };
+                    let charged = listed(&Charged::all(charged_atoms));
+                    write!(formatter, " {atoms} {charged} {verb}.")?;
+                }
+                for [carbon, end] in opened_bonds {
+                    write!(
+                        formatter,
+                        " The multiple bond from {carbon:?} to {end:?} loses one order."
+                    )?;
+                }
+                Ok(())
+            }
             Self::ChargesFromBonds {
                 residue,
                 component_id,
@@ -1541,7 +1623,18 @@ impl fmt::Display for StructureInterpretIssue {
             } => write!(
                 formatter,
                 "The Chemical Component Dictionary entry of component {component_id:?} does not \
-                 name {} {} of {residue}. It gives the residue no charges.",
+                 name {} {} of {residue}. The residue takes nothing from it.",
+                if atoms.len() == 1 { "atom" } else { "atoms" },
+                listed(&Quoted::all(atoms))
+            ),
+            Self::DictionaryHydrogensUnmatched {
+                residue,
+                component_id,
+                atoms,
+            } => write!(
+                formatter,
+                "The Chemical Component Dictionary entry of component {component_id:?} has no \
+                 room for the hydrogens of {} {} of {residue}. The residue is read without it.",
                 if atoms.len() == 1 { "atom" } else { "atoms" },
                 listed(&Quoted::all(atoms))
             ),

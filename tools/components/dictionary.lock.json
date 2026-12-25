@@ -1,0 +1,26 @@
+{
+  "license": "CC0 1.0 (wwPDB archive data)",
+  "output": {
+    "bytes": 51736347,
+    "components": 52445,
+    "format_version": 1,
+    "not_converted": 5,
+    "sha256": "fde79e238a3abfb9a22ef086e1f664633dd6c9c73681d7431c2213ded9b1ce8f",
+    "variants": 198
+  },
+  "schema": 1,
+  "sources": [
+    {
+      "bytes": 121717739,
+      "latest_modified": "2026-12-18",
+      "sha256": "25d21514bfe1785ca4f75db07a73dde29a93f4b6f0e648c2dd506b85485cdac7",
+      "url": "https://files.wwpdb.org/pub/pdb/data/monomers/components.cif.gz"
+    },
+    {
+      "bytes": 86294,
+      "latest_modified": "2007-01-09",
+      "sha256": "04e20b5b4fe4d91ac66e96a9b7824703425abacfa89deebf5380e3f8a6c60d94",
+      "url": "https://files.wwpdb.org/pub/pdb/data/monomers/aa-variants-v1.cif.gz"
+    }
+  ]
+}

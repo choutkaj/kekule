@@ -8,9 +8,12 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
         crate::test_fixtures::singleton_loops_as_scalars(source),
     ] {
         let doc = crate::mmcif::parse_str(&input, Default::default()).unwrap();
-        let catalog =
-            ConnectivityCatalog::from_block(&doc.blocks()[0], &raw::ConnectivityOptions::default())
-                .unwrap();
+        let catalog = ConnectivityCatalog::from_block(
+            &doc.blocks()[0],
+            &raw::ConnectivityOptions::default(),
+            LoadedTemplates::default(),
+        )
+        .unwrap();
         let bond = &catalog.component_bonds["GLY"][0];
         assert_eq!((&*bond.atom_1, &*bond.atom_2), ("C", "O"));
         assert!(matches!(

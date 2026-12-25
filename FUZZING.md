@@ -28,6 +28,10 @@ current version, decode again, and re-encode to the same bytes. Its seeds,
 `<generation>_<fixture>.kekule`, are the files of every fixture generation
 (`crates/kekule/tests/fixtures/native/`); recording the newest generation's
 files writes its seeds too.
+`component_dictionary` opens component dictionary files whose checksums it
+corrects first, so that changed bytes reach the decoder; every entry that
+reads must write and read back as the same. Its seed holds the entries of
+`crates/kekule/tests/fixtures/components/`, two to a file.
 `frame_table` reads frame tables; every accepted table must write under its
 own header and read back to the same steps and cells. Its seeds hold a
 header with a sampling record, periodic columns, a pending tail, NUL blocks,

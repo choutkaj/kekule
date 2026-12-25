@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 /// `SPEC.md` ("Publication and module layout") says what the layers are for.
 const LAYERS: &[&[&str]] = &[
     // Foundations.
-    &["draft", "failure", "units"],
+    &["crc32", "draft", "failure", "units"],
     &[
         "fixed_u32_id",
         "math",

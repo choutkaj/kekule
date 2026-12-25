@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::ccd::{parent_ids, ComponentLibrary, ComponentLinking};
+use crate::ccd::{parent_ids, ComponentLinking, TemplateSources};
 use crate::diagnostics::{DiagnosticKind, FormatError};
 use crate::sequence::{CodeOrigin, CodeSources, ResidueCode, StatedComponent};
 use crate::topology::{ChainId, ResidueId, Topology};
@@ -239,7 +239,7 @@ impl SequencePosition {
 pub(super) fn read_polymer_entities(
     block: &MmcifBlock,
     rows: &[AtomRow],
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> Result<Vec<PolymerEntity>, FormatError> {
     let mut entities = Entities::default();
     if let Some(table) = block.category("_entity")? {
@@ -356,7 +356,7 @@ pub(super) fn read_polymer_entities(
     }
 
     let stated = read_stated_components(block)?;
-    let sources = CodeSources::new(Some(&stated), library);
+    let sources = CodeSources::new(Some(&stated), templates);
     let mut codes = HashMap::<(String, &str), ResidueCode>::new();
     for (index, entity) in entities.iter_mut().enumerate() {
         sort_monomers(&mut entity.monomers);
@@ -626,9 +626,9 @@ fn required_i32(table: &MmcifCategory<'_>, row: usize, field: Field) -> Result<i
 /// instance. Entity IDs number the chains from 1 in chain order.
 pub(super) fn sequence_entities(
     sequences: &BTreeMap<String, Vec<String>>,
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
 ) -> Vec<PolymerEntity> {
-    let sources = CodeSources::new(None, library);
+    let sources = CodeSources::new(None, templates);
     sequences
         .iter()
         .zip(1..)

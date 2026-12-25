@@ -19,7 +19,6 @@ use super::chunks::{
     self, Tag, CLST, GEOM, GEXT, KEND, KNOWN, MAX_BLOCK_BYTES, MOLE, PARO, PCIP, PCNJ, PRES, PRNG,
     PROV, PVAL, SSET, TOPO, WGHT,
 };
-use super::crc::Crc32;
 use super::encode::{ABSENT_STRING, BASE_DIMENSIONS};
 use super::restore::{self, DefinitionParts, MoleculeParts, RestoredMolecule, TopologyParts};
 use super::{
@@ -27,6 +26,7 @@ use super::{
     NATIVE_MAGIC, PRE_RELEASE_MAGIC,
 };
 use crate::clustering::Clustering;
+use crate::crc32::Crc32;
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, LimitExceeded, Resource,
 };

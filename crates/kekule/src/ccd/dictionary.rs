@@ -242,7 +242,7 @@ pub(super) fn component_from_block(block: &MmcifBlock) -> Result<Component, Form
     })
 }
 
-fn category<'a>(
+pub(super) fn category<'a>(
     block: &'a MmcifBlock,
     name: &str,
     id: &str,
@@ -258,7 +258,7 @@ fn category<'a>(
 }
 
 /// Rows of a multi-component block must belong to the block's component.
-fn check_component(id: &str, value: Option<MmcifValue<'_>>) -> Result<(), FormatError> {
+pub(super) fn check_component(id: &str, value: Option<MmcifValue<'_>>) -> Result<(), FormatError> {
     match value.and_then(|value| value.optional_text().map(|text| (value, text))) {
         Some((value, text)) if !text.eq_ignore_ascii_case(id) => Err(component_error(
             DiagnosticKind::Inconsistent,
@@ -307,7 +307,8 @@ fn point(
         })?;
     }
     let [x, y, z] = coordinates;
-    Ok(Some(Point3::new(x, y, z)))
+    // The dictionary rounds small negative coordinates to `-0.000`.
+    Ok(Some(Point3::new(x + 0.0, y + 0.0, z + 0.0)))
 }
 
 fn flag(value: Option<&str>) -> bool {

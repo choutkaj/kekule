@@ -5,14 +5,14 @@
 use std::collections::BTreeMap;
 
 use crate::algorithms::{metal_bond_reading, MetalBondReading};
-use crate::ccd::{Component, ComponentBond, ComponentLibrary, ComponentLinking};
+use crate::ccd::{Component, ComponentBond, ComponentLinking, TemplateSources};
 use crate::math::Point3;
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 
 use super::protonation::{AtomEvidence, AtomState, ResidueEvidence};
 use super::{
-    beyond_bonding_distance, dictionary_template, hydrogen_sites, is_hydrogen, link_valence,
-    within_bonding_distance, HydrogenSite, PolymerLink, SourceBondOrder,
+    beyond_bonding_distance, hydrogen_sites, is_hydrogen, link_valence, within_bonding_distance,
+    HydrogenSite, PolymerLink, SourceBondOrder,
 };
 
 /// Whether readers record a bond of `order` between atoms of different
@@ -235,14 +235,15 @@ impl DonorBonds {
 
 /// The linkage readers expect between two residues adjacent in a chain whose
 /// source declares no polymer type, by their component names, with the
-/// caller's `library` first.
+/// caller's library first.
 pub(crate) fn undeclared_link(
-    library: Option<&ComponentLibrary>,
+    templates: TemplateSources<'_>,
     components: [&str; 2],
 ) -> Option<PolymerLink> {
     let [left, right] = components.map(|component| {
-        dictionary_template(library, component)
-            .map_or(ComponentLinking::None, |(component, _)| component.linking())
+        templates
+            .linking(component)
+            .unwrap_or(ComponentLinking::None)
     });
     PolymerLink::undeclared(left, right)
 }

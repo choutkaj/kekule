@@ -40,14 +40,14 @@ const fn tables() -> [[u32; 256]; SLICES] {
 
 /// A running CRC-32.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Crc32(u32);
+pub(crate) struct Crc32(u32);
 
 impl Crc32 {
-    pub(super) const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self(!0)
     }
 
-    pub(super) fn update(&mut self, bytes: &[u8]) {
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
         let mut crc = self.0;
         let (chunks, rest) = bytes.as_chunks::<SLICES>();
         for chunk in chunks {
@@ -76,7 +76,7 @@ impl Crc32 {
         self.0 = crc;
     }
 
-    pub(super) const fn finish(self) -> u32 {
+    pub(crate) const fn finish(self) -> u32 {
         !self.0
     }
 }

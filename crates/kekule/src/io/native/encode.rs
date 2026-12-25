@@ -7,11 +7,11 @@ use super::chunks::{
     Tag, BLOCK_BYTES, CLST, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL, SSET,
     TOPO, WGHT,
 };
-use super::crc::Crc32;
 use super::{
     NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
     NATIVE_MAGIC,
 };
+use crate::crc32::Crc32;
 use crate::diagnostics::{counted, DiagnosticKind, Format, FormatError};
 use crate::io::StructureProvenance;
 use crate::math::{PeriodicCell, Point3, Vector3};

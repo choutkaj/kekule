@@ -41,5 +41,10 @@ dictionary, entries modified up to 2026-11-13, whose checksum
 [`tools/components/charges.lock.json`](https://github.com/choutkaj/kekule/blob/main/tools/components/charges.lock.json)
 records. `kekule::components::DictionaryCharges` reads it.
 
+The complete dictionary as templates is a separate file that programs ship or
+download (`kekule::components::ComponentDictionary`). It is not part of this
+package. The two excerpts in `tests/fixtures/components` have a provenance
+record of their own.
+
 The neutral histidine tautomers are derived in code
 (`src/ccd/bundled.rs`) and are not dictionary entries.

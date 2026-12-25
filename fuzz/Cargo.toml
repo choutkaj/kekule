@@ -128,6 +128,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "component_dictionary"
+path = "fuzz_targets/component_dictionary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "native"
 path = "fuzz_targets/native.rs"
 test = false

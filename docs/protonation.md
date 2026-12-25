@@ -27,6 +27,53 @@ Amines and amides with a neutral template, alcohols, and water keep their
 hydrogens: adenine's `N6` bound to magnesium stays `NH2`. Each atom that
 gives a hydrogen is reported (`HydrogenReplacedByCoordination`).
 
+A bond to another residue can also come to an atom whose template leaves no
+hydrogen to give. The residue is then the product of the bond's formation, and
+is reported (`LinksExceedTemplate`):
+
+- A carbon opens a double or triple bond by one order, first one to oxygen or
+  sulfur, then one to nitrogen, then another. A ketone or aldehyde that a
+  serine added to is the hemiketal, a nitrile the imidate.
+- Any other atom takes the charge, +1 or -1 from its template's, that its
+  bonds allow. The boron of a boronic acid bound to a serine takes -1.
+
+## The companion dictionary's variants
+
+The wwPDB Protonation Variants Companion Dictionary lists the states of the
+20 standard amino acids as components of their own, such as `HIS_LFOH_DHD1`.
+A [component dictionary file](component-dictionary.md) gives them as variants
+of their amino acid, `HIS` with the variant `LFOH_DHD1`:
+
+| Code | State |
+| --- | --- |
+| `LL` | Within a chain |
+| `LSN3`, `LEO2`, `LEO2H` | At the N terminus (ammonium), at the C terminus (carboxylate, carboxylic acid) |
+| `LFOH`, `LFZW` | Free, as the uncharged acid and amine, or as the zwitterion |
+| `D` and an atom | Without that hydrogen: `DHD1` is the histidine with its hydrogen on `NE2` |
+| `RNH1` | Arginine's other resonance form |
+
+They are for programs that need a stated form. Readers do not choose among
+them, with or without the file: they derive the same states from the
+residue's hydrogens and bonds, starting from its template and the bundled
+library's variants, which take precedence. `LFOH_DHD1` is that library's
+`NE2-protonated` and `LFOH_DHE2` its `ND1-protonated`. Read back from their
+own atoms and hydrogens without charges, 160 of the 198 variants of the
+release of 2026-12-18 get the companion's charges and bonds. Of the others,
+
+- 30 are anions of alcohols, thiols, phenol, and indole. A model without
+  such a hydrogen usually leaves it out rather than states an anion, so
+  readers need a stated charge or a coordinated metal;
+- 6 are arginine's `RNH1`, which reads as the equivalent form with +1 on
+  `NH2`;
+- 2 are proline fragments cut out of a chain, `LL` and `LEO2`, whose nitrogen
+  has no neighbour before it and reads as a chain's first.
+
+Three things differ from the companion's own entries. It states linking atoms
+that lost their leaving group with -1 for the open valence; the variants have
+0. It draws the histidine with its hydrogen on `ND1` with separated charges;
+the variant has none. It marks no leaving atoms; the variants have those of
+their amino acid.
+
 Writers make the same choice for each residue they leave to its template,
 with the component library readers use (`components` of the write
 options). The mmCIF writer states the bonds of a residue that readers would
@@ -44,8 +91,8 @@ ties go to the template, then the variants in order.
 
 - A hydrogen beyond the template's first fills the place of a template heavy
   atom the residue lacks: `HO5'` of a 5' end without phosphate replaces `P`.
-  Any further hydrogen adds +1 on an atom with single bonds, or on a ring
-  nitrogen.
+  Any further hydrogen adds +1 on an atom with single bonds, or on a ring,
+  imine, or amidine nitrogen.
 - A hydrogen the model lacks deprotonates a strong acid: a carboxylic,
   phosphoric, phosphonic, or sulfonic acid, or a sulfate.
 - A cationic nitrogen with at least its neutral count of hydrogens is the
@@ -62,6 +109,12 @@ ties go to the template, then the variants in order.
   `O2A` -1 with `H2A`, takes the nearest allowed charge towards zero.
 - Changed charges and a chosen variant are reported
   (`ProtonationFromHydrogens`), with the atoms left charged.
+
+A residue whose hydrogens fit no candidate, as with one on a carbonyl
+oxygen, fails to read. A template of the caller's component dictionary does
+not apply to it instead, nor to a residue with more hydrogens on a carbon than
+the template leaves room for: it reads as it does without the dictionary, and
+is reported (`DictionaryHydrogensUnmatched`).
 
 Hydrogens with zero occupancy, in a residue whose heavy atoms have
 occupancy, are not read (`ZeroOccupancyHydrogens`). A source whose
@@ -230,7 +283,9 @@ atom, or one holding a metal, that nothing gives charges is reported
 The dictionary's charges (`components::DictionaryCharges`, from the
 dictionary's entries modified up to 2026-11-13) cover every component with
 a charged atom or one whose charge it states as unknown. They apply to a
-residue whose component neither the caller's library nor the bundle holds:
+residue whose component has no template in the caller's library, the bundle,
+or the caller's [component dictionary file](component-dictionary.md), whose
+template states the same charges with the bonds:
 
 - Atoms match by name and element. A residue with a heavy atom the entry
   does not name takes none of its charges, and is reported

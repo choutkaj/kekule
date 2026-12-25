@@ -3,7 +3,7 @@
 //! component templates, polymer and branch linkage, and, for residues nothing
 //! else covers, covalent radii.
 use crate::cif::{structure_error, MmcifBlock, MmcifCategory};
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, Format, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -13,12 +13,14 @@ use crate::algorithms::{
 };
 use crate::ccd::{
     Component, ComponentBond as TemplateBond, ComponentBondOrder as TemplateOrder,
-    ComponentLibrary, ComponentLinking, DictionaryCharges,
+    ComponentDictionary, ComponentLibrary, ComponentLinking, DictionaryCharges, LoadedTemplates,
+    ResidueTemplate,
 };
 use crate::io::localize_source_aromatic_bonds;
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use crate::topology::Topology;
 
 use crate::io::macromolecular as raw;
 
@@ -29,7 +31,7 @@ use inference::{
     template_bond, undeclared_link, BondedAtom, DonorBonds, Mismatch, PolymerPlace, PolymerSides,
     TemplateMatch,
 };
-pub(crate) use protonation::{AtomEvidence, Protonation, ResidueEvidence};
+pub(crate) use protonation::{overfull_atoms, AtomEvidence, Protonation, ResidueEvidence};
 
 /// The atoms of a nucleotide's 5' phosphate; a residue without them all is a
 /// 5'-hydroxyl terminus.
@@ -349,15 +351,15 @@ pub(crate) struct ConnectivityCatalog {
     /// The number of monomers of each chain's sequence, by chain ID, as PDB
     /// `SEQRES` records state it for chains whose residues they place.
     chain_lengths: BTreeMap<String, i32>,
-    components: Option<Arc<ComponentLibrary>>,
+    templates: LoadedTemplates,
     infer_bonds_from_distance: bool,
 }
 
 impl ConnectivityCatalog {
     /// A catalog of templates alone, for sources without block-level evidence.
-    pub(crate) fn new(options: &raw::ConnectivityOptions) -> Self {
+    pub(crate) fn new(options: &raw::ConnectivityOptions, templates: LoadedTemplates) -> Self {
         Self {
-            components: options.components().cloned(),
+            templates,
             infer_bonds_from_distance: options.infer_bonds_from_distance(),
             ..Self::default()
         }
@@ -366,8 +368,9 @@ impl ConnectivityCatalog {
     pub(crate) fn from_block(
         block: &MmcifBlock,
         options: &raw::ConnectivityOptions,
+        templates: LoadedTemplates,
     ) -> Result<Self, FormatError> {
-        let mut catalog = Self::new(options);
+        let mut catalog = Self::new(options, templates);
         if let Some(table) = block.category("_chem_comp_bond")? {
             let table = &table;
             for row in 0..table.row_count() {
@@ -503,23 +506,18 @@ impl ConnectivityCatalog {
         self
     }
 
-    /// The template of a component and its protonation variants: the caller's
-    /// library takes precedence over the bundled one.
+    /// The template of a component by its name, and its protonation variants
+    /// (see [`TemplateSources::named`]).
     fn template(&self, component_id: &str) -> Option<(&Component, Vec<&Component>)> {
-        dictionary_template(self.components.as_deref(), component_id)
+        self.templates.sources().named(component_id)
     }
 
-    /// The template a residue is read with (see [`reader_template`]).
-    fn residue_template(&self, residue: &ResidueAtoms) -> Option<ResidueTemplate<'_>> {
-        let atoms = residue
-            .sites
-            .iter()
-            .map(|site| (site.name.as_str(), site.element));
-        reader_template(
-            self.components.as_deref(),
-            &normalized(&residue.key.component_id),
-            atoms,
-        )
+    /// The template the caller's component dictionary has for a residue,
+    /// whether or not it applies to the residue's atoms.
+    fn dictionary_template(&self, residue: &ResidueAtoms) -> Option<&Component> {
+        self.templates
+            .sources()
+            .dictionary_template(&normalized(&residue.key.component_id))
     }
 
     /// Whether bonds no evidence states are inferred from distances.
@@ -592,17 +590,32 @@ impl ResidueAtoms {
     fn site(&self, atom: AtomId) -> Option<&ResidueSite> {
         self.sites.iter().find(|site| site.atom == atom)
     }
-}
 
-/// The template a residue is read with, its protonation variants, and the
-/// force field that names it, if it is not a dictionary template.
-pub(crate) struct ResidueTemplate<'c> {
-    pub(crate) component: &'c Component,
-    pub(crate) variants: Vec<&'c Component>,
-    pub(crate) force_field: Option<&'static str>,
-    /// Whether the residue's atoms [fit](Component::fits) the template. A
-    /// residue that fits none takes the bonds its records state.
-    pub(crate) fits: bool,
+    /// The heavy atom nearest to a hydrogen, within bonding distance.
+    fn nearest_heavy(&self, hydrogen: &ResidueSite) -> Option<&ResidueSite> {
+        let distance = |other: &ResidueSite| {
+            (other.point.x - hydrogen.point.x).powi(2)
+                + (other.point.y - hydrogen.point.y).powi(2)
+                + (other.point.z - hydrogen.point.z).powi(2)
+        };
+        self.sites
+            .iter()
+            .filter(|other| !is_hydrogen(other.element))
+            .filter(|other| {
+                within_bonding_distance(
+                    (hydrogen.element, hydrogen.point),
+                    (other.element, other.point),
+                )
+            })
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+    }
+
+    /// The name and element of each atom.
+    fn names(&self) -> impl Iterator<Item = (&str, Element)> + Clone {
+        self.sites
+            .iter()
+            .map(|site| (site.name.as_str(), site.element))
+    }
 }
 
 /// A residue whose bonds came from a template; `matched` maps template atom
@@ -906,47 +919,34 @@ pub(crate) fn reader_state<'c>(
     ReaderState::Chosen { state, disagrees }
 }
 
-/// The dictionary template of a component and its protonation variants:
-/// `library`, the caller's, takes precedence over the bundled one.
-pub(crate) fn dictionary_template<'l>(
-    library: Option<&'l ComponentLibrary>,
-    component_id: &str,
-) -> Option<(&'l Component, Vec<&'l Component>)> {
-    let library = match library {
-        Some(library) if library.get(component_id).is_some() => library,
-        _ => ComponentLibrary::bundled(),
-    };
-    let component = library.get(component_id)?;
-    Some((component, library.variants(component_id).collect()))
-}
-
-/// The template readers apply to a residue named `component_id` whose
-/// atoms, by name and element, are `atoms`: the caller's `library` template
-/// of that name, else the default one for its atoms (see
-/// [`ComponentLibrary::default_template`]).
-pub(crate) fn reader_template<'l, 'n>(
-    library: Option<&'l ComponentLibrary>,
-    component_id: &str,
-    atoms: impl IntoIterator<Item = (&'n str, Element)> + Clone,
-) -> Option<ResidueTemplate<'l>> {
-    if let Some((library, component)) =
-        library.and_then(|library| Some((library, library.get(component_id)?)))
-    {
-        return Some(ResidueTemplate {
-            component,
-            variants: library.variants(component_id).collect(),
-            force_field: None,
-            fits: component.fits(atoms),
-        });
-    }
-    let template = ComponentLibrary::default_template(component_id, atoms)?;
-    Some(ResidueTemplate {
-        component: template.component,
-        variants: template.library.variants(component_id).collect(),
-        force_field: template.force_field,
-        fits: template.fits,
+/// The templates a reader with `options` consults for the components `ids`.
+pub(super) fn load_templates<'n>(
+    options: &raw::ConnectivityOptions,
+    ids: impl IntoIterator<Item = &'n str>,
+) -> Result<LoadedTemplates, FormatError> {
+    LoadedTemplates::load(options.components(), options.dictionary(), ids).map_err(|error| {
+        structure_error(error.kind(), None, UNREADABLE_DICTIONARY).with_source(error)
     })
 }
+
+/// The templates readers of a written `topology` consult for its residues,
+/// given the caller's library and component dictionary.
+pub(crate) fn writer_templates(
+    format: Format,
+    topology: &Topology,
+    components: Option<&Arc<ComponentLibrary>>,
+    dictionary: Option<&Arc<ComponentDictionary>>,
+) -> Result<LoadedTemplates, FormatError> {
+    let ids = topology
+        .residues()
+        .flat_map(|residue| [Some(residue.name()), residue.label_comp_id()])
+        .flatten();
+    LoadedTemplates::load(components, dictionary, ids).map_err(|error| {
+        FormatError::write(format, error.kind(), UNREADABLE_DICTIONARY).with_source(error)
+    })
+}
+
+const UNREADABLE_DICTIONARY: &str = "The component dictionary cannot be read.";
 
 /// The atoms that link a polymer residue of `linking` to the residues
 /// before and after it: a peptide's `N` and `C`, a nucleotide's `P` and
@@ -1116,8 +1116,11 @@ impl<'r> Resolver<'r, '_> {
             raw::poll(self.cancellation)?;
             let listed = listed_in.remove(&residue.key).unwrap_or_default();
             let component_id = normalized(&residue.key.component_id);
-            let template = self.catalog.residue_template(residue);
+            let template = self.residue_template(residue);
             let force_field = template.as_ref().and_then(|template| template.force_field);
+            if template.is_none() {
+                self.report_dictionary_mismatch(residue);
+            }
             let templated_before = templated.len();
             let hydrogens = || {
                 residue
@@ -1566,6 +1569,64 @@ impl<'r> Resolver<'r, '_> {
         Ok(())
     }
 
+    /// The template a residue is read with (see
+    /// [`TemplateSources::for_residue`]).
+    fn residue_template(&self, residue: &ResidueAtoms) -> Option<ResidueTemplate<'r>> {
+        let catalog: &'r ConnectivityCatalog = self.catalog;
+        catalog.templates.sources().for_residue(
+            &normalized(&residue.key.component_id),
+            residue.names(),
+            |component| overfull_atoms(component, &self.placed_hydrogens(residue)).is_empty(),
+        )
+    }
+
+    /// Whether `component` is the template of the caller's component
+    /// dictionary.
+    fn is_dictionary_template(&self, component: &Component) -> bool {
+        self.catalog
+            .templates
+            .sources()
+            .dictionary_template(&normalized(component.id()))
+            .is_some_and(|template| std::ptr::eq(template, component))
+    }
+
+    /// Reports the atoms that keep a residue without a template from the one
+    /// the caller's component dictionary has for its component, if any.
+    fn report_dictionary_mismatch(&mut self, residue: &ResidueAtoms) {
+        let Some(component) = self.catalog.dictionary_template(residue) else {
+            return;
+        };
+        if component.fits(residue.names()) {
+            let atoms = overfull_atoms(component, &self.placed_hydrogens(residue))
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            self.issues
+                .push(raw::StructureInterpretIssue::DictionaryHydrogensUnmatched {
+                    residue: residue.key.id(self.model_id),
+                    component_id: residue.key.component_id.clone(),
+                    atoms,
+                });
+            return;
+        }
+        let mut matched = BTreeSet::new();
+        let atoms = residue
+            .sites
+            .iter()
+            .filter(|site| match component.atom(&site.name) {
+                Some((index, atom)) => atom.element() != site.element || !matched.insert(index),
+                None => !is_hydrogen(site.element),
+            })
+            .map(|site| site.name.clone())
+            .collect();
+        self.issues
+            .push(raw::StructureInterpretIssue::DictionaryAtomsUnmatched {
+                residue: residue.key.id(self.model_id),
+                component_id: residue.key.component_id.clone(),
+                atoms,
+            });
+    }
+
     /// The charges the complete Chemical Component Dictionary gives a
     /// residue of a component without a template ([`DictionaryCharges`]),
     /// by atom: atoms it charges, with `None` where it states the charge as
@@ -1581,7 +1642,13 @@ impl<'r> Resolver<'r, '_> {
         residue: &ResidueAtoms,
         id: &raw::SourceResidueId,
     ) -> Result<DictionaryResidueCharges, FormatError> {
-        if self.catalog.residue_template(residue).is_some() {
+        // A mismatch with the caller's dictionary is reported by now.
+        if self.residue_template(residue).is_some()
+            || self
+                .catalog
+                .dictionary_template(residue)
+                .is_some_and(|component| !component.fits(residue.names()))
+        {
             return Ok((None, Vec::new()));
         }
         let Some(entry) = DictionaryCharges::get(&residue.key.component_id) else {
@@ -2182,7 +2249,7 @@ impl<'r> Resolver<'r, '_> {
                 Some(kind) if is_nucleic_acid(kind) => Some(PolymerLink::Nucleotide),
                 Some(_) => None,
                 None => undeclared_link(
-                    self.catalog.components.as_deref(),
+                    self.catalog.templates.sources(),
                     [&left.key.component_id, &right.key.component_id],
                 ),
             };
@@ -2320,23 +2387,7 @@ impl<'r> Resolver<'r, '_> {
                 )?;
                 continue;
             }
-            let distance = |other: &ResidueSite| {
-                (other.point.x - site.point.x).powi(2)
-                    + (other.point.y - site.point.y).powi(2)
-                    + (other.point.z - site.point.z).powi(2)
-            };
-            let nearest = residue
-                .sites
-                .iter()
-                .filter(|other| !is_hydrogen(other.element))
-                .filter(|other| {
-                    within_bonding_distance(
-                        (site.element, site.point),
-                        (other.element, other.point),
-                    )
-                })
-                .min_by(|a, b| distance(a).total_cmp(&distance(b)));
-            let Some(heavy) = nearest else {
+            let Some(heavy) = residue.nearest_heavy(site) else {
                 continue;
             };
             self.add_bond(
@@ -2463,6 +2514,11 @@ impl<'r> Resolver<'r, '_> {
                 }
                 return self.assign_implied_charges(residue);
             }
+            // A dictionary template never makes a residue unreadable.
+            ReaderState::Unfit if self.is_dictionary_template(component) => {
+                self.report_disagreement(templated);
+                return self.assign_implied_charges(residue);
+            }
             ReaderState::Unfit => {
                 return Err(structure_error(
                         DiagnosticKind::Inconsistent,
@@ -2499,6 +2555,7 @@ impl<'r> Resolver<'r, '_> {
         };
         let residue_id = templated.key.id(self.model_id);
         let component_id = component.id().to_owned();
+        let mut from_links = Vec::new();
         let (mut from_hydrogens, mut missing, mut coordinated, mut unknown, mut resonance) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for state in &chosen.atoms {
@@ -2539,6 +2596,9 @@ impl<'r> Resolver<'r, '_> {
             if state.from_hydrogens != 0 && state.charge != 0 {
                 from_hydrogens.push((site.name.clone(), state.charge));
             }
+            if state.from_links != 0 && state.stated.is_none() {
+                from_links.push((site.name.clone(), state.charge));
+            }
             if state.missing > 0 {
                 missing.push(site.name.clone());
             }
@@ -2560,6 +2620,20 @@ impl<'r> Resolver<'r, '_> {
                     component_id: component_id.clone(),
                     variant: candidate.variant().map(str::to_owned),
                     charged_atoms: from_hydrogens,
+                });
+        }
+        let opened_bonds = chosen
+            .opened
+            .iter()
+            .map(|pair| pair.map(|index| candidate.atoms()[index].name().to_owned()))
+            .collect::<Vec<_>>();
+        if !from_links.is_empty() || !opened_bonds.is_empty() {
+            self.issues
+                .push(raw::StructureInterpretIssue::LinksExceedTemplate {
+                    residue: residue_id.clone(),
+                    component_id: component_id.clone(),
+                    charged_atoms: from_links,
+                    opened_bonds,
                 });
         }
         if chosen.assumed {
@@ -2736,23 +2810,52 @@ impl<'r> Resolver<'r, '_> {
             .map(|(_, bond)| {
                 let neighbor = bond.other_atom(site.atom);
                 let inside = residue.site(neighbor);
-                let hydrogen = inside.filter(|site| is_hydrogen(site.element)).map(|site| {
-                    let deuterium = self
-                        .graph
-                        .atom(neighbor)
-                        .and_then(|atom| atom.isotope)
-                        .is_some_and(|isotope| isotope.get() == 2);
-                    (
-                        deuterium,
-                        site.occupancy,
-                        site.alternate_location.as_deref(),
-                        Some(site.point),
-                    )
-                });
+                let hydrogen = inside
+                    .filter(|site| is_hydrogen(site.element))
+                    .map(|site| self.hydrogen_site(site));
                 BondedAtom::new(inside.is_some(), bond.order(), hydrogen)
             });
         let coordination = self.coordination.get(&site.atom).copied().unwrap_or(0);
         Ok(atom_evidence(bonded, coordination, site.stated_charge))
+    }
+
+    /// The hydrogens of each heavy atom of a residue, by name: those nearest
+    /// to it within bonding distance.
+    fn placed_hydrogens<'s>(&self, residue: &'s ResidueAtoms) -> BTreeMap<&'s str, usize> {
+        let mut placed = residue
+            .sites
+            .iter()
+            .filter(|site| !is_hydrogen(site.element))
+            .map(|site| (site.name.as_str(), Vec::new()))
+            .collect::<BTreeMap<_, _>>();
+        for site in residue
+            .sites
+            .iter()
+            .filter(|site| is_hydrogen(site.element))
+        {
+            if let Some(heavy) = residue.nearest_heavy(site) {
+                let hydrogens = placed.get_mut(heavy.name.as_str()).expect("a heavy atom");
+                hydrogens.push(self.hydrogen_site(site));
+            }
+        }
+        placed
+            .into_iter()
+            .map(|(name, hydrogens)| (name, hydrogen_sites(hydrogens)))
+            .collect()
+    }
+
+    fn hydrogen_site<'s>(&self, site: &'s ResidueSite) -> HydrogenSite<'s> {
+        let deuterium = self
+            .graph
+            .atom(site.atom)
+            .and_then(|atom| atom.isotope)
+            .is_some_and(|isotope| isotope.get() == 2);
+        (
+            deuterium,
+            site.occupancy,
+            site.alternate_location.as_deref(),
+            Some(site.point),
+        )
     }
 
     /// The hydrogens bonded to an atom.

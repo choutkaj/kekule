@@ -2597,3 +2597,38 @@ fn aromatic_bond_tables_read_every_protonation_state_as_explicit_orders_do() {
     // HIS and its two neutral tautomers at least.
     assert!(states >= 3, "{states}");
 }
+
+#[test]
+fn an_amidine_with_one_hydrogen_more_is_the_cation() {
+    // Arginine as a component of the caller's library in its neutral form,
+    // the imine `CZ=NH2` with one hydrogen, read from the guanidinium.
+    let path = format!("{}/data/components/ARG.cif", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(path)
+        .unwrap()
+        .replace("ARG NH2  NH2  N 1 1", "ARG NH2  NH2  N 0 1")
+        .lines()
+        .filter(|line| !line.contains("HH22"))
+        .map(|line| format!("{line}\n"))
+        .collect::<String>()
+        .replace("data_ARG", "data_XRG")
+        .replace("ARG ", "XRG ");
+    let library = kekule::components::ComponentLibrary::from_mmcif(
+        &mmcif::parse_str(&text, Default::default()).unwrap(),
+    )
+    .unwrap();
+    let mut rows = sites("ARG");
+    for row in &mut rows {
+        row.component = "XRG".to_owned();
+    }
+    let options = kekule::macromolecular::StructureInterpretOptions::default().with_connectivity(
+        kekule::macromolecular::ConnectivityOptions::default()
+            .with_components(Some(std::sync::Arc::new(library))),
+    );
+    let result = mmcif::parse_str(&block(&rows, ""), Default::default())
+        .unwrap()
+        .interpret(options)
+        .unwrap();
+    assert_eq!(charges(&result), charged(&[("A", "NH2", 1)]));
+    assert_eq!(hydrogens(&result, "A", "NH2"), 2);
+    assert!(result.into_structure().perceive().is_ok());
+}
