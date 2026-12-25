@@ -145,6 +145,14 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
             bonds: 6,
             neutral_centres: Vec::new(),
         },
+        Issue::ResidueBondOrdersPerceived {
+            residue: residue(401),
+            component_id: "LIG".into(),
+            multiple_bonds: 7,
+            charged_atoms: vec![("N1".into(), 1), ("O2".into(), -1)],
+            unresolved_atoms: vec!["C9".into()],
+            alternatives: 1,
+        },
         Issue::BondNotInTemplate {
             residue: residue(301),
             component_id: "SO4".into(),
@@ -420,7 +428,7 @@ fn every_issue() -> Vec<StructureInterpretIssue> {
 }
 
 /// Every issue kind, in declaration order.
-const ISSUE_KINDS: [&str; 58] = [
+const ISSUE_KINDS: [&str; 59] = [
     "EntityTypeInferred",
     "ChainIdentifierMissing",
     "AtomNamesRepeated",
@@ -443,6 +451,7 @@ const ISSUE_KINDS: [&str; 58] = [
     "ForceFieldTemplate",
     "ResidueBondsInferred",
     "ResidueBondOrdersUnstated",
+    "ResidueBondOrdersPerceived",
     "ResidueFitsNoTemplate",
     "StatedOrdersDisagreeWithHydrogens",
     "BondNotInTemplate",
@@ -510,6 +519,7 @@ fn issue_kind(issue: &StructureInterpretIssue) -> &'static str {
         Issue::ForceFieldTemplate { .. } => "ForceFieldTemplate",
         Issue::ResidueBondsInferred { .. } => "ResidueBondsInferred",
         Issue::ResidueBondOrdersUnstated { .. } => "ResidueBondOrdersUnstated",
+        Issue::ResidueBondOrdersPerceived { .. } => "ResidueBondOrdersPerceived",
         Issue::ResidueFitsNoTemplate { .. } => "ResidueFitsNoTemplate",
         Issue::StatedOrdersDisagreeWithHydrogens { .. } => "StatedOrdersDisagreeWithHydrogens",
         Issue::BondNotInTemplate { .. } => "BondNotInTemplate",

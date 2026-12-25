@@ -119,6 +119,7 @@ mod named_enum;
 
 mod algorithms;
 pub mod alignment;
+pub mod bond_orders;
 pub mod build;
 mod ccd;
 pub mod charges;

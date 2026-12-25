@@ -1,0 +1,296 @@
+//! Bond orders of mmCIF and PDB residues without a template, perceived from
+//! their coordinates when the caller asks for it.
+use kekule::macromolecular::{
+    ConnectivityOptions, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
+    StructureInterpretOptions, StructureInterpretation,
+};
+use kekule::mmcif;
+use kekule::molecule::BondOrder;
+
+use crate::support::{self, read_smiles, CoordinateCase};
+
+/// A minimal block of `HETATM` records, after the categories in `extra`.
+/// Each row is `element name component asym x y z`.
+fn block(rows: &[String], extra: &str) -> String {
+    let mut text = format!(
+        "data_test\n{extra}loop_\n_atom_site.group_PDB\n_atom_site.id\n\
+         _atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
+         _atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n\
+         _atom_site.Cartn_y\n_atom_site.Cartn_z\n"
+    );
+    for (index, row) in rows.iter().enumerate() {
+        let mut fields = row.split(' ');
+        let mut field = || fields.next().unwrap();
+        let (element, name, component, asym) = (field(), field(), field(), field());
+        let rest = fields.collect::<Vec<_>>().join(" ");
+        text.push_str(&format!(
+            "HETATM {} {element} {name} {component} {asym} 1 {rest}\n",
+            index + 1
+        ));
+    }
+    text
+}
+
+/// The atoms of a fixture molecule as rows of [`block`], named by element
+/// and place, in residue `component` of chain `asym`.
+fn rows(case: &CoordinateCase, hydrogens: bool, component: &str, asym: &str) -> Vec<String> {
+    case.atoms
+        .iter()
+        .enumerate()
+        .filter(|(_, (element, _))| hydrogens || element != "H")
+        .map(|(index, (element, [x, y, z]))| {
+            format!(
+                "{element} {element}{} {component} {asym} {x:.3} {y:.3} {z:.3}",
+                index + 1
+            )
+        })
+        .collect()
+}
+
+fn perceiving() -> StructureInterpretOptions {
+    StructureInterpretOptions::default()
+        .with_connectivity(ConnectivityOptions::default().with_perceive_bond_orders(true))
+}
+
+fn interpret(text: &str, options: StructureInterpretOptions) -> StructureInterpretation {
+    mmcif::parse_str(text, Default::default())
+        .unwrap()
+        .interpret(options)
+        .unwrap()
+}
+
+/// The canonical SMILES of the molecules, sorted and joined by dots.
+fn molecules(result: &StructureInterpretation) -> String {
+    let mut parts = result
+        .topology()
+        .instances()
+        .map(|instance| support::stated_hydrogen_smiles(instance.molecule()))
+        .collect::<Vec<_>>();
+    parts.sort();
+    parts.join(".")
+}
+
+fn canonical(source: &str) -> String {
+    support::stated_hydrogen_smiles(&read_smiles(source).unwrap())
+}
+
+fn perceived(result: &StructureInterpretation) -> Vec<&StructureInterpretIssue> {
+    result
+        .report()
+        .issues()
+        .iter()
+        .filter(|issue| {
+            matches!(
+                issue,
+                StructureInterpretIssue::ResidueBondOrdersPerceived { .. }
+            )
+        })
+        .collect()
+}
+
+fn residue(asym: &str) -> SourceResidueId {
+    SourceResidueId::from_parts("1", asym, SourceResiduePosition::Label(1), None)
+}
+
+#[test]
+fn residues_without_a_template_keep_single_bonds_unless_perception_is_asked_for() {
+    let aspirin = support::coordinate_case("aspirin");
+    let text = block(&rows(&aspirin, false, "LIG", "A"), "");
+
+    let unperceived = interpret(&text, Default::default());
+    assert!(perceived(&unperceived).is_empty());
+    let single = |result: &StructureInterpretation| {
+        result
+            .topology()
+            .instances()
+            .flat_map(|instance| instance.molecule().bonds())
+            .filter(|(_, bond)| bond.order() == BondOrder::Single)
+            .count()
+    };
+    assert_eq!(single(&unperceived), 13);
+
+    let result = interpret(&text, perceiving());
+    assert_eq!(molecules(&result), canonical(&aspirin.drawn));
+    assert_eq!(single(&result), 8);
+    // The issue follows the one that reports the residue's unknown orders.
+    let issues = result.report().issues();
+    let place = issues
+        .iter()
+        .position(|issue| matches!(issue, StructureInterpretIssue::ResidueBondsInferred { .. }))
+        .unwrap();
+    let StructureInterpretIssue::ResidueBondOrdersPerceived {
+        residue: perceived_residue,
+        component_id,
+        multiple_bonds,
+        charged_atoms,
+        unresolved_atoms,
+        alternatives,
+    } = &issues[place + 1]
+    else {
+        panic!("{:?}", issues[place + 1]);
+    };
+    assert_eq!(perceived_residue, &residue("A"));
+    assert_eq!(component_id, "LIG");
+    assert_eq!(*multiple_bonds, 5);
+    assert!(charged_atoms.is_empty());
+    assert!(unresolved_atoms.is_empty());
+    let text = issues[place + 1].to_string();
+    let expected = "Residue 1 of chain \"A\" in model \"1\" (component \"LIG\") takes its bond \
+                    orders from its coordinates: 5 multiple bonds.";
+    assert!(text.starts_with(expected), "{text}");
+    assert_eq!(text.len() > expected.len(), *alternatives > 0);
+}
+
+#[test]
+fn explicit_hydrogens_decide_charges() {
+    let acetate = support::coordinate_case("acetate");
+    let result = interpret(&block(&rows(&acetate, true, "LIG", "A"), ""), perceiving());
+    assert_eq!(molecules(&result), canonical("CC(=O)[O-]"));
+    let [StructureInterpretIssue::ResidueBondOrdersPerceived {
+        multiple_bonds,
+        charged_atoms,
+        ..
+    }] = perceived(&result)[..]
+    else {
+        panic!("{:?}", perceived(&result));
+    };
+    assert_eq!(*multiple_bonds, 1);
+    assert_eq!(charged_atoms.len(), 1);
+    assert_eq!(charged_atoms[0].1, -1);
+    assert!(charged_atoms[0].0.starts_with('O'));
+
+    // Without them the group is the neutral acid.
+    let result = interpret(&block(&rows(&acetate, false, "LIG", "A"), ""), perceiving());
+    assert_eq!(molecules(&result), canonical("CC(=O)O"));
+}
+
+#[test]
+fn residues_with_a_template_are_left_alone() {
+    // A water and an alanine beside the ligand.
+    let mut all = rows(&support::coordinate_case("acetone"), false, "LIG", "A");
+    all.push("O O HOH B 20.000 0.000 0.000".to_owned());
+    all.extend(
+        [
+            "N N ALA C 30.000 0.000 0.000",
+            "C CA ALA C 31.458 0.000 0.000",
+            "C C ALA C 32.009 1.420 0.000",
+            "O O ALA C 31.250 2.390 0.000",
+            "C CB ALA C 31.990 -0.770 -1.210",
+        ]
+        .map(str::to_owned),
+    );
+    let text = block(&all, "");
+    let result = interpret(&text, perceiving());
+    let issues = perceived(&result);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(matches!(
+        issues[0],
+        StructureInterpretIssue::ResidueBondOrdersPerceived { component_id, .. }
+            if component_id == "LIG"
+    ));
+    // The other residues read as they do without the option: the ligand is
+    // the molecule of four atoms.
+    let unperceived = interpret(&text, Default::default());
+    let others = |result: &StructureInterpretation| {
+        result
+            .topology()
+            .instances()
+            .map(|instance| instance.molecule().clone())
+            .filter(|molecule| molecule.atom_count() != 4)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(others(&result), others(&unperceived));
+    assert_eq!(others(&result).len(), 2);
+    let ligand = result
+        .topology()
+        .instances()
+        .map(|instance| instance.molecule())
+        .find(|molecule| molecule.atom_count() == 4)
+        .unwrap();
+    assert_eq!(
+        support::stated_hydrogen_smiles(ligand),
+        canonical("CC(C)=O")
+    );
+}
+
+#[test]
+fn bonds_to_other_residues_keep_their_order_and_count_as_valence() {
+    // N-methylacetamide as two residues that a covalent link joins: an
+    // acetyl and a methylamine.
+    let amide = support::coordinate_case("n_methylacetamide");
+    let heavy = amide
+        .atoms
+        .iter()
+        .filter(|(element, _)| element != "H")
+        .collect::<Vec<_>>();
+    // Atom order of the SMILES `CNC(C)=O`.
+    let names = [
+        ("C", "C1", "NMX", "B"),
+        ("N", "N1", "NMX", "B"),
+        ("C", "C2", "ACX", "A"),
+        ("C", "C3", "ACX", "A"),
+        ("O", "O1", "ACX", "A"),
+    ];
+    let all = heavy
+        .iter()
+        .zip(names)
+        .map(
+            |((element, [x, y, z]), (expected, name, component, asym))| {
+                assert_eq!(element, expected);
+                format!("{element} {name} {component} {asym} {x:.3} {y:.3} {z:.3}")
+            },
+        )
+        .collect::<Vec<_>>();
+    let link = "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n\
+                _struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_comp_id\n\
+                _struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n\
+                _struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_comp_id\n\
+                _struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\n\
+                covale1 covale A ACX C2 1 B NMX N1 1\n";
+    let result = interpret(&block(&all, link), perceiving());
+    assert_eq!(molecules(&result), canonical("CNC(C)=O"));
+    let issues = perceived(&result);
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    let multiple = issues
+        .iter()
+        .map(|issue| match issue {
+            StructureInterpretIssue::ResidueBondOrdersPerceived {
+                component_id,
+                multiple_bonds,
+                unresolved_atoms,
+                ..
+            } => {
+                assert!(unresolved_atoms.is_empty());
+                (component_id.as_str(), *multiple_bonds)
+            }
+            _ => unreachable!(),
+        })
+        .collect::<Vec<_>>();
+    assert!(multiple.contains(&("ACX", 1)));
+    assert!(multiple.contains(&("NMX", 0)));
+}
+
+#[test]
+fn a_residue_reads_as_the_same_atoms_do_alone() {
+    // Every functional group of the fixture, as a residue without a
+    // template: the charges that residues take from their bonds do not
+    // disturb the perceived ones.
+    let mut wrong = Vec::new();
+    let cases = support::coordinate_cases()
+        .into_iter()
+        .filter(|case| case.atoms.len() <= 40);
+    for case in cases {
+        for (hydrogens, expected) in [(true, &case.drawn), (false, &case.heavy)] {
+            let text = block(&rows(&case, hydrogens, "LIG", "A"), "");
+            let found = molecules(&interpret(&text, perceiving()));
+            let expected = canonical(expected);
+            if found != expected {
+                wrong.push(format!(
+                    "{} (hydrogens: {hydrogens}): {found}, not {expected}",
+                    case.name
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

@@ -1,0 +1,9 @@
+schema_version = 1
+
+[[fixture]]
+path = "functional_groups.xyz"
+source = "Coordinates embedded (ETKDG, seed 20261225) and optimized (MMFF94, else UFF) by RDKit 2026.03.3 from the SMILES on each comment line, with all hydrogens; carbon dioxide, which neither force field has atom types for, is placed at its experimental bond length of 1.162 angstrom"
+retrieved = "2026-12-25"
+preprocessing = "One XYZ frame per molecule; the comment line holds a name, the SMILES the frame was built from, and the SMILES expected when its hydrogens are left out, separated by tabs"
+reference = "The SMILES of each comment line: the molecule as drawn, and its neutral form where the frame is an ion that only its hydrogens distinguish"
+purpose = "Focused regressions of bond order perception over functional groups; not a scientific benchmark"

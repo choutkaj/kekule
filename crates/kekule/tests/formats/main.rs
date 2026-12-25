@@ -35,6 +35,7 @@ mod native_versions;
 mod pdb;
 mod pdb_conventions;
 mod pdb_write;
+mod perceived_bond_orders;
 mod protonation;
 mod residue_charges;
 mod residue_links;

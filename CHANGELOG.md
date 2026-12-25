@@ -23,6 +23,27 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `bond_orders` reads bond orders, formal charges and hydrogen counts from
+  coordinates, with hydrogens present, partly present or absent.
+  `infer_bond_orders` returns a `BondOrderAssignment` without changing the
+  molecule; `assign_bond_orders` applies it to a `MoleculeEditor` and
+  `assign_structure_bond_orders` to listed atoms of a `StructureEditor`,
+  leaving bonds to other atoms as they are. The assignment gives each atom's
+  charge and hydrogen count and each bond's order with the geometry behind
+  them, the alternatives that fit nearly as well (`BondOrderAlternative`,
+  within `BondOrderOptions::ambiguity_margin`), and the atoms it could give
+  no valence (`BondOrderIssue`); it assigns no radical and keeps metal
+  coordination as coordination. `BondOrderOptions` states which hydrogens
+  are atoms (`HydrogenCompleteness`, detected by default), an optional total
+  charge, and a bound on the search. Interpretation uses it only on request,
+  so defaults are unchanged: `XyzInterpretOptions::with_bond_orders` assigns
+  a frame (`XyzInterpretationReport::bond_orders`, and the issues
+  `BondOrdersAndChargesPerceived`, `BondOrderPerception` and
+  `BondOrdersAmbiguous`), and `ConnectivityOptions::with_perceive_bond_orders`
+  assigns each mmCIF or PDB residue whose bond orders nothing states
+  (`StructureInterpretIssue::ResidueBondOrdersPerceived`).
+  [Bond order perception](docs/bond-order-perception.md) describes the
+  method and its accuracy over the wwPDB Chemical Component Dictionary.
 - `Graph::cumulated_chain`, so also `Molecule::cumulated_chain`, gives the
   maximal chain of cumulated double bonds through a double bond as a
   `stereo::CumulatedChain`: its `atoms` and `bonds` in order, its `ends`, and

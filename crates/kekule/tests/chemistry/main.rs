@@ -5,6 +5,7 @@
 mod support;
 
 mod aromaticity;
+mod bond_orders;
 mod cip;
 mod coordinate_stereo;
 mod cumulated_chains;

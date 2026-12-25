@@ -196,6 +196,23 @@ Detached perception is checked against graph references and dimensions before
 installation, and installation never repairs or rewrites represented chemistry.
 Default perception does not add atoms, materialize stereo, or assign CIP.
 
+Bond orders, formal charges and hydrogen counts are represented chemistry, so
+a source that states none of them (XYZ, or an mmCIF or PDB residue without a
+template) gives single bonds and says so. `bond_orders` reads them from
+coordinates, as an explicit operation that is an inference and reports as
+one. `infer_bond_orders` returns a typed assignment without changing the
+molecule; `assign_bond_orders` and `assign_structure_bond_orders` apply it to
+a molecule draft or to listed atoms of a structure draft, transactionally.
+The assignment gives, for every atom and bond it covers, the charge, hydrogen
+count and order with the geometry they were read from, the other assignments
+that fit nearly as well, and the atoms it could give no valence; it assigns
+no radical, and leaves bonds to metals, dative bonds and bonds to atoms out
+of scope as they are. Interpretation uses it only where an option asks
+(`XyzInterpretOptions::with_bond_orders`,
+`ConnectivityOptions::with_perceive_bond_orders`) and reports what it read;
+[bond order perception](docs/bond-order-perception.md) gives the method and
+its measured accuracy.
+
 Explicit hydrogens are separate graph atoms. Implicit hydrogens are all
 attached hydrogens represented without graph atoms; total counts also include
 explicit hydrogen neighbors. An atom's implicit count is either fixed or wholly
@@ -980,7 +997,7 @@ this pipeline, and `kekule::traj` streams its coordinates against a topology.
 | CIF data block | One structure, or compatible coordinate models as a structure set |
 | PDB entry | One structure, or compatible coordinate models as a structure set |
 | Chemical component entry | One structure of one residue at its ideal or model coordinates |
-| XYZ file | One frame as a structure, or frames of the same atoms and inferred bonds as a structure set |
+| XYZ file | One frame as a structure, or frames of the same atoms and inferred bonds as a structure set; bond orders and charges read from one frame's coordinates on request |
 
 A standalone Molfile keeps SDF data items after `M  END`, as sources such as
 ChEMBL append them, as document metadata like its header; any other text
@@ -1034,7 +1051,12 @@ they bond each of its heavy atoms, and is reported; otherwise it fails to
 read. Records that state no order, such as PDB `LINK` records
 and `CONECT` records in a bonded group that lists no bond twice, give
 single bonds. A residue without a template that takes its bonds from them
-is reported; such a bond between residues is not. A standard polymer link
+is reported; such a bond between residues is not. When
+`ConnectivityOptions::perceive_bond_orders` asks, a residue whose bond orders
+nothing states has them read from its coordinates (`bond_orders`), with its
+charges and hydrogen counts, and is reported again
+(`ResidueBondOrdersPerceived`); bonds to other residues and to metals keep
+their order. A standard polymer link
 is made unless a record bonds one of its atoms to another residue, and a
 missing linking atom is reported when both residues have linking atoms and
 no bond joins them. A covalent link to another residue takes the place of as many of an atom's
@@ -1242,7 +1264,7 @@ The public modules of `kekule`, by domain:
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
-| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges` |
+| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
@@ -1256,9 +1278,9 @@ only layers below its own. From the bottom:
 2. `molecule`, then what is derived from one molecule: `algorithms`, `query`,
    `perception`, `hydrogens`, `descriptors`; then `topology`.
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
-4. `sequence` and `structure`, then what analyzes them: `stereo` (which infers
-   from coordinates), `alignment`, `statistics`, `clustering`, `charges`,
-   `dssp`, `interactions`, `select`.
+4. `sequence` and `structure`, then what analyzes them: `stereo` and
+   `bond_orders` (which infer from coordinates), `alignment`, `statistics`,
+   `clustering`, `charges`, `dssp`, `interactions`, `select`.
 5. `io`, and above it the format modules, `build`, `traj` and `prelude`.
 
 The `module_layers` test holds the exact list and names the file and line of a
