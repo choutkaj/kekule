@@ -11,6 +11,7 @@ use kekule::perception::hybridization::Hybridization;
 use kekule::topology::MoleculeDefinitionId;
 
 use crate::atom_types::{lookup, nearest, AtomicParameters, ANGSTROM, KCAL};
+use crate::coordination::{geometry, Geometry};
 use crate::error::{UffError, UntypedAtom};
 use crate::preparation::Prepared;
 use crate::typing::{digit, AtomChemistry};
@@ -64,8 +65,8 @@ pub(crate) struct Inversion {
 }
 
 /// Everything about one definition that does not depend on coordinates.
-/// Angles at five-coordinate trigonal-bipyramidal centers do; they are built
-/// per instance from [`Self::bipyramids`].
+/// Angles at centers with opposite neighbors do; they are built per instance
+/// from [`Self::bipyramids`] and [`Self::oriented`].
 #[derive(Debug)]
 pub(crate) struct DefinitionTerms {
     pub(crate) types: Vec<&'static AtomicParameters>,
@@ -74,7 +75,10 @@ pub(crate) struct DefinitionTerms {
     pub(crate) approximated: Vec<AtomId>,
     pub(crate) bonds: Vec<Bond>,
     pub(crate) angles: Vec<Angle>,
+    /// Five-coordinate trigonal bipyramids, as RDKit treats them.
     pub(crate) bipyramids: Vec<AtomId>,
+    /// Centers of [`Geometry::Opposite`], with their number of opposite pairs.
+    pub(crate) oriented: Vec<(AtomId, usize)>,
     pub(crate) torsions: Vec<Torsion>,
     pub(crate) inversions: Vec<Inversion>,
     pub(crate) excluded: Vec<[AtomId; 2]>,
@@ -152,6 +156,7 @@ impl DefinitionTerms {
             bonds: Vec::new(),
             angles: Vec::new(),
             bipyramids: Vec::new(),
+            oriented: Vec::new(),
             torsions: Vec::new(),
             inversions: Vec::new(),
             excluded: Vec::new(),
@@ -228,6 +233,22 @@ impl DefinitionTerms {
                 continue;
             }
             let center = hybridization[j.index()];
+            match geometry(&self.molecule, j, center, self.types[j.index()]) {
+                Some(Geometry::Uniform(theta0)) => {
+                    for (n, &i) in neighbors.iter().enumerate() {
+                        for &k in &neighbors[n + 1..] {
+                            let angle = self.natural_angle([i, j, k], theta0);
+                            self.angles.push(angle);
+                        }
+                    }
+                    continue;
+                }
+                Some(Geometry::Opposite(pairs)) => {
+                    self.oriented.push((j, pairs));
+                    continue;
+                }
+                None => {}
+            }
             if center == Hybridization::Sp3d && neighbors.len() == 5 {
                 self.bipyramids.push(j);
                 continue;
@@ -261,7 +282,7 @@ impl DefinitionTerms {
                         Hybridization::Sp3d2 => Some(4),
                         _ => None,
                     };
-                    let theta0 = theta0.map(|degrees: f64| degrees / 180.0 * std::f64::consts::PI);
+                    let theta0 = theta0.map(radians);
                     self.angles.push(self.angle([i, j, k], periodicity, theta0));
                 }
             }
@@ -337,6 +358,68 @@ impl DefinitionTerms {
         for axial in ax {
             for &equatorial in &eq {
                 angles.push(self.angle([axial, center, equatorial], None, None));
+            }
+        }
+        angles
+    }
+
+    /// An angle term whose only minimum is `theta0` degrees.
+    fn natural_angle(&self, atoms: [AtomId; 3], theta0: f64) -> Angle {
+        let periodicity = (theta0 == 180.0).then_some(1);
+        self.angle(atoms, periodicity, Some(radians(theta0)))
+    }
+
+    /// The angles of a center of [`Geometry::Opposite`], for bonds along
+    /// `direction`.
+    ///
+    /// Opposite neighbors are the pairs most nearly opposite in the
+    /// coordinates, in sum. Where these do not decide, as when all atoms
+    /// coincide, the more electronegative neighbors are opposite, and
+    /// otherwise the first choice stands.
+    pub(crate) fn oriented_angles(
+        &self,
+        center: AtomId,
+        pairs: usize,
+        direction: impl Fn(AtomId) -> [f64; 3],
+    ) -> Vec<Angle> {
+        let neighbors = self.neighbors(center);
+        let directions: Vec<[f64; 3]> = neighbors.iter().map(|&atom| direction(atom)).collect();
+        let cosine = |[p, q]: [usize; 2]| -> f64 {
+            let [x, y, z] = directions[p];
+            let [u, v, w] = directions[q];
+            x * u + y * v + z * w
+        };
+        let score = |choice: &[[usize; 2]]| {
+            let cosines: f64 = choice.iter().map(|&pair| cosine(pair)).sum();
+            let electronegativity: f64 = choice
+                .iter()
+                .flatten()
+                .map(|&n| self.types[neighbors[n].index()].xi)
+                .sum();
+            (cosines, -electronegativity)
+        };
+        let opposite = disjoint_pairs(neighbors.len(), pairs)
+            .into_iter()
+            .reduce(|best, next| {
+                if score(&next) < score(&best) {
+                    next
+                } else {
+                    best
+                }
+            })
+            .expect("the geometry has no more pairs than neighbors allow");
+        let paired = |n: usize| opposite.iter().any(|pair| pair.contains(&n));
+        let mut angles = Vec::new();
+        for (p, &i) in neighbors.iter().enumerate() {
+            for (q, &k) in neighbors.iter().enumerate().skip(p + 1) {
+                let theta0 = if opposite.contains(&[p, q]) {
+                    180.0
+                } else if paired(p) || paired(q) {
+                    90.0
+                } else {
+                    120.0
+                };
+                angles.push(self.natural_angle([i, center, k], theta0));
             }
         }
         angles
@@ -448,6 +531,42 @@ impl DefinitionTerms {
     }
 }
 
+/// Every way to choose `count` disjoint pairs among the numbers below `end`,
+/// in lexicographic order.
+fn disjoint_pairs(end: usize, count: usize) -> Vec<Vec<[usize; 2]>> {
+    fn extend(
+        first: usize,
+        end: usize,
+        count: usize,
+        chosen: &mut Vec<[usize; 2]>,
+        all: &mut Vec<Vec<[usize; 2]>>,
+    ) {
+        if chosen.len() == count {
+            all.push(chosen.clone());
+            return;
+        }
+        for p in first..end {
+            for q in p + 1..end {
+                if !chosen
+                    .iter()
+                    .any(|pair| pair.contains(&p) || pair.contains(&q))
+                {
+                    chosen.push([p, q]);
+                    extend(p + 1, end, count, chosen, all);
+                    chosen.pop();
+                }
+            }
+        }
+    }
+    let mut all = Vec::new();
+    extend(0, end, count, &mut Vec::new(), &mut all);
+    all
+}
+
+fn radians(degrees: f64) -> f64 {
+    degrees / 180.0 * std::f64::consts::PI
+}
+
 /// RDKit's `calcBondRestLength`, in Å.
 pub(crate) fn rest_length(order: f64, i: &AtomicParameters, j: &AtomicParameters) -> f64 {
     let (ri, rj) = (i.r1, j.r1);
@@ -535,16 +654,18 @@ pub(crate) fn inversion_parameters(number: u8, bound_to_sp2_oxygen: bool) -> (f6
             [1.0, -1.0, 0.0],
         )
     } else {
-        let mut w0 = std::f64::consts::PI / 180.0;
-        w0 *= match number {
-            15 => 84.4339,
-            33 => 86.9735,
-            51 => 87.7047,
-            _ => 90.0,
+        let w0 = std::f64::consts::PI / 180.0;
+        let cos_w0 = match number {
+            15 => (w0 * 84.4339).cos(),
+            33 => (w0 * 86.9735).cos(),
+            51 => (w0 * 87.7047).cos(),
+            // Bismuth's 90 degrees. The rounded cosine would leave a residue
+            // in C1, which puts a cone point at the minimum.
+            _ => 0.0,
         };
         let c2 = 1.0;
-        let c1 = -4.0 * w0.cos();
-        let c0 = -(c1 * w0.cos() + c2 * (2.0 * w0).cos());
+        let c1 = -4.0 * cos_w0;
+        let c0 = -(c1 * cos_w0 + c2 * (2.0 * cos_w0 * cos_w0 - 1.0));
         (22.0 / (c0 + c1 + c2), [c0, c1, c2])
     };
     (k / 3.0, coefficients)

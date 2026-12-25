@@ -669,8 +669,13 @@ the main branch migrates by the table under "From the SampleSet API".
   rule, with its departures documented. An atom whose label the table lacks,
   such as the zinc of `C[Zn]C`, the sulfur of SF6 or a free metal ion, takes
   a row of its element, and `UffParameters::approximated_atoms` lists those
-  with bonds. Lawrencium types to its row, `Lr6+3`. `UffError` names the
-  molecule definition and every atom a failure concerns.
+  with bonds. Transition metals, halogens and noble gases with several
+  neighbors, and centers with equatorial lone pairs such as the sulfur of SF4,
+  take their angles from their coordination geometry where UFF's type is made
+  for another one: PtCl4(2-) is square planar and perchlorate tetrahedral.
+  Bismuth's inversion has a gradient at its minimum. Lawrencium types to its
+  row, `Lr6+3`. `UffError` names the molecule definition and every atom a
+  failure concerns.
 - `perception::hybridization::atom_hybridizations` assigns every atom its
   `Hybridization` (s through sp3d2, or unspecified) by RDKit's
   `setHybridization` (`HybridizationModel::RdkitLike`), from installed

@@ -2,7 +2,8 @@
 //!
 //! [`parameterize`] types every atom of a structure's topology and assigns the
 //! UFF bond, angle, torsion, inversion and van der Waals parameters of Rappé
-//! et al. (J. Am. Chem. Soc. 1992, 114, 10024), as RDKit implements them.
+//! et al. (J. Am. Chem. Soc. 1992, 114, 10024), as RDKit implements them
+//! except at some coordination centers (below).
 //! With the default `mm` feature, `UffParameters::to_mm_system` lowers the
 //! parameters to a `kekule-mm` system, whose `MmPotential` evaluates UFF
 //! energies and gradients for minimization with `kekule-potentials`.
@@ -48,6 +49,42 @@
 //!   [`UffParameters::approximated_atoms`] lists these atoms if they have
 //!   bonds. [`UffError::UntypedAtoms`] remains for elements without a row:
 //!   atomic number 0 and beyond lawrencium.
+//! - Some centers take their angles from their coordination geometry, because
+//!   the natural angle of their type is of another coordination. RDKit uses
+//!   that angle, in a form that then has no minimum or a singular one.
+//!   - Transition metals, lanthanides and actinides are linear with two
+//!     neighbors, trigonal planar with three and octahedral with six. With
+//!     four they are square planar if their formal oxidation state leaves
+//!     eight d electrons, or if UFF types the element as square planar
+//!     (nickel, palladium, platinum, gold) and its d shell is not full, and
+//!     tetrahedral otherwise: PtCl4(2-) is flat, OsO4 is not. With five they
+//!     are trigonal bipyramids if perceived as sp3d, as in RDKit, and square
+//!     pyramids otherwise. A macrocycle such as a porphyrin keeps its four
+//!     donors in a plane with any metal.
+//!   - Halogens and noble gases with four electron pairs are tetrahedral with
+//!     four neighbors, have the 103.2 degrees of `S_3+4` with three, and with
+//!     two the angle of the chalcogen in their period, whose hydride is
+//!     isoelectronic with H2X+. Their own 180 degrees come from hydrides
+//!     without an angle.
+//!   - Main-group centers with five electron pairs and two to four neighbors
+//!     are trigonal bipyramids with equatorial lone pairs (XeF2, ICl3, SF4),
+//!     and those with six pairs and four neighbors are square planar (XeF4).
+//!     Halogens with six pairs and five neighbors are square pyramids (IF5).
+//!   - Opposite neighbors have a linear term, and all other pairs the general
+//!     form about their one natural angle. The fourfold cosine that the UFF
+//!     paper gives square-planar and octahedral centers has false minima, such
+//!     as four neighbors on an octahedron with two adjacent vertices empty. It
+//!     remains where RDKit applies it, at centers perceived as sp3d2.
+//!     Coordinates decide which neighbors are opposite. If they do not, as
+//!     when all atoms coincide, a bipyramid's more electronegative neighbors
+//!     are, and other pairs are arbitrary.
+//!
+//!   Ligand fields finer than this are not modelled: tetrahedral nickel(II),
+//!   as in NiCl4(2-), comes out square planar, and chlorite, whose angle is
+//!   about 110 degrees, has that of H2S.
+//! - The inversion of bismuth has no `cos(omega)` term. Its natural angle is
+//!   90 degrees, where RDKit's rounded cosine leaves a residue and with it an
+//!   undefined gradient at the minimum.
 //! - Lawrencium's row is labelled `Lr6+3`, by its symbol. RDKit's table
 //!   keeps the old symbol, `Lw6+3`, so RDKit never types lawrencium.
 //! - Every pair of atoms that is not bonded or bonded to a common atom has a
@@ -72,6 +109,7 @@
 #![warn(rustdoc::broken_intra_doc_links)]
 
 mod atom_types;
+mod coordination;
 mod error;
 #[cfg(feature = "mm")]
 mod mm;

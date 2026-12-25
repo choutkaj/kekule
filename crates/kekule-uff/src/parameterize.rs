@@ -16,10 +16,10 @@ use crate::terms::{Angle, DefinitionTerms};
 ///
 /// Each molecule definition is typed once, on a private perceived copy, and
 /// its terms are repeated for every instance. Typing reads only the
-/// topology's chemistry. The coordinates matter only at five-coordinate
-/// trigonal-bipyramidal centers, such as the phosphorus of PF5: as in RDKit,
-/// the two bonds whose directions are most nearly opposite are axial. The
-/// resulting parameters describe every structure of the topology.
+/// topology's chemistry. The coordinates matter only at centers with opposite
+/// neighbors, such as the phosphorus of PF5 and the platinum of PtCl4(2-),
+/// where the bonds whose directions are most nearly opposite are axial or
+/// trans. The resulting parameters describe every structure of the topology.
 ///
 /// ```
 /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
@@ -99,7 +99,12 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
             periodicity: angle.periodicity,
         };
         result.angles.extend(terms.angles.iter().map(angle));
-        for &center in &terms.bipyramids {
+        let bipyramids = terms.bipyramids.iter().map(|&center| (center, None));
+        let oriented = terms
+            .oriented
+            .iter()
+            .map(|&(center, pairs)| (center, Some(pairs)));
+        for (center, pairs) in bipyramids.chain(oriented) {
             let origin = structure
                 .position(qualify(center))
                 .expect("instance atoms have positions")
@@ -117,9 +122,11 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
                     [0.0; 3]
                 }
             };
-            result
-                .angles
-                .extend(terms.bipyramid_angles(center, direction).iter().map(angle));
+            let angles = match pairs {
+                None => terms.bipyramid_angles(center, direction),
+                Some(pairs) => terms.oriented_angles(center, pairs, direction),
+            };
+            result.angles.extend(angles.iter().map(angle));
         }
         result
             .torsions

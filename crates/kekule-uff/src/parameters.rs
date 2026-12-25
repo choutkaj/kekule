@@ -51,9 +51,9 @@ impl UffBond {
 /// `theta0` is [`Self::angle`] and `sin^2(theta0)` is at least `1e-8`.
 ///
 /// A periodicity `n` selects a form with minima at multiples of `2 pi / n`:
-/// `k * (1 + cos(theta))` for linear centers (`n = 1`) and
-/// `k / n^2 * (1 - cos(n theta))` for `n` of 2 (the axial pair of a trigonal
-/// bipyramid), 3 (trigonal centers) and 4 (square-planar and octahedral
+/// `k * (1 + cos(theta))` for linear centers and opposite neighbors (`n = 1`)
+/// and `k / n^2 * (1 - cos(n theta))` for `n` of 2 (the axial pair of a
+/// five-coordinate trigonal bipyramid), 3 (trigonal centers) and 4 (octahedral
 /// centers). As in RDKit, these forms add `exp(-20 (theta - theta0 + 0.25))`
 /// kcal/mol (times 4.184 kJ/kcal) when `cos(theta)` exceeds 0.8660, which keeps
 /// substituents from collapsing onto each other.
@@ -76,9 +76,9 @@ impl UffAngle {
         Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
     }
 
-    /// The natural angle `theta0` in rad: the central atom type's, or the
-    /// fixed angle RDKit uses for sp2 centers in three- and four-membered
-    /// rings.
+    /// The natural angle `theta0` in rad: the central atom type's, the fixed
+    /// angle RDKit uses for sp2 centers in three- and four-membered rings, or
+    /// that of a coordination geometry (see the crate docs).
     pub fn angle(&self) -> Quantity<f64> {
         Quantity::new(self.angle, CANONICAL_ANGLE_UNIT)
     }
@@ -198,10 +198,10 @@ impl UffParameters {
     /// hybridization and oxidation state. When the table has no row for that
     /// label, as for the two-coordinate zinc of `C[Zn]C` or the sulfur of
     /// SF6, the atom takes a row of its element (see the crate docs), whose
-    /// radius, natural angle, electronegativity and torsion constants were
-    /// fitted to another coordination. Atoms bonded to nothing, such as free
-    /// metal ions, are not listed: they read only van der Waals parameters,
-    /// which every row of an element shares.
+    /// radius, electronegativity and torsion constants were fitted to another
+    /// coordination, as was its natural angle where the angles use it. Atoms
+    /// bonded to nothing, such as free metal ions, are not listed: they read
+    /// only van der Waals parameters, which every row of an element shares.
     pub fn approximated_atoms(&self) -> &[InstanceAtomId] {
         &self.approximated
     }

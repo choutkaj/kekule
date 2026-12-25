@@ -3,13 +3,14 @@
 //!
 //! Expected values are UFF's formulas evaluated by hand in RDKit's units
 //! (kcal/mol, Å) and converted; each case was also checked against RDKit
-//! Release_2026_03_3 energies.
+//! Release_2026_03_3 energies, except the coordination centers and the bismuth
+//! inversion, where the crate departs from it.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::AtomId;
+use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuilder};
@@ -29,7 +30,15 @@ fn close(actual: f64, expected: f64) {
 /// coordinates from `points` (one copy's worth, offset per copy) or at the
 /// origin.
 fn parameterize(text: &str, instances: usize, points: Option<&[[f64; 3]]>) -> UffParameters {
-    let mut molecule = smiles::to_molecules(text).unwrap().remove(0);
+    let molecule = smiles::to_molecules(text).unwrap().remove(0);
+    parameterize_molecule(molecule, instances, points)
+}
+
+fn parameterize_molecule(
+    mut molecule: Molecule,
+    instances: usize,
+    points: Option<&[[f64; 3]]>,
+) -> UffParameters {
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
     let mut builder = TopologyBuilder::new();
@@ -280,4 +289,149 @@ fn approximated_atoms_keep_the_angle_form_of_their_hybridization() {
     assert_eq!(p.atom_types()[1].label(), "S_3+6");
     assert_eq!(p.angles().len(), 15);
     assert!(p.angles().iter().all(|a| a.periodicity() == Some(4)));
+}
+
+/// The angle terms at one atom: how many have each natural angle (rounded, in
+/// degrees) and periodicity.
+fn angles_at(p: &UffParameters, center: u32) -> Vec<(i64, Option<u8>, usize)> {
+    let mut counts = std::collections::BTreeMap::new();
+    for angle in p.angles() {
+        if angle.atoms()[1] == atom(0, center) {
+            let degrees = angle.angle().into_value().to_degrees().round() as i64;
+            *counts.entry((degrees, angle.periodicity())).or_default() += 1;
+        }
+    }
+    counts.into_iter().map(|((a, n), c)| (a, n, c)).collect()
+}
+
+#[test]
+fn transition_metals_take_angles_from_their_coordination() {
+    let square = vec![(90, None, 4), (180, Some(1), 2)];
+    let tetrahedral = vec![(109, None, 6)];
+    let octahedral = vec![(90, None, 12), (180, Some(1), 3)];
+    for (smiles, center, expected) in [
+        // Eight d electrons: platinum(II), gold(III), rhodium(I).
+        ("Cl[Pt-2](Cl)(Cl)Cl", 1, &square),
+        ("Cl[Au-](Cl)(Cl)Cl", 1, &square),
+        ("Cl[Rh-3](Cl)(Cl)Cl", 1, &square),
+        ("Cl[Pt-2](Cl)([NH3+])[NH3+]", 1, &square),
+        // Amines drawn as covalent platinum(IV): platinum's type decides.
+        ("Cl[Pt](Cl)(N)N", 1, &square),
+        // No d electrons, or ten.
+        ("O=[Os](=O)(=O)=O", 1, &tetrahedral),
+        ("[O-][Mn](=O)(=O)=O", 1, &tetrahedral),
+        ("Cl[Zn-2](Cl)(Cl)Cl", 1, &tetrahedral),
+        ("Cl[Au-3](Cl)(Cl)Cl", 1, &tetrahedral),
+        ("Cl[Pt-2](Cl)(Cl)(Cl)(Cl)Cl", 1, &octahedral),
+        ("Cl[Au-]Cl", 1, &vec![(180, Some(1), 1)]),
+    ] {
+        let p = parameterize(smiles, 1, None);
+        assert_eq!(&angles_at(&p, center), expected, "{smiles}");
+    }
+}
+
+#[test]
+fn dative_bonds_leave_a_metal_its_d_electrons() {
+    // Rhodium(I) with three phosphines and a chloride has eight d electrons,
+    // palladium(0) with four phosphines ten, so its square-planar type does
+    // not apply.
+    for (smiles, expected) in [
+        ("[Rh](Cl)(P)(P)P", vec![(90, None, 4), (180, Some(1), 2)]),
+        ("[Pd](P)(P)(P)P", vec![(109, None, 6)]),
+    ] {
+        let molecule = smiles::to_molecules(smiles).unwrap().remove(0);
+        let mut editor = molecule.to_editor();
+        for (id, bond) in molecule.bonds() {
+            let (_, ligand) = bond.endpoints();
+            if molecule.atom(ligand).unwrap().element().symbol() == "P" {
+                editor.bond_mut(id).unwrap().set_order(BondOrder::Dative);
+            }
+        }
+        let p = parameterize_molecule(editor.finish().unwrap(), 1, None);
+        assert_eq!(angles_at(&p, 0), expected, "{smiles}");
+    }
+}
+
+#[test]
+fn halogen_and_noble_gas_centers_take_angles_from_their_electron_pairs() {
+    for (smiles, center, expected) in [
+        ("O=Cl(=O)(=O)[O-]", 1, vec![(109, None, 6)]),
+        ("O=I(=O)[O-]", 1, vec![(103, None, 3)]),
+        ("O=I(=O)c1ccccc1", 1, vec![(103, None, 3)]),
+        // The angles of H2S, H2Se and H2Te.
+        ("C[Cl+]C", 1, vec![(92, None, 1)]),
+        ("C[Br+]C", 1, vec![(91, None, 1)]),
+        ("C[I+]C", 1, vec![(90, None, 1)]),
+        ("F[Xe]F", 1, vec![(180, Some(1), 1)]),
+        ("ClI(Cl)Cl", 1, vec![(90, None, 2), (180, Some(1), 1)]),
+        (
+            "FS(F)(F)F",
+            1,
+            vec![(90, None, 4), (120, None, 1), (180, Some(1), 1)],
+        ),
+        ("F[Xe](F)(F)F", 1, vec![(90, None, 4), (180, Some(1), 2)]),
+        ("FI(F)(F)(F)F", 1, vec![(90, None, 8), (180, Some(1), 2)]),
+    ] {
+        let p = parameterize(smiles, 1, None);
+        assert_eq!(angles_at(&p, center), expected, "{smiles}");
+    }
+}
+
+#[test]
+fn coordinates_choose_opposite_neighbors() {
+    // Cisplatin and transplatin, Cl0 Pt1 Cl2 N3 N4 before the hydrogens.
+    let linear = |points: &[[f64; 3]]| {
+        let mut points = points.to_vec();
+        points.resize(9, [0.5, 0.5, 0.5]);
+        let p = parameterize("Cl[Pt](Cl)(N)N", 1, Some(&points));
+        p.angles()
+            .iter()
+            .filter(|a| a.periodicity() == Some(1))
+            .map(|a| a.atoms().map(|atom| atom.atom().index()))
+            .collect::<Vec<_>>()
+    };
+    let (e, n, w, s) = (
+        [0.2, 0.0, 0.0],
+        [0.0, 0.2, 0.0],
+        [-0.2, 0.0, 0.0],
+        [0.0, -0.2, 0.0],
+    );
+    let origin = [0.0; 3];
+    assert_eq!(linear(&[e, origin, n, w, s]), [[0, 1, 3], [2, 1, 4]]);
+    assert_eq!(linear(&[e, origin, w, n, s]), [[0, 1, 2], [3, 1, 4]]);
+
+    // Without coordinates the electronegative ligands of iodine(III) are
+    // axial: (dichloroiodo)methane, C0 I1 Cl2 Cl3.
+    let p = parameterize("CI(Cl)Cl", 1, None);
+    let axial = p.angles().iter().find(|a| a.periodicity() == Some(1));
+    assert_eq!(axial.unwrap().atoms(), [atom(0, 2), atom(0, 1), atom(0, 3)]);
+}
+
+#[test]
+fn bismuth_inversions_have_no_cosine_residue() {
+    let p = parameterize("C[Bi](C)C", 1, None);
+    assert_eq!(p.inversions().len(), 3);
+    for inversion in p.inversions() {
+        assert_eq!(inversion.coefficients(), [1.0, 0.0, 1.0]);
+        close(inversion.k().into_value(), 22.0 / 2.0 / 3.0 * KCAL);
+    }
+}
+
+#[test]
+fn a_porphyrin_keeps_its_metal_in_the_plane() {
+    // Zinc and iron porphyrin, the metal first, drawn with four covalent
+    // bonds from the nitrogens.
+    for metal in ["[Zn-2]", "[Fe-2]"] {
+        let smiles =
+            format!("{metal}4567.C1=CC2=CC3=CC=C(N34)C=C3C=CC(=[N+]35)C=C3C=CC(N36)=CC1=[N+]27");
+        let p = parameterize(&smiles, 1, None);
+        assert_eq!(
+            angles_at(&p, 0),
+            [(90, None, 4), (180, Some(1), 2)],
+            "{metal}"
+        );
+    }
+    // Four separate amines leave zinc tetrahedral.
+    let p = parameterize("[Zn-2](N)(N)(N)N", 1, None);
+    assert_eq!(angles_at(&p, 0), [(109, None, 6)]);
 }
