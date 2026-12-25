@@ -633,8 +633,13 @@ fn residue_alternatives_left_out(
     };
     // Every labelled atom that may take a place, by grid cell: those kept
     // already, without a residue, and those of the residues in question.
+    // Hydrogens take no place: the hydrogen of a kept hydroxyl lies 1.7 Å
+    // from the water it binds.
     let mut grid = BTreeMap::<[i64; 3], Vec<(Option<usize>, &AtomRow)>>::new();
-    for row in kept.iter().filter(|row| row.alt_id.is_some()) {
+    for row in kept
+        .iter()
+        .filter(|row| row.alt_id.is_some() && row.element.atomic_number() != 1)
+    {
         if let Some(point) = row.point {
             grid.entry(cell(point)).or_default().push((None, row));
         }

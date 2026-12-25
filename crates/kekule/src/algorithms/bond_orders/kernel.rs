@@ -896,11 +896,14 @@ fn alternatives(
                 found.push((penalty, other, false));
             }
         };
-    // No margin, or one that is not a number, lists nothing.
-    if margin.is_nan() || margin <= 0.0 {
-        return Ok(Vec::new());
-    }
-    for (index, part) in parts.iter().enumerate() {
+    // No margin, or one that is not a number, lists nothing within it; the
+    // assignment without disputed bonds below does not depend on it.
+    let searched = if margin.is_nan() || margin <= 0.0 {
+        0
+    } else {
+        parts.len()
+    };
+    for (index, part) in parts.iter().enumerate().take(searched) {
         // Another total charge of this part.
         if target.is_none() {
             for other in 1..tables[index].len() {

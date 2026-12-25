@@ -214,6 +214,23 @@ fn waters_without_labels_are_both_read_however_near() {
 }
 
 #[test]
+fn a_water_bound_to_the_hydrogen_of_a_kept_conformation_is_read() {
+    // The hydroxyl hydrogen of conformation `A` lies 1.7 Å from the water
+    // it binds, the oxygens 2.7 Å apart: hydrogens take no place.
+    let document = rows(
+        "ATOM 1 C CA SER A 1 . 1.0 0 0 0\n\
+         ATOM 2 C CB SER A 1 . 1.0 1.5 0 0\n\
+         ATOM 3 O OG SER A 1 A 0.6 2.2 1.2 0\n\
+         ATOM 4 H HG SER A 1 A 0.6 2.2 2.16 0\n\
+         ATOM 5 O OG SER A 1 B 0.4 2.2 -1.2 0\n\
+         HETATM 6 O O HOH W 101 B 0.4 2.2 3.9 0",
+    );
+    let result = interpret(&document, AltLocPolicy::HighestOccupancy);
+    assert_eq!(result.structure().atom_count(), 5);
+    assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
+}
+
+#[test]
 fn a_labelled_residue_with_a_place_of_its_own_is_read() {
     // A hydrogen bond's distance from the kept conformation is no overlap.
     let document = rows(&WATER_AT_A_SIDE_CHAIN.replace("2.6 1.6 0", "2.2 3.9 0"));

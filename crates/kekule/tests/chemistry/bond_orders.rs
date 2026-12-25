@@ -932,11 +932,13 @@ fn canonical_parts(source: &str) -> String {
 /// bonds: the hydrogens it gives the atoms, how many bonds it makes single,
 /// and its penalty.
 fn disputed(name: &str) -> (String, Option<(usize, usize, f64)>) {
+    disputed_with(name, BondOrderOptions::default())
+}
+
+/// [`disputed`] with other options.
+fn disputed_with(name: &str, options: BondOrderOptions) -> (String, Option<(usize, usize, f64)>) {
     let case = support::deposited_model(name);
-    let (structure, report) = interpret(
-        &case.without_hydrogens(),
-        perceiving(BondOrderOptions::default()),
-    );
+    let (structure, report) = interpret(&case.without_hydrogens(), perceiving(options));
     let assignment = report.bond_orders().unwrap();
     let mut listed = assignment
         .alternatives()
@@ -991,6 +993,17 @@ fn a_short_bond_between_carbons_that_stand_as_saturated_ones_is_listed_as_single
         assert_eq!(hydrogens, hydrogens_of(&case.drawn), "{name}");
         assert_eq!(bonds, orders, "{name}");
     }
+}
+
+#[test]
+fn the_reading_without_disputed_bonds_is_listed_without_a_margin() {
+    // A margin of zero lists no other alternative.
+    let name = "glucoside-short-chain";
+    let without_margin = BondOrderOptions::default().with_ambiguity_margin(0.0);
+    assert_eq!(disputed_with(name, without_margin), disputed(name));
+    let case = support::deposited_model(name);
+    let (_, report) = interpret(&case.without_hydrogens(), perceiving(without_margin));
+    assert_eq!(report.bond_orders().unwrap().alternatives().len(), 1);
 }
 
 #[test]

@@ -129,7 +129,7 @@ impl BondOrderOptions {
     /// is a bond length one standard error (0.04 Å) outside the range of its
     /// order. Zero, a negative number or NaN reports none. An alternative
     /// that [`BondOrderAlternative::is_without_disputed_bonds`] is reported
-    /// whatever its penalty.
+    /// whatever its penalty and whatever the margin.
     pub const fn ambiguity_margin(&self) -> f64 {
         self.ambiguity_margin
     }
