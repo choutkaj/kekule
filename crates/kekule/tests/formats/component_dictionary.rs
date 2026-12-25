@@ -681,7 +681,7 @@ fn written_files_leave_out_what_a_dictionary_gives_back() {
     let options = MmcifWriteOptions::default().with_dictionary(Some(dictionary()));
     for (options, states_bonds) in [(MmcifWriteOptions::default(), true), (options, false)] {
         let (text, _) = mmcif::write([structure], options).unwrap();
-        assert_eq!(text.contains("_struct_conn."), states_bonds);
+        assert_eq!(text.contains("_chem_comp_bond."), states_bonds);
         assert_eq!(
             chemistry(&read_mmcif(&text, with_dictionary())),
             chemistry(&source)

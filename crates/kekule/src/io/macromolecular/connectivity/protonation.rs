@@ -129,7 +129,7 @@ pub(crate) struct Protonation<'c> {
     pub(crate) assumed: bool,
     /// Candidate bonds, by template atom indices, whose order the state
     /// moves to another resonance form.
-    reordered: Vec<([usize; 2], BondOrder)>,
+    reordered: ReorderedBonds,
     /// The multiple bonds that bonds to other residues open, by template
     /// atom indices, the atom that links first.
     pub(crate) opened: Vec<[usize; 2]>,
@@ -316,12 +316,16 @@ fn effective_links(atom: &AtomEvidence) -> usize {
     atom.links.max(usize::from(atom.gap))
 }
 
+/// Template bonds, by atom indices, whose order the state changes, with that
+/// order.
+type ReorderedBonds = Vec<([usize; 2], BondOrder)>;
+
 /// The state a candidate gives a residue.
 struct Evaluation {
     /// The state of each matched heavy atom.
     atoms: Vec<AtomState>,
     /// See [`Protonation::reordered`].
-    reordered: Vec<([usize; 2], BondOrder)>,
+    reordered: ReorderedBonds,
     /// See [`Protonation::opened`].
     opened: Vec<[usize; 2]>,
     /// See [`Protonation::assumed`].
@@ -482,7 +486,7 @@ fn opened_bonds(
     candidate: &Component,
     evidence: &ResidueEvidence<'_>,
     with_evidence: bool,
-) -> (Vec<[usize; 2]>, Vec<([usize; 2], BondOrder)>) {
+) -> (Vec<[usize; 2]>, ReorderedBonds) {
     let mut opened = Vec::new();
     let mut reordered = Vec::new();
     for (&name, atom) in &evidence.heavy {
@@ -603,7 +607,7 @@ fn matched_valence(
 fn release_resonance_partners(
     candidate: &Component,
     atoms: &mut [AtomState],
-    reordered: &mut Vec<([usize; 2], BondOrder)>,
+    reordered: &mut ReorderedBonds,
 ) {
     for lacking in 0..atoms.len() {
         let state = &atoms[lacking];
@@ -702,7 +706,7 @@ fn apply_stated(
     evidence: &ResidueEvidence<'_>,
     with_evidence: bool,
     atoms: &mut [AtomState],
-    reordered: &mut Vec<([usize; 2], BondOrder)>,
+    reordered: &mut ReorderedBonds,
 ) {
     let context = Context {
         candidate,
@@ -804,7 +808,7 @@ impl Context<'_, '_> {
 fn move_charge(
     context: &Context<'_, '_>,
     atoms: &mut [AtomState],
-    reordered: &mut Vec<([usize; 2], BondOrder)>,
+    reordered: &mut ReorderedBonds,
 ) -> bool {
     let candidate = context.candidate;
     for position in 0..atoms.len() {
@@ -964,7 +968,7 @@ fn candidate_element(context: &Context<'_, '_>, index: usize) -> Element {
 fn separate_charges(
     context: &Context<'_, '_>,
     atoms: &mut [AtomState],
-    reordered: &mut Vec<([usize; 2], BondOrder)>,
+    reordered: &mut ReorderedBonds,
 ) -> bool {
     let candidate = context.candidate;
     let wants = |state: &AtomState| {
@@ -1027,7 +1031,7 @@ fn toggled(
     candidate: &Component,
     reordered: &[([usize; 2], BondOrder)],
     bonds: &[[usize; 2]],
-) -> Option<Vec<([usize; 2], BondOrder)>> {
+) -> Option<ReorderedBonds> {
     let mut swapped = reordered.to_vec();
     for &[a, b] in bonds {
         let bond = bond_between(candidate, a, b)?;
@@ -1051,11 +1055,7 @@ fn bond_between(candidate: &Component, a: usize, b: usize) -> Option<&ComponentB
 
 /// Records a resonance swap of two bonds to one centre, one single and one
 /// double, by their template atoms.
-fn set_swapped(
-    candidate: &Component,
-    reordered: &mut Vec<([usize; 2], BondOrder)>,
-    pair: [[usize; 2]; 2],
-) {
+fn set_swapped(candidate: &Component, reordered: &mut ReorderedBonds, pair: [[usize; 2]; 2]) {
     let order_of = |reordered: &[([usize; 2], BondOrder)], atoms: [usize; 2]| {
         let bond = candidate.bonds().iter().find(|bond| {
             let [a, b] = bond.atoms();

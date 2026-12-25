@@ -168,7 +168,8 @@ struct Read {
     residues: BTreeMap<Residue, Chemistry>,
     /// The residues read with a force field's template.
     force_field: BTreeSet<Residue>,
-    /// The residues whose atoms the dictionary's template does not name.
+    /// The residues whose atoms or hydrogens the dictionary's template does
+    /// not fit.
     unmatched: BTreeSet<Residue>,
     time: Duration,
 }
@@ -207,6 +208,11 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
                     .insert((component_id.clone(), residue.clone()));
             }
             StructureInterpretIssue::DictionaryAtomsUnmatched {
+                residue,
+                component_id,
+                ..
+            }
+            | StructureInterpretIssue::DictionaryHydrogensUnmatched {
                 residue,
                 component_id,
                 ..
@@ -281,7 +287,8 @@ struct Comparison {
     residues: usize,
     /// Residues without a template, by component.
     missing: BTreeMap<String, usize>,
-    /// Those of them whose atoms the dictionary's template does not name.
+    /// Those of them whose atoms or hydrogens the dictionary's template
+    /// does not fit.
     unmatched: BTreeMap<String, usize>,
     gained: BTreeMap<String, Gain>,
     times: [Duration; 2],

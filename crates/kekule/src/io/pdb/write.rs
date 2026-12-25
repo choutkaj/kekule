@@ -1792,6 +1792,7 @@ impl<'o> Plan<'o> {
     /// them, a reader's neighbours of a residue are those of its run
     /// between `TER` records and changes of chain or segment, and a break
     /// between two of them is a gap unless either shows a true end.
+    #[allow(clippy::too_many_arguments)]
     fn check_reader(
         &mut self,
         view: StructureView<'_>,
