@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::enumerate::{Closure, Member};
 use super::error::TautomerError;
 use super::frame::State;
-use super::identity::has_unwritable_bonds;
 use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
@@ -114,8 +113,9 @@ impl Tautomer {
     }
 
     /// The canonical SMILES, which identifies the tautomer whatever input it
-    /// was made from. `None` for a molecule with zero-order or dative bonds,
-    /// which SMILES cannot state.
+    /// was made from. `None` when SMILES cannot state it: for zero-order and
+    /// dative bonds, and for a double bond without a configuration between two
+    /// with one that share its substituents.
     pub fn canonical_smiles(&self) -> Option<&str> {
         self.canonical_smiles.as_deref()
     }
@@ -292,7 +292,7 @@ impl Closure {
             let member = &self.members[self.tautomers[*place]];
             (
                 std::cmp::Reverse(score(&self.frame, &member.state)),
-                &member.key,
+                &member.key.text,
             )
         };
         (0..self.tautomers.len())
@@ -363,7 +363,7 @@ impl<'a> Publisher<'a> {
         Ok(Tautomer {
             molecule,
             atom_map,
-            canonical_smiles: (!has_unwritable_bonds(self.input)).then(|| member.key.clone()),
+            canonical_smiles: member.key.is_smiles.then(|| member.key.text.clone()),
             score: score(&self.closure.frame, &member.state),
             moved_hydrogens: moved,
             steps: self.steps(member),

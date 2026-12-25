@@ -210,6 +210,32 @@ fn one_way_transforms_are_undone_unless_told_otherwise() {
     assert!(undone.is_some());
 }
 
+/// An enol has a double bond without a configuration between two with one,
+/// which bond directions cannot state.
+#[test]
+fn a_double_bond_without_configuration_between_two_with_one_is_told_apart() {
+    let every = enumerate("C/C=C/CC(=O)/C=C/C");
+    assert_eq!(every.completion(), TautomerCompletion::Complete);
+
+    // Without the vinylogous transforms the outer two keep theirs.
+    let kept = [TautomerTransform::KetoEnol, TautomerTransform::EnolKeto];
+    let others = (TautomerTransform::ALL.iter().copied()).filter(|one| !kept.contains(one));
+    let options = TautomerOptions::default().with_excluded_transforms(others);
+    let set = enumerate_tautomers(&parse("C/C=C/CC(=O)/C=C/C"), &options).unwrap();
+    let [ketone, enol] = set.tautomers() else {
+        panic!("{:?}", names(&set));
+    };
+    assert_eq!(ketone.canonical_smiles(), Some("C/C=C/CC(=O)/C=C/C"));
+    assert_eq!(enol.canonical_smiles(), None);
+    assert_eq!(enol.molecule().stereo_elements().count(), 2);
+    let again = enumerate_tautomers(enol.molecule(), &options).unwrap();
+    assert_eq!(again.tautomers().len(), 2);
+    assert_eq!(
+        again.canonical().canonical_smiles(),
+        ketone.canonical_smiles()
+    );
+}
+
 #[test]
 fn stereo_that_a_transform_destroys_is_cleared_and_the_rest_stays() {
     // C1 is alpha to the ketone, C5 is not.

@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::error::TautomerError;
 use super::frame::{Frame, State};
-use super::identity::{canonical_key, stale_stereo, Label};
+use super::identity::{canonical_key, stale_stereo, Key, Label};
 use super::options::TautomerOptions;
 use super::pattern::BondView;
 use super::set::TautomerCompletion;
@@ -20,9 +20,8 @@ use crate::parallel::Run;
 #[derive(Debug)]
 pub(super) struct Member {
     pub(super) state: State,
-    /// The canonical SMILES.
-    pub(super) key: String,
-    /// The canonical SMILES with the atoms transforms may not touch marked,
+    pub(super) key: Key,
+    /// The text of the key with the atoms transforms may not touch marked,
     /// when there are any. Forms that differ only in where those sit are two.
     marked: Option<String>,
     /// The tautomer it was made from, and how; `None` for the input.
@@ -42,7 +41,7 @@ pub(super) struct Origin {
 impl Member {
     /// Equal for two members that are one tautomer.
     fn identity(&self) -> &str {
-        self.marked.as_deref().unwrap_or(&self.key)
+        self.marked.as_deref().unwrap_or(&self.key.text)
     }
 
     fn write_keys(
@@ -53,7 +52,7 @@ impl Member {
     ) -> Result<(), TautomerError> {
         self.key = canonical_key(frame, &self.state, cleared, &[])?;
         if mobile.contains(&false) {
-            self.marked = Some(canonical_key(frame, &self.state, cleared, mobile)?);
+            self.marked = Some(canonical_key(frame, &self.state, cleared, mobile)?.text);
         }
         Ok(())
     }
@@ -235,7 +234,7 @@ impl Search<'_> {
         self.states.insert(state.clone(), place);
         let mut member = Member {
             state,
-            key: String::new(),
+            key: Key::default(),
             marked: None,
             origin,
         };
