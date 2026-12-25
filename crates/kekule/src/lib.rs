@@ -36,6 +36,7 @@
 //! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`], [`parallel`] |
 //! | Chemistry | [`molecule`], [`stereo`] ([`stereo::cip`], [`stereo::coordinates`], [`stereo::cleanup`]), [`perception`] ([`perception::valence`], [`perception::rings`], [`perception::aromaticity`], [`perception::conjugation`], [`perception::resonance`], [`perception::hybridization`]), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
+//! | Standard forms | [`tautomers`], [`standardization`] |
 //! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`build`], [`charges`] |
 //! | Analysis | [`alignment`], [`clustering`], [`statistics`], [`dssp`], [`interactions`] |
 //! | Formats | [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
@@ -154,10 +155,12 @@ mod selection_language;
 pub mod sequence;
 pub mod smarts;
 pub mod smiles;
+pub mod standardization;
 pub mod statistics;
 pub mod stereo;
 pub mod structure;
 pub mod substructure;
+pub mod tautomers;
 pub mod topology;
 pub mod traj;
 pub mod units;

@@ -11,6 +11,18 @@ use crate::molecule::{
 };
 use std::collections::VecDeque;
 
+/// The canonical atom ranks [`orders`] kekulizes by, indexed by atom, for
+/// callers that choose the atoms of double bonds themselves.
+pub(crate) fn canonical_kekule_ranks(
+    mol: &Molecule,
+    max_work: usize,
+) -> Result<Vec<usize>, LimitExceeded> {
+    ranks(mol, &mut super::search::Work::new(max_work)).map_err(|error| match error {
+        ResonanceError::LimitExceeded(limit) => limit,
+        _ => unreachable!("ranking fails only at its work limit"),
+    })
+}
+
 fn ranks(mol: &Molecule, work: &mut super::search::Work) -> Result<Vec<usize>, ResonanceError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
     let n = mol.graph.atom_slot_count();

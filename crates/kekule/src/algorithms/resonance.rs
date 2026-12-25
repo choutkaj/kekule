@@ -16,6 +16,8 @@ mod delocalization;
 mod kekule;
 mod search;
 
+pub(crate) use kekule::canonical_kekule_ranks;
+
 /// RDKit resonance contributor policies. Combine constants with `|`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResonanceFlags(u8);

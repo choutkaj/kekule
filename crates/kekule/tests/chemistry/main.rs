@@ -20,5 +20,7 @@ mod hydrogens;
 mod identity;
 mod resonance;
 mod sequence_alignment;
+mod standardization;
 mod stereo_edits;
 mod stereo_perception;
+mod tautomers;

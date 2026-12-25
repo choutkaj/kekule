@@ -57,6 +57,8 @@ const LAYERS: &[&[&str]] = &[
         "prelude",
         "sdf",
         "smiles",
+        "standardization",
+        "tautomers",
         "traj",
         "xyz",
     ],

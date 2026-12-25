@@ -363,6 +363,9 @@ pub enum AtomPredicate {
     /// Incident bonds belonging to any cycle (`x`), independent of ring basis.
     /// Requires installed ring membership.
     RingBondCount(u8),
+    /// The number of graph neighbors that are neither carbon nor hydrogen
+    /// (`z`, an RDKit extension).
+    HeteroatomNeighbors(u8),
 }
 
 /// A primitive test on one target bond.

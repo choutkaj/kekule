@@ -1223,6 +1223,21 @@ impl<'a> BracketParser<'a> {
                     )))
                 }
             }
+            b'z' => {
+                self.cursor += 1;
+                if self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
+                    let count = self.read_optional_u8(0, "heteroatom-neighbor count")?;
+                    Ok(AtomExpression::predicate(
+                        AtomPredicate::HeteroatomNeighbors(count),
+                    ))
+                } else {
+                    Ok(
+                        AtomExpression::predicate(AtomPredicate::HeteroatomNeighbors(0))
+                            .negate()
+                            .expect("one negated predicate is within the bounds"),
+                    )
+                }
+            }
             b'H' if self.elemental_hydrogen => {
                 self.cursor += 1;
                 Ok(AtomExpression::predicate(AtomPredicate::Element(

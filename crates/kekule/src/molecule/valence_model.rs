@@ -525,3 +525,23 @@ fn rdkit_neutral_valence_rule(atomic_number: u8) -> Option<AllowedValenceRule> {
         _ => None,
     }
 }
+
+/// Whether an element's charge changes its valence the other way than that of
+/// carbon's right neighbors: a cation of it bonds less, an anion more (RDKit
+/// `isEarlyAtom`).
+pub(crate) const fn is_rdkit_early_element(atomic_number: u8) -> bool {
+    matches!(
+        atomic_number,
+        3..=5
+            | 11..=13
+            | 19..=22
+            | 30..=32
+            | 37..=41
+            | 48..=51
+            | 55..=61
+            | 72..=73
+            | 80..=83
+            | 87..=93
+            | 104..=118
+    )
+}

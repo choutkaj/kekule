@@ -8,6 +8,7 @@ mod geometry;
 mod nitrogen;
 mod perception;
 mod recheck;
+pub(crate) use recheck::stereo_is_stale;
 mod symmetry;
 use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,

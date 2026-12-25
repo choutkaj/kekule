@@ -24,6 +24,7 @@ to implement every Daylight, RDKit, or CXSMARTS extension.
 | `R`, `R0`, `r`, `r0`, `x` | True cyclic membership, independent of ring basis; ring perception required | `query`, `smarts_core` |
 | `RN`, `rN` | Selected symmetrized ring count and smallest selected ring size; identified Figueras SSSR-like basis required | `hydrogen_valence_and_ring_primitives_are_distinct`, `incompatible_ring_models_fail_and_mdl_failure_is_transactional` |
 | `xN` | Count of incident cyclic bonds | `query` |
+| `z`, `zN` | Neighbors that are neither carbon nor hydrogen; bare `z` means at least one (RDKit extension) | `heteroatom_neighbors_count_neither_carbon_nor_hydrogen` |
 | Bonds `- = # $ : ~ @` | Nonaromatic single/double, triple, quadruple, aromatic, any, cyclic; appropriate perception required | `bond_boolean_operators_and_precedence`, `query` |
 | Omitted bond | Single or aromatic | `query` |
 | `!`, `&`, implicit AND, `,`, `;` | Atom and bond Boolean logic, in descending precedence | `bond_boolean_operators_and_precedence`, `query` |

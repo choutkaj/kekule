@@ -97,6 +97,19 @@ fn bond_boolean_operators_and_precedence() {
 }
 
 #[test]
+fn heteroatom_neighbors_count_neither_carbon_nor_hydrogen() {
+    for (s, q, n) in [
+        ("CC(=O)N", "[z0]", 3),
+        ("CC(=O)N", "[z2]", 1),
+        ("CC(=O)N", "[z]", 1),
+        ("[H]OO", "[Oz1]", 2),
+        ("[H]OO", "[#1z1]", 1),
+    ] {
+        assert_eq!(count(s, q), n, "{s} {q}");
+    }
+}
+
+#[test]
 fn hydrogen_valence_and_ring_primitives_are_distinct() {
     for (s, q, n) in [
         ("[CH4]", "[h4]", 1),

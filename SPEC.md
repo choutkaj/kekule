@@ -1314,6 +1314,7 @@ The public modules of `kekule`, by domain:
 | Foundations | `units`, `math`, `properties`, `diagnostics`, `parallel` |
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
+| Standard forms | `tautomers`, `standardization` |
 | Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
 | Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
@@ -1331,7 +1332,9 @@ only layers below its own. From the bottom:
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `statistics`,
    `clustering`, `charges`, `crystal`, `dssp`, `interactions`, `select`.
-5. `io`, and above it the format modules, `build`, `traj` and `prelude`.
+5. `io`, and above it the format modules, `build`, `traj` and `prelude`, and
+   `tautomers` and `standardization`, which compare molecules by their canonical
+   SMILES.
 
 The `module_layers` test holds the exact list and names the file and line of a
 reference that points up or sideways. When it fails, move the item to the

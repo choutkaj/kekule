@@ -14,6 +14,12 @@ Adapted canonical partition refinement: Copyright (C) 2014 Greg Landrum,
 adapted from pseudo-code by Roger Sayle.
 Adapted Gasteiger charges and their parameters: Copyright Greg Landrum,
 Rational Discovery LLC and other RDKit contributors.
+Adapted tautomer enumeration and scoring, normalization, charge and fragment
+standardization: Copyright (C) 2018-2021 Susan H. Leung and other RDKit
+contributors; their transform, rule, acid and fragment tables: Copyright (C)
+2021 Greg Landrum.
+Adapted choice of kekulized atoms: Copyright (C) 2001-2021 Greg Landrum and
+other RDKit contributors.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

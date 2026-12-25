@@ -194,6 +194,20 @@ impl MoleculeEditor {
     }
 }
 
+/// Whether each of the stereo elements has no meaning in `mol`: its focus is
+/// degenerate, outside its valences, or lacks a carrier the element names.
+pub(crate) fn stereo_is_stale(mol: &Molecule, elements: &[StereoElementId]) -> Vec<bool> {
+    stereo_standing(mol, elements)
+        .into_iter()
+        .map(|standing| {
+            matches!(
+                standing,
+                Standing::Degenerate | Standing::OutsideValence | Standing::Unrepresentable
+            )
+        })
+        .collect()
+}
+
 /// What a stereo check changes; see [`MoleculeEditor::prune_ineligible_stereo`].
 #[derive(Debug, Default)]
 struct StereoCheck {

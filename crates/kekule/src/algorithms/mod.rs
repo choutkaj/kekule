@@ -14,7 +14,9 @@ mod rotatable_bonds;
 mod stereo;
 mod valence;
 
-pub(crate) use aromaticity::perceive_aromaticity_in_place;
+pub(crate) use aromaticity::{
+    perceive_aromatic_perimeters_in_place, perceive_aromaticity_in_place,
+};
 pub use aromaticity::{perceive_aromaticity, AromaticityError, AromaticityOptions};
 pub(crate) use bond_orders::{
     assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
@@ -48,7 +50,7 @@ pub(crate) use perception::{
     perceive_molecule_with,
 };
 pub(crate) use publication::canonicalize_represented_chemistry;
-pub(crate) use resonance::perceive_resonance_cancellable;
+pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{
     enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceError, ResonanceFlags,
     ResonanceOptions, ResonancePerceptionError, ResonanceStructures,
@@ -61,8 +63,9 @@ pub(crate) use stereo::{
     atom_is_atropisomeric_sp2_endpoint, axis_orientation_in, coordinates_are_planar,
     coordinates_contradict, double_bond_endpoint_carriers, double_bond_geometry_is_supported,
     double_bond_orientation_at, locally_eligible_double_bonds, nitrogen_exchanges_hydrogen,
-    nitrogen_lone_pair_is_stereogenic, perceived_for_stereo, stereo_cleanup_plan, stereogenic_axes,
-    tetrahedral_orientation_at, tetrahedral_orientation_from_points, AtomPositionSource,
+    nitrogen_lone_pair_is_stereogenic, perceived_for_stereo, stereo_cleanup_plan, stereo_is_stale,
+    stereogenic_axes, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
+    AtomPositionSource,
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,

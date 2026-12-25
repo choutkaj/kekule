@@ -23,6 +23,19 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `tautomers::enumerate_tautomers` gives the tautomers of a molecule under the
+  37 transforms of RDKit 2026.03.3, each with its atom map to the input, the
+  hydrogens that moved, the transforms that lead to it, and a score.
+  `canonical_tautomer` gives the one that identifies them all. Transforms are
+  also undone, so every tautomer has the same set and canonical tautomer.
+  `TautomerOptions` limits the enumeration, fixes atoms, excludes transforms,
+  or follows RDKit in one direction only.
+- `standardization::standardize` writes the functional groups of a record one
+  way, moves or removes charges, and drops salts, solvents and smaller
+  components, by the rules of RDKit's `MolStandardize`. Every change is
+  reported with the input atoms it touched.
+- SMARTS reads RDKit's `z` and `zN`, the count of neighbors that are neither
+  carbon nor hydrogen, as `AtomPredicate::HeteroatomNeighbors`.
 - `crystal` gives a model its crystal neighbours. `SpaceGroup::from_name`
   reads the 230 space groups in 532 settings by the names the wwPDB archive
   and the International Tables write (`P 1 21 1`, `C 1 2 1`, `P 21 21 2 A`,

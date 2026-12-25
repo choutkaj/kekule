@@ -202,6 +202,30 @@ pub fn perceive_aromaticity(
     Ok(())
 }
 
+/// Perceives aromaticity as RDKit itself marks it: only the perimeter of an
+/// aromatic ring subset, so the fusion bond of an azulene is not aromatic.
+/// [`AromaticityModel::RdkitLike`] marks fused systems whole. For private
+/// projections that follow an RDKit algorithm; rings must be installed.
+pub(crate) fn perceive_aromatic_perimeters_in_place(
+    mol: &mut Molecule,
+) -> Result<(), AromaticityError> {
+    let options = AromaticityOptions::for_molecule(mol);
+    let mut work = AromaticityWork::new(options.max_total_work);
+    let ring_set = mol
+        .perception()
+        .rings()
+        .and_then(RingPerception::ring_set)
+        .expect("rings installed")
+        .clone();
+    assign_localized_aromaticity(
+        mol,
+        &ring_set,
+        AromaticityModel::RdkitLike,
+        false,
+        &mut work,
+    )
+}
+
 pub(crate) fn perceive_aromaticity_in_place(
     mol: &mut Molecule,
     model: AromaticityModel,
@@ -263,13 +287,14 @@ fn perceive_localized_aromaticity(
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
         .clone();
-    assign_localized_aromaticity(mol, &ring_set, model, &mut work)
+    assign_localized_aromaticity(mol, &ring_set, model, !model.is_mdl(), &mut work)
 }
 
 fn assign_localized_aromaticity(
     mol: &mut Molecule,
     ring_set: &RingSet,
     model: AromaticityModel,
+    whole: bool,
     work: &mut AromaticityWork,
 ) -> Result<(), AromaticityError> {
     mol.begin_aromaticity(model);
@@ -313,7 +338,7 @@ fn assign_localized_aromaticity(
             &neighbors,
             &component,
             &donors,
-            model,
+            (model, whole),
             work,
         )?;
     }
@@ -480,7 +505,7 @@ fn apply_rdkit_huckel_to_fused_component(
     neighbors: &[Vec<usize>],
     component: &[usize],
     donors: &[AromaticElectronDonorType],
-    model: AromaticityModel,
+    (model, whole): (AromaticityModel, bool),
     work: &mut AromaticityWork,
 ) -> Result<(), AromaticityError> {
     let min_ring_size = if model.is_mdl() { 6 } else { 0 };
@@ -517,7 +542,7 @@ fn apply_rdkit_huckel_to_fused_component(
                 {
                     return Ok(ControlFlow::Continue(()));
                 }
-                mark_aromatic_subset(mol, rings, subset, !model.is_mdl(), &mut done_bonds);
+                mark_aromatic_subset(mol, rings, subset, whole, &mut done_bonds);
                 if done_bonds.len() >= component_bonds.len() {
                     return Ok(ControlFlow::Break(()));
                 }
