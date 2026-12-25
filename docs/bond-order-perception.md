@@ -22,7 +22,10 @@ so. Perception is the explicit step from there:
 A residue with a component template never needs it: the template states its
 orders. The mmCIF and PDB option only touches residues reported as
 `ResidueBondsInferred` or `ResidueBondOrdersUnstated`, and reports each one
-again as `ResidueBondOrdersPerceived`.
+again as `ResidueBondOrdersPerceived`. A bond of such a residue whose order a
+record gives, as a `_struct_conn` row with a value order or a `CONECT` record
+that lists the bond twice does, keeps that order and counts toward the
+valence of its atoms.
 
 ```rust
 use kekule::bond_orders::{assign_structure_bond_orders, BondOrderOptions};

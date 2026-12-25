@@ -344,3 +344,10 @@ fn a_stated_total_is_reached_as_cheaply_within_a_slack_as_without_one() {
     // The slack did leave total charges out in some rounds.
     assert!(widened > 20, "{widened}");
 }
+
+#[test]
+fn no_table_reaches_no_total_but_zero() {
+    assert_eq!(combine(&[], Some(0)), Some(Vec::new()));
+    assert_eq!(combine(&[], Some(1)), None);
+    assert_eq!(combine(&[], None), Some(Vec::new()));
+}

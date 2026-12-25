@@ -139,8 +139,9 @@ impl ConnectivityOptions {
     /// residue reported as
     /// [`StructureInterpretIssue::ResidueBondsInferred`] or
     /// [`StructureInterpretIssue::ResidueBondOrdersUnstated`]. Bonds to
-    /// other residues and to metals keep their order, charges the source
-    /// states are kept, and each such residue is reported as
+    /// other residues and to metals keep their order, and so does a bond of
+    /// the residue whose order a record gives; charges the source states
+    /// are kept, and each such residue is reported as
     /// [`StructureInterpretIssue::ResidueBondOrdersPerceived`]. Off by
     /// default, so those residues keep single bonds.
     pub const fn perceive_bond_orders(&self) -> bool {

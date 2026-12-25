@@ -456,6 +456,24 @@ fn a_total_charge_chooses_the_protonation_state() {
         assigned: 0,
     });
     assert_eq!(report.issues()[1], issue);
+
+    // An atom that is not assigned keeps its charge, so a frame of one
+    // metal atom reaches no total but zero.
+    for (requested, reached) in [(0, true), (1, false)] {
+        let (_, report) = interpret(
+            "1\n\nNa 0.0 0.0 0.0\n",
+            perceiving(BondOrderOptions::default().with_total_charge(Some(requested))),
+        );
+        let unreachable = report.issues().iter().any(|issue| {
+            matches!(
+                issue,
+                XyzInterpretIssue::BondOrderPerception(
+                    BondOrderIssue::TotalChargeUnreachable { .. }
+                )
+            )
+        });
+        assert_eq!(unreachable, !reached, "{requested}");
+    }
     assert_eq!(
         issue.to_string(),
         "No assignment has a total charge of 3. The result has 0."

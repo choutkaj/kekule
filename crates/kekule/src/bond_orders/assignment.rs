@@ -461,6 +461,8 @@ pub(crate) struct SiteAtom {
 pub(crate) struct SiteBond {
     pub(crate) atoms: [usize; 2],
     pub(crate) order: BondOrder,
+    /// Whether the order is one to keep, as an order its source states is.
+    pub(crate) fixed: bool,
 }
 
 /// What assignment found, by the indices of the atoms and bonds handed in.
@@ -662,7 +664,8 @@ pub(crate) fn assign_sites(
         .iter()
         .map(|bond| {
             let [a, b] = bond.atoms.map(|atom| &atoms[atom]);
-            a.in_scope
+            !bond.fixed
+                && a.in_scope
                 && b.in_scope
                 && !a.element.is_metal()
                 && !b.element.is_metal()
@@ -819,6 +822,7 @@ fn graph_sites<L: SlotLiveness>(
         bonds.push(SiteBond {
             atoms: [index[&bond.a()], index[&bond.b()]],
             order: bond.order(),
+            fixed: false,
         });
     }
     Ok(GraphSites {
@@ -989,6 +993,7 @@ pub fn assign_structure_bond_orders(
         bonds.push(SiteBond {
             atoms: [index[&a], index[&b]],
             order: bond.order,
+            fixed: false,
         });
     }
     let assignment = assign_sites(&sites, &bonds, options)?;

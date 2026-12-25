@@ -1055,8 +1055,8 @@ is reported; such a bond between residues is not. When
 `ConnectivityOptions::perceive_bond_orders` asks, a residue whose bond orders
 nothing states has them read from its coordinates (`bond_orders`), with its
 charges and hydrogen counts, and is reported again
-(`ResidueBondOrdersPerceived`); bonds to other residues and to metals keep
-their order. A standard polymer link
+(`ResidueBondOrdersPerceived`); bonds to other residues and to metals, and
+bonds whose order a record gives, keep their order. A standard polymer link
 is made unless a record bonds one of its atoms to another residue, and a
 missing linking atom is reported when both residues have linking atoms and
 no bond joins them. A covalent link to another residue takes the place of as many of an atom's

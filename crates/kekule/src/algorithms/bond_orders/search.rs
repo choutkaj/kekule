@@ -581,6 +581,11 @@ pub(super) fn combine(tables: &[Vec<Assignment>], target: Option<i32>) -> Option
         reached.push(next.clone());
         current = next;
     }
+    // With no table, as when no atom is assigned, only a target of zero is
+    // reached.
+    if !current.contains_key(&target) {
+        return None;
+    }
     let mut picks = vec![0; tables.len()];
     let mut charge = target;
     for (part, table) in reached.iter().enumerate().rev() {

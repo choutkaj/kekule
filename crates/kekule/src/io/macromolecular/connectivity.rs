@@ -132,6 +132,7 @@ pub(crate) fn complete_editor_connectivity<'a>(
         model_id,
         cancellation,
         unstated_metal_bonds: Vec::new(),
+        stated_orders: BTreeSet::new(),
     };
     let residues = residue_atoms(atoms, cancellation)?;
     resolver.resolve(residues, listed)?;
@@ -1090,6 +1091,10 @@ struct Resolver<'r, 'g> {
     /// Single bonds between a metal and a non-metal of one residue whose
     /// source states no type; see [`Self::decide_metal_bonds`].
     unstated_metal_bonds: Vec<[AtomId; 2]>,
+    /// The bonds of residues without a template whose order a record gives,
+    /// by statement or by a listing convention, each as its atoms in order.
+    /// Perception from coordinates keeps them.
+    stated_orders: BTreeSet<[AtomId; 2]>,
 }
 
 impl<'r> Resolver<'r, '_> {
@@ -1382,6 +1387,10 @@ impl<'r> Resolver<'r, '_> {
                 bonds.push(SiteBond {
                     atoms: [index[&site.atom], other_index],
                     order,
+                    // An order a record gives outranks the coordinates.
+                    fixed: self
+                        .stated_orders
+                        .contains(&[site.atom.min(other), site.atom.max(other)]),
                 });
             }
         }
@@ -2013,8 +2022,13 @@ impl<'r> Resolver<'r, '_> {
             if bond.unstated_metal_bond {
                 self.unstated_metal_bonds.push([left, right]);
             }
-            if bond.order_source == OrderSource::Unstated && heavy(left) && heavy(right) {
-                unstated += 1;
+            if bond.order_source == OrderSource::Unstated {
+                if heavy(left) && heavy(right) {
+                    unstated += 1;
+                }
+            } else {
+                self.stated_orders
+                    .insert([left.min(right), left.max(right)]);
             }
         }
         if unstated > 0 {

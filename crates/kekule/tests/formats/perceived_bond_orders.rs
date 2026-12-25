@@ -5,7 +5,7 @@ use kekule::macromolecular::{
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::mmcif;
-use kekule::molecule::BondOrder;
+use kekule::molecule::{BondOrder, Element};
 
 use crate::support::{self, read_smiles, CoordinateCase};
 
@@ -268,6 +268,59 @@ fn bonds_to_other_residues_keep_their_order_and_count_as_valence() {
         .collect::<Vec<_>>();
     assert!(multiple.contains(&("ACX", 1)));
     assert!(multiple.contains(&("NMX", 0)));
+}
+
+#[test]
+fn an_order_that_a_record_states_outranks_the_coordinates() {
+    // N-methylacetamide as one residue whose bonds are listed. The record of
+    // the carbonyl states a single bond; the others state no order.
+    let amide = support::coordinate_case("n_methylacetamide");
+    // Atom order of the SMILES `CNC(C)=O`.
+    let names = ["C1", "N1", "C2", "C3", "O1"];
+    let all = amide
+        .atoms
+        .iter()
+        .filter(|(element, _)| element != "H")
+        .zip(names)
+        .map(|((element, [x, y, z]), name)| format!("{element} {name} LIG A {x:.3} {y:.3} {z:.3}"))
+        .collect::<Vec<_>>();
+    let listed = |carbonyl: &str| {
+        format!(
+            "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n\
+             _struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_comp_id\n\
+             _struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n\
+             _struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_comp_id\n\
+             _struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\n\
+             _struct_conn.pdbx_value_order\n\
+             covale1 covale A LIG C1 1 A LIG N1 1 ?\n\
+             covale2 covale A LIG N1 1 A LIG C2 1 ?\n\
+             covale3 covale A LIG C2 1 A LIG C3 1 ?\n\
+             covale4 covale A LIG C2 1 A LIG O1 1 {carbonyl}\n"
+        )
+    };
+    let carbonyl = |result: &StructureInterpretation| {
+        let topology = result.topology();
+        let molecule = topology.instances().next().unwrap().molecule();
+        let (oxygen, _) = molecule
+            .atoms()
+            .find(|(_, atom)| atom.element() == Element::O)
+            .unwrap();
+        molecule
+            .bonds()
+            .find(|(_, bond)| bond.a() == oxygen || bond.b() == oxygen)
+            .map(|(_, bond)| bond.order())
+            .unwrap()
+    };
+
+    // Unstated, the carbonyl is read from the coordinates.
+    let free = interpret(&block(&all, &listed("?")), perceiving());
+    assert_eq!(carbonyl(&free), BondOrder::Double);
+    assert_eq!(molecules(&free), canonical("CNC(C)=O"));
+
+    // Stated, it stays as the record gives it, and the rest is still read.
+    let stated = interpret(&block(&all, &listed("sing")), perceiving());
+    assert_eq!(carbonyl(&stated), BondOrder::Single);
+    assert_eq!(perceived(&stated).len(), 1);
 }
 
 #[test]

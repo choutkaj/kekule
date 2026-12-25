@@ -1069,6 +1069,7 @@ fn perceive_bond_orders(
         .map(|bond| SiteBond {
             atoms: bond.atoms.map(TopologyAtomIndex::index),
             order: bond.order,
+            fixed: false,
         })
         .collect::<Vec<_>>();
     let assignment = assign_sites(&atoms, &sites, options).map_err(|error| match error {

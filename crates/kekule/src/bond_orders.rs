@@ -48,9 +48,10 @@
 //! The molecule supplies elements and connectivity. Every single, double and
 //! triple bond between two non-metal atoms is assigned an order of one to
 //! three, and each of those atoms a formal charge of −1, 0 or +1 (−2 for an
-//! oxide or sulfide that only metals hold) and a count of implicit hydrogens. Hydrogen atoms count as they are; whether the
-//! model has all, some or none of its hydrogens is a
-//! [`HydrogenCompleteness`], detected by default.
+//! oxide or sulfide that only metals hold) and a count of implicit
+//! hydrogens. Hydrogen atoms count as they are; whether the model has all,
+//! some or none of its hydrogens is a [`HydrogenCompleteness`], detected by
+//! default.
 //!
 //! Metals take no part. A bond to a metal keeps its order, so coordination
 //! stays coordination, and a donor atom whose bonds to metals are dative
