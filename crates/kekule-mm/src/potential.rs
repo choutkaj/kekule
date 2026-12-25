@@ -57,8 +57,8 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 ///
 /// [`Potential::evaluate_into_with`] spreads the nonbonded pairs over the
 /// executor of its [`Run`], which [`kekule_potentials::minimize_with`] and
-/// its scoped twin pass on. Two threads take about as long as one, because
-/// each then computes the pairs of its own atoms in full; more are faster.
+/// its scoped twin pass on. Two threads gain little over one, because
+/// each then computes the pairs of its own atoms in full; more gain more.
 ///
 /// None of this changes a result: for one system and structure, energies
 /// and gradients have the same bits on any number of threads, with a new, a
