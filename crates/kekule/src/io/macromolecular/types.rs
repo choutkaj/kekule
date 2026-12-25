@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use super::altloc::{AltLocDecision, AltLocPolicy, SourceResidueId};
+use super::altloc::{AltLocDecision, AltLocPolicy, ResidueAlternativeReason, SourceResidueId};
 use super::assemblies::Assembly;
 use super::crystal::{CrystalIssue, SymmetryLink};
 use super::sequences::PolymerEntity;
@@ -541,6 +541,22 @@ pub enum StructureInterpretIssue {
         alternative: String,
         /// Names of the atoms the residue lacks.
         missing_atoms: Vec<String>,
+    },
+    /// A ligand, ion, or water all of whose atoms carry one
+    /// alternate-location label was left out: it is an alternative as a
+    /// whole, and atoms of another alternate location that were kept lie at
+    /// its place (see [`AltLocPolicy`]). An override of an
+    /// [`AltLocSelection`](super::AltLocSelection) that names the residue
+    /// reads it.
+    ResidueAlternativeOmitted {
+        /// The residue.
+        residue: SourceResidueId,
+        /// Its component.
+        component_id: String,
+        /// The label of its atoms.
+        alternative: String,
+        /// Why it was left out.
+        reason: ResidueAlternativeReason,
     },
     /// An atom whose element symbol is `X` was left out, as
     /// [`UnknownElementPolicy::Omit`] asks.
@@ -1302,6 +1318,23 @@ impl fmt::Display for StructureInterpretIssue {
                     "atoms"
                 },
                 listed(&Quoted::all(missing_atoms))
+            ),
+            Self::ResidueAlternativeOmitted {
+                residue,
+                component_id,
+                alternative,
+                reason:
+                    ResidueAlternativeReason::PlaceTaken {
+                        residue: kept,
+                        component_id: kept_component,
+                        alternative: kept_alternative,
+                    },
+            } => write!(
+                formatter,
+                "{} (component {component_id:?}) has only alternate location {alternative:?} and \
+                 is not read. Alternate location {kept_alternative:?} of {kept} (component \
+                 {kept_component:?}) is kept at its place.",
+                Capitalized(residue),
             ),
             Self::UnknownElementOmitted {
                 atom_name,

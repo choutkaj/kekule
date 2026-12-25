@@ -932,10 +932,15 @@ impl Frame {
                         .cloned()
                         .map(XyzInterpretIssue::BondOrderPerception),
                 );
-                if !assignment.alternatives().is_empty() {
-                    issues.push(XyzInterpretIssue::BondOrdersAmbiguous {
-                        alternatives: assignment.alternatives().len(),
-                    });
+                // The reading without disputed bonds is listed whatever
+                // its penalty, and is no ambiguity beyond the margin.
+                let alternatives = assignment
+                    .alternatives()
+                    .iter()
+                    .filter(|alternative| alternative.penalty() <= options.ambiguity_margin())
+                    .count();
+                if alternatives > 0 {
+                    issues.push(XyzInterpretIssue::BondOrdersAmbiguous { alternatives });
                 }
                 Some(assignment)
             }

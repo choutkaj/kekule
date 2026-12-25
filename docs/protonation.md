@@ -18,7 +18,14 @@ source states a bond as aromatic: localization orders those bonds from the
 chosen state's charges and hydrogens.
 
 Bonds to other residues take the place of hydrogens: a peptide bond replaces
-the amine's leaving `H2`, a disulfide cysteine's `HG`. Metal coordination to
+the amine's leaving `H2`, a disulfide cysteine's `HG`. A bond first fills a
+valence that the template leaves open, and replaces a hydrogen only when none
+is left. The amide cap `NH2` is the amino group, a nitrogen with two hydrogens
+and one bond still to make: bonded to the last residue's carbon it keeps both
+hydrogens and no charge, with the hydrogens in the model or without. A methyl
+group given as a residue of its own (`74C`, the methyl radical) keeps three.
+The caps whose template is a whole molecule give up a hydrogen: `ACE` and
+`FOR` the one on the carbonyl carbon, `NME` one of the amine's. Metal coordination to
 another residue takes the place of one hydrogen on an acid, a thiol, an
 aromatic ring nitrogen, or a cationic nitrogen: zinc-bound cysteine is a
 thiolate, and histidine bound through `NE2` carries its ring hydrogen on

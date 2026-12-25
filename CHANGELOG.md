@@ -86,6 +86,19 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureInterpretIssue::AlternateLocationAtomsMissing` and
   `AltLocDecision::missing_atoms` name what it lacks. An exact label selects
   such an alternative too.
+- mmCIF and PDB interpretation leaves out a ligand, ion or water whose atoms
+  all carry one alternate location where kept atoms of another label lie
+  within 2.2 Å of it, as the sulfate with label `B` at the place of the
+  inhibitor with label `A` in 4BD0, and reports it
+  (`StructureInterpretIssue::ResidueAlternativeOmitted`, and a decision with
+  `AltLocSelectionReason::ResidueOmitted`). Both were read before. Of such
+  residues at one place those of the preferred label stay, then the most
+  occupied. Residues of polymers and oligosaccharides, residues without a
+  label, and residues with a place of their own are read as before; an
+  override or group of an `AltLocSelection` reads the residue it names, and
+  `AltLocSelection::with_overlapping_residues_kept(true)` reads them all.
+  The label of each atom read is its
+  `AtomProvenance::selected_alternate_location`.
 - `UnknownElementPolicy::Omit`, set by `with_unknown_elements` on
   `StructureInterpretOptions` and `StructureSetInterpretOptions`, leaves out
   atoms of element `X`, such as the `UNX` of 5PTI, and reports each as
@@ -98,6 +111,12 @@ the main branch migrates by the table under "From the SampleSet API".
 - `StructureEditor::set_components` names added hydrogens by the templates of a
   supplied `ComponentLibrary`, such as `ComponentDictionary::library` loads.
 - The bundled component library has the chain caps `ACE` and `NME`.
+- A bond to another residue first fills the valence that a component
+  template leaves open, and replaces a hydrogen only when none is left. The
+  amide cap `NH2`, which a component dictionary gives as the amino group,
+  keeps both hydrogens and no charge at the end of a chain, where it read as
+  +2 (1A93, 1FMH, 1U2U, 1ZNF); a methyl group given as the residue `74C`
+  keeps three hydrogens.
 - `bond_orders` reads bond orders, formal charges and hydrogen counts from
   coordinates, with hydrogens present, partly present or absent.
   `infer_bond_orders` returns a `BondOrderAssignment` without changing the
@@ -119,6 +138,28 @@ the main branch migrates by the table under "From the SampleSet API".
   (`StructureInterpretIssue::ResidueBondOrdersPerceived`).
   [Bond order perception](docs/bond-order-perception.md) describes the
   method and its accuracy over the wwPDB Chemical Component Dictionary.
+- `BondOrderOptions::with_strong_acids_ionized(true)` assigns the acids of
+  phosphorus, sulfur, arsenic and selenium as their anions where hydrogens
+  are missing: a phosphate monoester is the dianion, a sulfonate the anion.
+  Off by default; carboxylic acids and oxygens that metals hold are not
+  touched.
+- A `BondOrderAssignment` without hydrogens lists, whatever its penalty, the
+  alternative in which no bond between two carbons is multiple where length
+  and shape disagree (`BondOrderAlternative::is_without_disputed_bonds`): a
+  bond as short as a double bond between carbons that stand as saturated
+  ones, a triple bond between carbons whose bonds are not in line, or a bond
+  of 1.48 Å or more between flat carbons. Deposited models have all three,
+  and the coordinates cannot tell them from the molecule they show.
+  Reports count only the alternatives within the margin, as before.
+- Bond order perception without hydrogens reads deposited coordinates
+  better: a bond of 1.48 Å or more between carbons outside a ring is single
+  unless both need a multiple bond, a carbon prefers an amino group to an
+  imino group and a methyl group to a methylidene group where the lengths
+  leave it open, and a carbon and an oxygen bonded to nothing else are carbon
+  monoxide up to 1.20 Å, not formaldehyde. Over the Chemical Component
+  Dictionary without hydrogens, 78.69 % of the components without a metal
+  read as the dictionary draws them from model coordinates (75.72 % before)
+  and 97.15 % from ideal ones (97.09 %).
 - `Graph::cumulated_chain`, so also `Molecule::cumulated_chain`, gives the
   maximal chain of cumulated double bonds through a double bond as a
   `stereo::CumulatedChain`: its `atoms` and `bonds` in order, its `ends`, and

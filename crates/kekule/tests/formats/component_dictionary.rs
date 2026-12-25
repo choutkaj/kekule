@@ -27,7 +27,7 @@ use kekule::units::ANGSTROM;
 use crate::dictionary_contract as contract;
 use crate::support::fixture;
 
-fn document(name: &str) -> MmcifDocument {
+pub(crate) fn document(name: &str) -> MmcifDocument {
     let text = std::fs::read_to_string(fixture("components").join(name)).unwrap();
     mmcif::parse_str(&text, Default::default()).unwrap()
 }
@@ -50,7 +50,7 @@ fn entries() -> Vec<ComponentDictionaryEntry> {
         .collect()
 }
 
-fn file(entries: &[ComponentDictionaryEntry]) -> Vec<u8> {
+pub(crate) fn file(entries: &[ComponentDictionaryEntry]) -> Vec<u8> {
     let mut writer = ComponentDictionaryWriter::new(Vec::new()).unwrap();
     for entry in entries {
         writer.add(entry).unwrap();
@@ -58,7 +58,7 @@ fn file(entries: &[ComponentDictionaryEntry]) -> Vec<u8> {
     writer.finish().unwrap()
 }
 
-fn open(file: Vec<u8>) -> Result<ComponentDictionary, FormatError> {
+pub(crate) fn open(file: Vec<u8>) -> Result<ComponentDictionary, FormatError> {
     ComponentDictionary::from_reader(Cursor::new(file))
 }
 
@@ -353,7 +353,10 @@ fn threads_share_one_dictionary() {
 }
 
 /// The heavy atoms of a component's ideal model, moved by `offset`.
-fn heavy_atoms(component: &Component, offset: [f64; 3]) -> Vec<(String, String, [f64; 3])> {
+pub(crate) fn heavy_atoms(
+    component: &Component,
+    offset: [f64; 3],
+) -> Vec<(String, String, [f64; 3])> {
     component
         .atoms()
         .iter()
@@ -378,7 +381,11 @@ fn heavy_atoms(component: &Component, offset: [f64; 3]) -> Vec<(String, String, 
 }
 
 /// `HETATM` records of one residue without charges.
-fn hetatm(residue: &str, sequence: usize, atoms: &[(String, String, [f64; 3])]) -> String {
+pub(crate) fn hetatm(
+    residue: &str,
+    sequence: usize,
+    atoms: &[(String, String, [f64; 3])],
+) -> String {
     atoms
         .iter()
         .enumerate()
@@ -395,7 +402,7 @@ fn options(connectivity: ConnectivityOptions) -> StructureInterpretOptions {
     StructureInterpretOptions::default().with_connectivity(connectivity)
 }
 
-fn read_pdb(text: &str, connectivity: ConnectivityOptions) -> StructureInterpretation {
+pub(crate) fn read_pdb(text: &str, connectivity: ConnectivityOptions) -> StructureInterpretation {
     pdb::parse_str(text, Default::default())
         .unwrap()
         .interpret(options(connectivity))
@@ -406,7 +413,7 @@ fn with_dictionary() -> ConnectivityOptions {
     ConnectivityOptions::default().with_dictionary(Some(dictionary()))
 }
 
-fn name_of(site: AtomSiteView<'_>) -> String {
+pub(crate) fn name_of(site: AtomSiteView<'_>) -> String {
     let names = site.metadata();
     let name = names.label_atom_id().or(names.auth_atom_id());
     name.unwrap().to_owned()
@@ -714,9 +721,9 @@ fn bound_to_serine(component: &Component, target: &str) -> String {
     )
 }
 
-type NamedExcess = (Vec<(String, i8)>, Vec<[String; 2]>);
+pub(crate) type NamedExcess = (Vec<(String, i8)>, Vec<[String; 2]>);
 
-fn excess(result: &StructureInterpretation) -> Vec<NamedExcess> {
+pub(crate) fn excess(result: &StructureInterpretation) -> Vec<NamedExcess> {
     result
         .report()
         .issues()

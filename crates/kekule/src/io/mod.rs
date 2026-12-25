@@ -34,11 +34,11 @@ pub use macromolecular::{
     BondProvenance, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
     ConnectivityOptions, CoordinationProvenance, CrystalIssue, EntityMetadataPolicy, EntityMonomer,
     EntityPolymerType, InstanceProvenance, ModelSelection, NumberField, PolymerEntity,
-    PolymerEntityInstance, SequencePosition, SequenceSource, SourceResidueId,
-    SourceResiduePosition, SourcedStructure, SourcedStructureSet, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
-    StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink,
-    UnknownElementPolicy,
+    PolymerEntityInstance, ResidueAlternativeReason, SequencePosition, SequenceSource,
+    SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureSet,
+    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureProvenance, StructureSetInterpretOptions,
+    StructureSetInterpretation, SymmetryLink, UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};

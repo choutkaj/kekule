@@ -12,6 +12,10 @@ pub(super) const UNRESOLVED: f64 = 40.0;
 /// weight of one.
 pub(super) const LENGTH_ERROR: f64 = 0.04;
 
+/// The penalty of a hydrogen on the oxygen of an oxoacid that is assigned as
+/// its anion.
+const OXOACID_HYDROGEN: f64 = 6.0;
+
 /// What is known about one atom before bond orders are chosen.
 #[derive(Debug, Clone)]
 pub(super) struct AtomContext {
@@ -39,6 +43,13 @@ pub(super) struct AtomContext {
     /// oxygen, sulfur or nitrogen neighbour, as in a nitro group or an amine
     /// oxide, or it is the linear middle atom of an azide or a diazo group.
     pub(super) oxide: bool,
+    /// Whether it is an oxygen of an oxoacid of phosphorus, sulfur, arsenic
+    /// or selenium that is assigned as the acid's anion: the model has no
+    /// hydrogens and the caller asked for it.
+    pub(super) oxoacid: bool,
+    /// Whether it is the carbon or the oxygen of a pair bonded to nothing
+    /// else but metals, which may be carbon monoxide.
+    pub(super) monoxide: bool,
     /// The number of its oxygen neighbours that have no other neighbour.
     pub(super) terminal_oxygens: u8,
     /// What its geometry weighs against valence and charge.
@@ -126,6 +137,9 @@ fn charge_cost(context: &AtomContext, excess: u8, charge: i8) -> f64 {
     let metal = context.metals > 0;
     let sigma = context.sigma;
     match (context.z, charge) {
+        (8, -1) if context.oxoacid => 0.0,
+        // Carbon monoxide is written with its charges.
+        (6, -1) | (8, 1) if context.monoxide && excess == 2 => 0.0,
         // Ammonium, then iminium and pyridinium, then nitrilium.
         (7, 1) => match excess {
             0 => 2.0,
@@ -280,9 +294,15 @@ pub(super) fn states(context: &AtomContext, excess: u8) -> Vec<AtomState> {
             {
                 cost += 2.0;
             }
-            // A charged atom takes hydrogens only as an onium does.
-            if charge != 0 && context.stated_charge.is_none() {
+            // A charged atom takes hydrogens only as an onium does, and a
+            // carbanion whatever states its charge: the carbon of carbon
+            // monoxide holds a triple bond, not a hydrogen.
+            if charge != 0 && (context.stated_charge.is_none() || (context.z == 6 && charge < 0)) {
                 cost += 1.0;
+            }
+            // A strong acid's oxygen is its anion's.
+            if context.oxoacid {
+                cost += OXOACID_HYDROGEN;
             }
             cost += context.hydrogen_penalty * f64::from(hydrogens);
         }
