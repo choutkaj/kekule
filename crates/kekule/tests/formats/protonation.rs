@@ -2630,5 +2630,5 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
         .unwrap();
     assert_eq!(charges(&result), charged(&[("A", "NH2", 1)]));
     assert_eq!(hydrogens(&result, "A", "NH2"), 2);
-    assert_eq!(perceives(&result), Ok(()));
+    assert!(result.into_structure().perceive().is_ok());
 }
