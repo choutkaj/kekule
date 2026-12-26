@@ -15,8 +15,8 @@ pub use crate::io::{
     ConnectivityOptions, CoordinationProvenance, CrystalIssue, EntityMetadataPolicy, EntityMonomer,
     EntityPolymerType, InstanceProvenance, ModelSelection, NumberField, PolymerEntity,
     PolymerEntityInstance, ResidueAlternativeReason, SequencePosition, SequenceSource,
-    SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureSet,
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureProvenance, StructureSetInterpretOptions,
-    StructureSetInterpretation, SymmetryLink, UnknownElementPolicy,
+    SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureError,
+    SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
+    StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink, UnknownElementPolicy,
 };

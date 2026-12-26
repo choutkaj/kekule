@@ -30,6 +30,20 @@ impl StructureProvenance {
     /// then differ, the monomer is the first instance's and the others are its
     /// [alternatives](super::EntityMonomer::alternatives). The rest describes
     /// the source and stays as it is.
+    ///
+    /// A residue the edit adds takes its place in the sequence. A
+    /// [position](super::PolymerEntityInstance::positions) that no source
+    /// residue fills takes the residue of its instance's chain that has the
+    /// label sequence number of the position's monomer, no insertion code or
+    /// the position's, and the name of that monomer or of one of its
+    /// alternatives, as the source or the edit names them. Of several such
+    /// residues it takes the first in chain order, and no residue fills two
+    /// positions. A residue of another name at that number fills none, and
+    /// neither does a residue without a label sequence number. So a
+    /// position is unobserved while the source observes no residue there and
+    /// the edit adds none, and after an edit that deletes its residue and
+    /// adds no other. An instance whose chain the edit removed has no chain
+    /// and no observed position.
     #[must_use]
     pub fn follow_edit(
         &self,
@@ -47,7 +61,10 @@ impl StructureProvenance {
     /// `correspondence` after appending the structure it describes
     /// with `append`. Only the appended atoms have provenance, and the
     /// writers state their coordination; the mmCIF writer writes the other
-    /// atoms as it does without provenance. Otherwise as [`Self::follow_edit`].
+    /// atoms as it does without provenance. Otherwise as [`Self::follow_edit`]:
+    /// appended chains stay chains of their own, so a position of the
+    /// appended structure's sequence takes only a residue that the edit added
+    /// to its instance's appended chain.
     #[must_use]
     pub fn follow_append(
         &self,

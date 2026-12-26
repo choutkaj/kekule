@@ -23,6 +23,19 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `StructureProvenance::follow_edit` and `follow_append` give a residue that
+  an edit adds its position in the sequence. A position of a
+  `PolymerEntityInstance` that no source residue fills takes the residue of
+  the instance's chain with the label sequence number of the position's
+  monomer, no insertion code or the position's, and the name of that monomer
+  or of one of its alternatives: the first in chain order, and none twice.
+  The six residues built into the gap of 2OXP's chain A were unobserved
+  positions before. A residue of another name at that number fills none,
+  and a position whose residue an edit deletes is unobserved until another
+  replaces it.
+- `SourcedStructure::from_parts` joins a structure with its provenance, as
+  `into_parts` gives them. A provenance that names an atom, a chain or a
+  residue the structure lacks fails with the new `SourcedStructureError`.
 - `kekule-mm` evaluates proteins. `VdwCutoff::Switched` and the new
   `CoulombCutoff` (`ShiftedForce`, `Switched`) end the nonbonded interactions
   at a distance with a continuous energy and gradient, and a new `Dielectric`

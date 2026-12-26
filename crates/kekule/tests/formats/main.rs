@@ -4,6 +4,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod added_residues;
 mod altlocs;
 mod aromatic_sources;
 mod assemblies;

@@ -1101,8 +1101,10 @@ atoms that carry its partners' identity: chain, residue identifiers and
 occurrence among the chain's residues that share them, and atom names, with
 the recorded atom ID deciding between equals.
 `StructureProvenance::follow_edit` re-keys provenance through an
-edit's correspondence, so renamed chains and residues keep it, and a renamed
-residue renames its monomer of the source's sequence;
+edit's correspondence, so renamed chains and residues keep it, a renamed
+residue renames its monomer of the source's sequence, and a residue the edit
+adds with the label sequence number and component of a position the sequence
+has unobserved in its chain becomes that position's residue;
 `follow_append` re-keys an appended structure's provenance. Coordination
 within one residue is a dative bond, so a metal complex that is one component
 stays one molecule.

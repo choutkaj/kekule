@@ -127,3 +127,13 @@ sha256 = "03a0a76e7df1ad3dbe8308c98dfee912d8691340c0630a144273f54196f13cf3"
 license = "CC0 1.0 (wwPDB archive data)"
 preprocessing = "Excerpt of the local pdb-1000 benchmark corpus copy: entity 2, its sequence, components, asym B, struct_conn rows and model 1 atom sites; loops otherwise verbatim"
 purpose = "mmCIF writer regression (the all-D peptide D3, a polymer of components no residue class names); not a scientific benchmark"
+
+[[fixture]]
+path = "2OXP.cif"
+source = "RCSB PDB / wwPDB entry 2OXP"
+url = "https://files.rcsb.org/download/2OXP.cif"
+retrieved = "2026-12-25"
+sha256 = "c57e7db65685d70e4d67e9528d338b0989746ba2baa07b52a666cf88f397864d"
+license = "CC0 1.0 (wwPDB archive data)"
+preprocessing = "None; the bytes of the local copy that prepper's reference corpus downloaded (revision 1.4 of 2024-02-21)"
+purpose = "Provenance regression (staphylococcal nuclease whose model lacks Lys 45 to Gly 50 inside chain A, six residues at its start and eight at its end: residues an edit adds into the gap take their positions in the sequence); not a scientific benchmark"
