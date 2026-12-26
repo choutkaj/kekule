@@ -16,7 +16,7 @@ use crate::diagnostics::{
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{InstanceAtomId, MoleculeInstanceId, ResidueId, Topology};
+use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId, Topology};
 
 /// Which coordinate model of a source one interpretation reads.
 ///
@@ -2960,11 +2960,105 @@ impl SourcedStructure {
         self.structure
     }
 
-    /// The structure and its provenance.
+    /// The structure and its provenance; [`Self::from_parts`] takes them
+    /// back.
     pub fn into_parts(self) -> (Structure, StructureProvenance) {
         (self.structure, self.provenance)
     }
+
+    /// `structure` with `provenance`, which must be the provenance of that
+    /// structure: the one it was read or stored with, or one that followed
+    /// its edits ([`StructureProvenance::follow_edit`]).
+    ///
+    /// The check is of identifiers alone and costs one lookup for each of
+    /// them. It does not tell a provenance of the structure from one of
+    /// another structure that has the atoms, chains, and residues it names,
+    /// as the structure before an edit that deleted nothing may have.
+    ///
+    /// # Errors
+    ///
+    /// [`SourcedStructureError`] when the provenance names an atom, a chain,
+    /// or a residue that the structure's topology does not have: the first
+    /// such atom of its instances, coordination records, and links to
+    /// symmetry mates, in that order, else the first such chain or residue of
+    /// its polymer entities.
+    pub fn from_parts(
+        structure: Structure,
+        provenance: StructureProvenance,
+    ) -> Result<Self, SourcedStructureError> {
+        let topology = structure.topology();
+        let atoms = (provenance.instances.iter())
+            .flat_map(|instance| instance.atoms.iter().map(|atom| atom.atom))
+            .chain(
+                provenance
+                    .coordination
+                    .iter()
+                    .flat_map(|record| record.atoms),
+            )
+            .chain(provenance.symmetry_links.iter().flat_map(|link| link.atoms));
+        for atom in atoms {
+            if topology.atom(atom).is_none() {
+                return Err(SourcedStructureError::UnknownAtom(atom));
+            }
+        }
+        let instances = (provenance.polymer_entities.iter()).flat_map(PolymerEntity::instances);
+        for instance in instances {
+            if let Some(chain) = instance.chain().filter(|&id| topology.chain(id).is_none()) {
+                return Err(SourcedStructureError::UnknownChain(chain));
+            }
+            for residue in instance.positions().iter().filter_map(|at| at.residue()) {
+                if topology.residue(residue).is_none() {
+                    return Err(SourcedStructureError::UnknownResidue(residue));
+                }
+            }
+        }
+        Ok(Self {
+            structure,
+            provenance,
+        })
+    }
 }
+
+/// A structure and a provenance that [`SourcedStructure::from_parts`] does
+/// not join: the provenance names something the structure's topology does
+/// not have, so it describes another structure. A provenance read with a
+/// structure names that structure as read; after an edit,
+/// [`StructureProvenance::follow_edit`] gives the provenance of the edited
+/// structure.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourcedStructureError {
+    /// The provenance names this atom: one with source identity, a partner
+    /// of a coordination record, or a partner of a link to a symmetry mate.
+    UnknownAtom(InstanceAtomId),
+    /// The provenance names this chain as the chain of a polymer entity's
+    /// instance.
+    UnknownChain(ChainId),
+    /// The provenance names this residue as the residue at a position of a
+    /// polymer entity's instance.
+    UnknownResidue(ResidueId),
+}
+
+impl fmt::Display for SourcedStructureError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownAtom(atom) => write!(
+                formatter,
+                "The provenance names {atom}. The structure has no such atom."
+            ),
+            Self::UnknownChain(chain) => write!(
+                formatter,
+                "The provenance names {chain}. The structure has no such chain."
+            ),
+            Self::UnknownResidue(residue) => write!(
+                formatter,
+                "The provenance names {residue}. The structure has no such residue."
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SourcedStructureError {}
 
 #[derive(Debug, Clone, PartialEq)]
 /// One final canonical structure, its source's provenance, and the report of

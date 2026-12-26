@@ -62,7 +62,7 @@ pub use types::{
     AssemblyOmissionReason, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
     ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
     EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField, SourcedStructure,
-    SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    SourcedStructureError, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
     StructureInterpretation, StructureInterpretationReport, StructureProvenance,
     StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
 };
