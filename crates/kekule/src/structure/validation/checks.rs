@@ -214,7 +214,8 @@ impl Scope<'_> {
     }
 
     /// Valences and charges outside the builder's table; a polymer's atoms
-    /// count only above every valence.
+    /// count only above every valence, unless the options report its open
+    /// valences.
     fn valences(&self, issues: &mut Vec<ValidationIssue>) {
         for &target in self.targets {
             let atom = self.atom(target);
@@ -227,7 +228,7 @@ impl Scope<'_> {
                 }),
                 State::Valence(valence, allowed) => {
                     let over = allowed.iter().all(|value| usize::from(*value) < valence);
-                    if over || !in_polymer(atom) {
+                    if over || self.options.open_polymer_valences_reported() || !in_polymer(atom) {
                         issues.push(ValidationIssue::Valence {
                             atom: index(target),
                             valence,

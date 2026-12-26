@@ -354,6 +354,89 @@ fn chain_breaks_leave_polymers_quiet_and_collapsed_hydrogens_are_reported() {
     assert!(short.iter().all(|ratio| *ratio < 0.75), "{short:?}");
 }
 
+/// The valence issues of `structure` with a polymer's open valences
+/// reported: residue name and number, atom name, valence, and the valences
+/// the atom's element and charge take. Asserts that no other issue is found
+/// that the default options do not find.
+fn open_valences(structure: &Structure) -> Vec<(String, String, usize, Vec<u8>)> {
+    let options = ValidationOptions::default().with_open_polymer_valences_reported(true);
+    assert!(options.open_polymer_valences_reported());
+    let report = validate(structure.as_structure_view(), None, &options).unwrap();
+    let rest = |issues: &[ValidationIssue]| {
+        issues
+            .iter()
+            .filter(|issue| issue.kind() != ValidationIssueKind::Valence)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rest(report.issues()), rest(&issues(structure, None)));
+    report
+        .issues_of(ValidationIssueKind::Valence)
+        .iter()
+        .map(|issue| {
+            let ValidationIssue::Valence {
+                atom,
+                valence,
+                allowed,
+            } = issue
+            else {
+                panic!("a valence issue: {issue:?}");
+            };
+            let atom = structure.topology().atom_at(*atom).unwrap();
+            let residue = atom.residue().unwrap();
+            let name = atom.atom_site().unwrap().metadata().auth_atom_id();
+            (
+                format!("{} {}", residue.name(), residue.author_seq_id().unwrap()),
+                name.unwrap().to_owned(),
+                *valence,
+                allowed.to_vec(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn open_polymer_valences_are_reported_on_request() {
+    // 1ZNF, a zinc finger in solution, carries every hydrogen. Its charged
+    // side chains, its capped ends, and the cysteines and histidines that
+    // hold the zinc have complete valences.
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/pdb/1ZNF-model1.pdb",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let whole = read(&text, true);
+    assert_eq!(whole.atom_count(), 424);
+    assert_eq!(open_valences(&whole), []);
+
+    // Without phenylalanine 10 the chain is open on both sides of the gap,
+    // which the default options leave unreported.
+    let without = |dropped: &dyn Fn(&str) -> bool| {
+        let kept = text
+            .lines()
+            .filter(|line| !(line.starts_with("ATOM") && dropped(line)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        read(&kept, true)
+    };
+    let broken = without(&|line| &line[17..26] == "PHE A  10");
+    assert_eq!(broken.atom_count(), 424 - 20);
+    assert_eq!(issues(&broken, None), []);
+    assert_eq!(
+        open_valences(&broken),
+        [
+            ("SER 9".to_owned(), "C".to_owned(), 3, vec![4]),
+            ("VAL 11".to_owned(), "N".to_owned(), 2, vec![3]),
+        ]
+    );
+
+    // A hydrogen that the file lacks is no open valence: its carbon counts
+    // it as an implicit hydrogen.
+    let short = without(&|line| &line[12..26] == " HB2 LEU A   5");
+    assert_eq!(short.atom_count(), 424 - 1);
+    assert_eq!(open_valences(&short), []);
+}
+
 #[test]
 fn options_and_selections_are_checked() {
     assert_eq!(
