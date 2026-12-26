@@ -4,7 +4,8 @@
 //!
 //! The entries are deposited ones (see `fixtures/mmcif/provenance.toml`):
 //! staphylococcal nuclease 2OXP, whose model lacks Lys 45 to Gly 50 inside
-//! chain A, and adenylate kinase 1AKE, whose chains A and B are one entity.
+//! chain A, adenylate kinase 1AKE, whose chains A and B are one entity, and
+//! the selenomethionine 15 of the two chains of 3S6E, an excerpt.
 //! An added residue is a backbone at a place the test picks: the sequence
 //! mapping reads no coordinates.
 use kekule::macromolecular::{
@@ -21,6 +22,7 @@ use kekule::units::{Quantity, ANGSTROM};
 
 const OXP: &str = include_str!("../fixtures/mmcif/2OXP.cif");
 const AKE: &str = include_str!("../fixtures/mmcif/1AKE.cif");
+use super::edited_residues::COPIES;
 
 /// The residues the model of 2OXP lacks inside chain A, by label sequence
 /// number.
@@ -410,8 +412,9 @@ fn a_deleted_residue_leaves_its_position_unobserved_until_another_replaces_it() 
 
 /// 1AKE with a methionine of chain A renamed to selenomethionine, its sulfur
 /// a selenium `SE`, and the same residue of chain B deleted and built again
-/// under the name `rebuilt`; with the label sequence number of the two.
-fn selenomethionine(rebuilt: &str) -> (Structure, StructureProvenance, i32) {
+/// as residues of the names `rebuilt`, in that order along the chain; with
+/// the label sequence number of them all.
+fn selenomethionine(rebuilt: &[&str]) -> (Structure, StructureProvenance, i32) {
     let source = read(AKE);
     let mut residues = source.topology().residues();
     let methionine = residues
@@ -450,22 +453,25 @@ fn selenomethionine(rebuilt: &str) -> (Structure, StructureProvenance, i32) {
     let nitrogen = nitrogen.into_unit(ANGSTROM).unwrap().into_value();
     let deleted = atoms(&editor, other).into_iter().map(|(atom, _)| atom);
     editor.delete_atoms(deleted).unwrap();
-    let added = Added {
-        previous: residue(&editor, "B", number - 1),
-        name: rebuilt,
-        label: Some(number),
-        author: &author,
-        insertion: None,
-        place: [nitrogen.x, nitrogen.y, nitrogen.z],
-    };
-    add_backbone(&mut editor, added);
+    let mut previous = residue(&editor, "B", number - 1);
+    for (name, shift) in rebuilt.iter().zip(0..) {
+        let added = Added {
+            previous,
+            name,
+            label: Some(number),
+            author: &author,
+            insertion: None,
+            place: [nitrogen.x, nitrogen.y + 3.0 * f64::from(shift), nitrogen.z],
+        };
+        (previous, ..) = add_backbone(&mut editor, added);
+    }
     let (edited, followed) = publish(&source, editor);
     (edited, followed, number)
 }
 
 #[test]
 fn a_residue_added_under_the_name_an_edit_gives_its_monomer_fills_its_position() {
-    let (edited, followed, number) = selenomethionine("MSE");
+    let (edited, followed, number) = selenomethionine(&["MSE"]);
     let entity = &followed.polymer_entities()[0];
     let monomer = &entity.monomers()[place(entity, number)];
     assert_eq!(monomer.component_id(), "MSE");
@@ -484,7 +490,7 @@ fn a_residue_added_under_the_name_an_edit_gives_its_monomer_fills_its_position()
 
 #[test]
 fn a_residue_added_under_the_sources_name_keeps_it_beside_a_renamed_monomer() {
-    let (edited, followed, number) = selenomethionine("MET");
+    let (edited, followed, number) = selenomethionine(&["MET"]);
     let entity = &followed.polymer_entities()[0];
     let monomer = &entity.monomers()[place(entity, number)];
     assert_eq!(monomer.component_id(), "MSE");
@@ -499,6 +505,76 @@ fn a_residue_added_under_the_sources_name_keeps_it_beside_a_renamed_monomer() {
             "{chain}"
         );
     }
+}
+
+#[test]
+fn the_first_added_residue_fills_a_position_under_either_name_of_its_monomer() {
+    // Chain B's residue built twice: under the name the edit gives chain
+    // A's, then under the source's, and the other way round.
+    for (rebuilt, alternatives) in [(["MSE", "MET"], &[][..]), (["MET", "MSE"], &["MET"][..])] {
+        let (edited, followed, number) = selenomethionine(&rebuilt);
+        let entity = &followed.polymer_entities()[0];
+        let monomer = &entity.monomers()[place(entity, number)];
+        assert_eq!(monomer.component_id(), "MSE");
+        assert_eq!(monomer.alternatives(), alternatives, "{rebuilt:?}");
+        let topology = edited.topology();
+        let (first, second) = (
+            numbered(topology, "B", number, 0),
+            numbered(topology, "B", number, 1),
+        );
+        assert_eq!(topology.residue(first).unwrap().name(), rebuilt[0]);
+        assert_eq!(topology.residue(second).unwrap().name(), rebuilt[1]);
+        let positions = placed(entity, 1);
+        assert_eq!(positions[place(entity, number)], Some(first), "{rebuilt:?}");
+        assert!(!positions.contains(&Some(second)), "{rebuilt:?}");
+    }
+}
+
+#[test]
+fn a_chain_built_anew_stays_its_instances_chain() {
+    let source = read(COPIES);
+    let entity = &source.provenance().polymer_entities()[0];
+    assert_eq!(entity.instances().len(), 2);
+    assert_eq!([observed(entity, 0), observed(entity, 1)], [1, 1]);
+
+    // Every atom of chain B, which is one residue, is deleted, and the
+    // residue added again.
+    let mut editor = source.structure().to_editor();
+    let old = residue(&editor, "B", 15);
+    let added = Added {
+        previous: old,
+        name: "MSE",
+        label: Some(15),
+        author: "431",
+        insertion: None,
+        place: [4.1, 23.8, 14.3],
+    };
+    add_backbone(&mut editor, added);
+    let deleted = atoms(&editor, old).into_iter().map(|(atom, _)| atom);
+    editor.delete_atoms(deleted).unwrap();
+    let (edited, followed) = publish(&source, editor);
+
+    let topology = edited.topology();
+    let rebuilt = numbered(topology, "B", 15, 0);
+    assert_eq!(topology.residue(rebuilt).unwrap().atom_sites().count(), 4);
+    let entity = &followed.polymer_entities()[0];
+    let instance = &entity.instances()[1];
+    assert_eq!(
+        instance.chain(),
+        Some(topology.residue(rebuilt).unwrap().chain().id())
+    );
+    assert_eq!(placed(entity, 1)[place(entity, 15)], Some(rebuilt));
+    assert_eq!([observed(entity, 0), observed(entity, 1)], [1, 1]);
+
+    // A chain the edit removes leaves its instance without one.
+    let mut editor = source.structure().to_editor();
+    let old = residue(&editor, "B", 15);
+    let deleted = atoms(&editor, old).into_iter().map(|(atom, _)| atom);
+    editor.delete_atoms(deleted).unwrap();
+    let (_, followed) = publish(&source, editor);
+    let entity = &followed.polymer_entities()[0];
+    assert_eq!(entity.instances()[1].chain(), None);
+    assert_eq!([observed(entity, 0), observed(entity, 1)], [1, 0]);
 }
 
 #[test]

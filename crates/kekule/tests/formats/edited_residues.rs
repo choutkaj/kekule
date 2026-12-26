@@ -35,7 +35,7 @@ ATOM   4616  CB  UNK A 753     -37.194  -1.206  15.586  1.00 20.00           C
 
 /// Selenomethionine 15 of chains A and B of PDB entry 3S6E at alternate
 /// location A, with its neighbours in the sequence the chains share.
-const COPIES: &str = "\
+pub(super) const COPIES: &str = "\
 data_3S6E
 loop_
 _entity.id

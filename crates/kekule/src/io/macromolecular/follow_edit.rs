@@ -8,7 +8,7 @@ use super::types::{
 };
 use crate::structure::StructureAppend;
 use crate::topology::edit::EditCorrespondence;
-use crate::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, Topology};
 
 impl StructureProvenance {
     /// This provenance re-keyed to `edited`, which an editor published from
@@ -42,8 +42,10 @@ impl StructureProvenance {
     /// neither does a residue without a label sequence number. So a
     /// position is unobserved while the source observes no residue there and
     /// the edit adds none, and after an edit that deletes its residue and
-    /// adds no other. An instance whose chain the edit removed has no chain
-    /// and no observed position.
+    /// adds no other. The chain of an instance stays its chain while the
+    /// edit keeps it, also when none of its source atoms survive, as when
+    /// the edit builds its residues anew. An instance whose chain the edit
+    /// removed has no chain and no observed position.
     #[must_use]
     pub fn follow_edit(
         &self,
@@ -51,10 +53,15 @@ impl StructureProvenance {
         edited: &Topology,
         correspondence: &EditCorrespondence,
     ) -> Self {
-        self.follow(source, edited, |atom| {
-            let index = correspondence.atoms().published(source.atom_index(atom)?)?;
-            Some(edited.atom_at(index)?.id())
-        })
+        self.follow(
+            source,
+            edited,
+            |atom| {
+                let index = correspondence.atoms().published(source.atom_index(atom)?)?;
+                Some(edited.atom_at(index)?.id())
+            },
+            |chain| correspondence.chains().published(chain),
+        )
     }
 
     /// This provenance re-keyed to `edited`, which an editor published with
@@ -64,7 +71,8 @@ impl StructureProvenance {
     /// atoms as it does without provenance. Otherwise as [`Self::follow_edit`]:
     /// appended chains stay chains of their own, so a position of the
     /// appended structure's sequence takes only a residue that the edit added
-    /// to its instance's appended chain.
+    /// to its instance's appended chain, and an instance none of whose
+    /// appended atoms survive has no chain.
     #[must_use]
     pub fn follow_append(
         &self,
@@ -72,18 +80,23 @@ impl StructureProvenance {
         edited: &Topology,
         correspondence: &EditCorrespondence,
     ) -> Self {
-        self.follow(append.source_topology(), edited, |atom| {
-            Some(correspondence.atom(append.atom(atom)?)?.0)
-        })
+        self.follow(
+            append.source_topology(),
+            edited,
+            |atom| Some(correspondence.atom(append.atom(atom)?)?.0),
+            |_| None,
+        )
     }
 
     /// This provenance of `source` re-keyed to `edited`, with `published`
-    /// naming each source atom's published atom.
+    /// naming each source atom's published atom, and `published_chain` the
+    /// published chain of a source chain when the edit states one.
     fn follow(
         &self,
         source: &Topology,
         edited: &Topology,
         published: impl Fn(InstanceAtomId) -> Option<InstanceAtomId>,
+        published_chain: impl Fn(ChainId) -> Option<ChainId>,
     ) -> Self {
         let mut instances = BTreeMap::<MoleculeInstanceId, InstanceProvenance>::new();
         for instance in &self.instances {
@@ -165,6 +178,7 @@ impl StructureProvenance {
                 source,
                 edited,
                 &published,
+                published_chain,
             ),
             assemblies: self.assemblies.clone(),
         }

@@ -674,13 +674,15 @@ pub(super) fn sequence_entities(
 /// The polymer `entities` of `source` for `edited`, with `published` naming
 /// each source atom's published atom: a chain or residue is the one its first
 /// surviving atom is in, and residues that changed their name rename their
-/// monomers. A position that no source residue fills takes a residue the
+/// monomers. A chain none of whose atoms survive is the one `published_chain`
+/// names for it. A position that no source residue fills takes a residue the
 /// edit added to its instance's chain; see [`place_added_residues`].
 pub(super) fn follow_polymer_entities(
     entities: &[PolymerEntity],
     source: &Topology,
     edited: &Topology,
     published: impl Fn(InstanceAtomId) -> Option<InstanceAtomId>,
+    published_chain: impl Fn(ChainId) -> Option<ChainId>,
 ) -> Vec<PolymerEntity> {
     let sources = CodeSources::new(None, TemplateSources::of_caller(None));
     let followed_residue = |id: ResidueId| {
@@ -704,10 +706,10 @@ pub(super) fn follow_polymer_entities(
     let mut placed = followed_ids.values().copied().collect::<HashSet<_>>();
     let mut followed = entities.to_vec();
     for entity in &mut followed {
-        // The source and edited names of each monomer's modelled residues, in
-        // instance order.
-        let mut names = vec![Vec::<(&str, &str)>::new(); entity.monomers.len()];
-        for instance in &mut entity.instances {
+        // The instance, the source name and the edited name of each monomer's
+        // modelled residues, in instance order.
+        let mut names = vec![Vec::<(usize, &str, &str)>::new(); entity.monomers.len()];
+        for (index, instance) in entity.instances.iter_mut().enumerate() {
             let source_chain = instance.chain.take();
             for (position, names) in instance.positions.iter_mut().zip(&mut names) {
                 let Some(id) = position.residue.take() else {
@@ -719,25 +721,33 @@ pub(super) fn follow_polymer_entities(
                 };
                 position.residue = Some(after.id());
                 instance.chain.get_or_insert(after.chain().id());
-                names.push((before.name(), after.name()));
+                names.push((index, before.name(), after.name()));
             }
             if instance.chain.is_none() {
                 instance.chain = source_chain.and_then(|id| {
                     let mut residues = source.chain(id)?.residues();
-                    Some(
-                        residues
-                            .find_map(|residue| followed_residue(residue.id()))?
-                            .chain()
-                            .id(),
-                    )
+                    let followed = residues.find_map(|residue| followed_residue(residue.id()));
+                    let followed = followed.map(|residue| residue.chain().id());
+                    // A chain the edit built anew has none of its atoms left.
+                    followed
+                        .or_else(|| published_chain(id).filter(|&id| edited.chain(id).is_some()))
                 });
             }
-            // An added residue of a monomer's name keeps that name in the
-            // sequence, as a modelled residue that was not renamed does.
-            for (place, name) in
-                place_added_residues(instance, &entity.monomers, edited, &mut placed)
-            {
-                names[place].push((name, name));
+        }
+        // The names the edit gave each monomer's residues, which an added
+        // residue may have as well as one the source's sequence states.
+        let given = names
+            .iter()
+            .map(|names| names.iter().map(|&(.., after)| after).collect())
+            .collect::<Vec<Vec<_>>>();
+        for (index, instance) in entity.instances.iter_mut().enumerate() {
+            let filled =
+                place_added_residues(instance, &entity.monomers, &given, edited, &mut placed);
+            for (place, name) in filled {
+                // An added residue keeps its name in the sequence, as a
+                // modelled residue that was not renamed does.
+                names[place].push((index, name, name));
+                names[place].sort_by_key(|&(instance, ..)| instance);
             }
         }
         let joined = |monomers: &[EntityMonomer]| {
@@ -750,15 +760,15 @@ pub(super) fn follow_polymer_entities(
         let spelled = joined(&entity.monomers) == entity.sequence;
         let mut renamed = false;
         for (monomer, names) in entity.monomers.iter_mut().zip(&names) {
-            if names.iter().all(|(before, after)| before == after) {
+            if names.iter().all(|(_, before, after)| before == after) {
                 continue;
             }
             renamed = true;
             let others = std::iter::once(monomer.component_id.as_str())
                 .chain(monomer.alternatives.iter().map(String::as_str))
-                .filter(|other| names.iter().all(|(before, _)| before != other));
+                .filter(|other| names.iter().all(|(_, before, _)| before != other));
             let mut components = Vec::<String>::new();
-            for name in names.iter().map(|&(_, after)| after).chain(others) {
+            for name in names.iter().map(|&(.., after)| after).chain(others) {
                 if components.iter().all(|component| component != name) {
                     components.push(name.to_owned());
                 }
@@ -778,12 +788,6 @@ pub(super) fn follow_polymer_entities(
             }
             monomer.alternatives = components.collect();
         }
-        if renamed {
-            // The names the edit gave the monomers place added residues too.
-            for instance in &mut entity.instances {
-                place_added_residues(instance, &entity.monomers, edited, &mut placed);
-            }
-        }
         if renamed && spelled {
             let sequence = joined(&entity.monomers);
             if sequence != entity.sequence {
@@ -798,14 +802,16 @@ pub(super) fn follow_polymer_entities(
 /// Gives each position of `instance` that has no residue the residue of the
 /// instance's chain in `edited` that an edit added there: the first in chain
 /// order that has the label sequence number of the position's monomer, no
-/// insertion code or the position's, and the name of that monomer or of one
-/// of its alternatives, and that is not among the `placed` residues of other
-/// positions. A position without author numbering takes the residue's.
-/// Returns the index and the residue's name of each position filled, in
-/// order.
+/// insertion code or the position's, and a name of that monomer, and that is
+/// not among the `placed` residues of other positions. A monomer's names are
+/// its component, its alternatives, and those the edit `given` its modelled
+/// residues, by monomer. A position without author numbering takes the
+/// residue's. Returns the index and the residue's name of each position
+/// filled, in order.
 fn place_added_residues<'a>(
     instance: &mut PolymerEntityInstance,
     monomers: &[EntityMonomer],
+    given: &[Vec<&str>],
     edited: &'a Topology,
     placed: &mut HashSet<ResidueId>,
 ) -> Vec<(usize, &'a str)> {
@@ -834,10 +840,11 @@ fn place_added_residues<'a>(
         let candidates = added.get(&monomer.number).map_or(&[][..], Vec::as_slice);
         let residue = candidates.iter().find(|residue| {
             let code = residue.insertion_code();
+            let name = residue.name();
             code.is_none_or(|code| position.insertion_code.as_deref() == Some(code))
-                && std::iter::once(&monomer.component_id)
-                    .chain(&monomer.alternatives)
-                    .any(|name| name == residue.name())
+                && (monomer.component_id == name
+                    || monomer.alternatives.iter().any(|other| other == name)
+                    || given[place].contains(&name))
         });
         let Some(residue) = residue else {
             continue;
