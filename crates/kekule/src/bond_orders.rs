@@ -112,6 +112,14 @@
 //! weight is then a tenth. Where they are missing, geometry decides alone,
 //! and the result is as good as the coordinates.
 //!
+//! Where hydrogens are atoms but some may be missing
+//! ([`HydrogenCompleteness::Incomplete`]), an oxygen without one whose only
+//! neighbor is a carbon is a hydroxyl group if that carbon stands as a
+//! saturated one, and an anion's if it is flat. Where every other hydrogen
+//! is an atom, such an oxygen is read as an alkoxide unless
+//! [`BondOrderOptions::with_hydroxyl_hydrogens_added`] says that the model
+//! lacks the hydrogens of hydroxyl groups.
+//!
 //! # Ambiguity
 //!
 //! Resonance forms are one result: among assignments with the same hydrogens

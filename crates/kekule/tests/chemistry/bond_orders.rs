@@ -5,8 +5,10 @@ use kekule::bond_orders::{
     assign_bond_orders, assign_structure_bond_orders, infer_bond_orders, BondOrderError,
     BondOrderIssue, BondOrderOptions, HydrogenCompleteness,
 };
+use kekule::macromolecular::StructureInterpretOptions;
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::pdb;
 use kekule::structure::Structure;
 use kekule::topology::TopologyAtomIndex;
 use kekule::xyz::{self, XyzInterpretIssue, XyzInterpretOptions, XyzInterpretationReport};
@@ -1064,6 +1066,10 @@ fn strong_acids_take_their_anion_on_request() {
         ("dimethyl_sulfone", "CS(C)(=O)=O"),
         ("dimethyl_sulfoxide", "CS(C)=O"),
         ("methanesulfonamide", "CS(N)(=O)=O"),
+        // A nitro group is no acid, and a nitrate ester has no hydrogen to
+        // lose.
+        ("nitromethane", "C[N+](=O)[O-]"),
+        ("methyl_nitrate", "CO[N+](=O)[O-]"),
     ] {
         let case = case(name);
         assert_eq!(
@@ -1100,5 +1106,255 @@ fn strong_acids_take_their_anion_on_request() {
             canonical_smiles(expected),
             "{name}"
         );
+    }
+
+    // The nitrate 130 of 2LZT: nitric acid as it stands, and the ion the
+    // dictionary draws on request.
+    let case = support::deposited_model("nitrate");
+    let text = case.without_hydrogens();
+    assert_eq!(
+        perceived(&text, BondOrderOptions::default()),
+        canonical_smiles(&case.heavy)
+    );
+    assert_eq!(case.heavy, "O[N+]([O-])=O");
+    assert_eq!(perceived(&text, ionized), canonical_smiles(&case.drawn));
+    assert_eq!(case.drawn, "[O-][N+]([O-])=O");
+}
+
+/// How the atoms of one residue of a PDB excerpt read when they alone are
+/// assigned.
+#[derive(Debug, PartialEq)]
+struct ResidueReading {
+    hydrogens: HydrogenCompleteness,
+    /// Whether the hydrogens were reported as incomplete.
+    reported: bool,
+    /// The atoms that take a charge, by name.
+    charged: Vec<String>,
+    /// The atoms that take implicit hydrogens, by name, with the count.
+    implicit: Vec<(String, u8)>,
+    /// The double bonds, by the names of their atoms.
+    double: Vec<String>,
+}
+
+fn reading(
+    hydrogens: HydrogenCompleteness,
+    reported: bool,
+    charged: &[&str],
+    implicit: &[(&str, u8)],
+    double: &[&str],
+) -> ResidueReading {
+    ResidueReading {
+        hydrogens,
+        reported,
+        charged: charged.iter().map(|&name| name.to_owned()).collect(),
+        implicit: implicit
+            .iter()
+            .map(|&(name, count)| (name.to_owned(), count))
+            .collect(),
+        double: double.iter().map(|&name| name.to_owned()).collect(),
+    }
+}
+
+/// Reads the residue with author sequence number `sequence_id` of the PDB
+/// excerpt `excerpt`, whose bonds are those of its `CONECT` and `LINK`
+/// records, all single.
+fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> ResidueReading {
+    let text = std::fs::read_to_string(support::fixture(excerpt)).unwrap();
+    let structure = pdb::parse_str(&text, Default::default())
+        .unwrap()
+        .interpret(StructureInterpretOptions::default())
+        .unwrap()
+        .into_structure();
+    let mut editor = structure.to_editor();
+    let topology = editor.topology();
+    let mut atoms = Vec::new();
+    for (_, site) in topology.atom_sites() {
+        let residue = topology.residue(site.residue()).unwrap();
+        if residue.author_seq_id() == Some(sequence_id) {
+            let name = site.metadata().auth_atom_id().unwrap().to_owned();
+            atoms.push((site.atom(), name));
+        }
+    }
+    let name = |atom| {
+        let found = atoms.iter().find(|(id, _)| *id == atom);
+        found.map_or_else(|| "?".to_owned(), |(_, name)| name.clone())
+    };
+    let ids = atoms.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+    let assignment = assign_structure_bond_orders(&mut editor, &ids, &options).unwrap();
+    assert_eq!(assignment.unresolved_atoms().count(), 0);
+    let mut charged = Vec::new();
+    let mut implicit = Vec::new();
+    for atom in assignment.atoms() {
+        if atom.formal_charge() != 0 {
+            charged.push(name(atom.atom()));
+        }
+        if atom.implicit_hydrogens() > 0 {
+            implicit.push((name(atom.atom()), atom.implicit_hydrogens()));
+        }
+    }
+    let mut double = Vec::new();
+    for bond in assignment.bonds() {
+        if bond.order() != BondOrder::Single {
+            assert_eq!(bond.order(), BondOrder::Double);
+            let (a, b) = editor.topology().bond(bond.bond()).unwrap().endpoints();
+            double.push(format!("{}={}", name(a), name(b)));
+        }
+    }
+    charged.sort();
+    implicit.sort();
+    double.sort();
+    ResidueReading {
+        hydrogens: assignment.hydrogens(),
+        reported: assignment
+            .issues()
+            .contains(&BondOrderIssue::HydrogensIncomplete),
+        charged,
+        implicit,
+        double,
+    }
+}
+
+#[test]
+fn a_hydroxyl_group_without_its_hydrogen_takes_it_where_hydrogens_are_incomplete() {
+    use HydrogenCompleteness::{Complete, Incomplete};
+    // The cellopentaose of the neutron model 3X2P has deuterium atoms on
+    // its carbons and on most of its hydroxyl groups.
+    let excerpt = "pdb/excerpts/3X2P-cellopentaose.pdb";
+    let default = BondOrderOptions::default();
+    let added = default.with_hydroxyl_hydrogens_added(true);
+    assert!(!default.hydroxyl_hydrogens_added());
+    assert!(added.hydroxyl_hydrogens_added());
+
+    // Glucose 1 lacks the hydrogens of two carbons, so its hydrogens read
+    // as incomplete. The oxygens on those carbons and a third take a
+    // hydrogen: pyramidal carbons make no enolates of them.
+    let first = reading(
+        Incomplete,
+        true,
+        &[],
+        &[("C1", 1), ("C2", 1), ("O1", 1), ("O2", 1), ("O3", 1)],
+        &[],
+    );
+    assert_eq!(read_residue(excerpt, "1", default), first);
+    assert_eq!(read_residue(excerpt, "1", added), first);
+
+    // Glucoses 2, 3 and 5 have every hydrogen but those of one or two
+    // hydroxyl groups, which read as alkoxides until the caller says that
+    // the model lacks such hydrogens.
+    for (residue, oxygens) in [("2", &["O2"][..]), ("3", &["O2", "O6"]), ("5", &["O6"])] {
+        assert_eq!(
+            read_residue(excerpt, residue, default),
+            reading(Complete, false, oxygens, &[], &[]),
+            "{residue}"
+        );
+        let hydroxyls = oxygens.iter().map(|&name| (name, 1)).collect::<Vec<_>>();
+        assert_eq!(
+            read_residue(excerpt, residue, added),
+            reading(Incomplete, true, &[], &hydroxyls, &[]),
+            "{residue}"
+        );
+        // Stated hydrogens decide: complete ones leave the alkoxide, and
+        // incomplete ones need no option.
+        assert_eq!(
+            read_residue(excerpt, residue, added.with_hydrogens(Complete)),
+            reading(Complete, false, oxygens, &[], &[]),
+            "{residue}"
+        );
+        assert_eq!(
+            read_residue(excerpt, residue, default.with_hydrogens(Incomplete)),
+            reading(Incomplete, false, &[], &hydroxyls, &[]),
+            "{residue}"
+        );
+    }
+
+    // Glucose 4 has every hydrogen, and the option changes nothing.
+    let whole = reading(Complete, false, &[], &[], &[]);
+    assert_eq!(read_residue(excerpt, "4", default), whole);
+    assert_eq!(read_residue(excerpt, "4", added), whole);
+
+    // The dexamethasone 301 of 1M2Z has one hydrogen atom. Its three
+    // hydroxyl groups take theirs, the one on a carbon with two neighbors
+    // too, which is no aldehyde at 1.42 Å from its oxygen.
+    let steroid = read_residue("pdb/excerpts/1M2Z-dexamethasone.pdb", "301", default);
+    assert_eq!(steroid.hydrogens, Incomplete);
+    assert!(steroid.reported);
+    assert_eq!(steroid.charged, Vec::<String>::new());
+    assert_eq!(steroid.double, ["C1=C2", "C20=O4", "C3=O1", "C4=C5"]);
+    for name in ["O2", "O3", "O5"] {
+        assert!(steroid.implicit.contains(&(name.to_owned(), 1)), "{name}");
+    }
+    assert!(steroid.implicit.contains(&("C21".to_owned(), 2)));
+    assert_eq!(
+        steroid
+            .implicit
+            .iter()
+            .map(|(_, count)| usize::from(*count))
+            .sum::<usize>(),
+        28
+    );
+}
+
+/// The frame of a molecule without the hydrogens bonded to its oxygens.
+fn without_hydroxyl_hydrogens(case: &CoordinateCase) -> String {
+    let oxygens = case
+        .atoms
+        .iter()
+        .filter(|(element, _)| element == "O")
+        .map(|(_, position)| *position)
+        .collect::<Vec<_>>();
+    let on_oxygen = |position: &[f64; 3]| {
+        oxygens.iter().any(|oxygen| {
+            let squared = (0..3)
+                .map(|axis| (oxygen[axis] - position[axis]).powi(2))
+                .sum::<f64>();
+            squared < 1.2 * 1.2
+        })
+    };
+    frame(
+        &case
+            .atoms
+            .iter()
+            .filter(|(element, position)| element != "H" || !on_oxygen(position))
+            .map(|(element, position)| (element.as_str(), *position))
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn an_oxygen_on_a_flat_carbon_keeps_its_charge() {
+    let added = BondOrderOptions::default().with_hydroxyl_hydrogens_added(true);
+    let incomplete = BondOrderOptions::default().with_hydrogens(HydrogenCompleteness::Incomplete);
+    // An alcohol without the hydrogen of its oxygen is an alkoxide, or the
+    // alcohol where hydrogens are missing.
+    let alcohol = without_hydroxyl_hydrogens(&case("trifluoroethanol"));
+    assert_eq!(
+        perceived(&alcohol, BondOrderOptions::default()),
+        canonical_smiles("[O-]CC(F)(F)F")
+    );
+    for options in [added, incomplete] {
+        assert_eq!(perceived(&alcohol, options), canonical_smiles("OCC(F)(F)F"));
+    }
+    // A phenolate, an enolate and a carboxylate are what their flat carbons
+    // say they are.
+    for (name, expected) in [
+        ("phenol", "[O-]c1ccccc1"),
+        ("propen_2_ol", "CC([O-])=C"),
+        ("acetic_acid", "CC([O-])=O"),
+    ] {
+        let text = without_hydroxyl_hydrogens(&case(name));
+        for options in [BondOrderOptions::default(), added, incomplete] {
+            assert_eq!(
+                perceived(&text, options),
+                canonical_smiles(expected),
+                "{name}"
+            );
+        }
+    }
+    // A molecule with every hydrogen is read as before.
+    for case in small_cases() {
+        let text = case.with_hydrogens();
+        let (_, report) = interpret(&text, perceiving(added));
+        let (_, plain) = interpret(&text, perceiving(BondOrderOptions::default()));
+        assert_eq!(report.bond_orders(), plain.bond_orders(), "{}", case.name);
     }
 }

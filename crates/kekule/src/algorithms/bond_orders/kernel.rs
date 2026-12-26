@@ -2,7 +2,7 @@
 //! with coordinates and known connectivity, over plain arrays.
 
 use super::chemistry::{allowed_valences, is_metal};
-use super::reference::pair_lengths;
+use super::reference::{pair_lengths, saturated_floor};
 use super::search::{
     combine, lone_atom, marginals, solve, solve_for_total, Assignment, Choice, Group, OpenBond,
     StateLimit, COST_TOLERANCE,
@@ -55,7 +55,8 @@ pub(crate) struct Settings {
     /// The most states the search may hold at once.
     pub(crate) max_states: usize,
     /// Whether the oxygens of oxoacids of phosphorus, sulfur, arsenic and
-    /// selenium take no hydrogen where the model has none.
+    /// selenium, and those of nitric acid, take no hydrogen where the model
+    /// has none.
     pub(crate) ionize_oxoacids: bool,
 }
 
@@ -99,6 +100,10 @@ pub(crate) struct Output {
     pub(crate) alternatives: Vec<Alternative>,
     /// Whether the stated total charge was reached.
     pub(crate) total_charge_met: bool,
+    /// The oxygens without a hydrogen atom whose one neighbour is a carbon
+    /// that stands as a saturated one: hydroxyl groups whose hydrogen the
+    /// model lacks, or alkoxides.
+    pub(crate) bare_hydroxyls: Vec<usize>,
 }
 
 /// The penalty of the single and the double bond of a carbon and an oxygen
@@ -301,7 +306,9 @@ impl<'a> Problem<'a> {
     }
 
     /// Whether `atom` is a terminal atom whose anion is an acid's: on a
-    /// heteroatom, or on a carbon that can hold a multiple bond.
+    /// heteroatom, or on a carbon that can hold a multiple bond. A carbon
+    /// that may lack hydrogen atoms and stands as a saturated one holds
+    /// none: it lacks a hydrogen.
     fn is_acidic(&self, atom: usize) -> bool {
         let Some(context) = &self.contexts[atom] else {
             return false;
@@ -314,10 +321,24 @@ impl<'a> Problem<'a> {
             z != 1
                 && !is_metal(z)
                 && (z != 6
-                    || self.contexts[other]
-                        .as_ref()
-                        .is_some_and(|context| largest_excess(context) >= 1))
+                    || self.contexts[other].as_ref().is_some_and(|context| {
+                        largest_excess(context) >= 1
+                            && !(may_lack_hydrogens(context) && self.looks_saturated(other))
+                    }))
         })
+    }
+
+    /// Whether `atom` is an oxygen without a hydrogen atom whose one
+    /// neighbour is a carbon that stands as a saturated one: a hydroxyl
+    /// group whose hydrogen the model lacks, or an alkoxide.
+    fn is_bare_hydroxyl(&self, atom: usize) -> bool {
+        self.contexts[atom]
+            .as_ref()
+            .is_some_and(|context| context.z == 8 && context.stated_charge.is_none())
+            && matches!(
+                self.neighbours[atom].as_slice(),
+                [(carbon, _)] if self.atoms[*carbon].z == 6 && self.looks_saturated(*carbon)
+            )
     }
 
     /// Whether `atom` may be drawn with five bonds: it has a terminal
@@ -338,11 +359,22 @@ impl<'a> Problem<'a> {
     }
 
     /// Whether `atom` is an oxygen of an oxoacid of phosphorus, sulfur,
-    /// arsenic or selenium whose hydrogens the model lacks: a terminal
-    /// oxygen on one of them, with no hydrogen atom and no stated charge.
+    /// arsenic or selenium, or of nitric acid, whose hydrogens the model
+    /// lacks: a terminal oxygen on one of those elements, or one of three
+    /// terminal oxygens that are all a nitrogen holds, with no hydrogen
+    /// atom and no stated charge.
     fn is_oxoacid(&self, atom: usize) -> bool {
         let Some(context) = &self.contexts[atom] else {
             return false;
+        };
+        // A nitro group, a nitrite and a nitramine have a nitrogen with
+        // fewer oxygens, and a nitrate ester has no hydrogen to lose: none
+        // is a strong acid.
+        let nitrate = |nitrogen: usize| {
+            self.neighbours[nitrogen].len() == 3
+                && self.neighbours[nitrogen].iter().all(|&(other, _)| {
+                    self.atoms[other].z == 8 && self.neighbours[other].len() == 1
+                })
         };
         context.z == 8
             && context.heavy == 1
@@ -351,7 +383,11 @@ impl<'a> Problem<'a> {
             && context.stated_charge.is_none()
             && self.neighbours[atom].iter().all(|&(other, _)| {
                 // Its one neighbour, which is no hydrogen.
-                matches!(self.atoms[other].z, 15 | 16 | 33 | 34)
+                match self.atoms[other].z {
+                    15 | 16 | 33 | 34 => true,
+                    7 => nitrate(other),
+                    _ => false,
+                }
             })
     }
 
@@ -382,6 +418,12 @@ impl<'a> Problem<'a> {
         shape.pyramidality.is_some_and(|value| value < 0.5)
             || shape.angle.is_some_and(|angle| angle > 117.0)
             || (shape.eclipsed == 2 && !shape.small_ring)
+    }
+
+    /// Whether the shape of a carbon says it holds no multiple bond: it has
+    /// two neighbours or more and does not look unsaturated.
+    fn looks_saturated(&self, atom: usize) -> bool {
+        self.shapes[atom].neighbours >= 2 && !self.looks_unsaturated(atom)
     }
 
     /// Whether length and shape disagree on a bond of `order` between two
@@ -437,9 +479,17 @@ impl<'a> Problem<'a> {
         let length = self.lengths[bond];
         let mut costs = [None; 3];
         costs[0] = Some(weight * squared_excess(window.double_min + 0.04 - length, LENGTH_ERROR));
+        // A hydroxyl group whose hydrogen the model may lack keeps its
+        // single bond at the length of one: two hydrogens that are no atoms
+        // do not make a carbonyl group of it.
+        let hydroxyl = (self.is_bare_hydroxyl(a) || self.is_bare_hydroxyl(b))
+            && may_lack_hydrogens(left)
+            && may_lack_hydrogens(right)
+            && saturated_floor(6, 8).is_some_and(|floor| length >= floor);
         let mut stretched = false;
-        if length <= window.double_max + 3.5 * error
-            || (self.needs_multiple_bond(a, 1) && self.needs_multiple_bond(b, 1))
+        if (length <= window.double_max + 3.5 * error
+            || (self.needs_multiple_bond(a, 1) && self.needs_multiple_bond(b, 1)))
+            && !hydroxyl
         {
             let mut lengths = squared_excess(length - window.double_max, LENGTH_ERROR)
                 + squared_excess(window.double_min - length, 0.03);
@@ -621,6 +671,12 @@ impl<'a> Problem<'a> {
         }
         parts
     }
+}
+
+/// Whether the hydrogens of the atom are atoms of which the model may lack
+/// some: an implicit hydrogen has a penalty, and is not ruled out.
+fn may_lack_hydrogens(context: &AtomContext) -> bool {
+    context.hydrogen_penalty > 0.0 && context.hydrogen_penalty.is_finite()
 }
 
 /// The cheapest state of each charge, cheapest first.
@@ -840,6 +896,9 @@ pub(crate) fn assign(
     let unresolved = (0..atoms.len())
         .filter(|&atom| assigned[atom] && !is_valent(&problem, &chosen, atom))
         .collect();
+    let bare_hydroxyls = (0..atoms.len())
+        .filter(|&atom| problem.is_bare_hydroxyl(atom))
+        .collect();
     Ok(Output {
         orders: chosen.orders,
         charges: chosen.charges,
@@ -851,6 +910,7 @@ pub(crate) fn assign(
         penalty: chosen.penalty,
         alternatives,
         total_charge_met,
+        bare_hydroxyls,
     })
 }
 

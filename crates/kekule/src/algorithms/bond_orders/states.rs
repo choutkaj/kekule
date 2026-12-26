@@ -44,8 +44,8 @@ pub(super) struct AtomContext {
     /// oxide, or it is the linear middle atom of an azide or a diazo group.
     pub(super) oxide: bool,
     /// Whether it is an oxygen of an oxoacid of phosphorus, sulfur, arsenic
-    /// or selenium that is assigned as the acid's anion: the model has no
-    /// hydrogens and the caller asked for it.
+    /// or selenium, or of nitric acid, that is assigned as the acid's anion:
+    /// the model has no hydrogens and the caller asked for it.
     pub(super) oxoacid: bool,
     /// Whether it is the carbon or the oxygen of a pair bonded to nothing
     /// else but metals, which may be carbon monoxide.
