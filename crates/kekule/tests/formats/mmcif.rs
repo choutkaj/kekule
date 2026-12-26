@@ -336,10 +336,8 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         .with_block_name(String::new())
         .unwrap_err();
     assert_eq!(
-        unnamed.detail(),
-        Some(&kekule::diagnostics::FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::InvalidBlockName(String::new())
-        ))
+        unnamed.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::InvalidBlockName(String::new()))
     );
     let automatic = mmcif::write([interpreted.structure()], MmcifWriteOptions::default())
         .map(|(text, _)| text)?;

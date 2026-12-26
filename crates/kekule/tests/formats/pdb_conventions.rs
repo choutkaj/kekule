@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use kekule::components::ComponentLibrary;
 use kekule::diagnostics::DiagnosticKind;
-use kekule::diagnostics::{FormatErrorDetail, UnrepresentablePolicy, WriteOmission};
+use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use kekule::macromolecular::{
     ConnectivityOptions, EntityKind, ModelSelection, NumberField, SourceResidueId,
     SourceResiduePosition, StructureInterpretIssue, StructureInterpretOptions,
@@ -496,7 +496,7 @@ fn charges_readers_derive_differently_are_not_written_silently() {
     assert_eq!(charges(&structure)[8], 0);
 
     let error = pdb::write(&structure, Default::default()).unwrap_err();
-    let Some(FormatErrorDetail::PdbWrite(kind)) = error.detail() else {
+    let Some(kind) = error.format_detail::<PdbWriteErrorKind>() else {
         panic!("{error:?}");
     };
     assert_eq!(
@@ -518,7 +518,7 @@ fn charges_readers_derive_differently_are_not_written_silently() {
     );
 
     let error = mmcif::write([&structure], Default::default()).unwrap_err();
-    let Some(FormatErrorDetail::MmcifWrite(kind)) = error.detail() else {
+    let Some(kind) = error.format_detail::<MmcifWriteErrorKind>() else {
         panic!("{error:?}");
     };
     assert_eq!(
@@ -1040,13 +1040,11 @@ fn pdb_writes_metal_bonds_a_reader_gives_back() {
     let error = pdb::write(&structure, hydrogens.clone()).unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::PdbWrite(
-                PdbWriteErrorKind::UnsupportedBondOrder {
-                    order: BondOrder::Single,
-                    ..
-                }
-            ))
+            error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+            Some(PdbWriteErrorKind::UnsupportedBondOrder {
+                order: BondOrder::Single,
+                ..
+            })
         ),
         "{error}"
     );
@@ -1497,20 +1495,16 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
     let error = pdb::write(structure, Default::default()).unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::PdbWrite(
-                PdbWriteErrorKind::DuplicateAtomName { .. }
-            ))
+            error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+            Some(PdbWriteErrorKind::DuplicateAtomName { .. })
         ),
         "{error:?}"
     );
     let error = mmcif::write([structure], Default::default()).unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::DuplicateAtomIdentity(_)
-            ))
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(MmcifWriteErrorKind::DuplicateAtomIdentity(_))
         ),
         "{error:?}"
     );

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use kekule::diagnostics::{FormatError, FormatErrorDetail, UnrepresentablePolicy, WriteOmission};
+use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifWriteErrorKind};
 use kekule::molecule::BondOrder;
@@ -51,20 +51,15 @@ fn round_trips(structure: &Structure) -> [Structure; 2] {
 /// The one charge both writers say a reader gives differently, as the
 /// written and the read charge.
 fn unread_charge(structure: &Structure) -> [(i8, i8); 2] {
-    let detail = |error: FormatError| error.detail().cloned().unwrap();
-    let pdb = match detail(pdb::write(structure, Default::default()).unwrap_err()) {
-        FormatErrorDetail::PdbWrite(PdbWriteErrorKind::ChargeNotReadBack {
-            charge, read, ..
-        }) => (charge, read),
-        other => panic!("{other:?}"),
+    let error = pdb::write(structure, Default::default()).unwrap_err();
+    let pdb = match error.format_detail::<PdbWriteErrorKind>() {
+        Some(&PdbWriteErrorKind::ChargeNotReadBack { charge, read, .. }) => (charge, read),
+        _ => panic!("{error:?}"),
     };
-    let mmcif = match detail(mmcif::write([structure], Default::default()).unwrap_err()) {
-        FormatErrorDetail::MmcifWrite(MmcifWriteErrorKind::ChargeNotReadBack {
-            charge,
-            read,
-            ..
-        }) => (charge, read),
-        other => panic!("{other:?}"),
+    let error = mmcif::write([structure], Default::default()).unwrap_err();
+    let mmcif = match error.format_detail::<MmcifWriteErrorKind>() {
+        Some(&MmcifWriteErrorKind::ChargeNotReadBack { charge, read, .. }) => (charge, read),
+        _ => panic!("{error:?}"),
     };
     [pdb, mmcif]
 }
@@ -144,17 +139,20 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
     let double = editor.finish().unwrap();
-    let detail = |error: FormatError| error.detail().cloned().unwrap();
     assert!(matches!(
-        detail(pdb::write(&double, Default::default()).unwrap_err()),
-        FormatErrorDetail::PdbWrite(PdbWriteErrorKind::UnsupportedBondOrder {
+        pdb::write(&double, Default::default())
+            .unwrap_err()
+            .format_detail::<PdbWriteErrorKind>(),
+        Some(PdbWriteErrorKind::UnsupportedBondOrder {
             order: BondOrder::Double,
             ..
         })
     ));
     assert!(matches!(
-        detail(mmcif::write([&double], Default::default()).unwrap_err()),
-        FormatErrorDetail::MmcifWrite(MmcifWriteErrorKind::UnsupportedBondOrder {
+        mmcif::write([&double], Default::default())
+            .unwrap_err()
+            .format_detail::<MmcifWriteErrorKind>(),
+        Some(MmcifWriteErrorKind::UnsupportedBondOrder {
             order: BondOrder::Double,
             ..
         })

@@ -1,11 +1,11 @@
 //! The failures specific to the mmCIF writer.
 use std::fmt;
 
-use super::{bond_order_name, unrepresentable_state, Signed};
-use crate::diagnostics::vocabulary::{EntityKind, MmcifSharedCategory};
 use crate::diagnostics::{
-    AtomField, Capitalized, CellReason, DiagnosticKind, GeometryField, LengthMismatch,
+    bond_order_name, unrepresentable_state, AtomField, Capitalized, CellReason, DiagnosticKind,
+    GeometryField, LengthMismatch, Signed,
 };
+use crate::io::macromolecular::EntityKind;
 use crate::molecule::BondOrder;
 use crate::topology::{InstanceAtomId, InstanceBondId, MoleculeClass, MoleculeInstanceId};
 #[cfg(doc)]
@@ -18,9 +18,8 @@ use crate::{
 pub(crate) const MAX_COORDINATE_PRECISION: usize = 15;
 
 /// A failure specific to the mmCIF writer: the typed
-/// [`detail`](crate::diagnostics::FormatError::detail) of a write-stage
-/// [`FormatError`], as
-/// [`FormatErrorDetail::MmcifWrite`](crate::diagnostics::FormatErrorDetail::MmcifWrite).
+/// [`format_detail`](crate::diagnostics::FormatError::format_detail) of a
+/// write-stage [`FormatError`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MmcifWriteErrorKind {
@@ -445,5 +444,31 @@ fn class_name(class: MoleculeClass) -> &'static str {
         MoleculeClass::Ion => "ion",
         MoleculeClass::SmallMolecule => "small-molecule",
         MoleculeClass::Other => "other",
+    }
+}
+
+/// The part of an mmCIF block that its coordinate models share, named by
+/// [`MmcifWriteErrorKind::IncompatibleGeometry`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MmcifSharedCategory {
+    /// The `_entity` representation.
+    Entities,
+    /// The `_struct_asym` representation.
+    StructuralAsymmetry,
+    /// The `_struct_conn` and `_chem_comp_bond` representation.
+    Connectivity,
+    /// The `_atom_site` identity columns.
+    AtomSites,
+}
+
+impl fmt::Display for MmcifSharedCategory {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Entities => "entity representation",
+            Self::StructuralAsymmetry => "structural asymmetry representation",
+            Self::Connectivity => "connectivity representation",
+            Self::AtomSites => "atom-site representation",
+        })
     }
 }

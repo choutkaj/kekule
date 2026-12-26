@@ -10,9 +10,9 @@ use std::fmt;
 use std::io::{ErrorKind, Read};
 
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
-use super::{NativeKind, NATIVE_MAGIC, PRE_RELEASE_MAGIC};
+use super::{NativeKind, NativeReadErrorKind, NATIVE_MAGIC, PRE_RELEASE_MAGIC};
 use crate::crc32::Crc32;
-use crate::diagnostics::{counted, Count, DiagnosticKind, Format, FormatError, FormatErrorDetail};
+use crate::diagnostics::{counted, Count, DiagnosticKind, Format, FormatError};
 
 /// Bytes skipped per read of a block's payload.
 const SKIP_BYTES: usize = 64 * 1024;
@@ -278,7 +278,7 @@ pub(crate) fn inspect_native(reader: &mut impl Read) -> Result<NativeInspection,
             "The input is in an early pre-release Kekule format that is no longer read.",
         )
         .at_byte(0)
-        .with_detail(FormatErrorDetail::NativePreRelease));
+        .with_format_detail(NativeReadErrorKind::PreRelease));
     }
     if magic != NATIVE_MAGIC {
         return Err(FormatError::parse(
@@ -287,7 +287,7 @@ pub(crate) fn inspect_native(reader: &mut impl Read) -> Result<NativeInspection,
             "The input does not start with the native format's magic bytes.",
         )
         .at_byte(0)
-        .with_detail(FormatErrorDetail::NativeMagic));
+        .with_format_detail(NativeReadErrorKind::Magic));
     }
     let version = u32::from_le_bytes(walker.array().map_err(|stop| header_error(stop, 8))?);
     let [kind_code] = walker.array().map_err(|stop| header_error(stop, 12))?;

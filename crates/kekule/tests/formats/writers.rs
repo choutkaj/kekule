@@ -1690,9 +1690,9 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
         .with_block_name("two words")
         .unwrap_err();
     assert_eq!(
-        invalid.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::InvalidBlockName("two words".to_owned())
+        invalid.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::InvalidBlockName(
+            "two words".to_owned()
         ))
     );
 
@@ -1715,10 +1715,8 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
         let error = mmcif::write_to(&mut sink, blocks, MmcifWriteOptions::default()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
         assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::DuplicateBlockName(clash.to_owned())
-            ))
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(&MmcifWriteErrorKind::DuplicateBlockName(clash.to_owned()))
         );
         assert!(sink.is_empty());
     }
@@ -2273,13 +2271,9 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     .map(|(text, _)| text)
     .unwrap_err();
     assert_eq!(
-        structure_error.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
-                Countable::Provenance,
-                1,
-                0
-            ))
+        structure_error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::ProvenanceCountMismatch(
+            LengthMismatch::new(Countable::Provenance, 1, 0)
         ))
     );
     assert_eq!(
@@ -2295,13 +2289,9 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     .map(|(text, _)| text)
     .unwrap_err();
     assert_eq!(
-        set_error.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
-                Countable::Provenance,
-                2,
-                0
-            ))
+        set_error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::ProvenanceCountMismatch(
+            LengthMismatch::new(Countable::Provenance, 2, 0)
         ))
     );
     assert_eq!(
@@ -2321,10 +2311,10 @@ fn described(error: FormatError) -> (DiagnosticKind, Option<FormatErrorDetail>, 
 
 /// The mmCIF writer issue of a failed write.
 fn mmcif_issue<T>(result: Result<T, FormatError>) -> Option<MmcifWriteErrorKind> {
-    match result.err()?.detail()? {
-        FormatErrorDetail::MmcifWrite(issue) => Some(issue.clone()),
-        _ => None,
-    }
+    result
+        .err()?
+        .format_detail::<MmcifWriteErrorKind>()
+        .cloned()
 }
 
 struct FailingWriter;
@@ -2747,10 +2737,8 @@ fn structure_sets_write_their_order_or_fail_on_it() {
                 let error = outcome.unwrap_err();
                 assert_eq!(error.kind(), DiagnosticKind::Unsupported);
                 assert_eq!(
-                    error.detail(),
-                    Some(&FormatErrorDetail::PdbWrite(
-                        pdb::PdbWriteErrorKind::UnrepresentableGeometry { geometry: 1, field }
-                    ))
+                    error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+                    Some(&pdb::PdbWriteErrorKind::UnrepresentableGeometry { geometry: 1, field })
                 );
                 assert_eq!(
                     error.to_string(),
@@ -2928,10 +2916,8 @@ fn structure_sets_report_or_refuse_the_order_pdb_and_mmcif_lose() {
             format!("Cannot write the mmCIF output. {}", lost("mmCIF"))
         );
         assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field }
-            )),
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(&MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field }),
             "{error}"
         );
 
@@ -3033,13 +3019,11 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::IncompatibleGeometry {
-                geometry: 2,
-                category: kekule::mmcif::MmcifSharedCategory::Entities,
-            }
-        ))
+        error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::IncompatibleGeometry {
+            geometry: 2,
+            category: kekule::mmcif::MmcifSharedCategory::Entities,
+        })
     );
     assert_eq!(
         error.to_string(),
@@ -3705,13 +3689,11 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .unwrap();
     let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::PdbWrite(
-            pdb::PdbWriteErrorKind::UnrepresentableGeometry {
-                geometry: 1,
-                field: GeometryField::SetProperties,
-            }
-        ))
+        error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+        Some(&pdb::PdbWriteErrorKind::UnrepresentableGeometry {
+            geometry: 1,
+            field: GeometryField::SetProperties,
+        })
     );
     assert_eq!(
         error.to_string(),

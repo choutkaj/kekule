@@ -8,11 +8,12 @@ use super::altloc::{AltLocDecision, AltLocPolicy, ResidueAlternativeReason, Sour
 use super::assemblies::Assembly;
 use super::crystal::{CrystalIssue, SymmetryLink};
 use super::sequences::PolymerEntity;
+use super::EntityKind;
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::crystal::Crystal;
 use crate::diagnostics::{
-    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
-    Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
+    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
+    FormatError, FormatErrorDetail, Signed, SourceLocation,
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
@@ -354,22 +355,6 @@ impl Default for StructureInterpretOptions {
             connectivity: ConnectivityOptions::default(),
             cancellation: None,
         }
-    }
-}
-
-impl EntityKind {
-    pub(super) fn from_mmcif(value: &str) -> Self {
-        match value.to_ascii_lowercase().as_str() {
-            "polymer" => Self::Polymer,
-            "branched" => Self::Branched,
-            "non-polymer" => Self::NonPolymer,
-            "water" => Self::Water,
-            _ => Self::Other(value.to_owned()),
-        }
-    }
-
-    pub(super) fn is_macro(&self) -> bool {
-        matches!(self, Self::Polymer | Self::Branched)
     }
 }
 

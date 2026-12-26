@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use kekule::clustering::Clustering;
-use kekule::diagnostics::{DiagnosticKind, Format, FormatErrorDetail, Resource};
+use kekule::diagnostics::{DiagnosticKind, Format, Resource};
 use kekule::macromolecular::{AltLocPolicy, StructureInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::MmcifWriteOptions;
@@ -732,8 +732,8 @@ fn provenance_is_stored_only_when_given() {
         .into_sourced_structure()
         .unwrap_err();
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeKind {
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Kind {
             expected: NativeKind::SourcedStructure,
             found: NativeKind::Structure,
         })
@@ -923,8 +923,8 @@ fn assert_kind_error(
 ) {
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeKind { expected, found })
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Kind { expected, found })
     );
     assert_eq!(error.to_string(), message);
 }
@@ -1154,8 +1154,8 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     .into_sourced_structure_set()
     .unwrap_err();
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeKind {
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Kind {
             expected: NativeKind::SourcedStructureSet,
             found: NativeKind::StructureSet,
         })
@@ -1173,8 +1173,8 @@ fn structure_set_descriptions_store_the_number_of_geometries() {
     let error = decoded.clone().into_structure_set().unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeExternalGeometries { geometries: 3 })
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::ExternalGeometries { geometries: 3 })
     );
     assert_eq!(
         error.to_string(),
@@ -1725,8 +1725,8 @@ fn objects_follow_each_other_in_one_stream() {
     assert_eq!(first.kind(), NativeKind::Molecule);
     let error = second.into_structure().unwrap_err();
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeKind {
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Kind {
             expected: NativeKind::Structure,
             found: NativeKind::Topology,
         })
@@ -1739,13 +1739,19 @@ fn readers_reject_foreign_magic_and_newer_versions() {
     let error = native::read(&b"not a native file"[..], NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.format(), Format::Native);
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
-    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativeMagic));
+    assert_eq!(
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Magic)
+    );
 
     let mut early = bytes.clone();
     early[0] = 0x89;
     let error = native::read(early.as_slice(), NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
-    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativePreRelease));
+    assert_eq!(
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::PreRelease)
+    );
 
     assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (1, 1));
     let mut newer = bytes.clone();
@@ -1753,8 +1759,8 @@ fn readers_reject_foreign_magic_and_newer_versions() {
     let error = native::read(newer.as_slice(), NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeVersion {
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Version {
             found: 2,
             oldest: 1,
             newest: 1,

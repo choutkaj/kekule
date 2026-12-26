@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use kekule::diagnostics::{DiagnosticKind, FormatErrorDetail};
+use kekule::diagnostics::DiagnosticKind;
 use kekule::macromolecular::{
     ModelSelection, StructureInterpretOptions, StructureInterpretation, StructureSetInterpretation,
 };
@@ -194,7 +194,7 @@ fn round_trip_structure(
     let written = match pdb::write(interpretation, Default::default()).map(|(text, _)| text) {
         Ok(written) => written,
         Err(error) => {
-            let Some(FormatErrorDetail::PdbWrite(issue)) = error.detail() else {
+            let Some(issue) = error.format_detail::<kekule::pdb::PdbWriteErrorKind>() else {
                 panic!("{label}: untyped PDB write failure: {error}");
             };
             assert_eq!(
