@@ -40,7 +40,6 @@ const LAYERS: &[&[&str]] = &[
         "crystal",
         "dssp",
         "selection_language",
-        "statistics",
         "stereo",
     ],
     &["clustering", "interactions", "select"],

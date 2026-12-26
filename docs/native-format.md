@@ -1,12 +1,12 @@
 # Native serialization format
 
 Kekule's native format is the exact persistence of one canonical owner: a
-`Molecule`, `Topology`, `Structure`, `StructureSet`, `Weights`, or
-`Clustering`. A structure or structure set may carry the provenance of
-its source, which makes it a `SourcedStructure` or a `SourcedStructureSet`. A structure set may store only the number of
-its geometries, kept elsewhere, which makes it a `StructureSetDescription`.
-Weights and clusterings are stored beside their set, each in a file of its
-own. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
+`Molecule`, `Topology`, `Structure`, or `StructureSet`. A structure or
+structure set may carry the provenance of its source, which makes it a
+`SourcedStructure` or a `SourcedStructureSet`. A structure set may store only
+the number of its geometries, kept elsewhere, which makes it a
+`StructureSetDescription`. Analysis results, such as weights and clusterings,
+are not native objects: the host that computes them persists them. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
 interchange formats, not native persistence; see
 [Identity and reconstruction](../SPEC.md#identity-and-reconstruction). The
 API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
@@ -26,8 +26,7 @@ not by the file name.
   preserves properties at every scope with their units, molecular adjacency
   order, every geometry of a structure or structure set with its positions,
   cell, occupancies, B factors, velocities, and forces, a set's order, columns,
-  column periods, sampling record, and owner properties, the log weights and source of
-  weights, and the clusters and representatives of a clustering.
+  column periods, and owner properties.
   Provenance round-trips field by field and compares equal. It is what the
   source states about the structure: identifiers, coordination, sequences, and
   assemblies. How an interpretation went, with its issues, choices, and bond
@@ -37,7 +36,9 @@ not by the file name.
 - **Additive.** A file is a header and a sequence of tagged chunks. New data
   is a new chunk, a new trailing field of a chunk or entry, or a new property
   type. A reader skips unknown ancillary chunks, unknown trailing bytes, and
-  property values and columns of unknown types. The version changes only for a real break.
+  property values and columns of unknown types, and reads an unknown
+  annotation code as its unknown or default value. The version changes only
+  for a real break.
 - **Restored, not republished.** Decoding rebuilds owners through a
   restore path that checks structure only: references, counts, codes, and
   what the in-memory types need. It applies no chemistry policy. The set of
@@ -88,15 +89,46 @@ These change the format without changing the version:
 - a new column of a columnar record, as a trailing field;
 - a new property value type, or a new trailing field of `unit`;
 - a new object kind;
-- a new code of an enumerated field.
+- a new code of an annotation enum (see [Enumerated codes](#enumerated-codes)).
 
 An older reader skips an unknown ancillary chunk, ignores trailing bytes it
-does not know, and drops property values and columns of a type it does not
-know. It reports none of these. It rejects an unknown critical chunk
-("written by a newer Kekule") and an unknown object kind. An unknown code of
-an enumerated field is rejected as an invalid value, so a new code makes the
-files that use it unreadable by older readers. A newer reader reads every
-older file, and gives each absent trailing field its stated default.
+does not know, drops property values and columns of a type it does not
+know, and reads an unknown annotation code as its unknown or default value.
+It reports none of these. It rejects an unknown critical chunk
+("written by a newer Kekule") and an unknown object kind. A new code of a
+structural enum is a real break: an older reader rejects it as an invalid
+value. A newer reader reads every older file, and gives each absent trailing
+field its stated default.
+
+### Enumerated codes
+
+An enumerated field is either an annotation or structural. An annotation
+classifies or describes what the file holds; dropping it to its unknown or
+default value leaves every other field meaning what it meant. A structural
+code decides what the other fields are, how many follow, or how they are
+read, so an older reader cannot guess it.
+
+| Annotation enum | An unknown code reads as |
+|---|---|
+| Molecule class | `MoleculeClass::Other` |
+| Residue class | `ResidueClass::Other` |
+| Entity kind | `EntityKind::Other` with an empty name |
+| Entity polymer type | no polymer type |
+| Sequence and monomer source | `SequenceSource::Derived`, never `Stated` |
+| Code origin | `CodeOrigin::Unknown` |
+
+Structural enums refuse the file on an unknown code: the object kind (as
+written by a newer Kekule), bond order, stereo element kind, carrier,
+orientation, and group kind, atomic number, radical, hydrogen declaration,
+order kind, packed width, reference mode, and every presence, option, and
+boolean byte. A perception chunk's codes (models, valence validation, CIP
+descriptors) are structural within it, but a section with an unknown code is
+discarded with its chunk, never rejecting the file. A property value or column
+of an unknown type is dropped.
+
+A new annotation code carries no payload: its meaning is the code alone, so
+an older reader that reads it as the fallback skips nothing. Data a new
+annotation needs goes into a trailing field or a new chunk.
 
 An older reader assumes the default of every trailing field it does not know.
 A trailing field may therefore hold only data whose default an older reader
@@ -182,14 +214,13 @@ file    := header chunk* end
 header  := magic[8] version:u32 kind:u8
 magic   := 0x8B 'K' 'E' 'K' 0x0D 0x0A 0x1A 0x0A
 kind    := 1 molecule | 2 topology | 3 structure | 4 structure set
-         | 5 weights | 6 clustering
 chunk   := tag[4] block* 0:u32
 block   := length:u32 bytes[length]           1 <= length <= 2^31
 end     := 'K' 'E' 'N' 'D' crc:u32
 ```
 
 The magic's non-ASCII first byte and its CR LF, EOF, and LF bytes detect
-text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `6`
+text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `4`
 is rejected as written by a newer Kekule.
 
 A tag is four ASCII letters. An uppercase first letter marks a critical
@@ -222,11 +253,9 @@ decoded object is returned only after the checksum matches
 | `pcip` | ancillary | The molecule's CIP descriptors |
 | `TOPO` | critical | A topology's definition classes, instances, atom order, hierarchy, and properties |
 | `GEOM` | critical | One geometry |
-| `SSET` | critical | A structure set's properties, geometry count, order, columns, and sampling record |
+| `SSET` | critical | A structure set's properties, geometry count, order, columns, and column periods |
 | `GEXT` | critical | Marks a structure set whose geometries are stored elsewhere; empty payload |
 | `PROV` | critical | The provenance of one structure or geometry |
-| `WGHT` | critical | Weights |
-| `CLST` | critical | A clustering |
 
 No tag is retired.
 
@@ -237,8 +266,6 @@ molecule kind       := molecule
 topology kind       := topology
 structure kind      := topology GEOM PROV?
 structure set kind  := topology SSET (GEXT | GEOM{n} PROV{n}?)
-weights kind        := WGHT
-clustering kind     := CLST
 
 molecule            := MOLE pval? prng? paro? pcnj? pres? pcip?
 topology            := molecule{d} TOPO
@@ -280,8 +307,7 @@ A record repeated within a chunk is stored in one of two ways:
 
 Stereo elements, property values and columns, units, polymer entities, and
 assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
-sites, provenance atoms, coordination records, weights, and cluster
-assignments are columns. A component that repeats at object level and can be
+sites, provenance atoms, and coordination records are columns. A component that repeats at object level and can be
 large is a chunk of its own: each molecule definition, each geometry, and
 each provenance.
 
@@ -463,22 +489,19 @@ b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
 SSET         := owner geometry_count:count order columns:table(geometry_count)
-                sampling:opt sampling provenance:bool [periods]
+                provenance:bool [periods]
 order        := 0                                  (none)
               | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
                                                    (time)
               | 2 [u64; geometry_count]            (steps)
               | 3 unit [f64; geometry_count]       (a coordinate in that unit)
-sampling     := state from_step:u64 potential_energy:opt str method:opt str
-                bias:list(str)
-state        := temperature:f64 pressure:opt f64
 periods      := count (key:str unit min:f64 max:f64)[count]
 GEXT         := (empty)
 ```
 
 Values are in Kekule's canonical units: positions and cell vectors in nm,
-B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), energies in
-kJ/mol, temperatures in K, pressures in bar, and time in ps. Cell vectors are
+B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), and time in
+ps. Cell vectors are
 the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. `origin` is a
 trailing field: the corner the cell vectors start from. It stands only when
 the geometry has a cell, and the writer leaves it out when every component
@@ -495,11 +518,6 @@ in its unit. A set's columns are a property table with one row per geometry,
 in geometry order. They hold the geometries' scalars, so a set's `GEOM` has
 an empty owner map.
 
-A sampling record stores the sampled state's temperature in K and, in the
-isothermal-isobaric ensemble, its pressure in bar; the first sampled step;
-the keys of the potential-energy column and the bias columns, each named
-once; and the method's label.
-
 `periods` is a trailing field: the period of each periodic column, such as a
 dihedral's from −180° to 180°, in strictly ascending key order, with its
 bounds in its unit. The writer leaves it out when no column has a period.
@@ -509,30 +527,8 @@ value of the columns and reads them as not periodic.
 With `GEXT`, the record is a `StructureSetDescription`: its
 `geometry_count` bounds its order and columns as stored geometries would.
 `StructureSetDescription::of` describes a set in memory or read from a
-trajectory file, so a host stores a file's order, columns, and sampling
-record beside the file.
-
-### Weights and clusterings
-
-```text
-WGHT    := geometry_count:count source
-           has_log_weight:bits(geometry_count) log_weight:f64[present]
-source  := 0                                  (equal)
-         | 1 temperature:opt f64              (given)
-         | 2 temperature:f64 energy:str       (Boltzmann factors of a column)
-         | 3 state                            (the bias of a biased run)
-CLST    := geometry_count:count cluster_count:count
-           assigned:bits(geometry_count) cluster:u32[present]
-           representative:u32[cluster_count]
-```
-
-Weights store one optional log weight per geometry of their set, the natural
-logarithm of its weight; a geometry without one is not a sample. The source
-states a temperature in K, and Boltzmann weights also the key of their energy
-column. Bias weights store the sampled state. A clustering stores an optional
-cluster per geometry and a representative geometry per cluster. A host stores
-weights and a clustering beside their set's file and checks their geometry
-count against the set's geometries when it reads them.
+trajectory file, so a host stores a file's order and columns beside the
+file.
 
 ### Provenance
 
@@ -729,12 +725,9 @@ Decoder checks:
 | --- | --- |
 | Molecule | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. |
 | Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
-| Topology | Known class codes. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
-| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Sampling temperature and pressure finite and positive; valid column keys, each named once; a named column the set holds is a real column of energies. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Provenance, when the set states it, numbers one per geometry; a description states none. |
-| Weights | Finite log weights. A stated temperature finite and positive. |
-| Clustering | Every assigned cluster is stored; every representative is a geometry of its own cluster. |
-| Provenance | Known codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
+| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Provenance, when the set states it, numbers one per geometry; a description states none. |
+| Provenance | Known structural codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
 Stored perception is checked against the decoded graph section by section,
 in chunk order: references in range, ring sets of simple cycles that agree
@@ -757,7 +750,7 @@ again whole, and a perceived topology never mixes revisions.
 `NativeReadOptions` bounds the input bytes; the atoms and bonds of one
 molecule or topology (including the instance expansion of a topology), which
 also bound atom sites and residue site lists; the geometries of one structure
-set, weights, or clustering, a clustering's clusters, hierarchy chains and
+set, hierarchy chains and
 residues, property columns and owner values, and the entries of provenance lists;
 and the byte length of one string. The atoms of one provenance count
 against the atom limit. Block lengths and

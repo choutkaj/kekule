@@ -16,8 +16,8 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
 use super::chunks::{
-    self, Tag, CLST, GEOM, GEXT, KEND, KNOWN, MAX_BLOCK_BYTES, MOLE, PARO, PCIP, PCNJ, PRES, PRNG,
-    PROV, PVAL, SSET, TOPO, WGHT,
+    self, Tag, GEOM, GEXT, KEND, KNOWN, MAX_BLOCK_BYTES, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV,
+    PVAL, SSET, TOPO,
 };
 use super::encode::{ABSENT_STRING, BASE_DIMENSIONS};
 use super::restore::{self, DefinitionParts, MoleculeParts, RestoredMolecule, TopologyParts};
@@ -25,7 +25,6 @@ use super::{
     NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions, NATIVE_FORMAT_OLDEST,
     NATIVE_FORMAT_VERSION, NATIVE_MAGIC, PRE_RELEASE_MAGIC,
 };
-use crate::clustering::Clustering;
 use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
@@ -49,10 +48,9 @@ use crate::properties::{
     OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue,
     RawPropertyTable,
 };
-use crate::statistics::{WeightSource, Weights};
 use crate::structure::{
-    Forces, Geometry, GeometryProperties, Order, Periods, Positions, Sampling, Structure,
-    StructureSet, StructureSetDescription, ThermodynamicState, TimeAxis, Velocities,
+    Forces, Geometry, GeometryProperties, Order, Periods, Positions, Structure, StructureSet,
+    StructureSetDescription, TimeAxis, Velocities,
 };
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
@@ -61,8 +59,7 @@ use crate::topology::{
 };
 use crate::units::{
     unit_with_symbol, Dimension, Quantity, Unit, CANONICAL_FORCE_UNIT, CANONICAL_LENGTH_UNIT,
-    CANONICAL_PRESSURE_UNIT, CANONICAL_TEMPERATURE_UNIT, CANONICAL_TIME_UNIT,
-    CANONICAL_VELOCITY_UNIT, SQUARE_NANOMETER,
+    CANONICAL_TIME_UNIT, CANONICAL_VELOCITY_UNIT, SQUARE_NANOMETER,
 };
 
 mod provenance;
@@ -98,12 +95,6 @@ pub(crate) fn read_native(
             }
         }
         NativeKind::StructureSet => decoder.structure_set()?,
-        NativeKind::Weights => {
-            NativeObject::Weights(Box::new(decoder.chunk(WGHT, Decoder::weights)?))
-        }
-        NativeKind::Clustering => {
-            NativeObject::Clustering(Box::new(decoder.chunk(CLST, Decoder::clustering)?))
-        }
         NativeKind::SourcedStructure | NativeKind::SourcedStructureSet => {
             unreachable!("header codes name kinds without provenance")
         }
@@ -541,14 +532,6 @@ impl<R: Read> Decoder<'_, R> {
             ABSENT_STRING => Ok(None),
             len => self.string_bytes(len as usize).map(Some),
         }
-    }
-
-    fn opt_f64(&mut self) -> Result<Option<f64>> {
-        Ok(if self.tag("optional value")? {
-            Some(self.f64()?)
-        } else {
-            None
-        })
     }
 
     /// Reads `bytes` payload bytes in bounded pieces, passing each to
@@ -1451,8 +1434,7 @@ impl<R: Read> Decoder<'_, R> {
         let explicit = self.bits(definition_count)?;
         let mut definitions = Vec::with_capacity(definition_count);
         for ((molecule, code), explicit) in molecules.into_iter().zip(codes).zip(explicit) {
-            let class = molecule_class(code)
-                .ok_or_else(|| self.invalid(format!("The molecule class {code} is unknown.")))?;
+            let class = molecule_class(code);
             definitions.push(DefinitionParts {
                 molecule,
                 class,
@@ -1556,13 +1538,7 @@ impl<R: Read> Decoder<'_, R> {
         let author_seq_ids = self.string_column(count, false)?;
         let insertion_codes = self.string_column(count, false)?;
         let codes = self.u8_array(count)?;
-        let mut classes = Vec::with_capacity(count);
-        for code in codes {
-            classes
-                .push(residue_class(code).ok_or_else(|| {
-                    self.invalid(format!("The residue class {code} is unknown."))
-                })?);
-        }
+        let classes = codes.into_iter().map(residue_class).collect::<Vec<_>>();
         let explicit = self.bits(count)?;
         let (site_starts, sites) = self.packed_lists(count, site_limit, Resource::Atoms)?;
         // Residues of copies of one chain, and of one kind in many chains,
@@ -1802,7 +1778,6 @@ impl<R: Read> Decoder<'_, R> {
                 .with_properties(head.owner)
                 .with_order(head.order)
                 .and_then(|description| description.with_columns(head.columns))
-                .and_then(|description| description.with_sampling(head.sampling))
                 .and_then(|description| {
                     description.with_periods(Periods::from_entries(head.periods))
                 })
@@ -1825,8 +1800,6 @@ impl<R: Read> Decoder<'_, R> {
         set.set_order(head.order)
             .map_err(|error| self.structure_error(error))?;
         set.set_columns(head.columns);
-        set.set_sampling(head.sampling)
-            .map_err(|error| self.structure_error(error))?;
         for (key, period) in head.periods {
             set.set_period(key, Some(period))
                 .map_err(|error| self.structure_error(error))?;
@@ -1849,11 +1822,6 @@ impl<R: Read> Decoder<'_, R> {
         let count = self.count(self.options.max_items(), Resource::Records)?;
         let order = self.order(count)?;
         let columns = PropertyTable::from_raw(self.table(count)?);
-        let sampling = if self.tag("sampling")? {
-            Some(self.sampling()?)
-        } else {
-            None
-        };
         let provenance = self.bool()?;
         let periods = if self.more()? {
             self.periods()?
@@ -1865,7 +1833,6 @@ impl<R: Read> Decoder<'_, R> {
             count,
             order,
             columns,
-            sampling,
             provenance,
             periods,
         })
@@ -1888,41 +1855,6 @@ impl<R: Read> Decoder<'_, R> {
             periods.push((key, period));
         }
         Ok(periods)
-    }
-
-    /// A set's sampling record.
-    fn sampling(&mut self) -> Result<Sampling> {
-        let state = self.thermodynamic_state()?;
-        let from_step = self.u64()?;
-        let potential_energy = self.opt_str()?;
-        let method = self.opt_str()?;
-        let count = self.count(self.options.max_items(), Resource::Values)?;
-        let mut bias = Vec::with_capacity(count.min(CHUNK_BYTES));
-        for _ in 0..count {
-            let text = self.str()?;
-            bias.push(self.column_key(text)?);
-        }
-        let mut sampling = Sampling::new(state).with_from_step(from_step);
-        if let Some(method) = method {
-            sampling = sampling.with_method(method);
-        }
-        if let Some(text) = potential_energy {
-            let key = self.column_key(text)?;
-            sampling = sampling
-                .with_potential_energy(key)
-                .map_err(|error| self.structure_error(error))?;
-        }
-        sampling
-            .with_bias(bias)
-            .map_err(|error| self.structure_error(error))
-    }
-
-    /// A column key the sampling record names.
-    fn column_key(&self, text: String) -> Result<PropertyKey> {
-        PropertyKey::new(text).map_err(|error| {
-            self.invalid("A stored column key is not valid.")
-                .with_source(error)
-        })
     }
 
     /// The order of a set of `count` geometries.
@@ -1958,90 +1890,6 @@ impl<R: Read> Decoder<'_, R> {
             other => return Err(self.invalid(format!("The order kind {other} is unknown."))),
         }))
     }
-
-    /// The fields of a `WGHT` chunk.
-    fn weights(&mut self) -> Result<Weights> {
-        let count = self.count(self.options.max_items(), Resource::Records)?;
-        let temperature = |decoder: &Self, value: f64| {
-            crate::statistics::canonical(Quantity::new(value, CANONICAL_TEMPERATURE_UNIT))
-                .map(|state| state.temperature())
-                .map_err(|error| decoder.weights_error(error))
-        };
-        let source = match self.u8()? {
-            0 => WeightSource::Equal,
-            1 => WeightSource::Given {
-                temperature: self
-                    .opt_f64()?
-                    .map(|value| temperature(self, value))
-                    .transpose()?,
-            },
-            2 => {
-                let value = self.f64()?;
-                let temperature = temperature(self, value)?;
-                let text = self.str()?;
-                WeightSource::Boltzmann {
-                    temperature,
-                    energy: self.column_key(text)?,
-                }
-            }
-            3 => WeightSource::Bias {
-                state: self.thermodynamic_state()?,
-            },
-            other => return Err(self.invalid(format!("The weight source tag {other} is unknown."))),
-        };
-        let present = self.bits(count)?;
-        let log = self.present(&present, |raw| f64::from_bits(u64::from_le_bytes(raw)))?;
-        if let Some(geometry) = log
-            .iter()
-            .position(|log_weight| log_weight.is_some_and(|value| !value.is_finite()))
-        {
-            return Err(self.invalid(format!(
-                "The log weight of geometry {geometry} is not finite."
-            )));
-        }
-        Ok(Weights::from_parts_unchecked(log, source))
-    }
-
-    /// The fields of a `CLST` chunk.
-    fn clustering(&mut self) -> Result<Clustering> {
-        let count = self.count(self.options.max_items(), Resource::Records)?;
-        let clusters = self.count(self.options.max_items(), Resource::Records)?;
-        let assigned = self.bits(count)?;
-        let cluster_of = self.present(&assigned, |raw| u32::from_le_bytes(raw) as usize)?;
-        let representatives = self
-            .u32_array(clusters)?
-            .into_iter()
-            .map(|representative| representative as usize)
-            .collect();
-        Clustering::new(cluster_of, representatives).map_err(|error| {
-            self.rejected(
-                DiagnosticKind::InvalidValue,
-                "The stored clustering is not valid.",
-            )
-            .with_source(error)
-        })
-    }
-
-    fn weights_error(&self, error: crate::statistics::WeightsError) -> FormatError {
-        self.rejected(
-            DiagnosticKind::InvalidValue,
-            "The stored weights are not valid.",
-        )
-        .with_source(error)
-    }
-
-    /// A thermodynamic state: a temperature and an optional pressure.
-    fn thermodynamic_state(&mut self) -> Result<ThermodynamicState> {
-        let temperature = Quantity::new(self.f64()?, CANONICAL_TEMPERATURE_UNIT);
-        let state = match self.opt_f64()? {
-            None => ThermodynamicState::canonical(temperature),
-            Some(pressure) => ThermodynamicState::isothermal_isobaric(
-                temperature,
-                Quantity::new(pressure, CANONICAL_PRESSURE_UNIT),
-            ),
-        };
-        state.map_err(|error| self.structure_error(error))
-    }
 }
 
 /// The fields of an `SSET` chunk.
@@ -2050,7 +1898,6 @@ struct SetRecord {
     count: usize,
     order: Option<Order>,
     columns: PropertyTable<crate::structure::GeometryIndex>,
-    sampling: Option<Sampling>,
     /// Whether one provenance per geometry follows the geometries.
     provenance: bool,
     /// The periods of the periodic columns, in ascending key order.
@@ -2098,8 +1945,10 @@ fn descriptor(code: u8) -> Option<StereoDescriptor> {
     })
 }
 
-fn molecule_class(code: u8) -> Option<MoleculeClass> {
-    Some(match code {
+/// The molecule class of `code`, an annotation code: an unknown one, of a
+/// newer Kekule, reads as [`MoleculeClass::Other`].
+fn molecule_class(code: u8) -> MoleculeClass {
+    match code {
         0 => MoleculeClass::Protein,
         1 => MoleculeClass::Dna,
         2 => MoleculeClass::Rna,
@@ -2107,20 +1956,20 @@ fn molecule_class(code: u8) -> Option<MoleculeClass> {
         4 => MoleculeClass::Water,
         5 => MoleculeClass::Ion,
         6 => MoleculeClass::SmallMolecule,
-        7 => MoleculeClass::Other,
-        _ => return None,
-    })
+        _ => MoleculeClass::Other,
+    }
 }
 
-fn residue_class(code: u8) -> Option<ResidueClass> {
-    Some(match code {
+/// The residue class of `code`, an annotation code: an unknown one, of a
+/// newer Kekule, reads as [`ResidueClass::Other`].
+fn residue_class(code: u8) -> ResidueClass {
+    match code {
         0 => ResidueClass::AminoAcid,
         1 => ResidueClass::DnaNucleotide,
         2 => ResidueClass::RnaNucleotide,
         3 => ResidueClass::Carbohydrate,
         4 => ResidueClass::Water,
         5 => ResidueClass::Ion,
-        6 => ResidueClass::Other,
-        _ => return None,
-    })
+        _ => ResidueClass::Other,
+    }
 }

@@ -16,10 +16,7 @@ pub(crate) fn unrepresentable_state(
         (GeometryField::Order, _) => format!("The geometry order has no {format} representation."),
         // Set columns are a geometry's cells: they name the geometry when
         // a set's writer knows it.
-        (
-            GeometryField::SetProperties | GeometryField::SetSampling | GeometryField::SetPeriods,
-            _,
-        )
+        (GeometryField::SetProperties | GeometryField::SetPeriods, _)
         | (GeometryField::SetColumns, None) => {
             let verb = field.verb();
             format!("The {field} {verb} no {format} representation.")

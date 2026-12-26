@@ -16,7 +16,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kekule::clustering::Clustering;
 use kekule::diagnostics::DiagnosticKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{
@@ -33,20 +32,19 @@ use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::perception::Perception;
 use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
 use kekule::smiles;
-use kekule::statistics::Weights;
 use kekule::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
     StereoGroup, StereoGroupKind,
 };
 use kekule::structure::{
-    Forces, Geometry, GeometryIndex, Order, Positions, Sampling, Structure, StructureSet,
-    StructureSetDescription, ThermodynamicState, TimeAxis, Velocities,
+    Forces, Geometry, GeometryIndex, Order, Positions, Structure, StructureSet,
+    StructureSetDescription, TimeAxis, Velocities,
 };
 use kekule::topology::{
     AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
 };
 use kekule::units::{
-    Quantity, Unit, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
+    Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
     KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND,
     SQUARE_ANGSTROM,
 };
@@ -177,9 +175,6 @@ const FIXTURES: &[Fixture] = &[
     stable("structure_set_columns", NativeKind::StructureSet, || {
         write(&structure_set_columns(), true)
     }),
-    stable("structure_set_sampling", NativeKind::StructureSet, || {
-        write(&structure_set_sampling(), true)
-    }),
     stable("structure_set_periods", NativeKind::StructureSet, || {
         write(&structure_set_periods(), true)
     }),
@@ -203,24 +198,6 @@ const FIXTURES: &[Fixture] = &[
         NativeKind::StructureSet,
         || write(&structure_set_description_columns(), true),
     ),
-    stable("weights", NativeKind::Weights, || {
-        write(&given_weights(), true)
-    }),
-    stable("weights_equal", NativeKind::Weights, || {
-        write(&Weights::equal(3), true)
-    }),
-    stable("weights_untempered", NativeKind::Weights, || {
-        write(&untempered_weights(), true)
-    }),
-    stable("weights_boltzmann", NativeKind::Weights, || {
-        write(&boltzmann_weights(), true)
-    }),
-    stable("weights_bias", NativeKind::Weights, || {
-        write(&bias_weights(), true)
-    }),
-    stable("clustering", NativeKind::Clustering, || {
-        write(&clustering(), true)
-    }),
     Fixture {
         reads: Reads::Same("molecule"),
         ..stable("unknown_ancillary_chunks", NativeKind::Molecule, || {
@@ -261,8 +238,6 @@ fn encode(object: &NativeObject, perception: bool) -> Vec<u8> {
         NativeObject::StructureSet(value) => write(value, perception),
         NativeObject::SourcedStructureSet(value) => write(value.as_ref(), perception),
         NativeObject::StructureSetDescription(value) => write(value.as_ref(), perception),
-        NativeObject::Weights(value) => write(value.as_ref(), perception),
-        NativeObject::Clustering(value) => write(value.as_ref(), perception),
         _ => unreachable!("every kind is listed"),
     }
 }
@@ -438,8 +413,6 @@ fn the_newest_generation_covers_every_object_kind() {
         NativeKind::SourcedStructure,
         NativeKind::StructureSet,
         NativeKind::SourcedStructureSet,
-        NativeKind::Weights,
-        NativeKind::Clustering,
     ] {
         assert!(kinds.contains(&kind), "no fixture of kind {kind}");
     }
@@ -1030,26 +1003,6 @@ fn structure_set_columns() -> StructureSet {
     set
 }
 
-/// The set with columns and a sampling record in the isothermal-isobaric
-/// ensemble, which names columns without values.
-fn structure_set_sampling() -> StructureSet {
-    let mut set = structure_set_columns();
-    let state = ThermodynamicState::isothermal_isobaric(
-        Quantity::new(298.15, KELVIN),
-        Quantity::new(1.01325, BAR),
-    )
-    .unwrap();
-    let sampling = Sampling::new(state)
-        .with_from_step(7)
-        .with_method("GaMD dual boost")
-        .with_potential_energy(key("potential_energy"))
-        .unwrap()
-        .with_bias([key("bias"), key("bias.dihedral")])
-        .unwrap();
-    set.set_sampling(Some(sampling)).unwrap();
-    set
-}
-
 /// The set with columns and the periods of two dihedral columns, one of
 /// which holds no values.
 fn structure_set_periods() -> StructureSet {
@@ -1079,63 +1032,6 @@ fn structure_set_description_columns() -> StructureSetDescription {
         .unwrap()
         .with_columns(columns_table())
         .unwrap()
-}
-
-/// Log weights of four of five geometries kept elsewhere, of either sign, at
-/// a temperature.
-fn given_weights() -> Weights {
-    Weights::given(
-        vec![Some(-0.5), None, Some(0.0), Some(1.25), Some(-41.0)],
-        Some(Quantity::new(298.15, KELVIN)),
-    )
-    .unwrap()
-}
-
-/// Four geometries with Boltzmann weights of their energy column at 310 K,
-/// one without an energy.
-fn boltzmann_weights() -> Weights {
-    let geometries = [0.5, 1.0, 1.5, 2.0].map(|seed| Geometry::new(positions(seed)));
-    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
-    set.columns_mut()
-        .insert(
-            key("energy"),
-            PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
-                values: vec![Some(0.0), Some(2.5), None, Some(-1.25)],
-            },
-        )
-        .unwrap();
-    Weights::boltzmann(&set, &key("energy"), Quantity::new(310.0, KELVIN)).unwrap()
-}
-
-/// Four geometries of a biased run in the canonical ensemble,
-/// sampled from step 500 on, weighted by their boost.
-fn bias_weights() -> Weights {
-    let geometries = [0.5, 1.0, 1.5, 2.0].map(|seed| Geometry::new(positions(seed)));
-    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
-    set.set_order(Some(Order::Step(vec![0, 500, 1_000, 1_500])))
-        .unwrap();
-    set.columns_mut()
-        .insert(
-            key("boost"),
-            PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
-                values: [3.0, 1.25, 0.5, 2.75].map(Some).to_vec(),
-            },
-        )
-        .unwrap();
-    let state = ThermodynamicState::canonical(Quantity::new(300.0, KELVIN)).unwrap();
-    let sampling = Sampling::new(state)
-        .with_from_step(500)
-        .with_bias([key("boost")])
-        .unwrap();
-    set.set_sampling(Some(sampling)).unwrap();
-    Weights::from_bias(&set).unwrap().into_weights()
-}
-
-/// Five geometries in two clusters, one geometry in none.
-fn clustering() -> Clustering {
-    Clustering::new(vec![Some(1), Some(0), None, Some(1), Some(0)], vec![4, 3]).unwrap()
 }
 
 /// A peptide of two glycines and a water, in one model or in two.
@@ -1542,16 +1438,13 @@ fn classified_topology() -> Topology {
     builder.build().unwrap()
 }
 
-/// Two water geometries in a time order with times only, and a sampling
-/// record in the canonical ensemble without named columns.
+/// Two water geometries in a time order with times only.
 fn structure_set_times() -> StructureSet {
     let geometries = [0.25, 0.5].map(|seed| Geometry::new(positions(seed)));
     let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
     let times = Quantity::new(vec![0.0, 1.0], PICOSECOND);
     set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None).unwrap())))
         .unwrap();
-    let state = ThermodynamicState::canonical(Quantity::new(300.0, KELVIN)).unwrap();
-    set.set_sampling(Some(Sampling::new(state))).unwrap();
     set
 }
 
@@ -1564,9 +1457,4 @@ fn structure_set_time_steps() -> StructureSet {
     )))
     .unwrap();
     set
-}
-
-/// Log weights of one of two geometries, without a temperature.
-fn untempered_weights() -> Weights {
-    Weights::given(vec![Some(0.5), None], None).unwrap()
 }

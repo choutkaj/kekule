@@ -346,7 +346,7 @@ fn columns_mut_preserves_the_row_count() {
         .clear_value(energy(), GeometryIndex::new(0))
         .unwrap();
     assert_eq!(energies(&set), [None, Some(1.0)]);
-    assert!(set.columns_mut().remove(&energy()).unwrap().is_some());
+    assert!(set.columns_mut().remove(&energy()).is_some());
     assert!(!set.columns().has_data());
 }
 

@@ -3,13 +3,11 @@
 //! Scientific formats exchange chemistry with other tools; they are not exact
 //! persistence. The native format stores one [`Molecule`](crate::molecule::Molecule),
 //! [`Topology`](crate::topology::Topology), [`Structure`](crate::structure::Structure),
-//! [`StructureSet`](crate::structure::StructureSet),
-//! [`Weights`](crate::statistics::Weights), or
-//! [`Clustering`](crate::clustering::Clustering) losslessly: represented
+//! or [`StructureSet`](crate::structure::StructureSet) losslessly: represented
 //! chemistry, definitions and instances, semantic IDs, dense order,
 //! hierarchy, classifications with their explicit or inferred assignment,
 //! properties at every scope with units, coordinates as exact bits, and every
-//! structure, geometry, order, weight, and cluster field. A structure or structure
+//! structure, geometry, order, and column field. A structure or structure
 //! set may carry its source's provenance: write a
 //! [`StructureInterpretation`](crate::macromolecular::StructureInterpretation)
 //! or [`StructureSetInterpretation`](crate::macromolecular::StructureSetInterpretation),
@@ -21,8 +19,8 @@
 //! or [`NativeObject::into_sourced_structure_set`].
 //! A [`StructureSetDescription`](crate::structure::StructureSetDescription) stores a structure
 //! set whose geometries are kept elsewhere: its topology, properties, order,
-//! and the number of its geometries. Weights and a clustering beside such a
-//! set are records of their own.
+//! and the number of its geometries. Analysis results such as weights and
+//! clusterings are not native objects; their owners persist them.
 //! Installed perception is stored with its provenance unless
 //! [`NativeWriteOptions::with_perception`]
 //! omits it.

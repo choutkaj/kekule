@@ -7,9 +7,9 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::Point3;
 use kekule::smiles;
-use kekule::statistics::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};

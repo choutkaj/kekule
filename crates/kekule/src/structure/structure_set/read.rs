@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
-use crate::structure::{GeometryError, GeometryIndex, Sampling};
+use crate::structure::{GeometryError, GeometryIndex};
 use crate::topology::Topology;
 
 use super::{Geometry, GeometryView, Order};
@@ -27,11 +27,10 @@ use crate::structure::StructureView;
 /// bound to the topology, and fails with [`StructureSetReadError::Geometry`]
 /// when one is not; it relies on the rest:
 ///
-/// - [`Self::len`], [`Self::order`], [`Self::columns`], [`Self::sampling`],
-///   and [`Self::periods`] change only through `&mut` access to the reader.
+/// - [`Self::len`], [`Self::order`], [`Self::columns`], and
+///   [`Self::periods`] change only through `&mut` access to the reader.
 ///   The order and the columns describe [`Self::len`] geometries, as a set's
-///   do, every column the sampling record names is a real column of energies
-///   or absent, and every column with a period is a real column of the
+///   do, and every column with a period is a real column of the
 ///   period's dimension or absent, its key named once.
 ///   [`StructureSet::from_reader`](super::StructureSet::from_reader) checks
 ///   the periods against the columns.
@@ -85,13 +84,6 @@ pub trait StructureSetRead: Send + Sync + fmt::Debug {
         None
     }
 
-    /// The set's sampling record, for a reader that has one; `None` by
-    /// default. [`StructureSet::from_reader`](super::StructureSet::from_reader)
-    /// keeps it.
-    fn sampling(&self) -> Option<&Sampling> {
-        None
-    }
-
     /// The period of each periodic column of the set, in key order, for a
     /// reader that has them; none by default.
     /// [`StructureSet::from_reader`](super::StructureSet::from_reader)
@@ -142,10 +134,6 @@ macro_rules! forward_structure_set_read {
 
             fn columns(&self) -> Option<&PropertyTable<GeometryIndex>> {
                 (**self).columns()
-            }
-
-            fn sampling(&self) -> Option<&Sampling> {
-                (**self).sampling()
             }
 
             fn periods(&self) -> &[(PropertyKey, Period)] {

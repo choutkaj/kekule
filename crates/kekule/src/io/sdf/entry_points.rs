@@ -26,7 +26,7 @@ use crate::io::{
 /// carries no types: a text cell that reads as a number or a boolean comes
 /// back as one, and [`write()`] leaves a missing cell's field out of its
 /// record. No field says how much a geometry weighs or which cluster it
-/// belongs to: [`Weights`](crate::statistics::Weights) and a
+/// belongs to: log weights and a
 /// [`Clustering`](crate::clustering::Clustering) of the set say that.
 ///
 /// When the records carry [`STEP_FIELD`](crate::sdf::STEP_FIELD), or

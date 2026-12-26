@@ -1,6 +1,5 @@
 //! Weighted k-medoids clustering by Partitioning Around Medoids.
 
-use crate::statistics::Weights;
 use crate::structure::{GeometryStorage, StructureSet};
 
 use super::driver::Clustered;
@@ -38,9 +37,10 @@ impl Clustered {
 impl<S: GeometryStorage> StructureSet<S> {
     /// Partitions the members into `clusters` clusters around medoid
     /// members, on `distances` indexed by member position
-    /// ([`Self::pairwise_fitted_rmsd`] with the same weights): the samples
-    /// of `weights`, or every geometry, each weighing the same, without
-    /// weights. Geometries that are not samples are in no cluster.
+    /// ([`Self::pairwise_fitted_rmsd`] with the same log weights): the
+    /// geometries with a log weight in `log_weights`, or every geometry, each
+    /// weighing the same, without log weights. Geometries without a log
+    /// weight are in no cluster.
     ///
     /// It minimizes the weighted total distance `sum_i w_i d(i, m(i))` from
     /// each member to its nearest medoid, with exact weights.
@@ -64,18 +64,18 @@ impl<S: GeometryStorage> StructureSet<S> {
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::Weights`] when `weights` cover another number of
-    /// geometries, [`ClusteringError::MatrixMismatch`] when the matrix
+    /// [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    /// set, [`ClusteringError::MatrixMismatch`] when the matrix
     /// covers a different member count, and
     /// [`ClusteringError::InvalidClusterCount`] when `clusters` is out of
     /// range.
     pub fn cluster_k_medoids(
         &self,
         distances: &DistanceMatrix,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
         clusters: usize,
     ) -> Result<Clustering, ClusteringError> {
-        Clustered::new(self.len(), weights)?.cluster_k_medoids(distances, clusters)
+        Clustered::new(self.len(), log_weights)?.cluster_k_medoids(distances, clusters)
     }
 }
 

@@ -259,11 +259,11 @@ fn the_display_names_the_header_chunks_and_checksum() {
 fn inspection_reads_exactly_one_object() {
     let one = bytes("molecule");
     let mut two = one.clone();
-    two.extend_from_slice(&bytes("weights"));
+    two.extend_from_slice(&bytes("topology"));
     let mut reader = two.as_slice();
     let first = native::inspect(&mut reader).unwrap();
     assert_eq!(first.bytes(), one.len() as u64);
     let second = native::inspect(&mut reader).unwrap();
-    assert_eq!(second.kind(), Some(NativeKind::Weights));
+    assert_eq!(second.kind(), Some(NativeKind::Topology));
     assert!(reader.is_empty());
 }

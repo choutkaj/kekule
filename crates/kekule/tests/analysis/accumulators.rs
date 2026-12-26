@@ -1,13 +1,10 @@
 use kekule::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
+use kekule::alignment::RmsfAccumulator;
+use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, Element, MoleculeEditor};
-use kekule::statistics::{
-    ContactOccupancyAccumulator, GroupContactOccupancyAccumulator, RmsfAccumulator,
-    StatisticsError, Weights,
-};
-use kekule::structure::{Geometry, Positions, StructureSet};
+use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology};
 use kekule::units::{Quantity, ANGSTROM, NANOMETER, PICOSECOND};
 
@@ -34,11 +31,10 @@ fn weighted(
     top: &Arc<Topology>,
     structures: impl IntoIterator<Item = Positions>,
     log_weights: Vec<f64>,
-) -> (StructureSet, Weights) {
+) -> (StructureSet, Vec<Option<f64>>) {
     let set = StructureSet::from_geometries(top.clone(), structures.into_iter().map(Geometry::new))
         .unwrap();
-    let weights = Weights::given(log_weights.into_iter().map(Some).collect(), None).unwrap();
-    (set, weights)
+    (set, log_weights.into_iter().map(Some).collect())
 }
 
 /// The natural logarithms of linear weights.
@@ -152,7 +148,7 @@ fn weighted_statistics_observe_the_sample_probabilities() {
 
     assert!(matches!(
         StructureSet::new(top.clone()).rmsf(&AtomSelection::all(top.clone()), None),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
         StructureSet::new(top.clone()).contact_occupancy(
@@ -160,14 +156,14 @@ fn weighted_statistics_observe_the_sample_probabilities() {
             Quantity::new(1.0, NANOMETER),
             None
         ),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
         ensemble.rmsf(
             &AtomSelection::all(linear_carbon_topology()),
             Some(&weights)
         ),
-        Err(StatisticsError::Selection(
+        Err(ObservationError::Selection(
             SelectionError::TopologyMismatch(TopologyMismatch::Selection)
         ))
     ));
@@ -213,7 +209,7 @@ fn equal_weights_reproduce_frame_counting() {
     }
 
     // Equal weights of every frame keep every statistic.
-    let weights = Weights::equal(3);
+    let weights = vec![Some(0.0); 3];
     let ensemble = t.clone();
     for (geometry, frame) in ensemble
         .rmsf(&all, Some(&weights))
@@ -314,32 +310,32 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
     contacts.observe(10, &good.get(0).unwrap(), 1.0).unwrap();
     assert_eq!(
         rmsf.observe(11, &unrelated.get(0).unwrap(), 1.0),
-        Err(StatisticsError::TopologyMismatch(
+        Err(ObservationError::TopologyMismatch(
             TopologyMismatch::Observation(11)
         ))
     );
     assert_eq!(
         contacts.observe(11, &unrelated.get(0).unwrap(), 1.0),
-        Err(StatisticsError::TopologyMismatch(
+        Err(ObservationError::TopologyMismatch(
             TopologyMismatch::Observation(11)
         ))
     );
     assert!(matches!(
         rmsf.observe(11, &bad.get(0).unwrap(), 1.0),
-        Err(StatisticsError::NumericalFailure { index: 11, .. })
+        Err(ObservationError::NumericalFailure { index: 11, .. })
     ));
     assert!(matches!(
         contacts.observe(11, &bad.get(0).unwrap(), 1.0),
-        Err(StatisticsError::NumericalFailure { index: 11, .. })
+        Err(ObservationError::NumericalFailure { index: 11, .. })
     ));
     for weight in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
             rmsf.observe(11, &good.get(0).unwrap(), weight),
-            Err(StatisticsError::InvalidWeight { index: 11 })
+            Err(ObservationError::InvalidWeight { index: 11 })
         );
         assert_eq!(
             contacts.observe(11, &good.get(0).unwrap(), weight),
-            Err(StatisticsError::InvalidWeight { index: 11 })
+            Err(ObservationError::InvalidWeight { index: 11 })
         );
     }
     let mut heavy_rmsf = RmsfAccumulator::new(&AtomSelection::all(Arc::clone(&top))).unwrap();
@@ -353,11 +349,11 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
         .unwrap();
     assert_eq!(
         heavy_rmsf.observe(1, &good.get(0).unwrap(), f64::MAX),
-        Err(StatisticsError::WeightOverflow { index: 1 })
+        Err(ObservationError::WeightOverflow { index: 1 })
     );
     assert_eq!(
         heavy_contacts.observe(1, &good.get(0).unwrap(), f64::MAX),
-        Err(StatisticsError::WeightOverflow { index: 1 })
+        Err(ObservationError::WeightOverflow { index: 1 })
     );
     assert_eq!(heavy_rmsf.observation_count(), 1);
     assert_eq!(heavy_contacts.total_weight(), f64::MAX);
@@ -384,34 +380,36 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
     let cutoff = Quantity::new(1.0, NANOMETER);
     assert!(matches!(
         RmsfAccumulator::new(&empty),
-        Err(StatisticsError::EmptySelection)
+        Err(ObservationError::EmptySelection)
     ));
     assert!(matches!(
         RmsfAccumulator::new(&all).unwrap().finish(),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [], cutoff),
-        Err(StatisticsError::EmptySelection)
+        Err(ObservationError::EmptySelection)
     ));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], cutoff)
             .unwrap()
             .finish(),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[0])], cutoff),
-        Err(StatisticsError::SelfPair { pair: 0 })
+        Err(ObservationError::SelfPair { pair: 0 })
     ));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1]), (ids[1], ids[0])], cutoff),
-        Err(StatisticsError::DuplicatePair { pair: 1 })
+        Err(ObservationError::DuplicatePair { pair: 1 })
     ));
     let invalid = InstanceAtomId::new(ids[0].instance(), kekule::molecule::AtomId::new(99));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], invalid)], cutoff),
-        Err(StatisticsError::Selection(SelectionError::InvalidAtomId(_)))
+        Err(ObservationError::Selection(SelectionError::InvalidAtomId(
+            _
+        )))
     ));
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
@@ -420,21 +418,21 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
                 [(ids[0], ids[1])],
                 Quantity::new(value, NANOMETER)
             ),
-            Err(StatisticsError::InvalidCutoff)
+            Err(ObservationError::InvalidCutoff)
         ));
     }
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], Quantity::new(1.0, PICOSECOND)),
-        Err(StatisticsError::Unit(_))
+        Err(ObservationError::Unit(_))
     ));
     let none = StructureSet::new(top.clone());
     assert!(matches!(
         none.rmsf(&all, None),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
         none.contact_occupancy([(ids[0], ids[1])], cutoff, None),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     let one = trajectory(&top, &[[0.0, 0.0, 1.0]]);
     assert_eq!(
@@ -450,7 +448,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
     let foreign = AtomSelection::all(linear_carbon_topology());
     assert!(matches!(
         one.rmsf(&foreign, None),
-        Err(StatisticsError::Selection(
+        Err(ObservationError::Selection(
             SelectionError::TopologyMismatch(TopologyMismatch::Selection)
         ))
     ));
@@ -682,34 +680,34 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     };
     assert!(matches!(
         new(groups(), vec![]),
-        Err(StatisticsError::EmptySelection)
+        Err(ObservationError::EmptySelection)
     ));
     assert!(matches!(
         new(vec![group(&top, [0]), group(&top, [])], vec![(0, 1)]),
-        Err(StatisticsError::EmptyGroup { group: 1 })
+        Err(ObservationError::EmptyGroup { group: 1 })
     ));
     assert!(matches!(
         new(groups(), vec![(0, 1), (0, 3)]),
-        Err(StatisticsError::UnknownGroup { pair: 1 })
+        Err(ObservationError::UnknownGroup { pair: 1 })
     ));
     assert!(matches!(
         new(groups(), vec![(2, 2)]),
-        Err(StatisticsError::SelfPair { pair: 0 })
+        Err(ObservationError::SelfPair { pair: 0 })
     ));
     assert!(matches!(
         new(groups(), vec![(0, 1), (1, 0)]),
-        Err(StatisticsError::DuplicatePair { pair: 1 })
+        Err(ObservationError::DuplicatePair { pair: 1 })
     ));
     assert!(matches!(
         new(groups(), vec![(0, 2), (1, 2)]),
-        Err(StatisticsError::OverlappingGroups { pair: 1 })
+        Err(ObservationError::OverlappingGroups { pair: 1 })
     ));
     assert!(matches!(
         new(
             vec![AtomSelection::all(linear_carbon_topology())],
             vec![(0, 0)]
         ),
-        Err(StatisticsError::Selection(
+        Err(ObservationError::Selection(
             SelectionError::TopologyMismatch(TopologyMismatch::Selection)
         ))
     ));
@@ -721,7 +719,7 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
                 [(0, 1)],
                 Quantity::new(value, NANOMETER)
             ),
-            Err(StatisticsError::InvalidCutoff)
+            Err(ObservationError::InvalidCutoff)
         ));
     }
     assert!(matches!(
@@ -731,15 +729,15 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
             [(0, 1)],
             Quantity::new(1.0, PICOSECOND)
         ),
-        Err(StatisticsError::Unit(_))
+        Err(ObservationError::Unit(_))
     ));
     assert!(matches!(
         new(groups(), vec![(0, 1)]).unwrap().finish(),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
         StructureSet::new(top.clone()).group_contact_occupancy(groups(), [(0, 1)], cutoff, None),
-        Err(StatisticsError::NoObservations)
+        Err(ObservationError::NoObservations)
     ));
 
     // Distances between the groups overflow in the bad structure, as the
@@ -751,13 +749,13 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     contacts.observe(0, &good.get(0).unwrap(), 1.0).unwrap();
     assert_eq!(
         contacts.observe(1, &unrelated.get(0).unwrap(), 1.0),
-        Err(StatisticsError::TopologyMismatch(
+        Err(ObservationError::TopologyMismatch(
             TopologyMismatch::Observation(1)
         ))
     );
     assert_eq!(
         contacts.observe(1, &bad.get(0).unwrap(), 1.0),
-        Err(StatisticsError::NumericalFailure {
+        Err(ObservationError::NumericalFailure {
             index: 1,
             atom: top.atom_ids()[0]
         })
@@ -765,12 +763,12 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     let ids = top.atom_ids();
     assert!(matches!(
         bad.contact_occupancy([(ids[0], ids[1])], cutoff, None),
-        Err(StatisticsError::NumericalFailure { index: 0, .. })
+        Err(ObservationError::NumericalFailure { index: 0, .. })
     ));
     for weight in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
             contacts.observe(1, &good.get(0).unwrap(), weight),
-            Err(StatisticsError::InvalidWeight { index: 1 })
+            Err(ObservationError::InvalidWeight { index: 1 })
         );
     }
     assert_eq!(contacts.observation_count(), 1);
@@ -781,73 +779,35 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     assert_eq!(result.observation_count(), 2);
 }
 
-// Helpers of the sample-observation test below, which joins a set's samples
-// with the probabilities of weights.
-
-fn single_atom_topology() -> Topology {
-    let mut editor = MoleculeEditor::new();
-    editor
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-        .unwrap();
-    Topology::from_molecule(editor.finish().unwrap()).unwrap()
-}
-
-fn single_position(x: f64) -> Positions {
-    Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], NANOMETER)).unwrap()
-}
-
-fn set_at(xs: &[f64]) -> StructureSet {
-    StructureSet::from_geometries(
-        single_atom_topology(),
-        xs.iter().map(|x| Geometry::new(single_position(*x))),
-    )
-    .unwrap()
-}
-
-fn nearly_equal(actual: f64, expected: f64) -> bool {
-    (actual - expected).abs() <= 4.0 * f64::EPSILON * actual.abs().max(expected.abs())
-}
-
-fn assert_close(actual: &[f64], expected: &[f64]) {
-    assert_eq!(actual.len(), expected.len(), "{actual:?} != {expected:?}");
-    for (a, e) in actual.iter().zip(expected) {
-        assert!(nearly_equal(*a, *e), "{actual:?} != {expected:?}");
-    }
-}
-
 #[test]
-fn weighted_observations_join_samples_and_probabilities() {
-    use kekule::statistics::SampleObservations;
-    let set = set_at(&[0.0, 1.0, 2.0]);
-    // A set's statistics count every geometry once.
-    let all = SampleObservations::all(&set);
-    assert_eq!(all.samples(), [0, 1, 2]);
-    assert_eq!(all.weights(), [1.0, 1.0, 1.0]);
-    // Weights observe their samples with their probabilities.
-    let weights = Weights::equal_over(set.len(), [0, 2]).unwrap();
-    let observed = SampleObservations::weighted(&weights);
-    assert_eq!(observed.samples(), [0, 2]);
-    assert_close(observed.weights(), &[0.5, 0.5]);
-    // Weights 1 and 4 of 5.
-    let weights = Weights::given(vec![Some(0.0), None, Some(4.0_f64.ln())], None).unwrap();
-    let observed = SampleObservations::weighted(&weights);
-    assert_eq!(observed.samples(), [0, 2]);
-    assert_close(observed.weights(), &[0.2, 0.8]);
-    let probabilities = weights.probabilities().unwrap();
-    assert_close(&probabilities, &[0.2, 0.0, 0.8]);
-    assert_eq!(weights.ranked(), [2, 0]);
-    // Listed samples renormalize among themselves; a geometry that is no
-    // sample adds nothing.
-    let listed = SampleObservations::weighted_of(&weights, [2, 1]).unwrap();
-    assert_eq!(listed.samples(), [2]);
-    assert_close(listed.weights(), &[1.0]);
-    assert!(SampleObservations::weighted_of(&weights, [3]).is_err());
-    // Probabilities keep their digits under a large common offset.
-    let offset = 2.0_f64.powi(40);
-    let weights = Weights::given(vec![Some(offset), Some(offset + 1.5)], None).unwrap();
-    let heavier = 1.0 / (1.0 + (-1.5_f64).exp());
-    let observed = SampleObservations::weighted(&weights);
-    for (weight, expected) in observed.weights().iter().zip([1.0 - heavier, heavier]) {
-        assert!((weight - expected).abs() < 1e-15, "{weight} != {expected}");
-    }
+fn set_reductions_leave_out_geometries_without_a_log_weight() {
+    let top = linear_carbon_topology();
+    let all = AtomSelection::all(top.clone());
+    let rows = [[0.0, 1.0, 20.0], [2.0, 5.0, 20.0], [4.0, 6.0, 20.0]];
+    let t = trajectory(&top, &rows);
+    // Geometry 1 has no log weight; 0 and 2 weigh 1 and 4.
+    let log_weights = [Some(0.0), None, Some(4.0_f64.ln())];
+    let rmsf = t.rmsf(&all, Some(&log_weights)).unwrap();
+    assert_eq!(rmsf.observation_count(), 2);
+    close(rmsf.total_weight(), 1.0);
+    // Atom 0 at 0 and 4 with probabilities 0.2 and 0.8: mean 3.2, variance
+    // 0.2 × 3.2² + 0.8 × 0.8² = 2.56.
+    close(rmsf.values().value()[0], 1.6);
+
+    assert_eq!(
+        t.rmsf(&all, Some(&[Some(0.0), None])).unwrap_err(),
+        ObservationError::LogWeights(LogWeightError::CountMismatch {
+            geometries: 3,
+            log_weights: 2
+        })
+    );
+    assert_eq!(
+        t.rmsf(&all, Some(&[Some(0.0), Some(f64::NAN), None]))
+            .unwrap_err(),
+        ObservationError::LogWeights(LogWeightError::NonFinite { geometry: 1 })
+    );
+    assert_eq!(
+        t.rmsf(&all, Some(&[None, None, None])).unwrap_err(),
+        ObservationError::NoObservations
+    );
 }

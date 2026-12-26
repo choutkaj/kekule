@@ -11,7 +11,8 @@ are marked **Breaking:**.
 
 This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
-of many, with `Weights` and a `Clustering` of its geometries beside it.
+of many, with optional log weights and a `Clustering` of its geometries
+beside it.
 `kekule-traj` becomes the
 `kekule::traj` module, and structure sets read lazily from trajectory files,
 including files still being written. It adds a native binary format, a
@@ -247,7 +248,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - `IndexedFileTrajectoryReader::into_structure_set` gives a set that decodes
   XYZ, DCD, TRR, or XTC geometries on demand, from many threads at once.
 - `StructureSet<IndexedFile>` is `Clone` and takes appended frames with
-  `refresh`; for a growing file, `Weights` and `StructureSetDescription` gain
+  `refresh`; for a growing file, `StructureSetDescription` gains
   `extended_to`.
 - `IndexedFile::release` closes the file of a set, its clones, and all their
   readers, so a host can move the folder that holds it, and
@@ -260,14 +261,16 @@ the main branch migrates by the table under "From the SampleSet API".
 - `StructureSet::from_reader(reader, indices)` copies chosen geometries of any
   `StructureSetRead`, whole and in the given order, with their order values
   and the reader's set properties.
-- Analyses read any `StructureSetRead`: `statistics::SampleObservations`,
-  `observe_samples(_with)`, `alignment::geometry_rmsd` and
+- Analyses read any `StructureSetRead`: `alignment::geometry_rmsd` and
   `geometry_aligned_rmsd` (`_with`), `clustering::pairwise_fitted_rmsd`.
 - `StructureSet` gains `superpose`, `rmsd`, `aligned_rmsd`, `rmsf`, contact
   occupancy, and clustering; `rmsf`, contact occupancy, and clustering take
-  optional `Weights` and weigh every geometry 1 without them. `rmsd` and
-  `aligned_rmsd` measure a set of any storage. Their errors gain `Read`,
-  `Cancelled`, and `ObservationsOutOfRange`.
+  optional log weights, one natural log per geometry
+  (`Option<&[Option<f64>]>`), leave out a geometry without one, and weigh
+  every geometry 1 without them; `structure::LogWeightError` refuses log
+  weights of another geometry count or one that is not finite. `rmsd` and
+  `aligned_rmsd` measure a set of any storage. Their errors gain `Read`, and
+  those that run on an executor `Cancelled`.
 - `interpret_structure_set` on `pdb::PdbDocument`, mmCIF documents and blocks,
   and `xyz::XyzDocument`; `sdf::structure_set` assembles records into a set;
   `traj::io::read_structure_set` reads a trajectory file as a time-ordered set.
@@ -298,56 +301,31 @@ the main branch migrates by the table under "From the SampleSet API".
   refuse a geometry with cells by default, naming the first such geometry,
   or omit them under the `properties` policy (`GeometryField::SetColumns`); XYZ, DCD, and XTC
   trajectory writers refuse before writing a frame.
-- `structure::Sampling` records how a set was sampled: a
-  `ThermodynamicState`, the first sampled step, the potential-energy and bias
-  columns, and a method label. `StructureSet::{sampling, set_sampling}`,
-  `StructureSetRead::sampling`, `StructureSetDescription::{sampling,
-  with_sampling}`, and the native format carry it; `select`, `subset`,
-  `from_reader`, `Processed`, and `refresh` keep it. Its columns must be real
-  energies (`StructureSetError::SamplingColumn`), each named once
-  (`RepeatedSamplingColumn`), and `SetColumnsMut` refuses to remove them
-  (`ColumnInUse`). Other writers refuse a set with a sampling record, or
-  omit it under the `properties` policy
-  (`GeometryField::SetSampling`); trajectory writers always refuse it.
-- `traj::frames` reads and writes frame tables, a run's per-step records as
-  tab-separated text keyed by MD step (`docs/frame-table.md`):
-  `create_frame_table`, `FrameTableWriter`, `read_frame_table(_from)`, the
-  growing `FrameTableReader`, `append_frame_table` with `KeepRows` to
-  continue at a checkpoint, and `FrameTableError` with
-  `FrameTableErrorKind`. `StructureSet::join_frames` joins a table's real and
-  integer columns by step and installs its sampling record (`JoinReport`),
-  refusing a set with a different one (`StructureSetError::SamplingMismatch`).
-  The `frame_table` fuzz target reads them. Readers skip header records,
-  trailing fields, and columns of types or units a newer version adds;
-  `append_frame_table` refuses such a header (`Mismatch`).
 - Periodic columns (K111): `properties::Period` states that a real column's
   values lie on a circle, such as a dihedral's from −180° to 180°
-  (`PropertyError::InvalidPeriod` when it is empty). A frame table states it
-  in a `#periodic key min max` header record, an addition within version 1:
-  `ColumnSpec::with_period` and `ColumnSpec::period`, `FrameTable::period`.
+  (`PropertyError::InvalidPeriod` when it is empty).
   A structure set keeps it per column key (`StructureSet::period`,
   `periods`, `set_period`; `StructureSetError::PeriodColumn`;
-  `StructureSetRead::periods`), `join_frames` takes a joined column's
-  period, and `StructureSetDescription` and the native format carry it, in
+  `StructureSetRead::periods`), and `StructureSetDescription` and the native
+  format carry it, in
   a trailing field of the set record. Other writers refuse a set with
   periods, or omit them under the `properties` policy
   (`GeometryField::SetPeriods`); trajectory writers always refuse them.
-- `FrameTableWriter::get_mut` lends the writer's output beside `get_ref`, and
-  `FrameTableWriter<File>::sync` flushes and syncs a table file before a
-  checkpoint. `create_frame_table` and `append_frame_table` return a
-  `FrameTableWriter<File>`, without a `BufWriter`, since every row is
-  flushed whole.
 - SDF stores a geometry's step or coordinate (`sdf::STEP_FIELD`,
   `COORDINATE_FIELD`, `COORDINATE_UNIT_FIELD`); PDB and XYZ refuse them unless
   `geometry_metadata` omits them (`GeometryField::OrderStep`, `OrderCoordinate`).
 - The `kekule::native` binary format stores a `Molecule`, `Topology`,
-  `Structure`, `StructureSet`, `Weights`, or `Clustering` exactly
+  `Structure`, or `StructureSet` exactly
   (`native::write_to`, `native::read`; format version 1, specified in
   `docs/native-format.md`).
 - A native file is a header and tagged chunks, so the format grows without a
   new version: a reader skips unknown ancillary chunks, trailing fields, and
-  property values and columns of unknown types, refuses an unknown critical
-  chunk as written by a newer Kekule (`NativeReadErrorKind::Chunk`), and
+  property values and columns of unknown types, reads an unknown code of an
+  annotation enum, such as a molecule or residue class, as its unknown or
+  default value, refuses an unknown code of a structural enum, such as a bond
+  order (`docs/native-format.md` lists which enums are which), refuses an
+  unknown critical chunk as written by a newer Kekule
+  (`NativeReadErrorKind::Chunk`), and
   keeps an issue of an unknown kind, or one whose fields do not decode, as
   `StructureInterpretIssue::Unrecognized`, written back unchanged. A newer
   version fails with `NativeReadErrorKind::Version { found, oldest,
@@ -370,9 +348,6 @@ the main branch migrates by the table under "From the SampleSet API".
   `SourcedStructureSet`, `NativeSource::sourced_structure`,
   `NativeObject::into_sourced_structure`) and sets described without their
   geometries (`structure::StructureSetDescription`).
-- Native weights and clustering records (`NativeKind::Weights`, `Clustering`;
-  `NativeObject::into_weights`, `into_clustering`) store a set's weights and
-  clusters apart from the set, indexed by its geometries.
 - A native file has the extension `.kekule` (`native::NATIVE_FILE_EXTENSION`).
   `native::inspect` lists a file's header, chunks, and checksum without
   decoding its object, also for files `native::read` refuses
@@ -477,7 +452,7 @@ the main branch migrates by the table under "From the SampleSet API".
   far as items (`Progress::with_items`).
 - `RmsfAccumulator::merge`, `ContactOccupancyAccumulator::merge`, and
   `GroupContactOccupancyAccumulator::merge` combine partial accumulators
-  (`StatisticsError::MergeMismatch`); the accumulators are `Clone`.
+  (`ObservationError::MergeMismatch`); the accumulators are `Clone`.
 - `GroupContactOccupancyAccumulator` gives the contact occupancy of pairs of
   atom groups, such as a pocket's residues against a ligand.
 - `AtomCorrespondence::from_labels` pairs atoms of two structures by chain,
@@ -532,8 +507,8 @@ the main branch migrates by the table under "From the SampleSet API".
   cation–π, halogen bonds, metal coordination, and hydrophobic contacts.
 - `InteractionFeatures` classifies atoms once per layout, `InteractionCriteria`
   holds every threshold, and `HydrogenBondOccupancyAccumulator` gives
-  hydrogen-bond occupancies; it observes samples (`observe_samples(_with)`)
-  and fails on weights as the statistics do (`InteractionError::Statistics`).
+  hydrogen-bond occupancies; it fails on weights as the other weighted
+  reductions do (`InteractionError::Observation`).
 - One-letter codes in `kekule::sequence`: `residue_code`, `component_code`,
   `chain_sequences`, and `ResidueCode` (`CodeOrigin`, `parents`,
   `is_modified`), for monomers of a polymer; `ChainSequence::kind` says
@@ -551,53 +526,13 @@ the main branch migrates by the table under "From the SampleSet API".
   `LimitExceeded::describe`, and `Display` for `StructureInterpretIssue`,
   `BondOrder`, `ValenceViolation`, and other report and stereo types.
 - Benchmarks of large interpretation, edits, clustering, pooled reads,
-  statistics, and selections over externally supplied entries.
-- `structure::ThermodynamicState` is a temperature and, in the
-  isothermal-isobaric ensemble, a pressure (`canonical`, `isothermal_isobaric`,
-  `with_temperature`, `thermal_energy`); `StructureSetError::InvalidPressure`
-  refuses a pressure that is not finite and positive.
+  weighted reductions, and selections over externally supplied entries.
 - `units::BAR` and `CANONICAL_PRESSURE_UNIT`.
-- `statistics::Weights` holds one optional natural-log weight per geometry
-  of a set, the geometries without one not samples, and its `WeightSource`:
-  `equal` and `equal_over`, `given` log weights with an optional temperature,
-  or `boltzmann` factors `−(E − E_min) / RT` of a set's energy column. It
-  reads `samples`, `log_weight`, `probabilities`, Kish's
-  `effective_sample_size`, exact `log_population`s of any group, `ranked`,
-  and `covering`, and follows its set with `select`, `restricted`, and
-  `extended_to`. Failures are a `WeightsError`.
-- `Weights::from_bias` weighs a biased run from its set's sampling record,
-  `β ΣΔV` at the sampled temperature (`WeightSource::Bias`), leaving out the
-  geometries before the first sampled step or without a bias value
-  (`BiasWeights::left_out`, `LeftOut`, `Unweighable::BeforeSampling`,
-  `MissingBias { key }`). `SetRequirement::Sampling` names what a set lacks,
-  `WeightsError::InvalidBias` refuses a bias out of range, and
-  `NoWeighableSample` names the reason when no geometry can be weighed.
 - `clustering::Clustering` holds an optional cluster per geometry and a
   representative per cluster (`new`, `cluster_of`, `members`,
-  `representative`, `sizes`, `select`, `geometries_of`). With `Weights`, it
+  `representative`, `sizes`, `select`, `geometries_of`). With log weights, it
   gives each cluster's exact population among the clusters
-  (`log_populations`), `free_energies` at the weights' temperature,
-  `ranked_by_population`, `covering`, and `collapse` into representatives
-  with their clusters' populations.
-- `statistics::Estimator` estimates a landscape cell's population
-  `ln Σ exp(ℓ_i)` from its samples' log weights (`log_sum`): the exact
-  exponential sum, the default, or the cumulant expansion to a
-  `CumulantOrder` (`LandscapeOptions::with_estimator`).
-- `statistics::Landscape` bins the samples of `Weights` on one or two
-  `GridAxis`es (a `Quantity` of values by geometry and a `Binning` from one
-  edge to the other, `between` them or `periodic`, or `covering` the values)
-  into `LandscapeCell`s with a count, an effective count, a population by the
-  options' estimator, and a representative, the sample nearest the cell's
-  centre: `free_energy` (`-RT ln(P / P_max)` in kJ/mol at the weights'
-  temperature, `P_max` of the most populated cell with a value) and `mean`
-  of a `Quantity` of values by exact shares (`SurfaceQuantity`).
-  `LandscapeOptions` masks the values of cells with fewer samples than
-  `fewest` (unless set, 10 for a free energy and 1 for a mean) and takes a
-  temperature for weights without one, refusing a different one
-  (`ConflictingTemperature`); `probabilities` is the weighted histogram,
-  `lowest_cell` is the cell with the lowest value, and `cell_at` and `center`
-  convert between cells and axis values. Failures are a `LandscapeError`;
-  `diagnostics::Resource::Cells` bounds the grid.
+  (`log_populations`).
 - `Perception::warnings` and `Topology::perception_warnings` report
   perception that succeeded incompletely: `PerceptionWarning::RingBasisFallback`
   when the smallest-ring search stopped and depth-first cycles became the ring
@@ -887,7 +822,7 @@ the main branch migrates by the table under "From the SampleSet API".
 - `units::HARTREE` (CODATA 2018), `units::ELECTRONVOLT`, and `units::DEBYE`.
   The two energies are molecular, as `JOULE` is: they convert to each other,
   and to kJ/mol only after multiplying by `units::constants::AVOGADRO`.
-  Native files, frame tables, and SDF data fields keep their symbols
+  Native files and SDF data fields keep their symbols
   (`hartree`, `eV`, `D`).
 - `math::RigidTransform::compose` and `inverse`. `a.compose(b)` applies `b`
   first, as `Matrix3::multiply` does. A composed rotation is orthonormal to
@@ -990,8 +925,7 @@ the main branch migrates by the table under "From the SampleSet API".
   | `clustering::Merge` | `DendrogramMerge` |
 
   and, since 0.4.0 only on the main branch, `macromolecular::PolymerType`
-  (`EntityPolymerType`), `statistics::Cell` (`LandscapeCell`),
-  `structure::Place` (`OrderPlace`), and `structure::Requirement`
+  (`EntityPolymerType`), `structure::Place` (`OrderPlace`), and `structure::Requirement`
   (`SetRequirement`).
 - **Breaking:** The fields of `perception::rings::Ring`,
   `perception::resonance::ResonanceGroup`, and
@@ -1133,9 +1067,6 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `open_indexed_trajectory_from_index(_with)` and
   `open_indexed_structure_set_from_index` take the index as `&[u8]` and never
   fail for the index: one that does not fit the file is ignored.
-- **Breaking:** `FrameTableErrorKind::Unsupported` is only another version.
-  Unknown header records and columns of unknown types or units are
-  skipped, and `Reason::UnknownRecord` is gone.
 - **Breaking:** `StructureEditor::free_directions` takes the order of the new
   bond and counts domains as they would be with it, so a sulfide's sulfur has
   a free position for a double-bonded oxygen; an atom has none when the bond
@@ -1212,24 +1143,23 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureSetError::NonFiniteTime`, and `GeometryError::NonFiniteEnergy`
   goes with member energies; `FrameView::new`, `FrameBuffer::set_time`, and
   `replace_from_data` return `StructureSetError`.
-- **Breaking:** A `StructureSet` replaces `Ensemble`, and `statistics::Weights`
-  beside it replaces member weights. Weights are natural logarithms, so they
-  span hundreds of orders of magnitude without underflow, and every
-  population is exact. `probabilities`, `effective_sample_size`, `ranked`
-  (`ranked_by_weight`), and `covering` (`covering_weight`) are `Weights`
-  methods; `assign_boltzmann_weights` is `Weights::boltzmann` over an energy
-  column, which holds what member energies held, and `ranked_by_energy` and
-  `within_energy_window` go. Migration: keep the energies in a set column and
-  pass `Some(&weights)` to the set's methods.
+- **Breaking:** A `StructureSet` replaces `Ensemble`, and optional log
+  weights beside it replace member weights. Log weights are natural
+  logarithms, so they span hundreds of orders of magnitude without underflow,
+  and every population is exact. `assign_boltzmann_weights`,
+  `ranked_by_weight`, `covering_weight`, `ranked_by_energy`, and
+  `within_energy_window` go; a set column holds what member energies held.
+  Migration: keep the energies in a set column, compute log weights from
+  them, and pass `Some(&log_weights)` to the set's methods.
 - **Breaking:** Clustering returns a `clustering::Clustering` in place of an
   `EnsemblePartition` and never changes the set. `cluster_by_radius`,
   `cluster_hierarchical`, `cluster_k_medoids`, and `pairwise_fitted_rmsd` are
-  `StructureSet` methods taking `Option<&Weights>`: with weights, the samples
-  are clustered, radius clustering visits them by descending weight, and
-  medoids weigh them exactly; without, every geometry is, equally and in index
-  order. Visiting by ascending energy goes. `collapse` is
-  `Clustering::collapse`, which gives the representatives and their clusters'
-  populations as given `Weights`. `Dendrogram::clustering` cuts a tree into a
+  `StructureSet` methods taking optional log weights: with them, the weighted
+  geometries are clustered, radius clustering visits them by descending
+  weight, and medoids weigh them exactly; without, every geometry is, equally
+  and in index order. Visiting by ascending energy goes, and so does
+  `collapse`: `Clustering::representatives` and `log_populations` give what
+  it gave. `Dendrogram::clustering` cuts a tree into a
   `Clustering`, each cluster represented by its heaviest member.
 - **Breaking:** `StructureEnsembleInterpretOptions` is
   `StructureSetInterpretOptions`, and `interpret_conformations` and multi-model
@@ -1292,10 +1222,11 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** Frame-index fingerprints compare content, not modification
   time, and hash DCD `NSET` and `NSTEP` as zero; sequential reads of an
   indexed reader end after its last indexed frame.
-- **Breaking:** RMSF and contact occupancy move to `kekule::statistics` as
-  weighted statistics: accumulators observe an `AsStructureView` with a weight,
-  and `kekule_traj::analysis::rmsf` is `StructureSet::rmsf`.
-- **Breaking:** `ReductionError` is `StatisticsError` (`NoObservations`,
+- **Breaking:** RMSF moves to `kekule::alignment` and contact occupancy to
+  `kekule::interactions` as weighted reductions: accumulators observe an
+  `AsStructureView` with a weight, and `kekule_traj::analysis::rmsf` is
+  `StructureSet::rmsf`.
+- **Breaking:** `ReductionError` is `structure::ObservationError` (`NoObservations`,
   `index`, `InvalidWeight`, `WeightOverflow`); results report
   `observation_count`, `total_weight`, and `contact_weights`.
 - **Breaking:** Every public error's `Display` text is one or two sentences
@@ -1683,8 +1614,8 @@ the main branch migrates by the table under "From the SampleSet API".
   from scratch with `TopologyBuilder`, or start an empty `StructureEditor`.
 - **Breaking:** `Ensemble`, `EnsembleMember`, its views, `EnsembleIter`,
   `EnsembleError`, `Ensemble::from_models`, and `from_molecule_positions`;
-  build a `StructureSet` (`from_structures`, `from_geometries`) and its
-  `Weights`.
+  build a `StructureSet` (`from_structures`, `from_geometries`) and its log
+  weights.
 - **Breaking:** `Trajectory`, `TrajectoryFrame`, their views, `TrajectoryIter`,
   `TrajectoryError`, and `MissingTimePolicy`; use a `StructureSet` with
   `Order::Time(TimeAxis)`, whose `validate_monotonic_time` requires times.
@@ -1700,7 +1631,25 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `kekule_traj::analysis::AsFrameView`; pass
   `buffer.as_structure_view()`.
 - **Breaking:** `StructureError::InvalidWeight`; log weights are checked by
-  `WeightsError::NonFiniteLogWeight`.
+  `LogWeightError::NonFinite`.
+- **Breaking:** Since 0.4.0 only on the main branch: the `kekule::statistics`
+  module (`Weights`, `WeightSource`, `WeightsError`, `BiasWeights`,
+  `LeftOut`, `Unweighable`, `Estimator`, `CumulantOrder`, `Landscape`,
+  `LandscapeCell`, `LandscapeOptions`, `LandscapeError`, `Binning`,
+  `GridAxis`, `SurfaceQuantity`, `SampleObservations`, `StatisticsError`),
+  `structure::Sampling` and `ThermodynamicState` with the sampling record of
+  `StructureSet`, `StructureSetRead`, and `StructureSetDescription`, the
+  frame tables of `kekule::traj::frames` with `StructureSet::join_frames`,
+  the `observe_samples` methods of the accumulators, `Clustering`'s
+  `free_energies`, `ranked_by_population`, `covering`, and `collapse`, and
+  the native `Weights` and `Clustering` kinds with their `WGHT` and `CLST`
+  chunks and the set record's sampling field. Hosts own reweighting,
+  estimators, landscapes, sampling records, run records, and the persistence
+  of weights and clusterings. Set reductions and clustering take plain log
+  weights; RMSF accumulators are in `kekule::alignment`, contact occupancy
+  accumulators in `kekule::interactions`, and their error is
+  `structure::ObservationError`. `SetColumnsMut::remove` returns the removed
+  column and `clear` returns nothing, since no column is in use.
 - **Breaking:** `DcdWriter::finalize`; `finish` and `TrajectoryWriter::flush`
   write the frame count.
 - **Breaking:** `MmcifWriteErrorKind::MissingAtomProvenance`; the mmCIF
@@ -2211,26 +2160,26 @@ the main branch migrates by the table under "From the SampleSet API".
 
 Between 0.4.0 and this release, the main branch had a `SampleSet` with an
 optional distribution of linear weights. A set now has no distribution:
-`Weights` of natural-log weights and a `Clustering` sit beside it, indexed by
-its geometries. The `Model` items became `Structure` items as listed under Changed.
+optional natural-log weights and a `Clustering` sit beside it, indexed by its
+geometries. The `Model` items became `Structure` items as listed under Changed.
 
 | SampleSet API | Current API |
 | --- | --- |
-| `structure::SampleSet<S>` | `StructureSet<S>`, with `Weights` and a `Clustering` beside it |
+| `structure::SampleSet<S>` | `StructureSet<S>`, with log weights and a `Clustering` beside it |
 | `Sample` (`from_model`) | `Geometry` (`from_structure`) |
 | `SampleView`, `SampleMut`, `SampleIter`, `SampleStorage` | `GeometryView`, `GeometryMut`, `GeometryIter`, `GeometryStorage` |
 | `SampleRead` (`distribution`) | `StructureSetRead`, without `distribution` |
 | `SampleReadError`, `SampleSetError` | `StructureSetReadError`, `StructureSetError` |
 | `SampleContext` (`membership`, `velocities`, `forces`) | `SetContext` (`place`); velocities and forces from the `StructureView` |
 | `SampleSet::from_samples`, `from_models`, `into_samples` | `StructureSet::from_geometries`, `from_structures`, `into_geometries` |
-| `SampleSet::distribution`, `distribution_mut`, `set_distribution` | `Weights` beside the set |
-| `SampleSet::state`, `states`, `push_state`, `select_states`, `collapse` | `Clustering::members`, `representative`, `geometries_of`, `collapse` |
-| `SampleSet::weighted_samples`, `Distribution::weighted_members` | `Weights::probabilities` |
-| `Members`, `Membership` | `Weights::samples`; a geometry has no membership |
-| `Distribution::with_weights`, `weights`, `weight` | `Weights::given`, `log_weight` |
-| `Distribution::members`, `member_count` | `Weights::samples`, `sample_count` |
-| `SampleView::weight`, `state`, `is_representative` | `Weights::log_weight`, `Clustering::cluster_of`, `representatives` |
-| `SampleObservations::all`, `of` over a distribution | `SampleObservations::weighted`, `weighted_of`; `all` and `of` weigh every geometry 1 |
+| `SampleSet::distribution`, `distribution_mut`, `set_distribution` | Log weights beside the set (`Option<&[Option<f64>]>`) |
+| `SampleSet::state`, `states`, `push_state`, `select_states`, `collapse` | `Clustering::members`, `representative`, `geometries_of`, `log_populations` |
+| `SampleSet::weighted_samples`, `Distribution::weighted_members` | Set reductions that take log weights |
+| `Members`, `Membership` | The geometries with a log weight; a geometry has no membership |
+| `Distribution::with_weights`, `weights`, `weight` | A `Vec<Option<f64>>` of log weights |
+| `Distribution::members`, `member_count` | The geometries with a log weight |
+| `SampleView::weight`, `state`, `is_representative` | The log weight at the geometry's index, `Clustering::cluster_of`, `representatives` |
+| `SampleObservations::all`, `of` over a distribution | `StructureSet::rmsf` and `contact_occupancy` with optional log weights, or an accumulator observing `GeometryView`s |
 | `alignment::sample_rmsd`, `sample_aligned_rmsd` | `geometry_rmsd`, `geometry_aligned_rmsd` |
 | `*_cancellable(.., &Cancellation)` | `*_with(.., Run)`, such as `perceive_with` |
 | `interpret_sample_set`, `StructureSampleSetInterpretation`, `StructureSampleSetInterpretOptions` | `interpret_structure_set`, `StructureSetInterpretation`, `StructureSetInterpretOptions` |
@@ -2245,8 +2194,8 @@ its geometries. The `Model` items became `Structure` items as listed under Chang
 | `kekule::geometry`, `PeriodicGeometry` | `kekule::math`, `Lattice` |
 | Native format version 5 | Version 1, with a new magic; older files are not read |
 | `FormatErrorDetail::NativeVersion { found, supported }` | `NativeVersion { found, oldest, newest }` |
-| `NativeKind::SampleSet`, `SampleSetInterpretation` | `NativeKind::StructureSet`, `Weights`, `StructureSetInterpretation` |
-| `NativeObject::into_sample_set`, `into_sample_set_interpretation` | `into_structure_set`, `into_weights`, `into_structure_set_interpretation` |
+| `NativeKind::SampleSet`, `SampleSetInterpretation` | `NativeKind::StructureSet`, `StructureSetInterpretation` |
+| `NativeObject::into_sample_set`, `into_sample_set_interpretation` | `into_structure_set`, `into_structure_set_interpretation` |
 | `native::SampleSetDescription`, `into_sample_set_description` | `structure::StructureSetDescription`, `into_structure_set_description` |
 | `NativeSource::interpreted_sample_set` | `NativeSource::interpreted_structure_set` |
 | `FormatErrorDetail::NativeExternalSamples` | `FormatErrorDetail::NativeExternalGeometries` |

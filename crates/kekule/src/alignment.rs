@@ -87,6 +87,7 @@ mod collection;
 mod correspondence;
 mod pruning;
 mod rigid;
+mod rmsf;
 mod symmetry;
 
 #[cfg(test)]
@@ -109,6 +110,7 @@ pub(crate) use rigid::{
     best_kabsch, best_measure, check_fit_count, check_measurement_count, Coordinates,
     NormalizedWeights, Pairs,
 };
+pub use rmsf::{RmsfAccumulator, RmsfResult};
 pub use symmetry::{SymmetricSelection, SymmetryLimits};
 
 #[cfg(doc)]

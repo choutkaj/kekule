@@ -32,10 +32,6 @@ files writes its seeds too.
 corrects first, so that changed bytes reach the decoder; every entry that
 reads must write and read back as the same. Its seed holds the entries of
 `crates/kekule/tests/fixtures/components/`, two to a file.
-`frame_table` reads frame tables; every accepted table must write under its
-own header and read back to the same steps and cells. Its seeds hold a
-header with a sampling record, periodic columns, a pending tail, NUL blocks,
-and missing and escaped text.
 `select` parses selection-language text; every accepted expression must print
 canonical text that parses back to an equal expression and prints the same,
 and every error must carry a span within the input.

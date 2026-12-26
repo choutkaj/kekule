@@ -6,13 +6,11 @@ use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
+use kekule::alignment::RmsfAccumulator;
+use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
-use kekule::statistics::{
-    ContactOccupancyAccumulator, GroupContactOccupancyAccumulator, MergeMismatch, RmsfAccumulator,
-    StatisticsError,
-};
-use kekule::structure::{Geometry, Positions, StructureSet};
+use kekule::structure::{Geometry, MergeMismatch, ObservationError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
 use kekule::units::{Quantity, ANGSTROM, NANOMETER};
 
@@ -392,20 +390,20 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     ] {
         assert_eq!(
             rmsf.merge(&other),
-            Err(StatisticsError::MergeMismatch(mismatch))
+            Err(ObservationError::MergeMismatch(mismatch))
         );
         assert_eq!(rmsf_state(&rmsf), before);
     }
     // An empty accumulator of another selection still does not merge.
     assert_eq!(
         rmsf.merge(&RmsfAccumulator::new(&first).unwrap()),
-        Err(StatisticsError::MergeMismatch(MergeMismatch::Selection))
+        Err(ObservationError::MergeMismatch(MergeMismatch::Selection))
     );
     let heavy = rmsf_of(&top, &all, &[(rows[0].0, f64::MAX)]);
     let mut heavy_rmsf = heavy.clone();
     assert_eq!(
         heavy_rmsf.merge(&heavy),
-        Err(StatisticsError::MergeWeightOverflow)
+        Err(ObservationError::MergeWeightOverflow)
     );
     assert_eq!(rmsf_state(&heavy_rmsf), rmsf_state(&heavy));
     // Each partial holds one far position; their deviation squared overflows.
@@ -422,7 +420,7 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     );
     assert_eq!(
         far.merge(&opposite),
-        Err(StatisticsError::MergeNumericalFailure { atom: ids[0] })
+        Err(ObservationError::MergeNumericalFailure { atom: ids[0] })
     );
     assert_eq!(rmsf_state(&far), far_before);
     // A failed merge leaves the accumulator usable.
@@ -470,7 +468,7 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     ] {
         assert_eq!(
             contacts.merge(&other),
-            Err(StatisticsError::MergeMismatch(mismatch))
+            Err(ObservationError::MergeMismatch(mismatch))
         );
         assert_eq!(contact_state(&contacts), before);
     }
@@ -483,7 +481,7 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     let mut heavy_contacts = heavy.clone();
     assert_eq!(
         heavy_contacts.merge(&heavy),
-        Err(StatisticsError::MergeWeightOverflow)
+        Err(ObservationError::MergeWeightOverflow)
     );
     assert_eq!(contact_state(&heavy_contacts), contact_state(&heavy));
     contacts
@@ -511,7 +509,7 @@ fn merging_empty_accumulators_changes_nothing() {
     assert_eq!(empty.observation_count(), 0);
     assert_eq!(
         empty.clone().finish().unwrap_err(),
-        StatisticsError::NoObservations
+        ObservationError::NoObservations
     );
     empty.merge(&observed).unwrap();
     assert_eq!(rmsf_state(&empty), rmsf_state(&observed));
@@ -740,7 +738,7 @@ fn incompatible_or_overflowing_group_merges_fail_with_typed_errors_and_change_no
     ] {
         assert_eq!(
             contacts.merge(&other),
-            Err(StatisticsError::MergeMismatch(mismatch))
+            Err(ObservationError::MergeMismatch(mismatch))
         );
         assert_eq!(state(&contacts), before);
     }
@@ -748,7 +746,7 @@ fn incompatible_or_overflowing_group_merges_fail_with_typed_errors_and_change_no
     let mut heavy_contacts = heavy.clone();
     assert_eq!(
         heavy_contacts.merge(&heavy),
-        Err(StatisticsError::MergeWeightOverflow)
+        Err(ObservationError::MergeWeightOverflow)
     );
     assert_eq!(state(&heavy_contacts), state(&heavy));
     let mut empty = accumulator(&top, &GROUPS, &GROUP_PAIRS, 0.15, &[]);

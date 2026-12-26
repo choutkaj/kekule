@@ -34,8 +34,8 @@ use super::{
 /// that keep a geometry bound hand out a [`GeometryMut`] to edit it.
 ///
 /// A geometry has no place and no weight: an order's values belong to the
-/// set and weights are a value beside it
-/// ([`Weights`](crate::statistics::Weights)), so a geometry taken out of its
+/// set and weights are values beside it (log weights a set reduction
+/// takes), so a geometry taken out of its
 /// set claims neither. The geometry carries no topology. It is *bound* to one when
 /// it has a property row per atom and bond of that topology: a set binds the
 /// geometries it takes, and [`Self::bind`] binds a geometry outside a set, as a

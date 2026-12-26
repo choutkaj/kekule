@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
-use crate::statistics::StatisticsError;
+use crate::structure::ObservationError;
 use crate::topology::{SelectionError, Topology, TopologyAtomIndex};
 use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
 
@@ -29,13 +29,13 @@ pub enum InteractionError {
     InvalidCriterion(InteractionCriterion),
     /// An aromatic ring's atoms have no plane.
     DegenerateRing,
-    /// Occupancy failed as a weighted statistic fails: an invalid weight
-    /// ([`StatisticsError::InvalidWeight`]), a total weight that overflows
-    /// ([`StatisticsError::WeightOverflow`],
-    /// [`StatisticsError::MergeWeightOverflow`]), no observations
-    /// ([`StatisticsError::NoObservations`]), or a sample that cannot be
-    /// observed. It displays as the statistics error.
-    Statistics(StatisticsError),
+    /// Occupancy failed as a weighted accumulator fails: an invalid weight
+    /// ([`ObservationError::InvalidWeight`]), a total weight that overflows
+    /// ([`ObservationError::WeightOverflow`],
+    /// [`ObservationError::MergeWeightOverflow`]), no observations
+    /// ([`ObservationError::NoObservations`]). It displays as the
+    /// observation error.
+    Observation(ObservationError),
     /// Observed interactions come from other topology layouts, another kind
     /// of search, or other hydrogen-bond criteria than earlier ones.
     ObservationMismatch {
@@ -59,7 +59,7 @@ impl fmt::Display for InteractionError {
                 write!(f, "The {criterion} is not a finite, nonnegative length.")
             }
             Self::DegenerateRing => f.write_str("An aromatic ring has no plane."),
-            Self::Statistics(error) => fmt::Display::fmt(error, f),
+            Self::Observation(error) => fmt::Display::fmt(error, f),
             Self::ObservationMismatch { index } => write!(
                 f,
                 "Observation {index} comes from a different search from the earlier ones."
@@ -73,7 +73,7 @@ impl std::error::Error for InteractionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Selection(error) => error.source(),
-            Self::Statistics(error) => error.source(),
+            Self::Observation(error) => error.source(),
             _ => None,
         }
     }
@@ -85,9 +85,9 @@ impl From<SelectionError> for InteractionError {
     }
 }
 
-impl From<StatisticsError> for InteractionError {
-    fn from(error: StatisticsError) -> Self {
-        Self::Statistics(error)
+impl From<ObservationError> for InteractionError {
+    fn from(error: ObservationError) -> Self {
+        Self::Observation(error)
     }
 }
 

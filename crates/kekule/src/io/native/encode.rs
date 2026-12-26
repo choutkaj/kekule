@@ -4,8 +4,7 @@
 use std::io::Write;
 
 use super::chunks::{
-    Tag, BLOCK_BYTES, CLST, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL, SSET,
-    TOPO, WGHT,
+    Tag, BLOCK_BYTES, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL, SSET, TOPO,
 };
 use super::{
     NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
@@ -28,12 +27,10 @@ use crate::properties::{
     OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow, PropertyTable, PropertyValue,
 };
 use crate::structure::{
-    Geometry, GeometryIndex, GeometryProperties, GeometryView, Order, Sampling, Structure,
-    StructureSet, StructureSetDescription, ThermodynamicState,
+    Geometry, GeometryIndex, GeometryProperties, GeometryView, Order, Structure, StructureSet,
+    StructureSetDescription,
 };
 
-use crate::clustering::Clustering;
-use crate::statistics::{WeightSource, Weights};
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
 use crate::units::{canonical_symbol, BaseDimension, Unit};
 
@@ -103,10 +100,6 @@ pub(crate) fn write_native_to<'a>(
             encoder.structure_set_head(SetHead::of_description(description))?;
             encoder.chunk(GEXT, |_| Ok(()))?;
         }
-        NativeContent::Weights(weights) => encoder.chunk(WGHT, |e| e.weights(weights))?,
-        NativeContent::Clustering(clustering) => {
-            encoder.chunk(CLST, |e| e.clustering(clustering))?;
-        }
     }
     encoder.finish()
 }
@@ -119,7 +112,6 @@ struct SetHead<'a> {
     geometry_count: usize,
     order: Option<&'a Order>,
     columns: &'a PropertyTable<GeometryIndex>,
-    sampling: Option<&'a Sampling>,
     /// Whether one provenance per geometry follows the geometries.
     provenance: bool,
     periods: &'a [(PropertyKey, Period)],
@@ -133,7 +125,6 @@ impl<'a> SetHead<'a> {
             geometry_count: set.len(),
             order: set.order(),
             columns: set.columns(),
-            sampling: set.sampling(),
             provenance,
             periods: set.periods(),
         }
@@ -146,7 +137,6 @@ impl<'a> SetHead<'a> {
             geometry_count: description.geometry_count(),
             order: description.order(),
             columns: description.columns(),
-            sampling: description.sampling(),
             provenance: false,
             periods: description.periods(),
         }
@@ -1040,13 +1030,6 @@ impl<W: Write> Encoder<'_, W> {
             }
         }
         self.table(head.columns)?;
-        match head.sampling {
-            None => self.u8(0)?,
-            Some(sampling) => {
-                self.u8(1)?;
-                self.sampling(sampling)?;
-            }
-        }
         self.bool(head.provenance)?;
         // A trailing field, left out without periods.
         if !head.periods.is_empty() {
@@ -1061,87 +1044,8 @@ impl<W: Write> Encoder<'_, W> {
         Ok(())
     }
 
-    /// A set's sampling record: the state, the first step, and the named
-    /// columns.
-    fn sampling(&mut self, sampling: &Sampling) -> Result {
-        self.thermodynamic_state(sampling.state())?;
-        self.u64(sampling.from_step())?;
-        self.opt_str(sampling.potential_energy().map(PropertyKey::as_str))?;
-        self.opt_str(sampling.method())?;
-        self.count(sampling.bias().len())?;
-        for column in sampling.bias() {
-            self.str(column.as_str())?;
-        }
-        Ok(())
-    }
-
-    /// Weights: the geometry count, the source, and an optional log weight
-    /// per geometry.
-    fn weights(&mut self, weights: &Weights) -> Result {
-        self.count(weights.len())?;
-        match weights.source() {
-            WeightSource::Equal => self.u8(0)?,
-            WeightSource::Given { temperature } => {
-                self.u8(1)?;
-                self.opt_f64(temperature.map(|temperature| *temperature.value()))?;
-            }
-            WeightSource::Boltzmann {
-                temperature,
-                energy,
-            } => {
-                self.u8(2)?;
-                self.f64(*temperature.value())?;
-                self.str(energy.as_str())?;
-            }
-            WeightSource::Bias { state } => {
-                self.u8(3)?;
-                self.thermodynamic_state(state)?;
-            }
-        }
-        let log_weights = weights.log_weights();
-        self.bits(log_weights.iter().map(Option::is_some))?;
-        self.records(
-            log_weights
-                .iter()
-                .flatten()
-                .map(|value| value.to_le_bytes()),
-        )
-    }
-
-    /// A clustering: the geometry count, the cluster count, an optional
-    /// cluster per geometry, and a representative per cluster.
-    fn clustering(&mut self, clustering: &Clustering) -> Result {
-        self.count(clustering.len())?;
-        self.count(clustering.cluster_count())?;
-        let assignments = clustering.assignments();
-        self.bits(assignments.iter().map(Option::is_some))?;
-        for cluster in assignments.iter().flatten() {
-            self.count(*cluster)?;
-        }
-        for representative in clustering.representatives() {
-            self.count(*representative)?;
-        }
-        Ok(())
-    }
-
-    /// A thermodynamic state: its temperature and its pressure, if any.
-    fn thermodynamic_state(&mut self, state: &ThermodynamicState) -> Result {
-        self.f64(*state.temperature().value())?;
-        self.opt_f64(state.pressure().map(|pressure| *pressure.value()))
-    }
-
     fn f64s(&mut self, values: &[f64]) -> Result {
         self.records(values.iter().map(|value| value.to_le_bytes()))
-    }
-
-    fn opt_f64(&mut self, value: Option<f64>) -> Result {
-        match value {
-            None => self.u8(0),
-            Some(value) => {
-                self.u8(1)?;
-                self.f64(value)
-            }
-        }
     }
 
     /// The provenance of one structure as its `PROV` chunk.

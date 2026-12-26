@@ -18,9 +18,8 @@
 //!   trajectory, or at steps or coordinate values, as the points of an
 //!   optimization or a scan. File codecs and streaming analysis for
 //!   trajectories live in [`traj`].
-//! - [`statistics::Weights`] say which geometries of a set are samples and
-//!   what each weighs, and a [`clustering::Clustering`] groups them into
-//!   clusters; both are values beside the set, indexed by geometry.
+//! - A [`clustering::Clustering`] groups the geometries of a set into
+//!   clusters, a value beside the set, indexed by geometry.
 //!
 //! A disconnected salt, solvent box, or protein-ligand complex is therefore a
 //! [`topology::Topology`] containing several connected molecules, not one
@@ -38,7 +37,7 @@
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
 //! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`build`], [`charges`] |
-//! | Analysis | [`alignment`], [`clustering`], [`statistics`], [`dssp`], [`interactions`] |
+//! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
 //! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`traj::io`], [`traj::periodic`]) |
 //!
@@ -157,7 +156,6 @@ pub mod sequence;
 pub mod smarts;
 pub mod smiles;
 pub mod standardization;
-pub mod statistics;
 pub mod stereo;
 pub mod structure;
 pub mod substructure;

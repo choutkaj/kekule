@@ -67,7 +67,7 @@ name = "selection_values"
 harness = false
 
 [[bench]]
-name = "statistics_accumulators"
+name = "weighted_accumulators"
 harness = false
 
 [[bench]]

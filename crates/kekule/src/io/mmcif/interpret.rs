@@ -43,8 +43,8 @@ impl MmcifDocument {
     /// Interprets the coordinate models that `options` selects, by default
     /// all of them, in the exactly one structural block as an unordered
     /// structure set with one provenance and one report per geometry. The set has no weights or
-    /// clusters; [`Weights::equal`](crate::statistics::Weights::equal) weighs
-    /// its models the same.
+    /// clusters; without log weights, a set reduction weighs its models the
+    /// same.
     ///
     /// # Errors
     ///
