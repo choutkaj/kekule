@@ -748,7 +748,7 @@ fn crambin_with_links_deleted() -> kekule::structure::Structure {
 
 #[test]
 fn atoms_left_unbonded_that_readers_bond_are_reported() {
-    use kekule::diagnostics::{FormatErrorDetail, WriteOmission};
+    use kekule::diagnostics::WriteOmission;
     use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
     use kekule::pdb::PdbWriteErrorKind;
 
@@ -757,10 +757,8 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
     let error = pdb::write(&edited, PdbWriteOptions::default()).unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::PdbWrite(
-                PdbWriteErrorKind::InferredBond { .. }
-            ))
+            error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+            Some(PdbWriteErrorKind::InferredBond { .. })
         ),
         "{error}"
     );
@@ -773,10 +771,8 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
     let error = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::InferredBond { .. }
-            ))
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(MmcifWriteErrorKind::InferredBond { .. })
         ),
         "{error}"
     );

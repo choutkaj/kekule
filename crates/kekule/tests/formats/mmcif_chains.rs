@@ -1,7 +1,6 @@
 //! mmCIF round trips keep each chain's author name and residues, and group
 //! the instances of one chemical component into one entity.
 
-use kekule::diagnostics::FormatErrorDetail;
 use kekule::macromolecular::{
     EntityKind, ModelSelection, StructureInterpretOptions, StructureInterpretation,
 };
@@ -1285,10 +1284,8 @@ fn a_residue_in_a_polymer_asym_without_a_place_fails_the_write() {
     let error = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::ConflictingAsymEntityClassifications { .. }
-            ))
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(MmcifWriteErrorKind::ConflictingAsymEntityClassifications { .. })
         ),
         "{error:?}"
     );
@@ -1354,10 +1351,8 @@ fn a_partial_classification_still_conflicts_within_one_asym() {
     .unwrap_err();
     assert!(
         matches!(
-            error.detail(),
-            Some(FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::ConflictingAsymEntityClassifications { .. }
-            ))
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(MmcifWriteErrorKind::ConflictingAsymEntityClassifications { .. })
         ),
         "{error:?}"
     );

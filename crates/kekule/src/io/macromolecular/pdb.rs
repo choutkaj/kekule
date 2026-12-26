@@ -20,7 +20,8 @@ use crate::cif::structure_error;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::types::{poll, poll_every};
-use crate::diagnostics::{Cancellation, DiagnosticKind, EntityKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::io::macromolecular::EntityKind;
 use crate::molecule::{BondOrder, Element};
 
 use super::super::{PdbAtom, PdbAtomKind, PdbConect, PdbDocument, PdbPartner};

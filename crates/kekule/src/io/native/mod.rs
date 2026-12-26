@@ -9,11 +9,12 @@ mod chunks;
 mod decode;
 mod encode;
 pub(crate) mod entry_points;
+mod error;
 mod inspect;
 mod restore;
 
 use crate::clustering::Clustering;
-use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail, NativeKind};
+use crate::diagnostics::{DiagnosticKind, Format, FormatError};
 use crate::io::{
     SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
     StructureSetInterpretation,
@@ -25,6 +26,7 @@ use crate::topology::Topology;
 
 pub(crate) use decode::read_native;
 pub(crate) use encode::{write_native, write_native_to};
+pub use error::{NativeKind, NativeReadErrorKind};
 pub(crate) use inspect::inspect_native;
 pub use inspect::{NativeChunkSummary, NativeInspection, NativeInspectionEnd};
 
@@ -279,7 +281,7 @@ impl NativeObject {
                 expected.with_article()
             ),
         )
-        .with_detail(FormatErrorDetail::NativeKind { expected, found })
+        .with_format_detail(NativeReadErrorKind::Kind { expected, found })
     }
 
     /// The decoded molecule.
@@ -287,7 +289,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind.
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_molecule(self) -> Result<Molecule, FormatError> {
         match self {
             Self::Molecule(value) => Ok(*value),
@@ -300,7 +302,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind.
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_topology(self) -> Result<Topology, FormatError> {
         match self {
             Self::Topology(value) => Ok(value),
@@ -314,7 +316,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind.
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_structure(self) -> Result<Structure, FormatError> {
         match self {
             Self::Structure(value) => Ok(value),
@@ -328,7 +330,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind,
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind,
     /// such as a structure stored without provenance.
     pub fn into_sourced_structure(self) -> Result<SourcedStructure, FormatError> {
         match self {
@@ -343,8 +345,8 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind,
-    /// and with [`FormatErrorDetail::NativeExternalGeometries`] for a record
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind,
+    /// and with [`NativeReadErrorKind::ExternalGeometries`] for a record
     /// that stores its geometries elsewhere.
     pub fn into_structure_set(self) -> Result<StructureSet, FormatError> {
         match self {
@@ -360,7 +362,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind.
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_weights(self) -> Result<Weights, FormatError> {
         match self {
             Self::Weights(weights) => Ok(*weights),
@@ -373,7 +375,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind.
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_clustering(self) -> Result<Clustering, FormatError> {
         match self {
             Self::Clustering(clustering) => Ok(*clustering),
@@ -386,7 +388,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is of another kind,
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind,
     /// such as a structure set stored without provenance.
     pub fn into_sourced_structure_set(self) -> Result<SourcedStructureSet, FormatError> {
         match self {
@@ -402,7 +404,7 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::NativeKind`] when the object is no structure set.
+    /// [`NativeReadErrorKind::Kind`] when the object is no structure set.
     ///
     /// ```
     /// use kekule::native::{self, NativeReadOptions};
@@ -440,7 +442,7 @@ fn external_geometries(description: &StructureSetDescription) -> FormatError {
             crate::diagnostics::counted(geometries, "geometry", "geometries")
         ),
     )
-    .with_detail(FormatErrorDetail::NativeExternalGeometries { geometries })
+    .with_format_detail(NativeReadErrorKind::ExternalGeometries { geometries })
 }
 
 /// Options of the native writer.

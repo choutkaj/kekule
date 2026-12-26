@@ -6,7 +6,7 @@ use std::io::Write;
 
 use super::{Encoder, Result};
 use crate::crystal::Crystal;
-use crate::diagnostics::EntityKind;
+use crate::io::EntityKind;
 use crate::io::{
     Assembly, AtomProvenance, EntityPolymerType, InstanceProvenance, PolymerEntity, SequenceSource,
     StructureProvenance, SymmetryLink,

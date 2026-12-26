@@ -33,8 +33,7 @@
 
 mod format;
 mod input;
-pub(crate) mod vocabulary;
-pub(crate) mod write_error;
+mod wording;
 mod write_report;
 
 pub use self::format::{
@@ -49,10 +48,6 @@ pub use crate::failure::{
 pub use crate::molecule::error::UnknownHydrogenCount;
 
 pub(crate) use self::input::{normalize_line_endings, read_bounded};
-pub(crate) use self::vocabulary::{EntityKind, MmcifSharedCategory, NativeKind};
-pub(crate) use self::write_error::{
-    unrepresentable_state, MmcifWriteErrorKind, PdbWriteErrorKind, Signed, MAX_ATOM_SERIAL,
-    MAX_COORDINATE_PRECISION,
-};
+pub(crate) use self::wording::{bond_order_name, unrepresentable_state, Signed};
 pub(crate) use self::write_report::Omissions;
 pub(crate) use crate::failure::{counted, listed, Capitalized, Count};

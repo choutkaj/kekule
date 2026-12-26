@@ -1,17 +1,8 @@
-//! The failures specific to one structure writer, as the typed details of its
-//! write-stage errors, and the wording they share.
+//! The wording that the write failures of several formats share.
 use std::fmt;
 
 use super::GeometryField;
 use crate::molecule::BondOrder;
-
-mod mmcif;
-mod pdb;
-
-pub use mmcif::MmcifWriteErrorKind;
-pub(crate) use mmcif::MAX_COORDINATE_PRECISION;
-pub use pdb::PdbWriteErrorKind;
-pub(crate) use pdb::MAX_ATOM_SERIAL;
 
 /// The sentence for the `field` of a geometry that `format` cannot carry: of
 /// the 1-based geometry `geometry` of a set, or of a lone geometry for `None`. The

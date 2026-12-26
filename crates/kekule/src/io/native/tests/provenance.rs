@@ -2,7 +2,8 @@
 //! and rejection of corrupt provenance.
 
 use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
-use crate::diagnostics::{DiagnosticKind, EntityKind, Format};
+use crate::diagnostics::{DiagnosticKind, Format};
+use crate::io::EntityKind;
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
     EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,

@@ -4,11 +4,11 @@ use std::io::Read;
 
 use super::{Decoder, Result};
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
-use crate::diagnostics::{EntityKind, Resource};
+use crate::diagnostics::Resource;
 use crate::io::{
     Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
-    SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
+    EntityKind, EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity,
+    PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
 };
 use crate::math::{Matrix3, PeriodicCell, Vector3};
 use crate::molecule::AtomId;

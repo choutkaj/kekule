@@ -10,4 +10,4 @@ pub(crate) use document::{
 };
 pub use document::{PdbDocument, PdbParseOptions};
 pub(crate) use write::{write_pdb, write_pdb_to};
-pub use write::{PdbChainIdPolicy, PdbSource, PdbWriteOptions};
+pub use write::{PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};

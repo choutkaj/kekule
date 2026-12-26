@@ -44,6 +44,6 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::diagnostics::write_error::PdbWriteErrorKind;
 pub use crate::io::pdb::entry_points::{parse_reader, parse_str, write, write_to};
+pub use crate::io::PdbWriteErrorKind;
 pub use crate::io::{PdbChainIdPolicy, PdbDocument, PdbParseOptions, PdbSource, PdbWriteOptions};

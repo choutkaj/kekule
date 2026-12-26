@@ -1,8 +1,6 @@
 //! The mmCIF writer's chemistry policy.
 
-use kekule::diagnostics::{
-    AtomField, FormatError, FormatErrorDetail, UnrepresentablePolicy, WriteOmission,
-};
+use kekule::diagnostics::{AtomField, FormatError, UnrepresentablePolicy, WriteOmission};
 use kekule::macromolecular::EntityKind;
 use kekule::math::Point3;
 use kekule::mmcif::{
@@ -92,9 +90,10 @@ $$$$
 ";
 
 fn issue<T: std::fmt::Debug>(result: Result<T, FormatError>) -> MmcifWriteErrorKind {
-    match result.unwrap_err().detail() {
-        Some(FormatErrorDetail::MmcifWrite(issue)) => issue.clone(),
-        other => panic!("not an mmCIF write issue: {other:?}"),
+    let error = result.unwrap_err();
+    match error.format_detail::<MmcifWriteErrorKind>() {
+        Some(issue) => issue.clone(),
+        None => panic!("not an mmCIF write issue: {error:?}"),
     }
 }
 

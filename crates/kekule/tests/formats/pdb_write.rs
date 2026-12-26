@@ -49,9 +49,9 @@ fn bonds(topology: &Topology) -> BTreeSet<(usize, usize, String)> {
 }
 
 fn issue(error: &kekule::diagnostics::FormatError) -> &PdbWriteErrorKind {
-    match error.detail() {
-        Some(FormatErrorDetail::PdbWrite(issue)) => issue,
-        other => panic!("not a PDB write issue: {other:?}"),
+    match error.format_detail::<PdbWriteErrorKind>() {
+        Some(issue) => issue,
+        None => panic!("not a PDB write issue: {error:?}"),
     }
 }
 

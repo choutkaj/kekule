@@ -1350,9 +1350,13 @@ by perceiving it. The test reads paths, not method calls, so code below such a
 method must not call it.
 
 A public path can lie above the implementation: `molecule` implements the
-represented stereo that `stereo` publishes, and `diagnostics` every term
-`FormatError` names, such as `mmcif::MmcifWriteErrorKind`, which the format
-modules publish.
+represented stereo that `stereo` publishes.
+
+`diagnostics` names no format's own terms. A failure that only one format
+has, such as an mmCIF writer's `mmcif::MmcifWriteErrorKind` or a native
+reader's `native::NativeReadErrorKind`, lives with its format and reaches
+callers as the typed `FormatError::format_detail`, so a format adds its
+details without changing `diagnostics`.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
@@ -1475,7 +1479,10 @@ Every operation has exactly one home.
   atom 3.`
 - Every format's parse, interpretation, and write failures, SMARTS included,
   are one `diagnostics::FormatError`. It carries the stage, a
-  `DiagnosticKind`, the format, the source location, and the record.
+  `DiagnosticKind`, the format, the source location, and the record; a
+  shared `FormatErrorDetail` where formats share the failure, and the
+  format's own detail type, such as a writer's `*WriteErrorKind`, where
+  only that format has it.
 - Resource exhaustion is reported everywhere as
   `diagnostics::LimitExceeded`, naming the resource, the limit, and the
   observed value. The error of the operation names it in its own sentence:

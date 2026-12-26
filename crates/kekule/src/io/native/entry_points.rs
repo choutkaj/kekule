@@ -50,11 +50,11 @@ pub fn write_to<'a>(
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
 /// for what only a newer Kekule wrote: a format version above
 /// [`NATIVE_FORMAT_VERSION`](crate::native::NATIVE_FORMAT_VERSION)
-/// ([`FormatErrorDetail::NativeVersion`](crate::diagnostics::FormatErrorDetail::NativeVersion)),
+/// ([`NativeReadErrorKind::Version`](super::NativeReadErrorKind::Version)),
 /// an unknown critical chunk
-/// ([`FormatErrorDetail::NativeChunk`](crate::diagnostics::FormatErrorDetail::NativeChunk)),
+/// ([`NativeReadErrorKind::Chunk`](super::NativeReadErrorKind::Chunk)),
 /// or an unknown object kind, and for the pre-release format
-/// ([`FormatErrorDetail::NativePreRelease`](crate::diagnostics::FormatErrorDetail::NativePreRelease)),
+/// ([`NativeReadErrorKind::PreRelease`](super::NativeReadErrorKind::PreRelease)),
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
 /// when `options` is exceeded, and `InvalidValue`, `InvalidReference`,
 /// `Inconsistent`, or `Chemistry` when stored values do not reconstruct
@@ -84,10 +84,10 @@ pub fn read(
 /// [`Format::Native`](crate::diagnostics::Format::Native):
 /// [`DiagnosticKind::Syntax`](crate::diagnostics::DiagnosticKind::Syntax)
 /// when the input ends inside its header or does not start with the magic
-/// bytes ([`FormatErrorDetail::NativeMagic`](crate::diagnostics::FormatErrorDetail::NativeMagic)),
+/// bytes ([`NativeReadErrorKind::Magic`](super::NativeReadErrorKind::Magic)),
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
 /// for the pre-release format
-/// ([`FormatErrorDetail::NativePreRelease`](crate::diagnostics::FormatErrorDetail::NativePreRelease)),
+/// ([`NativeReadErrorKind::PreRelease`](super::NativeReadErrorKind::PreRelease)),
 /// and [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io) when
 /// `reader` fails.
 pub fn inspect(mut reader: impl std::io::Read) -> Result<NativeInspection, FormatError> {

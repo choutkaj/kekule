@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use kekule::diagnostics::{DiagnosticKind, FormatErrorDetail};
+use kekule::diagnostics::DiagnosticKind;
 use kekule::native::{
     self, NativeInspection, NativeInspectionEnd, NativeKind, NativeReadOptions, NativeSource,
     NativeWriteOptions, NATIVE_FILE_EXTENSION, NATIVE_FORMAT_VERSION,
@@ -212,11 +212,17 @@ fn a_tag_that_is_not_letters_is_damage_at_its_offset() {
 fn input_not_in_the_format_is_refused() {
     let error = native::inspect(bytes("pre_release").as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
-    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativePreRelease));
+    assert_eq!(
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::PreRelease)
+    );
 
     let error = native::inspect(b"data_1ake\n_entry.id 1AKE\n".as_slice()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
-    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativeMagic));
+    assert_eq!(
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Magic)
+    );
 
     let error = native::inspect(&bytes("molecule")[..10]).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Syntax);

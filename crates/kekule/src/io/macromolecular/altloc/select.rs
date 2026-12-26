@@ -1,7 +1,8 @@
 //! Alternate-location selection and inventory over typed atom rows.
 use super::super::types::{poll, poll_every};
 use crate::cif::structure_error;
-use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, EntityKind, FormatError};
+use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, FormatError};
+use crate::io::macromolecular::EntityKind;
 use crate::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
 

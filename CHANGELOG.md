@@ -23,6 +23,18 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- **Breaking:** `diagnostics` names no format's own terms.
+  `FormatError::format_detail::<T>()` returns the detail only one format
+  has, by its type: `mmcif::MmcifWriteErrorKind`, `pdb::PdbWriteErrorKind`,
+  or the new `native::NativeReadErrorKind`. `FormatErrorDetail` keeps the
+  details formats share and loses `MmcifWrite`, `PdbWrite` and the
+  `Native*` variants, which are `NativeReadErrorKind::{Magic, PreRelease,
+  Chunk, Version, Checksum, Kind, ExternalGeometries}` with the same
+  fields. Match `error.format_detail::<MmcifWriteErrorKind>()` where code
+  matched `error.detail()` against `FormatErrorDetail::MmcifWrite(kind)`.
+  `EntityKind`, `MmcifSharedCategory`, `MmcifWriteErrorKind`,
+  `PdbWriteErrorKind` and `NativeKind` keep their public paths and move
+  into their formats' implementation.
 - `StructureProvenance::follow_edit` and `follow_append` give a residue that
   an edit adds its position in the sequence. A position of a
   `PolymerEntityInstance` that no source residue fills takes the residue of
@@ -332,12 +344,12 @@ the main branch migrates by the table under "From the SampleSet API".
 - A native file is a header and tagged chunks, so the format grows without a
   new version: a reader skips unknown ancillary chunks, trailing fields, and
   property values and columns of unknown types, refuses an unknown critical
-  chunk as written by a newer Kekule (`FormatErrorDetail::NativeChunk`), and
+  chunk as written by a newer Kekule (`NativeReadErrorKind::Chunk`), and
   keeps an issue of an unknown kind, or one whose fields do not decode, as
   `StructureInterpretIssue::Unrecognized`, written back unchanged. A newer
-  version fails with `FormatErrorDetail::NativeVersion { found, oldest,
+  version fails with `NativeReadErrorKind::Version { found, oldest,
   newest }`, and the pre-release format with
-  `FormatErrorDetail::NativePreRelease`. Fixture files of every generation
+  `NativeReadErrorKind::PreRelease`. Fixture files of every generation
   are tested.
 - Native decoding validates untrusted input within `NativeReadOptions` and
   fails with a `FormatError` of `Format::Native`, never a panic. It restores

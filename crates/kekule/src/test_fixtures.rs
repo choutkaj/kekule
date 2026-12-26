@@ -43,10 +43,10 @@ pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
 pub(crate) fn mmcif_issue<T>(
     result: Result<T, crate::diagnostics::FormatError>,
 ) -> Option<crate::mmcif::MmcifWriteErrorKind> {
-    match error_detail(result)? {
-        crate::diagnostics::FormatErrorDetail::MmcifWrite(issue) => Some(issue),
-        _ => None,
-    }
+    result
+        .err()?
+        .format_detail::<crate::mmcif::MmcifWriteErrorKind>()
+        .cloned()
 }
 
 /// The 0-based byte offset of a SMILES or SMARTS failure within its record.

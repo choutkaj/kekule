@@ -1,9 +1,9 @@
 //! The failures specific to the PDB writer.
 use std::fmt;
 
-use super::{bond_order_name, unrepresentable_state, Signed};
 use crate::diagnostics::{
-    AtomField, Capitalized, CellReason, Count, DiagnosticKind, GeometryField, LengthMismatch,
+    bond_order_name, unrepresentable_state, AtomField, Capitalized, CellReason, Count,
+    DiagnosticKind, GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
 use crate::topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId};
@@ -18,9 +18,8 @@ use crate::{
 pub(crate) const MAX_ATOM_SERIAL: i64 = 87_440_031;
 
 /// A failure specific to the PDB writer: the typed
-/// [`detail`](crate::diagnostics::FormatError::detail) of a write-stage
-/// [`FormatError`], as
-/// [`FormatErrorDetail::PdbWrite`](crate::diagnostics::FormatErrorDetail::PdbWrite).
+/// [`format_detail`](crate::diagnostics::FormatError::format_detail) of a
+/// write-stage [`FormatError`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PdbWriteErrorKind {

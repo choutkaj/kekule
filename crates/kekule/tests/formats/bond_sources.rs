@@ -672,7 +672,7 @@ fn charmm_atom_names_under_dictionary_names_read_with_charmm_templates() {
 
 #[test]
 fn mmcif_writing_fails_on_residues_that_lack_a_template_bond() {
-    use kekule::diagnostics::{FormatErrorDetail, UnrepresentablePolicy, WriteOmission};
+    use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
     use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
 
     // The block's own table leaves out glycine's C=O bond, which a reader
@@ -684,10 +684,8 @@ fn mmcif_writing_fails_on_residues_that_lack_a_template_bond() {
     assert_eq!(orders(&read).len(), 2);
     let error = mmcif::write([&read], MmcifWriteOptions::default()).unwrap_err();
     assert!(matches!(
-        error.detail(),
-        Some(FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::DictionaryBondMissing { .. }
-        ))
+        error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(MmcifWriteErrorKind::DictionaryBondMissing { .. })
     ));
     let (_, report) = mmcif::write(
         [&read],
