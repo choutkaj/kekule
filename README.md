@@ -45,7 +45,7 @@ Molecule  = Graph + Perception + Properties
 Topology  = collection of Molecules (stored as definitions and instances) + Hierarchy
 Hierarchy = Chain -> Residue -> AtomSite
 ```
-Higher, modeling-oriented objects are built around `Topology` and contain actual instances of molecules including their coordinates. A `Structure` is a topology with one geometry of it. A `StructureSet` holds many geometries of one system, with columns of one value per geometry such as a bias energy. An optional order places every geometry: in time for a trajectory, by step for an optimization, or along one coordinate for a scan. `Weights` read a structure set as draws, with an optional log weight per geometry, and a `Clustering` groups some of its geometries into clusters, each with a representative. Both are values beside the set, indexed by its geometries. `StructureSet::from_reader` loads chosen geometries of any set, such as every tenth frame of a file. A structure set read from an indexed trajectory file (`traj::io::open_indexed_structure_set`) holds no geometries in memory and decodes each one when it is read. `traj::Processed` makes molecules whole, wraps, centers, fits, smooths, and subsets geometries as they are read, and statistics, RMSD, and pairwise fits read any set through the `StructureSetRead` trait.
+Higher, modeling-oriented objects are built around `Topology` and contain actual instances of molecules including their coordinates. A `Structure` is a topology with one geometry of it. A `StructureSet` holds many geometries of one system, with columns of one value per geometry such as a bias energy. An optional order places every geometry: in time for a trajectory, by step for an optimization, or along one coordinate for a scan. `Weights` read a structure set as draws, with an optional log weight per geometry, and a `Clustering` groups some of its geometries into clusters, each with a representative. Both are values beside the set, indexed by its geometries. `StructureSet::from_reader` loads chosen geometries of any set, such as every tenth frame of a file. A structure set read from an indexed trajectory file (`traj::io::open_indexed_trajectory(..)?.into_structure_set()`) holds no geometries in memory and decodes each one when it is read. `traj::Processed` makes molecules whole, wraps, centers, fits, smooths, and subsets geometries as they are read, and statistics, RMSD, and pairwise fits read any set through the `StructureSetRead` trait.
 
 ```text
 Structure    = Topology + positions, cell, occupancies, B-factors, properties
@@ -96,8 +96,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("formal charge: {}", molecule.formal_charge());
 
     // Print canonical and isomeric SMILES
-    let canonical = smiles::write(&molecule, SmilesWriteOptions::canonical())?;
-    let isomeric = smiles::write(&molecule, SmilesWriteOptions::isomeric())?;
+    let (canonical, _report) = smiles::write(&molecule, SmilesWriteOptions::canonical())?;
+    let (isomeric, _report) = smiles::write(&molecule, SmilesWriteOptions::isomeric())?;
     println!("canonical SMILES: {canonical}");
     println!("isomeric SMILES: {isomeric}");
 
