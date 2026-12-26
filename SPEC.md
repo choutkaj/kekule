@@ -1616,11 +1616,13 @@ crate does not depend on `kekule-mm`.
 the caller's `Arc<Topology>`. Like `kekule-openff`, it types a private,
 perceived copy of each molecule definition and expands terms to
 instance-qualified atoms without mutating the topology or adding hydrogens;
-coordinates are read only to orient trigonal-bipyramidal centers. Typing and
-parameters follow one pinned RDKit release rule for rule, and the crate
-documents each departure. Every atom must be typed. An atom whose label the
-table lacks takes a row of its element, and the result lists the bonded ones
-as approximated; only an element without a row fails. Hybridization comes
+coordinates are read only to choose the opposite neighbors of a center. Typing
+and parameters follow one pinned RDKit release rule for rule, and the crate
+documents each departure. It departs only where the UFF paper or the center's
+coordination contradicts RDKit, not to improve on UFF elsewhere. Every atom
+must be typed. An atom whose label the table lacks takes a row of its element,
+and the result lists the bonded ones as approximated; only an element without a
+row fails. Hybridization comes
 from the core's `perception::hybridization`; the crate owns only the
 UFF-specific rules. A failure is one typed
 error naming the molecule definition and every atom it concerns. Parameters

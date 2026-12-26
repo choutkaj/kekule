@@ -868,3 +868,107 @@ fn lowering_keeps_the_order_of_every_term_list() {
     assert_eq!(masses.len(), topology.atom_count());
     assert!((masses[1] - 12.011).abs() < 1e-3, "carbon {}", masses[1]);
 }
+
+/// Points at `length` nm from a center at the origin along `directions`, the
+/// center second, as SMILES such as `FP(F)F` order it, each displaced by a few
+/// hundredths of a nanometre.
+fn distorted(length: f64, directions: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let mut points: Vec<[f64; 3]> = directions
+        .iter()
+        .enumerate()
+        .map(|(n, &d)| {
+            let shift = |i: usize| 0.025 * (1.7 * n as f64 + 2.3 * i as f64 + 0.4).sin();
+            [0, 1, 2].map(|i| length * d[i] / norm(d) + shift(i))
+        })
+        .collect();
+    points.insert(1, [0.0; 3]);
+    points
+}
+
+/// The sorted angles at atom 1 between atoms 0 and 2 to `neighbors`.
+fn angles_at_center(structure: &Structure, neighbors: usize) -> Vec<f64> {
+    let ids = structure.topology().atom_ids();
+    let ends: Vec<_> = (0..=neighbors).filter(|&n| n != 1).collect();
+    let mut angles = Vec::new();
+    for (n, &a) in ends.iter().enumerate() {
+        for &c in &ends[n + 1..] {
+            angles.push(degrees(structure, [ids[a], ids[1], ids[c]]));
+        }
+    }
+    angles.sort_by(f64::total_cmp);
+    angles
+}
+
+#[test]
+fn substituents_that_almost_coincide_separate() {
+    // Hexachloroplatinate with two ligands 25 degrees apart.
+    let direction = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [cos, sin, 0.01]
+    };
+    let octahedral = distorted(
+        0.2,
+        &[
+            direction(0.0),
+            direction(25.0),
+            direction(180.0),
+            direction(270.0),
+            [0.0, 0.1, 1.0],
+            [0.0, 0.1, -1.0],
+        ],
+    );
+    let (_, structure) = minimized(&[("Cl[Pt-2](Cl)(Cl)(Cl)(Cl)Cl", &octahedral)]);
+    let angles = angles_at_center(&structure, 6);
+    assert!((angles[0] - 90.0).abs() < 2.0, "{angles:?}");
+}
+
+#[test]
+fn coordination_centers_minimize_to_their_known_shapes() {
+    let x = [1.0, 0.0, 0.0];
+    let y = [0.0, 1.0, 0.0];
+    let z = [0.0, 0.0, 1.0];
+    let back = |v: [f64; 3]| v.map(|c| -c);
+    let square = [x, y, back(x), back(y)];
+    let tetrahedron = [
+        [1.0, 1.0, 1.0],
+        [1.0, -1.0, -1.0],
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+    ];
+    let octahedron = [x, y, z, back(x), back(y), back(z)];
+    let see_saw = [z, back(z), x, [-0.5, 0.87, 0.0]];
+    let flat = [90.0, 90.0, 90.0, 90.0, 180.0, 180.0];
+    let straight = [&[90.0; 12][..], &[180.0; 3][..]].concat();
+    // SMILES, directions of the distorted start, and the expected angles.
+    type Case<'a> = (&'a str, &'a [[f64; 3]], &'a [f64]);
+    let cases: [Case; 13] = [
+        ("Cl[Pt-2](Cl)(Cl)Cl", &square, &flat),
+        ("Cl[Au-](Cl)(Cl)Cl", &square, &flat),
+        // Even from a tetrahedral start.
+        ("Cl[Pd-2](Cl)(Cl)Cl", &tetrahedron, &flat),
+        ("F[Xe](F)(F)F", &square, &flat),
+        ("Cl[Pt-2](Cl)(Cl)(Cl)(Cl)Cl", &octahedron, &straight),
+        ("O=[Os](=O)(=O)=O", &tetrahedron, &[109.47; 6]),
+        ("[O-][Mn](=O)(=O)=O", &tetrahedron, &[109.47; 6]),
+        ("O=Cl(=O)(=O)[O-]", &tetrahedron, &[109.47; 6]),
+        ("Cl[Au-]Cl", &[x, [-1.0, 0.4, 0.0]], &[180.0]),
+        ("F[Xe]F", &[x, [-1.0, 0.4, 0.0]], &[180.0]),
+        ("ClI(Cl)Cl", &[z, back(z), x], &[90.0, 90.0, 180.0]),
+        (
+            "FS(F)(F)F",
+            &see_saw,
+            &[90.0, 90.0, 90.0, 90.0, 120.0, 180.0],
+        ),
+        // The hydride's angle; the methyl groups are free.
+        ("Cl[Bi](Cl)Cl", &[x, y, z], &[90.0; 3]),
+    ];
+    for (smiles, directions, expected) in cases {
+        let points = distorted(0.2, directions);
+        let (_, structure) = minimized(&[(smiles, &points)]);
+        let angles = angles_at_center(&structure, directions.len());
+        assert_eq!(angles.len(), expected.len(), "{smiles}");
+        for (angle, expected) in angles.iter().zip(expected) {
+            assert!((angle - expected).abs() < 2.0, "{smiles}: {angles:?}");
+        }
+    }
+}
