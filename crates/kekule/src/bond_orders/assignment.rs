@@ -34,7 +34,7 @@ const INCOMPLETE_HYDROGEN_PENALTY: f64 = 8.0;
 /// How much the penalty must fall when atoms may take implicit hydrogens
 /// before [`HydrogenCompleteness::Auto`] reads hydrogens as incomplete: more
 /// than a missing hydrogen costs. Over the Chemical Component Dictionary's
-/// model coordinates with every hydrogen, this adds hydrogens to 0.07 % of
+/// model coordinates with every hydrogen, this adds hydrogens to 0.06 % of
 /// the components, and it finds 93 % of those that lack a fifth of theirs.
 const INCOMPLETE_HYDROGEN_GAIN: f64 = 10.0;
 
@@ -56,7 +56,9 @@ pub enum HydrogenCompleteness {
     /// ([`BondOrderAssignment::hydrogens`]), and
     /// [`BondOrderIssue::HydrogensIncomplete`] for the last. Two neighbours
     /// that each lack a hydrogen read as a double bond: state
-    /// [`Self::Incomplete`] where hydrogens are known to be missing.
+    /// [`Self::Incomplete`] where hydrogens are known to be missing. A
+    /// hydroxyl group that lacks its hydrogen reads as an alkoxide, unless
+    /// [`BondOrderOptions::with_hydroxyl_hydrogens_added`] says otherwise.
     #[default]
     Auto,
     /// Every hydrogen is an atom, so no atom takes implicit hydrogens.
@@ -68,7 +70,11 @@ pub enum HydrogenCompleteness {
     /// its valence lacks.
     Missing,
     /// Most hydrogens are atoms, but any atom may lack some. An implicit
-    /// hydrogen is assigned only where no multiple bond or charge fits.
+    /// hydrogen is assigned only where no multiple bond or charge fits. The
+    /// charge of an alkoxide does not fit an oxygen on a carbon that stands
+    /// as a saturated one, by the directions of its bonds: it is a hydroxyl
+    /// group. On a flat carbon, as in a phenolate, an enolate or a
+    /// carboxylate, the oxygen keeps the charge.
     Incomplete,
 }
 
@@ -81,6 +87,7 @@ pub struct BondOrderOptions {
     ambiguity_margin: f64,
     max_search_states: usize,
     strong_acids_ionized: bool,
+    hydroxyl_hydrogens_added: bool,
 }
 
 impl Default for BondOrderOptions {
@@ -91,6 +98,7 @@ impl Default for BondOrderOptions {
             ambiguity_margin: DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
             max_search_states: DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
             strong_acids_ionized: false,
+            hydroxyl_hydrogens_added: false,
         }
     }
 }
@@ -154,16 +162,18 @@ impl BondOrderOptions {
         self
     }
 
-    /// Whether the acids of phosphorus, sulfur, arsenic and selenium are
-    /// assigned as their anions where hydrogens are missing; `false` by
-    /// default. An oxygen whose only neighbor is one of these elements, and
-    /// that may take implicit hydrogens, then takes -1 where it would take
-    /// a hydrogen: a phosphate monoester is the dianion, a sulfonate and a
-    /// phosphate diester the anion. These acids are ionized in water at any
-    /// pH a structure is determined at, the second hydrogen of a phosphate
-    /// (pKa near 6.5) mostly so. An oxygen with a hydrogen atom or a stated
-    /// charge keeps it, and so do carboxylic acids and the oxygens that
-    /// metals hold.
+    /// Whether the acids of phosphorus, sulfur, arsenic and selenium, and
+    /// nitric acid, are assigned as their anions where hydrogens are
+    /// missing; `false` by default. An oxygen whose only neighbor is one of
+    /// these elements, or a nitrogen that holds three such oxygens and
+    /// nothing else, and that may take implicit hydrogens, then takes -1
+    /// where it would take a hydrogen: a phosphate monoester is the
+    /// dianion, a sulfonate and a phosphate diester the anion, and a
+    /// nitrogen with three oxygens nitrate. These acids are ionized in
+    /// water at any pH a structure is determined at, the second hydrogen of
+    /// a phosphate (pKa near 6.5) mostly so. An oxygen with a hydrogen atom
+    /// or a stated charge keeps it, and so do carboxylic acids, nitro
+    /// groups, nitrate esters and the oxygens that metals hold.
     pub const fn strong_acids_ionized(&self) -> bool {
         self.strong_acids_ionized
     }
@@ -172,6 +182,34 @@ impl BondOrderOptions {
     #[must_use]
     pub const fn with_strong_acids_ionized(mut self, strong_acids_ionized: bool) -> Self {
         self.strong_acids_ionized = strong_acids_ionized;
+        self
+    }
+
+    /// Whether [`HydrogenCompleteness::Auto`] reads the hydrogens as
+    /// [incomplete](HydrogenCompleteness::Incomplete) when the complete
+    /// reading makes an alkoxide of a hydroxyl group: an oxygen without a
+    /// hydrogen atom whose one neighbor is a carbon that stands as a
+    /// saturated one, by the directions of its bonds; `false` by default.
+    /// The oxygen then takes an implicit hydrogen, and the result reports
+    /// [`BondOrderIssue::HydrogensIncomplete`].
+    ///
+    /// Set it for a deposited model. A model with hydrogen atoms often
+    /// lacks those of hydroxyl groups, whose positions the data seldom
+    /// show, and hardly ever means an alkoxide. It is off by default
+    /// because, when every hydrogen is an atom, such an oxygen is an
+    /// alkoxide, and the atoms alone do not say which is the case.
+    ///
+    /// It decides nothing where the hydrogens are stated
+    /// ([`Self::with_hydrogens`]), where no carbon holds a hydrogen atom,
+    /// or for an oxygen on a flat carbon, as in a phenolate or an enolate.
+    pub const fn hydroxyl_hydrogens_added(&self) -> bool {
+        self.hydroxyl_hydrogens_added
+    }
+
+    /// Sets [`Self::hydroxyl_hydrogens_added`].
+    #[must_use]
+    pub const fn with_hydroxyl_hydrogens_added(mut self, hydroxyl_hydrogens_added: bool) -> Self {
+        self.hydroxyl_hydrogens_added = hydroxyl_hydrogens_added;
         self
     }
 }
@@ -323,7 +361,9 @@ pub enum BondOrderIssue<A = AtomId> {
         assigned: i32,
     },
     /// Under [`HydrogenCompleteness::Auto`], the hydrogen atoms do not
-    /// account for the geometry, so atoms took implicit hydrogens
+    /// account for the geometry, or a hydroxyl group lacks its hydrogen
+    /// and [`BondOrderOptions::with_hydroxyl_hydrogens_added`] is set, so
+    /// atoms took implicit hydrogens
     /// ([`HydrogenCompleteness::Incomplete`]). State
     /// [`HydrogenCompleteness::Complete`] when every hydrogen is an atom.
     HydrogensIncomplete,
@@ -791,7 +831,19 @@ pub(crate) fn assign_sites(
         let incomplete = run(HydrogenCompleteness::Incomplete, true);
         if let (Ok(complete), Ok(incomplete)) = (complete, incomplete) {
             let added = incomplete.hydrogens.iter().any(|&count| count > 0);
-            if added && complete.penalty - incomplete.penalty > INCOMPLETE_HYDROGEN_GAIN {
+            let fits = complete.penalty - incomplete.penalty > INCOMPLETE_HYDROGEN_GAIN;
+            // A hydroxyl group that the complete reading charges and the
+            // incomplete one gives its hydrogen, where the caller says that
+            // models lack those. A carbonyl group on a carbon that a model
+            // leaves pyramidal is not looked at: over the dictionary's model
+            // coordinates it is a carbonyl group.
+            let hydroxyl = options.hydroxyl_hydrogens_added
+                && incomplete.bare_hydroxyls.iter().any(|&oxygen| {
+                    complete.charges[oxygen] < 0
+                        && incomplete.charges[oxygen] == 0
+                        && incomplete.hydrogens[oxygen] > 0
+                });
+            if added && (fits || hydroxyl) {
                 output = incomplete;
                 hydrogens = HydrogenCompleteness::Incomplete;
                 assumed_incomplete = true;

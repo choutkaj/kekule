@@ -65,7 +65,9 @@ length. Beyond that:
   atom takes the hydrogens its valence lacks; with hydrogens only on atoms
   other than carbon, carbons do; otherwise hydrogens are taken as complete,
   unless the complete reading needs a charged or unresolved atom and the
-  geometry fits much better with hydrogens added.
+  geometry fits much better with hydrogens added, or a hydroxyl group lacks
+  its hydrogen and the caller says that models do
+  ([hydroxyl groups without their hydrogen](#hydroxyl-groups-without-their-hydrogen)).
 - `coordination_bonds()`: the bonds to metals, which kept their order.
 
 ## What it cannot know
@@ -85,15 +87,18 @@ two fit about equally.
 
 Strong acids are an exception a caller can ask for.
 `BondOrderOptions::with_strong_acids_ionized(true)` gives the acids of
-phosphorus, sulfur, arsenic and selenium their anions where hydrogens are
-missing: an oxygen whose only neighbour is one of these elements takes -1
-where it would take a hydrogen. A phosphate monoester is then the dianion, a
-phosphate diester and a sulfonate the anion, free phosphate and sulfate the
-ions without a hydrogen. This is the state the wwPDB's dictionary gives the
-nucleotides of a chain and most reference force fields expect. It is off by
-default because the dictionary draws the same groups of free ligands, ATP
-among them, as neutral acids, and because the second hydrogen of a phosphate
-(pKa near 6.5) is a question of pH. Carboxylic acids and other weak acids
+phosphorus, sulfur, arsenic and selenium, and nitric acid, their anions
+where hydrogens are missing: an oxygen whose only neighbour is one of these
+elements, or a nitrogen that holds three such oxygens and nothing else,
+takes -1 where it would take a hydrogen. A phosphate monoester is then the
+dianion, a phosphate diester and a sulfonate the anion, free phosphate,
+sulfate and nitrate the ions without a hydrogen. A nitro group, whose nitrogen holds a
+carbon, and a nitrate ester are read as before. This is the state the
+wwPDB's dictionary gives the nucleotides of a chain and the nitrate ion, and
+most reference force fields expect. It is off by default because the
+dictionary draws the same groups of free ligands, ATP among them, as neutral
+acids, and because the second hydrogen of a phosphate (pKa near 6.5) is a
+question of pH. Carboxylic acids and other weak acids
 stay neutral: their state depends on their surroundings, and a protonation
 step decides it. The oxygens of an oxo-anion of a metal, such as tungstate,
 are not covered either: perception assigns a metal no charge, so it cannot
@@ -103,6 +108,36 @@ Metal complexes are assigned ligand by ligand: bonds to metals stay as they
 are and donors take the charge of their anion. The oxidation state of the
 metal, and carbon donors such as carbenes and cyclopentadienyl rings, are
 outside the model.
+
+### Hydroxyl groups without their hydrogen
+
+A model with hydrogen atoms often lacks those of hydroxyl groups: their
+positions depend on hydrogen bonds, so refinement leaves them out, and a
+neutron model has them only where the density shows them. An oxygen without
+a hydrogen atom whose one neighbour is a carbon is then a hydroxyl group, or
+an alkoxide, and the atoms do not say which.
+
+Where the hydrogens read as incomplete, stated so or found so, the carbon
+decides. On a carbon that stands as a saturated one (four neighbours, three
+that make a pyramid, or two at an angle below 117°) the oxygen takes an
+implicit hydrogen, and its bond stays single at 1.38 Å or more. On a flat
+carbon it keeps the charge of a phenolate, an enolate or a carboxylate, as
+its bond lengths have it.
+
+Where every other hydrogen is an atom, detection reads the hydrogens as
+complete and the oxygen as an alkoxide. Seven components of the dictionary
+are drawn that way, and they are right as read.
+`BondOrderOptions::with_hydroxyl_hydrogens_added(true)` reads the hydrogens
+as incomplete instead, with `HydrogensIncomplete` among the issues, and the
+oxygen takes its hydrogen. Set it for deposited models: of the five glucose
+residues of the cellopentaose of the neutron model 3X2P, three have every
+hydrogen but those of one or two hydroxyl groups. It decides nothing where
+the completeness of the hydrogens is stated, or where no carbon holds a
+hydrogen atom. Nor does it where the oxygen reads as that of a carbonyl
+group, because its carbon lacks a hydrogen as well: over the dictionary's
+model coordinates, which have every hydrogen, 168 components have a carbonyl
+group on a carbon that the model leaves pyramidal, 1.38 Å or more from its
+oxygen.
 
 ### Models that are wrong
 
@@ -216,7 +251,7 @@ coordinates), in per cent of components:
 | Coordinates | Hydrogens | Total charge | `kekule-symmetric` | `resonance-symmetric` | `tautomer` | `protonation` |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | ideal | present | not given | 99.60 | **99.86** | 99.86 | 99.90 |
-| model | present | not given | 99.34 | **99.76** | 99.76 | 99.81 |
+| model | present | not given | 99.35 | **99.77** | 99.77 | 99.82 |
 | ideal | absent | not given | 97.05 | **97.15** | 97.63 | 99.50 |
 | ideal | absent | given | 98.00 | **98.16** | 99.56 | 99.56 |
 | model | absent | not given | 78.60 | **78.69** | 84.90 | 86.98 |
@@ -236,8 +271,8 @@ bonds between heavy atoms:
 | --- | ---: | ---: | ---: | ---: | ---: |
 | below 0.02 Å | 9,349 | 99.97 | 95.72 | 97.59 | 99.18 |
 | 0.02 to 0.04 Å | 20,239 | 99.90 | 87.74 | 94.19 | 95.88 |
-| 0.04 to 0.08 Å | 16,195 | 99.68 | 65.75 | 74.33 | 76.70 |
-| 0.08 Å and above | 2,817 | 98.79 | 32.62 | 37.84 | 42.35 |
+| 0.04 to 0.08 Å | 16,195 | 99.71 | 65.75 | 74.33 | 76.70 |
+| 0.08 Å and above | 2,817 | 98.83 | 32.62 | 37.84 | 42.35 |
 
 So with hydrogens the assignment stays above 98 % through coordinate errors
 of 0.1 Å.
@@ -253,8 +288,8 @@ once during development, with each hydrogen atom of the dictionary removed
 with a probability of 0.2: the default detection reads 96 % of the
 components that then lack a hydrogen as incomplete, and assigns 79 % of them
 on ideal and 75 % on model coordinates at `resonance`, 94 % and 93 % at
-`protonation`. Of the complete components of the benchmark it reads 0.06 %
-and 0.12 % as incomplete.
+`protonation`. Of the complete components of the benchmark it reads 0.05 %
+and 0.09 % as incomplete, 28 and 47 of them.
 
 Components with a metal reach 50 % with and 22 % without hydrogens. The
 dictionary draws metal bonds as covalent bonds of a neutral donor; Kekule
@@ -268,7 +303,7 @@ the slowest component takes 0.2 s, and 8 s when a total charge is stated.
 
 ### Failures
 
-With hydrogens, 68 organic components fail on ideal and 115 on model
+With hydrogens, 68 organic components fail on ideal and 110 on model
 coordinates:
 
 - 18 and 20 are ions without a hydrogen atom, such as phosphate, carbonate,
@@ -278,7 +313,7 @@ coordinates:
 - 7 and 8 are other components without a hydrogen atom, read the same way:
   the fullerene becomes its hydride, and carbon monoxide at the 1.21 Å of
   its ideal coordinates formaldehyde.
-- 5 and 35 are read as lacking hydrogens although the dictionary gives every
+- 5 and 30 are read as lacking hydrogens although the dictionary gives every
   one, because the geometry contradicts them: an azide bent to 123° in its
   model coordinates reads as a triazene.
 - 38 and 51 take another net charge than the dictionary's. With every

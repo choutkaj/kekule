@@ -162,7 +162,7 @@ match = ["organic|other"]
 verdict = "kekule-gap"
 reason = "Another species than the dictionary's although every hydrogen atom is present: a different net charge, or hydrogens added to carbon after the default detection read the hydrogens as incomplete. Model coordinates are experimental or computed and their bond lengths scatter; the report splits these modes by coordinate quality."
 examples = ["VE4", "SX", "118"]
-max_cases = { curated = 1, full = 95 }
+max_cases = { curated = 1, full = 90 }
 
 [[known]]
 id = "model+H.metal"
@@ -171,7 +171,7 @@ match = ["metal|*"]
 verdict = "kekule-gap"
 reason = "Components with a metal. Kekule assigns nothing at a metal and reads every metal bond as coordination; the comparison's ionic reading of the dictionary's covalently drawn metal bonds is one choice among several for bridging, multiply bonded and pi-bound ligands, and oxo, nitrosyl, carbonyl and cluster ligands often come out with other charges."
 examples = ["B1Z", "BVQ", "067"]
-max_cases = { curated = 5, full = 399 }
+max_cases = { curated = 5, full = 398 }
 
 [[known]]
 id = "model+H.dictionary-valence"

@@ -162,10 +162,26 @@ the main branch migrates by the table under "From the SampleSet API".
   [Bond order perception](docs/bond-order-perception.md) describes the
   method and its accuracy over the wwPDB Chemical Component Dictionary.
 - `BondOrderOptions::with_strong_acids_ionized(true)` assigns the acids of
-  phosphorus, sulfur, arsenic and selenium as their anions where hydrogens
-  are missing: a phosphate monoester is the dianion, a sulfonate the anion.
-  Off by default; carboxylic acids and oxygens that metals hold are not
-  touched.
+  phosphorus, sulfur, arsenic and selenium, and nitric acid, as their anions
+  where hydrogens are missing: a phosphate monoester is the dianion, a
+  sulfonate the anion, and a nitrogen that holds three oxygens bonded to
+  nothing else nitrate. Off by default; carboxylic acids, nitro groups,
+  nitrate esters and oxygens that metals hold are not touched.
+- Where bond order perception reads hydrogens as incomplete, an oxygen
+  without a hydrogen atom on a carbon that stands as a saturated one is a
+  hydroxyl group: it takes an implicit hydrogen and keeps its single bond,
+  where it read as an alkoxide or, beside a carbon that also lacks
+  hydrogens, as a carbonyl group (glucose 1 of chain B of 3X2P,
+  dexamethasone 301 of 1M2Z). On a flat carbon it keeps the charge of a
+  phenolate, an enolate or a carboxylate.
+  `BondOrderOptions::with_hydroxyl_hydrogens_added(true)` reads the
+  hydrogens as incomplete, with `BondOrderIssue::HydrogensIncomplete`, also
+  where such an oxygen is all that lacks a hydrogen. It is off by default:
+  with every hydrogen an atom the oxygen is an alkoxide, as in seven
+  components of the dictionary. Set it for deposited models. Over the
+  dictionary's model coordinates with hydrogens, five more components read
+  as drawn (99.77 %, from 99.76 %); the other modes of the benchmark are
+  unchanged.
 - A `BondOrderAssignment` without hydrogens lists, whatever its penalty, the
   alternative in which no bond between two carbons is multiple where length
   and shape disagree (`BondOrderAlternative::is_without_disputed_bonds`): a
