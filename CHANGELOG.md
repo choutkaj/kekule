@@ -641,6 +641,11 @@ the main branch migrates by the table under "From the SampleSet API".
   first within each kind. `ValidationOptions` sets the thresholds (60 % of van
   der Waals radii, 75 % of covalent radii with a metal, 25 % of a bond's
   ideal length, 25°). Crystal structures stay quiet.
+  `ValidationOptions::with_open_polymer_valences_reported` holds a polymer's
+  atoms to the table's valences like every other atom, for a structure meant
+  to be complete, such as the output of a preparation: it reports a chain
+  end left open at a break. Implicit hydrogens still count toward a
+  valence. It is off by default.
 - `structure::placement::atom_domains` perceives a topology atom's
   `AtomDomains` without a draft, reading only the atom and its neighbors;
   `AtomDomains::domain_count` gives the domain count.

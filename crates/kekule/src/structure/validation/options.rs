@@ -17,6 +17,12 @@ use crate::units::{Quantity, CANONICAL_ANGLE_UNIT};
 /// the covalent one below metal–ligand distances, which are near the sum of
 /// the covalent radii.
 ///
+/// An atom of a polymer is reported only above every valence of its element
+/// and charge, since a deposited structure leaves atoms short of valence
+/// beside the residues it lacks.
+/// [`Self::with_open_polymer_valences_reported`] reports those too, for a
+/// structure that is meant to be complete.
+///
 /// ```
 /// use kekule::structure::validation::ValidationOptions;
 /// use kekule::units::{Quantity, DEGREE};
@@ -35,6 +41,7 @@ pub struct ValidationOptions {
     bond_tolerance: f64,
     /// In the canonical angle unit.
     angle_tolerance: f64,
+    open_polymer_valences_reported: bool,
 }
 
 impl Default for ValidationOptions {
@@ -44,6 +51,7 @@ impl Default for ValidationOptions {
             metal_clash_fraction: 0.75,
             bond_tolerance: 0.25,
             angle_tolerance: 25.0_f64.to_radians(),
+            open_polymer_valences_reported: false,
         }
     }
 }
@@ -130,6 +138,45 @@ impl ValidationOptions {
 
     pub(super) const fn angle_tolerance_radians(&self) -> f64 {
         self.angle_tolerance
+    }
+
+    /// Whether an atom of a polymer (a protein, a nucleic acid, a
+    /// carbohydrate) is reported at any valence its element and charge do
+    /// not take, as every other atom is, and not only above them all;
+    /// default `false`.
+    pub const fn open_polymer_valences_reported(&self) -> bool {
+        self.open_polymer_valences_reported
+    }
+
+    /// Sets [`Self::open_polymer_valences_reported`].
+    ///
+    /// Report them in a structure that is meant to be complete, such as the
+    /// output of a preparation or a file a modelling program wrote: there
+    /// an atom short of valence is a chain end left open, as at a break
+    /// that no cap closes. A deposited structure has such atoms beside the
+    /// residues its model lacks, on both sides of a chain break and at the
+    /// first and last residue of a chain modelled short of its sequence,
+    /// and at a chain end that lacks an atom, as the terminal oxygen of a
+    /// last residue.
+    ///
+    /// An implicit hydrogen counts toward a valence like any other, so an
+    /// atom is not reported for a hydrogen that is not an atom of the
+    /// structure: Kekule's readers count a hydrogen that a residue's model
+    /// lacks on its atom.
+    ///
+    /// ```
+    /// use kekule::structure::validation::ValidationOptions;
+    ///
+    /// let options = ValidationOptions::default();
+    /// assert!(!options.open_polymer_valences_reported());
+    /// assert!(options
+    ///     .with_open_polymer_valences_reported(true)
+    ///     .open_polymer_valences_reported());
+    /// ```
+    #[must_use]
+    pub const fn with_open_polymer_valences_reported(mut self, reported: bool) -> Self {
+        self.open_polymer_valences_reported = reported;
+        self
     }
 }
 

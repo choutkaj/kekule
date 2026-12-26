@@ -58,7 +58,7 @@ retrieved = "2026-12-25"
 sha256 = "5efda0fe08328493647f4434bcd9de97f9656f4bb160a0ddfecdb2ad74647183"
 license = "CC0 1.0 (wwPDB archive data)"
 preprocessing = "Excerpt: the SEQRES, LINK and CRYST1 records and the first model from MODEL to ENDMDL, verbatim, then END; sha256 is of the downloaded file"
-purpose = "Regression for capping groups read with a component dictionary (a peptide between an acetyl group and an amide cap, with hydrogens); not a scientific benchmark"
+purpose = "Regression for capping groups read with a component dictionary (a peptide between an acetyl group and an amide cap, with hydrogens), and for validation of a polymer that carries every hydrogen (charged side chains, capped ends, a zinc held by cysteines and histidines); not a scientific benchmark"
 
 [[fixture]]
 path = "excerpts/4BD0-site.pdb"

@@ -11,8 +11,12 @@
 //!   builder's table ([`builder_valences`]). Atoms of polymers (proteins,
 //!   nucleic acids, carbohydrates) are reported only above every valence:
 //!   chain ends and breaks leave atoms short where a residue or atom is
-//!   missing from the file. Implicit hydrogens are an atom's fixed count, or
-//!   those the valence model infers from its bonds.
+//!   missing from the file.
+//!   [`ValidationOptions::with_open_polymer_valences_reported`] reports
+//!   them at any valence outside the table, for a structure meant to be
+//!   complete.
+//!   Implicit hydrogens are an atom's fixed count, or those the valence
+//!   model infers from its bonds.
 //! - **Charge**: a formal charge the builder's table does not give the
 //!   element ([`builder_charges`]). Elements outside the table, metals among
 //!   them, have no valence or charge issues.
