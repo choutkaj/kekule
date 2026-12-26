@@ -846,7 +846,8 @@ pub(crate) fn index_mismatch(
 /// frame. Export one from a fully
 /// verified reader with [`IndexedFileTrajectoryReader::to_frame_index`],
 /// store it with [`Self::to_bytes`], and later open the same file without
-/// scanning it again with [`open_indexed_trajectory_from_index`].
+/// scanning it again through
+/// [`TrajectoryOpenOptions::with_frame_index`].
 ///
 /// A frame index is a cache, never data a host must keep. Opening from one
 /// scans the file instead when the index does not fit: another version,
@@ -858,7 +859,7 @@ pub(crate) fn index_mismatch(
 /// A file that only grew by appending since, as a running simulation's
 /// trajectory does, still begins with the covered bytes, so the index opens
 /// it: the reader indexes the appended frames alone, without scanning the
-/// covered ones again (see [`open_indexed_trajectory_from_index`]).
+/// covered ones again (see [`open_indexed_trajectory`]).
 ///
 /// An imported index is untrusted input. [`Self::from_bytes`] bounds its
 /// allocation by the [`TrajectoryIoLimits`] and rejects malformed or
@@ -906,7 +907,8 @@ pub(crate) fn index_mismatch(
 ///
 /// [`IndexedFileTrajectoryReader::to_frame_index`]:
 ///     super::IndexedFileTrajectoryReader::to_frame_index
-/// [`open_indexed_trajectory_from_index`]: super::open_indexed_trajectory_from_index
+/// [`TrajectoryOpenOptions::with_frame_index`]: super::TrajectoryOpenOptions::with_frame_index
+/// [`open_indexed_trajectory`]: super::open_indexed_trajectory
 /// [`DcdTimePolicy::HeaderDelta`]: super::dcd::DcdTimePolicy::HeaderDelta
 ///
 /// # Examples
@@ -914,7 +916,7 @@ pub(crate) fn index_mismatch(
 /// ```no_run
 /// use kekule::{smiles, topology::Topology};
 /// use kekule::traj::io::{
-///     open_indexed_trajectory, open_indexed_trajectory_from_index, TrajectoryOpenNote,
+///     open_indexed_trajectory, TrajectoryOpenNote, TrajectoryOpenOptions,
 /// };
 /// use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 ///
@@ -925,8 +927,8 @@ pub(crate) fn index_mismatch(
 ///
 /// // Later: reopen without scanning the file again, if the index still fits.
 /// let cached = std::fs::read("ethane.xtc.index").unwrap_or_default();
-/// let mut reader =
-///     open_indexed_trajectory_from_index("ethane.xtc", topology, &cached, Default::default())?;
+/// let options = TrajectoryOpenOptions::default().with_frame_index(cached);
+/// let mut reader = open_indexed_trajectory("ethane.xtc", topology, options)?;
 /// let scanned = reader
 ///     .open_report()
 ///     .notes()

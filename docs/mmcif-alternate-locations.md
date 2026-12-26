@@ -111,10 +111,11 @@ lacks. All source rows remain validated, even in unselected models.
 the altloc policy within each. A file with one coordinate model produces one
 geometry, whether or not it has alternate locations. No A/B expansion occurs.
 
-`interpret_conformations(&[options_a, options_b])` explicitly interprets the
-caller-supplied selections as a structure set, one geometry per selection in that order. It permits
-repeated selections and selecting several alternatives of the same source model.
-Each selection must produce the same atom identities, chemistry, connectivity and
+`StructureSetInterpretOptions::with_conformations(Some(vec![policy_a, policy_b]))`
+makes `interpret_structure_set` read every selected coordinate model once per
+alternate-location policy, one geometry per model and policy, models first and
+policies in the order given. It permits repeated policies and selecting several
+alternatives of the same source model. Each geometry must produce the same atom identities, chemistry, connectivity and
 compatible topology layout. Changed chemistry or atom sets produce an error;
 atoms are never padded or discarded to force compatibility. Occupancy is retained
 on selected atoms and never converted into weights.

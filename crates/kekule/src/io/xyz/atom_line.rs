@@ -83,3 +83,28 @@ pub(crate) fn element_of_token(token: &str) -> Option<Element> {
         .collect::<String>();
     Element::from_symbol(&symbol)
 }
+
+/// Whether `prefix` starts as XYZ does: a positive atom count, a comment
+/// line, and an atom line with a known element.
+pub(crate) fn looks_like_xyz(prefix: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(prefix) else {
+        return false;
+    };
+    // Every terminator (`\r\n`, `\r`, `\n`) ends one line.
+    let mut lines = text
+        .split('\n')
+        .flat_map(|chunk| chunk.strip_suffix('\r').unwrap_or(chunk).split('\r'));
+    let Some(count) = lines.next() else {
+        return false;
+    };
+    let Ok(count) = count.trim().parse::<usize>() else {
+        return false;
+    };
+    if count == 0 || lines.next().is_none() {
+        return false;
+    }
+    let Some(atom) = lines.next() else {
+        return false;
+    };
+    parse_atom_line(atom).is_ok_and(|atom| element_of_token(atom.element).is_some())
+}

@@ -19,7 +19,9 @@ fn isomeric_export_preserves_aromatic_carbon_and_nitrogen_isotopes() {
             if perceive_first {
                 original.perceive().unwrap();
             }
-            let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric()).unwrap();
+            let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+                .map(|(text, _)| text)
+                .unwrap();
             let mut restored = molecule(&written);
             assert_eq!(
                 original
@@ -62,15 +64,18 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
         ] {
-            let error = smiles::write(&original, options).unwrap_err();
+            let error = smiles::write(&original, options)
+                .map(|(text, _)| text)
+                .unwrap_err();
             assert_eq!(
                 error.kind(),
                 kekule::diagnostics::DiagnosticKind::MissingPerception
             );
         }
         if map.is_some() || charge != 0 {
-            let error =
-                smiles::write(&original, smiles::SmilesWriteOptions::canonical()).unwrap_err();
+            let error = smiles::write(&original, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap_err();
             assert_eq!(
                 error.kind(),
                 kekule::diagnostics::DiagnosticKind::MissingPerception
@@ -81,7 +86,9 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
         ] {
-            let written = smiles::write(&original, options).unwrap();
+            let written = smiles::write(&original, options)
+                .map(|(text, _)| text)
+                .unwrap();
             let mut restored = molecule(&written);
             restored.perceive().unwrap();
             assert_eq!(
@@ -106,7 +113,9 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
 #[test]
 fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
     let mut inferred = molecule("[H]C");
-    let error = smiles::write(&inferred, smiles::SmilesWriteOptions::canonical()).unwrap_err();
+    let error = smiles::write(&inferred, smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap_err();
     assert_eq!(
         error.kind(),
         kekule::diagnostics::DiagnosticKind::MissingPerception
@@ -123,7 +132,9 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
     );
     inferred.perceive().unwrap();
     for original in [inferred, molecule("[H][CH3]")] {
-        let written = smiles::write(&original, smiles::SmilesWriteOptions::canonical()).unwrap();
+        let written = smiles::write(&original, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap();
         assert_eq!(written, "C");
         let mut restored = molecule(&written);
         restored.perceive().unwrap();
@@ -140,9 +151,15 @@ fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
     let carbon = Atom::new(Element::from_symbol("C").unwrap()).with_atom_map(NonZeroU32::new(7));
     editor.add_atom(carbon).unwrap();
     let mut methane = editor.finish().unwrap();
-    assert!(smiles::write(&methane, smiles::SmilesWriteOptions::canonical()).is_err());
+    assert!(
+        smiles::write(&methane, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .is_err()
+    );
     methane.perceive().unwrap();
-    let written = smiles::write(&methane, smiles::SmilesWriteOptions::canonical()).unwrap();
+    let written = smiles::write(&methane, smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap();
     assert_eq!(written, "[CH4:7]");
     let mut restored = molecule(&written);
     restored.perceive().unwrap();
@@ -166,7 +183,9 @@ fn unperceived_organic_and_fixed_bracket_atoms_remain_writeable() {
         "F/C=C/F",
     ] {
         let original = molecule(source);
-        let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap();
         let restored = molecule(&written);
         assert_eq!(restored.formal_charge(), original.formal_charge());
         assert_eq!(
@@ -191,7 +210,9 @@ fn minimum_formal_charge_round_trips_without_overflow() {
             smiles::SmilesWriteOptions::isomeric(),
             smiles::SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write(&original, options).unwrap();
+            let written = smiles::write(&original, options)
+                .map(|(text, _)| text)
+                .unwrap();
             assert_eq!(molecule(&written).formal_charge(), i64::from(i8::MIN));
         }
     }

@@ -38,8 +38,9 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
                 if perceive {
                     original.perceive().unwrap();
                 }
-                let written =
-                    smiles::write(&original, smiles::SmilesWriteOptions::isomeric()).unwrap();
+                let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+                    .map(|(text, _)| text)
+                    .unwrap();
                 let restored = molecule(&written);
                 assert_eq!(
                     original
@@ -54,7 +55,9 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
                 );
                 assert_eq!(restored.stereo_elements().count(), double_bonds);
                 assert_eq!(
-                    smiles::write(&restored, smiles::SmilesWriteOptions::isomeric()).unwrap(),
+                    smiles::write(&restored, smiles::SmilesWriteOptions::isomeric())
+                        .map(|(text, _)| text)
+                        .unwrap(),
                     written
                 );
             }
@@ -157,7 +160,9 @@ fn conjugated_stereo_export_is_independent_of_atom_bond_and_endpoint_numbering()
     for reverse in [false, true] {
         let mut original = mapped_polyene(&source, reverse);
         assert_eq!(mapped_cip(&mut original), expected);
-        let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap();
         let mut restored = molecule(&written);
         assert_eq!(mapped_cip(&mut restored), expected, "{written}");
     }
@@ -194,7 +199,9 @@ fn conjugated_stereo_round_trips_with_implicit_hydrogen_carriers() {
         }
         let mut source = editor.finish().unwrap();
         assert_eq!(mapped_cip(&mut source), expected);
-        let written = smiles::write(&source, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        let written = smiles::write(&source, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap();
         let mut restored = molecule(&written);
         assert_eq!(mapped_cip(&mut restored), expected, "{written}");
     }
@@ -211,7 +218,9 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
         .cip()
         .and_then(|cip| cip.cip_descriptor(id))
         .unwrap();
-    let expected_export = smiles::write(&original, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let expected_export = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+        .map(|(text, _)| text)
+        .unwrap();
     let mut opposite = element.clone();
     let StereoElementKind::DoubleBond(stereo) = &mut opposite.kind else {
         panic!("expected double-bond assertion");
@@ -238,7 +247,9 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
             .unwrap(),
         expected
     );
-    let written = smiles::write(&preserved, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let written = smiles::write(&preserved, smiles::SmilesWriteOptions::isomeric())
+        .map(|(text, _)| text)
+        .unwrap();
     assert_eq!(written, expected_export);
     let mut restored = molecule(&written);
     restored.perceive().unwrap();
@@ -266,8 +277,12 @@ fn canonical_smiles_keeps_aromaticity_when_explicit_hydrogens_precede_ring_atoms
         let mut implicit = molecule(implicit);
         implicit.perceive().unwrap();
         assert_eq!(
-            smiles::write(&explicit, smiles::SmilesWriteOptions::canonical()).unwrap(),
-            smiles::write(&implicit, smiles::SmilesWriteOptions::canonical()).unwrap()
+            smiles::write(&explicit, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap(),
+            smiles::write(&implicit, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap()
         );
     }
 }
@@ -314,7 +329,9 @@ fn canonical_with_double_bonds(source: &str) -> (String, usize) {
         .stereo_elements()
         .filter(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)))
         .count();
-    let canonical = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap();
+    let canonical = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap();
     (canonical, double_bonds)
 }
 
@@ -368,7 +385,9 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
                 smiles::SmilesWriteOptions::isomeric(),
                 smiles::SmilesWriteOptions::canonical(),
             ] {
-                let written = smiles::write(&original, options).unwrap();
+                let written = smiles::write(&original, options)
+                    .map(|(text, _)| text)
+                    .unwrap();
                 assert_eq!(
                     canonical_with_double_bonds(&written),
                     expected,
@@ -679,7 +698,9 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
                 "{source}"
             );
             // The written SMILES has no mark at the nitrogen.
-            let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric()).unwrap();
+            let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric())
+                .map(|(text, _)| text)
+                .unwrap();
             assert!(!written.contains('@'), "{source}: {written}");
         }
     }
@@ -749,7 +770,9 @@ fn one_molecule_has_one_canonical_smiles_whatever_its_phosphate_marks() {
     let canonical = |source: &str| {
         let mut molecule = molecule(source);
         molecule.perceive().unwrap();
-        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
+        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
     };
     let plain =
         canonical("Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O");
@@ -768,7 +791,9 @@ fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
     let canonical = |source: &str| {
         let mut molecule = molecule(source);
         molecule.perceive().unwrap();
-        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
+        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
     };
     let chiral = canonical("O[C@H]1CC2CCC1[C@@H](O)C2");
     for marks in ["@", "@@"] {

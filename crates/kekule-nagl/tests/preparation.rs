@@ -20,7 +20,9 @@ fn same_graph(prepared: &Molecule, expected: &str) -> bool {
         }
         let mut unmapped = editor.finish().unwrap();
         unmapped.perceive().unwrap();
-        smiles::write(&unmapped, SmilesWriteOptions::canonical()).unwrap()
+        smiles::write(&unmapped, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
     };
     canonical(prepared) == canonical(&molecule(expected))
 }

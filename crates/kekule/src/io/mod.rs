@@ -1,6 +1,7 @@
 //! Format parsing, interpretation, and writing. Items are published through
 //! the format modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`,
-//! `pdb`, `xyz`, `components`, `macromolecular`); this module only organizes them.
+//! `pdb`, `xyz`, `components`, `macromolecular`, `formats`); this module only
+//! organizes them.
 //!
 //! Each format has one directory holding its parser, document types,
 //! interpretation, writer, and entry points. Plumbing shared by several
@@ -8,6 +9,7 @@
 
 mod component_interpretation;
 mod definition_reuse;
+mod detect;
 mod lines;
 mod macromolecular;
 pub(crate) mod mmcif;
@@ -26,6 +28,7 @@ pub use component_interpretation::{
     ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
     ComponentInterpretation, ComponentInterpretationReport,
 };
+pub use detect::{detect_structure_format, StructureFormat};
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence,

@@ -18,6 +18,7 @@ mod component_structures;
 mod components;
 mod crystal_reading;
 mod cumulene_stereo;
+mod detection;
 mod dictionary_charges;
 #[path = "../support/dictionary_contract.rs"]
 mod dictionary_contract;

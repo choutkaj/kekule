@@ -24,7 +24,8 @@ use kekule::structure::{
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
-    open_indexed_structure_set, write_structure_set, IndexedFile, TrajectoryWriteOptions,
+    open_indexed_trajectory, write_structure_set, IndexedFile, IndexedFileTrajectoryReader,
+    TrajectoryWriteOptions,
 };
 use kekule::traj::{FitReference, Processed, ProcessingSteps, TrajectoryFormat, TrajectoryIoError};
 use kekule::units::{Quantity, NANOMETER, PICOSECOND};
@@ -99,7 +100,8 @@ fn file_and_memory(scratch: &str) -> (Scratch, StructureSet<IndexedFile>, Struct
         TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
     );
     write_structure_set(&path, &trajectory, options).unwrap();
-    let file = open_indexed_structure_set(&path, trajectory.shared_topology(), Default::default())
+    let file = open_indexed_trajectory(&path, trajectory.shared_topology(), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
     let memory = StructureSet::from_reader(&file, 0..file.len()).unwrap();
     (Scratch(directory), file, memory)

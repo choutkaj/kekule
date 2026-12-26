@@ -12,11 +12,15 @@ use crate::support::{
 };
 
 fn canonical(molecule: &Molecule) -> String {
-    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical()).unwrap()
+    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 fn isomeric(molecule: &Molecule) -> String {
-    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::isomeric()).unwrap()
+    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::isomeric())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 fn allenes(molecule: &Molecule) -> Vec<AlleneStereo> {

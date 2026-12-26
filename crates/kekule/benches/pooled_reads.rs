@@ -25,7 +25,9 @@ use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::StructureSetRead;
 use kekule::topology::{Topology, TopologyBuilder};
 use kekule::traj::io::xtc::XtcWriter;
-use kekule::traj::io::{open_indexed_structure_set, TrajectoryWriteOptions};
+use kekule::traj::io::{
+    open_indexed_trajectory, IndexedFileTrajectoryReader, TrajectoryWriteOptions,
+};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
 use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 
@@ -137,7 +139,8 @@ fn benchmark(
     topology: &Arc<Topology>,
     threads: usize,
 ) -> Result<(), Box<dyn Error>> {
-    let set = open_indexed_structure_set(path, Arc::clone(topology), Default::default())?;
+    let set = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)?;
     let frames = set.len();
     let reads = frames * PASSES;
     COUNTED_BYTES.store(

@@ -254,7 +254,9 @@ fn explicit_preparation_preserves_chemistry_aromaticity_cip_and_output() {
         kekule::stereo::cip::assign_cip_descriptors(&mut m, Default::default()).unwrap();
         let chemistry = m.clone();
         let before = m.perception().clone();
-        let text = smiles::write(&m, smiles::SmilesWriteOptions::canonical()).unwrap();
+        let text = smiles::write(&m, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap();
         perceive_conjugation(&mut m, ConjugationModel::RdkitLike).unwrap();
         perceive_resonance(&mut m, ResonanceModel::ChargeMoves).unwrap();
         enumerate_resonance(&m, Default::default()).unwrap();
@@ -262,7 +264,9 @@ fn explicit_preparation_preserves_chemistry_aromaticity_cip_and_output() {
         assert_eq!(m.perception().aromaticity(), before.aromaticity());
         assert_eq!(m.perception().cip(), before.cip());
         assert_eq!(
-            smiles::write(&m, smiles::SmilesWriteOptions::canonical()).unwrap(),
+            smiles::write(&m, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap(),
             text
         );
         let state = m.perception().clone();

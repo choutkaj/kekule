@@ -509,7 +509,7 @@ fn fixed_atom_dcd_reconstructs_complete_frames_and_random_access() {
 
 #[test]
 fn fixed_atom_dcd_reopened_from_its_index_reconstructs_later_frames_first() {
-    use kekule::traj::io::{open_indexed_trajectory, open_indexed_trajectory_from_index};
+    use kekule::traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
 
     let topology = topology();
     let path = std::env::temp_dir().join(format!(
@@ -521,11 +521,10 @@ fn fixed_atom_dcd_reopened_from_its_index_reconstructs_later_frames_first() {
         .unwrap()
         .to_frame_index()
         .to_bytes();
-    let mut reader = open_indexed_trajectory_from_index(
+    let mut reader = open_indexed_trajectory(
         &path,
         Arc::clone(&topology),
-        &index,
-        Default::default(),
+        TrajectoryOpenOptions::default().with_frame_index(index.as_slice()),
     )
     .unwrap();
     // The fixed atoms' reference coordinates come from frame 0, which

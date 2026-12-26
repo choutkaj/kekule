@@ -68,8 +68,9 @@ fn a_clone_of_a_set_over_a_file_reads_nothing() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    let opened =
-        open_indexed_structure_set(&path, topology, TrajectoryOpenOptions::default()).unwrap();
+    let opened = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let reads = || super::shared_file::READS.with(std::cell::Cell::get);
 
     let before = reads();
@@ -116,8 +117,9 @@ fn a_release_waits_for_the_reads_running() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    let opened =
-        open_indexed_structure_set(&path, topology, TrajectoryOpenOptions::default()).unwrap();
+    let opened = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let expected = opened.read(1).unwrap();
 
     let (started, paused) = mpsc::channel();

@@ -10,8 +10,9 @@ use kekule::traj::io::trr::{
 };
 use kekule::traj::io::xyz::XyzReadOptions;
 use kekule::traj::io::{
-    open_indexed_structure_set, read_structure_set, write_structure_set_to, TrajectoryFormatHint,
-    TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions,
+    open_indexed_trajectory, read_structure_set, write_structure_set_to,
+    IndexedFileTrajectoryReader, TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenOptions,
+    TrajectoryWriteOptions,
 };
 use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
 use kekule::units::{DIMENSIONLESS, NANOMETER, PICOSECOND};
@@ -118,11 +119,12 @@ fn geometries_read_from_a_trr_file_keep_their_lambda_until_a_set_takes_them() {
         value: 0.125 + index as f64 * 0.125,
         unit: DIMENSIONLESS,
     };
-    let file = open_indexed_structure_set(
+    let file = open_indexed_trajectory(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         topology,
         Default::default(),
     )
+    .map(IndexedFileTrajectoryReader::into_structure_set)
     .unwrap();
     // The file's geometries hold the codec's lambda as their own value.
     assert!(!file.columns().has_data());

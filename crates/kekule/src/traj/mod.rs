@@ -150,8 +150,9 @@
 //!
 //! # Structure sets of files
 //!
-//! [`io::open_indexed_structure_set`] opens a file as a
-//! [`crate::structure::StructureSet`] of [`io::IndexedFile`] storage, which
+//! [`io::IndexedFileTrajectoryReader::into_structure_set`] turns an indexed
+//! reader into a [`crate::structure::StructureSet`] of [`io::IndexedFile`]
+//! storage, which
 //! decodes each geometry when it is read through
 //! [`crate::structure::StructureSetRead`]. [`Processed`] runs
 //! [`ProcessingSteps`] on the geometries of any reader as they are read, with

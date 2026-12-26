@@ -8,7 +8,7 @@ use crate::traj::{
 };
 
 use super::{codec_context, io_context, TrajectoryIoLimits};
-use crate::io::xyz::atom_line::{element_of_token, parse_atom_line};
+use crate::io::xyz::atom_line::looks_like_xyz;
 
 /// Explicit selection or bounded automatic trajectory format detection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +58,8 @@ impl TrajectoryFormatDetection {
 }
 
 /// Detects a trajectory format from a bounded prefix and an optional filename.
+/// [`detect_structure_format`](crate::formats::detect_structure_format)
+/// detects the formats that hold structures.
 ///
 /// The reader is restored to its original stream position before this function
 /// returns. Automatic detection never trusts a known extension without a
@@ -278,30 +280,7 @@ fn signature_format(prefix: &[u8]) -> Option<TrajectoryFormat> {
             return Some(TrajectoryFormat::Trr);
         }
     }
-    xyz_signature(prefix).then_some(TrajectoryFormat::Xyz)
-}
-
-fn xyz_signature(prefix: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(prefix) else {
-        return false;
-    };
-    // Every terminator (`\r\n`, `\r`, `\n`) ends one line.
-    let mut lines = text
-        .split('\n')
-        .flat_map(|chunk| chunk.strip_suffix('\r').unwrap_or(chunk).split('\r'));
-    let Some(count) = lines.next() else {
-        return false;
-    };
-    let Ok(count) = count.trim().parse::<usize>() else {
-        return false;
-    };
-    if count == 0 || lines.next().is_none() {
-        return false;
-    }
-    let Some(atom) = lines.next() else {
-        return false;
-    };
-    parse_atom_line(atom).is_ok_and(|atom| element_of_token(atom.element).is_some())
+    looks_like_xyz(prefix).then_some(TrajectoryFormat::Xyz)
 }
 
 pub(super) fn extension_format(path: &Path) -> Option<TrajectoryFormat> {

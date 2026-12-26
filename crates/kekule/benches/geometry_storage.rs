@@ -19,7 +19,7 @@ use kekule::mmcif;
 use kekule::structure::{Geometry, StructureSetRead};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::{
-    create_trajectory_stream_writer, open_indexed_structure_set, open_indexed_trajectory,
+    create_trajectory_stream_writer, open_indexed_trajectory, IndexedFileTrajectoryReader,
     TrajectoryWriteOptions,
 };
 use kekule::traj::periodic::MoleculeImager;
@@ -103,7 +103,8 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     }
     let raw = per_frame(start);
 
-    let set = open_indexed_structure_set(path, Arc::clone(topology), Default::default())?;
+    let set = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)?;
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {

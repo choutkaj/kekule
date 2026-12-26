@@ -64,6 +64,7 @@ pub(crate) fn assert_output(source: &Molecule, written: &str, canonical: Option<
     if let Some(expected) = canonical {
         assert_eq!(
             smiles::write(&restored, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
                 .expect("canonical round trip must write"),
             expected,
             "connectivity/stereo or canonical fixed point changed: {written}"
@@ -72,13 +73,14 @@ pub(crate) fn assert_output(source: &Molecule, written: &str, canonical: Option<
 }
 
 pub(crate) fn check_molecule(source: &Molecule) -> usize {
-    let canonical = smiles::write(source, smiles::SmilesWriteOptions::canonical());
+    let canonical =
+        smiles::write(source, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text);
     let mut checked = 0;
     // Unsupported content and resource exhaustion are valid writer outcomes.
     // Once a writer succeeds, every subsequent round-trip check is mandatory.
     for written in [
-        smiles::write(source, smiles::SmilesWriteOptions::default()),
-        smiles::write(source, smiles::SmilesWriteOptions::isomeric()),
+        smiles::write(source, smiles::SmilesWriteOptions::default()).map(|(text, _)| text),
+        smiles::write(source, smiles::SmilesWriteOptions::isomeric()).map(|(text, _)| text),
         canonical.clone(),
     ]
     .into_iter()

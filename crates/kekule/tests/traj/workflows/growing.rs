@@ -18,9 +18,8 @@ use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
-    create_trajectory_stream_writer, open_indexed_trajectory, open_indexed_trajectory_from_index,
-    IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryOpenNote,
-    TrajectoryOpenOptions, TrajectoryWriteOptions,
+    create_trajectory_stream_writer, open_indexed_trajectory, IndexedFileTrajectoryReader,
+    TrajectoryFileFingerprint, TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
     FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
@@ -245,11 +244,10 @@ fn every_format_follows_a_file_its_writer_appends_to() {
                 .same_content(&TrajectoryFileFingerprint::of_path(&path).unwrap()),
             "{format}"
         );
-        let mut reopened = open_indexed_trajectory_from_index(
+        let mut reopened = open_indexed_trajectory(
             &path,
             topology(),
-            &index.to_bytes(),
-            Default::default(),
+            TrajectoryOpenOptions::default().with_frame_index(index.to_bytes()),
         )
         .unwrap();
         assert_eq!(frames(&mut reopened), read, "{format}");
@@ -416,8 +414,11 @@ fn refresh_refuses_a_file_whose_indexed_bytes_changed() {
         );
         assert_eq!(reader.to_frame_index(), before);
         // A cached index of it is ignored: the file is scanned.
-        let reopened =
-            open_indexed_trajectory_from_index(&path, topology(), &before.to_bytes(), growing());
+        let reopened = open_indexed_trajectory(
+            &path,
+            topology(),
+            growing().with_frame_index(before.to_bytes()),
+        );
         let fresh = open_indexed_trajectory(&path, topology(), growing());
         match (reopened, fresh) {
             (Ok(reopened), Ok(fresh)) => assert_eq!(
@@ -756,11 +757,10 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
         assert_eq!(reader.pending_byte_count(), 0, "{format}");
         assert_eq!(frames(&mut reader), scanned(&path), "{format}");
         // The index exported while following the file reopens it.
-        let mut reopened = open_indexed_trajectory_from_index(
+        let mut reopened = open_indexed_trajectory(
             &path,
             topology(),
-            &reader.to_frame_index().to_bytes(),
-            Default::default(),
+            TrajectoryOpenOptions::default().with_frame_index(reader.to_frame_index().to_bytes()),
         )
         .unwrap();
         assert_eq!(support::read_all(&mut reopened).len(), FRAMES as usize);
