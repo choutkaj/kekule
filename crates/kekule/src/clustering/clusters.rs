@@ -1,28 +1,28 @@
 //! A grouping of a structure set's geometries into clusters: [`Clustering`].
 
 use crate::diagnostics::{Countable, IndexOutOfRange};
-use crate::statistics::{WeightSource, Weights, WeightsError};
-use crate::units::{Quantity, CANONICAL_ENERGY_UNIT};
+use crate::structure::observation::{check_log_weights, log_sum_exp};
 
 use super::ClusteringError;
 
 /// An optional cluster per geometry of a structure set, and one
 /// representative geometry per cluster.
 ///
-/// Like [`Weights`], it is a reading beside its set, indexed by geometry: a
-/// geometry without a cluster is in none. Clusters are numbered from zero,
-/// and each contains its representative, so none is empty. The clustering
-/// methods of a structure set return one
+/// It is a reading beside its set, indexed by geometry: a geometry without a
+/// cluster is in none. Clusters are numbered from zero, and each contains its
+/// representative, so none is empty. The clustering methods of a structure
+/// set return one
 /// ([`StructureSet::cluster_by_radius`](crate::structure::StructureSet::cluster_by_radius)),
-/// and a host builds its own with [`Self::new`].
+/// and a host builds its own with [`Self::new`]. Kekule does not persist
+/// clusterings.
 ///
-/// A cluster's population is the exact sum of its samples' weights, so it
-/// is the sum of its parts' populations; the populations of the clusters
-/// are normalized among themselves ([`Self::log_populations`]).
+/// A cluster's population, given per-geometry log weights, is the exact sum
+/// of its geometries' weights, so it is the sum of its parts' populations;
+/// the populations of the clusters are normalized among themselves
+/// ([`Self::log_populations`]).
 ///
 /// ```
 /// use kekule::clustering::Clustering;
-/// use kekule::statistics::Weights;
 ///
 /// // Geometries 0 and 2 in cluster 0, represented by 2; geometry 1 in none;
 /// // geometry 3 alone in cluster 1.
@@ -30,12 +30,8 @@ use super::ClusteringError;
 /// assert_eq!(clustering.members(0).collect::<Vec<_>>(), [0, 2]);
 /// assert_eq!(clustering.sizes(), [2, 1]);
 ///
-/// let weights = Weights::equal(4);
-/// let populations = clustering.log_populations(&weights)?;
+/// let populations = clustering.log_populations(&[Some(0.0); 4])?;
 /// assert!((populations[0].unwrap().exp() - 2.0 / 3.0).abs() < 1e-15);
-/// let (representatives, collapsed) = clustering.collapse(&weights)?;
-/// assert_eq!(representatives, [2, 3]);
-/// assert_eq!(collapsed.log_weight(0), populations[0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,26 +153,29 @@ impl Clustering {
     }
 
     /// The natural logarithm of each cluster's probability among the
-    /// clusters, in cluster order: the log-sum-exp of its samples' log
-    /// weights, normalized so that the clusters' probabilities sum to one.
-    /// Samples in no cluster are left out of the total. `None` for a cluster
-    /// without samples.
+    /// clusters, in cluster order, from `log_weights`, one optional
+    /// natural-log weight per geometry: the log-sum-exp of its geometries'
+    /// log weights, normalized so that the clusters' probabilities sum to
+    /// one. Geometries without a log weight, and those in no cluster, are
+    /// left out. `None` for a cluster without a weighted geometry.
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::Weights`] with
-    /// [`WeightsError::CoverageMismatch`] when the weights cover another
-    /// number of geometries.
-    pub fn log_populations(&self, weights: &Weights) -> Result<Vec<Option<f64>>, ClusteringError> {
-        weights.check_len(self.len())?;
+    /// [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    /// clustering's geometries.
+    pub fn log_populations(
+        &self,
+        log_weights: &[Option<f64>],
+    ) -> Result<Vec<Option<f64>>, ClusteringError> {
+        check_log_weights(self.len(), log_weights)?;
         let clustered = || {
             self.cluster_of
                 .iter()
-                .zip(weights.log_weights())
+                .zip(log_weights)
                 .filter_map(|(cluster, log_weight)| cluster.zip(*log_weight))
         };
         // Shifted by the largest log weight in a cluster, normalizations keep
-        // their digits under a large common offset, and a heavier sample in
+        // their digits under a large common offset, and a heavier geometry in
         // no cluster takes none.
         let shift = clustered()
             .map(|(_, log_weight)| log_weight)
@@ -188,88 +187,13 @@ impl Clustering {
         }
         let sums = values
             .into_iter()
-            .map(|values| {
-                (!values.is_empty()).then(|| crate::statistics::log_sum_exp(values.into_iter()))
-            })
+            .map(|values| (!values.is_empty()).then(|| log_sum_exp(values.into_iter())))
             .collect::<Vec<_>>();
-        let total = crate::statistics::log_sum_exp(sums.iter().flatten().copied());
+        let total = log_sum_exp(sums.iter().flatten().copied());
         Ok(sums
             .into_iter()
             .map(|sum| sum.map(|sum| sum - total))
             .collect())
-    }
-
-    /// The free energy of each cluster, `−RT ln(p / p_max)` at the weights'
-    /// temperature in [`CANONICAL_ENERGY_UNIT`], relative to the most
-    /// populated cluster, which is at 0; `None` for a cluster without
-    /// samples.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::log_populations`], and
-    /// [`ClusteringError::Weights`] with [`WeightsError::MissingTemperature`]
-    /// for weights without a temperature.
-    pub fn free_energies(
-        &self,
-        weights: &Weights,
-    ) -> Result<Quantity<Vec<Option<f64>>>, ClusteringError> {
-        let populations = self.log_populations(weights)?;
-        let temperature = weights
-            .temperature()
-            .ok_or(WeightsError::MissingTemperature)?;
-        let thermal_energy = *crate::statistics::canonical(temperature)?
-            .thermal_energy()
-            .value();
-        let highest = populations.iter().flatten().copied().reduce(f64::max);
-        Ok(Quantity::new(
-            populations
-                .iter()
-                .map(|population| {
-                    population
-                        .zip(highest)
-                        .map(|(population, highest)| (highest - population) * thermal_energy)
-                })
-                .collect(),
-            CANONICAL_ENERGY_UNIT,
-        ))
-    }
-
-    /// The clusters by descending population; equal populations keep
-    /// cluster order, and clusters without samples come last.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::log_populations`].
-    pub fn ranked_by_population(&self, weights: &Weights) -> Result<Vec<usize>, ClusteringError> {
-        let populations = self.log_populations(weights)?;
-        Ok(ranked(&populations))
-    }
-
-    /// The fewest clusters, by descending population, whose populations
-    /// together reach `fraction` of the total, in
-    /// [`Self::ranked_by_population`] order: for example the clusters that
-    /// hold 95 % of a Boltzmann population. `fraction` lies in `(0, 1]`; `1`
-    /// takes every cluster.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::log_populations`], and
-    /// [`ClusteringError::Weights`] with [`WeightsError::InvalidFraction`] for
-    /// a fraction outside `(0, 1]`.
-    pub fn covering(
-        &self,
-        weights: &Weights,
-        fraction: f64,
-    ) -> Result<Vec<usize>, ClusteringError> {
-        crate::statistics::check_fraction(fraction)?;
-        let populations = self.log_populations(weights)?;
-        let mut ranked = ranked(&populations);
-        let shares = ranked
-            .iter()
-            .map(|&cluster| populations[cluster].map_or(0.0, f64::exp))
-            .collect::<Vec<_>>();
-        ranked.truncate(crate::statistics::covered_count(fraction, &shares));
-        Ok(ranked)
     }
 
     /// The clustering of a set of the geometries `indices`, in that order,
@@ -350,33 +274,6 @@ impl Clustering {
         Ok(geometries)
     }
 
-    /// Each cluster's representative, in cluster order, with weights over
-    /// just those geometries: each the cluster's population, so population
-    /// shares are kept, given at the weights' temperature. A cluster without
-    /// samples gives no sample. Select the representatives of the set with
-    /// [`StructureSet::select`](crate::structure::StructureSet::select).
-    ///
-    /// It coarse-grains, losing the spread within each cluster.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::log_populations`].
-    pub fn collapse(&self, weights: &Weights) -> Result<(Vec<usize>, Weights), ClusteringError> {
-        let populations = self.log_populations(weights)?;
-        let collapsed = Weights::from_parts_unchecked(
-            populations,
-            WeightSource::Given {
-                temperature: weights.temperature(),
-            },
-        );
-        Ok((self.representatives.clone(), collapsed))
-    }
-
-    /// The cluster of every geometry.
-    pub(crate) fn assignments(&self) -> &[Option<usize>] {
-        &self.cluster_of
-    }
-
     fn check(&self, geometry: usize) -> Result<usize, ClusteringError> {
         if geometry >= self.len() {
             return Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
@@ -387,13 +284,4 @@ impl Clustering {
         }
         Ok(geometry)
     }
-}
-
-/// Cluster indices by descending population, populations missing last; ties
-/// keep cluster order.
-fn ranked(populations: &[Option<f64>]) -> Vec<usize> {
-    let mut clusters = (0..populations.len()).collect::<Vec<_>>();
-    let key = |cluster: usize| populations[cluster].unwrap_or(f64::NEG_INFINITY);
-    clusters.sort_by(|&a, &b| key(b).total_cmp(&key(a)));
-    clusters
 }

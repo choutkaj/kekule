@@ -1,6 +1,6 @@
 //! Reductions over any geometry reader, such as a set read from a file: equal
 //! to the same reductions of the set in memory, for every geometry, a range
-//! with a stride, and weights over part of the set.
+//! with a stride, and log weights over part of the set.
 
 use kekule::diagnostics::Countable;
 use kekule::diagnostics::IndexOutOfRange;
@@ -8,18 +8,15 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kekule::alignment::RmsfAccumulator;
 use kekule::alignment::{self, AlignedRmsdOptions, AlignmentError, AlignmentOptions, Weighting};
 use kekule::clustering::{self, ClusteringError, Cut, Linkage};
 use kekule::diagnostics::Cancellation;
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::parallel::{Run, ScopedThreads};
-use kekule::statistics::{
-    ContactOccupancyAccumulator, GroupContactOccupancyAccumulator, RmsfAccumulator,
-    SampleObservations, StatisticsError, Weights,
-};
 use kekule::structure::{
-    Geometry, Order, Positions, Structure, StructureSet, StructureSetRead, StructureSetReadError,
-    TimeAxis,
+    Geometry, GeometryView, ObservationError, Order, Positions, Structure, StructureSet,
+    StructureSetRead, StructureSetReadError, TimeAxis,
 };
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
@@ -107,8 +104,8 @@ fn file_and_memory(scratch: &str) -> (Scratch, StructureSet<IndexedFile>, Struct
     (Scratch(directory), file, memory)
 }
 
-/// Weights of geometries 1, 2, 4, 5, 7, and 8 of ten.
-fn partial() -> Weights {
+/// Log weights of geometries 1, 2, 4, 5, 7, and 8 of ten.
+fn partial() -> Vec<Option<f64>> {
     let mut log_weights = vec![None; 10];
     for (geometry, weight) in [1, 2, 4, 5, 7, 8]
         .into_iter()
@@ -116,7 +113,7 @@ fn partial() -> Weights {
     {
         log_weights[geometry] = Some(f64::ln(weight));
     }
-    Weights::given(log_weights, None).unwrap()
+    log_weights
 }
 
 fn selection(topology: &Arc<Topology>, atoms: &[usize]) -> AtomSelection {
@@ -144,59 +141,55 @@ fn bits(values: &[f64]) -> Vec<u64> {
 
 const CUTOFF: f64 = 0.45;
 
-/// Checks that every statistic of `observations` of `reader` equals the
-/// statistic of `expected`, a set in memory holding just those geometries,
-/// with `weights`.
+/// Checks that every reduction of `read`, a set read from a file, equals
+/// the same reduction of `held`, a set in memory, with `log_weights`.
 fn statistics_match(
-    reader: &dyn StructureSetRead,
-    observations: &SampleObservations,
-    expected: &StructureSet,
-    weights: Option<&Weights>,
+    read: &StructureSet<IndexedFile>,
+    held: &StructureSet,
+    log_weights: Option<&[Option<f64>]>,
 ) {
-    let topology = Arc::clone(reader.topology());
+    let topology = read.shared_topology();
     let cutoff = Quantity::new(CUTOFF, NANOMETER);
-    let all = 0..observations.len();
     for atoms in [
         AtomSelection::all(Arc::clone(&topology)),
         selection(&topology, &[1, 4, 5]),
     ] {
-        let mut accumulator = RmsfAccumulator::new(&atoms).unwrap();
-        accumulator
-            .observe_samples(reader, observations, all.clone())
-            .unwrap();
-        let read = accumulator.finish().unwrap();
-        let held = expected.rmsf(&atoms, weights).unwrap();
+        let (read, held) = (
+            read.rmsf(&atoms, log_weights).unwrap(),
+            held.rmsf(&atoms, log_weights).unwrap(),
+        );
         assert_eq!(bits(read.values().value()), bits(held.values().value()));
         assert_eq!(read.observation_count(), held.observation_count());
         assert_eq!(read.total_weight().to_bits(), held.total_weight().to_bits());
     }
 
-    let mut contacts =
-        ContactOccupancyAccumulator::new(&topology, pairs(&topology), cutoff).unwrap();
-    contacts
-        .observe_samples(reader, observations, all.clone())
-        .unwrap();
-    let read = contacts.finish().unwrap();
-    let held = expected
-        .contact_occupancy(pairs(&topology), cutoff, weights)
-        .unwrap();
-    assert_eq!(bits(read.contact_weights()), bits(held.contact_weights()));
-    assert_eq!(read.observation_count(), held.observation_count());
-    assert_eq!(read.total_weight().to_bits(), held.total_weight().to_bits());
+    let (read_contacts, held_contacts) = (
+        read.contact_occupancy(pairs(&topology), cutoff, log_weights)
+            .unwrap(),
+        held.contact_occupancy(pairs(&topology), cutoff, log_weights)
+            .unwrap(),
+    );
+    assert_eq!(
+        bits(read_contacts.contact_weights()),
+        bits(held_contacts.contact_weights())
+    );
+    assert_eq!(
+        read_contacts.observation_count(),
+        held_contacts.observation_count()
+    );
 
     let (group_atoms, group_pairs) = groups(&topology);
-    let mut contacts = GroupContactOccupancyAccumulator::new(
-        &topology,
-        group_atoms.clone(),
-        group_pairs.clone(),
-        cutoff,
-    )
-    .unwrap();
-    contacts.observe_samples(reader, observations, all).unwrap();
-    let read = contacts.finish().unwrap();
-    let held = expected
-        .group_contact_occupancy(group_atoms, group_pairs, cutoff, weights)
-        .unwrap();
+    let (read, held) = (
+        read.group_contact_occupancy(
+            group_atoms.clone(),
+            group_pairs.clone(),
+            cutoff,
+            log_weights,
+        )
+        .unwrap(),
+        held.group_contact_occupancy(group_atoms, group_pairs, cutoff, log_weights)
+            .unwrap(),
+    );
     assert_eq!(bits(read.contact_weights()), bits(held.contact_weights()));
     assert_eq!(read.observation_count(), held.observation_count());
     assert_eq!(read.total_weight().to_bits(), held.total_weight().to_bits());
@@ -205,171 +198,62 @@ fn statistics_match(
 #[test]
 fn statistics_over_a_reader_equal_the_set_in_memory() {
     let (_scratch, file, memory) = file_and_memory("statistics");
-    let atoms = AtomSelection::all(file.shared_topology());
-    // Every geometry with weight one, as the set's own statistics.
-    for reader in [&file as &dyn StructureSetRead, &memory] {
-        let observations = SampleObservations::all(reader);
-        assert_eq!(observations.samples(), (0..10).collect::<Vec<_>>());
-        assert_eq!(observations.weights(), [1.0; 10]);
-        statistics_match(reader, &observations, &memory, None);
-        // A range with a stride.
-        let listed = (1..9).step_by(3);
-        let observations = SampleObservations::of(reader, listed.clone()).unwrap();
-        assert_eq!(observations.samples(), [1, 4, 7]);
-        statistics_match(reader, &observations, &memory.select(listed).unwrap(), None);
-    }
-    // The set's own statistics read the same.
-    assert_eq!(
-        bits(file.rmsf(&atoms, None).unwrap().values().value()),
-        bits(memory.rmsf(&atoms, None).unwrap().values().value())
-    );
-    assert_eq!(
-        SampleObservations::of(&file, [2, 10]),
-        Err(StatisticsError::Read(
-            StructureSetReadError::IndexOutOfRange(IndexOutOfRange::new(
-                Countable::Geometry,
-                10,
-                10
-            ))
-        ))
-    );
+    // Every geometry with weight one.
+    statistics_match(&file, &memory, None);
+    // Every geometry with a log weight, with its probability among them.
+    let log_weights = partial();
+    statistics_match(&file, &memory, Some(&log_weights));
 
-    // Every sample of weights over part of the set, with its probability,
-    // as the set's own weighted statistics.
-    let weights = partial();
-    let observations = SampleObservations::weighted(&weights);
-    assert_eq!(observations.samples(), [1, 2, 4, 5, 7, 8]);
-    for reader in [&file as &dyn StructureSetRead, &memory] {
-        statistics_match(reader, &observations, &memory, Some(&weights));
+    // Leaving geometries out equals selecting the others.
+    let atoms = AtomSelection::all(file.shared_topology());
+    let listed = [1, 4, 7];
+    let mut only_listed = vec![None; 10];
+    for geometry in listed {
+        only_listed[geometry] = log_weights[geometry];
     }
-    let listed = (1..9).step_by(3);
-    let observations = SampleObservations::weighted_of(&weights, listed.clone()).unwrap();
-    // Geometries 1, 4, and 7 are samples.
-    assert_eq!(observations.samples(), [1, 4, 7]);
-    for reader in [&file as &dyn StructureSetRead, &memory] {
-        statistics_match(
-            reader,
-            &observations,
-            &memory.select(listed.clone()).unwrap(),
-            Some(&weights.select(listed.clone()).unwrap()),
-        );
-    }
+    let selected = memory.select(listed).unwrap();
+    let selected_weights = listed.map(|geometry| log_weights[geometry]);
     assert_eq!(
-        bits(file.rmsf(&atoms, Some(&weights)).unwrap().values().value()),
         bits(
-            memory
-                .rmsf(&atoms, Some(&weights))
+            file.rmsf(&atoms, Some(&only_listed))
+                .unwrap()
+                .values()
+                .value()
+        ),
+        bits(
+            selected
+                .rmsf(&atoms, Some(&selected_weights))
                 .unwrap()
                 .values()
                 .value()
         )
     );
-    let observations = SampleObservations::weighted_of(&weights, [8, 1, 4]).unwrap();
-    assert_eq!(observations.samples(), [8, 1, 4]);
-    let probabilities = [4.0, 1.0, 3.0].map(|weight: f64| weight / 8.0);
-    for (weight, expected) in observations.weights().iter().zip(probabilities) {
-        assert!((weight - expected).abs() < 1.0e-15);
-    }
-    // Non-samples are left out.
-    assert_eq!(
-        SampleObservations::weighted_of(&weights, [0, 3, 6])
-            .unwrap()
-            .len(),
-        0
-    );
-    assert_eq!(
-        SampleObservations::weighted_of(&weights, [2, 10]),
-        Err(StatisticsError::Read(
-            StructureSetReadError::IndexOutOfRange(IndexOutOfRange::new(
-                Countable::Geometry,
-                10,
-                10
-            ))
-        ))
-    );
 }
 
 #[test]
-fn a_sample_listed_twice_is_observed_twice() {
-    let (_scratch, file, memory) = file_and_memory("repeated");
-    let listed = [4, 2, 4, 8, 2, 2];
-    let selected = memory.select(listed).unwrap();
-    for reader in [&file as &dyn StructureSetRead, &memory] {
-        let observations = SampleObservations::of(reader, listed).unwrap();
-        assert_eq!(observations.samples(), listed);
-        assert_eq!(
-            bits(observations.weights()),
-            bits(SampleObservations::all(&selected).weights())
-        );
-        statistics_match(reader, &observations, &selected, None);
-    }
-
-    // Weighted, each listing of a sample is observed with its share.
-    let weights = partial();
-    let selected_weights = weights.select(listed).unwrap();
-    let observations = SampleObservations::weighted_of(&weights, listed).unwrap();
-    assert_eq!(observations.samples(), listed);
-    assert_eq!(
-        bits(observations.weights()),
-        bits(SampleObservations::weighted(&selected_weights).weights())
-    );
-    for reader in [&file as &dyn StructureSetRead, &memory] {
-        statistics_match(reader, &observations, &selected, Some(&selected_weights));
-    }
-}
-
-#[test]
-fn split_observations_merge_and_cancelled_ones_change_nothing() {
+fn split_observations_of_a_reader_merge_into_the_whole() {
     let (_scratch, file, memory) = file_and_memory("merge");
     let atoms = AtomSelection::all(file.shared_topology());
-    let observations = SampleObservations::all(&file);
-    let mut first = RmsfAccumulator::new(&atoms).unwrap();
-    first.observe_samples(&file, &observations, 0..4).unwrap();
-    let mut second = RmsfAccumulator::new(&atoms).unwrap();
-    second
-        .observe_samples(&file, &observations, 4..observations.len())
-        .unwrap();
-    first.merge(&second).unwrap();
+    let reader: &dyn StructureSetRead = &file;
+    let observe = |range: std::ops::Range<usize>| {
+        let mut accumulator = RmsfAccumulator::new(&atoms).unwrap();
+        for index in range {
+            let geometry = reader.read(index).unwrap();
+            let view = GeometryView::new(reader, index, &geometry).unwrap();
+            accumulator
+                .observe(index, &view.as_structure_view(), 1.0)
+                .unwrap();
+        }
+        accumulator
+    };
+    let mut first = observe(0..4);
+    first.merge(&observe(4..file.len())).unwrap();
     let merged = first.finish().unwrap();
     let whole = memory.rmsf(&atoms, None).unwrap();
     assert_eq!(merged.observation_count(), whole.observation_count());
     for (merged, whole) in merged.values().value().iter().zip(whole.values().value()) {
         assert!((merged - whole).abs() < 1.0e-12);
     }
-
-    let mut accumulator = RmsfAccumulator::new(&atoms).unwrap();
-    accumulator
-        .observe_samples(&file, &observations, 0..2)
-        .unwrap();
-    let cancelled = Cancellation::new(|| true);
-    assert!(matches!(
-        accumulator.observe_samples_with(
-            &file,
-            &observations,
-            2..6,
-            Run::new().with_cancellation(&cancelled)
-        ),
-        Err(StatisticsError::Cancelled(_))
-    ));
-    assert_eq!(accumulator.observation_count(), 2);
-    assert_eq!(
-        accumulator.observe_samples(&file, &observations, 8..11),
-        Err(StatisticsError::ObservationsOutOfRange {
-            positions: 8..11,
-            len: 10
-        })
-    );
-    assert_eq!(accumulator.observation_count(), 2);
-    let running = Cancellation::new(|| false);
-    accumulator
-        .observe_samples_with(
-            &file,
-            &observations,
-            2..10,
-            Run::new().with_cancellation(&running),
-        )
-        .unwrap();
-    assert_eq!(accumulator.observation_count(), 10);
 }
 
 #[test]
@@ -606,17 +490,8 @@ fn a_reduction_over_a_cut_file_names_the_geometry_it_cannot_read() {
         .set_len(starts[7] + 4)
         .unwrap();
     let atoms = AtomSelection::all(file.shared_topology());
-    let observations = SampleObservations::all(&file);
-    let mut accumulator = RmsfAccumulator::new(&atoms).unwrap();
-    let error = accumulator
-        .observe_samples_with(
-            &file,
-            &observations,
-            0..10,
-            Run::new().with_cancellation(&Cancellation::new(|| false)),
-        )
-        .unwrap_err();
-    let StatisticsError::Read(StructureSetReadError::Reader { geometry, source }) = &error else {
+    let error = file.rmsf(&atoms, None).unwrap_err();
+    let ObservationError::Read(StructureSetReadError::Reader { geometry, source }) = &error else {
         panic!("{error:?}");
     };
     assert_eq!(*geometry, 7);

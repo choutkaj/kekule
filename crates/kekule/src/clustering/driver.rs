@@ -13,15 +13,16 @@ use crate::diagnostics::{Cancelled, IndexOutOfRange};
 use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
-use crate::statistics::{Weights, WeightsError};
+use crate::structure::observation::check_log_weights;
 use crate::structure::{
-    visit_geometry, GeometryStorage, StructureSet, StructureSetRead, StructureSetReadError,
+    visit_geometry, GeometryStorage, LogWeightError, StructureSet, StructureSetRead,
+    StructureSetReadError,
 };
 use crate::topology::TopologyAtomIndex;
 use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
 
-/// The geometries a clustering groups, in member order: the samples of the
-/// weights by increasing index, or every geometry without weights.
+/// The geometries a clustering groups, in member order: the geometries with
+/// a log weight by increasing index, or every geometry without log weights.
 pub(super) struct Clustered {
     /// The number of geometries of the set, which the clustering covers.
     len: usize,
@@ -32,25 +33,24 @@ pub(super) struct Clustered {
 }
 
 impl Clustered {
-    /// The members of a set of `len` geometries under `weights`.
-    pub(super) fn new(len: usize, weights: Option<&Weights>) -> Result<Self, ClusteringError> {
-        let Some(weights) = weights else {
+    /// The members of a set of `len` geometries under `log_weights`.
+    pub(super) fn new(
+        len: usize,
+        log_weights: Option<&[Option<f64>]>,
+    ) -> Result<Self, ClusteringError> {
+        let Some(log_weights) = log_weights else {
             return Ok(Self {
                 len,
                 members: (0..len).collect(),
                 log_weights: vec![0.0; len],
             });
         };
-        weights.check_len(len)?;
-        let members = weights.samples().collect::<Vec<_>>();
-        let log_weights = members
+        check_log_weights(len, log_weights)?;
+        let (members, log_weights) = log_weights
             .iter()
-            .map(|geometry| {
-                weights
-                    .log_weight(*geometry)
-                    .expect("a sample has a log weight")
-            })
-            .collect();
+            .enumerate()
+            .filter_map(|(geometry, log_weight)| log_weight.map(|value| (geometry, value)))
+            .unzip();
         Ok(Self {
             len,
             members,
@@ -365,9 +365,10 @@ where
     /// Leader clustering on fitted RMSD within `radius`, a finite,
     /// nonnegative length.
     ///
-    /// With `weights`, it clusters their samples, visited by descending
-    /// weight, so the heaviest sample of a cluster leads it; geometries that
-    /// are not samples are in no cluster. Without, it clusters every
+    /// With `log_weights`, one optional natural-log weight per geometry, it
+    /// clusters the geometries that have one, visited by descending weight,
+    /// so the heaviest member of a cluster leads it; the other geometries
+    /// are in no cluster. Without, it clusters every
     /// geometry in index order. Ties keep index order.
     ///
     /// Each member joins the cluster whose representative is nearest by
@@ -390,8 +391,8 @@ where
     ///
     /// # Errors
     ///
-    /// - [`ClusteringError::Weights`] when `weights` cover another number of
-    ///   geometries.
+    /// - [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    ///   set.
     /// - [`ClusteringError::Unit`] when `radius` is not a length, and
     ///   [`ClusteringError::InvalidRadius`] when it is negative or not finite.
     /// - [`ClusteringError::DirectedCorrespondence`] when `atoms` is an
@@ -405,10 +406,10 @@ where
         &self,
         radius: Quantity<f64>,
         atoms: impl Into<FitAtoms<'a>>,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
     ) -> Result<Clustering, ClusteringError> {
-        self.cluster_by_radius_with(radius, atoms, weights, options, Run::default())
+        self.cluster_by_radius_with(radius, atoms, log_weights, options, Run::default())
     }
 
     /// [`Self::cluster_by_radius`] under a [`Run`].
@@ -431,11 +432,11 @@ where
         &self,
         radius: Quantity<f64>,
         atoms: impl Into<FitAtoms<'a>>,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
         run: Run<'_>,
     ) -> Result<Clustering, ClusteringError> {
-        Clustered::new(self.len(), weights)?.cluster_by_radius(
+        Clustered::new(self.len(), log_weights)?.cluster_by_radius(
             self,
             radius,
             atoms.into(),
@@ -532,9 +533,8 @@ pub enum ClusteringError {
         /// The representative geometry.
         geometry: usize,
     },
-    /// The weights do not fit, or cannot give what was asked; see the
-    /// cause.
-    Weights(WeightsError),
+    /// The log weights do not fit the set; see the cause.
+    LogWeights(LogWeightError),
     /// Fitting members or validating the fit atoms failed; see the source.
     Alignment(Box<AlignmentError>),
     /// A quantity could not be converted to the required unit; see the source.
@@ -597,7 +597,7 @@ impl fmt::Display for ClusteringError {
                 formatter,
                 "Geometry {geometry} represents cluster {cluster} but is not in it."
             ),
-            Self::Weights(error) => fmt::Display::fmt(error, formatter),
+            Self::LogWeights(error) => fmt::Display::fmt(error, formatter),
             Self::Alignment(_) => formatter.write_str("Cannot fit the members."),
             Self::Unit(_) => formatter.write_str("A clustering quantity has the wrong unit."),
             Self::Cancelled(_) => formatter.write_str("Clustering stopped."),
@@ -612,7 +612,7 @@ impl std::error::Error for ClusteringError {
             Self::Alignment(error) | Self::PairFit { source: error, .. } => Some(error.as_ref()),
             Self::Unit(error) => Some(error.as_ref()),
             Self::Cancelled(cancelled) => Some(cancelled),
-            Self::Weights(error) => std::error::Error::source(error),
+            Self::LogWeights(error) => Some(error),
             Self::Read(error) => std::error::Error::source(error),
             _ => None,
         }
@@ -631,8 +631,8 @@ impl From<UnitError> for ClusteringError {
     }
 }
 
-impl From<WeightsError> for ClusteringError {
-    fn from(error: WeightsError) -> Self {
-        Self::Weights(error)
+impl From<LogWeightError> for ClusteringError {
+    fn from(error: LogWeightError) -> Self {
+        Self::LogWeights(error)
     }
 }

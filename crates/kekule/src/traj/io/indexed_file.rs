@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{
-    geometry_storage, Geometry, GeometryIndex, GeometryStorage, GeometryView, Order, Sampling,
-    StructureSet, StructureSetRead, StructureSetReadError, TimeAxis,
+    geometry_storage, Geometry, GeometryIndex, GeometryStorage, GeometryView, Order, StructureSet,
+    StructureSetRead, StructureSetReadError, TimeAxis,
 };
 use crate::topology::Topology;
 use crate::traj::{
@@ -228,7 +228,7 @@ impl IndexedFileTrajectoryReader {
     /// or scanning the file again.
     ///
     /// The set's order is a time order of the frames' times and steps; weigh
-    /// its frames with [`Weights`](crate::statistics::Weights).
+    /// its frames with log weights, one per frame.
     ///
     /// The set reads the file object the reader opened. The reader's
     /// sequential position does not matter, since the set reads by index.
@@ -269,9 +269,7 @@ impl StructureSet<IndexedFile> {
     /// takes them as new geometries; returns how many there are.
     ///
     /// The new geometries extend the time order with their times and steps,
-    /// and the columns with missing cells; weights of the set cover the new
-    /// geometries with
-    /// [`Weights::extended_to`](crate::statistics::Weights::extended_to).
+    /// and the columns with missing cells.
     /// The pool's readers are kept and read by the new index, which they
     /// share. A set whose clone shares its reader first opens a reader of
     /// its own, as the pool does; it reads the file the clones read, and
@@ -360,10 +358,6 @@ impl StructureSetRead for StructureSet<IndexedFile> {
 
     fn columns(&self) -> Option<&PropertyTable<GeometryIndex>> {
         Some(StructureSet::columns(self))
-    }
-
-    fn sampling(&self) -> Option<&Sampling> {
-        StructureSet::sampling(self)
     }
 
     fn periods(&self) -> &[(PropertyKey, Period)] {

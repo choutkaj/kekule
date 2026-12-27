@@ -1,6 +1,5 @@
 //! Clustering structure sets by radius, hierarchically, and around medoids,
-//! weighted or not, and the populations, free energies, and collapse of the
-//! clusterings.
+//! weighted by log weights or not, and the populations of the clusterings.
 
 use std::f64::consts::E;
 use std::sync::Arc;
@@ -11,11 +10,13 @@ use kekule::alignment::{
 use kekule::clustering::{Clustering, ClusteringError, Cut, Dendrogram, DistanceMatrix, Linkage};
 use kekule::diagnostics::{Countable, IndexOutOfRange};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::statistics::{Weights, WeightsError};
-use kekule::structure::{Geometry, Positions, StructureSet};
+use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::structure::{Geometry, LogWeightError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, UnitError, KELVIN, KILOJOULE_PER_MOLE, NANOMETER};
+use kekule::units::{Quantity, UnitError, KELVIN, NANOMETER};
+
+/// One optional natural-log weight per geometry.
+type Weights = Vec<Option<f64>>;
 
 fn quarter_turn() -> RigidTransform {
     RigidTransform::new(
@@ -65,13 +66,21 @@ fn conformers(
     (set, weights)
 }
 
-/// Given weights of these linear weights.
+/// The log weights of these linear weights.
 fn given(weights: &[f64]) -> Weights {
-    Weights::given(
-        weights.iter().map(|weight| Some(weight.ln())).collect(),
-        None,
-    )
-    .unwrap()
+    weights.iter().map(|weight| Some(weight.ln())).collect()
+}
+
+/// `weights` with every geometry outside `kept` left out.
+fn restricted(weights: &[Option<f64>], kept: &[usize]) -> Weights {
+    (0..weights.len())
+        .map(|geometry| weights[geometry].filter(|_| kept.contains(&geometry)))
+        .collect()
+}
+
+/// The log weights of the geometries at `indices`, in their order.
+fn picked(weights: &[Option<f64>], indices: &[usize]) -> Weights {
+    indices.iter().map(|&index| weights[index]).collect()
 }
 
 /// Asserts that each value is within a few ulps of its expected value.
@@ -87,7 +96,7 @@ fn assert_close(actual: &[f64], expected: &[f64]) {
 
 /// The log populations of `clustering` under `weights`, every cluster
 /// populated.
-fn log_populations(clustering: &Clustering, weights: &Weights) -> Vec<f64> {
+fn log_populations(clustering: &Clustering, weights: &[Option<f64>]) -> Vec<f64> {
     clustering
         .log_populations(weights)
         .unwrap()
@@ -165,7 +174,7 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
         clustering(&[0, 0, 0, 0], &[1])
     );
     // Geometries that are not samples are in no cluster.
-    let some = weights.restricted([0, 2, 3]).unwrap();
+    let some = restricted(&weights, &[0, 2, 3]);
     let partial = set
         .cluster_by_radius(radius(0.5), &atoms, Some(&some), Default::default())
         .unwrap();
@@ -178,12 +187,12 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
         set.cluster_by_radius(
             radius(0.5),
             &atoms,
-            Some(&Weights::equal(3)),
+            Some(&[Some(0.0); 3]),
             Default::default()
         ),
-        Err(ClusteringError::Weights(WeightsError::CoverageMismatch {
-            covered: 3,
+        Err(ClusteringError::LogWeights(LogWeightError::CountMismatch {
             geometries: 4,
+            log_weights: 3,
         }))
     );
 
@@ -200,7 +209,7 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
 fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     let (topology, set, weights) = two_shapes();
     let atoms = AtomSelection::all(Arc::clone(&topology));
-    let weights = Some(&weights);
+    let weights = Some(weights.as_slice());
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
             set.cluster_by_radius(
@@ -290,10 +299,8 @@ fn symmetric_radius_clustering_merges_rotamers() {
         .cluster_by_radius(radius, &symmetric, Some(&weights), Default::default())
         .unwrap();
     assert_eq!(rotamers, clustering(&[0, 0], &[0]));
-    let (representatives, collapsed) = rotamers.collapse(&weights).unwrap();
-    assert_eq!(representatives, [0]);
     // The one cluster holds the whole population.
-    assert_eq!(collapsed.log_weight(0), Some(0.0));
+    assert_eq!(rotamers.log_populations(&weights).unwrap(), [Some(0.0)]);
 }
 
 #[test]
@@ -301,20 +308,17 @@ fn a_heavier_sample_in_no_cluster_leaves_the_cluster_populations_exact() {
     // Geometry 2 outweighs the clustered ones by e^(10^16) and is in no
     // cluster, so the clusters weigh 1 and e among themselves.
     let clustering = Clustering::new(vec![Some(0), Some(1), None], vec![0, 1]).unwrap();
-    let weights = Weights::given(vec![Some(0.0), Some(1.0), Some(1e16)], None).unwrap();
+    let weights = [Some(0.0), Some(1.0), Some(1e16)];
     let expected = [1.0 / (1.0 + E), E / (1.0 + E)];
     let probabilities = log_populations(&clustering, &weights)
         .into_iter()
         .map(f64::exp)
         .collect::<Vec<_>>();
     assert_close(&probabilities, &expected);
-    let (representatives, collapsed) = clustering.collapse(&weights).unwrap();
-    assert_eq!(representatives, [0, 1]);
-    assert_close(&collapsed.probabilities().unwrap(), &expected);
 }
 
 #[test]
-fn collapsing_clusters_keeps_representatives_with_their_populations() {
+fn cluster_populations_sum_their_members_weights() {
     let (_, mut set, weights) = two_shapes();
     let key = PropertyKey::new("source").unwrap();
     set.properties_mut()
@@ -322,21 +326,16 @@ fn collapsing_clusters_keeps_representatives_with_their_populations() {
         .unwrap();
 
     let clusters = clustering(&[0, 0, 1, 1], &[1, 2]);
-    let (representatives, collapsed) = clusters.collapse(&weights).unwrap();
-    assert_eq!(representatives, [1, 2]);
-    // Each log weight is its cluster's log population: the weights 1 + 3 and
-    // 2 + 1 of 7.
-    assert_eq!(collapsed.len(), 2);
+    // Each log population sums the weights 1 + 3 and 2 + 1 of 7.
     assert_close(
-        &[
-            collapsed.log_weight(0).unwrap(),
-            collapsed.log_weight(1).unwrap(),
-        ],
+        &log_populations(&clusters, &weights),
         &[(4.0_f64 / 7.0).ln(), (3.0_f64 / 7.0).ln()],
     );
     // Selecting the representatives keeps their geometries and the set's
     // values.
-    let kept = set.select(representatives.iter().copied()).unwrap();
+    let kept = set
+        .select(clusters.representatives().iter().copied())
+        .unwrap();
     assert!(kept.topology().shares_layout(set.topology()));
     for (cluster, representative) in [(0, 1), (1, 2)] {
         assert_eq!(
@@ -345,77 +344,33 @@ fn collapsing_clusters_keeps_representatives_with_their_populations() {
         );
     }
     assert_eq!(kept.properties().get(&key), Some(&PropertyValue::Int(7)));
-    // Collapsed weights over the kept set give the same cluster shares.
-    assert_close(&collapsed.probabilities().unwrap(), &[4.0 / 7.0, 3.0 / 7.0]);
 
-    // Weights of another set are refused.
+    // Log weights of another set are refused.
     assert_eq!(
-        clusters.log_populations(&Weights::equal(3)),
-        Err(ClusteringError::Weights(WeightsError::CoverageMismatch {
-            covered: 3,
+        clusters.log_populations(&[Some(0.0); 3]),
+        Err(ClusteringError::LogWeights(LogWeightError::CountMismatch {
             geometries: 4,
+            log_weights: 3,
+        }))
+    );
+    assert_eq!(
+        clusters.log_populations(&[Some(0.0), Some(f64::NAN), None, None]),
+        Err(ClusteringError::LogWeights(LogWeightError::NonFinite {
+            geometry: 1
         }))
     );
     // Weights of e^1000, beyond `f64::MAX`, sum without overflow: the first
     // cluster weighs 2 e^1000 against e^999.
-    let huge = Weights::given(vec![Some(1000.0), Some(1000.0), Some(999.0)], None).unwrap();
-    let (_, collapsed) = clustering(&[0, 0, 1], &[0, 2]).collapse(&huge).unwrap();
+    let huge = [Some(1000.0), Some(1000.0), Some(999.0)];
     let total = (2.0 + (-1.0_f64).exp()).ln();
     assert_close(
-        &[
-            collapsed.log_weight(0).unwrap(),
-            collapsed.log_weight(1).unwrap(),
-        ],
+        &log_populations(&clustering(&[0, 0, 1], &[0, 2]), &huge),
         &[2.0_f64.ln() - total, -1.0 - total],
     );
 }
 
 #[test]
-fn cluster_free_energies_are_those_of_their_boltzmann_populations() {
-    let (_, mut set, _) = two_shapes();
-    let energy = PropertyKey::new("energy").unwrap();
-    set.columns_mut()
-        .insert(
-            energy.clone(),
-            PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
-                values: [1.0, 3.0, 7.0, 9.0].map(Some).to_vec(),
-            },
-        )
-        .unwrap();
-    let weights = Weights::boltzmann(&set, &energy, Quantity::new(300.0, KELVIN)).unwrap();
-    let clusters = clustering(&[0, 0, 1, 1], &[1, 2]);
-    // Each cluster's free energy is -RT ln(e^(-a/RT) + e^(-b/RT)), relative
-    // to the lowest.
-    let rt: f64 = 8.314_462_618_153_24e-3 * 300.0;
-    let free = |a: f64, b: f64| -rt * ((-a / rt).exp() + (-b / rt).exp()).ln();
-    let energies = clusters.free_energies(&weights).unwrap();
-    assert_eq!(energies.unit(), KILOJOULE_PER_MOLE);
-    let energies = energies.into_value();
-    assert_eq!(energies[0], Some(0.0));
-    let expected = free(7.0, 9.0) - free(1.0, 3.0);
-    assert!((energies[1].unwrap() - expected).abs() < 1e-12);
-    // The collapsed weights keep the temperature, so the free energies of
-    // the representatives are the clusters'.
-    let (representatives, collapsed) = clusters.collapse(&weights).unwrap();
-    let alone = Clustering::new(vec![Some(0), Some(1)], vec![0, 1]).unwrap();
-    assert_eq!(collapsed.temperature(), weights.temperature());
-    let again = alone.free_energies(&collapsed).unwrap().into_value();
-    assert_eq!(representatives, [1, 2]);
-    assert!((again[1].unwrap() - expected).abs() < 1e-12);
-    // Weights without a temperature have no free energies.
-    assert_eq!(
-        clusters.free_energies(&Weights::equal(4)),
-        Err(ClusteringError::Weights(WeightsError::MissingTemperature))
-    );
-    assert_eq!(
-        ClusteringError::Weights(WeightsError::MissingTemperature).to_string(),
-        "The weights have no temperature."
-    );
-}
-
-#[test]
-fn clusters_rank_cover_and_select_by_population() {
+fn clusters_select_by_geometry_and_cluster() {
     // Clusters of weights 1, 3 + 1, and 2; geometry 4 in none.
     let clusters = Clustering::new(
         vec![Some(0), Some(1), Some(2), Some(1), None],
@@ -428,16 +383,6 @@ fn clusters_rank_cover_and_select_by_population() {
         &log_populations(&clusters, &weights),
         &[1.0 / 7.0, 4.0 / 7.0, 2.0 / 7.0].map(f64::ln),
     );
-    assert_eq!(clusters.ranked_by_population(&weights).unwrap(), [1, 2, 0]);
-    assert_eq!(clusters.covering(&weights, 0.5).unwrap(), [1]);
-    assert_eq!(clusters.covering(&weights, 0.6).unwrap(), [1, 2]);
-    assert_eq!(clusters.covering(&weights, 1.0).unwrap(), [1, 2, 0]);
-    for fraction in [0.0, 1.5, f64::NAN] {
-        assert_eq!(
-            clusters.covering(&weights, fraction),
-            Err(ClusteringError::Weights(WeightsError::InvalidFraction))
-        );
-    }
     assert_eq!(clusters.geometries_of(&[1, 0]).unwrap(), [1, 3, 0]);
     assert_eq!(
         clusters.geometries_of(&[3]),
@@ -447,14 +392,13 @@ fn clusters_rank_cover_and_select_by_population() {
             3
         )))
     );
-    // A cluster without samples has no population and ranks last.
-    let some = weights.restricted([1, 2, 3]).unwrap();
+    // A cluster without weighted members has no population.
+    let some = restricted(&weights, &[1, 2, 3]);
     assert_eq!(
         clusters.log_populations(&some).unwrap()[0],
         None,
         "cluster 0 has no samples"
     );
-    assert_eq!(clusters.ranked_by_population(&some).unwrap(), [1, 2, 0]);
 
     // Selecting renumbers the kept clusters in cluster order; a cluster
     // whose representative is not selected is represented by its first
@@ -477,11 +421,11 @@ fn clusters_rank_cover_and_select_by_population() {
         )))
     );
     // Selected weights and clustering agree with the selected set.
-    let picked = [3, 2, 3];
+    let indices = [3, 2, 3];
     assert_close(
         &log_populations(
-            &clusters.select(picked).unwrap(),
-            &weights.select(picked).unwrap(),
+            &clusters.select(indices).unwrap(),
+            &picked(&weights, &indices),
         ),
         &[2.0 / 4.0, 2.0 / 4.0].map(f64::ln),
     );
@@ -759,8 +703,8 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
             assert_eq!(matrix.get(second, first), Some(fit(first, second)));
         }
     }
-    // With weights, the members are the samples in geometry order.
-    let some = weights.restricted([1, 3]).unwrap();
+    // With weights, the members are the weighted geometries in geometry order.
+    let some = restricted(&weights, &[1, 3]);
     let samples = set
         .pairwise_fitted_rmsd(&atoms, Some(&some), Default::default())
         .unwrap();
@@ -848,8 +792,8 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
             actual: 2,
         })
     );
-    // A matrix over the samples clusters the samples: geometry 2 is none.
-    let some = heavy.restricted([0, 1, 3, 4]).unwrap();
+    // A matrix over the weighted geometries clusters them: geometry 2 is in none.
+    let some = restricted(&heavy, &[0, 1, 3, 4]);
     let partial = set
         .cluster_hierarchical(
             &line_distances(&[0.0, 1.0, 10.0, 11.5]),

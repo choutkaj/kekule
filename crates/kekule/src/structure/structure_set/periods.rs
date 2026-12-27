@@ -109,10 +109,8 @@ impl<S: GeometryStorage> StructureSet<S> {
     /// The period of the column `key`, when its values lie on a circle, such
     /// as a dihedral's from −180° to 180°.
     ///
-    /// A period belongs to its column's key, as the sampling record's names
-    /// do: the column keeps it through the operations that keep columns, and
-    /// a column joined from a frame table takes the table's
-    /// ([`Self::join_frames`]).
+    /// A period belongs to its column's key: the column keeps it through the
+    /// operations that keep columns.
     ///
     /// ```
     /// use kekule::properties::{Period, PropertyColumn, PropertyKey};

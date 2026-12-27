@@ -116,8 +116,9 @@
 //! atoms with a [`crate::alignment::AtomCorrespondence`]; correspondence does
 //! not assert chemical equality.
 //!
-//! [`FrameSuperposer`] superposes streamed frames. Weighted RMSF and contact
-//! occupancy are [`crate::statistics`]; their accumulators observe streamed
+//! [`FrameSuperposer`] superposes streamed frames. Weighted RMSF
+//! ([`crate::alignment::RmsfAccumulator`]) and contact occupancy
+//! ([`crate::interactions::ContactOccupancyAccumulator`]) observe streamed
 //! frames through `buffer.as_structure_view()` with explicit weights: one for
 //! equally weighted equilibrium frames, or each frame's probability under
 //! its weights. Frames read and fitted in parallel can be observed in
@@ -125,7 +126,7 @@
 //! merge the accumulators in range order.
 //!
 //! ```
-//! use kekule::statistics::{RmsfAccumulator, RmsfResult};
+//! use kekule::alignment::{RmsfAccumulator, RmsfResult};
 //! use kekule::topology::AtomSelection;
 //! use kekule::traj::TrajectoryReader;
 //! # fn reduce(reader: &mut impl TrajectoryReader, atoms: &AtomSelection)
@@ -159,18 +160,10 @@
 //! the kernels of [`periodic`] and [`FrameSuperposer`].
 //! [`crate::structure::StructureSet::from_reader`] loads chosen geometries of any
 //! reader, by range, stride, or explicit indices, into memory.
-//!
-//! # Frame tables
-//!
-//! [`frames`] writes, continues, reads, and follows a run's per-step
-//! records, such as energies and bias, in a text file beside the
-//! trajectory, and joins them into a set's columns by step with
-//! [`crate::structure::StructureSet::join_frames`].
 mod processed;
 mod superposer;
 mod trajectory;
 
-pub mod frames;
 pub mod io;
 pub mod periodic;
 

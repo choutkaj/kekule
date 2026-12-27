@@ -4,11 +4,11 @@ use std::fmt;
 
 use crate::properties::{OwnerProperties, Period, PropertyKey};
 
-use super::{GeometryView, OrderPlace, RowView, Sampling, StructureSetRead};
+use super::{GeometryView, OrderPlace, RowView, StructureSetRead};
 
 /// What a borrowed geometry's set records about it: its place in the set's
-/// order, its row of the set's columns, and the set's properties, sampling
-/// record, and column periods.
+/// order, its row of the set's columns, and the set's properties and column
+/// periods.
 ///
 /// [`StructureKind::InSet`](crate::structure::StructureKind::InSet) holds
 /// it. Writers and reductions read it so that this state is written,
@@ -21,19 +21,17 @@ pub struct SetContext<'a> {
     place: Option<OrderPlace>,
     properties: Option<&'a OwnerProperties>,
     row: Option<RowView<'a>>,
-    sampling: Option<&'a Sampling>,
     periods: &'a [(PropertyKey, Period)],
 }
 
 impl<'a> SetContext<'a> {
     /// The context of a geometry at `place` with `row`, in a set without
-    /// properties, a sampling record, or column periods.
+    /// properties or column periods.
     pub(crate) const fn new(place: Option<OrderPlace>, row: Option<RowView<'a>>) -> Self {
         Self {
             place,
             properties: None,
             row,
-            sampling: None,
             periods: &[],
         }
     }
@@ -44,7 +42,6 @@ impl<'a> SetContext<'a> {
             place: view.place(),
             properties: view.reader.properties(),
             row: view.row(),
-            sampling: view.reader.sampling(),
             periods: view.reader.periods(),
         }
     }
@@ -52,11 +49,6 @@ impl<'a> SetContext<'a> {
     /// The properties of the geometry's set, when its reader has them.
     pub(crate) const fn set_properties(self) -> Option<&'a OwnerProperties> {
         self.properties
-    }
-
-    /// The sampling record of the geometry's set, when its reader has one.
-    pub(crate) const fn set_sampling(self) -> Option<&'a Sampling> {
-        self.sampling
     }
 
     /// The periods of the periodic columns of the geometry's set, when its
@@ -79,7 +71,7 @@ impl<'a> SetContext<'a> {
 }
 
 /// Two contexts are equal when they report the same place, whatever set
-/// properties, row, and sampling record they borrow.
+/// properties and row they borrow.
 impl PartialEq for SetContext<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.place == other.place

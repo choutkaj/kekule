@@ -4,7 +4,6 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use kekule::clustering::Clustering;
 use kekule::diagnostics::{DiagnosticKind, Format, Resource};
 use kekule::macromolecular::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
@@ -16,17 +15,16 @@ use kekule::native::{
 };
 use kekule::pdb::PdbWriteOptions;
 use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
-use kekule::statistics::{WeightSource, Weights};
 use kekule::structure::{
-    Forces, Geometry, Order, OrderPlace, Positions, Sampling, Structure, StructureSet,
-    StructureSetDescription, ThermodynamicState, TimeAxis, Velocities,
+    Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet,
+    StructureSetDescription, TimeAxis, Velocities,
 };
 use kekule::topology::{
     AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
 };
 use kekule::units::{
-    Quantity, Unit, ANGSTROM, BAR, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE,
-    NANOMETER, PICOSECOND,
+    Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE, NANOMETER,
+    PICOSECOND,
 };
 use kekule::{mmcif, pdb, smiles};
 
@@ -55,12 +53,6 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
         NativeObject::SourcedStructureSet(value) => {
-            native::write(value.as_ref(), NativeWriteOptions::default())
-        }
-        NativeObject::Weights(value) => {
-            native::write(value.as_ref(), NativeWriteOptions::default())
-        }
-        NativeObject::Clustering(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
         _ => unreachable!("every kind is listed"),
@@ -746,7 +738,7 @@ fn provenance_is_stored_only_when_given() {
         "Cannot interpret the native input. The input holds a structure, not a structure with provenance."
     );
 
-    // Kind 0 is no kind; kinds above 6 are a newer Kekule's.
+    // Kind 0 is no kind; kinds above 4 are a newer Kekule's.
     let mut unknown = interpreted.clone();
     unknown[12] = 0;
     let error = native::read(unknown.as_slice(), NativeReadOptions::default()).unwrap_err();
@@ -755,7 +747,7 @@ fn provenance_is_stored_only_when_given() {
         error.to_string().contains("The object kind 0 is no kind."),
         "{error}"
     );
-    for code in [7, 15, u8::MAX] {
+    for code in [5, 6, 7, 15, u8::MAX] {
         unknown[12] = code;
         let error = native::read(unknown.as_slice(), NativeReadOptions::default()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Unsupported);
@@ -781,7 +773,6 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     }
     assert_eq!(decoded.order(), source.order());
     assert_eq!(decoded.columns(), source.columns());
-    assert_eq!(decoded.sampling(), source.sampling());
 }
 
 /// Asserts that the native header of `bytes` is the current version of
@@ -906,194 +897,6 @@ fn structure_sets_keep_every_order_kind_and_geometry_field() {
         .unwrap();
     let decoded = round_trip(&empty).into_structure_set().unwrap();
     assert_same_structure_set(&decoded, &empty);
-}
-
-/// Log weights bit for bit: of either sign, a negative zero, and the most
-/// negative finite value.
-fn log_weight_bits(weights: &Weights) -> Vec<Option<u64>> {
-    (0..weights.len())
-        .map(|geometry| weights.log_weight(geometry).map(f64::to_bits))
-        .collect()
-}
-
-/// Asserts that `error` is of a record of `found` read as `expected`, with
-/// `message`.
-fn assert_kind_error(
-    error: kekule::diagnostics::FormatError,
-    expected: NativeKind,
-    found: NativeKind,
-    message: &str,
-) {
-    assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
-    assert_eq!(
-        error.format_detail::<kekule::native::NativeReadErrorKind>(),
-        Some(&kekule::native::NativeReadErrorKind::Kind { expected, found })
-    );
-    assert_eq!(error.to_string(), message);
-}
-
-#[test]
-fn weights_keep_their_log_weights_and_source_bit_for_bit() {
-    let log_weights = vec![Some(-1.5), None, Some(-0.0), Some(f64::MIN), Some(2.5)];
-    let isobaric = ThermodynamicState::isothermal_isobaric(
-        Quantity::new(300.0 + f64::EPSILON * 256.0, KELVIN),
-        Quantity::new(1e-300, BAR),
-    )
-    .unwrap();
-    let every = [
-        Weights::equal(4),
-        Weights::equal(0),
-        Weights::given(log_weights.clone(), None).unwrap(),
-        Weights::given(log_weights.clone(), Some(Quantity::new(298.15, KELVIN))).unwrap(),
-        boltzmann(),
-        bias(isobaric),
-    ];
-    for weights in every {
-        let bytes = native::write(&weights, NativeWriteOptions::default()).unwrap();
-        assert_header(&bytes, 5);
-        // Weights store no perception, so either option writes them alike.
-        assert!(
-            native::write(
-                &weights,
-                NativeWriteOptions::default().with_perception(false)
-            )
-            .unwrap()
-                == bytes
-        );
-        let decoded = round_trip(&weights);
-        assert_eq!(decoded.kind(), NativeKind::Weights);
-        let decoded = decoded.into_weights().unwrap();
-        assert_eq!(decoded, weights);
-        assert_eq!(log_weight_bits(&decoded), log_weight_bits(&weights));
-        let temperature_bits =
-            |weights: &Weights| weights.temperature().map(|value| value.value().to_bits());
-        assert_eq!(temperature_bits(&decoded), temperature_bits(&weights));
-        for len in 0..bytes.len() {
-            assert!(native::read(&bytes[..len], NativeReadOptions::default()).is_err());
-        }
-    }
-
-    let weights = Weights::given(log_weights, None).unwrap();
-    let bytes = native::write(&weights, NativeWriteOptions::default()).unwrap();
-
-    // Weights are no other kind, and no other kind is weights.
-    let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default()).unwrap();
-    assert_kind_error(
-        read(&bytes).into_structure_set().unwrap_err(),
-        NativeKind::StructureSet,
-        NativeKind::Weights,
-        "Cannot interpret the native input. The input holds weights, not a structure set.",
-    );
-    assert_kind_error(
-        read(&bytes).into_clustering().unwrap_err(),
-        NativeKind::Clustering,
-        NativeKind::Weights,
-        "Cannot interpret the native input. The input holds weights, not a clustering.",
-    );
-    let set = native::write(&rich_set(), NativeWriteOptions::default()).unwrap();
-    assert_kind_error(
-        read(&set).into_weights().unwrap_err(),
-        NativeKind::Weights,
-        NativeKind::StructureSet,
-        "Cannot interpret the native input. The input holds a structure set, not weights.",
-    );
-
-    // The geometry count, after the header, the chunk tag, and the block
-    // length, is bounded before anything is read for it.
-    let limited = NativeReadOptions::default().with_max_items(4).unwrap();
-    let mut huge = bytes.clone();
-    huge[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
-    for (input, options) in [(&bytes, limited), (&huge, NativeReadOptions::default())] {
-        let error = native::read(input.as_slice(), options).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Limit);
-        assert_eq!(
-            error.limit_exceeded().map(|limit| limit.resource()),
-            Some(Resource::Records)
-        );
-    }
-}
-
-/// Boltzmann weights of three geometries of the rich set.
-fn boltzmann() -> Weights {
-    let mut set = rich_set();
-    let energy = key("energy");
-    set.columns_mut()
-        .insert(
-            energy.clone(),
-            PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
-                values: vec![Some(-12.5), None, Some(-0.0)],
-            },
-        )
-        .unwrap();
-    let weights = Weights::boltzmann(&set, &energy, Quantity::new(310.0, KELVIN)).unwrap();
-    assert!(matches!(
-        weights.source(),
-        WeightSource::Boltzmann { energy: stored, .. } if *stored == energy
-    ));
-    weights
-}
-
-/// Bias weights of the rich set from its bias column, sampled in `state`.
-fn bias(state: ThermodynamicState) -> Weights {
-    let mut set = rich_set();
-    set.set_order(Some(Order::Step(vec![0, 500, 1000])))
-        .unwrap();
-    let sampling = Sampling::new(state).with_bias([key("bias")]).unwrap();
-    set.set_sampling(Some(sampling)).unwrap();
-    let weights = Weights::from_bias(&set).unwrap().into_weights();
-    assert_eq!(weights.source(), &WeightSource::Bias { state });
-    weights
-}
-
-#[test]
-fn clusterings_keep_their_clusters_and_representatives() {
-    let clusterings = [
-        // Two clusters of four geometries, one in none.
-        Clustering::new(vec![Some(1), None, Some(1), Some(0)], vec![3, 2]).unwrap(),
-        // No clusters, and no geometries.
-        Clustering::new(vec![None, None], Vec::new()).unwrap(),
-        Clustering::new(Vec::new(), Vec::new()).unwrap(),
-    ];
-    for clustering in clusterings {
-        let bytes = native::write(&clustering, NativeWriteOptions::default()).unwrap();
-        assert_header(&bytes, 6);
-        let decoded = round_trip(&clustering);
-        assert_eq!(decoded.kind(), NativeKind::Clustering);
-        assert_eq!(decoded.into_clustering().unwrap(), clustering);
-        for len in 0..bytes.len() {
-            assert!(native::read(&bytes[..len], NativeReadOptions::default()).is_err());
-        }
-    }
-
-    let clustering = Clustering::new(vec![Some(1), None, Some(1), Some(0)], vec![3, 2]).unwrap();
-    let decoded = round_trip(&clustering).into_clustering().unwrap();
-    assert_eq!(decoded.cluster_of(0), Some(1));
-    assert_eq!(decoded.cluster_of(1), None);
-    assert_eq!(decoded.members(1).collect::<Vec<_>>(), [0, 2]);
-    assert_eq!(decoded.representatives(), [3, 2]);
-
-    let bytes = native::write(&clustering, NativeWriteOptions::default()).unwrap();
-    let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default()).unwrap();
-    assert_kind_error(
-        read(&bytes).into_weights().unwrap_err(),
-        NativeKind::Weights,
-        NativeKind::Clustering,
-        "Cannot interpret the native input. The input holds a clustering, not weights.",
-    );
-
-    // Both counts are bounded before anything is read for them.
-    let limited = NativeReadOptions::default().with_max_items(3).unwrap();
-    let mut huge = bytes.clone();
-    huge[25..29].copy_from_slice(&u32::MAX.to_le_bytes());
-    for (input, options) in [(&bytes, limited), (&huge, NativeReadOptions::default())] {
-        let error = native::read(input.as_slice(), options).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Limit);
-        assert_eq!(
-            error.limit_exceeded().map(|limit| limit.resource()),
-            Some(Resource::Records)
-        );
-    }
 }
 
 #[test]
@@ -1286,46 +1089,6 @@ fn stored_column_periods_are_checked() {
         source.as_deref(),
         Some("The column \"n\" holds no real numbers of the period's dimension.")
     );
-}
-
-#[test]
-fn sets_and_descriptions_keep_their_sampling_record() {
-    let mut set = rich_set();
-    set.set_order(Some(Order::Step(vec![0, 500, 1000])))
-        .unwrap();
-    let state = ThermodynamicState::isothermal_isobaric(
-        Quantity::new(300.0 + f64::EPSILON * 256.0, KELVIN),
-        Quantity::new(1e-300, BAR),
-    )
-    .unwrap();
-    let sampling = Sampling::new(state)
-        .with_from_step(u64::MAX)
-        .with_method("GaMD dual boost")
-        .with_potential_energy(key("potential_energy"))
-        .unwrap()
-        .with_bias([key("bias"), key("bias.dihedral")])
-        .unwrap();
-    set.set_sampling(Some(sampling.clone())).unwrap();
-    let decoded = round_trip_set(&set);
-    let state = decoded.sampling().unwrap().state();
-    assert_eq!(
-        state.temperature().value().to_bits(),
-        sampling.state().temperature().value().to_bits()
-    );
-    assert_eq!(
-        state.pressure().map(|pressure| pressure.value().to_bits()),
-        Some(1e-300_f64.to_bits())
-    );
-
-    let description = round_trip(&StructureSetDescription::of(&set))
-        .into_structure_set_description()
-        .unwrap();
-    assert_eq!(description.sampling(), Some(&sampling));
-
-    // A canonical record without optional fields.
-    let canonical = ThermodynamicState::canonical(Quantity::new(310.0, KELVIN)).unwrap();
-    set.set_sampling(Some(Sampling::new(canonical))).unwrap();
-    round_trip_set(&set);
 }
 
 #[test]

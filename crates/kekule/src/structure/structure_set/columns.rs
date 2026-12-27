@@ -7,9 +7,7 @@ use crate::properties::{
     LiveRows, OwnerProperties, PropertyColumn, PropertyError, PropertyKey, PropertyTable,
     PropertyTableMut, PropertyValue, PropertyValueRef,
 };
-use crate::structure::sampling::is_energy;
-use crate::structure::Sampling;
-use crate::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_TIME_UNIT, DIMENSIONLESS};
+use crate::units::{Quantity, CANONICAL_TIME_UNIT, DIMENSIONLESS};
 
 use super::{GeometryStorage, Order, Periods, SetRequirement, StructureSet, StructureSetError};
 
@@ -176,11 +174,6 @@ pub enum ColumnRef {
 /// transactional, as [`PropertyTableMut`]'s: on error the columns are
 /// unchanged. A failure of the table's own checks is
 /// [`StructureSetError::Column`].
-/// A column the set's [`Sampling`] record names stays a real column of
-/// energies: an edit that would put other values in it fails with
-/// [`StructureSetError::SamplingColumn`], and removing it fails with
-/// [`StructureSetError::ColumnInUse`]. Clearing all its cells is allowed; the
-/// column is then absent, which the record reads as missing values.
 ///
 /// A column with a period ([`StructureSet::period`]) stays a real column of
 /// the period's dimension: an edit that would put other values in it fails
@@ -189,7 +182,6 @@ pub enum ColumnRef {
 #[derive(Debug)]
 pub struct SetColumnsMut<'a> {
     table: PropertyTableMut<'a, GeometryIndex>,
-    sampling: Option<&'a Sampling>,
     periods: &'a Periods,
 }
 
@@ -207,8 +199,6 @@ impl SetColumnsMut<'_> {
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::SamplingColumn`] for values other than real
-    /// energies in a column the sampling record names,
     /// [`StructureSetError::PeriodColumn`] for values other than real numbers
     /// of the period's dimension in a column with a period, and
     /// [`StructureSetError::Column`] with the errors of
@@ -218,48 +208,18 @@ impl SetColumnsMut<'_> {
         key: PropertyKey,
         column: PropertyColumn,
     ) -> Result<Option<PropertyColumn>, StructureSetError> {
-        if let Some(sampling) = self.sampling {
-            let energies = matches!(column, PropertyColumn::Real { unit, .. } if is_energy(unit));
-            if !energies && !column.is_all_missing() && sampling.names(&key) {
-                return Err(StructureSetError::SamplingColumn { key });
-            }
-        }
         self.periods.check_insert(&key, &column)?;
         Ok(self.table.insert(key, column)?)
     }
 
     /// Removes and returns the column under `key`, if present.
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::ColumnInUse`] for a present column the sampling
-    /// record names.
-    pub fn remove(
-        &mut self,
-        key: &PropertyKey,
-    ) -> Result<Option<PropertyColumn>, StructureSetError> {
-        if self.table.get(key).is_some()
-            && self.sampling.is_some_and(|sampling| sampling.names(key))
-        {
-            return Err(StructureSetError::ColumnInUse { key: key.clone() });
-        }
-        Ok(self.table.remove(key))
+    pub fn remove(&mut self, key: &PropertyKey) -> Option<PropertyColumn> {
+        self.table.remove(key)
     }
 
     /// Removes every column.
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::ColumnInUse`] when a column the sampling record
-    /// names is present.
-    pub fn clear(&mut self) -> Result<(), StructureSetError> {
-        if let Some(sampling) = self.sampling {
-            if let Some(key) = sampling.columns().find(|key| self.table.get(key).is_some()) {
-                return Err(StructureSetError::ColumnInUse { key: key.clone() });
-            }
-        }
+    pub fn clear(&mut self) {
         self.table.clear();
-        Ok(())
     }
 
     /// Sets or clears the cell of one geometry, as
@@ -267,8 +227,6 @@ impl SetColumnsMut<'_> {
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::SamplingColumn`] for a value other than a real
-    /// energy in a column the sampling record names,
     /// [`StructureSetError::PeriodColumn`] for a value other than a real
     /// number of the period's dimension in a column with a period, and
     /// [`StructureSetError::Column`] with the errors of
@@ -279,9 +237,6 @@ impl SetColumnsMut<'_> {
         geometry: GeometryIndex,
         value: Option<PropertyValue>,
     ) -> Result<(), StructureSetError> {
-        if let Some(sampling) = self.sampling {
-            sampling.check_value(&key, value.as_ref())?;
-        }
         self.periods.check_value(&key, value.as_ref())?;
         Ok(self.table.set_value(key, geometry, value)?)
     }
@@ -314,9 +269,6 @@ impl SetColumnsMut<'_> {
     ) -> Result<(), StructureSetError> {
         let values = values.into_iter().collect::<Vec<_>>();
         for (_, value) in &values {
-            if let Some(sampling) = self.sampling {
-                sampling.check_value(&key, value.as_ref())?;
-            }
             self.periods.check_value(&key, value.as_ref())?;
         }
         Ok(self.table.set_values(key, values)?)
@@ -357,7 +309,6 @@ impl<S: GeometryStorage> StructureSet<S> {
     pub fn columns_mut(&mut self) -> SetColumnsMut<'_> {
         SetColumnsMut {
             table: PropertyTableMut::new(&mut self.columns, LiveRows::All, None),
-            sampling: self.sampling.as_ref(),
             periods: &self.periods,
         }
     }
@@ -379,9 +330,7 @@ impl<S: GeometryStorage> StructureSet<S> {
     /// asked for: `TimeOrder` or `Times` for [`ColumnRef::Time`], `Steps` for
     /// [`ColumnRef::Step`], and `CoordinateOrder` for
     /// [`ColumnRef::Coordinate`]; [`StructureSetError::MissingColumn`] for a
-    /// key the set has no column of and its sampling record does not name (a
-    /// named column without values reads as missing energies, in kJ/mol);
-    /// and
+    /// key the set has no column of; and
     /// [`StructureSetError::NonNumericColumn`] for a boolean or string column.
     pub fn column_values(
         &self,
@@ -415,13 +364,6 @@ impl<S: GeometryStorage> StructureSet<S> {
                 ))
             }
             ColumnRef::Key(key) => match self.columns.get(key) {
-                None if self
-                    .sampling
-                    .as_ref()
-                    .is_some_and(|sampling| sampling.names(key)) =>
-                {
-                    Ok(Quantity::new(vec![None; self.len()], CANONICAL_ENERGY_UNIT))
-                }
                 None => Err(StructureSetError::MissingColumn { key: key.clone() }),
                 Some(PropertyColumn::Real { unit, values }) => {
                     Ok(Quantity::new(values.clone(), *unit))

@@ -29,8 +29,6 @@ pub enum SetRequirement {
     Cell,
     /// Every geometry held in memory.
     InMemory,
-    /// A sampling record ([`Sampling`](crate::structure::Sampling)).
-    Sampling,
 }
 
 impl fmt::Display for SetRequirement {
@@ -43,7 +41,6 @@ impl fmt::Display for SetRequirement {
             Self::CoordinateOrder => "needs a coordinate order",
             Self::Cell => "needs a periodic cell on every geometry",
             Self::InMemory => "needs its geometries in memory",
-            Self::Sampling => "needs a sampling record",
         })
     }
 }
@@ -114,11 +111,6 @@ pub enum StructureSetError {
         /// The index of the out-of-order geometry.
         geometry: usize,
     },
-    /// A temperature is not finite and positive.
-    InvalidTemperature,
-    /// A pressure is not finite and positive
-    /// ([`ThermodynamicState::isothermal_isobaric`](crate::structure::ThermodynamicState::isothermal_isobaric)).
-    InvalidPressure,
     /// A structure set description covers more geometries than it is
     /// extended to
     /// ([`StructureSetDescription::extended_to`](crate::structure::StructureSetDescription::extended_to)).
@@ -157,32 +149,6 @@ pub enum StructureSetError {
     /// as a column of another length or a value of another type; see the
     /// source.
     Column(Box<PropertyError>),
-    /// A column the set's [`Sampling`](crate::structure::Sampling) record
-    /// names holds something other than real energies, or would after the
-    /// edit ([`StructureSet::set_sampling`](super::StructureSet::set_sampling),
-    /// [`SetColumnsMut`](super::SetColumnsMut)).
-    SamplingColumn {
-        /// The column's key.
-        key: PropertyKey,
-    },
-    /// A sampling record names a column twice
-    /// ([`Sampling::with_bias`](crate::structure::Sampling::with_bias)).
-    RepeatedSamplingColumn {
-        /// The column's key.
-        key: PropertyKey,
-    },
-    /// A column the set's sampling record names cannot be removed
-    /// ([`SetColumnsMut::remove`](super::SetColumnsMut::remove),
-    /// [`SetColumnsMut::clear`](super::SetColumnsMut::clear)). Clear the
-    /// record with [`StructureSet::set_sampling`](super::StructureSet::set_sampling)
-    /// first.
-    ColumnInUse {
-        /// The column's key.
-        key: PropertyKey,
-    },
-    /// The set already has another sampling record
-    /// ([`StructureSet::join_frames`](super::StructureSet::join_frames)).
-    SamplingMismatch,
     /// A column with a period would hold other values than real numbers of
     /// the period's dimension
     /// ([`StructureSet::set_period`](super::StructureSet::set_period),
@@ -248,10 +214,6 @@ impl fmt::Display for StructureSetError {
                 formatter,
                 "Geometry {geometry} is earlier than the geometry before it."
             ),
-            Self::InvalidTemperature => {
-                formatter.write_str("The temperature is not finite and positive.")
-            }
-            Self::InvalidPressure => formatter.write_str("The pressure is not finite and positive."),
             Self::CoverageMismatch { covered, geometries } => write!(
                 formatter,
                 "The description covers {}, but the structure set has {geometries}.",
@@ -269,20 +231,6 @@ impl fmt::Display for StructureSetError {
             ),
             Self::Column(_) => {
                 formatter.write_str("Cannot change the columns of the structure set.")
-            }
-            Self::SamplingColumn { key } => {
-                write!(formatter, "The column \"{key}\" holds no energies.")
-            }
-            Self::RepeatedSamplingColumn { key } => write!(
-                formatter,
-                "The sampling record names the column \"{key}\" twice."
-            ),
-            Self::ColumnInUse { key } => write!(
-                formatter,
-                "The sampling record names the column \"{key}\". Remove the record first."
-            ),
-            Self::SamplingMismatch => {
-                formatter.write_str("The structure set has another sampling record.")
             }
             Self::PeriodColumn { key } => write!(
                 formatter,

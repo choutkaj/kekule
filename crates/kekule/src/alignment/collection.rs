@@ -587,8 +587,7 @@ where
     /// [`geometry_rmsd`] over all its geometries, so a set read from a file
     /// reads one geometry at a time; [`geometry_rmsd_with`] runs it under a
     /// [`Run`]. Values are in [`CANONICAL_LENGTH_UNIT`], one per geometry in
-    /// set order: plot them against the order's values, or weight the samples
-    /// by [`Weights::probabilities`](crate::statistics::Weights::probabilities).
+    /// set order: plot them against the order's values, or weigh them.
     /// `options` selects the pair weights and the periodic policy.
     ///
     /// # Errors

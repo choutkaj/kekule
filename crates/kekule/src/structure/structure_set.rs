@@ -7,9 +7,7 @@ use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::topology::{AtomSelection, Topology, TopologyPerceptionError, TopologyPropertiesMut};
 
 use super::subset_rows;
-use super::{
-    DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Sampling, Structure,
-};
+use super::{DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Structure};
 
 mod columns;
 mod context;
@@ -52,8 +50,8 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// [`Self::into_geometries`]) carries its row's cells as owner values again.
 /// An order is recorded by the
 /// source, so it belongs to the set; weights of the geometries are inferred
-/// by an analysis, so they are a value beside the set
-/// ([`Weights`](crate::statistics::Weights)). Operations
+/// by an analysis, so they are values beside the set: the log weights a
+/// reduction or clustering takes. Operations
 /// ask for what they need and fail with [`StructureSetError::Missing`]
 /// naming it ([`SetRequirement`]).
 ///
@@ -112,7 +110,6 @@ pub struct StructureSet<S = InMemory> {
     storage: S,
     order: Option<Order>,
     columns: PropertyTable<GeometryIndex>,
-    sampling: Option<Sampling>,
     periods: Periods,
 }
 
@@ -127,7 +124,6 @@ impl<S: GeometryStorage> StructureSet<S> {
             storage,
             order,
             columns,
-            sampling: None,
             periods: Periods::default(),
         }
     }
@@ -239,84 +235,17 @@ impl<S: GeometryStorage> StructureSet<S> {
         &self.topology
     }
 
-    /// Takes `columns`, one row per geometry, which keep the sampling record's
-    /// columns real energies and the periodic columns real numbers of their
-    /// periods' dimensions.
+    /// Takes `columns`, one row per geometry, which keep the periodic columns
+    /// real numbers of their periods' dimensions.
     pub(crate) fn set_columns(&mut self, columns: PropertyTable<GeometryIndex>) {
         debug_assert_eq!(columns.len(), self.len());
-        debug_assert!(self
-            .sampling
-            .as_ref()
-            .is_none_or(|sampling| sampling.check_columns(&columns).is_ok()));
         debug_assert!(self.periods.check_columns(&columns).is_ok());
         self.columns = columns;
-    }
-
-    /// Takes `columns` and `periods` together, which keep the sampling
-    /// record's columns real energies and the periodic columns real numbers
-    /// of their periods' dimensions.
-    pub(crate) fn set_columns_and_periods(
-        &mut self,
-        columns: PropertyTable<GeometryIndex>,
-        periods: Periods,
-    ) {
-        debug_assert!(periods.check_columns(&columns).is_ok());
-        self.periods = periods;
-        self.set_columns(columns);
     }
 
     /// The periods of the periodic columns.
     pub(crate) const fn periods_record(&self) -> &Periods {
         &self.periods
-    }
-
-    /// The sampling record: the state the geometries sample, from which step,
-    /// and which columns hold their potential energy and bias. `None` when
-    /// nothing records it.
-    ///
-    /// The record belongs to the set, as the columns do: selecting, loading
-    /// through a reader, an atom subset, a [`Processed`](crate::traj::Processed)
-    /// reader, and refreshing a growing file keep it.
-    pub fn sampling(&self) -> Option<&Sampling> {
-        self.sampling.as_ref()
-    }
-
-    /// Replaces or clears the sampling record. Failure changes nothing.
-    ///
-    /// A column the record names must be a real column of energies, or
-    /// absent: a column without values, which reads as missing energies.
-    ///
-    /// ```
-    /// use kekule::properties::{PropertyColumn, PropertyKey};
-    /// use kekule::structure::{Geometry, Positions, Sampling, StructureSet, ThermodynamicState};
-    /// use kekule::units::{Quantity, KELVIN, KILOJOULE_PER_MOLE};
-    ///
-    /// let topology = kekule::smiles::to_topology("O")?;
-    /// let geometry = || Geometry::new(Positions::zeros(topology.atom_count()));
-    /// let mut set = StructureSet::from_geometries(topology.clone(), [geometry(), geometry()])?;
-    /// let bias = PropertyKey::new("bias")?;
-    /// set.columns_mut().insert(
-    ///     bias.clone(),
-    ///     PropertyColumn::Real { unit: KILOJOULE_PER_MOLE, values: vec![Some(1.5), Some(0.25)] },
-    /// )?;
-    /// let state = ThermodynamicState::canonical(Quantity::new(300.0, KELVIN))?;
-    /// set.set_sampling(Some(Sampling::new(state).with_bias([bias.clone()])?))?;
-    /// assert_eq!(set.sampling().unwrap().bias(), [bias.clone()]);
-    /// // The record's columns stay.
-    /// assert!(set.columns_mut().remove(&bias).is_err());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::SamplingColumn`] for a named column that holds
-    /// other values than real energies.
-    pub fn set_sampling(&mut self, sampling: Option<Sampling>) -> Result<(), StructureSetError> {
-        if let Some(sampling) = &sampling {
-            sampling.check_columns(&self.columns)?;
-        }
-        self.sampling = sampling;
-        Ok(())
     }
 
     /// Takes `order`, checked against the geometries, after the storage
@@ -340,8 +269,7 @@ impl StructureSet {
     /// requested order: a faithful copy. Each picked geometry is kept whole,
     /// with its velocities, forces, occupancies, and B-factors; the set
     /// keeps the reader's order values and column rows for the picked
-    /// geometries, and the reader's set properties and sampling record, when
-    /// it has them. A geometry's own owner values, such as a trajectory
+    /// geometries, and the reader's set properties, when it has them. A geometry's own owner values, such as a trajectory
     /// codec's per-frame values, move into its row as [`Self::push`] moves
     /// them.
     ///
@@ -480,7 +408,6 @@ impl StructureSet {
             set.properties_mut().clone_from(properties);
         }
         set.columns = columns;
-        set.sampling = reader.sampling().cloned();
         // A reader keeps its periodic columns real numbers of the periods'
         // dimensions; one that does not fails at a geometry with a value.
         if let Err(StructureSetError::PeriodColumn { key }) = periods.check_columns(&set.columns) {
@@ -724,7 +651,7 @@ impl StructureSet {
     /// Copies geometries in the requested order, sharing the topology and each
     /// geometry's state. Ranges and strides can be written as
     /// `(start..end).step_by(stride)`; duplicates and reordering are
-    /// allowed. Set properties and the sampling record are kept.
+    /// allowed. Set properties are kept.
     ///
     /// Each geometry keeps its order value, which then need not increase,
     /// and its column row.
@@ -743,8 +670,8 @@ impl StructureSet {
     }
 
     /// Publishes one induced topology subset and projects every geometry onto
-    /// it. Set properties are dropped; the order, the columns, and the
-    /// sampling record still describe the geometries and are kept.
+    /// it. Set properties are dropped; the order and the columns still
+    /// describe the geometries and are kept.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
         let subset = Topology::subset(self.topology.clone(), selection)?;
         let (atoms, bonds) = subset_rows(&subset);
@@ -764,7 +691,6 @@ impl StructureSet {
             storage: InMemory::new(geometries),
             order: self.order.clone(),
             columns: self.columns.clone(),
-            sampling: self.sampling.clone(),
             periods: self.periods.clone(),
         })
     }
@@ -779,7 +705,7 @@ impl StructureSet {
     }
 
     /// Consumes the set, returning its geometries in order and dropping the
-    /// topology, the order, the sampling record, and the set properties.
+    /// topology, the order, and the set properties.
     /// Each geometry carries its row's cells as owner values.
     pub fn into_geometries(self) -> Vec<Geometry> {
         let columns = self.columns;
@@ -830,7 +756,6 @@ impl StructureSet {
                 .columns
                 .select_rows(indices)
                 .expect("the indices are checked"),
-            sampling: self.sampling.clone(),
             periods: self.periods.clone(),
         }
     }
@@ -938,10 +863,6 @@ impl StructureSetRead for StructureSet {
 
     fn columns(&self) -> Option<&PropertyTable<GeometryIndex>> {
         Some(&self.columns)
-    }
-
-    fn sampling(&self) -> Option<&Sampling> {
-        self.sampling.as_ref()
     }
 
     fn periods(&self) -> &[(PropertyKey, Period)] {

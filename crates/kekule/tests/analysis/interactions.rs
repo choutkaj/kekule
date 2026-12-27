@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use kekule::interactions::{
     find_interactions_between, find_interactions_within, Interaction, InteractionCriteria,
-    InteractionEnd, InteractionFeatures, InteractionKind, InteractionRole, InteractionSide,
+    InteractionEnd, InteractionError, InteractionFeatures, InteractionKind, InteractionRole,
+    InteractionSide,
 };
-use kekule::structure::Structure;
+use kekule::structure::{ObservationError, Structure};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{ANGSTROM, DEGREE};
 
@@ -469,4 +470,13 @@ fn split_structures_give_the_same_interactions() {
     actual.sort_by(order);
     assert!(expected.len() > 10, "{}", expected.len());
     assert_eq!(expected, actual);
+}
+
+#[test]
+fn occupancy_errors_display_as_their_observation_error() {
+    let error = InteractionError::Observation(ObservationError::InvalidWeight { index: 2 });
+    assert_eq!(
+        error.to_string(),
+        ObservationError::InvalidWeight { index: 2 }.to_string()
+    );
 }

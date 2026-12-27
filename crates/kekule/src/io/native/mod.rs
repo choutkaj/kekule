@@ -1,6 +1,5 @@
 //! Kekule's native binary serialization: exact, versioned persistence of one
-//! molecule, topology, structure, structure set, weights, or clustering, and
-//! of a structure or structure set with its source's provenance.
+//! molecule, topology, structure, or structure set, and of a structure or structure set with its source's provenance.
 //!
 //! The byte layout is specified in `docs/native-format.md`; the encoder and
 //! decoder here implement that specification and nothing else.
@@ -13,14 +12,12 @@ mod error;
 mod inspect;
 mod restore;
 
-use crate::clustering::Clustering;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
 use crate::io::{
     SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
     StructureSetInterpretation,
 };
 use crate::molecule::Molecule;
-use crate::statistics::Weights;
 use crate::structure::{Structure, StructureSet, StructureSetDescription};
 use crate::topology::Topology;
 
@@ -73,8 +70,6 @@ impl NativeKind {
             Self::Topology => 2,
             Self::Structure | Self::SourcedStructure => 3,
             Self::StructureSet | Self::SourcedStructureSet => 4,
-            Self::Weights => 5,
-            Self::Clustering => 6,
         }
     }
 
@@ -86,30 +81,24 @@ impl NativeKind {
             2 => Self::Topology,
             3 => Self::Structure,
             4 => Self::StructureSet,
-            5 => Self::Weights,
-            6 => Self::Clustering,
             _ => return None,
         })
     }
 
     /// The largest header code a reader knows.
-    pub(super) const NEWEST_CODE: u8 = 6;
+    pub(super) const NEWEST_CODE: u8 = 4;
 
-    /// The kind as a noun phrase, with an indefinite article where it takes
-    /// one, such as "a structure with provenance" or "weights".
+    /// The kind as a noun phrase with an indefinite article, such as "a
+    /// structure with provenance".
     fn with_article(self) -> String {
-        match self {
-            Self::Weights => self.to_string(),
-            _ => format!("a {self}"),
-        }
+        format!("a {self}")
     }
 }
 
 /// The object a native writer encodes, borrowed from its owner.
 ///
 /// Converts from a borrowed [`Molecule`], [`Topology`], [`Structure`],
-/// [`StructureSet`], [`StructureSetDescription`], [`Weights`],
-/// [`Clustering`], [`SourcedStructure`], [`SourcedStructureSet`],
+/// [`StructureSet`], [`StructureSetDescription`], [`SourcedStructure`], [`SourcedStructureSet`],
 /// [`StructureInterpretation`], or [`StructureSetInterpretation`]. The report
 /// of an interpretation is not stored.
 /// [`Self::sourced_structure`] and [`Self::sourced_structure_set`]
@@ -128,8 +117,6 @@ pub(super) enum NativeContent<'a> {
     StructureSet(&'a StructureSet),
     SourcedStructureSet(&'a StructureSet, &'a [StructureProvenance]),
     StructureSetDescription(&'a StructureSetDescription),
-    Weights(&'a Weights),
-    Clustering(&'a Clustering),
 }
 
 impl<'a> NativeSource<'a> {
@@ -171,8 +158,6 @@ impl<'a> NativeSource<'a> {
                 NativeKind::StructureSet
             }
             NativeContent::SourcedStructureSet(..) => NativeKind::SourcedStructureSet,
-            NativeContent::Weights(_) => NativeKind::Weights,
-            NativeContent::Clustering(_) => NativeKind::Clustering,
         }
     }
 }
@@ -194,9 +179,7 @@ native_source_from!(
     Topology,
     Structure,
     StructureSet,
-    StructureSetDescription,
-    Weights,
-    Clustering
+    StructureSetDescription
 );
 
 /// Stores the structure and its provenance; the report of its interpretation
@@ -249,10 +232,6 @@ pub enum NativeObject {
     /// A structure set record that stores the number of its geometries, not the
     /// geometries: its topology, properties, and order.
     StructureSetDescription(Box<StructureSetDescription>),
-    /// The weights of a structure set's geometries.
-    Weights(Box<Weights>),
-    /// A clustering of a structure set's geometries.
-    Clustering(Box<Clustering>),
 }
 
 impl NativeObject {
@@ -265,8 +244,6 @@ impl NativeObject {
             Self::SourcedStructure(_) => NativeKind::SourcedStructure,
             Self::StructureSet(_) | Self::StructureSetDescription(_) => NativeKind::StructureSet,
             Self::SourcedStructureSet(_) => NativeKind::SourcedStructureSet,
-            Self::Weights(_) => NativeKind::Weights,
-            Self::Clustering(_) => NativeKind::Clustering,
         }
     }
 
@@ -354,32 +331,6 @@ impl NativeObject {
             Self::SourcedStructureSet(value) => Ok(value.into_structure_set()),
             Self::StructureSetDescription(description) => Err(external_geometries(&description)),
             other => Err(other.kind_error(NativeKind::StructureSet)),
-        }
-    }
-
-    /// The decoded weights.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
-    pub fn into_weights(self) -> Result<Weights, FormatError> {
-        match self {
-            Self::Weights(weights) => Ok(*weights),
-            other => Err(other.kind_error(NativeKind::Weights)),
-        }
-    }
-
-    /// The decoded clustering.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
-    pub fn into_clustering(self) -> Result<Clustering, FormatError> {
-        match self {
-            Self::Clustering(clustering) => Ok(*clustering),
-            other => Err(other.kind_error(NativeKind::Clustering)),
         }
     }
 
@@ -584,8 +535,7 @@ impl NativeReadOptions {
     );
     native_limit!(
         /// Maximum geometries of a structure set, including geometries a
-        /// record stores only the number of, and geometries of weights or a
-        /// clustering. Also the maximum clusters of a clustering.
+        /// record stores only the number of.
         ///
         /// It also bounds every other stored list that atoms or bonds do not
         /// bound: property columns and owner values, hierarchy chains and

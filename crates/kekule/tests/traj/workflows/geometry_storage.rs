@@ -14,12 +14,10 @@ use std::thread;
 
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::native::{self, NativeReadOptions, NativeWriteOptions};
 use kekule::properties::{PropertyColumn, PropertyKey};
-use kekule::statistics::Weights;
 use kekule::structure::{
-    ColumnRef, Geometry, GeometryIndex, Order, Positions, StructureSet, StructureSetDescription,
-    StructureSetRead, StructureSetReadError,
+    ColumnRef, Geometry, GeometryIndex, LogWeightError, ObservationError, Order, Positions,
+    StructureSet, StructureSetDescription, StructureSetRead, StructureSetReadError,
 };
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::dcd::{DcdEndian, DcdWriteOptions};
@@ -228,8 +226,8 @@ fn loading_gives_the_set_in_memory_with_its_order() {
         assert_eq!(described.order(), set.order());
     }
 
-    // Listed geometries keep their order values, and weights of the file
-    // select alike, as selecting them in memory does.
+    // Listed geometries keep their order values, as selecting them in memory
+    // does.
     let topology = linear_carbon_topology(12);
     let directory = Directory::new();
     let path = directory.0.join("run.xtc");
@@ -238,25 +236,11 @@ fn loading_gives_the_set_in_memory_with_its_order() {
     let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
         .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
-    let kept = (0..set.len())
-        .filter(|index| index % 3 != 1)
-        .collect::<Vec<_>>();
-    let mut log_weights = vec![None; set.len()];
-    for (position, geometry) in kept.iter().enumerate() {
-        log_weights[*geometry] = Some((1.0 + position as f64).ln());
-    }
-    let weights = Weights::given(log_weights, None).unwrap();
     let memory = StructureSet::from_reader(&set, 0..set.len()).unwrap();
     let listed = [4, 1, 0, 4];
     let loaded = StructureSet::from_reader(&set, listed).unwrap();
     let selected = memory.select(listed).unwrap();
     assert_eq!(loaded.order(), selected.order());
-    // Of the listed geometries, only geometry 0 is a sample (kept: 0, 2, 3,
-    // 5, 6), the third listed, with log weight ln 1; geometries 4 and 1 are
-    // not.
-    let listed_weights = weights.select(listed).unwrap();
-    assert_eq!(listed_weights.samples().collect::<Vec<_>>(), [2]);
-    assert_eq!(listed_weights.log_weight(2), Some(0.0));
     for (position, index) in listed.into_iter().enumerate() {
         assert_eq!(
             loaded.get(position).unwrap().payload(),
@@ -299,7 +283,7 @@ fn reads_from_many_threads_at_once_equal_sequential_reads() {
 }
 
 #[test]
-fn refresh_takes_appended_frames_and_weights_extend_over_them() {
+fn refresh_takes_appended_frames() {
     let topology = linear_carbon_topology(12);
     let all = chain(&topology, 8);
     let frames = frames_of(&all);
@@ -314,7 +298,6 @@ fn refresh_takes_appended_frames_and_weights_extend_over_them() {
         .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
     assert_eq!(set.len(), 3);
-    let weights = Weights::equal(set.len());
     assert_eq!(set.refresh().unwrap(), 0);
     let before = (0..3)
         .map(|index| set.read(index).unwrap())
@@ -348,9 +331,6 @@ fn refresh_takes_appended_frames_and_weights_extend_over_them() {
     for (index, geometry) in before.iter().enumerate() {
         assert_eq!(&set.read(index).unwrap(), geometry);
     }
-    // Weights of every geometry, extended, cover the geometries they covered.
-    let extended = weights.extended_to(set.len()).unwrap();
-    assert_eq!(extended.samples().collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(set.storage().frame_index().frame_count(), frames.len());
     assert_eq!(
         open_indexed_trajectory(&path, topology, Default::default())
@@ -1300,24 +1280,19 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
     }
 }
 
-/// Weights of three geometries a host saved, with a temperature.
-fn saved_weights() -> Weights {
-    use kekule::units::KELVIN;
-    Weights::given(
-        vec![
-            Some(0.1_f64.ln()),
-            Some(0.7_f64.ln()),
-            Some((1.0_f64 / 3.0).ln()),
-        ],
-        Some(Quantity::new(298.15, KELVIN)),
-    )
-    .unwrap()
+/// Log weights of three geometries a host saved.
+fn saved_log_weights() -> Vec<Option<f64>> {
+    vec![
+        Some(0.1_f64.ln()),
+        Some(0.7_f64.ln()),
+        Some((1.0_f64 / 3.0).ln()),
+    ]
 }
 
-/// Saved weights and the description of three geometries bind to the file
-/// grown to five as those of its first three.
+/// Saved log weights and the description of three geometries bind to the
+/// file grown to five as those of its first three.
 #[test]
-fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
+fn saved_log_weights_bind_to_a_grown_file_as_its_first_geometries() {
     let topology = linear_carbon_topology(12);
     let all = chain(&topology, 5);
     let frames = frames_of(&all);
@@ -1327,7 +1302,7 @@ fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
     write_structure_set(&path, &head, options.clone()).unwrap();
 
-    // The host saves the description of the three geometries and their
+    // The host saves the description of the three geometries and their log
     // weights, and keeps following the file.
     let growing = TrajectoryOpenOptions::default().with_growing(true);
     let mut followed = open_indexed_trajectory(&path, Arc::clone(&topology), growing.clone())
@@ -1335,7 +1310,6 @@ fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
         .unwrap();
     let saved = StructureSetDescription::of(&followed);
     assert_eq!(saved.geometry_count(), 3);
-    let stored = native::write(&saved_weights(), NativeWriteOptions::default()).unwrap();
 
     let (mut writer, _) =
         append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(3), options).unwrap();
@@ -1347,28 +1321,23 @@ fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
     writer.finish().unwrap();
     assert_eq!(followed.refresh().unwrap(), 2);
 
-    // Opened again, the file has five geometries; the saved weights of three
-    // do not cover them, and extended they do, bit for bit.
+    // Opened again, the file has five geometries; the saved log weights of
+    // three do not cover them, and with the new geometries left out they do.
     let reopened = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
         .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
     assert_eq!(reopened.len(), 5);
-    let weights = native::read(stored.as_slice(), NativeReadOptions::default())
-        .unwrap()
-        .into_weights()
-        .unwrap();
-    assert_eq!(weights, saved_weights());
+    let weights = saved_log_weights();
     let atoms = AtomSelection::all(Arc::clone(&topology));
-    assert!(reopened.rmsf(&atoms, Some(&weights)).is_err());
-    let extended = weights.clone().extended_to(5).unwrap();
-    assert_eq!(extended.samples().collect::<Vec<_>>(), [0, 1, 2]);
-    assert_eq!(extended.source(), weights.source());
-    let bits = |weights: &Weights| {
-        (0..3)
-            .map(|geometry| weights.log_weight(geometry).unwrap().to_bits())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(bits(&extended), bits(&weights));
+    assert_eq!(
+        reopened.rmsf(&atoms, Some(&weights)).unwrap_err(),
+        ObservationError::LogWeights(LogWeightError::CountMismatch {
+            geometries: 5,
+            log_weights: 3,
+        })
+    );
+    let mut extended = weights.clone();
+    extended.resize(5, None);
     assert_eq!(
         reopened.rmsf(&atoms, Some(&extended)).unwrap().values(),
         followed.rmsf(&atoms, Some(&extended)).unwrap().values()
@@ -1393,7 +1362,6 @@ fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
         .extended_to(5, saved.order().cloned())
         .is_err());
     assert!(saved.extended_to(2, None).is_err());
-    assert!(extended.extended_to(2).is_err());
 }
 
 /// The fingerprint of a file's first frames stays while the file grows or

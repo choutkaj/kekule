@@ -39,15 +39,6 @@ impl<R: Read> Decoder<'_, R> {
         Ok(values)
     }
 
-    /// `count` packed values, each at most `max`.
-    fn packed_codes(&mut self, count: usize, max: u64, what: &str) -> Result<Vec<u64>> {
-        let values = self.packed(count)?;
-        if let Some(value) = values.iter().find(|&&value| value > max) {
-            return Err(self.invalid(format!("The {what} {value} is unknown.")));
-        }
-        Ok(values)
-    }
-
     fn to_usize(&self, value: u64) -> Result<usize> {
         usize::try_from(value)
             .map_err(|_| self.invalid(format!("The value {value} is too large for this platform.")))
@@ -166,8 +157,10 @@ impl<R: Read> Decoder<'_, R> {
         }
     }
 
+    /// Entity kinds, annotation codes: an unknown one, of a newer Kekule,
+    /// reads as an [`EntityKind::Other`] without a name.
     fn entity_kinds(&mut self, count: usize) -> Result<Vec<EntityKind>> {
-        let codes = self.packed_codes(count, 4, "entity kind")?;
+        let codes = self.packed(count)?;
         let others = codes.iter().filter(|&&code| code == 4).count();
         let mut others = self.required_dictionary(others)?.into_iter();
         Ok(codes
@@ -177,7 +170,8 @@ impl<R: Read> Decoder<'_, R> {
                 1 => EntityKind::Branched,
                 2 => EntityKind::NonPolymer,
                 3 => EntityKind::Water,
-                _ => EntityKind::Other(others.next().unwrap_or_default()),
+                4 => EntityKind::Other(others.next().unwrap_or_default()),
+                _ => EntityKind::Other(String::new()),
             })
             .collect())
     }
@@ -470,30 +464,34 @@ impl<R: Read> Decoder<'_, R> {
             .collect())
     }
 
+    /// A sequence source, an annotation code: an unknown one, of a newer
+    /// Kekule, reads as [`SequenceSource::Derived`], never claiming that the
+    /// source stated it.
     fn sequence_source(&mut self) -> Result<SequenceSource> {
-        match self.u8()? {
-            0 => Ok(SequenceSource::Stated),
-            1 => Ok(SequenceSource::Derived),
-            other => Err(self.invalid(format!("The sequence source {other} is unknown."))),
-        }
+        Ok(match self.u8()? {
+            0 => SequenceSource::Stated,
+            _ => SequenceSource::Derived,
+        })
     }
 
     fn polymer_entity(&mut self) -> Result<PolymerEntity> {
         let id = self.str()?;
+        // An annotation code: an unknown polymer type, of a newer Kekule,
+        // reads as none.
         let polymer_type = if self.tag("polymer type")? {
-            Some(match self.u8()? {
-                0 => EntityPolymerType::PolypeptideL,
-                1 => EntityPolymerType::PolypeptideD,
-                2 => EntityPolymerType::Polydeoxyribonucleotide,
-                3 => EntityPolymerType::Polyribonucleotide,
-                4 => EntityPolymerType::NucleotideHybrid,
-                5 => EntityPolymerType::PeptideNucleicAcid,
-                6 => EntityPolymerType::CyclicPseudoPeptide,
-                7 => EntityPolymerType::PolysaccharideD,
-                8 => EntityPolymerType::PolysaccharideL,
-                9 => EntityPolymerType::Other(self.str()?),
-                other => return Err(self.invalid(format!("The polymer type {other} is unknown."))),
-            })
+            match self.u8()? {
+                0 => Some(EntityPolymerType::PolypeptideL),
+                1 => Some(EntityPolymerType::PolypeptideD),
+                2 => Some(EntityPolymerType::Polydeoxyribonucleotide),
+                3 => Some(EntityPolymerType::Polyribonucleotide),
+                4 => Some(EntityPolymerType::NucleotideHybrid),
+                5 => Some(EntityPolymerType::PeptideNucleicAcid),
+                6 => Some(EntityPolymerType::CyclicPseudoPeptide),
+                7 => Some(EntityPolymerType::PolysaccharideD),
+                8 => Some(EntityPolymerType::PolysaccharideL),
+                9 => Some(EntityPolymerType::Other(self.str()?)),
+                _ => None,
+            }
         } else {
             None
         };
@@ -507,12 +505,13 @@ impl<R: Read> Decoder<'_, R> {
             let component_id = self.str()?;
             let alternatives = self.str_list()?;
             let code = self.str()?;
+            // An annotation code: an unknown origin, of a newer Kekule,
+            // reads as unknown.
             let origin = match self.u8()? {
                 0 => CodeOrigin::Component,
                 1 => CodeOrigin::Parent,
                 2 => CodeOrigin::Sequence,
-                3 => CodeOrigin::Unknown,
-                other => return Err(self.invalid(format!("The code origin {other} is unknown."))),
+                _ => CodeOrigin::Unknown,
             };
             let parents = self.str_list()?;
             monomers.push(EntityMonomer {

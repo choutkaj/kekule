@@ -37,12 +37,12 @@
 //!   memory. File codecs and streaming live in [`crate::traj`]. A
 //!   [`StructureSetDescription`] is a set without its geometries, for a set
 //!   whose geometries are kept elsewhere.
-//! - [`ThermodynamicState`]: a temperature and, in the isothermal-isobaric
-//!   ensemble, a pressure; the state a weight refers to. Weights and
-//!   clusters of a set's geometries are values beside it
-//!   ([`crate::statistics::Weights`], [`crate::clustering::Clustering`]).
-//! - [`Sampling`]: a set's sampling record, the state its geometries sample
-//!   from a step on and the columns of their potential energy and bias.
+//! - Weighted reductions: a set's RMSF
+//!   ([`crate::alignment::RmsfAccumulator`]), contact occupancy
+//!   ([`crate::interactions::ContactOccupancyAccumulator`]), and clustering
+//!   ([`crate::clustering`]) take one optional natural-log weight per
+//!   geometry; accumulators fail with [`ObservationError`], and weights that
+//!   do not fit the set with [`LogWeightError`].
 //! - Borrowed access: [`StructureView`] is the common input of coordinate-dependent
 //!   kernels. Structures, geometries ([`GeometryView`]), and codec frames
 //!   ([`crate::traj::FrameView`]) all borrow as one without copying
@@ -141,15 +141,14 @@ mod geometry;
 mod geometry_edit;
 mod geometry_validation;
 pub mod measure;
+pub(crate) mod observation;
 mod owned;
 pub mod placement;
 mod positions;
 mod properties;
-pub(crate) mod sampling;
 pub(crate) mod scalars;
 mod structure_editor;
 mod structure_set;
-mod thermodynamics;
 pub mod validation;
 mod view;
 mod whole_molecules;
@@ -160,10 +159,10 @@ pub use dynamics::{Forces, Velocities};
 pub(crate) use geometry::{subset_rows, GeometryData};
 pub use geometry::{Geometry, GeometryError, GeometryMut};
 pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
+pub use observation::{LogWeightError, MergeMismatch, ObservationError};
 pub use owned::{Structure, StructureError};
 pub use positions::{DenseArrayError, Positions};
 pub use properties::{GeometryProperties, GeometryPropertiesMut};
-pub use sampling::Sampling;
 pub use structure_editor::{
     StructureAppend, StructureAppendReport, StructureEditError, StructureEditor,
     StructureEditorProperties, StructureEditorPropertiesMut, StructureEditorTopologyMut,
@@ -174,7 +173,6 @@ pub use structure_set::{
     OrderPlace, RowView, SetColumnsMut, SetContext, SetGeometryMut, SetRequirement, StructureSet,
     StructureSetDescription, StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
 };
-pub use thermodynamics::ThermodynamicState;
 pub(crate) use view::sealed::Sealed as StructureViewSealed;
 pub use view::{AsStructureView, StructureAtomView, StructureKind, StructureView};
 pub(crate) use whole_molecules::MoleculePlan;

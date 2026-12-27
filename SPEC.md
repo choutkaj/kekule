@@ -20,12 +20,9 @@ cross-module rule.
 | `Hierarchy` | Chains, residues, and atom sites over live instance atoms, with source labels and author identifiers | Atoms, bonds, or molecule boundaries |
 | `Geometry` | The one owned coordinate payload, shared and copied on write: one arrangement of a topology's atoms in dense atom order, with positions, optional cell, occupancies, B factors, velocities, forces, and `GeometryProperties` | A topology; a place in an order; a weight; owner values while a set in memory holds it |
 | `Structure` | One shared `Topology` and one `Geometry` bound to it | A second chemical or hierarchy model; a place in an order |
-| `StructureSet` | One shared topology, set properties, `Geometry` values in a stable order, an optional `Order` with one value per geometry, per-geometry columns (`PropertyTable<GeometryIndex>`), the only home of its geometries' scalars, the `Period` of each periodic column, and an optional `Sampling` record | An order value on a geometry; a scalar on a geometry; weights or a clustering; a codec's frame state or a reader's failure types |
-| `StructureSetDescription` | A set without its geometries: the shared topology, their number, and the set's properties, order, columns, periods, and `Sampling` record | Geometries; where they are kept; a codec's record layout |
-| `Sampling` | The sampled `ThermodynamicState`, the first sampled step, the keys of the set's bias columns and optional potential-energy column, and an optional method label | Column values; a weight; a method's parameters |
-| `Weights` | One optional natural-log weight per geometry of a set, and its `WeightSource` | Geometries; the set; a stored population |
-| `Clustering` | One optional cluster per geometry of a set, and one representative geometry per cluster | Geometries; the set; weights or populations |
-| `FrameTable` | A run's per-step records keyed by MD step: typed columns, the `Period` of each periodic real column, an optional time column, and an optional `Sampling` record | Geometries; weights |
+| `StructureSet` | One shared topology, set properties, `Geometry` values in a stable order, an optional `Order` with one value per geometry, per-geometry columns (`PropertyTable<GeometryIndex>`), the only home of its geometries' scalars, and the `Period` of each periodic column | An order value on a geometry; a scalar on a geometry; weights or a clustering; how it was sampled; a codec's frame state or a reader's failure types |
+| `StructureSetDescription` | A set without its geometries: the shared topology, their number, and the set's properties, order, columns, and periods | Geometries; where they are kept; a codec's record layout |
+| `Clustering` | One optional cluster per geometry of a set, and one representative geometry per cluster | Geometries; the set; weights or populations; persistence |
 | `FrameBuffer` | One `Geometry` bound to its topology plus the frame's time and step, reused across the frames of a stream | A second in-memory trajectory type |
 | `PartialCharges` | One checked partial charge per atom of one shared topology, in dense atom order, with one `ChargeOrigin` per instance identifying the model that charged it | Geometry; force-field parameters; a charge model or its state |
 
@@ -52,17 +49,15 @@ selections, and prepared potentials.
 A **structure set** is one shared topology and many geometries of it, in a
 stable order, with an optional `Order` saying what that order means.
 
-**Weights** read a structure set as draws: one optional log weight per
-geometry. A **sample** is a geometry that has one. A **cluster** is a group of
-geometries with one representative member, and a **clustering** groups some
-geometries of a set into clusters. Weights and clusterings are values beside
-a set, indexed by its geometries.
+**Log weights** are one optional natural-log weight per geometry of a set, a
+plain `&[Option<f64>]` that a set reduction or a clustering takes; a geometry
+without one is left out. A **cluster** is a group of geometries with one
+representative member, and a **clustering** groups some geometries of a set
+into clusters. Log weights and clusterings are values beside a set, indexed
+by its geometries.
 
 A **frame** is a geometry as a trajectory file stores it, with its time and
 step. Frames belong to `kekule::traj` alone.
-
-An **ensemble** is only a thermodynamic ensemble, and a **state** only a
-`ThermodynamicState`.
 
 `Model` never names a structure. It stays for perception models
 (`AromaticityModel`, `ValenceModel`), physical and machine-learning models
@@ -480,7 +475,7 @@ geometry, a structure set is a topology plus many, and a frame buffer holds
 one for a stream. A geometry is shared and copied on write, so moving one
 between owners (`Structure::into_parts`, `from_parts`, `to_structure`,
 `from_structures`) copies no coordinates. A place in an order belongs to the
-set and a weight to the weights beside it, never to a geometry. Coordinate kernels share code
+set and a weight to the log weights beside it, never to a geometry. Coordinate kernels share code
 through the borrowed `StructureView`.
 
 A structure or structure set owns its shared topology once. A detached
@@ -492,11 +487,11 @@ geometries, frames, and buffers, and read the geometry's velocities and forces
 from the view. A view's `kind()` is `StructureKind::Standalone` or
 `StructureKind::InSet` with a `SetContext` reporting the geometry's place and
 its set's properties, its row of the set's columns (`SetContext::row`, a
-`RowView`), and its set's sampling record, so writers and reductions never
+`RowView`), so writers and reductions never
 lose that state silently. Structure and trajectory writers hold a geometry's or frame's
 place, time, step, velocities, forces, occupancies, and B factors to one
 policy, `geometry_metadata`, per-atom, per-bond, own, and set properties, a
-geometry's row of set columns, and a set's sampling record to a second, `properties`, and a periodic cell to a third, `cell`; each fails by
+and a geometry's row of set columns to a second, `properties`, and a periodic cell to a third, `cell`; each fails by
 default. Owned projections
 (`to_structure`) materialize a structure with the whole geometry while sharing
 the topology; a set geometry's row cells become the structure's owner values,
@@ -555,7 +550,7 @@ periodic operations of `traj` run its kernel on many geometries. See
 [measurements](crates/kekule/src/structure/measure.rs), and the
 [geometry editing contract](crates/kekule/src/structure/geometry_edit.rs).
 
-## Structure sets, weights, and clusterings
+## Structure sets and clusterings
 
 `StructureSet` is the one container for many geometries of one topology. What
 makes a set a trajectory, a scan, or a weighted sample is stated beside the
@@ -608,16 +603,6 @@ writes no field. An empty value reads as a missing cell, and so do `NaN`,
 gives no column. TRR writes a frame's lambda cell. Other writers refuse
 them, or omit them under the `properties` policy.
 
-How a set was sampled is recorded too, in one optional `Sampling` record: the
-sampled `ThermodynamicState`, the first step whose geometry samples it
-(earlier steps equilibrate or prepare the bias), an optional column of the
-unbiased potential energy, an optional label of the method, and the bias
-columns, whose sum is each geometry's bias. Kekule knows no method: its
-parameters are set properties. The named columns are real energy columns; a named column
-without values reads as missing energies, since selecting may leave one
-empty. Removing a named column fails until the record is removed. The
-operations that keep columns keep the record.
-
 A column whose values lie on a circle, such as a dihedral from −180° to
 180°, has a `Period` in the set (`StructureSet::period`), so that analyses
 go round the circle. The period belongs to the column's key: the column
@@ -628,71 +613,31 @@ them; other writers refuse them or omit them under the `properties` policy.
 Weights and clusterings are inferred, so they are values beside the set and
 never fields of it. Reweighting a biased run, Boltzmann weights from
 energies, and clustering are interpretations, and one set often carries
-several at once. Both are indexed by geometry. `Weights` holds an optional
-natural-log weight per geometry, and a geometry without one is not a sample.
+several at once; how a set was sampled, its thermodynamic state, and its
+estimators belong to the host. Kekule takes log weights as a plain slice,
+one optional natural log per geometry (`Option<&[Option<f64>]>`): any finite
+value is one, since weights of a biased run span hundreds of orders of
+magnitude, and a geometry without one is left out. A method refuses log
+weights of another geometry count, or one that is not finite
+(`LogWeightError`). Without log weights, every geometry counts with weight
+one.
+
 `Clustering` holds an optional cluster per geometry and a representative
 geometry per cluster; every cluster has members, and its representative is
-one of them. A host that selects geometries of the set selects them in each
-value too (`Weights::select`, `Clustering::select`). Weights of a set that
-grew extend to it (`Weights::extended_to`), and the new geometries are not
-samples. A method that reads a set with weights refuses weights of another
-geometry count.
-
-Weights are natural logarithms, and any finite value is one: weights of a
-biased run span hundreds of orders of magnitude, beyond what a linear weight
-holds. Their `WeightSource` says where they come from: equal
-(`Weights::equal`, `Weights::equal_over`), given with an optional temperature
-(`Weights::given`), Boltzmann factors of an energy column at a temperature
-(`Weights::boltzmann`), or the bias of a biased run (`Weights::from_bias`).
-Probabilities are derived on request and never stored. Every population is
-exact, the log-sum-exp of its samples' log weights, so the populations of a
-group's parts add up to the group's (`Weights::log_population`). The
-effective sample size is Kish's over the exact weights, exactly the sample
-count for equal weights. `Weights::ranked` orders the samples by descending
-weight, the first of equal ones by index, and `Weights::covering` takes the
-fewest heaviest samples that reach a fraction of the total population.
-
-Boltzmann weights are `ln w = −(E − E_min) / RT` of a real energy column,
-relative to the lowest energy. The energies are of one scale, such as
-conformers' minimized energies. A snapshot's instantaneous energy is no such
-scale: samples drawn from a simulation already follow their distribution and
-weigh the same. A geometry without an energy is not a sample.
-
-Bias weights come from the set's sampling record: `ln w = β ΣΔV` at the
-sampled temperature, with `β = 1/RT` and the sum `ΣΔV` of the bias columns.
-They describe the sampled state, and kekule reweights to no other
-temperature. One rule decides which geometries can be weighed. A geometry
-cannot be when its step lies before the record's first step or when a bias
-cell is missing; the first reason that applies is its `Unweighable`.
-`BiasWeights` holds the weights and each left-out geometry with its reason
-(`LeftOut`), and hosts word them. When no geometry can be weighed,
-`Weights::from_bias` fails with `NoWeighableSample`, whose reason is that of
-the geometry that got furthest through the checks.
-
-A cluster's population needs weights. It is the exact population of the
-cluster's samples, normalized among the clusters
-(`Clustering::log_populations`), and its free energy is `-RT ln(p / p_max)`
-at the weights' temperature (`Clustering::free_energies`).
-`Clustering::ranked_by_population` and `Clustering::covering` order and take
-clusters by population. `Clustering::collapse` gives each cluster's
-representative, with the cluster's population as its given log weight.
-
-A `ThermodynamicState` is the state a weight refers to: a finite, positive
-temperature and, in the isothermal-isobaric ensemble, a finite, positive
-pressure, in bar. A state with a pressure is NpT and one without is NVT;
-nothing else records the ensemble.
+one of them. A host that selects geometries of the set selects them in the
+clustering too (`Clustering::select`). A cluster's population needs log
+weights: it is the exact log-sum-exp of its members' log weights, normalized
+among the clusters (`Clustering::log_populations`), so the populations of a
+cluster's parts add up to the cluster's. Kekule does not persist
+clusterings.
 
 A geometry is shared through `Arc` and copied on write, so selecting copies
 no coordinates, and editing one geometry copies that geometry alone. Set
 operations fail with one `StructureSetError`, whose `Missing` variant names
 the `SetRequirement` an operation lacks; a geometry's own edits fail with
-`GeometryError`. Weights fail with `WeightsError` and clusterings with
-`ClusteringError`.
+`GeometryError`. Clusterings fail with `ClusteringError`.
 
-A set has one sampling record, so it holds one run's sampling. Pooling
-replica-exchange replicas, metadynamics walkers, umbrella windows, or repeated
-runs will name a per-geometry state column; kekule records none yet, and
-pooled weights are still one `Weights`. `Order`
+`Order`
 holds one coordinate, so a multi-dimensional scan uses `Order::Step` with the
 coordinate values as set columns.
 
@@ -716,8 +661,7 @@ order, as a faithful copy with the reader's order values, column rows, and set p
 read once and shared. The host changes what geometries mean with `set_order`
 and by building weights and clusterings beside the set. See
 [structure sets](crates/kekule/src/structure/structure_set.rs),
-[readers](crates/kekule/src/structure/structure_set/read.rs),
-[weights](crates/kekule/src/statistics/weights.rs), and
+[readers](crates/kekule/src/structure/structure_set/read.rs), and
 [clusterings](crates/kekule/src/clustering/clusters.rs).
 
 ## Trajectories and streaming
@@ -737,29 +681,6 @@ one way per access: `open_trajectory` streams its frames, and
 `open_indexed_trajectory` verifies and indexes them for random access, from
 a cached frame index its options hold, and its reader becomes a structure set
 of `IndexedFile` storage.
-
-A frame table (`kekule::traj::frames`) holds a run's per-step records, such as
-energies and bias, as tab-separated text beside its trajectory, with the
-run's `Sampling` record in its header. Its rows are keyed by MD step, so the
-trajectory's frames, usually fewer than the rows, join it by step:
-`StructureSet::join_frames` puts the real and integer columns into the set's
-columns, each with its period, and takes the table's sampling record,
-refusing a different one; a set keeps its own record when the table has
-none. A `#periodic` header record gives a real column its period. The step, time, text,
-and boolean columns are not joined. A joined column replaces the set's
-column of the same key, so joining again after the table grew fills the
-new cells. A writer writes and flushes whole
-rows, so a crash or power loss leaves at most a pending tail that readers
-leave out. `append_frame_table` continues a checkpointed run's table: it
-requires the same header, keeps the rows through the checkpoint's step up to
-the first line that is not a valid row, and syncs the cut; the file then
-equals one written straight through. A `FrameTableReader` reads the rows
-appended since its last read. It fails when the header or the last row it
-read changed or the file is shorter, and does not detect an edit in place
-of an earlier row. The format grows within its version: readers skip
-header records, trailing record fields, and columns of types or units
-they do not know. See
-[the frame-table format](docs/frame-table.md).
 
 A trajectory represents one fixed-topology epoch. Changing chemistry or
 hierarchy requires a new topology and explicitly constructed geometry for the
@@ -808,15 +729,14 @@ file handle: `IndexedFile::release` closes it for all of them once the reads
 running finish, and `IndexedFile::reopen` opens the file at a path again for
 all of them when it begins with the bytes any of them indexed, keeping the
 index. A refresh takes a replaced file under the same check. In between,
-reads and refreshes fail as released. Weights of the set extend over
-appended frames, which are not samples (`Weights::extended_to`).
-`StructureSet::from_reader` reads listed geometries into a set in memory, and
-`Weights::select` selects the same geometries in weights. See
+reads and refreshes fail as released. Log weights of the set extend over
+appended frames by leaving them out (`None`).
+`StructureSet::from_reader` reads listed geometries into a set in memory. See
 [structure sets read from files](crates/kekule/src/traj/io/indexed_file.rs).
 
 `Processed` reads another `StructureSetRead` and runs `ProcessingSteps` on each
 geometry as it is read, in a fixed order. Processing neither removes nor
-reorders geometries, so indices are preserved, and weights of the source
+reorders geometries, so indices are preserved, and log weights of the source
 weigh the processed geometries.
 Its steps call the same kernels as the in-memory functions and give the same
 bits. See [lazy processing](crates/kekule/src/traj/processed.rs).
@@ -846,63 +766,29 @@ reduction framework. Preprocessing such as alignment or imaging is explicit.
 Operations that may run on a `parallel::Executor` return the single-threaded
 result or error for every executor and thread count.
 
-RMSF and contact occupancy are weighted statistics in `kekule::statistics`.
-Every observation is a borrowed structure with an explicit, finite, positive
-weight, so no structure is reduced with an implied weight. `StructureSet`
-methods take optional `Weights`: with them they observe each sample with its
-probability and leave other geometries out, and without them every geometry
-with weight one. Streamed frames
-reach the same accumulators through their buffer's `StructureView`. Accumulator
-memory is bounded by the selected atoms, pairs, or groups, not by observation
-count. Failed observations leave accumulators unchanged. Accumulators of the
-same selection merge, so a host observes ranges on any threads and merges them
-in range order with the same result on every executor. Results keep their atom
-and pair associations; observation indices are diagnostic labels. See
-[weighted statistics](crates/kekule/src/statistics.rs).
-
-An `Estimator` gives a landscape cell's population from the log weights
-`ℓ_i` of its samples, `ln Σ exp(ℓ_i)`: the exact exponential sum, the
-default, or the cumulant expansion to first, second, or third order. It
-estimates cell totals only; a sample's share within its cell is always
-`exp(ℓ_i) / Σ exp(ℓ_j)`. An empty cell, or log weights whose estimate is not
-finite, has no population. Under a cumulant estimator the populations of a
-group's parts need not sum to the group's; that is inherent to the method.
-Cumulant populations also need well-populated cells: a cell of two samples
-whose log weights differ by `d` is inflated by about `exp(d²/8)`, which is
-why PyReweighting masks bins under 10 frames. Every other population is
-exact. See [estimators](crates/kekule/src/statistics/estimators.rs).
-
-A `Landscape` bins the samples of `Weights` on one or two axes, each a value
-per geometry with its unit and its `Binning`, and gives a free energy or a
-mean value per cell. A binning divides the span between two edges into equal
-bins; a periodic one wraps values into that span, and one may cover given
-values instead. The values a mean maps carry their unit, which its cells
-keep. Cell totals follow the estimator contract: a cell's
-population is the options' estimator over its samples, the cells are
-normalized among themselves into the weighted histogram, and within a cell
-each sample's share is exact. A mean therefore weighs its samples exactly,
-and under the exact estimator a cell that is a cluster has the cluster's
-population. The free energy is `-RT ln(P_cell / P_max)` at the weights'
-temperature, or a given one for weights without one; a given temperature that
-differs from the weights' is refused. `P_max` is the population of the most populated cell that has a
-value, so the lowest free energy is 0. The landscape's lowest cell is the one with
-the lowest value, the first of equal ones. A cell with fewer samples than a
-threshold has no value but keeps its count, effective count, population,
-and representative, and its probability stays in the weighted histogram.
-The representative is the sample nearest the cell's centre, across the
-period on a periodic axis; of equally near ones, the one with the larger
-exact weight, then the lowest geometry index. It does not depend on the
-estimator. Unless the caller sets it, the threshold is ten samples
-for a free energy and one for a mean, which is exact over a single
-structure. Samples without an axis value, or outside the bins, are
-in no cell and counted. See
-[landscapes](crates/kekule/src/statistics/landscape.rs).
+Kekule keeps only the weighted reductions that belong to a domain: RMSF with
+alignment (`kekule::alignment`) and contact and group-contact occupancy with
+interactions (`kekule::interactions`). Estimators, reweighting, landscapes,
+and per-step records of a run belong to the host. Every observation is a
+borrowed structure with an explicit, finite, positive weight, so no structure
+is reduced with an implied weight. `StructureSet` methods take optional log
+weights: with them they observe each weighted geometry with its probability,
+computed by a shifted log-sum-exp, and leave other geometries out, and
+without them every geometry with weight one. Streamed frames reach the same
+accumulators through their buffer's `StructureView`. Accumulator memory is
+bounded by the selected atoms, pairs, or groups, not by observation count.
+Failed observations leave accumulators unchanged. Accumulators of the same
+selection merge, so a host observes ranges on any threads and merges them in
+range order with the same result on every executor. Results keep their atom
+and pair associations; observation indices are diagnostic labels. They fail
+with `ObservationError`. See [RMSF](crates/kekule/src/alignment/rmsf.rs) and
+[contact occupancy](crates/kekule/src/interactions/contacts.rs).
 
 Clustering groups the geometries of a structure set into a `Clustering` and
-never changes the set. With weights, it groups the samples and leaves other
-geometries in no cluster: radius clustering visits the samples by descending
-weight, the first of equal ones by index, and medoids minimize the exactly
-weighted distances. Without weights, it groups every geometry equally, in
+never changes the set. With log weights, it groups the weighted geometries
+and leaves the others in no cluster: radius clustering visits them by
+descending weight, the first of equal ones by index, and medoids minimize the
+exactly weighted distances. Without weights, it groups every geometry equally, in
 index order. Hierarchical clustering cuts a `Dendrogram` of a
 `DistanceMatrix`, a separate result. The weighted medoids represent its
 clusters; `Dendrogram::clustering`, which has no distances, represents each by
@@ -950,7 +836,7 @@ and is reused for every structure sharing that layout; it never changes the
 topology. A search reads one structure or two and returns a snapshot of
 interactions addressed by dense indices of each side's topology, with criteria
 as a plain options value in `Quantity` units. Hydrogen-bond occupancy is a
-weighted, mergeable accumulator with the rules of the weighted statistics. See
+weighted, mergeable accumulator with the rules of the weighted reductions. See
 [interactions](crates/kekule/src/interactions/mod.rs).
 
 ## Parsing, interpretation, and export
@@ -1071,7 +957,7 @@ that reads as two elements fails, unless it starts with `H`, which makes it a
 hydrogen; the report names the atoms either way. Water and ion residue
 names of the PDB and of simulation programs are never polymer. Multiple coordinate models do not imply a time order, and the
 formats state no weights: every coordinate model becomes a geometry, a host
-that reads the models as draws builds `Weights` beside the set, and occupancy
+that reads the models as draws builds log weights beside the set, and occupancy
 is never converted into a weight. Interpretation selects whole alternate-location
 alternatives and records its choices in the report; occupancy ranks
 representatives, not structure probabilities. A residue without a complete
@@ -1264,11 +1150,15 @@ Export to scientific formats is not exact persistence and must not weaken
 the owners' boundaries.
 
 Exact persistence is the `native` format module, the one owner of Kekule's
-binary encoding of molecules, topologies, structures, structure sets,
-weights, clusterings, and structure provenance. It stores each owner's
-authoritative state. A file is a header and tagged chunks: an unknown
-ancillary chunk is skipped, an unknown critical chunk is refused as written by
-a newer Kekule, and every chunk's fields are append-only. Perception sections
+binary encoding of molecules, topologies, structures, structure sets, and
+structure provenance. It stores each owner's authoritative state; analysis
+results such as weights and clusterings are not native objects. A file is a
+header and tagged chunks: an unknown ancillary chunk is skipped, an unknown
+critical chunk is refused as written by a newer Kekule, and every chunk's
+fields are append-only. An unknown code of an annotation enum, such as a
+molecule or residue class, reads as its unknown or default value; an unknown
+code of a structural enum, such as a bond order, refuses the file. The
+native format document lists which enums are which. Perception sections
 are ancillary chunks with their provenance.
 
 Decoding restores owners through a crate-private restore path, never through
@@ -1343,9 +1233,9 @@ The public modules of `kekule`, by domain:
 | Queries | `query`, `smarts`, `substructure`, `select` |
 | Standard forms | `tautomers`, `standardization` |
 | Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
-| Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
+| Analysis | `alignment`, `clustering`, `dssp`, `interactions` |
 | Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
-| Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
+| Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`) |
 
 The top-level modules, private ones included, form layers, and a module uses
 only layers below its own. From the bottom:
@@ -1357,8 +1247,8 @@ only layers below its own. From the bottom:
    `perception`, `hydrogens`, `descriptors`; then `topology`.
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
-   `bond_orders` (which infer from coordinates), `alignment`, `statistics`,
-   `clustering`, `charges`, `crystal`, `dssp`, `interactions`, `select`.
+   `bond_orders` (which infer from coordinates), `alignment`, `clustering`,
+   `charges`, `crystal`, `dssp`, `interactions`, `select`.
 5. `io`, and above it the format modules and `formats`, `build`, `traj` and
    `prelude`, and
    `tautomers` and `standardization`, which compare molecules by their canonical

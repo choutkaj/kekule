@@ -277,9 +277,6 @@ pub enum GeometryField {
     SetProperties,
     /// A structure set's columns: one value per geometry.
     SetColumns,
-    /// A structure set's sampling record
-    /// ([`Sampling`](crate::structure::Sampling)).
-    SetSampling,
     /// The periods of a structure set's periodic columns
     /// ([`StructureSet::period`](crate::structure::StructureSet::period)).
     SetPeriods,
@@ -328,7 +325,6 @@ impl fmt::Display for GeometryField {
             Self::Properties => "geometry properties",
             Self::SetProperties => "structure set properties",
             Self::SetColumns => "structure set columns",
-            Self::SetSampling => "structure set sampling record",
             Self::SetPeriods => "structure set column periods",
             Self::Occupancies => "occupancies",
             Self::BFactors => "B factors",

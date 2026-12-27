@@ -8,10 +8,11 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kekule::alignment::RmsfAccumulator;
+use kekule::interactions::ContactOccupancyAccumulator;
 use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::smiles;
-use kekule::statistics::{ContactOccupancyAccumulator, RmsfAccumulator};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};

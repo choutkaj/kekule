@@ -5,7 +5,6 @@ use crate::alignment::{
 };
 use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
-use crate::statistics::Weights;
 use crate::structure::{GeometryStorage, StructureSet, StructureSetRead};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
@@ -281,8 +280,9 @@ impl Dendrogram {
 
     /// The clustering of a set after `cut`, each cluster represented by its
     /// heaviest member, the lowest of equal weights. The members are the
-    /// samples of `weights` by increasing index, and the clustering covers
-    /// the weights' geometries; without weights, the members are the
+    /// geometries with a log weight in `log_weights` by increasing index, and
+    /// the clustering covers every geometry of `log_weights`; without log
+    /// weights, the members are the
     /// geometries `0..member_count`. It needs no distances, so a dendrogram
     /// kept from [`DistanceMatrix::dendrogram`] cuts again cheaply.
     ///
@@ -290,13 +290,14 @@ impl Dendrogram {
     ///
     /// The errors of [`Self::cut`], and
     /// [`ClusteringError::MatrixMismatch`] when the dendrogram has another
-    /// number of members than `weights` has samples.
+    /// number of members than `log_weights` has log weights, and
+    /// [`ClusteringError::LogWeights`] for a log weight that is not finite.
     pub fn clustering(
         &self,
         cut: Cut,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
     ) -> Result<Clustering, ClusteringError> {
-        let clustered = Clustered::new(weights.map_or(self.members, Weights::len), weights)?;
+        let clustered = Clustered::new(log_weights.map_or(self.members, <[_]>::len), log_weights)?;
         clustered.check_matrix(self.members)?;
         let assignments = self.cut(cut)?;
         let clusters = assignments.iter().max().map_or(0, |last| last + 1);
@@ -462,8 +463,8 @@ impl PairFits<'_, '_> {
 
 /// Fitted RMSD between every pair of members of `reader`, as
 /// [`StructureSet::pairwise_fitted_rmsd`] computes it for a set, with the
-/// same matrix and errors: the samples of `weights`, or every geometry
-/// without weights. It fits any reader, such as a
+/// same matrix and errors: the geometries with a log weight in
+/// `log_weights`, or every geometry without log weights. It fits any reader, such as a
 /// [`Processed`](crate::traj::Processed) one.
 ///
 /// ```
@@ -495,10 +496,10 @@ impl PairFits<'_, '_> {
 pub fn pairwise_fitted_rmsd<'a>(
     reader: &dyn StructureSetRead,
     atoms: impl Into<FitAtoms<'a>>,
-    weights: Option<&Weights>,
+    log_weights: Option<&[Option<f64>]>,
     options: AlignmentOptions<'_>,
 ) -> Result<DistanceMatrix, ClusteringError> {
-    pairwise_fitted_rmsd_with(reader, atoms, weights, options, Run::default())
+    pairwise_fitted_rmsd_with(reader, atoms, log_weights, options, Run::default())
 }
 
 /// [`pairwise_fitted_rmsd`] under a [`Run`], as
@@ -511,11 +512,16 @@ pub fn pairwise_fitted_rmsd<'a>(
 pub fn pairwise_fitted_rmsd_with<'a>(
     reader: &dyn StructureSetRead,
     atoms: impl Into<FitAtoms<'a>>,
-    weights: Option<&Weights>,
+    log_weights: Option<&[Option<f64>]>,
     options: AlignmentOptions<'_>,
     run: Run<'_>,
 ) -> Result<DistanceMatrix, ClusteringError> {
-    Clustered::new(reader.len(), weights)?.pairwise_fitted_rmsd(reader, atoms.into(), options, run)
+    Clustered::new(reader.len(), log_weights)?.pairwise_fitted_rmsd(
+        reader,
+        atoms.into(),
+        options,
+        run,
+    )
 }
 
 /// The weighted medoid of every cluster of `assignments`, whose clusters
@@ -555,12 +561,14 @@ where
 {
     /// Fitted RMSD between every pair of members, after a
     /// [`fit`](crate::alignment::fit) over `atoms` with the weights and
-    /// periodic policy of `options`: the samples of `weights` by increasing
-    /// index, or every geometry without weights.
+    /// periodic policy of `options`: the geometries with a log weight in
+    /// `log_weights` by increasing index, or every geometry without log
+    /// weights.
     ///
     /// The matrix is indexed by member position: its member `i` is the
-    /// `i`th sample, or geometry `i`. It fits [`Self::cluster_hierarchical`]
-    /// and [`Self::cluster_k_medoids`] with the same weights.
+    /// `i`th weighted geometry, or geometry `i`. It fits
+    /// [`Self::cluster_hierarchical`] and [`Self::cluster_k_medoids`] with
+    /// the same log weights.
     ///
     /// `atoms` is a selection or a
     /// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of this
@@ -575,7 +583,6 @@ where
     /// ```
     /// use kekule::clustering::{Cut, Linkage};
     /// use kekule::math::Point3;
-    /// use kekule::statistics::Weights;
     /// use kekule::structure::{Geometry, Positions, StructureSet};
     /// use kekule::topology::AtomSelection;
     /// use kekule::units::{Quantity, ANGSTROM};
@@ -590,14 +597,15 @@ where
     ///     ];
     ///     set.push(Geometry::new(Positions::new(Quantity::new(points, ANGSTROM))?), None)?;
     /// }
-    /// // Geometries 1 to 4 are the samples; geometry 0 is left out.
-    /// let weights = Weights::equal_over(5, [1, 2, 3, 4])?;
+    /// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
+    /// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
     ///
     /// let atoms = AtomSelection::all(topology);
-    /// let matrix = set.pairwise_fitted_rmsd(&atoms, Some(&weights), Default::default())?;
+    /// let matrix = set.pairwise_fitted_rmsd(&atoms, Some(&log_weights), Default::default())?;
     /// assert_eq!(matrix.member_count(), 4);
     /// let cut = Cut::Height(Quantity::new(0.1, ANGSTROM));
-    /// let clustering = set.cluster_hierarchical(&matrix, Some(&weights), Linkage::Complete, cut)?;
+    /// let clustering =
+    ///     set.cluster_hierarchical(&matrix, Some(&log_weights), Linkage::Complete, cut)?;
     /// // By geometry: geometries 1 and 2, then 3 and 4.
     /// assert_eq!(clustering.cluster_of(2), Some(0));
     /// assert_eq!(clustering.cluster_of(3), Some(1));
@@ -607,8 +615,8 @@ where
     ///
     /// # Errors
     ///
-    /// - [`ClusteringError::Weights`] when `weights` cover another number of
-    ///   geometries.
+    /// - [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    ///   set.
     /// - [`ClusteringError::DirectedCorrespondence`] when `atoms` is an
     ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
     /// - [`ClusteringError::Alignment`] when `atoms` does not belong to this
@@ -622,10 +630,10 @@ where
     pub fn pairwise_fitted_rmsd<'a>(
         &self,
         atoms: impl Into<FitAtoms<'a>>,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
     ) -> Result<DistanceMatrix, ClusteringError> {
-        self.pairwise_fitted_rmsd_with(atoms, weights, options, Run::default())
+        self.pairwise_fitted_rmsd_with(atoms, log_weights, options, Run::default())
     }
 
     /// [`Self::pairwise_fitted_rmsd`] under a [`Run`].
@@ -680,11 +688,11 @@ where
     pub fn pairwise_fitted_rmsd_with<'a>(
         &self,
         atoms: impl Into<FitAtoms<'a>>,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
         run: Run<'_>,
     ) -> Result<DistanceMatrix, ClusteringError> {
-        pairwise_fitted_rmsd_with(self, atoms, weights, options, run)
+        pairwise_fitted_rmsd_with(self, atoms, log_weights, options, run)
     }
 }
 
@@ -692,30 +700,30 @@ impl<S: GeometryStorage> StructureSet<S> {
     /// Hierarchical clustering of the members, on `distances` indexed by
     /// member position ([`Self::pairwise_fitted_rmsd`] with the same
     /// weights), cut into flat clusters, each represented by its weighted
-    /// medoid: the samples of `weights`, or every geometry, each weighing
-    /// the same, without weights.
+    /// medoid: the geometries with a log weight in `log_weights`, or every
+    /// geometry, each weighing the same, without log weights.
     ///
     /// The dendrogram depends on distances only; see
     /// [`DistanceMatrix::dendrogram`]. The representative of a cluster is
     /// the member minimizing the weight-summed distance to the cluster's
     /// members, `sum_j w_j d(i, j)`, with exact weights, ties to the lowest
     /// index. Clusters are numbered in order of their lowest member.
-    /// Geometries that are not samples are in no cluster.
+    /// Geometries without a log weight are in no cluster.
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::Weights`] when `weights` cover another number of
-    /// geometries, [`ClusteringError::MatrixMismatch`] when the matrix
+    /// [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    /// set, [`ClusteringError::MatrixMismatch`] when the matrix
     /// covers a different member count, and the errors of
     /// [`Dendrogram::cut`] for `cut`.
     pub fn cluster_hierarchical(
         &self,
         distances: &DistanceMatrix,
-        weights: Option<&Weights>,
+        log_weights: Option<&[Option<f64>]>,
         linkage: Linkage,
         cut: Cut,
     ) -> Result<Clustering, ClusteringError> {
-        Clustered::new(self.len(), weights)?.cluster_hierarchical(distances, linkage, cut)
+        Clustered::new(self.len(), log_weights)?.cluster_hierarchical(distances, linkage, cut)
     }
 }
 

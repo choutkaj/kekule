@@ -45,15 +45,15 @@ Molecule  = Graph + Perception + Properties
 Topology  = collection of Molecules (stored as definitions and instances) + Hierarchy
 Hierarchy = Chain -> Residue -> AtomSite
 ```
-Higher, modeling-oriented objects are built around `Topology` and contain actual instances of molecules including their coordinates. A `Structure` is a topology with one geometry of it. A `StructureSet` holds many geometries of one system, with columns of one value per geometry such as a bias energy. An optional order places every geometry: in time for a trajectory, by step for an optimization, or along one coordinate for a scan. `Weights` read a structure set as draws, with an optional log weight per geometry, and a `Clustering` groups some of its geometries into clusters, each with a representative. Both are values beside the set, indexed by its geometries. `StructureSet::from_reader` loads chosen geometries of any set, such as every tenth frame of a file. A structure set read from an indexed trajectory file (`traj::io::open_indexed_trajectory(..)?.into_structure_set()`) holds no geometries in memory and decodes each one when it is read. `traj::Processed` makes molecules whole, wraps, centers, fits, smooths, and subsets geometries as they are read, and statistics, RMSD, and pairwise fits read any set through the `StructureSetRead` trait.
+Higher, modeling-oriented objects are built around `Topology` and contain actual instances of molecules including their coordinates. A `Structure` is a topology with one geometry of it. A `StructureSet` holds many geometries of one system, with columns of one value per geometry such as a bias energy. An optional order places every geometry: in time for a trajectory, by step for an optimization, or along one coordinate for a scan. Optional log weights, one natural log per geometry as a plain slice, weigh a set's geometries in RMSF, contact occupancy, and clustering, and a `Clustering` groups some of its geometries into clusters, each with a representative. Both are values beside the set, indexed by its geometries; reweighting, landscapes, and sampling records belong to the host. `StructureSet::from_reader` loads chosen geometries of any set, such as every tenth frame of a file. A structure set read from an indexed trajectory file (`traj::io::open_indexed_trajectory(..)?.into_structure_set()`) holds no geometries in memory and decodes each one when it is read. `traj::Processed` makes molecules whole, wraps, centers, fits, smooths, and subsets geometries as they are read, and RMSF, contact occupancy, RMSD, and pairwise fits read any set through the `StructureSetRead` trait.
 
 ```text
 Structure    = Topology + positions, cell, occupancies, B-factors, properties
 StructureSet = Topology + Geometries (positions, cell, occupancies, B-factors, velocities, forces, atom and bond properties)
                + optional Order (times and steps, steps, or coordinate values)
-               + columns (a row per geometry) + optional Sampling record
+               + columns (a row per geometry)
 StructureSet<IndexedFile> = the same, with each geometry read from a trajectory file
-Weights      = an optional log weight per geometry + its source (equal, given, Boltzmann, or bias)
+Log weights  = an optional natural-log weight per geometry, a plain slice
 Clustering   = an optional cluster per geometry + a representative geometry per cluster
 ```
 

@@ -11,7 +11,6 @@ use kekule::clustering::{Clustering, ClusteringError};
 use kekule::diagnostics::Cancellation;
 use kekule::math::Point3;
 use kekule::parallel::{Executor, Progress, Run, ScopedThreads};
-use kekule::statistics::Weights;
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT};
@@ -45,22 +44,42 @@ fn geometry(points: Vec<Point3>, weight: f64) -> (Geometry, f64) {
     (geometry, weight)
 }
 
-/// A set of the geometries and the weights of their linear weights.
-fn conformers(topology: Arc<Topology>, members: Vec<(Geometry, f64)>) -> (StructureSet, Weights) {
+/// One optional natural-log weight per geometry.
+type LogWeights = Vec<Option<f64>>;
+
+/// A set of the geometries and the logarithms of their linear weights.
+fn conformers(
+    topology: Arc<Topology>,
+    members: Vec<(Geometry, f64)>,
+) -> (StructureSet, LogWeights) {
     let (geometries, weights): (Vec<_>, Vec<_>) = members.into_iter().unzip();
     let log_weights = weights
         .into_iter()
         .map(|weight| Some(weight.ln()))
         .collect();
     let set = StructureSet::from_geometries(topology, geometries).unwrap();
-    (set, Weights::given(log_weights, None).unwrap())
+    (set, log_weights)
+}
+
+/// The geometries with a log weight, by descending weight; ties keep index
+/// order.
+fn ranked(log_weights: &[Option<f64>]) -> Vec<usize> {
+    let mut members = (0..log_weights.len())
+        .filter(|&geometry| log_weights[geometry].is_some())
+        .collect::<Vec<_>>();
+    members.sort_by(|&a, &b| log_weights[b].unwrap().total_cmp(&log_weights[a].unwrap()));
+    members
 }
 
 /// `distinct` random structures, then `copies` of them perturbed by a
 /// hundredth of an angstrom, interleaved, with distinct weights. With
 /// `collinear`, those members lie on a line instead, so no fit to them
 /// succeeds.
-fn conformer_set(distinct: usize, copies: usize, collinear: &[usize]) -> (StructureSet, Weights) {
+fn conformer_set(
+    distinct: usize,
+    copies: usize,
+    collinear: &[usize],
+) -> (StructureSet, LogWeights) {
     let topology = topology(ATOMS);
     let mut random = Lcg(7);
     let bases = (0..distinct)
@@ -107,7 +126,7 @@ fn conformer_set(distinct: usize, copies: usize, collinear: &[usize]) -> (Struct
 /// `members` copies of `bases` random structures of `atoms` atoms, each
 /// displaced by up to its own amplitude of zero to two angstroms, with
 /// distinct weights.
-fn jittered(atoms: usize, bases: usize, members: usize) -> (StructureSet, Weights) {
+fn jittered(atoms: usize, bases: usize, members: usize) -> (StructureSet, LogWeights) {
     let mut random = Lcg(3);
     let bases = (0..bases)
         .map(|_| {
@@ -146,7 +165,7 @@ fn jittered(atoms: usize, bases: usize, members: usize) -> (StructureSet, Weight
 /// `radius`, the first on ties, or found a cluster.
 fn naive_leaders(
     set: &StructureSet,
-    weights: &Weights,
+    weights: &[Option<f64>],
     atoms: &AtomSelection,
     radius: Quantity<f64>,
 ) -> Clustering {
@@ -154,7 +173,7 @@ fn naive_leaders(
     let view = |member: usize| set.get(member).unwrap().as_structure_view();
     let mut assignments = vec![None; set.len()];
     let mut representatives: Vec<usize> = Vec::new();
-    for member in weights.ranked() {
+    for member in ranked(weights) {
         let mut nearest: Option<(usize, f64)> = None;
         for (cluster, representative) in representatives.iter().enumerate() {
             let rmsd = alignment::fit(
@@ -493,7 +512,7 @@ fn an_executor_that_skips_work_items_panics() {
 
 /// 1,000 geometries of the first 352 alpha carbons of RCSB 1AKE, each atom
 /// displaced by up to a geometry's own amplitude of 0.2 to 1.5 angstroms.
-fn adenylate_kinase_geometries() -> (StructureSet, Weights, AtomSelection) {
+fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
     let structure = kekule::mmcif::parse_str(
         include_str!("../fixtures/mmcif/1AKE.cif"),
         Default::default(),

@@ -4,9 +4,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kekule::alignment::RmsfAccumulator;
 use kekule::math::Point3;
 use kekule::smiles;
-use kekule::statistics::RmsfAccumulator;
 use kekule::structure::Positions;
 use kekule::topology::AtomSelection;
 use kekule::traj::io::{open_trajectory, write_structure_set};

@@ -26,10 +26,18 @@
 //! structure of 100,000 atoms takes about a millisecond. Coordinates are
 //! used as stored; cells are ignored, so image periodic structures first.
 //!
-//! [`HydrogenBondOccupancyAccumulator`] reduces the hydrogen bonds of
-//! weighted observations, such as the geometries of a set or trajectory frames, to
-//! occupancies. It observes samples, checks weights, and merges partial
-//! results as the [`crate::statistics`] accumulators do.
+//! Weighted accumulators reduce observations, such as the geometries of a
+//! set or trajectory frames, each with an explicit, finite, positive weight,
+//! with memory bounded by what they measure, not the observation count:
+//! [`ContactOccupancyAccumulator`] and [`GroupContactOccupancyAccumulator`]
+//! the Cartesian contacts of atom pairs and atom groups, and
+//! [`HydrogenBondOccupancyAccumulator`] the hydrogen bonds of searches.
+//! Accumulators of the same measurement merge, so a host observes ranges on
+//! any threads and merges them in range order with the same result.
+//! [`StructureSet::contact_occupancy`](crate::structure::StructureSet::contact_occupancy)
+//! and
+//! [`StructureSet::group_contact_occupancy`](crate::structure::StructureSet::group_contact_occupancy)
+//! reduce a set, with optional per-geometry log weights.
 //!
 //! # Example
 //!
@@ -65,6 +73,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod contacts;
 mod criteria;
 mod features;
 mod occupancy;
@@ -74,6 +83,10 @@ mod search;
 #[cfg(test)]
 mod tests;
 
+pub use contacts::{
+    ContactOccupancyAccumulator, ContactOccupancyResult, GroupContactOccupancyAccumulator,
+    GroupContactOccupancyResult,
+};
 pub use criteria::{
     CationPiCriteria, HalogenBondCriteria, HydrogenBondCriteria, HydrophobicCriteria,
     InteractionCriteria, InteractionCriterion, MetalCoordinationCriteria, PiStackingCriteria,

@@ -334,14 +334,6 @@ fn every_error_reads_as_a_sentence() {
             E::NonMonotonicTime { geometry: 2 },
             "Geometry 2 is earlier than the geometry before it.",
         ),
-        (
-            E::InvalidTemperature,
-            "The temperature is not finite and positive.",
-        ),
-        (
-            E::InvalidPressure,
-            "The pressure is not finite and positive.",
-        ),
         (E::NonFiniteTime, "The time is not finite."),
         (
             E::CoverageMismatch {

@@ -6,12 +6,10 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::topology::Topology;
 
-use super::{
-    GeometryIndex, GeometryStorage, Order, Periods, Sampling, StructureSet, StructureSetError,
-};
+use super::{GeometryIndex, GeometryStorage, Order, Periods, StructureSet, StructureSetError};
 
 /// A structure set without its geometries: the topology, set properties,
-/// order, columns, column periods, and sampling record of a set whose
+/// order, columns, and column periods of a set whose
 /// geometries are kept elsewhere, such as in a trajectory file that may be
 /// missing, and the number of them.
 ///
@@ -44,14 +42,12 @@ pub struct StructureSetDescription {
     geometry_count: usize,
     order: Option<Order>,
     columns: PropertyTable<GeometryIndex>,
-    sampling: Option<Sampling>,
     periods: Periods,
 }
 
 impl StructureSetDescription {
     /// A description of `geometry_count` geometries of `topology`, unordered,
-    /// without set properties, columns, column periods, or a sampling
-    /// record.
+    /// without set properties, columns, or column periods.
     pub fn new(topology: impl Into<Arc<Topology>>, geometry_count: usize) -> Self {
         Self {
             topology: topology.into(),
@@ -59,14 +55,13 @@ impl StructureSetDescription {
             geometry_count,
             order: None,
             columns: PropertyTable::new(geometry_count),
-            sampling: None,
             periods: Periods::default(),
         }
     }
 
     /// The description of `set`, in memory or read from a file: its
-    /// topology, set properties, order, columns, column periods, sampling
-    /// record, and number of geometries.
+    /// topology, set properties, order, columns, column periods, and number
+    /// of geometries.
     pub fn of<S: GeometryStorage>(set: &StructureSet<S>) -> Self {
         Self {
             topology: set.shared_topology(),
@@ -74,7 +69,6 @@ impl StructureSetDescription {
             geometry_count: set.len(),
             order: set.order().cloned(),
             columns: set.columns().clone(),
-            sampling: set.sampling().cloned(),
             periods: set.periods_record().clone(),
         }
     }
@@ -104,9 +98,7 @@ impl StructureSetDescription {
     /// # Errors
     ///
     /// [`StructureSetError::GeometryCountMismatch`] when the columns have
-    /// another number of rows than the description has geometries,
-    /// [`StructureSetError::SamplingColumn`] when a column the sampling
-    /// record names holds other values than real energies, and
+    /// another number of rows than the description has geometries, and
     /// [`StructureSetError::PeriodColumn`] when a column with a period holds
     /// other values than real numbers of its period's dimension.
     pub fn with_columns(
@@ -117,9 +109,6 @@ impl StructureSetDescription {
             return Err(StructureSetError::GeometryCountMismatch(
                 LengthMismatch::new(Countable::Geometry, self.geometry_count, columns.len()),
             ));
-        }
-        if let Some(sampling) = &self.sampling {
-            sampling.check_columns(&columns)?;
         }
         self.periods.check_columns(&columns)?;
         self.columns = columns;
@@ -151,24 +140,10 @@ impl StructureSetDescription {
         Ok(self)
     }
 
-    /// Returns this description with a sampling record, or without one.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`StructureSet::set_sampling`], against the columns.
-    pub fn with_sampling(mut self, sampling: Option<Sampling>) -> Result<Self, StructureSetError> {
-        if let Some(sampling) = &sampling {
-            sampling.check_columns(&self.columns)?;
-        }
-        self.sampling = sampling;
-        Ok(self)
-    }
-
     /// This description for `geometry_count` geometries whose first
     /// [`Self::geometry_count`] are the geometries it describes, such as a
     /// trajectory file that grew after the description was saved, keeping
-    /// the set properties, the sampling record, the column periods, and the
-    /// columns, whose new cells are missing. A
+    /// the set properties, the column periods, and the columns, whose new cells are missing. A
     /// saved order describes the geometries it was made for, so `order`
     /// replaces it: the longer set's order, or `None` for an unordered set.
     ///
@@ -225,11 +200,6 @@ impl StructureSetDescription {
     /// The columns of the geometries, one row per geometry.
     pub fn columns(&self) -> &PropertyTable<GeometryIndex> {
         &self.columns
-    }
-
-    /// The sampling record of the geometries, when there is one.
-    pub fn sampling(&self) -> Option<&Sampling> {
-        self.sampling.as_ref()
     }
 
     /// The period of the column `key`, when it is periodic

@@ -4,11 +4,9 @@ use std::fmt;
 
 #[cfg(doc)]
 use crate::{
-    clustering::Clustering,
     diagnostics::{DiagnosticKind, FormatError},
     macromolecular::{SourcedStructure, SourcedStructureSet},
     molecule::Molecule,
-    statistics::Weights,
     structure::{Structure, StructureSet, StructureSetDescription},
     topology::Topology,
 };
@@ -32,10 +30,6 @@ pub enum NativeKind {
     /// A [`StructureSet`] with one provenance per geometry, a
     /// [`SourcedStructureSet`].
     SourcedStructureSet,
-    /// The [`Weights`] of a structure set's geometries.
-    Weights,
-    /// A [`Clustering`] of a structure set's geometries.
-    Clustering,
 }
 
 impl fmt::Display for NativeKind {
@@ -47,8 +41,6 @@ impl fmt::Display for NativeKind {
             Self::SourcedStructure => "structure with provenance",
             Self::StructureSet => "structure set",
             Self::SourcedStructureSet => "structure set with provenance",
-            Self::Weights => "weights",
-            Self::Clustering => "clustering",
         })
     }
 }

@@ -10,19 +10,18 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use kekule::alignment::RmsfResult;
 use kekule::alignment::{
     self, AlignedRmsdOptions, AlignmentError, AlignmentGeometry, AlignmentOptions, Weighting,
 };
 use kekule::clustering::{Clustering, ClusteringError, Cut, DistanceMatrix, Linkage};
 use kekule::diagnostics::Cancellation;
+use kekule::interactions::{ContactOccupancyResult, GroupContactOccupancyResult};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::parallel::{Progress, Run, ScopedThreads};
-use kekule::statistics::{
-    ContactOccupancyResult, GroupContactOccupancyResult, RmsfResult, StatisticsError, Weights,
-    WeightsError,
-};
 use kekule::structure::{
-    Geometry, Order, Positions, Structure, StructureSet, StructureView, TimeAxis, Velocities,
+    Geometry, LogWeightError, ObservationError, Order, Positions, Structure, StructureSet,
+    StructureView, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
 use kekule::units::{Quantity, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND};
@@ -117,14 +116,40 @@ fn unordered(count: usize) -> StructureSet {
     StructureSet::from_geometries(topology(), geometries).unwrap()
 }
 
-/// Given weights of these linear weights, at the listed geometries of a set
-/// of `len`.
+/// One optional natural-log weight per geometry.
+type Weights = Vec<Option<f64>>;
+
+/// The log weights of these linear weights, at the listed geometries of a
+/// set of `len`.
 fn given(len: usize, geometries: &[usize], weights: &[f64]) -> Weights {
     let mut log_weights = vec![None; len];
     for (geometry, weight) in geometries.iter().zip(weights) {
         log_weights[*geometry] = Some(weight.ln());
     }
-    Weights::given(log_weights, None).unwrap()
+    log_weights
+}
+
+/// The geometries with a log weight, by increasing index.
+fn samples(weights: &[Option<f64>]) -> Vec<usize> {
+    (0..weights.len())
+        .filter(|&geometry| weights[geometry].is_some())
+        .collect()
+}
+
+/// The log weights of the geometries `indices`, in that order.
+fn select(weights: &[Option<f64>], indices: impl IntoIterator<Item = usize>) -> Weights {
+    indices.into_iter().map(|index| weights[index]).collect()
+}
+
+/// Each geometry's probability among those with a log weight, zero for the
+/// others.
+fn probabilities_of(weights: &[Option<f64>]) -> Vec<f64> {
+    let linear = weights
+        .iter()
+        .map(|weight| weight.map_or(0.0, f64::exp))
+        .collect::<Vec<_>>();
+    let total = linear.iter().sum::<f64>();
+    linear.iter().map(|weight| weight / total).collect()
 }
 
 /// Eight unordered geometries and their weights, [`WEIGHTS`].
@@ -214,14 +239,10 @@ fn fixtures_hold_their_geometries_order_and_weights() {
     assert_holds_points(&set, 8);
     assert_eq!(set.order(), None);
     assert!(set.iter().all(|g| g.velocities().is_none()));
-    assert_eq!(
-        weights.samples().collect::<Vec<_>>(),
-        (0..8).collect::<Vec<_>>()
-    );
+    assert_eq!(samples(&weights), (0..8).collect::<Vec<_>>());
     for (geometry, weight) in WEIGHTS.iter().enumerate() {
-        assert_eq!(weights.log_weight(geometry), Some(weight.ln()));
+        assert_eq!(weights[geometry], Some(weight.ln()));
     }
-    assert_eq!(weights.temperature(), None);
 
     let trajectory = trajectory();
     assert_holds_points(&trajectory, 8);
@@ -250,7 +271,7 @@ fn fixtures_hold_their_geometries_order_and_weights() {
 
     let (set, weights) = equilibrated();
     assert_eq!(set.len(), 8);
-    assert_eq!(weights.samples().collect::<Vec<_>>(), EQUILIBRATED);
+    assert_eq!(samples(&weights), EQUILIBRATED);
 }
 
 fn all(set_topology: Arc<Topology>) -> AtomSelection {
@@ -341,7 +362,7 @@ struct Statistics {
 impl Statistics {
     /// The statistics of `set`: with `weights` its samples with their
     /// probabilities, without every geometry with weight one.
-    fn of(set: &StructureSet, weights: Option<&Weights>) -> Self {
+    fn of(set: &StructureSet, weights: Option<&[Option<f64>]>) -> Self {
         let topology = set.shared_topology();
         let cutoff = Quantity::new(CUTOFF, NANOMETER);
         let (groups, pairs) = contact_groups(&topology);
@@ -683,16 +704,16 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
     statistics.check(&set, &unweighted(8));
     assert!(statistics.values() != with_weights.values());
     // So do equal weights, with probabilities that sum to one.
-    let equal = Statistics::of(&set, Some(&Weights::equal(8)));
+    let equal = Statistics::of(&set, Some(&[Some(0.0); 8]));
     equal.check(&set, &probabilities(&(0..8).collect::<Vec<_>>(), &[1.0; 8]));
     // Weights of another set are refused.
     assert_eq!(
-        set.rmsf(&all(set.shared_topology()), Some(&Weights::equal(3)))
+        set.rmsf(&all(set.shared_topology()), Some(&[Some(0.0); 3]))
             .unwrap_err(),
-        StatisticsError::Weights(Box::new(WeightsError::CoverageMismatch {
-            covered: 3,
-            geometries: 8
-        }))
+        ObservationError::LogWeights(LogWeightError::CountMismatch {
+            geometries: 8,
+            log_weights: 3
+        })
     );
 
     // So does a trajectory, whatever its order and velocities.
@@ -705,24 +726,24 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
     let empty = StructureSet::new(self::topology());
     assert_eq!(
         empty.rmsf(&all(empty.shared_topology()), None).unwrap_err(),
-        StatisticsError::NoObservations
+        ObservationError::NoObservations
     );
     assert!(matches!(
         set.rmsf(&all(another_topology()), None),
-        Err(StatisticsError::Selection(_))
+        Err(ObservationError::Selection(_))
     ));
 }
 
 /// The samples of `set` as a set of their own, unordered, with their
 /// weights, and without velocities.
-fn samples_alone(set: &StructureSet, weights: &Weights) -> (StructureSet, Weights) {
-    let samples = weights.samples().collect::<Vec<_>>();
+fn samples_alone(set: &StructureSet, weights: &[Option<f64>]) -> (StructureSet, Weights) {
+    let samples = samples(weights);
     let mut alone = set.select(samples.iter().copied()).unwrap();
     alone.set_order(None).unwrap();
     for index in 0..alone.len() {
         alone.get_mut(index).unwrap().take_velocities();
     }
-    (alone, weights.select(samples).unwrap())
+    (alone, select(weights, samples))
 }
 
 /// The samples of [`equilibrated`], and their weights.
@@ -762,7 +783,7 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
     assert!(Statistics::of(&moved, Some(&weights)).values() == observed.values());
 
     // Equal weights observe each sample with probability one in five.
-    let equal = Weights::equal_over(8, EQUILIBRATED).unwrap();
+    let equal = given(8, &EQUILIBRATED, &[1.0; 5]);
     let topology = set.shared_topology();
     let rmsf = set.rmsf(&all(Arc::clone(&topology)), Some(&equal)).unwrap();
     assert!((rmsf.total_weight() - 1.0).abs() < 1.0e-15);
@@ -788,7 +809,7 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
 /// of the weights, or every geometry.
 struct Clustered<'a> {
     set: &'a StructureSet,
-    weights: Option<&'a Weights>,
+    weights: Option<&'a [Option<f64>]>,
 }
 
 /// A clustering of the members by member position: what two subjects with
@@ -821,7 +842,7 @@ impl Clustered<'_> {
     /// The geometry index of each member, in member order.
     fn members(&self) -> Vec<usize> {
         match self.weights {
-            Some(weights) => weights.samples().collect(),
+            Some(weights) => samples(weights),
             None => (0..self.set.len()).collect(),
         }
     }
@@ -830,7 +851,7 @@ impl Clustered<'_> {
     fn weights(&self) -> Vec<f64> {
         match self.weights {
             Some(weights) => {
-                let probabilities = weights.probabilities().unwrap();
+                let probabilities = probabilities_of(weights);
                 self.members()
                     .into_iter()
                     .map(|geometry| probabilities[geometry])
@@ -1153,7 +1174,7 @@ fn structure_set_clusterings_follow_their_definitions() {
     let smaller = set.select(0..3).unwrap();
     let mismatch = smaller.cluster_hierarchical(
         &matrix,
-        Some(&weights.select(0..3).unwrap()),
+        Some(&select(&weights, 0..3)),
         Linkage::Single,
         Cut::Count(1),
     );
@@ -1174,7 +1195,7 @@ fn structure_set_clusterings_follow_their_definitions() {
         .unwrap_err();
     assert_eq!(
         refusal.to_string(),
-        "The weights cover 8 geometries, but the structure set has 3."
+        "There are 8 log weights, but the structure set has 3 geometries."
     );
 
     // Unweighted, a set and a trajectory's frames cluster every geometry
@@ -1310,7 +1331,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
 #[test]
 fn weighted_clustering_runs_on_threads_report_progress_and_cancel() {
     let (set, weights) = equilibrated();
-    let weights = Some(&weights);
+    let weights = Some(weights.as_slice());
     let atoms = all(set.shared_topology());
     let threads = ScopedThreads::new(NonZeroUsize::new(3).unwrap());
     let fitted = AtomicU64::new(0);
