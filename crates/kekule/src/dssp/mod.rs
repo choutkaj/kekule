@@ -65,8 +65,8 @@ mod assignment;
 mod kernel;
 
 pub use assignment::{
-    assign, assign_with, DsspBackboneAtom, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak,
-    DsspError, DsspHelixPosition, DsspHydrogenBond, DsspLimits, DsspOptions, DsspPlan, DsspReport,
+    assign, assign_with, DsspBetaPartner, DsspBridgeDirection, DsspChainBreak, DsspError,
+    DsspHelixPosition, DsspHydrogenBond, DsspLimits, DsspOptions, DsspPlan, DsspReport,
     DsspResidue, DsspResidueSource, DsspResult, DsspSecondaryStructure, DsspSkipReason,
     DsspSkippedResidue, DsspStatistics,
 };

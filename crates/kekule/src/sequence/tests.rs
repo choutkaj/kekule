@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use super::*;
+use crate::ccd::{ComponentLinking, TemplateSources};
 
 fn code(id: &str) -> Option<(String, CodeOrigin)> {
     component_code(id, &SequenceOptions::default())

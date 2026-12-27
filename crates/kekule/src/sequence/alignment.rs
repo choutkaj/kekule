@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 
-use super::{ChainSequence, PolymerKind};
+use super::ChainSequence;
+use crate::topology::polymer::PolymerKind;
 
 /// How [`align`] scores an alignment. [`align`] picks it from the kinds of
 /// the two chains.
@@ -146,7 +147,9 @@ impl SequenceAlignment {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn align(first: &ChainSequence, second: &ChainSequence) -> SequenceAlignment {
-    let scoring = if first.kind() == PolymerKind::Peptide && second.kind() == PolymerKind::Peptide {
+    let scoring = if first.kind() == Some(PolymerKind::Peptide)
+        && second.kind() == Some(PolymerKind::Peptide)
+    {
         SequenceScoring::Blosum62
     } else {
         SequenceScoring::MatchMismatch

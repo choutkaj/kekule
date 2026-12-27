@@ -5,11 +5,11 @@ use std::fmt::{Debug, Display};
 use std::str::FromStr;
 
 use kekule::diagnostics::UnknownName;
-use kekule::dssp::DsspBackboneAtom;
 use kekule::interactions::{InteractionKind, InteractionRole};
 use kekule::molecule::BondOrder;
 use kekule::perception::hybridization::Hybridization;
 use kekule::stereo::StereoDescriptor;
+use kekule::topology::polymer::BackboneRole;
 use kekule::topology::{MoleculeClass, ResidueClass};
 use kekule::traj::TrajectoryFormat;
 
@@ -124,10 +124,12 @@ fn names_are_stable_and_read_back() {
         ],
     );
     check(
-        &DsspBackboneAtom::ALL,
-        DsspBackboneAtom::name,
-        "backbone atom",
-        &["N", "CA", "C", "O"],
+        &BackboneRole::ALL,
+        BackboneRole::name,
+        "backbone role",
+        &[
+            "N", "CA", "C", "O", "OXT", "P", "OP1", "OP2", "OP3", "O5'", "C5'", "C4'", "C3'", "O3'",
+        ],
     );
     check(
         &TrajectoryFormat::ALL,

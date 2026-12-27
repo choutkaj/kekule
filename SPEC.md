@@ -321,6 +321,21 @@ metadata owned by the structure's provenance. See
 [hierarchy](crates/kekule/src/topology/hierarchy.rs), and
 [qualified lookups](crates/kekule/src/topology/lookup.rs).
 
+Polymer vocabulary has one home, `topology::polymer`. A residue's
+`PolymerKind` follows from its class: an amino acid is a monomer of a
+peptide, and a DNA or RNA nucleotide one of a nucleic acid. Its backbone is
+the atoms whose name has a `BackboneRole` of that kind: `N CA C O` of an
+amino acid, with `OXT` at a C terminus, and `P OP1 OP2 OP3 O5' C5' C4' C3'
+O3'` of a nucleotide. The roles accept one alias table (CHARMM's and
+GROMACS's C-terminal oxygens, the PDB format version 2 phosphate and sugar
+names), and they read one atom name: an atom site's label atom name, else its
+author atom name. The guide atom a trace follows is an amino acid's `CA`, and
+a nucleotide's `P`, else `O5'`, else `C5'`. The selection language's
+`backbone` and `sidechain`, DSSP, sequences and classification use this
+vocabulary; the selection language's identifier terms, such as `name`, follow
+author identifiers instead. See
+[the polymer vocabulary](crates/kekule/src/topology/polymer.rs).
+
 ## Construction, editing, and subsets
 
 Published structural state changes through builders, editors, or explicit

@@ -18,6 +18,7 @@ use crate::molecule::{Element, Molecule};
 use crate::parallel::Run;
 use crate::properties::{PropertyColumn, PropertyKey};
 use crate::structure::StructureView;
+use crate::topology::polymer::{self, PolymerKind};
 use crate::topology::{
     expand_mask, AtomSelection, Expansion, InstanceAtomId, MoleculeClass, ResidueClass,
     ResidueView, Topology, TopologyAtomIndex,
@@ -210,16 +211,6 @@ enum Value<'a> {
     ResidueClass(ResidueClass),
     MoleculeClass(MoleculeClass),
 }
-
-/// `N CA C O`, with the `O` of a C terminus also under its CHARMM name `OT1`
-/// and its GROMACS name `OC1`.
-const PROTEIN_BACKBONE: [&str; 6] = ["N", "CA", "C", "O", "OT1", "OC1"];
-/// The backbone and a C terminus's `OXT`, also as CHARMM's `OT2` and
-/// GROMACS's `OC2`.
-const PROTEIN_MAIN_CHAIN: [&str; 9] = ["N", "CA", "C", "O", "OT1", "OC1", "OXT", "OT2", "OC2"];
-const NUCLEIC_BACKBONE: [&str; 11] = [
-    "P", "OP1", "OP2", "OP3", "O1P", "O2P", "O5'", "C5'", "C4'", "C3'", "O3'",
-];
 
 pub(crate) struct Evaluator<'a> {
     expression: &'a SelectionExpr,
@@ -692,42 +683,42 @@ impl<'a> Evaluator<'a> {
                 let mut amino_acid = Bits::empty(len);
                 let atoms = self.site_atoms();
                 let names = topology.site_names();
-                // Which distinct names each list holds.
-                let listed = |list: &[&str]| {
+                // The backbone role of each distinct name in each polymer kind.
+                let roles = |kind| {
                     names
                         .table()
                         .iter()
-                        .map(|name| list.contains(&name.as_deref().unwrap_or_default()))
+                        .map(|name| {
+                            name.as_deref()
+                                .and_then(|name| polymer::backbone_role(kind, name))
+                        })
                         .collect::<Vec<_>>()
                 };
-                let (protein_main, protein_backbone, nucleic_backbone) = (
-                    listed(&PROTEIN_MAIN_CHAIN),
-                    listed(&PROTEIN_BACKBONE),
-                    listed(&NUCLEIC_BACKBONE),
-                );
+                let peptide_roles = roles(PolymerKind::Peptide);
+                let nucleic_roles = roles(PolymerKind::NucleicAcid);
                 for residue in topology.residues() {
-                    let class = residue.class();
+                    let kind = residue.polymer_kind();
                     for site in residue.atom_sites().map(|site| site.id()) {
                         let index = atoms[site.index()].index();
-                        let name = names.names()[site.index()] as usize;
-                        if class == ResidueClass::AminoAcid && protein.get(index) {
-                            amino_acid.set(index);
-                            if protein_main[name] {
-                                main_chain.set(index);
+                        let name = names.polymer_name(site.index()) as usize;
+                        match kind {
+                            Some(PolymerKind::Peptide) if protein.get(index) => {
+                                amino_acid.set(index);
+                                if let Some(role) = peptide_roles[name] {
+                                    main_chain.set(index);
+                                    if flag == Flag::Backbone && !role.is_terminal() {
+                                        bits.set(index);
+                                    }
+                                }
                             }
-                            if flag == Flag::Backbone && protein_backbone[name] {
+                            Some(PolymerKind::NucleicAcid)
+                                if flag == Flag::Backbone
+                                    && nucleic.get(index)
+                                    && nucleic_roles[name].is_some() =>
+                            {
                                 bits.set(index);
                             }
-                        }
-                        if flag == Flag::Backbone
-                            && matches!(
-                                class,
-                                ResidueClass::DnaNucleotide | ResidueClass::RnaNucleotide
-                            )
-                            && nucleic.get(index)
-                            && nucleic_backbone[name]
-                        {
-                            bits.set(index);
+                            _ => {}
                         }
                     }
                 }

@@ -217,6 +217,18 @@ impl SiteNames {
     pub(crate) fn labels(&self) -> &[u32] {
         &self.labels
     }
+
+    /// The atom name polymer roles read for site `site`, as a position in
+    /// [`Self::table`]: its label atom name, else its author atom name, as
+    /// [`polymer::atom_name`](super::polymer::atom_name) picks it.
+    pub(crate) fn polymer_name(&self, site: usize) -> u32 {
+        let label = self.labels[site];
+        if self.table[label as usize].is_some() {
+            label
+        } else {
+            self.names[site]
+        }
+    }
 }
 
 /// Items of numbered groups, stored contiguously: group `g` owns

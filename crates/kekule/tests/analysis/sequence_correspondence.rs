@@ -163,7 +163,7 @@ END
     assert_eq!(chains.len(), 2);
     for chain in &chains {
         assert_eq!(chain.sequence(), "NA");
-        assert_eq!(chain.kind(), kekule::sequence::PolymerKind::Mixed);
+        assert_eq!(chain.kind(), None);
     }
     let paired = from_sequence(&all(&moving), &all(&reference)).unwrap();
     let chain = paired.sequence(CorrespondenceSide::Moving).chain();

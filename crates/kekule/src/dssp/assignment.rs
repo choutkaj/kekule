@@ -9,6 +9,7 @@ use crate::parallel::Run;
 use std::sync::Arc;
 
 use crate::structure::AsStructureView;
+use crate::topology::polymer::BackboneRole;
 use crate::topology::{MoleculeInstanceId, ResidueId, Topology};
 use crate::units::{Quantity, DEGREE, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE};
 
@@ -644,38 +645,14 @@ impl DsspStatistics {
     }
 }
 
-/// One of the four backbone atoms DSSP reads from a residue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
-pub enum DsspBackboneAtom {
-    /// The amide nitrogen, `N`.
-    N,
-    /// The alpha carbon, `CA`.
-    Ca,
-    /// The carbonyl carbon, `C`.
-    C,
-    /// The carbonyl oxygen, `O`.
-    O,
-}
-
-named_enum! {
-    /// The PDB atom name, such as `CA`.
-    DsspBackboneAtom, "backbone atom", {
-        N => "N",
-        Ca => "CA",
-        C => "C",
-        O => "O",
-    }
-}
-
 /// Reason an otherwise hierarchy-visible residue was not analyzed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DsspSkipReason {
     /// The residue lacks these backbone atoms.
     MissingBackboneAtoms {
-        /// The missing atoms, in DSSP's order.
-        missing: Vec<DsspBackboneAtom>,
+        /// The missing atoms, in DSSP's order: `N`, `CA`, `C`, `O`.
+        missing: Vec<BackboneRole>,
     },
 }
 
@@ -896,7 +873,7 @@ pub enum DsspError {
         /// The residue.
         residue: ResidueId,
         /// The repeated backbone atom.
-        atom: DsspBackboneAtom,
+        atom: BackboneRole,
     },
     /// The residue's preceding carbonyl bond is degenerate, so its amide
     /// hydrogen cannot be placed.
