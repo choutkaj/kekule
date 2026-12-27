@@ -126,51 +126,6 @@ fn structure_builder_rejects_excess_replacement_positions_before_mutation() {
 }
 
 #[test]
-fn structures_reject_rows_of_other_dimensions() {
-    let (structure, _, _) = structure_fixture();
-    assert_eq!(
-        Structure::new(structure.shared_topology(), single_position(1.0)).unwrap_err(),
-        StructureError::Geometry(GeometryError::Array(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1))
-        )))
-    );
-    // A geometry bound to a topology with one bond cannot bind to one with no
-    // bonds: populated bond rows never resize silently.
-    let two_atoms = Arc::new(
-        crate::topology::Topology::from_molecules([
-            single_atom_topology()
-                .instances()
-                .next()
-                .unwrap()
-                .molecule()
-                .clone(),
-            single_atom_topology()
-                .instances()
-                .next()
-                .unwrap()
-                .molecule()
-                .clone(),
-        ])
-        .unwrap(),
-    );
-    let bound = StructureSet::from_structures([structure])
-        .unwrap()
-        .into_geometries()
-        .unwrap()
-        .pop()
-        .unwrap();
-    assert_eq!(bound.properties().bonds().len(), 1);
-    assert_eq!(
-        StructureSet::from_geometries(two_atoms, [bound]).unwrap_err(),
-        StructureSetError::Geometry(GeometryError::BondCountMismatch(LengthMismatch::new(
-            Countable::Row,
-            0,
-            1
-        )))
-    );
-}
-
-#[test]
 fn geometry_position_replacement_checks_the_count_transactionally() {
     let (structure, _, _) = structure_fixture();
     let mut set = StructureSet::from_structures([structure.clone(), structure.clone()]).unwrap();

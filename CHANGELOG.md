@@ -889,7 +889,12 @@ the main branch migrates by the table under "From the SampleSet API".
   `subset`, and the now fallible `clear_velocities_and_forces` and
   `into_geometries` fail on a set over a file with
   `StructureSetError::Missing(SetRequirement::InMemory)`, and `superpose`
-  with the new `AlignmentError::Missing`.
+  with the new `AlignmentError::Missing`. The PDB, mmCIF, XYZ, native and
+  trajectory writers refuse a set over a file before writing anything
+  (`PdbWriteErrorKind::GeometriesNotInMemory`,
+  `MmcifWriteErrorKind::GeometriesNotInMemory`,
+  `TrajectoryIoErrorKind::NotInMemory`); load it with
+  `StructureSet::from_reader` first.
 - **Breaking:** `kekule-uff` and `kekule-openff` are the `uff` and `openff`
   modules of `kekule-mm`, which has no features. `kekule_openff::Error` and
   `ErrorKind` are `kekule_mm::openff::OpenffError` and `OpenffErrorKind`,

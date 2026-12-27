@@ -11,8 +11,8 @@ use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Forces, Geometry, GeometryError, GeometryView, Order, OrderPlace, Positions,
-    SetRequirement, Structure, StructureKind, StructureSet, StructureSetError, StructureSetRead,
-    StructureSetReadError, TimeAxis, Velocities,
+    SetRequirement, Structure, StructureError, StructureKind, StructureSet, StructureSetError,
+    StructureSetRead, StructureSetReadError, TimeAxis, Velocities,
 };
 use kekule::topology::{
     InstanceAtomId, InstanceBondId, Topology, TopologyAtomIndex, TopologyBondIndex, TopologyBuilder,
@@ -1189,4 +1189,43 @@ fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
         .is_err());
     set.get_mut(0).unwrap().set_cell(Some(cell()));
     assert!(shares_every_geometry(&set, &before));
+}
+
+#[test]
+fn structures_reject_rows_of_other_dimensions() {
+    let structure = Structure::new(
+        kekule::smiles::to_topology("CO").unwrap(),
+        Positions::new(Quantity::new(
+            [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
+            NANOMETER,
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let one_row = Positions::new(Quantity::new([Point3::new(1.0, 0.0, 0.0)], NANOMETER)).unwrap();
+    assert_eq!(
+        Structure::new(structure.shared_topology(), one_row).unwrap_err(),
+        StructureError::Geometry(GeometryError::Array(Box::new(
+            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1))
+        )))
+    );
+    // A geometry bound to a topology with one bond cannot bind to one with no
+    // bonds: populated bond rows never resize silently.
+    let two_atoms = kekule::smiles::to_topology("C.C").unwrap();
+    assert_eq!((two_atoms.atom_count(), two_atoms.bond_count()), (2, 0));
+    let bound = StructureSet::from_structures([structure])
+        .unwrap()
+        .into_geometries()
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(bound.properties().bonds().len(), 1);
+    assert_eq!(
+        StructureSet::from_geometries(two_atoms, [bound]).unwrap_err(),
+        StructureSetError::Geometry(GeometryError::BondCountMismatch(LengthMismatch::new(
+            Countable::Row,
+            0,
+            1
+        )))
+    );
 }

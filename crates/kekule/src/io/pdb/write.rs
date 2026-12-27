@@ -432,6 +432,9 @@ pub(crate) fn write_pdb_to<'a>(
             if set.is_empty() {
                 return Err(fail(PdbWriteErrorKind::EmptyStructureSet));
             }
+            if !set.is_in_memory() {
+                return Err(fail(PdbWriteErrorKind::GeometriesNotInMemory));
+            }
             let unrepresentable = |(geometry, field)| {
                 fail(PdbWriteErrorKind::UnrepresentableGeometry { geometry, field })
             };

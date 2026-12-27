@@ -25,8 +25,8 @@ use kekule::traj::io::dcd::{DcdEndian, DcdWriteOptions};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
     append_trajectory, open_indexed_trajectory, read_structure_set, write_structure_set,
-    IndexedFileTrajectoryReader, KeepFrames, TrajectoryIoLimits, TrajectoryOpenOptions,
-    TrajectoryWriteOptions,
+    write_structure_set_to, IndexedFileTrajectoryReader, KeepFrames, TrajectoryIoLimits,
+    TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
     FrameView, Processed, ProcessingSteps, SeekableTrajectoryReader, TrajectoryFormat,
@@ -188,6 +188,31 @@ fn a_set_over_a_file_lends_no_geometry_and_edits_none_in_place() {
     assert!(loaded.indexed_file().is_none());
     assert_eq!(loaded.iter().len(), set.len());
     assert_eq!(set.into_geometries().unwrap_err(), missing);
+}
+
+#[test]
+fn writers_refuse_a_set_over_a_file_before_writing() {
+    let [(path, topology), ..] = fixtures();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
+    let message = "The structure set needs its geometries in memory.";
+    let mut sink = Vec::new();
+    let errors = [
+        kekule::pdb::write_to(&mut sink, &set, Default::default()).map(drop),
+        kekule::mmcif::write_to(&mut sink, [&set], Default::default()).map(drop),
+        kekule::xyz::write_to(&mut sink, &set, Default::default()).map(drop),
+        kekule::native::write_to(&mut sink, &set, Default::default()),
+    ];
+    for (error, format) in errors.into_iter().zip(["PDB", "mmCIF", "XYZ", "native"]) {
+        let expected = format!("Cannot write the {format} output. {message}");
+        assert_eq!(error.unwrap_err().to_string(), expected);
+    }
+    let mut stream = std::io::Cursor::new(Vec::new());
+    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
+    let error = write_structure_set_to(&mut stream, &set, options).unwrap_err();
+    assert_eq!(error.to_string(), message);
+    assert!(sink.is_empty() && stream.into_inner().is_empty());
 }
 
 #[test]
