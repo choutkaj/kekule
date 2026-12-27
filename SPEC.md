@@ -256,7 +256,11 @@ coordination that trades none is a dative bond. A metal's count never
 changes.
 `perception::valence::open_valences` names fixed atoms still short of their
 valence. Explicit/implicit conversion
-preserves composition and stereo. CIP assignment is transactional, respects
+preserves composition and stereo. It has two levels, `Molecule` and
+`StructureEditor` (which also places hydrogens), and both report in one
+vocabulary: `AddHydrogensReport` and `RemoveHydrogensReport`, generic over the
+level's atom ID (`AtomId` or `EditAtomId`). A molecule's removal also returns the
+correspondence of its renumbered atoms; an editor keeps its handles. CIP assignment is transactional, respects
 represented stereo, and reports unsupported or exhausted ranking rather than
 treating unfinished work as a tie. A separate function installs the
 descriptors that can be ranked and reports the elements that cannot; no

@@ -87,23 +87,28 @@ pub enum AddedHydrogenOrigin {
     Inferred,
 }
 
-/// The IDs of one materialized hydrogen and its parent.
+/// One materialized hydrogen and its parent.
+///
+/// `A` is the atom ID of the level that added it: [`AtomId`] for
+/// [`Molecule::add_hydrogens`] and
+/// [`EditAtomId`](crate::topology::edit::EditAtomId) for
+/// [`StructureEditor::add_hydrogens`](crate::structure::StructureEditor::add_hydrogens).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AddedHydrogen {
-    pub(crate) hydrogen: AtomId,
-    pub(crate) parent: AtomId,
+pub struct AddedHydrogen<A = AtomId> {
+    pub(crate) hydrogen: A,
+    pub(crate) parent: A,
     pub(crate) origin: AddedHydrogenOrigin,
 }
 
-impl AddedHydrogen {
-    /// The new hydrogen atom, in the transformed molecule.
-    pub const fn hydrogen(&self) -> AtomId {
+impl<A: Copy> AddedHydrogen<A> {
+    /// The new hydrogen atom.
+    pub const fn hydrogen(&self) -> A {
         self.hydrogen
     }
 
     /// The atom whose implicit hydrogen it materializes; its ID is the same
     /// before and after addition.
-    pub const fn parent(&self) -> AtomId {
+    pub const fn parent(&self) -> A {
         self.parent
     }
 
@@ -113,37 +118,46 @@ impl AddedHydrogen {
     }
 }
 
-/// Complete mapping produced by a successful addition.
+/// What a hydrogen addition did, at the molecule level ([`AtomId`]) or the
+/// editor level ([`EditAtomId`](crate::topology::edit::EditAtomId)).
 ///
-/// Addition deletes nothing: existing atom IDs are unchanged and each added
-/// hydrogen receives a new ID after them.
+/// Addition deletes nothing: existing atom IDs are unchanged, and the added
+/// hydrogens are listed in the order they were created, parent by parent.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AddHydrogensReport {
-    pub(crate) added: Vec<AddedHydrogen>,
+pub struct AddHydrogensReport<A = AtomId> {
+    pub(crate) added: Vec<AddedHydrogen<A>>,
 }
 
-impl AddHydrogensReport {
-    /// Every added hydrogen, in ascending new atom ID order.
-    pub fn added(&self) -> &[AddedHydrogen] {
+impl<A: Copy + PartialEq> AddHydrogensReport<A> {
+    /// Every added hydrogen.
+    pub fn added(&self) -> &[AddedHydrogen<A>] {
         &self.added
+    }
+
+    /// The hydrogens added to `parent`, in the order they were created.
+    pub fn hydrogens_of(&self, parent: A) -> impl Iterator<Item = A> + '_ {
+        self.added
+            .iter()
+            .filter(move |added| added.parent == parent)
+            .map(|added| added.hydrogen)
     }
 }
 
-/// The IDs of one collapsed hydrogen and its parent.
+/// One collapsed hydrogen and its parent, both named as before the removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RemovedHydrogen {
-    pub(crate) hydrogen: AtomId,
-    pub(crate) parent: AtomId,
+pub struct RemovedHydrogen<A = AtomId> {
+    pub(crate) hydrogen: A,
+    pub(crate) parent: A,
 }
 
-impl RemovedHydrogen {
-    /// The removed hydrogen atom, in the input molecule.
-    pub const fn hydrogen(&self) -> AtomId {
+impl<A: Copy> RemovedHydrogen<A> {
+    /// The removed hydrogen atom, which no longer exists.
+    pub const fn hydrogen(&self) -> A {
         self.hydrogen
     }
 
-    /// The atom whose implicit count absorbed it, in the input molecule.
-    pub const fn parent(&self) -> AtomId {
+    /// The atom whose implicit count absorbed it.
+    pub const fn parent(&self) -> A {
         self.parent
     }
 }
@@ -181,14 +195,14 @@ pub enum RetainedHydrogenReason {
 
 /// A hydrogen deliberately retained by conservative removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RetainedHydrogen {
-    pub(crate) hydrogen: AtomId,
+pub struct RetainedHydrogen<A = AtomId> {
+    pub(crate) hydrogen: A,
     pub(crate) reason: RetainedHydrogenReason,
 }
 
-impl RetainedHydrogen {
-    /// The retained hydrogen atom, in the input molecule.
-    pub const fn hydrogen(&self) -> AtomId {
+impl<A: Copy> RetainedHydrogen<A> {
+    /// The retained hydrogen atom, named as before the removal.
+    pub const fn hydrogen(&self) -> A {
         self.hydrogen
     }
 
@@ -200,17 +214,17 @@ impl RetainedHydrogen {
 
 /// Implicit hydrogens chosen for a parent after graph-hydrogen collapse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HydrogenCountAdjustment {
-    pub(crate) parent: AtomId,
+pub struct HydrogenCountAdjustment<A = AtomId> {
+    pub(crate) parent: A,
     pub(crate) removed_graph_hydrogens: usize,
     pub(crate) explicit_hydrogens: usize,
     pub(crate) implicit_hydrogens: usize,
     pub(crate) hydrogens: ImplicitHydrogens,
 }
 
-impl HydrogenCountAdjustment {
-    /// The parent atom, in the input molecule.
-    pub const fn parent(&self) -> AtomId {
+impl<A: Copy> HydrogenCountAdjustment<A> {
+    /// The parent atom, named as before the removal.
+    pub const fn parent(&self) -> A {
         self.parent
     }
 
@@ -236,41 +250,49 @@ impl HydrogenCountAdjustment {
     }
 }
 
-/// Complete topology mapping and count reconstruction from removal.
+/// What a hydrogen removal did, at the molecule level ([`AtomId`]) or the
+/// editor level ([`EditAtomId`](crate::topology::edit::EditAtomId)).
 ///
-/// IDs in `removed`, `retained`, and `adjustments` refer to the input molecule.
-/// The transformed molecule is published with dense IDs, so surviving atoms
-/// after a removed hydrogen are renumbered; `correspondence` maps every
+/// IDs in `removed`, `retained`, and `adjustments` name atoms as they were
+/// before the removal. An editor keeps the handles of surviving atoms; a
+/// molecule is published with dense IDs, so surviving atoms after a removed
+/// hydrogen are renumbered, and
+/// [`correspondence`](RemoveHydrogensReport::correspondence) maps every
 /// surviving input ID to its ID in the transformed molecule.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoveHydrogensReport {
-    pub(crate) removed: Vec<RemovedHydrogen>,
-    pub(crate) retained: Vec<RetainedHydrogen>,
-    pub(crate) adjustments: Vec<HydrogenCountAdjustment>,
-    pub(crate) correspondence: MoleculeCorrespondence,
+pub struct RemoveHydrogensReport<A = AtomId> {
+    pub(crate) removed: Vec<RemovedHydrogen<A>>,
+    pub(crate) retained: Vec<RetainedHydrogen<A>>,
+    pub(crate) adjustments: Vec<HydrogenCountAdjustment<A>>,
+    /// Set by the molecule level only.
+    pub(crate) correspondence: Option<MoleculeCorrespondence>,
 }
 
-impl RemoveHydrogensReport {
+impl<A> RemoveHydrogensReport<A> {
     /// Every removed hydrogen.
-    pub fn removed(&self) -> &[RemovedHydrogen] {
+    pub fn removed(&self) -> &[RemovedHydrogen<A>] {
         &self.removed
     }
 
     /// Every graph hydrogen that was kept, with its reason.
-    pub fn retained(&self) -> &[RetainedHydrogen] {
+    pub fn retained(&self) -> &[RetainedHydrogen<A>] {
         &self.retained
     }
 
     /// The new implicit hydrogen declaration of every parent that lost a
     /// graph hydrogen.
-    pub fn adjustments(&self) -> &[HydrogenCountAdjustment] {
+    pub fn adjustments(&self) -> &[HydrogenCountAdjustment<A>] {
         &self.adjustments
     }
+}
 
+impl RemoveHydrogensReport<AtomId> {
     /// Maps every surviving input atom ID to its ID in the transformed
     /// molecule.
     pub fn correspondence(&self) -> &MoleculeCorrespondence {
-        &self.correspondence
+        self.correspondence
+            .as_ref()
+            .expect("molecule-level removal records its correspondence")
     }
 }
 
@@ -462,7 +484,7 @@ pub(crate) fn remove_hydrogens_keeping(
         removed: Vec::new(),
         retained: Vec::new(),
         adjustments: Vec::new(),
-        correspondence: MoleculeCorrespondence::empty(),
+        correspondence: None,
     };
     let mut candidates = Vec::<(AtomId, AtomId, BondId)>::new();
     for (hydrogen, atom) in molecule
@@ -514,7 +536,7 @@ pub(crate) fn remove_hydrogens_keeping(
 
     if by_parent.is_empty() {
         report.retained.sort_by_key(|entry| entry.hydrogen);
-        report.correspondence = MoleculeCorrespondence::identity(molecule);
+        report.correspondence = Some(MoleculeCorrespondence::identity(molecule));
         return Ok(report);
     }
 
@@ -569,7 +591,7 @@ pub(crate) fn remove_hydrogens_keeping(
     report.adjustments.sort_by_key(|entry| entry.parent);
     let (published, correspondence) = editor.finish_with_correspondence()?;
     *molecule = published;
-    report.correspondence = correspondence;
+    report.correspondence = Some(correspondence);
     Ok(report)
 }
 

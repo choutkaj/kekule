@@ -109,7 +109,9 @@ maps, charges, properties, and unsupported stereo roles.
 `StructureEditor::add_hydrogens` and `StructureEditor::remove_hydrogens` apply the
 same conversions to chosen atoms of a structure draft, placing new hydrogens at
 ideal positions; inferred counts come from the valence model on the draft's
-current graph, so they need no perception. See
+current graph, so they need no perception. They return the same report types,
+naming atoms by their `EditAtomId` handles: `AddHydrogensReport<EditAtomId>` and
+`RemoveHydrogensReport<EditAtomId>`. See
 [placement](../crates/kekule/src/structure/placement.rs).
 
 Conversions change representation, not protonation. They invalidate perception

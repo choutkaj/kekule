@@ -2,12 +2,10 @@
 //! and hydrogens, and the placement error type.
 
 use super::BuilderValenceError;
-use crate::algorithms::AddedHydrogenOrigin;
 use crate::diagnostics::LimitExceeded;
 use crate::molecule::Element;
 use crate::structure::StructureEditError;
 use crate::topology::edit::{EditAtomId, EditBondId};
-use crate::topology::editor::RemovedHydrogens;
 use std::fmt;
 
 #[cfg(doc)]
@@ -124,66 +122,6 @@ impl PlacedFragment {
     /// molecule order.
     pub fn atoms(&self) -> &[(crate::molecule::AtomId, EditAtomId)] {
         &self.atoms
-    }
-}
-
-/// The hydrogens [`StructureEditor::add_hydrogens`] placed on one atom.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlacedHydrogens {
-    pub(crate) atom: EditAtomId,
-    pub(crate) hydrogens: Vec<EditAtomId>,
-    pub(crate) origin: AddedHydrogenOrigin,
-}
-
-impl PlacedHydrogens {
-    /// The atom whose hydrogens were placed.
-    pub const fn atom(&self) -> EditAtomId {
-        self.atom
-    }
-    /// The new hydrogens, in the order of the atom's free sites.
-    pub fn hydrogens(&self) -> &[EditAtomId] {
-        &self.hydrogens
-    }
-    /// Whether they came from a fixed or an inferred count.
-    pub const fn origin(&self) -> AddedHydrogenOrigin {
-        self.origin
-    }
-}
-
-/// What [`StructureEditor::add_hydrogens`] placed: one entry per distinct atom
-/// asked for, in request order, including atoms that needed none.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlacedHydrogensReport {
-    pub(crate) atoms: Vec<PlacedHydrogens>,
-}
-
-impl PlacedHydrogensReport {
-    /// Per-atom placements.
-    pub fn atoms(&self) -> &[PlacedHydrogens] {
-        &self.atoms
-    }
-    /// The number of hydrogens added.
-    pub fn added_count(&self) -> usize {
-        self.atoms.iter().map(|atom| atom.hydrogens.len()).sum()
-    }
-}
-
-/// What [`StructureEditor::remove_hydrogens`] collapsed: one entry per distinct
-/// atom asked for, in request order, except hydrogens asked for that were
-/// collapsed into another atom asked for, which its entry lists as removed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemovedHydrogensReport {
-    pub(crate) atoms: Vec<RemovedHydrogens>,
-}
-
-impl RemovedHydrogensReport {
-    /// Per-atom outcomes.
-    pub fn atoms(&self) -> &[RemovedHydrogens] {
-        &self.atoms
-    }
-    /// The number of hydrogens deleted.
-    pub fn removed_count(&self) -> usize {
-        self.atoms.iter().map(|atom| atom.removed().len()).sum()
     }
 }
 

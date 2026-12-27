@@ -7,6 +7,7 @@ use crate::algorithms::{
     assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
     materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
     stereo_hydrogen_is_collapsible, stereo_hydrogen_parents, AddedHydrogenOrigin,
+    HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen, RetainedHydrogen,
     RetainedHydrogenReason,
 };
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
@@ -15,47 +16,11 @@ use crate::molecule::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The explicit hydrogens
-/// [`StructureEditor::remove_hydrogens`](crate::structure::StructureEditor::remove_hydrogens)
-/// collapsed on one atom.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemovedHydrogens {
-    atom: EditAtomId,
-    removed: Vec<EditAtomId>,
-    retained: Vec<(EditAtomId, RetainedHydrogenReason)>,
-    hydrogens: ImplicitHydrogens,
-    implicit_hydrogens: usize,
-}
-
-impl RemovedHydrogens {
-    /// The atom whose hydrogens were collapsed.
-    pub const fn atom(&self) -> EditAtomId {
-        self.atom
-    }
-    /// The deleted hydrogens, which no longer name draft atoms.
-    pub fn removed(&self) -> &[EditAtomId] {
-        &self.removed
-    }
-    /// Explicit hydrogens kept, with why, in handle order.
-    pub fn retained(&self) -> &[(EditAtomId, RetainedHydrogenReason)] {
-        &self.retained
-    }
-    /// The atom's resulting declaration: inference is kept only when it
-    /// reproduces the complete implicit count, which is otherwise fixed.
-    pub const fn declaration(&self) -> ImplicitHydrogens {
-        self.hydrogens
-    }
-    /// The atom's complete implicit hydrogen count afterwards.
-    pub const fn implicit_hydrogens(&self) -> usize {
-        self.implicit_hydrogens
-    }
-}
-
-/// The outcome of [`TopologyEditor::collapse_hydrogens`]: one entry per
-/// parent, and the storage slots of the deleted atoms and bonds.
+/// The outcome of [`TopologyEditor::collapse_hydrogens`]: its report, and
+/// the storage slots of the deleted atoms and bonds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CollapsedHydrogenSet {
-    pub(crate) parents: Vec<RemovedHydrogens>,
+    pub(crate) report: RemoveHydrogensReport<EditAtomId>,
     pub(crate) dead_atom_slots: Vec<usize>,
     pub(crate) dead_bond_slots: Vec<usize>,
 }
@@ -709,44 +674,51 @@ impl TopologyEditor {
                 if deleted.contains(&entry.parent) {
                     continue;
                 }
-                let (hydrogens, implicit_hydrogens) = match adjustments.get(&entry.local) {
-                    Some(adjustment) => (adjustment.hydrogens, adjustment.implicit_hydrogens),
-                    None => with_group_graph!(self.molecule(group), |molecule| {
-                        let value = molecule.atom(entry.local).expect("live parent");
-                        let implicit = match value.hydrogens {
-                            ImplicitHydrogens::Fixed(count) => usize::from(count),
-                            ImplicitHydrogens::Inferred => usize::from(
-                                rdkit_inferred_hydrogen_count(molecule, entry.local, value),
-                            ),
-                        };
-                        (value.hydrogens, implicit)
-                    }),
-                };
-                results.insert(
-                    entry.parent,
-                    RemovedHydrogens {
-                        atom: entry.parent,
-                        removed: entry
-                            .removable
-                            .iter()
-                            .map(|local| plan.handles[local])
-                            .collect(),
-                        retained: entry.retained,
-                        hydrogens,
-                        implicit_hydrogens,
-                    },
-                );
+                let removed = entry
+                    .removable
+                    .iter()
+                    .map(|local| RemovedHydrogen {
+                        hydrogen: plan.handles[local],
+                        parent: entry.parent,
+                    })
+                    .collect::<Vec<_>>();
+                let retained = entry
+                    .retained
+                    .into_iter()
+                    .map(|(hydrogen, reason)| RetainedHydrogen { hydrogen, reason })
+                    .collect::<Vec<_>>();
+                let adjustment =
+                    adjustments
+                        .get(&entry.local)
+                        .map(|adjustment| HydrogenCountAdjustment {
+                            parent: entry.parent,
+                            removed_graph_hydrogens: adjustment.removed_graph_hydrogens,
+                            explicit_hydrogens: adjustment.explicit_hydrogens,
+                            implicit_hydrogens: adjustment.implicit_hydrogens,
+                            hydrogens: adjustment.hydrogens,
+                        });
+                results.insert(entry.parent, (removed, retained, adjustment));
             }
             if !plan.totals.is_empty() {
                 self.mark_group_changed(group);
                 self.changed();
             }
         }
+        let mut report = RemoveHydrogensReport {
+            removed: Vec::new(),
+            retained: Vec::new(),
+            adjustments: Vec::new(),
+            correspondence: None,
+        };
+        for (removed, retained, adjustment) in
+            parents.iter().filter_map(|parent| results.remove(parent))
+        {
+            report.removed.extend(removed);
+            report.retained.extend(retained);
+            report.adjustments.extend(adjustment);
+        }
         Ok(CollapsedHydrogenSet {
-            parents: parents
-                .iter()
-                .filter_map(|parent| results.remove(parent))
-                .collect(),
+            report,
             dead_atom_slots: dead_atoms,
             dead_bond_slots: dead_bonds,
         })

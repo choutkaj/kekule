@@ -1,7 +1,8 @@
 //! Builder placement on a structure draft; see [`crate::structure::placement`].
 use super::{checked_point, StructureEditor};
 use crate::algorithms::{
-    AddHydrogensOptions, AddHydrogensScope, AddedHydrogenOrigin, RetainedHydrogenReason,
+    AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
+    RemoveHydrogensReport, RetainedHydrogenReason,
 };
 use crate::ccd::TemplateSources;
 use crate::diagnostics::{LimitExceeded, Resource};
@@ -11,8 +12,8 @@ use crate::molecule::{Atom, AtomId, BondOrder, Element};
 use crate::structure::placement::{
     builder_max_valence, fragment_names, free_sites, ideal_bond_length, name_prefix,
     perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,
-    AttachmentSite, DomainInput, Fragment, NameAllocator, PlacedFragment, PlacedHydrogens,
-    PlacedHydrogensReport, PlacementError, RemovedHydrogensReport, Rotation, SiteQuery,
+    AttachmentSite, DomainInput, Fragment, NameAllocator, PlacedFragment, PlacementError, Rotation,
+    SiteQuery,
 };
 use crate::structure::Positions;
 use crate::topology::edit::{EditAtomId, EditResidueId};
@@ -132,7 +133,9 @@ impl StructureEditor {
     /// zero. Represented stereo naming an implicit hydrogen names the new atom,
     /// which stands where the stored configuration puts it: at a center drawn
     /// flat, on the side the configuration requires. New hydrogens join their
-    /// atom's residue under the next free names.
+    /// atom's residue under the next free names. The report lists the new
+    /// hydrogens atom by atom, in request order, and each atom's in the order
+    /// of its free sites.
     ///
     /// # Errors
     ///
@@ -148,7 +151,7 @@ impl StructureEditor {
         &mut self,
         atoms: impl IntoIterator<Item = EditAtomId>,
         options: AddHydrogensOptions,
-    ) -> Result<PlacedHydrogensReport, PlacementError> {
+    ) -> Result<AddHydrogensReport<EditAtomId>, PlacementError> {
         let revision = self.topology.structural_revision;
         let hydrogen = Element::from_atomic_number(1).expect("hydrogen is an element");
         let mut seen = BTreeSet::new();
@@ -202,7 +205,9 @@ impl StructureEditor {
             .map_err(super::StructureEditError::from)?;
         let components = self.components.clone();
         let mut names = NameAllocator::new(components.as_deref());
-        let mut report = Vec::with_capacity(plans.len());
+        let mut report = AddHydrogensReport {
+            added: Vec::with_capacity(total),
+        };
         for (atom, origin, points) in plans {
             let added = self
                 .topology
@@ -216,13 +221,15 @@ impl StructureEditor {
                 self.place_row(*hydrogen, point);
                 self.join_residue_of(atom, *hydrogen, &mut names)?;
             }
-            report.push(PlacedHydrogens {
-                atom,
-                hydrogens,
-                origin,
-            });
+            report
+                .added
+                .extend(hydrogens.into_iter().map(|hydrogen| AddedHydrogen {
+                    hydrogen,
+                    parent: atom,
+                    origin,
+                }));
         }
-        Ok(PlacedHydrogensReport { atoms: report })
+        Ok(report)
     }
 
     /// Collapses the ordinary explicit hydrogens bonded to each distinct atom
@@ -235,7 +242,11 @@ impl StructureEditor {
     /// perception is needed. Collapse changes representation, not
     /// protonation: an atom over its valence keeps its total as a fixed
     /// count, and changing that count is a separate edit (delete the
-    /// hydrogens and set the count, for example to inferred).
+    /// hydrogens and set the count, for example to inferred). The report
+    /// lists removed and retained hydrogens atom by atom, in request order,
+    /// and an adjustment for each atom that lost a hydrogen; a hydrogen asked
+    /// for that collapsed into another atom asked for is reported only as
+    /// removed.
     ///
     /// # Errors
     ///
@@ -244,7 +255,7 @@ impl StructureEditor {
     pub fn remove_hydrogens(
         &mut self,
         atoms: impl IntoIterator<Item = EditAtomId>,
-    ) -> Result<RemovedHydrogensReport, PlacementError> {
+    ) -> Result<RemoveHydrogensReport<EditAtomId>, PlacementError> {
         let revision = self.topology.structural_revision;
         let atoms = atoms.into_iter().collect::<Vec<_>>();
         let slots = &self.slots;
@@ -272,9 +283,7 @@ impl StructureEditor {
         self.sync_slots(revision);
         self.slots.clear_atom_rows(&collapsed.dead_atom_slots);
         self.slots.clear_bond_rows(&collapsed.dead_bond_slots);
-        Ok(RemovedHydrogensReport {
-            atoms: collapsed.parents,
-        })
+        Ok(collapsed.report)
     }
 
     /// Bonds a new atom to `parent` with `order`, at the ideal length for

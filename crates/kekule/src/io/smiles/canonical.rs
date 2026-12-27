@@ -131,7 +131,7 @@ fn canonical_hydrogen_graph(mol: &Molecule) -> Result<Molecule, FormatError> {
     // Removal publishes dense IDs and clears perception; translate the
     // original hydrogen counts and aromatic system.
     restore_projection_valence(&mut normalized, mol.perception(), &removal);
-    let ids = &removal.correspondence;
+    let ids = removal.correspondence();
     restore_projection_aromaticity(
         &mut normalized,
         mol.perception(),
@@ -231,7 +231,7 @@ fn restore_projection_valence(
     let Some(valence) = original.valence() else {
         return;
     };
-    let ids = &removal.correspondence;
+    let ids = removal.correspondence();
     let mut inferred = valence
         .inferred_hydrogens()
         .filter_map(|(atom, count)| Some((ids.atom(atom)?, count)))
