@@ -117,6 +117,50 @@ impl TopologyEditor {
         Ok(None)
     }
 
+    /// Inverts the stereo stored at `focus` in its molecule's draft, keeping
+    /// its group: the tetrahedral element of an atom, or the double-bond
+    /// element of a bond. Returns whether there was one; an explicitly
+    /// unknown configuration stays unknown.
+    pub(crate) fn invert_stored_stereo(
+        &mut self,
+        focus: Result<EditAtomId, EditBondId>,
+    ) -> Result<bool, TopologyEditError> {
+        let (group, found) = match focus {
+            Ok(atom) => {
+                let loc = self.atom_location(atom)?;
+                let found = self
+                    .molecule(loc.group)
+                    .stereo_elements()
+                    .find_map(|(id, element)| match &element.kind {
+                        StereoElementKind::Tetrahedral(stereo) if stereo.center == loc.local => {
+                            Some((id, element.inverted()))
+                        }
+                        _ => None,
+                    });
+                (loc.group, found)
+            }
+            Err(bond) => {
+                let loc = self.bond_location(bond)?;
+                let found = self
+                    .molecule(loc.group)
+                    .stereo_elements()
+                    .find_map(|(id, element)| match &element.kind {
+                        StereoElementKind::DoubleBond(stereo) if stereo.bond == loc.local => {
+                            Some((id, element.inverted()))
+                        }
+                        _ => None,
+                    });
+                (loc.group, found)
+            }
+        };
+        let Some((id, inverted)) = found else {
+            return Ok(false);
+        };
+        self.draft_mut(group).replace_stereo_element(id, inverted)?;
+        self.changed();
+        Ok(true)
+    }
+
     /// The specified tetrahedral stereo stored at `atom`, its carriers named
     /// by handle; `None` when it has none or its configuration is unknown.
     pub(crate) fn stored_center(

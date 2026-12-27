@@ -420,6 +420,25 @@ pub enum PlacementError {
         /// The bond.
         bond: EditBondId,
     },
+    /// Fewer than two branches of the atom leave it outside a ring, so
+    /// [`StructureEditor::invert_stereocenter`] has no two branches to swap.
+    NoMovableBranches {
+        /// The atom.
+        atom: EditAtomId,
+    },
+    /// The bond [`StructureEditor::flip_double_bond`] was given is not a
+    /// double bond.
+    NotDoubleBond {
+        /// The bond.
+        bond: EditBondId,
+        /// Its order.
+        order: crate::molecule::BondOrder,
+    },
+    /// The bond lies in a ring, so neither of its sides moves alone.
+    RingBond {
+        /// The bond.
+        bond: EditBondId,
+    },
 }
 
 impl fmt::Display for PlacementError {
@@ -483,16 +502,11 @@ impl fmt::Display for PlacementError {
                 write!(f, "Cannot fuse a ring onto {bond}. It ends at a hydrogen.")
             }
             Self::FusionBondOrder { bond, order } => {
-                use crate::molecule::BondOrder;
-                let order = match order {
-                    BondOrder::Zero => "a zero-order",
-                    BondOrder::Single => "a single",
-                    BondOrder::Double => "a double",
-                    BondOrder::Triple => "a triple",
-                    BondOrder::Quadruple => "a quadruple",
-                    BondOrder::Dative => "a dative",
-                };
-                write!(f, "Cannot fuse a ring onto {bond}. It is {order} bond.")
+                write!(
+                    f,
+                    "Cannot fuse a ring onto {bond}. It is {} bond.",
+                    order_phrase(*order)
+                )
             }
             Self::SharedFusionBond { bond } => write!(
                 f,
@@ -507,7 +521,32 @@ impl fmt::Display for PlacementError {
                 "Cannot fuse a ring onto {bond}. {} carries no hydrogen.",
                 Capitalized(atom)
             ),
+            Self::NoMovableBranches { atom } => write!(
+                f,
+                "Cannot invert {atom}. No two of its branches can move without breaking a ring."
+            ),
+            Self::NotDoubleBond { bond, order } => write!(
+                f,
+                "Cannot flip {bond}. It is {} bond.",
+                order_phrase(*order)
+            ),
+            Self::RingBond { bond } => {
+                write!(f, "Cannot flip {bond}. It is in a ring.")
+            }
         }
+    }
+}
+
+/// `a single`, `a dative`, and so on, for a bond of `order`.
+fn order_phrase(order: crate::molecule::BondOrder) -> &'static str {
+    use crate::molecule::BondOrder;
+    match order {
+        BondOrder::Zero => "a zero-order",
+        BondOrder::Single => "a single",
+        BondOrder::Double => "a double",
+        BondOrder::Triple => "a triple",
+        BondOrder::Quadruple => "a quadruple",
+        BondOrder::Dative => "a dative",
     }
 }
 

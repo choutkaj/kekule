@@ -523,6 +523,12 @@ the main branch migrates by the table under "From the SampleSet API".
 - `build::fragments` has 49 ring and group fragments that
   `StructureEditor::attach_fragment` and `place_fragment` add, naming ring
   atoms by IUPAC locant (`Fragment::locant`).
+- `StructureEditor::invert_stereocenter` swaps the two smallest branches of a
+  center outside a ring, and `StructureEditor::flip_double_bond` turns the
+  smaller side of a double bond, each by a half turn, so the configuration
+  inverts without mirroring anything else; stored stereo at the focus is
+  inverted too. `PlacementError` gains `NoMovableBranches`, `NotDoubleBond`,
+  and `RingBond`.
 - `StructureEditor::fuse_fragment` fuses a ring fragment onto a bond through
   its `Fragment::fusion_bond`, so benzene on benzene gives naphthalene; it
   reports the new atoms in a `FusedFragment`.

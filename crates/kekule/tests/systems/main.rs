@@ -14,6 +14,7 @@ mod edit_chemistry;
 mod edit_scale;
 mod editors;
 mod hierarchy;
+mod inversion;
 mod orders;
 mod ownership;
 mod perception;

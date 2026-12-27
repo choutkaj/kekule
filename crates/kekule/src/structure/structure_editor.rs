@@ -1,5 +1,6 @@
 //! One-structure coordination over the coordinate-free structural editor.
 mod append;
+mod inversion;
 mod placement;
 pub use append::{StructureAppend, StructureAppendReport};
 
