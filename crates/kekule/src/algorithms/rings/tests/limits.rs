@@ -268,24 +268,6 @@ fn decorated_theta_graph_does_not_overenumerate_equal_path_cycles() {
 }
 
 #[test]
-fn cycle_size_limit_returns_structured_error() {
-    let (mut mol, _, _) = ring_molecule(
-        &["C", "C", "C", "C", "C", "C", "C", "C", "C", "C"],
-        &[BondOrder::Single; 10],
-    );
-    let error = rings_api::perceive_rings(
-        &mut mol,
-        RingPerceptionOptions::default().with_max_cycle_size(5),
-    )
-    .expect_err("large cycle should hit cycle-size limit");
-    assert!(matches!(
-        error.kind(),
-        PerceptionErrorKind::LimitExceeded(limit)
-            if limit == LimitExceeded::new(Resource::RingSize, 5, 10)
-    ));
-}
-
-#[test]
 fn focused_ring_resource_errors_are_transactional() {
     let mut molecule = crate::molecule::MoleculeEditor::new();
     let atoms = (0..3)

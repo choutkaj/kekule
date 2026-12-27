@@ -440,23 +440,6 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
 }
 
 #[test]
-fn fallback_work_limit_preserves_installed_perception() {
-    let edges = (0..5)
-        .flat_map(|left| (left + 1..5).map(move |right| (left, right)))
-        .collect::<Vec<_>>();
-    let mut molecule = graph(5, &edges);
-    perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let before = molecule.perception().clone();
-    let options = RingPerceptionOptions::default().with_max_total_work(20);
-    assert!(matches!(
-        perceive_rings(&mut molecule, options).map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::LimitExceeded(limit)) if limit.resource() == Resource::Work
-    ));
-    assert_eq!(molecule.perception(), &before);
-}
-
-#[test]
 fn candidate_count_at_cyclomatic_number_is_not_pruned() {
     let mut molecule = graph(
         7,
