@@ -57,7 +57,9 @@ residues are most occupied on average, then the first by label, with the tie
 reported as for alternatives within a residue. Each residue left out is
 reported as `ResidueAlternativeOmitted`, with the residue kept at its place,
 and has an entry in the report's alternate locations with the reason
-`ResidueOmitted`, no selected label, and its source lines as omitted.
+`ResidueOmitted`, which names the residue kept at its place, that residue's
+component, and the kept label; the entry has the omitted residue's component,
+no selected label, and its source lines as omitted.
 
 The rule does not apply to residues of polymers and oligosaccharides, whose
 bonded neighbours lie at bonding distance whatever their labels, nor where the
