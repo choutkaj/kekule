@@ -71,7 +71,7 @@ impl ChainMonomer {
 
 /// The sequence of every chain with at least one monomer, in hierarchy order.
 /// Water, ions, ligands and free monomers a chain holds are left out
-/// ([`residue_code`]).
+/// ([`residue_code`](super::residue_code)).
 pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<ChainSequence> {
     let sources = CodeSources::new(
         None,
