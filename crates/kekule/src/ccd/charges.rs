@@ -13,8 +13,8 @@ const RELEASE: &str = "# Release: entries modified up to ";
 /// states for one component with a charged atom or an atom whose charge it
 /// states as unknown.
 ///
-/// Readers charge residues of components without a template from it (see
-/// [`StructureInterpretIssue::ChargesFromDictionary`](crate::macromolecular::StructureInterpretIssue::ChargesFromDictionary)).
+/// Readers charge residues of components without a template from it, and
+/// report each residue they charge so.
 /// Components whose atoms the dictionary states all neutral, and components
 /// it lacks, have no entry.
 ///

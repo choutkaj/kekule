@@ -2182,10 +2182,14 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
             .into_parts()
             .unwrap();
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
-        assert_eq!(
-            report.omitted_tetrahedral_stereo().len() + report.omitted_double_bond_stereo().len(),
-            1,
-            "{source}"
+        assert_eq!(report.issues().len(), 1, "{source}: {:?}", report.issues());
+        assert!(
+            report.issues()[0]
+                .message()
+                .ends_with("is no stereocenter.")
+                || report.issues()[0].message().ends_with("cannot have E/Z."),
+            "{source}: {}",
+            report.issues()[0]
         );
         let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::isomeric())
             .map(|(text, _)| text)
@@ -2195,12 +2199,13 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
 }
 
 /// The stereo element kinds of a SMILES record's one component, with its
-/// report.
+/// report and the double bonds whose directional marks it does not read.
 fn smiles_stereo(
     source: &str,
 ) -> (
     Vec<StereoElementKind>,
     smiles_api::SmilesInterpretationReport,
+    Vec<BondId>,
 ) {
     let (molecule, report) = smiles_api::parse_str(source, Default::default())
         .unwrap()
@@ -2212,7 +2217,28 @@ fn smiles_stereo(
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
         .collect();
-    (kinds, report)
+    let omitted = omitted_double_bonds(&molecule, &report);
+    (kinds, report, omitted)
+}
+
+/// The double bonds whose directional marks `report` says are not read.
+fn omitted_double_bonds(
+    molecule: &Molecule,
+    report: &smiles_api::SmilesInterpretationReport,
+) -> Vec<BondId> {
+    report
+        .issues()
+        .iter()
+        .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
+        .map(|issue| {
+            let [a, b] = issue.atoms() else {
+                panic!("the issue names the bond's atoms: {issue:?}");
+            };
+            molecule
+                .bond_between(AtomId::new(a.raw()), AtomId::new(b.raw()))
+                .expect("the atoms are bonded")
+        })
+        .collect()
 }
 
 #[test]
@@ -2234,9 +2260,9 @@ fn smiles_omits_e_z_at_double_bonds_without_e_z() {
             0,
         ),
     ] {
-        let (kinds, report) = smiles_stereo(source);
+        let (kinds, report, omitted) = smiles_stereo(source);
         assert_eq!(
-            report.omitted_double_bond_stereo(),
+            omitted,
             bonds.into_iter().map(BondId::new).collect::<Vec<_>>(),
             "{source}"
         );
@@ -2261,8 +2287,8 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
         ("c1ccccc1/C=C/C", DoubleBondOrientation::Opposite),
         ("CC(C)/C=C/C", DoubleBondOrientation::Opposite),
     ] {
-        let (kinds, report) = smiles_stereo(source);
-        assert!(report.omitted_double_bond_stereo().is_empty(), "{source}");
+        let (kinds, report, omitted) = smiles_stereo(source);
+        assert!(omitted.is_empty(), "{source}");
         assert_eq!(report.created_stereo_elements().len(), 1, "{source}");
         let [StereoElementKind::DoubleBond(stereo)] = kinds.as_slice() else {
             panic!("{source}: expected one double-bond element, found {kinds:?}");
@@ -2277,7 +2303,11 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
     let omitted = components
         .components()
         .iter()
-        .map(|component| component.report().omitted_double_bond_stereo().len())
+        .map(|component| {
+            (component.report().issues().iter())
+                .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
+                .count()
+        })
         .collect::<Vec<_>>();
     let elements = components
         .molecules()

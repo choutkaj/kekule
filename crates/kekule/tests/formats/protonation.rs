@@ -5,8 +5,7 @@
 use kekule::components::{ComponentBondOrder, ComponentLibrary};
 use kekule::hydrogens::AddHydrogensOptions;
 use kekule::macromolecular::{
-    BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretIssue as Issue,
-    StructureInterpretation,
+    BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
@@ -171,24 +170,126 @@ pub(super) fn read(sites: &[Site], extra: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-/// Issues other than those these minimal blocks always raise.
-fn issues(result: &StructureInterpretation) -> Vec<Issue> {
+/// The messages of issues other than the entity types these minimal blocks
+/// always lack.
+fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            !matches!(
-                issue,
-                Issue::EntityTypeInferred { .. } | Issue::ConnectivityCandidatesInferred { .. }
-            )
-        })
-        .cloned()
+        .map(|issue| issue.message().to_owned())
+        .filter(|message| !message.contains(" has no entity type."))
         .collect()
 }
 
-fn has_issue(result: &StructureInterpretation, matches: impl Fn(&Issue) -> bool) -> bool {
-    issues(result).iter().any(matches)
+fn has_issue(result: &StructureInterpretation, matches: impl Fn(&str) -> bool) -> bool {
+    issues(result).iter().any(|message| matches(message))
+}
+
+/// Atom names in double quotes, listed as a message lists them.
+fn quoted(names: &[&str]) -> String {
+    let names = names
+        .iter()
+        .map(|name| format!("{name:?}"))
+        .collect::<Vec<_>>();
+    match names.as_slice() {
+        [] => String::new(),
+        [only] => only.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The residue as a noun phrase that starts a sentence.
+fn capitalized(residue: &SourceResidueId) -> String {
+    let text = residue.to_string();
+    let mut characters = text.chars();
+    characters
+        .next()
+        .map(|first| first.to_uppercase().chain(characters).collect())
+        .unwrap_or_default()
+}
+
+/// The message of heteroatoms of a residue that lack hydrogens.
+fn hydrogens_missing(residue: &SourceResidueId, component: &str, atoms: &[&str]) -> String {
+    let (noun, pronoun) = if atoms.len() == 1 {
+        ("atom", "It takes")
+    } else {
+        ("atoms", "They take")
+    };
+    format!(
+        "{} (component {component:?}) lacks hydrogens on {noun} {}. {pronoun} hydrogens by \
+         valence.",
+        capitalized(residue),
+        quoted(atoms)
+    )
+}
+
+/// Whether a message says heteroatoms of a residue lack hydrogens.
+fn is_hydrogens_missing(message: &str) -> bool {
+    message.contains(") lacks hydrogens on ")
+}
+
+/// The message of the components of the residues that took an assumed
+/// protonation, each with its number of residues.
+fn protonation_assumed(components: &[(&str, usize)]) -> String {
+    let residues = components.iter().map(|(_, count)| count).sum::<usize>();
+    let (counted, take) = if residues == 1 {
+        ("1 residue has".to_owned(), "It takes its")
+    } else {
+        (format!("{residues} residues have"), "They take their")
+    };
+    let counts = components
+        .iter()
+        .map(|(component, count)| format!("{component:?} ({count})"))
+        .collect::<Vec<_>>();
+    let listed = match counts.as_slice() {
+        [only] => only.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    format!(
+        "{counted} no hydrogens on heteroatoms. {take} assumed protonation: {listed}. Acid \
+         groups take their state at pH 7, and residues of polymer templates their usual one. \
+         Other ligands take nothing else."
+    )
+}
+
+/// Whether a message says residues took an assumed protonation.
+fn is_protonation_assumed(message: &str) -> bool {
+    message.contains(" no hydrogens on heteroatoms. ")
+}
+
+/// Whether a message says the hydrogens of a residue differ from its
+/// template.
+fn is_protonation_from_hydrogens(message: &str) -> bool {
+    message.starts_with("The hydrogens of ") && message.contains(") differ from its template.")
+}
+
+/// Whether a message says a stated charge was kept or rejected.
+fn is_stated_charge(message: &str) -> bool {
+    message.starts_with("Atom ") && message.contains(") states charge ")
+}
+
+/// Whether a message says a stated charge was rejected.
+fn is_stated_charge_rejected(message: &str) -> bool {
+    is_stated_charge(message) && message.contains(", which no hydrogen count it can have holds.")
+}
+
+/// The message with each residue named by its place, as `residue 75`,
+/// where it names it by its author number, as `author residue "75"`: the
+/// PDB and mmCIF readers then name the residues of these entries alike.
+fn label_named(message: &str) -> String {
+    let mut text = String::new();
+    let mut rest = message;
+    while let Some((before, after)) = rest.split_once("author residue \"") {
+        let (number, after) = after.split_once('"').unwrap();
+        text.push_str(before);
+        text.push_str("residue ");
+        text.push_str(number);
+        rest = after;
+    }
+    text.push_str(rest);
+    text
 }
 
 /// Nonzero formal charges as `(chain, atom name, charge)`.
@@ -288,10 +389,6 @@ fn residue(asym: &str, sequence: i32) -> SourceResidueId {
     SourceResidueId::from_parts("1", asym, SourceResiduePosition::Label(sequence), None)
 }
 
-fn names(names: &[&str]) -> Vec<String> {
-    names.iter().map(|&name| name.to_owned()).collect()
-}
-
 #[test]
 fn a_five_prime_hydroxyl_hydrogen_fills_the_absent_phosphorus() {
     // A 5'-terminal nucleotide without its phosphate, as crystal structures
@@ -304,7 +401,7 @@ fn a_five_prime_hydroxyl_hydrogen_fills_the_absent_phosphorus() {
         bond(&result, "A", "HO5'", "O5'").1,
         BondEvidence::HydrogenName
     );
-    assert_eq!(issues(&result), []);
+    assert_eq!(issues(&result), Vec::<String>::new());
 }
 
 #[test]
@@ -317,11 +414,7 @@ fn hydrogens_missing_from_nitrogen_and_alcohols_are_reported_not_charged() {
     assert_eq!(hydrogens(&result, "A", "OG1"), 1);
     assert_eq!(
         issues(&result),
-        [Issue::HydrogensMissing {
-            residue: residue("A", 1),
-            component_id: "THR".to_owned(),
-            atoms: names(&["N", "OG1"]),
-        }]
+        [hydrogens_missing(&residue("A", 1), "THR", &["N", "OG1"])]
     );
     // An acid's missing hydrogen is its deprotonation.
     let acid = read(&without(sites("ASP"), &["HD2"]), "");
@@ -342,10 +435,8 @@ fn terminal_hydrogens_bond_by_name() {
             "{terminal:?}"
         );
         assert!(
-            !has_issue(&result, |issue| matches!(
-                issue,
-                Issue::HydrogenAttachedByDistance { .. }
-            )),
+            !has_issue(&result, |message| message
+                .contains(" has no stated bond. It is bonded to ")),
             "{terminal:?}"
         );
     }
@@ -394,12 +485,19 @@ fn unknown_template_charges_are_reported() {
         ("SF4", vec!["FE1", "FE2", "FE3", "FE4"]),
     ] {
         let result = read(&heavy(sites(component)), "");
+        let (noun, pronoun) = if atoms.len() == 1 {
+            ("atom", "It is")
+        } else {
+            ("atoms", "They are")
+        };
+        let expected = format!(
+            "The template of {} (component {component:?}) states no charge for {noun} {}. \
+             {pronoun} read as neutral.",
+            residue("A", 1),
+            quoted(&atoms)
+        );
         assert!(
-            has_issue(&result, |issue| matches!(
-                issue,
-                Issue::TemplateChargeUnknown { component_id, atoms: unknown, .. }
-                    if component_id == component && *unknown == names(&atoms)
-            )),
+            has_issue(&result, |message| message == expected),
             "{component}: {:?}",
             issues(&result)
         );
@@ -448,10 +546,8 @@ fn block_component_charges_apply_without_a_template() {
     );
     assert_eq!(hydrogens(&result, "A", "O3"), 0);
     assert!(
-        has_issue(&result, |issue| matches!(
-            issue,
-            Issue::ChargesFromDictionary { component_id, .. } if component_id == "NO3"
-        )),
+        has_issue(&result, |message| message
+            .contains(" (component \"NO3\") has no template.")),
         "{:?}",
         issues(&result)
     );
@@ -469,10 +565,12 @@ fn block_component_charges_apply_without_a_template() {
     };
     let result = read(&[xenon], "");
     assert!(
-        has_issue(&result, |issue| matches!(
-            issue,
-            Issue::TemplateMissing { component_id, .. } if component_id == "XE"
-        )),
+        has_issue(&result, |message| message
+            == format!(
+                "{} (component \"XE\") has no template, and the source states no charges for \
+                 it. Its atoms are read as neutral.",
+                capitalized(&residue("B", 1))
+            )),
         "{:?}",
         issues(&result)
     );
@@ -532,11 +630,11 @@ fn metal_coordination_replaces_a_hydrogen() {
     assert_eq!(hydrogens(&result, "B", "ND1"), 1);
     assert_eq!(bond(&result, "B", "ND1", "CE1").0, BondOrder::Single);
     assert_eq!(bond(&result, "B", "CE1", "NE2").0, BondOrder::Double);
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::HydrogenReplacedByCoordination { component_id, atoms, .. }
-            if component_id == "CYS" && *atoms == names(&["SG"])
-    )));
+    assert!(has_issue(&result, |message| message
+        == format!(
+            "Atom \"SG\" of {} (component \"CYS\") coordinates a metal in place of a hydrogen.",
+            residue("A", 1)
+        )));
 
     // PDB states the coordination as LINK records, from which readers give
     // the histidine the same tautomer. Without them it would read as the
@@ -575,10 +673,11 @@ fn zero_occupancy_hydrogens_are_not_protonation_evidence() {
         "{:?}",
         charges(&result)
     );
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::ZeroOccupancyHydrogens { atoms, .. } if *atoms == names(&["HD1", "HE2"])
-    )));
+    assert!(has_issue(&result, |message| message
+        == format!(
+            "Hydrogens \"HD1\" and \"HE2\" of {} have zero occupancy. They are not read.",
+            residue("A", 1)
+        )));
 }
 
 #[test]
@@ -630,15 +729,13 @@ fn residues_without_hydrogens_take_their_ph_7_states() {
     );
     let assumed = issues(&result)
         .into_iter()
-        .filter(|issue| matches!(issue, Issue::ProtonationAssumed { .. }))
+        .filter(|message| is_protonation_assumed(message))
         .collect::<Vec<_>>();
     assert_eq!(
         assumed,
-        [Issue::ProtonationAssumed {
-            components: ["ASP", "CYS", "HIS", "LYS"]
-                .map(|component| (component.to_owned(), 1))
-                .to_vec(),
-        }]
+        [protonation_assumed(
+            &["ASP", "CYS", "HIS", "LYS"].map(|component| (component, 1))
+        )]
     );
 
     // A phosphodiester carries one negative charge.
@@ -666,10 +763,10 @@ fn heme_carboxylates_without_their_hydrogens_stay_single_anions() {
         .collect::<Vec<_>>();
     assert_eq!(oxygens, []);
     result.structure().clone().perceive().unwrap();
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::ProtonationFromHydrogens { component_id, .. } if component_id == "HEM"
-    )));
+    assert!(has_issue(&result, |message| is_protonation_from_hydrogens(
+        message
+    ) && message
+        .contains(" (component \"HEM\") differ from its template.")));
     for rows in [
         without(residue_sites("HEM", "A", 0, [0.0; 3]), &["H2A", "H2D"]),
         heavy(residue_sites("HEM", "A", 0, [0.0; 3])),
@@ -749,24 +846,29 @@ fn missing_template_atoms_are_reported_and_termini_stay_open() {
     // A carboxyl terminus without OXT is not an aldehyde.
     let result = read(&without(heavy(sites("GLY")), &["OXT"]), "");
     assert_eq!(hydrogens(&result, "A", "C"), 0);
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::TerminalAtomMissing { atom_name, anchor, .. } if atom_name == "OXT" && anchor == "C"
-    )));
+    assert!(has_issue(&result, |message| message
+        == format!(
+            "{} (component \"GLY\") lacks terminal atom \"OXT\". Atom \"C\" takes no hydrogen \
+             in its place.",
+            capitalized(&residue("A", 1))
+        )));
     // A truncated side chain is reported.
     let result = read(&without(heavy(sites("LYS")), &["CE", "NZ"]), "");
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::AtomsMissing { component_id, atoms, .. }
-            if component_id == "LYS" && *atoms == names(&["CE", "NZ"])
-    )));
+    assert!(has_issue(&result, |message| message
+        == format!(
+            "{} (component \"LYS\") lacks template atoms \"CE\" and \"NZ\". Hydrogens take \
+             their place.",
+            capitalized(&residue("A", 1))
+        )));
     // A 5' phosphate without OP3 has no P-H bond.
     let result = read(&without(heavy(sites("DA")), &["OP3"]), "");
     assert_eq!(hydrogens(&result, "A", "P"), 0);
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::TerminalAtomMissing { atom_name, anchor, .. } if atom_name == "OP3" && anchor == "P"
-    )));
+    assert!(has_issue(&result, |message| message
+        == format!(
+            "{} (component \"DA\") lacks terminal atom \"OP3\". Atom \"P\" takes no hydrogen \
+             in its place.",
+            capitalized(&residue("A", 1))
+        )));
 }
 
 /// The formal charge and total hydrogens, after perception, of atom `name`
@@ -821,30 +923,54 @@ fn with_entity(text: &str) -> String {
         + "\n"
 }
 
-fn link_missing(asym: &str, sequence: i32, component: &str, atom: &str) -> Issue {
-    Issue::PolymerLinkMissing {
-        residue: residue(asym, sequence),
-        component_id: component.to_owned(),
-        atom_name: atom.to_owned(),
-    }
+/// The report of a linking atom whose neighbour the model lacks or places
+/// too far away.
+fn link_missing(asym: &str, sequence: i32, component: &str, atom: &str) -> String {
+    format!(
+        "Atom {atom:?} of {} (component {component:?}) has no bond to its neighbour in the \
+         chain, which the model lacks or places too far away. It keeps the hydrogens it has \
+         when bonded.",
+        residue(asym, sequence)
+    )
 }
 
 /// The report of a linking atom whose neighbour the sequence lists but the
 /// model lacks.
-fn unmodelled(asym: &str, sequence: i32, component: &str, atom: &str) -> Issue {
-    Issue::PolymerNeighbourUnmodelled {
-        residue: residue(asym, sequence),
-        component_id: component.to_owned(),
-        atom_name: atom.to_owned(),
-    }
+fn unmodelled(asym: &str, sequence: i32, component: &str, atom: &str) -> String {
+    format!(
+        "Atom {atom:?} of {} (component {component:?}) has no bond to its neighbour in the \
+         chain, which the sequence lists but the model lacks. It keeps the hydrogens it has \
+         when bonded.",
+        residue(asym, sequence)
+    )
 }
 
-/// Whether `issue` reports a linking atom without its link.
-fn open_link(issue: &Issue) -> bool {
-    matches!(
-        issue,
-        Issue::PolymerLinkMissing { .. } | Issue::PolymerNeighbourUnmodelled { .. }
+/// Whether a message reports a linking atom whose neighbour the sequence
+/// lists but the model lacks.
+fn is_unmodelled(message: &str) -> bool {
+    message.contains(
+        ") has no bond to its neighbour in the chain, which the sequence lists but the model \
+         lacks.",
     )
+}
+
+/// Whether a message reports a linking atom whose neighbour the model
+/// lacks or places too far away.
+fn is_link_missing(message: &str) -> bool {
+    message.contains(
+        ") has no bond to its neighbour in the chain, which the model lacks or places too far \
+         away.",
+    )
+}
+
+/// Whether a message reports a linking atom without its link.
+fn open_link(message: &str) -> bool {
+    is_link_missing(message) || is_unmodelled(message)
+}
+
+/// Whether a message says a residue lacks a terminal atom.
+fn is_terminal_atom_missing(message: &str) -> bool {
+    message.contains(") lacks terminal atom ")
 }
 
 /// An `_entity_poly_seq` loop for entity `1`.
@@ -885,7 +1011,7 @@ fn a_residue_after_a_gap_is_an_open_amide() {
     assert!(
         !found
             .iter()
-            .any(|issue| matches!(issue, Issue::TerminalAtomMissing { .. })),
+            .any(|message| is_terminal_atom_missing(message)),
         "{found:?}"
     );
     // Only a sequence says a polymer lacks residues: without one, residue
@@ -917,9 +1043,8 @@ fn inner_alanines() -> StructureInterpretation {
 #[test]
 fn a_sequence_that_continues_past_the_model_opens_its_ends() {
     let result = inner_alanines();
-    assert!(!has_issue(&result, |issue| matches!(
-        issue,
-        Issue::ChainBreak { .. }
+    assert!(!has_issue(&result, |message| message.contains(
+        " are not bonded. Their linking atoms are too far apart."
     )));
     assert_eq!(state_at(&result, "A", 2, "N"), (0, 1));
     assert_eq!(state_at(&result, "A", 3, "C"), (0, 0));
@@ -929,7 +1054,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
     assert!(
         !found
             .iter()
-            .any(|issue| matches!(issue, Issue::TerminalAtomMissing { .. })),
+            .any(|message| is_terminal_atom_missing(message)),
         "{found:?}"
     );
 
@@ -949,7 +1074,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, Issue::PolymerNeighbourUnmodelled { .. }))
+        .filter(|issue| is_unmodelled(issue.message()))
         .count();
     assert_eq!(links, 2);
     let (text, _) = kekule::pdb::write(&result, Default::default()).unwrap();
@@ -965,7 +1090,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, Issue::PolymerNeighbourUnmodelled { .. }))
+        .filter(|issue| is_unmodelled(issue.message()))
         .count();
     assert_eq!(links, 2);
     assert_eq!(state_at(&reread, "A", 3, "C"), (0, 0));
@@ -1009,16 +1134,12 @@ fn ligands_take_the_ph_7_state_of_their_acids_only() {
             .collect::<Vec<_>>(),
         charged(&[("M", "N", 1), ("M", "NZ", 1), ("M", "OXT", -1)])
     );
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::ProtonationAssumed { components }
-            if *components == [("GTP".to_owned(), 1), ("LYS".to_owned(), 1)]
-    )));
+    let expected = protonation_assumed(&[("GTP", 1), ("LYS", 1)]);
+    assert!(has_issue(&result, |message| message == expected));
     assert!(issues(&result)
         .iter()
-        .find(|issue| matches!(issue, Issue::ProtonationAssumed { .. }))
+        .find(|message| is_protonation_assumed(message))
         .unwrap()
-        .to_string()
         .contains("Other ligands take nothing else."));
 }
 
@@ -1030,12 +1151,10 @@ fn a_cationic_nitrogen_with_its_neutral_hydrogens_is_the_neutral_base() {
     assert_eq!(hydrogens(&lysine, "A", "NZ"), 2);
     assert_eq!(
         issues(&lysine),
-        [Issue::ProtonationFromHydrogens {
-            residue: residue("A", 1),
-            component_id: "LYS".to_owned(),
-            variant: None,
-            charged_atoms: Vec::new(),
-        }]
+        [format!(
+            "The hydrogens of {} (component \"LYS\") differ from its template.",
+            residue("A", 1)
+        )]
     );
     // Arginine without HH12 is the neutral base with NH1=CZ.
     let arginine = read(&without(sites("ARG"), &["HH12"]), "");
@@ -1043,17 +1162,12 @@ fn a_cationic_nitrogen_with_its_neutral_hydrogens_is_the_neutral_base() {
     assert_eq!(hydrogens(&arginine, "A", "NH1"), 1);
     assert_eq!(bond(&arginine, "A", "CZ", "NH1").0, BondOrder::Double);
     assert_eq!(bond(&arginine, "A", "CZ", "NH2").0, BondOrder::Single);
-    assert!(!has_issue(&arginine, |issue| matches!(
-        issue,
-        Issue::HydrogensMissing { .. }
-    )));
+    assert!(!has_issue(&arginine, is_hydrogens_missing));
     // Without any of its hydrogens, NZ keeps the template's charge.
     let bare = read(&without(sites("LYS"), &["HZ1", "HZ2", "HZ3"]), "");
     assert_eq!(charges(&bare), charged(&[("A", "NZ", 1)]));
-    assert!(has_issue(&bare, |issue| matches!(
-        issue,
-        Issue::HydrogensMissing { atoms, .. } if *atoms == names(&["NZ"])
-    )));
+    let expected = hydrogens_missing(&residue("A", 1), "LYS", &["NZ"]);
+    assert!(has_issue(&bare, |message| message == expected));
 }
 
 #[test]
@@ -1065,10 +1179,7 @@ fn stated_charges_set_the_hydrogens_they_need() {
     let result = read(&aspartate, "");
     assert!(charges(&result).contains(&("A".to_owned(), "OD2".to_owned(), -1)));
     assert_eq!(hydrogens(&result, "A", "OD2"), 0);
-    assert!(!has_issue(&result, |issue| matches!(
-        issue,
-        Issue::StatedChargeKept { .. } | Issue::StatedChargeRejected { .. }
-    )));
+    assert!(!has_issue(&result, is_stated_charge));
     // A stated phenolate explains its absent hydrogen.
     let mut tyrosine = without(sites("TYR"), &["HH"]);
     state_charge(&mut tyrosine, "OH", -1);
@@ -1076,13 +1187,11 @@ fn stated_charges_set_the_hydrogens_they_need() {
     assert_eq!(charges(&result), charged(&[("A", "OH", -1)]));
     assert_eq!(
         issues(&result),
-        [Issue::StatedChargeKept {
-            residue: residue("A", 1),
-            component_id: "TYR".to_owned(),
-            atom_name: "OH".to_owned(),
-            stated: -1,
-            derived: 0,
-        }]
+        [format!(
+            "Atom \"OH\" of {} (component \"TYR\") states charge -1. Its template and hydrogens \
+             give 0. The stated charge is kept.",
+            residue("A", 1)
+        )]
     );
     // A stated 0 on lysine NZ without hydrogens keeps the ammonium, while
     // a stated nonzero charge stays evidence.
@@ -1102,18 +1211,22 @@ fn stated_charges_set_the_hydrogens_they_need() {
     let kept = read(&cation, "");
     assert!(charges(&kept).contains(&("A".to_owned(), "OD2".to_owned(), 1)));
     assert_eq!(hydrogens(&kept, "A", "OD2"), 2);
-    assert!(has_issue(&kept, |issue| matches!(
-        issue,
-        Issue::StatedChargeKept { atom_name, stated: 1, derived: -1, .. } if atom_name == "OD2"
-    )));
+    assert!(has_issue(&kept, |message| message
+        == format!(
+            "Atom \"OD2\" of {} (component \"ASP\") states charge +1. Its template and \
+             hydrogens give -1. The stated charge is kept.",
+            residue("A", 1)
+        )));
     // No hydrogen count holds -2 on a hydroxyl oxygen.
     let mut serine = heavy(sites("SER"));
     state_charge(&mut serine, "OG", -2);
     let rejected = read(&serine, "");
-    assert!(has_issue(&rejected, |issue| matches!(
-        issue,
-        Issue::StatedChargeRejected { atom_name, stated: -2, kept: 0, .. } if atom_name == "OG"
-    )));
+    assert!(has_issue(&rejected, |message| message
+        == format!(
+            "Atom \"OG\" of {} (component \"SER\") states charge -2, which no hydrogen count it \
+             can have holds. It takes charge 0 from its template and hydrogens.",
+            residue("A", 1)
+        )));
     // A stated charge equal to the derived one is no issue of its own.
     let mut aspartate = without(sites("ASP"), &["HD2"]);
     state_charge(&mut aspartate, "OD2", -1);
@@ -1121,12 +1234,11 @@ fn stated_charges_set_the_hydrogens_they_need() {
     assert_eq!(charges(&stated), charged(&[("A", "OD2", -1)]));
     assert_eq!(
         issues(&stated),
-        [Issue::ProtonationFromHydrogens {
-            residue: residue("A", 1),
-            component_id: "ASP".to_owned(),
-            variant: None,
-            charged_atoms: vec![("OD2".to_owned(), -1)],
-        }]
+        [format!(
+            "The hydrogens of {} (component \"ASP\") differ from its template. Atom \"OD2\" (-1) \
+             takes its charge from the hydrogens.",
+            residue("A", 1)
+        )]
     );
 }
 
@@ -1155,13 +1267,13 @@ fn stated_charges_of_another_resonance_form_move_its_double_bond() {
     assert_eq!(hydrogens(&result, "B", "NH1"), 2);
     let resonance = issues(&result)
         .into_iter()
-        .filter(|issue| matches!(issue, Issue::StatedChargeResonance { .. }))
+        .filter(|message| {
+            message.starts_with("The stated charge")
+                && message.contains(" give another resonance form than the template.")
+        })
         .count();
     assert_eq!(resonance, 2);
-    assert!(!has_issue(&result, |issue| matches!(
-        issue,
-        Issue::StatedChargeRejected { .. }
-    )));
+    assert!(!has_issue(&result, is_stated_charge_rejected));
     // Writers state the moved bonds' charges, from which readers move them
     // again.
     let (text, _) = mmcif::write([&result], Default::default()).unwrap();
@@ -1205,12 +1317,15 @@ fn phenols_and_thiols_without_their_hydrogen_stay_neutral() {
     assert_eq!(hydrogens(&result, "B", "SG"), 1);
     let missing = issues(&result)
         .into_iter()
-        .filter_map(|issue| match issue {
-            Issue::HydrogensMissing { atoms, .. } => Some(atoms),
-            _ => None,
-        })
+        .filter(|message| is_hydrogens_missing(message))
         .collect::<Vec<_>>();
-    assert_eq!(missing, [names(&["OH"]), names(&["SG"])]);
+    assert_eq!(
+        missing,
+        [
+            hydrogens_missing(&residue("A", 1), "TYR", &["OH"]),
+            hydrogens_missing(&residue("B", 1), "CYS", &["SG"]),
+        ]
+    );
 }
 
 #[test]
@@ -1230,30 +1345,45 @@ fn a_hydrogen_and_a_deuterium_sharing_a_site_are_alternates() {
     let result = read(&rows, "");
     assert_eq!(charges(&result), []);
     assert_eq!(state_at(&result, "A", 1, "OG"), (0, 1));
+    // The one row left out is the hydrogen's, at line 16 + hg.
     let omitted = issues(&result)
         .into_iter()
-        .filter_map(|issue| match issue {
-            Issue::AlternateLocationOmitted {
-                atom_name, alt_id, ..
-            } => Some((atom_name, alt_id)),
-            _ => None,
-        })
+        .filter(|message| is_alternate_omitted(message))
         .collect::<Vec<_>>();
-    assert_eq!(omitted, [("HG".to_owned(), None)]);
-    assert!(!has_issue(&result, |issue| matches!(
-        issue,
-        Issue::ProtonationFromHydrogens { .. }
-    )));
+    assert_eq!(
+        omitted,
+        ["1 atom site of a hydrogen or deuterium that shares its exchangeable site is not read."]
+    );
+    assert_eq!(omitted_line(&result), Some(16 + hg));
+    assert!(!has_issue(&result, is_protonation_from_hydrogens));
 
     // A larger occupancy stays.
     rows[hg].occupancy = Some(0.6);
     rows.last_mut().unwrap().occupancy = Some(0.4);
     let result = read(&rows, "");
     assert_eq!(state_at(&result, "A", 1, "OG"), (0, 1));
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::AlternateLocationOmitted { atom_name, .. } if atom_name == "DG"
-    )));
+    // The deuterium's row, the last, is left out.
+    assert!(has_issue(&result, |message| {
+        message
+        == "1 atom site of a hydrogen or deuterium that shares its exchangeable site is not read."
+    }));
+    assert_eq!(omitted_line(&result), Some(16 + rows.len() - 1));
+}
+
+/// Whether a message reports rows of other alternate locations, or of a
+/// hydrogen or deuterium that shares its site, that are not read.
+fn is_alternate_omitted(message: &str) -> bool {
+    message.contains(" of other alternate locations in ")
+        || message.contains(" of a hydrogen or deuterium that shares its exchangeable site ")
+}
+
+/// The line of the first row of the one issue of rows left out.
+fn omitted_line(result: &StructureInterpretation) -> Option<usize> {
+    let omitted = (result.report().issues().iter())
+        .filter(|issue| is_alternate_omitted(issue.message()))
+        .collect::<Vec<_>>();
+    assert_eq!(omitted.len(), 1, "{omitted:?}");
+    omitted[0].location().map(|location| location.line())
 }
 
 #[test]
@@ -1300,17 +1430,24 @@ fn a_hydrogen_and_a_deuterium_at_other_alternate_locations_are_one_site() {
         .unwrap();
     assert_eq!(charges(&result), charged(&[("A", "NZ", 1)]));
     assert_eq!(state_at(&result, "A", 1, "NZ"), (1, 3));
+    // No alternative is incomplete, and the one row left out is the
+    // deuterium's at B, the last, at line 17 + (last - 1) after the added tag.
+    assert!(
+        !has_issue(&result, |message| message
+            .starts_with("Alternate location ")
+            && message.contains(" lacks atom")),
+        "{:?}",
+        issues(&result)
+    );
     let omitted = issues(&result)
         .into_iter()
-        .filter_map(|issue| match issue {
-            Issue::AlternateLocationOmitted {
-                atom_name, alt_id, ..
-            } => Some((atom_name, alt_id)),
-            Issue::AlternateLocationIncomplete { .. } => panic!("{issue:?}"),
-            _ => None,
-        })
+        .filter(|message| is_alternate_omitted(message))
         .collect::<Vec<_>>();
-    assert_eq!(omitted, [("DZ1".to_owned(), Some("B".to_owned()))]);
+    assert_eq!(
+        omitted,
+        ["1 atom site of other alternate locations in 1 residue are not read."]
+    );
+    assert_eq!(omitted_line(&result), Some(16 + last));
 }
 
 #[test]
@@ -1391,7 +1528,7 @@ fn explicit_terminal_atoms_end_a_chain_whatever_the_sequence_says() {
     let rows = without(heavy(glycine_pair()), &["OXT"]);
     let open = read_sequenced(&rows, &["MET", "GLY", "GLY", "ALA"]);
     assert_eq!(state_at(&open, "A", 2, "N"), (0, 1));
-    assert!(has_issue(&open, |issue| *issue == unmodelled("A", 2, "GLY", "N")));
+    assert!(has_issue(&open, |message| message == unmodelled("A", 2, "GLY", "N")));
 }
 
 /// PDB `ATOM` records of the sites in chain `chain`, numbered by their
@@ -1439,9 +1576,9 @@ fn modelled_residues_elsewhere_make_no_gap() {
                 .unwrap()
                 .interpret(Default::default())
                 .unwrap();
-            let found = result.report().issues().to_vec();
+            let found = crate::support::issue_messages(result.report().issues());
             assert!(
-                !found.iter().any(open_link),
+                !found.iter().any(|message| open_link(message)),
                 "{with_hydrogens} {ter_after:?}: {found:?}"
             );
             // Each N is a terminal amine or ammonium, not an open amide.
@@ -1476,7 +1613,14 @@ fn modelled_residues_elsewhere_make_no_gap() {
                 .unwrap()
                 .interpret(Default::default())
                 .unwrap();
-            assert!(!reread.report().issues().iter().any(open_link), "{written}");
+            assert!(
+                !reread
+                    .report()
+                    .issues()
+                    .iter()
+                    .any(|issue| open_link(issue.message())),
+                "{written}"
+            );
         }
     }
 }
@@ -1536,10 +1680,7 @@ fn stated_charges_hold_where_valence_allows_them() {
         orders(&result, "A", "CZ", &["NE", "NH1", "NH2"]),
         [BondOrder::Double, BondOrder::Single, BondOrder::Single]
     );
-    assert!(!has_issue(&result, |issue| matches!(
-        issue,
-        Issue::StatedChargeRejected { .. }
-    )));
+    assert!(!has_issue(&result, is_stated_charge_rejected));
     // Charge-separated DMSO, phosphate, and sulfate: the S=O and P=O
     // bonds become single between the stated charges.
     let mut dmso = sites("DMS");
@@ -1584,10 +1725,12 @@ fn stated_charges_hold_where_valence_allows_them() {
     let result = read(&serine, "");
     assert_eq!(perceives(&result), Ok(()));
     assert_eq!(hydrogens(&result, "A", "OG"), 1);
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::StatedChargeRejected { atom_name, stated: 1, kept: 0, .. } if atom_name == "OG"
-    )));
+    assert!(has_issue(&result, |message| message
+        == format!(
+            "Atom \"OG\" of {} (component \"SER\") states charge +1, which no hydrogen count it \
+             can have holds. It takes charge 0 from its template and hydrogens.",
+            residue("A", 1)
+        )));
 }
 
 #[test]
@@ -1633,10 +1776,7 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
     assert_eq!(charges(&result), []);
     assert_eq!(hydrogens(&result, "A", "ND1"), 0);
     assert_eq!(hydrogens(&result, "A", "NE2"), 1);
-    assert!(!has_issue(&result, |issue| matches!(
-        issue,
-        Issue::HydrogensMissing { .. }
-    )));
+    assert!(!has_issue(&result, is_hydrogens_missing));
 }
 
 #[test]
@@ -1743,10 +1883,11 @@ fn pdb_state_at(result: &StructureInterpretation, number: i32, name: &str) -> (i
 }
 
 fn sequence_not_placed(result: &StructureInterpretation) -> bool {
-    has_issue(
-        result,
-        |issue| matches!(issue, Issue::SequenceNotPlaced { chain_id } if chain_id == "A"),
-    )
+    has_issue(result, |message| {
+        message
+            == "The SEQRES sequence of chain \"A\" does not fit its modelled residues. They keep \
+                their record order."
+    })
 }
 
 #[test]
@@ -1760,11 +1901,9 @@ fn a_sequence_with_a_substituted_residue_places_its_chain() {
     assert!(!sequence_not_placed(&result));
     assert_eq!(pdb_state_at(&result, 2, "N"), (0, 1));
     assert_eq!(pdb_state_at(&result, 4, "NZ"), (1, 3));
-    assert!(has_issue(&result, |issue| matches!(
-        issue,
-        Issue::PolymerNeighbourUnmodelled { component_id, atom_name, .. }
-            if component_id == "LYS" && atom_name == "C"
-    )));
+    assert!(has_issue(&result, |message| is_unmodelled(message)
+        && message.starts_with("Atom \"C\" of ")
+        && message.contains(" (component \"LYS\") has no bond ")));
 
     // A sequence that fits none of them is reported, and the residues keep
     // their record order: the first is the chain's start.
@@ -1839,10 +1978,8 @@ fn a_break_inside_a_chain_without_a_sequence_is_a_gap() {
     .concat();
     let gap = read_pdb(&pdb_text(&rows, 'A', &[5]));
     assert_eq!(pdb_state_at(&gap, 5, "N"), (0, 1));
-    assert!(has_issue(&gap, |issue| matches!(
-        issue,
-        Issue::PolymerLinkMissing { atom_name, .. } if atom_name == "C"
-    )));
+    assert!(has_issue(&gap, |message| is_link_missing(message)
+        && message.starts_with("Atom \"C\" of ")));
 
     // A TER record between them ends the chain there: each glycine is a
     // molecule of its own, a free amino acid with its ammonium.
@@ -1916,21 +2053,9 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
         assert_eq!(amines, [(1, 3), (1, 3)]);
         let open = issues(&result)
             .into_iter()
-            .filter_map(|issue| match issue {
-                Issue::PolymerLinkMissing {
-                    component_id,
-                    atom_name,
-                    ..
-                }
-                | Issue::PolymerNeighbourUnmodelled {
-                    component_id,
-                    atom_name,
-                    ..
-                } => Some((component_id, atom_name)),
-                _ => None,
-            })
+            .filter(|message| open_link(message))
             .collect::<Vec<_>>();
-        assert_eq!(open, []);
+        assert_eq!(open, Vec::<String>::new());
     }
 }
 
@@ -1991,12 +2116,7 @@ _atom_site.auth_asym_id"
             ("A", "OXT", -1)
         ])
     );
-    assert_eq!(
-        issues(&reread),
-        [Issue::ProtonationAssumed {
-            components: vec![("GLY".to_owned(), 2)]
-        }]
-    );
+    assert_eq!(issues(&reread), [protonation_assumed(&[("GLY", 2)])]);
 }
 
 #[test]
@@ -2067,13 +2187,16 @@ pub(super) fn read_mmcif(text: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-fn links_missing(result: &StructureInterpretation) -> Vec<Issue> {
+/// The messages of linking atoms without their link, each residue named by
+/// its place.
+fn links_missing(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| open_link(issue))
-        .cloned()
+        .map(|issue| issue.message())
+        .filter(|message| open_link(message))
+        .map(label_named)
         .collect()
 }
 
@@ -2238,11 +2361,14 @@ fn a_metal_bound_amine_keeps_its_hydrogens() {
     // template does not give its hydrogen to the metal.
     let source = read_mmcif(TRNA);
     assert_eq!(state_at(&source, "A", 38, "N6"), (0, 2));
-    assert!(!source.report().issues().iter().any(|issue| matches!(
-        issue,
-        Issue::HydrogenReplacedByCoordination { atoms, residue: at, .. }
-            if atoms.contains(&"N6".to_owned()) && *at == residue("A", 38)
-    )));
+    let at = format!(" of {} (component ", residue("A", 38));
+    assert!(!source.report().issues().iter().any(|issue| {
+        let message = label_named(issue.message());
+        message.contains("\"N6\"")
+            && message.contains(&at)
+            && (message.ends_with(" coordinates a metal in place of a hydrogen.")
+                || message.ends_with(" coordinate metals in place of hydrogens."))
+    }));
 }
 
 /// Crambin with a C-terminal cap of `cap`'s atoms in place of OXT, before

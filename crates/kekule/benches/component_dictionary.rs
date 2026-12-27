@@ -26,10 +26,10 @@ use std::time::{Duration, Instant};
 use kekule::components::{ComponentDictionary, ComponentLibrary};
 use kekule::macromolecular::{
     AtomProvenance, ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
-    StructureInterpretIssue, StructureInterpretOptions, StructureProvenance,
+    StructureInterpretOptions, StructureProvenance,
 };
 use kekule::molecule::BondOrder;
-use kekule::topology::Topology;
+use kekule::topology::{ResidueId, Topology};
 use kekule::{mmcif, pdb};
 
 const ROUNDS: usize = 7;
@@ -190,6 +190,7 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
     };
     let (mut structure, provenance, report) = interpretation.into_parts();
     let perceived = structure.perceive().is_ok();
+    let keys = residue_keys(structure.topology(), &provenance);
     let mut read = Read {
         residues: chemistry(structure.topology(), &provenance),
         perceived,
@@ -198,32 +199,41 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
         time,
     };
     for issue in report.issues() {
-        match issue {
-            StructureInterpretIssue::ForceFieldTemplate {
-                residue,
-                component_id,
-                ..
-            } => {
-                read.force_field
-                    .insert((component_id.clone(), residue.clone()));
-            }
-            StructureInterpretIssue::DictionaryAtomsUnmatched {
-                residue,
-                component_id,
-                ..
-            }
-            | StructureInterpretIssue::DictionaryHydrogensUnmatched {
-                residue,
-                component_id,
-                ..
-            } => {
-                read.unmatched
-                    .insert((component_id.clone(), residue.clone()));
-            }
-            _ => {}
-        }
+        let message = issue.message();
+        let set = if message.contains(" fits no dictionary template. It is read with the ") {
+            &mut read.force_field
+        } else if message.starts_with("The Chemical Component Dictionary entry of component ")
+            && (message.contains(" does not name ")
+                || message.contains(" has no room for the hydrogens of "))
+        {
+            &mut read.unmatched
+        } else {
+            continue;
+        };
+        set.extend(issue.residues().iter().map(|residue| keys[residue].clone()));
     }
     Ok(read)
+}
+
+/// The component and source place of each residue of `topology`.
+fn residue_keys(
+    topology: &Topology,
+    provenance: &StructureProvenance,
+) -> BTreeMap<ResidueId, Residue> {
+    provenance
+        .instances()
+        .iter()
+        .flat_map(|instance| {
+            let model = instance.coordinate_model_id();
+            instance.atoms().iter().filter_map(move |atom| {
+                let residue = topology
+                    .atom(atom.atom())
+                    .expect("provenance names atoms of the topology")
+                    .residue()?;
+                Some((residue.id(), residue_of(atom, model)))
+            })
+        })
+        .collect()
 }
 
 fn chemistry(

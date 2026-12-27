@@ -1,8 +1,7 @@
 use kekule::diagnostics::TopologyMismatch;
 use kekule::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule::macromolecular::{
-    AltLocPolicy, BondEvidence, CellOmissionReason, ConnectionResolutionReason, EntityKind,
-    ModelSelection, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
+    AltLocPolicy, BondEvidence, EntityKind, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
@@ -258,25 +257,68 @@ fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
-/// Charged atoms by name, in instance order.
-/// The report's issues other than those of protonation and missing atoms,
-/// which `protonation.rs` tests: tests of records leave them out.
-fn record_issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssue> {
+/// The messages of the report's issues other than those of protonation and
+/// missing atoms, which `protonation.rs` tests: tests of records leave them
+/// out.
+fn record_issues(result: &StructureInterpretation) -> Vec<String> {
+    const LEFT_OUT: [&str; 6] = [
+        "assumed protonation:",
+        "coordinates a metal in place of a hydrogen.",
+        "coordinate metals in place of hydrogens.",
+        ") lacks template atom",
+        ") lacks terminal atom ",
+        "has no bond to its neighbour in the chain, which the model lacks or places too far away.",
+    ];
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            !matches!(
-                issue,
-                StructureInterpretIssue::ProtonationAssumed { .. }
-                    | StructureInterpretIssue::HydrogenReplacedByCoordination { .. }
-                    | StructureInterpretIssue::AtomsMissing { .. }
-                    | StructureInterpretIssue::TerminalAtomMissing { .. }
-                    | StructureInterpretIssue::PolymerLinkMissing { .. }
-            )
+        .map(|issue| issue.message())
+        .filter(|message| !LEFT_OUT.iter().any(|needle| message.contains(needle)))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The text between `start` and the next `end` in `message`, after the
+/// first `start`.
+fn between<'a>(message: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let (_, rest) = message.split_once(start)?;
+    Some(rest.split_once(end)?.0)
+}
+
+/// The component each issue of residues read with a force field's template
+/// names, with that force field.
+fn force_field_templates(result: &StructureInterpretation) -> Vec<(&str, &str)> {
+    result
+        .report()
+        .issues()
+        .iter()
+        .filter_map(|issue| {
+            let message = issue.message();
+            let force_field = between(
+                message,
+                "fits no dictionary template. It is read with the ",
+                " template of that name.",
+            )?;
+            let component = between(message, "(component \"", "\")")?;
+            Some((component, force_field))
         })
-        .cloned()
+        .collect()
+}
+
+/// Each hydrogen bonded to its nearest heavy atom for want of a stated
+/// bond, with that atom, as the issues name them.
+fn attached_hydrogens(result: &StructureInterpretation) -> Vec<(String, String)> {
+    result
+        .report()
+        .issues()
+        .iter()
+        .filter_map(|issue| {
+            let message = issue.message();
+            let heavy = between(message, " has no stated bond. It is bonded to \"", "\"")?;
+            let hydrogen = between(message, "Hydrogen \"", "\"")?;
+            Some((hydrogen.to_owned(), heavy.to_owned()))
+        })
         .collect()
 }
 
@@ -321,27 +363,20 @@ fn cryst1(lengths: [Option<f64>; 3], space_group: &str) -> String {
 
 #[test]
 fn cryst1_is_the_structure_cell_only_for_a_whole_unit_cell() {
-    let space_group = |name: &str| CellOmissionReason::SpaceGroup {
-        name: name.to_owned(),
-    };
-    for (record, expected, omission) in [
+    for (record, expected, stated) in [
         (Some(cryst1([Some(30.0); 3], "P 1")), Some([30.0; 3]), None),
         // An asymmetric unit's translates are not its crystal.
         (
             Some(cryst1([Some(73.2), Some(79.8), Some(85.0)], "P 21 2 21")),
             None,
-            Some(space_group("P 21 2 21")),
+            Some("P 21 2 21"),
         ),
         // The placeholder of structures without a crystal lattice.
-        (
-            Some(cryst1([Some(1.0); 3], "P 1")),
-            None,
-            Some(CellOmissionReason::Placeholder),
-        ),
+        (Some(cryst1([Some(1.0); 3], "P 1")), None, None),
         (
             Some(cryst1([Some(30.0), Some(30.0), None], "P 1")),
             None,
-            Some(CellOmissionReason::Incomplete),
+            None,
         ),
         (None, None, None),
     ] {
@@ -371,27 +406,16 @@ fn cryst1_is_the_structure_cell_only_for_a_whole_unit_cell() {
             }
             (cell, expected) => assert_eq!(cell, expected, "{record:?}"),
         }
-        let omissions = interpreted
-            .report()
-            .issues()
-            .iter()
-            .filter(|issue| matches!(issue, StructureInterpretIssue::CellOmitted { .. }))
-            .cloned()
-            .collect::<Vec<_>>();
-        // The provenance states the space group that left the cell out.
-        let stated = match &omission {
-            Some(CellOmissionReason::SpaceGroup { name }) => Some(name.as_str()),
-            _ => None,
-        };
+        // The provenance states the space group that left the cell out; the
+        // report does not repeat it.
         assert_eq!(interpreted.provenance().space_group(), stated, "{record:?}");
-        let expected = omission
-            .map(|reason| StructureInterpretIssue::CellOmitted {
-                reason,
-                location: SourceLocation::at_line(1),
-            })
-            .into_iter()
-            .collect::<Vec<_>>();
-        assert_eq!(omissions, expected, "{record:?}");
+        assert!(
+            !crate::support::has_issue(
+                interpreted.report().issues(),
+                "is not the structure's periodic cell"
+            ),
+            "{record:?}"
+        );
     }
 
     let duplicate = entry(&[
@@ -487,7 +511,7 @@ fn ter_records_end_the_polymer_of_their_chain() {
             charges(&interpreted),
             [("N".to_owned(), 1), ("ZN".to_owned(), 2)]
         );
-        assert_eq!(record_issues(&interpreted), []);
+        assert_eq!(record_issues(&interpreted), Vec::<String>::new());
     }
 }
 
@@ -584,11 +608,11 @@ fn conect_records_list_bonds_that_templates_outrank() {
                 bond("C2", "O1", BondOrder::Double, connection(None, "CONECT")),
             ],
             vec![],
-            vec![StructureInterpretIssue::HydrogenAttachedByDistance {
-                residue: residue("L", SourceResiduePosition::Author("1".to_owned())),
-                atom_name: "H1".to_owned(),
-                heavy_atom_name: "C1".to_owned(),
-            }],
+            vec![
+                "Hydrogen \"H1\" of author residue \"1\" of chain \"L\" in model \"1\" has no \
+                 stated bond. It is bonded to \"C1\", the nearest heavy atom."
+                    .to_owned(),
+            ],
             2,
         ),
         (
@@ -599,9 +623,12 @@ fn conect_records_list_bonds_that_templates_outrank() {
                 bond("C", "OXT", BondOrder::Single, template("ACT")),
             ],
             vec![("OXT".to_owned(), -1)],
-            vec![StructureInterpretIssue::ProtonationAssumed {
-                components: vec![("ACT".to_owned(), 1)],
-            }],
+            vec![
+                "1 residue has no hydrogens on heteroatoms. It takes its assumed protonation: \
+                 \"ACT\" (1). Acid groups take their state at pH 7, and residues of polymer \
+                 templates their usual one. Other ligands take nothing else."
+                    .to_owned(),
+            ],
             3,
         ),
     ];
@@ -609,7 +636,10 @@ fn conect_records_list_bonds_that_templates_outrank() {
         let interpreted = interpret(&entry(lines));
         assert_eq!(bonds(&interpreted), expected_bonds);
         assert_eq!(charges(&interpreted), expected_charges);
-        assert_eq!(interpreted.report().issues(), expected_issues);
+        assert_eq!(
+            crate::support::issue_messages(interpreted.report().issues()),
+            expected_issues
+        );
         assert_eq!(interpreted.report().applied_connections(), applied);
         assert_eq!(interpreted.topology().instance_count(), 1);
     }
@@ -698,15 +728,11 @@ fn link_and_ssbond_records_bond_their_partners() {
             None,
             None,
             2,
-            vec![StructureInterpretIssue::ConnectionUnresolved {
-                connection_id: None,
-                connection_type: "LINK".to_owned(),
-                partner: 2,
-                source_line: Some(8),
-                reason: ConnectionResolutionReason::UnsupportedSymmetry {
-                    symmetry: "2_555".to_owned(),
-                },
-            }],
+            vec![
+                "Partner 2 of a connection of type \"LINK\" at line 8 is not found. The partner \
+                 is symmetry mate \"2_555\", which cannot be placed."
+                    .to_owned(),
+            ],
         ),
     ];
     for (lines, linked, coordinated, molecules, issues) in cases {
@@ -890,18 +916,14 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
     assert_eq!(alternative.residue(), &repeated);
     assert_eq!(alternative.labels(), ["A", "B"]);
 
+    // The record that names the atom of the alternate location left out
+    // bonds nothing, and the report counts that row only once, among the
+    // rows of other alternate locations.
     let cases = [
-        (
-            AltLocPolicy::HighestOccupancy,
-            "B",
-            vec![ConnectionResolutionReason::AlternateLocationOmitted {
-                alternate_location: "A".to_owned(),
-            }],
-            0,
-        ),
-        (AltLocPolicy::SelectLabel("A".to_owned()), "A", vec![], 1),
+        (AltLocPolicy::HighestOccupancy, "B", 0),
+        (AltLocPolicy::SelectLabel("A".to_owned()), "A", 1),
     ];
-    for (policy, label, unresolved, bonds) in cases {
+    for (policy, label, bonds) in cases {
         let interpreted = document
             .interpret(StructureInterpretOptions::default().with_altloc_policy(policy))
             .unwrap();
@@ -922,18 +944,20 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
             residues,
             [(Some("1"), None), (Some("1"), Some(1)), (Some("2"), None)]
         );
-        let reasons = interpreted
-            .report()
-            .issues()
-            .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::ConnectionUnresolved { reason, .. } => {
-                    Some(reason.clone())
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(reasons, unresolved);
+        let issues = interpreted.report().issues();
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.message().starts_with("Partner ")),
+            "{:#?}",
+            crate::support::issue_messages(issues)
+        );
+        let omitted = crate::support::issue_containing(issues, "of other alternate locations");
+        assert_eq!(
+            omitted.message(),
+            "1 atom site of other alternate locations in 1 residue are not read."
+        );
+        assert_eq!(omitted.severity(), kekule::diagnostics::Severity::Note);
         assert_eq!(interpreted.topology().bond_count(), bonds);
     }
 }
@@ -1042,7 +1066,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
             bonds_with_evidence(&interpreted, &BondEvidence::PolymerLink),
             peptide_bonds
         );
-        assert_eq!(record_issues(&interpreted), []);
+        assert_eq!(record_issues(&interpreted), Vec::<String>::new());
     }
 
     // Every coordinate model numbers its repeats afresh.
@@ -1137,18 +1161,24 @@ fn atom_names_imply_elements_without_element_columns() {
     // Glycine's and the calcium ion's templates name both atoms, and the
     // glycine is a lone CA.
     assert_eq!(
-        interpreted.report().issues(),
-        &[
-            StructureInterpretIssue::ElementsFromTemplates {
-                source_lines: vec![1, 2],
-            },
-            StructureInterpretIssue::AtomsMissing {
-                residue: residue("A", SourceResiduePosition::Author("1".to_owned())),
-                component_id: "GLY".to_owned(),
-                atoms: vec!["N".to_owned(), "C".to_owned(), "O".to_owned()],
-            },
+        crate::support::issue_messages(interpreted.report().issues()),
+        [
+            "2 atom records from line 1 have no element symbol. Their elements come from their \
+             residues' templates.",
+            "Author residue \"1\" of chain \"A\" in model \"1\" (component \"GLY\") lacks \
+             template atoms \"N\", \"C\" and \"O\". Hydrogens take their place.",
         ]
     );
+    // The first names the two atoms, the second the glycine.
+    let topology = interpreted.topology();
+    let issues = interpreted.report().issues();
+    assert_eq!(issues[0].atoms().len(), 2);
+    assert_eq!(
+        issues[0].location().map(|location| location.line()),
+        Some(1)
+    );
+    let glycine = topology.residues().next().unwrap().id();
+    assert_eq!(issues[1].residues(), [glycine]);
 }
 
 /// Atom names, element symbols, and mass numbers, in instance order.
@@ -1514,16 +1544,18 @@ fn residue_records(
         .collect()
 }
 
+/// The component of each residue whose bonds come from atom distances, as
+/// its issue names it.
 fn inferred_components(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ResidueBondsInferred { component_id, .. } => {
-                Some(component_id.clone())
-            }
-            _ => None,
+        .filter(|issue| issue.message().contains(") has no template or bond table."))
+        .map(|issue| {
+            between(issue.message(), "(component \"", "\")")
+                .unwrap()
+                .to_owned()
         })
         .collect()
 }
@@ -1634,26 +1666,17 @@ fn force_field_libraries_interpret_their_residue_names() {
         charges(&templated),
         [("OD2".to_owned(), -1), ("Na+".to_owned(), 1)]
     );
-    assert_eq!(templated.report().issues(), &[]);
+    assert_eq!(
+        crate::support::issue_messages(templated.report().issues()),
+        Vec::<String>::new()
+    );
     // The dictionary names neither HIE nor WAT, so without the library they
     // take the AMBER templates of their names; the dictionary's aspartic
     // acid, without hydrogens and alone in its chain, is the zwitterion of
     // a free amino acid, and Na+ is not a dictionary name.
     let untemplated = document.interpret(Default::default()).unwrap();
     assert_eq!(inferred_components(&untemplated), Vec::<String>::new());
-    let force_field = untemplated
-        .report()
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ForceFieldTemplate {
-                component_id,
-                force_field,
-                ..
-            } => Some((component_id.as_str(), force_field.as_str())),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+    let force_field = force_field_templates(&untemplated);
     assert_eq!(
         force_field,
         [("HIE", "AMBER"), ("WAT", "AMBER"), ("Na+", "AMBER")]
@@ -1717,20 +1740,7 @@ fn force_field_libraries_interpret_their_residue_names() {
         ]
     );
     assert_eq!(inferred_components(&templated), Vec::<String>::new());
-    let attached = templated
-        .report()
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::HydrogenAttachedByDistance {
-                atom_name,
-                heavy_atom_name,
-                ..
-            } => Some((atom_name.as_str(), heavy_atom_name.as_str())),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(attached, []);
+    assert_eq!(attached_hydrogens(&templated), []);
     assert_eq!(
         bonds_with_evidence(&templated, &BondEvidence::HydrogenName),
         3
@@ -1741,19 +1751,7 @@ fn force_field_libraries_interpret_their_residue_names() {
     let untemplated = document.interpret(Default::default()).unwrap();
     assert_eq!(untemplated.topology().bond_count(), 23);
     assert_eq!(charges(&untemplated), charges(&templated));
-    let force_field = untemplated
-        .report()
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ForceFieldTemplate {
-                component_id,
-                force_field,
-                ..
-            } => Some((component_id.as_str(), force_field.as_str())),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+    let force_field = force_field_templates(&untemplated);
     assert_eq!(
         force_field,
         [
@@ -1866,19 +1864,7 @@ fn force_field_termini_carry_their_charges() {
                 ConnectivityOptions::default().with_components(Some(Arc::new(library))),
             ))
             .unwrap();
-        let attached = interpreted
-            .report()
-            .issues()
-            .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::HydrogenAttachedByDistance {
-                    atom_name,
-                    heavy_atom_name,
-                    ..
-                } => Some((atom_name.clone(), heavy_atom_name.clone())),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
+        let attached = attached_hydrogens(&interpreted);
         assert_eq!(charges(&interpreted), expected_charges, "{lines:?}");
         assert_eq!(attached, expected_attached, "{lines:?}");
         assert_eq!(inferred_components(&interpreted), Vec::<String>::new());
@@ -1899,10 +1885,12 @@ fn pdb_connectivity_matches_an_independent_reference() {
     // first atom of chain A, adding a MET 1 N self-bond and two bonds 23 A long.
     // Charged atoms count the pH 7 states of the residues, which have no
     // hydrogens, as that test does. The bundled templates do not cover
-    // AP5: its 62 bonds per chain come from CONECT records, none inferred, and
-    // the 12 CONECT partners in the omitted alternate location B are reported.
+    // AP5: its 62 bonds per chain come from CONECT records, none inferred. The
+    // 12 rows of alternate location B of AP5 and an arginine, whose
+    // occupancies tie with those of A, are not read and are reported
+    // together; the CONECT partners among them are not reported again.
     for (name, text, atoms, bonds, largest, molecules, charged, listed, disulfides, omitted) in [
-        ("1CRN", CRAMBIN, 327, 337, vec![327], 1, (3, 3), 0, 3, 0),
+        ("1CRN", CRAMBIN, 327, 337, vec![327], 1, (3, 3), 0, 3, None),
         (
             "1AKE",
             ADENYLATE_KINASE,
@@ -1913,7 +1901,7 @@ fn pdb_connectivity_matches_an_independent_reference() {
             (64, 72),
             124,
             0,
-            12,
+            Some("12 atom sites of other alternate locations in 2 residues are not read."),
         ),
     ] {
         let interpreted = interpret(text);
@@ -1947,8 +1935,12 @@ fn pdb_connectivity_matches_an_independent_reference() {
         assert_eq!(signs.0 + signs.1, charges.len(), "{name}");
 
         let report = interpreted.report();
-        let count = |wanted: fn(&StructureInterpretIssue) -> bool| {
-            report.issues().iter().filter(|issue| wanted(issue)).count()
+        let messages = crate::support::issue_messages(report.issues());
+        let count = |needle: &str| {
+            messages
+                .iter()
+                .filter(|message| message.contains(needle))
+                .count()
         };
         let ssbond = (1..=3)
             .map(|serial| {
@@ -1965,22 +1957,14 @@ fn pdb_connectivity_matches_an_independent_reference() {
         );
         assert_eq!(ssbond, disulfides, "{name}");
         assert_eq!(report.applied_connections(), listed + disulfides, "{name}");
-        assert_eq!(
-            count(|issue| matches!(
-                issue,
-                StructureInterpretIssue::ConnectionUnresolved {
-                    reason: ConnectionResolutionReason::AlternateLocationOmitted { .. },
-                    ..
-                }
-            )),
-            omitted,
-            "{name}"
-        );
-        assert_eq!(
-            count(|issue| matches!(issue, StructureInterpretIssue::ResidueBondsInferred { .. })),
-            0,
-            "{name}"
-        );
+        assert_eq!(count(" is not found. "), 0, "{name}");
+        let alternates = messages
+            .iter()
+            .filter(|message| message.contains(" of other alternate locations in "))
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        assert_eq!(alternates, Vec::from_iter(omitted), "{name}");
+        assert_eq!(count(") has no template or bond table."), 0, "{name}");
 
         // The structure writes as mmCIF, planned from its source provenance or
         // from canonical classification, and reads back whole.
@@ -2161,56 +2145,91 @@ fn residues_with_unstated_bond_orders_keep_onium_centres_neutral() {
         hetatm("4", " C3 ", "XPD", [-1.062, 1.062, -1.062], "C"),
         hetatm("5", " PD ", "XPD", [-1.328, -1.328, 1.328], "Pd"),
     ];
-    let charged = |atoms: &[(&str, i8)]| {
-        atoms
-            .iter()
-            .map(|(name, charge)| ((*name).to_owned(), *charge))
-            .collect::<Vec<_>>()
-    };
+    // Each case's sentences of the issues of its residue, which name it by
+    // its component: the atoms that take charges from their bonds, those of
+    // the onium centres that stay neutral, and the metal donors.
     let cases = [
         (
             phosphate,
-            charged(&[("P", 1), ("O1", -1)]),
+            "XPO",
+            vec!["Atoms \"P\" (+1) and \"O1\" (-1) take charges from their bonds."],
             vec![],
             vec![],
             3,
         ),
-        (dmso, charged(&[("S", 1), ("O", -1)]), vec![], vec![], 6),
-        (sulfonium, vec![], vec![("S".to_owned(), 1)], vec![], 10),
-        (phosphine, vec![], vec![], vec!["P".to_owned()], 9),
+        (
+            dmso,
+            "XSO",
+            vec!["Atoms \"S\" (+1) and \"O\" (-1) take charges from their bonds."],
+            vec![],
+            vec![],
+            6,
+        ),
+        (
+            sulfonium,
+            "XSM",
+            vec![],
+            vec!["Its onium centres took no charge. Atom \"S\" took 1 hydrogen."],
+            vec![],
+            10,
+        ),
+        (
+            phosphine,
+            "XPD",
+            vec![],
+            vec![],
+            vec!["Atom \"P\" bonds metals as a donor and takes no hydrogens."],
+            9,
+        ),
     ];
-    for (lines, expected_charges, expected_hydrogens, expected_donors, total_hydrogens) in cases {
+    for (
+        lines,
+        component,
+        expected_charges,
+        expected_hydrogens,
+        expected_donors,
+        total_hydrogens,
+    ) in cases
+    {
         let text = format!("{}\nEND\n", lines.join("\n"));
         let interpretation = pdb::parse_str(&text, Default::default())
             .unwrap()
             .interpret(Default::default())
             .unwrap();
-        let (mut charges, mut hydrogens, mut donors) = (Vec::new(), Vec::new(), Vec::new());
-        for issue in interpretation.report().issues() {
-            match issue {
-                StructureInterpretIssue::ChargesFromBonds { charged_atoms, .. } => {
-                    charges.extend(charged_atoms.iter().cloned());
-                }
-                StructureInterpretIssue::ResidueBondsInferred {
-                    neutral_centres, ..
-                } if !neutral_centres.is_empty() => {
-                    hydrogens.extend(neutral_centres.iter().cloned());
-                    assert!(
-                        issue.to_string().ends_with(
-                            "Its onium centres took no charge. Atom \"S\" took 1 hydrogen."
-                        ),
-                        "{issue}"
-                    );
-                }
-                StructureInterpretIssue::MetalDonors { atom_names, .. } => {
-                    donors.extend(atom_names.iter().cloned());
-                }
-                _ => {}
-            }
+        let messages = crate::support::issue_messages(interpretation.report().issues());
+        let containing = |needles: &[&str]| {
+            messages
+                .iter()
+                .filter(|message| needles.iter().any(|needle| message.contains(needle)))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let residue =
+            format!("Author residue \"1\" of chain \"L\" in model \"1\" (component {component:?})");
+        let uncharged = |sentences: Vec<&str>| {
+            sentences
+                .into_iter()
+                .map(|sentence| format!("{residue} has no template charges. {sentence}"))
+                .collect::<Vec<_>>()
+        };
+        let charges = containing(&[
+            "takes charges from its bonds.",
+            "take charges from their bonds.",
+        ]);
+        assert_eq!(charges, uncharged(expected_charges), "{text}");
+        let hydrogens = containing(&["Its onium centres took no charge."]);
+        assert_eq!(hydrogens.len(), expected_hydrogens.len(), "{text}");
+        for (message, sentence) in hydrogens.iter().zip(expected_hydrogens) {
+            let inferred = format!(
+                "{residue} has no template or bond table. Its bonds come from atom distances: "
+            );
+            assert!(
+                message.starts_with(&inferred) && message.ends_with(&format!(" {sentence}")),
+                "{message}"
+            );
         }
-        assert_eq!(charges, expected_charges, "{text}");
-        assert_eq!(hydrogens, expected_hydrogens, "{text}");
-        assert_eq!(donors, expected_donors, "{text}");
+        let donors = containing(&["as a donor and takes", "as donors and take"]);
+        assert_eq!(donors, uncharged(expected_donors), "{text}");
         let mut structure = interpretation.into_structure();
         structure.perceive().unwrap();
         let total = structure

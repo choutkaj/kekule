@@ -8,6 +8,9 @@
 //! [`WriteReport`] of what that policy left out; readers share [`UnsupportedContent`]
 //! for valid content Kekule does not support.
 //!
+//! Interpretation reports list what a reader left out, guessed or decided as
+//! [`Issue`]s of one shape for every format, each with a [`Severity`].
+//!
 //! Bounded operations, in formats and elsewhere, report an exhausted resource
 //! limit as a [`LimitExceeded`] naming the counted [`Resource`].
 //!
@@ -33,6 +36,7 @@
 
 mod format;
 mod input;
+mod issue;
 mod wording;
 mod write_report;
 
@@ -40,6 +44,7 @@ pub use self::format::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage,
     GeometryField, SourceLocation, UnsupportedContent,
 };
+pub use self::issue::{Issue, Severity};
 pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::failure::{
     Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,

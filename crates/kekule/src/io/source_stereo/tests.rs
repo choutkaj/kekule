@@ -1617,25 +1617,11 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         assert!(molecule.stereo_elements().next().is_none());
         assert!(molecule.perception().valence().is_none());
         assert!(report.created_stereo_elements().is_empty());
-        let [molfile::MolfileInterpretIssue::ConflictingAtropisomericWedgeMarks {
-            axis,
-            location,
-            mark_count,
-        }] = report.issues()
-        else {
+        let [issue] = report.issues() else {
             panic!("missing conflict diagnostic")
         };
-        assert_eq!(*axis, BondId::new(3));
-        assert_eq!(*mark_count, 2);
-        assert_eq!(
-            *location,
-            report
-                .bond_mappings()
-                .iter()
-                .find(|mapping| mapping.bond() == *axis)
-                .unwrap()
-                .location()
-        );
+        assert!(issue.message().contains("has 2 conflicting"), "{issue}");
+        assert_conflict_names_axis(issue, &molecule, BondId::new(3), report.bond_mappings());
     }
     let interpreted = molfile::parse_str(&source, Default::default())
         .unwrap()
@@ -1665,24 +1651,18 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         let interpretation = document.interpret(Default::default()).unwrap();
         assert_eq!(interpretation.molecules().next().unwrap(), &unmarked_v3000);
         let report = &interpretation.reports()[0];
-        let [molfile::MolfileInterpretIssue::ConflictingAtropisomericWedgeMarks {
-            axis,
-            location,
-            mark_count,
-        }] = report.issues()
-        else {
+        let [issue] = report.issues() else {
             panic!("missing V3000 conflict diagnostic")
         };
-        assert_eq!(*mark_count, 2);
-        assert_eq!(
-            *location,
-            report
-                .bond_mappings()
-                .iter()
-                .find(|mapping| mapping.bond() == *axis)
-                .unwrap()
-                .location()
-        );
+        assert!(issue.message().contains("has 2 conflicting"), "{issue}");
+        let molecule = interpretation.molecules().next().unwrap();
+        let [a, b] = issue.atoms() else {
+            panic!("the conflict names the axis atoms: {issue:?}")
+        };
+        let axis = molecule
+            .bond_between(AtomId::new(a.raw()), AtomId::new(b.raw()))
+            .expect("the axis atoms are bonded");
+        assert_conflict_names_axis(issue, molecule, axis, report.bond_mappings());
     }
     for (left, right) in [(4, 0), (4, 1), (4, 6), (1, 4), (6, 4), (4, 4)] {
         let mut molecule = read_molfile(&marked(left, right)).unwrap();
@@ -1917,4 +1897,29 @@ $$$$
             if stereo.center == AtomId::new(0)
                 && stereo.carriers.contains(&StereoCarrier::ImplicitLonePair)
     ));
+}
+
+/// Checks that a conflict `issue` names the atoms of `axis` and its bond line.
+fn assert_conflict_names_axis(
+    issue: &crate::diagnostics::Issue,
+    molecule: &Molecule,
+    axis: BondId,
+    mappings: &[molfile::MolfileBondMapping],
+) {
+    let bond = molecule.bond(axis).expect("the axis is a bond");
+    let mut ends = [bond.a().raw(), bond.b().raw()];
+    ends.sort_unstable();
+    assert_eq!(
+        issue
+            .atoms()
+            .iter()
+            .map(|atom| atom.raw())
+            .collect::<Vec<_>>(),
+        ends
+    );
+    let line = mappings
+        .iter()
+        .find(|mapping| mapping.bond() == axis)
+        .map(|mapping| mapping.location());
+    assert_eq!(issue.location(), line);
 }

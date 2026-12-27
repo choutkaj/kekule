@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::atom_site::AtomRow;
 use super::super::connectivity::{share_hydrogen_site, HydrogenSite};
-use super::super::{StructureInterpretIssue, StructureInterpretationReport};
+use super::super::{Finding, StructureInterpretationReport};
 use super::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, ResidueAlternativeReason, SourceResidueId,
@@ -377,7 +377,7 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
             )?;
             kept.extend(chosen.rows.into_iter().flatten());
         }
-        residue_alternatives_left_out(&residues, &whole, &kept, &selection, report)
+        residue_alternatives_left_out(&residues, &whole, &kept, &selection)
     } else {
         BTreeMap::new()
     };
@@ -392,13 +392,11 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
                         atom_names.push(row.atom_name.clone());
                     }
                 }
-                report
-                    .issues
-                    .push(StructureInterpretIssue::AtomNamesRepeated {
-                        residue: residue.id.clone(),
-                        atom_names,
-                        source_lines: residue.repeated.iter().map(|row| row.line).collect(),
-                    });
+                report.findings.push(Finding::AtomNamesRepeated {
+                    residue: residue.id.clone(),
+                    atom_names,
+                    source_lines: residue.repeated.iter().map(|row| row.line).collect(),
+                });
             }
             selected.extend(candidate_rows(residue, &BTreeSet::new())?);
         } else {
@@ -421,8 +419,8 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
                 .collect::<Vec<_>>();
             if !missing.is_empty() {
                 report
-                    .issues
-                    .push(StructureInterpretIssue::AlternateLocationOccupancyMissing {
+                    .findings
+                    .push(Finding::AlternateLocationOccupancyMissing {
                         residue: residue.id.clone(),
                         source_lines: missing,
                     });
@@ -433,14 +431,12 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
         poll(cancellation)?;
         if let Some(reason) = left_out.get(&group[0]) {
             let residue = &residues[group[0]];
-            report
-                .issues
-                .push(StructureInterpretIssue::ResidueAlternativeOmitted {
-                    residue: residue.id.clone(),
-                    component_id: residue.rows[0].comp_id.clone(),
-                    alternative: residue.labels.first().cloned().unwrap_or_default(),
-                    reason: reason.clone(),
-                });
+            report.findings.push(Finding::ResidueAlternativeOmitted {
+                residue: residue.id.clone(),
+                component_id: residue.rows[0].comp_id.clone(),
+                alternative: residue.labels.first().cloned().unwrap_or_default(),
+                reason: reason.clone(),
+            });
             report.alternate_locations.push(AltLocDecision {
                 residue: residue.id.clone(),
                 available_labels: residue.labels.iter().cloned().collect(),
@@ -474,8 +470,8 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
             let labels = labels_of(&retained);
             if !missing.names.is_empty() {
                 report
-                    .issues
-                    .push(StructureInterpretIssue::AlternateLocationAtomsMissing {
+                    .findings
+                    .push(Finding::AlternateLocationAtomsMissing {
                         residue: residue.id.clone(),
                         alternative: chosen.id.clone(),
                         missing_atoms: missing.names.clone(),
@@ -491,14 +487,12 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
                 .filter(|row| !kept.contains(&row.row_index))
                 .collect::<Vec<_>>();
             for row in &omitted {
-                report
-                    .issues
-                    .push(StructureInterpretIssue::AlternateLocationOmitted {
-                        atom_name: row.atom_name.clone(),
-                        alt_id: row.alt_id.clone(),
-                        residue: residue.id.clone(),
-                        source_line: row.line,
-                    });
+                report.findings.push(Finding::AlternateLocationOmitted {
+                    atom_name: row.atom_name.clone(),
+                    alt_id: row.alt_id.clone(),
+                    residue: residue.id.clone(),
+                    source_line: row.line,
+                });
             }
             let reason = if !conformations.is_empty() {
                 AltLocSelectionReason::SourceConformation {
@@ -616,14 +610,12 @@ fn cell(point: crate::math::Point3) -> [i64; 3] {
 /// with the reason: each lies at the place of atoms of another label that
 /// are kept. `kept` holds the rows the other residues keep. Among residues
 /// that are alternatives of each other, the label the selection prefers
-/// stays, then the most occupied, then the first by label; an equal
-/// occupancy is reported.
+/// stays, then the most occupied, then the first by label.
 fn residue_alternatives_left_out(
     residues: &[Residue<'_>],
     whole: &[bool],
     kept: &[&AtomRow],
     selection: &AltLocSelection,
-    report: &mut StructureInterpretationReport,
 ) -> BTreeMap<usize, ResidueAlternativeReason> {
     let label = |index: usize| residues[index].labels.first().expect("a labelled residue");
     let near = |a: &AtomRow, b: &AtomRow| {
@@ -728,23 +720,7 @@ fn residue_alternatives_left_out(
                 .then_with(|| b.1.total_cmp(&a.1))
                 .then_with(|| a.2.cmp(b.2))
         });
-        let (first, occupancy, chosen) = ranked[0];
-        let tied = ranked
-            .iter()
-            .filter(|other| other.0 == first && other.1.total_cmp(&occupancy).is_eq())
-            .map(|other| other.2.clone())
-            .collect::<Vec<_>>();
-        if tied.len() > 1 {
-            report
-                .issues
-                .push(StructureInterpretIssue::AlternateLocationOccupancyTie {
-                    residues: site
-                        .iter()
-                        .map(|&index| residues[index].id.clone())
-                        .collect(),
-                    alternatives: tied,
-                });
-        }
+        let chosen = ranked[0].2;
         let keeper = site
             .iter()
             .copied()
@@ -822,14 +798,12 @@ fn shared_hydrogen_sites(
                 protium
             };
             dropped.insert(omitted.row_index);
-            report
-                .issues
-                .push(StructureInterpretIssue::AlternateLocationOmitted {
-                    atom_name: omitted.atom_name.clone(),
-                    alt_id: omitted.alt_id.clone(),
-                    residue: residue.id.clone(),
-                    source_line: omitted.line,
-                });
+            report.findings.push(Finding::AlternateLocationOmitted {
+                atom_name: omitted.atom_name.clone(),
+                alt_id: omitted.alt_id.clone(),
+                residue: residue.id.clone(),
+                source_line: omitted.line,
+            });
         }
     }
     dropped
@@ -846,12 +820,12 @@ fn choose<'a>(
     source_declared: bool,
     report: &mut StructureInterpretationReport,
 ) -> Result<Candidate<'a>, FormatError> {
-    let reported = report.issues.len();
+    let reported = report.findings.len();
     let mut candidates = Vec::new();
     let mut last_error = None;
     for accept_incomplete in [false, true] {
         // The second pass reports the alternatives anew.
-        report.issues.truncate(reported);
+        report.findings.truncate(reported);
         (candidates, last_error) = candidates_of(
             residues,
             group,
@@ -889,35 +863,17 @@ fn choose<'a>(
     };
     candidates.sort_by(|a, b| rank(a, b).then_with(|| a.id.cmp(&b.id)));
     let best = candidates.remove(0);
-    let tied = std::iter::once(&best)
-        .chain(&candidates)
-        .filter(|candidate| rank(candidate, &best).is_eq())
-        .map(|candidate| candidate.id.clone())
-        .collect::<Vec<_>>();
     // The other incomplete alternatives are not read.
     for candidate in &candidates {
         for (index, missing) in group.iter().zip(&candidate.missing) {
             if !missing.names.is_empty() {
-                report
-                    .issues
-                    .push(StructureInterpretIssue::AlternateLocationIncomplete {
-                        residue: residues[*index].id.clone(),
-                        alternative: candidate.id.clone(),
-                        missing_atoms: missing.names.clone(),
-                    });
+                report.findings.push(Finding::AlternateLocationIncomplete {
+                    residue: residues[*index].id.clone(),
+                    alternative: candidate.id.clone(),
+                    missing_atoms: missing.names.clone(),
+                });
             }
         }
-    }
-    if tied.len() > 1 {
-        report
-            .issues
-            .push(StructureInterpretIssue::AlternateLocationOccupancyTie {
-                residues: group
-                    .iter()
-                    .map(|index| residues[*index].id.clone())
-                    .collect(),
-                alternatives: tied,
-            });
     }
     Ok(best)
 }
@@ -959,13 +915,13 @@ fn candidates_of<'a>(
                 Ok(rows) => rows,
                 Err(error) => {
                     if source_declared {
-                        report.issues.push(
-                            StructureInterpretIssue::AlternateLocationCombinationRejected {
+                        report
+                            .findings
+                            .push(Finding::AlternateLocationCombinationRejected {
                                 residue: residue.id.clone(),
                                 alternative: id.clone(),
                                 reason: error.message().to_owned(),
-                            },
-                        );
+                            });
                     }
                     last_error = Some(error);
                     valid = false;
@@ -975,24 +931,22 @@ fn candidates_of<'a>(
             let missing = missing_atoms(residue, &retained);
             let incomplete = !accept_incomplete && !missing.names.is_empty();
             if incomplete {
-                report
-                    .issues
-                    .push(StructureInterpretIssue::AlternateLocationIncomplete {
-                        residue: residue.id.clone(),
-                        alternative: id.clone(),
-                        missing_atoms: missing.names.clone(),
-                    });
+                report.findings.push(Finding::AlternateLocationIncomplete {
+                    residue: residue.id.clone(),
+                    alternative: id.clone(),
+                    missing_atoms: missing.names.clone(),
+                });
             }
             if retained.is_empty() || incomplete {
                 if source_declared && retained.is_empty() {
-                    report.issues.push(
-                        StructureInterpretIssue::AlternateLocationCombinationRejected {
+                    report
+                        .findings
+                        .push(Finding::AlternateLocationCombinationRejected {
                             residue: residue.id.clone(),
                             alternative: id.clone(),
                             reason: "The combination has no alternate location of this residue."
                                 .into(),
-                        },
-                    );
+                        });
                 }
                 valid = false;
                 break;

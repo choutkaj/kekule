@@ -1,8 +1,8 @@
 //! Bond orders of mmCIF and PDB residues without a template, perceived from
 //! their coordinates when the caller asks for it.
+use kekule::diagnostics::Issue;
 use kekule::macromolecular::{
-    ConnectivityOptions, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation,
+    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::mmcif;
 use kekule::molecule::{BondOrder, Element};
@@ -74,22 +74,54 @@ fn canonical(source: &str) -> String {
     support::stated_hydrogen_smiles(&read_smiles(source).unwrap())
 }
 
-fn perceived(result: &StructureInterpretation) -> Vec<&StructureInterpretIssue> {
+/// The issues that say a residue takes its bond orders from its coordinates.
+fn perceived(result: &StructureInterpretation) -> Vec<&Issue> {
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::ResidueBondOrdersPerceived { .. }
-            )
-        })
+        .filter(|issue| Perceived::of(issue).is_some())
         .collect()
 }
 
-fn residue(asym: &str) -> SourceResidueId {
-    SourceResidueId::from_parts("1", asym, SourceResiduePosition::Label(1), None)
+/// What an issue of [`perceived`] says: `<residue> (component "LIG") takes
+/// its bond orders from its coordinates: 1 multiple bond, charged "O3" (-1).`,
+/// then the atoms without a valence and the other readings.
+#[derive(Debug)]
+struct Perceived {
+    component_id: String,
+    multiple_bonds: usize,
+    /// The charged atoms as listed, such as `"O3" (-1)`; empty without any.
+    charged_atoms: String,
+    /// The sentences after the first.
+    rest: String,
+}
+
+impl Perceived {
+    fn of(issue: &Issue) -> Option<Self> {
+        let (head, tail) =
+            (issue.message()).split_once(") takes its bond orders from its coordinates: ")?;
+        let (_, component_id) = head.rsplit_once("(component \"")?;
+        let component_id = component_id.strip_suffix('"')?;
+        let (count, tail) = tail.split_once(" multiple bond")?;
+        let tail = tail.strip_prefix('s').unwrap_or(tail);
+        let (charged_atoms, rest) = tail.split_once('.')?;
+        let charged_atoms = match charged_atoms {
+            "" => "",
+            charged => charged.strip_prefix(", charged ")?,
+        };
+        Some(Self {
+            component_id: component_id.to_owned(),
+            multiple_bonds: count.parse().ok()?,
+            charged_atoms: charged_atoms.to_owned(),
+            rest: rest.to_owned(),
+        })
+    }
+
+    /// Whether every atom has a valence its element allows.
+    fn resolved(&self) -> bool {
+        !self.rest.contains(" no valence.")
+    }
 }
 
 #[test]
@@ -116,29 +148,33 @@ fn residues_without_a_template_keep_single_bonds_unless_perception_is_asked_for(
     let issues = result.report().issues();
     let place = issues
         .iter()
-        .position(|issue| matches!(issue, StructureInterpretIssue::ResidueBondsInferred { .. }))
+        .position(|issue| {
+            (issue.message()).contains(") has no template or bond table. Its bonds come from atom")
+        })
         .unwrap();
-    let StructureInterpretIssue::ResidueBondOrdersPerceived {
-        residue: perceived_residue,
-        component_id,
-        multiple_bonds,
-        charged_atoms,
-        unresolved_atoms,
-        alternatives,
-    } = &issues[place + 1]
-    else {
-        panic!("{:?}", issues[place + 1]);
+    let issue = &issues[place + 1];
+    let Some(found) = Perceived::of(issue) else {
+        panic!("{issue:?}");
     };
-    assert_eq!(perceived_residue, &residue("A"));
-    assert_eq!(component_id, "LIG");
-    assert_eq!(*multiple_bonds, 5);
-    assert!(charged_atoms.is_empty());
-    assert!(unresolved_atoms.is_empty());
-    let text = issues[place + 1].to_string();
+    assert_eq!(found.component_id, "LIG");
+    assert_eq!(found.multiple_bonds, 5);
+    assert!(found.charged_atoms.is_empty());
+    assert!(found.resolved());
+    assert_eq!(issue.residues().len(), 1);
+    let text = issue.to_string();
     let expected = "Residue 1 of chain \"A\" in model \"1\" (component \"LIG\") takes its bond \
                     orders from its coordinates: 5 multiple bonds.";
-    assert!(text.starts_with(expected), "{text}");
-    assert_eq!(text.len() > expected.len(), *alternatives > 0);
+    // Then nothing, or the number of other readings nearly as plausible.
+    let alternatives = text
+        .strip_prefix(expected)
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        alternatives.is_empty()
+            || alternatives == " 1 other reading is nearly as plausible."
+            || (alternatives.starts_with(' ')
+                && alternatives.ends_with(" other readings are nearly as plausible.")),
+        "{text}"
+    );
 }
 
 #[test]
@@ -146,18 +182,16 @@ fn explicit_hydrogens_decide_charges() {
     let acetate = support::coordinate_case("acetate");
     let result = interpret(&block(&rows(&acetate, true, "LIG", "A"), ""), perceiving());
     assert_eq!(molecules(&result), canonical("CC(=O)[O-]"));
-    let [StructureInterpretIssue::ResidueBondOrdersPerceived {
-        multiple_bonds,
-        charged_atoms,
-        ..
-    }] = perceived(&result)[..]
-    else {
+    let [issue] = perceived(&result)[..] else {
         panic!("{:?}", perceived(&result));
     };
-    assert_eq!(*multiple_bonds, 1);
-    assert_eq!(charged_atoms.len(), 1);
-    assert_eq!(charged_atoms[0].1, -1);
-    assert!(charged_atoms[0].0.starts_with('O'));
+    let found = Perceived::of(issue).unwrap();
+    assert_eq!(found.multiple_bonds, 1);
+    // One atom, an oxygen, with charge -1.
+    let charged = &found.charged_atoms;
+    assert!(!charged.contains(" and "), "{charged}");
+    assert!(charged.starts_with("\"O"), "{charged}");
+    assert!(charged.ends_with("\" (-1)"), "{charged}");
 
     // Without them the group is the neutral acid.
     let result = interpret(&block(&rows(&acetate, false, "LIG", "A"), ""), perceiving());
@@ -183,11 +217,7 @@ fn residues_with_a_template_are_left_alone() {
     let result = interpret(&text, perceiving());
     let issues = perceived(&result);
     assert_eq!(issues.len(), 1, "{issues:?}");
-    assert!(matches!(
-        issues[0],
-        StructureInterpretIssue::ResidueBondOrdersPerceived { component_id, .. }
-            if component_id == "LIG"
-    ));
+    assert_eq!(Perceived::of(issues[0]).unwrap().component_id, "LIG");
     // The other residues read as they do without the option: the ligand is
     // the molecule of four atoms.
     let unperceived = interpret(&text, Default::default());
@@ -253,21 +283,14 @@ fn bonds_to_other_residues_keep_their_order_and_count_as_valence() {
     assert_eq!(issues.len(), 2, "{issues:?}");
     let multiple = issues
         .iter()
-        .map(|issue| match issue {
-            StructureInterpretIssue::ResidueBondOrdersPerceived {
-                component_id,
-                multiple_bonds,
-                unresolved_atoms,
-                ..
-            } => {
-                assert!(unresolved_atoms.is_empty());
-                (component_id.as_str(), *multiple_bonds)
-            }
-            _ => unreachable!(),
+        .map(|issue| {
+            let found = Perceived::of(issue).unwrap();
+            assert!(found.resolved());
+            (found.component_id, found.multiple_bonds)
         })
         .collect::<Vec<_>>();
-    assert!(multiple.contains(&("ACX", 1)));
-    assert!(multiple.contains(&("NMX", 0)));
+    assert!(multiple.contains(&("ACX".to_owned(), 1)));
+    assert!(multiple.contains(&("NMX".to_owned(), 0)));
 }
 
 #[test]

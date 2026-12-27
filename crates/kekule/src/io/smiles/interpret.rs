@@ -6,7 +6,8 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
 use crate::diagnostics::{
-    DiagnosticKind, Format, FormatError, FormatErrorDetail, SourceLocation, UnsupportedContent,
+    DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, SourceLocation,
+    UnsupportedContent,
 };
 use crate::io::{
     canonicalize_molecule_for_publication, localize_source_aromatic_bonds,
@@ -18,7 +19,9 @@ use crate::molecule::{
     ImplicitHydrogens, Molecule, MoleculeEditor, SlotLiveness, StereoCarrier, StereoElement,
     StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
-use crate::topology::{InstanceAtomId, Topology, TopologyBuildError, TopologyBuilder};
+use crate::topology::{
+    InstanceAtomId, Topology, TopologyAtomIndex, TopologyBuildError, TopologyBuilder,
+};
 
 use super::cx::{CxFeatures, CxStereoGroup, SmilesCxField};
 use super::parse::{
@@ -114,16 +117,13 @@ impl SmilesBondMapping {
     }
 }
 
-/// Source correspondence of one interpreted SMILES component.
+/// Source correspondence and issues of one interpreted SMILES component.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesInterpretationReport {
     atom_mappings: Vec<SmilesAtomMapping>,
     bond_mappings: Vec<SmilesBondMapping>,
     created_stereo_elements: Vec<StereoElementId>,
-    omitted_tetrahedral_stereo: Vec<AtomId>,
-    omitted_double_bond_stereo: Vec<BondId>,
-    omitted_allene_stereo: Vec<AtomId>,
-    unpaired_directional_bonds: Vec<BondId>,
+    issues: Vec<Issue>,
 }
 
 impl SmilesInterpretationReport {
@@ -142,53 +142,37 @@ impl SmilesInterpretationReport {
         &self.created_stereo_elements
     }
 
-    /// Atoms, in atom order, whose `@` or `@@` asserts a configuration at an
-    /// atom that is no stereocenter: a nitrogen that inverts, as in an
-    /// open-chain amine (`C[N@](CC)CCC`), or exchanges its hydrogen, as a
-    /// protonated amine (`C[N@H+](CC)CCC`) does; a phosphate phosphorus
-    /// (`CO[P@](=O)(O)OC`); a bridgehead of an achiral cage, as of norbornane
-    /// (`C1C[C@@H]2CC[C@H]1C2`); an atom with two equivalent ligands; or an
-    /// atom that a multiple bond leaves with fewer than four neighbors, as the
-    /// ring atom of `CC=[C@@]1CCC[C@H](O)C1`. Except for the last, the rules
-    /// are those of
-    /// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates).
-    /// The molecule omits the configuration, as Molfile interpretation drops
-    /// such a wedge and coordinates give it none; the mark stays in the
-    /// [`SmilesDocument`].
-    pub fn omitted_tetrahedral_stereo(&self) -> &[AtomId] {
-        &self.omitted_tetrahedral_stereo
-    }
-
-    /// Double bonds, in bond order, whose directional marks assert an E/Z
-    /// configuration the bond cannot have: the bond is aromatic, or an
-    /// endpoint bears two equivalent substituents, as the methyls of
-    /// `C/C(C)=C/C` or the ring branches of ethylidenecyclohexane
-    /// (`C/C=C1/CCCCC1`) do. An odd cumulene, such as a butatriene, is named
-    /// by its middle bond. No
-    /// conformation's coordinates state such a configuration, so the
-    /// molecule omits it, as Molfile interpretation omits one its coordinates
-    /// give; the marks stay in the [`SmilesDocument`].
-    pub fn omitted_double_bond_stereo(&self) -> &[BondId] {
-        &self.omitted_double_bond_stereo
-    }
-
-    /// Middle atoms of allenes, in atom order, whose `@` or `@@` asserts a
-    /// configuration the allene cannot have: an end bears two equivalent
-    /// substituents, as the methyls of 3-methylbuta-1,2-diene
-    /// (`C[CH]=[C@]=C(C)C`) do, or the chain lies in a ring of fewer than
-    /// eight atoms. The molecule omits the configuration; the mark stays in
-    /// the [`SmilesDocument`].
-    pub fn omitted_allene_stereo(&self) -> &[AtomId] {
-        &self.omitted_allene_stereo
-    }
-
-    /// Bonds, in bond order, whose `/` or `\` has no partner mark across a
-    /// double bond that can have E/Z: the bond is next to no double bond,
-    /// the double bond's other end has no mark, or the double bond is in a
-    /// ring of fewer than eight atoms. The molecule ignores these marks, as
-    /// RDKit does; they stay in the [`SmilesDocument`].
-    pub fn unpaired_directional_bonds(&self) -> &[BondId] {
-        &self.unpaired_directional_bonds
+    /// The stereo marks the molecule omits, each an issue naming its atoms
+    /// by their dense index in the interpretation's topology, components in
+    /// order, with the byte column of the mark's atom or bond in the record.
+    ///
+    /// The molecule omits a mark that asserts what nothing there can hold,
+    /// and the mark stays in the [`SmilesDocument`]:
+    /// - an `@` or `@@` at an atom that is no stereocenter: a nitrogen that
+    ///   inverts, as in an open-chain amine (`C[N@](CC)CCC`), or exchanges
+    ///   its hydrogen, as a protonated amine (`C[N@H+](CC)CCC`) does; a
+    ///   phosphate phosphorus (`CO[P@](=O)(O)OC`); a bridgehead of an
+    ///   achiral cage, as of norbornane (`C1C[C@@H]2CC[C@H]1C2`); an atom
+    ///   with two equivalent ligands; or an atom that a multiple bond leaves
+    ///   with fewer than four neighbors, as the ring atom of
+    ///   `CC=[C@@]1CCC[C@H](O)C1`. Except for the last, the rules are those
+    ///   of
+    ///   [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates);
+    /// - directional marks that assert an E/Z configuration a double bond
+    ///   cannot have: the bond is aromatic, or an endpoint bears two
+    ///   equivalent substituents, as the methyls of `C/C(C)=C/C` or the ring
+    ///   branches of ethylidenecyclohexane (`C/C=C1/CCCCC1`) do. An odd
+    ///   cumulene, such as a butatriene, is named by its middle bond;
+    /// - an `@` or `@@` at the middle atom of an allene that cannot have a
+    ///   configuration: an end bears two equivalent substituents, as the
+    ///   methyls of 3-methylbuta-1,2-diene (`C[CH]=[C@]=C(C)C`) do, or the
+    ///   chain lies in a ring of fewer than eight atoms;
+    /// - a `/` or `\` without a partner mark across a double bond that can
+    ///   have E/Z: the bond is next to no double bond, the double bond's
+    ///   other end has no mark, or the double bond is in a ring of fewer than
+    ///   eight atoms, as RDKit ignores it.
+    pub fn issues(&self) -> &[Issue] {
+        &self.issues
     }
 }
 
@@ -450,6 +434,7 @@ fn interpret_document(
         }
     }
     let mut components = Vec::with_capacity(component_count);
+    let mut atom_offset = 0;
     for (program, source_span) in programs.iter().zip(source_spans) {
         let (molecule, report) = interpret_smiles_program_component(
             &document.program,
@@ -457,6 +442,11 @@ fn interpret_document(
             document.source(),
             &cx.radicals,
         )?;
+        let mut report = report;
+        report.issues = (report.issues.into_iter())
+            .map(|issue| issue.offset_atoms(atom_offset))
+            .collect();
+        atom_offset += u32::try_from(molecule.atom_count()).unwrap_or(u32::MAX);
         components.push(SmilesComponentInterpretation {
             source_span,
             molecule,
@@ -708,14 +698,6 @@ fn interpret_smiles_program_component(
         .into_iter()
         .filter_map(|element| ids.stereo_element(element))
         .collect();
-    let mut omitted_double_bond_stereo = omitted_double_bond_stereo
-        .into_iter()
-        .map(|bond| {
-            ids.bond(bond)
-                .expect("interpreted bonds survive publication")
-        })
-        .collect::<Vec<_>>();
-    omitted_double_bond_stereo.sort_unstable();
     let mut omitted_tetrahedral_stereo = omitted_tetrahedral_stereo
         .into_iter()
         .map(|atom| {
@@ -724,6 +706,14 @@ fn interpret_smiles_program_component(
         })
         .collect::<Vec<_>>();
     omitted_tetrahedral_stereo.sort_unstable();
+    let mut omitted_double_bond_stereo = omitted_double_bond_stereo
+        .into_iter()
+        .map(|bond| {
+            ids.bond(bond)
+                .expect("interpreted bonds survive publication")
+        })
+        .collect::<Vec<_>>();
+    omitted_double_bond_stereo.sort_unstable();
     let mut omitted_allene_stereo = omitted_allene_stereo
         .into_iter()
         .map(|atom| {
@@ -740,18 +730,96 @@ fn interpret_smiles_program_component(
         })
         .collect::<Vec<_>>();
     unpaired_directional_bonds.sort_unstable();
+    let issues = omitted_stereo_issues(
+        &molecule,
+        &atom_mappings,
+        &bond_mappings,
+        [&omitted_tetrahedral_stereo, &omitted_allene_stereo],
+        [&omitted_double_bond_stereo, &unpaired_directional_bonds],
+    );
     Ok((
         molecule,
         SmilesInterpretationReport {
             atom_mappings,
             bond_mappings,
             created_stereo_elements,
-            omitted_tetrahedral_stereo,
-            omitted_double_bond_stereo,
-            omitted_allene_stereo,
-            unpaired_directional_bonds,
+            issues,
         },
     ))
+}
+
+/// One issue per omitted mark: at stereocenters that are none and allenes
+/// that cannot have a configuration, then at double bonds that cannot have
+/// E/Z and at unpaired directional bonds. Atoms are the molecule's own, to be
+/// offset by the component's place in the topology.
+fn omitted_stereo_issues(
+    molecule: &Molecule,
+    atom_mappings: &[SmilesAtomMapping],
+    bond_mappings: &[SmilesBondMapping],
+    [centers, allenes]: [&[AtomId]; 2],
+    [double_bonds, unpaired]: [&[BondId]; 2],
+) -> Vec<Issue> {
+    let mapping = |atom: AtomId| atom_mappings.iter().find(|mapping| mapping.atom == atom);
+    let number =
+        |atom: AtomId| mapping(atom).map_or(atom.index(), |mapping| mapping.source_index) + 1;
+    let at_atom = |atom: AtomId| mapping(atom).map(|mapping| mapping.source_span.start);
+    let at_bond = |bond: BondId| {
+        (bond_mappings.iter())
+            .find(|mapping| mapping.bond == bond)
+            .map(|mapping| mapping.source_offset)
+    };
+    let index = |atom: AtomId| u32::try_from(atom.index()).ok().map(TopologyAtomIndex::new);
+    let issue = |message: String, offset: Option<usize>, atoms: &[AtomId]| {
+        Issue::note(message)
+            .at(offset.map(|offset| SourceLocation::at_column(1, offset + 1)))
+            .with_atoms(atoms.iter().filter_map(|&atom| index(atom)))
+    };
+    let mut issues = Vec::new();
+    for &atom in centers {
+        issues.push(issue(
+            format!(
+                "The chirality mark on atom {} is not read. The atom is no stereocenter.",
+                number(atom)
+            ),
+            at_atom(atom),
+            &[atom],
+        ));
+    }
+    for &atom in allenes {
+        issues.push(issue(
+            format!(
+                "The chirality mark on allene atom {} is not read. The allene cannot have a \
+                 configuration.",
+                number(atom)
+            ),
+            at_atom(atom),
+            &[atom],
+        ));
+    }
+    let ends = |bond: BondId| molecule.bond(bond).map(|bond| [bond.a(), bond.b()]);
+    for (bonds, message) in [
+        (
+            double_bonds,
+            "The directional marks on the double bond between atoms {a} and {b} are not read. \
+             The bond cannot have E/Z.",
+        ),
+        (
+            unpaired,
+            "The directional mark on the bond between atoms {a} and {b} is not read. It has no \
+             partner across a double bond.",
+        ),
+    ] {
+        for &bond in bonds {
+            let Some([a, b]) = ends(bond) else {
+                continue;
+            };
+            let message = message
+                .replace("{a}", &number(a).to_string())
+                .replace("{b}", &number(b).to_string());
+            issues.push(issue(message, at_bond(bond), &[a, b]));
+        }
+    }
+    issues
 }
 
 fn canonicalization_error_offset(

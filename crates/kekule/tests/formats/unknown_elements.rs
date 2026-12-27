@@ -1,8 +1,9 @@
 //! Atoms the wwPDB marks with the element symbol `X`.
 
+use kekule::diagnostics::Severity;
 use kekule::macromolecular::{
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
-    StructureSetInterpretOptions, UnknownElementPolicy,
+    StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
+    UnknownElementPolicy,
 };
 
 /// Atoms of PDB entry 5PTI: two of alanine 58, the unknown one, and a water
@@ -55,7 +56,12 @@ fn check(read: &StructureInterpretation, line: usize) {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::UnknownElementOmitted { .. }))
+        .filter(|issue| {
+            issue
+                .message()
+                .contains("has an unknown element and is not read.")
+        })
+        .inspect(|issue| assert_eq!(issue.severity(), Severity::Warning))
         .map(ToString::to_string)
         .collect::<Vec<_>>();
     assert_eq!(
@@ -81,7 +87,8 @@ fn atoms_of_unknown_elements_are_left_out_on_request() {
         .report()
         .issues()
         .iter()
-        .any(|issue| matches!(issue, StructureInterpretIssue::ConnectionUnresolved { .. })));
+        .any(|issue| issue.message().starts_with("Partner ")
+            && issue.message().contains(" is not found.")));
 
     let mmcif = kekule::mmcif::parse_str(MMCIF, Default::default()).unwrap();
     assert!(mmcif.interpret(Default::default()).is_err());

@@ -1,8 +1,8 @@
 //! The bond sources of macromolecular interpretation: connection records,
 //! templates, polymer links, and what the report says about each.
+use kekule::diagnostics::Severity;
 use kekule::macromolecular::{
-    BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
-    StructureInterpretation,
+    BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
 use kekule::{mmcif, pdb};
@@ -130,22 +130,84 @@ fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
         .collect()
 }
 
-/// Report issues other than the entity kinds minimal sources omit and the
-/// pH 7 states their residues without hydrogens take.
-fn issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssue> {
+/// The messages of report issues other than the entity kinds minimal
+/// sources omit and the pH 7 states their residues without hydrogens take.
+fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            !matches!(
-                issue,
-                StructureInterpretIssue::EntityTypeInferred { .. }
-                    | StructureInterpretIssue::ProtonationAssumed { .. }
-            )
+        .map(|issue| issue.message())
+        .filter(|message| {
+            !message.contains("has no entity type.") && !message.contains("assumed protonation:")
         })
-        .cloned()
+        .map(str::to_owned)
         .collect()
+}
+
+/// The residue's display text with its first letter in upper case, as it
+/// starts a sentence.
+fn capitalized(residue: &SourceResidueId) -> String {
+    let text = residue.to_string();
+    let mut characters = text.chars();
+    characters
+        .next()
+        .map(|first| first.to_uppercase().chain(characters).collect())
+        .unwrap_or_default()
+}
+
+/// Atom names in double quotes, as a list: `"C" and "O"`.
+fn quoted(names: &[&str]) -> String {
+    let quoted = names
+        .iter()
+        .map(|name| format!("{name:?}"))
+        .collect::<Vec<_>>();
+    match quoted.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn atoms_missing(residue: &SourceResidueId, component: &str, atoms: &[&str]) -> String {
+    format!(
+        "{} (component {component:?}) lacks template {} {}. Hydrogens take their place.",
+        capitalized(residue),
+        if atoms.len() == 1 { "atom" } else { "atoms" },
+        quoted(atoms)
+    )
+}
+
+fn terminal_atom_missing(residue: &SourceResidueId, component: &str) -> String {
+    format!(
+        "{} (component {component:?}) lacks terminal atom \"OXT\". Atom \"C\" takes no \
+         hydrogen in its place.",
+        capitalized(residue)
+    )
+}
+
+fn bond_orders_unstated(residue: &SourceResidueId, component: &str, bonds: usize) -> String {
+    format!(
+        "{} (component {component:?}) is bonded by records that state no orders, and no \
+         template gives them. Its {bonds} bonds between heavy atoms are read as single.",
+        capitalized(residue)
+    )
+}
+
+fn fits_no_template(residue: &SourceResidueId, component: &str) -> String {
+    format!(
+        "{} (component {component:?}) fits no template of its name. Its bonds are read from \
+         its connection records.",
+        capitalized(residue)
+    )
+}
+
+fn charmm_template(residue: &SourceResidueId, component: &str) -> String {
+    format!(
+        "{} (component {component:?}) fits no dictionary template. It is read with the CHARMM \
+         template of that name.",
+        capitalized(residue)
+    )
 }
 
 fn polymer_links(result: &StructureInterpretation) -> Vec<(String, String)> {
@@ -196,21 +258,14 @@ fn conect_records_without_repeats_state_no_bond_orders() {
     assert!(orders(&read)
         .iter()
         .all(|(_, _, order)| *order == BondOrder::Single));
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::ResidueBondOrdersUnstated {
-            residue: author(1),
-            component_id: "LIG".to_owned(),
-            bonds: 6,
-            neutral_centres: Vec::new(),
-        }]
-    );
+    assert_eq!(issues(&read), [bond_orders_unstated(&author(1), "LIG", 6)]);
     assert_eq!(
         read.report().issues()[0].to_string(),
         "Author residue \"1\" of chain \"A\" in model \"1\" (component \"LIG\") is bonded \
          by records that state no orders, and no template gives them. Its 6 bonds between \
          heavy atoms are read as single."
     );
+    assert_eq!(read.report().issues()[0].severity(), Severity::Warning);
 
     // Files that list double bonds twice, as Maestro and Kekule write, keep
     // their orders.
@@ -227,7 +282,7 @@ fn conect_records_without_repeats_state_no_bond_orders() {
         .filter(|(_, _, order)| *order == BondOrder::Double)
         .count();
     assert_eq!(double, 3);
-    assert_eq!(issues(&read), []);
+    assert_eq!(issues(&read), Vec::<String>::new());
 }
 
 /// A sulfate ion as RCSB writes it, numbered from 1.
@@ -273,24 +328,16 @@ fn records_within_a_templated_residue_are_checked_against_its_template() {
         charges(&read),
         [("O3".to_owned(), -1), ("O4".to_owned(), -1)]
     );
-    assert_eq!(issues(&read), []);
+    assert_eq!(issues(&read), Vec::<String>::new());
 
     // A LINK the template lacks is kept and reported.
     let read = read_pdb(&[sulfate(), vec![link([" O1", " O2"], "SO4", 1)], listed].concat());
     assert!(orders(&read).contains(&pair("O1", "O2", BondOrder::Single)));
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::BondNotInTemplate {
-            residue: author(1),
-            component_id: "SO4".to_owned(),
-            atoms: ["O1".to_owned(), "O2".to_owned()],
-        }]
-    );
-    assert_eq!(
-        read.report().issues()[0].to_string(),
-        "A connection record bonds atoms \"O1\" and \"O2\" of author residue \"1\" of chain \
-         \"A\" in model \"1\" (component \"SO4\"). Its template does not bond them."
-    );
+    let message = "A connection record bonds atoms \"O1\" and \"O2\" of author residue \"1\" \
+                   of chain \"A\" in model \"1\" (component \"SO4\"). Its template does not \
+                   bond them.";
+    assert_eq!(issues(&read), [message]);
+    assert_eq!(read.report().issues()[0].to_string(), message);
 }
 
 /// A glycine dipeptide of chain A, entity 1, labelled 1 and 2.
@@ -372,15 +419,7 @@ fn struct_conn_rows_within_a_residue_keep_its_template() {
             pair("CA", "N", BondOrder::Single),
         ]
     );
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::TerminalAtomMissing {
-            residue: label(1),
-            component_id: "GLY".to_owned(),
-            atom_name: "OXT".to_owned(),
-            anchor: "C".to_owned(),
-        }]
-    );
+    assert_eq!(issues(&read), [terminal_atom_missing(&label(1), "GLY")]);
 
     // A stated order the template does not give is kept and reported.
     let read = read_mmcif(&polypeptide(
@@ -389,21 +428,11 @@ fn struct_conn_rows_within_a_residue_keep_its_template() {
         &struct_conn(&["c1 covale C 1 O 1 sing"]),
     ));
     assert!(orders(&read).contains(&pair("C", "O", BondOrder::Single)));
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::BondOrderDiffersFromTemplate {
-            residue: label(1),
-            component_id: "GLY".to_owned(),
-            atoms: ["C".to_owned(), "O".to_owned()],
-            order: BondOrder::Single,
-            template_order: Some(BondOrder::Double),
-        }]
-    );
-    assert_eq!(
-        read.report().issues()[0].to_string(),
-        "A connection record states a single bond between atoms \"C\" and \"O\" of residue 1 \
-         of chain \"A\" in model \"1\" (component \"GLY\"). Its template has a double bond."
-    );
+    let message = "A connection record states a single bond between atoms \"C\" and \"O\" of \
+                   residue 1 of chain \"A\" in model \"1\" (component \"GLY\"). Its template \
+                   has a double bond.";
+    assert_eq!(issues(&read), [message]);
+    assert_eq!(read.report().issues()[0].to_string(), message);
 }
 
 #[test]
@@ -430,37 +459,38 @@ fn struct_conn_rows_without_orders_leave_onium_centres_neutral() {
     };
     let unstated = read("?");
     assert_eq!(charges(&unstated), []);
-    let issue = issues(&unstated)
-        .into_iter()
-        .find(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::ResidueBondOrdersUnstated { .. }
-            )
-        })
-        .expect("the residue's orders are unstated");
-    assert_eq!(
-        issue,
-        StructureInterpretIssue::ResidueBondOrdersUnstated {
-            residue: label(1),
-            component_id: "XSM".to_owned(),
-            bonds: 3,
-            neutral_centres: vec![("S".to_owned(), 1)],
-        }
+    let issue = crate::support::issue_containing(
+        unstated.report().issues(),
+        "is bonded by records that state no orders",
     );
     assert_eq!(
-        issue.to_string(),
+        issue.message(),
         "Residue 1 of chain \"A\" in model \"1\" (component \"XSM\") is bonded by records \
          that state no orders, and no template gives them. Its 3 bonds between heavy atoms are \
          read as single. Its onium centres took no charge. Atom \"S\" took 1 hydrogen."
     );
+    // The issue names the residue and its onium centre.
+    let residue = unstated.topology().residues().next().unwrap().id();
+    assert_eq!(issue.residues(), [residue]);
+    let sulfur = unstated
+        .provenance()
+        .instances()
+        .iter()
+        .flat_map(|instance| instance.atoms())
+        .find(|atom| atom.atom_name() == "S")
+        .unwrap()
+        .atom();
+    assert_eq!(
+        issue.atoms(),
+        [unstated.topology().atom_index(sulfur).unwrap()]
+    );
 
     let stated = read("sing");
     assert_eq!(charges(&stated), [("S".to_owned(), 1)]);
-    assert!(!issues(&stated).iter().any(|issue| matches!(
-        issue,
-        StructureInterpretIssue::ResidueBondOrdersUnstated { .. }
-    )));
+    assert!(!crate::support::has_issue(
+        stated.report().issues(),
+        "is bonded by records that state no orders"
+    ));
 }
 
 #[test]
@@ -473,7 +503,7 @@ fn nonstandard_linkage_keeps_the_standard_links_no_record_contradicts() {
         &struct_conn(&["c1 covale C 2 N 1 ?"]),
     ));
     assert_eq!(polymer_links(&cyclic), [("C".to_owned(), "N".to_owned())]);
-    assert_eq!(issues(&cyclic), []);
+    assert_eq!(issues(&cyclic), Vec::<String>::new());
 
     // A beta-aspartyl link: glycine's N is bonded to aspartate's CG, so the
     // standard link from aspartate's C is not made.
@@ -503,21 +533,12 @@ fn nonstandard_linkage_keeps_the_standard_links_no_record_contradicts() {
         assert_eq!(
             issues(&branched),
             [
-                StructureInterpretIssue::PolymerLinkSkipped {
-                    residue: label(1),
-                    next: label(2),
-                },
-                StructureInterpretIssue::AtomsMissing {
-                    residue: label(1),
-                    component_id: "ASP".to_owned(),
-                    atoms: vec!["OD2".to_owned()],
-                },
-                StructureInterpretIssue::TerminalAtomMissing {
-                    residue: label(2),
-                    component_id: "GLY".to_owned(),
-                    atom_name: "OXT".to_owned(),
-                    anchor: "C".to_owned(),
-                },
+                "Residue 1 of chain \"A\" in model \"1\" and residue 2 of chain \"A\" in model \
+                 \"1\" have no standard polymer link. A connection record bonds one of their \
+                 linking atoms to another atom."
+                    .to_owned(),
+                atoms_missing(&label(1), "ASP", &["OD2"]),
+                terminal_atom_missing(&label(2), "GLY"),
             ]
         );
     }
@@ -598,36 +619,29 @@ fn absent_linking_atoms_break_the_chain() {
     lines.drain(2..4);
     let read = read_pdb(&lines);
     assert_eq!(polymer_links(&read), []);
+    let linking = "Author residue \"1\" of chain \"A\" in model \"1\" and author residue \"2\" \
+                   of chain \"A\" in model \"1\" are not bonded. One of their linking atoms is \
+                   missing.";
     assert_eq!(
         issues(&read),
         [
-            StructureInterpretIssue::LinkingAtomMissing {
-                residue: author(1),
-                next: author(2),
-            },
-            StructureInterpretIssue::AtomsMissing {
-                residue: author(1),
-                component_id: "GLY".to_owned(),
-                atoms: vec!["C".to_owned(), "O".to_owned()],
-            },
-            StructureInterpretIssue::PolymerLinkMissing {
-                residue: author(2),
-                component_id: "GLY".to_owned(),
-                atom_name: "N".to_owned(),
-            },
-            StructureInterpretIssue::TerminalAtomMissing {
-                residue: author(2),
-                component_id: "GLY".to_owned(),
-                atom_name: "OXT".to_owned(),
-                anchor: "C".to_owned(),
-            },
+            linking.to_owned(),
+            atoms_missing(&author(1), "GLY", &["C", "O"]),
+            "Atom \"N\" of author residue \"2\" of chain \"A\" in model \"1\" (component \
+             \"GLY\") has no bond to its neighbour in the chain, which the model lacks or places \
+             too far away. It keeps the hydrogens it has when bonded."
+                .to_owned(),
+            terminal_atom_missing(&author(2), "GLY"),
         ]
     );
-    assert_eq!(
-        read.report().issues()[0].to_string(),
-        "Author residue \"1\" of chain \"A\" in model \"1\" and author residue \"2\" of chain \
-         \"A\" in model \"1\" are not bonded. One of their linking atoms is missing."
-    );
+    assert_eq!(read.report().issues()[0].to_string(), linking);
+    // The break names both residues.
+    let residues = read
+        .topology()
+        .residues()
+        .map(|residue| residue.id())
+        .collect::<Vec<_>>();
+    assert_eq!(read.report().issues()[0].residues(), residues);
 }
 
 #[test]
@@ -655,19 +669,13 @@ fn charmm_atom_names_under_dictionary_names_read_with_charmm_templates() {
     assert!(orders(&read).contains(&pair("CD", "CG1", BondOrder::Single)));
     assert!(orders(&read).contains(&pair("C", "OT1", BondOrder::Double)));
     assert_eq!(read.topology().instance_count(), 1);
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::ForceFieldTemplate {
-            residue: author(1),
-            component_id: "ILE".to_owned(),
-            force_field: "CHARMM".to_owned(),
-        }]
-    );
+    assert_eq!(issues(&read), [charmm_template(&author(1), "ILE")]);
     assert_eq!(
         read.report().issues()[0].to_string(),
         "Author residue \"1\" of chain \"A\" in model \"1\" (component \"ILE\") fits no \
          dictionary template. It is read with the CHARMM template of that name."
     );
+    assert_eq!(read.report().issues()[0].severity(), Severity::Note);
 }
 
 #[test]
@@ -801,7 +809,7 @@ fn residues_without_backbone_atoms_report_no_missing_links() {
             )
         })
         .collect::<Vec<_>>();
-    assert_eq!(issues(&read_pdb(&ions)), []);
+    assert_eq!(issues(&read_pdb(&ions)), Vec::<String>::new());
     let trace = (1..=3)
         .map(|index| {
             let x = 3.8 * f64::from(index);
@@ -818,11 +826,7 @@ fn residues_without_backbone_atoms_report_no_missing_links() {
         .collect::<Vec<_>>();
     // Each residue lacks the atoms of its template but CA.
     let missing = (1..=3)
-        .map(|sequence| StructureInterpretIssue::AtomsMissing {
-            residue: author(sequence),
-            component_id: "ALA".to_owned(),
-            atoms: ["N", "C", "O", "CB"].map(str::to_owned).to_vec(),
-        })
+        .map(|sequence| atoms_missing(&author(sequence), "ALA", &["N", "C", "O", "CB"]))
         .collect::<Vec<_>>();
     assert_eq!(issues(&read_pdb(&trace)), missing);
 
@@ -837,17 +841,8 @@ fn residues_without_backbone_atoms_report_no_missing_links() {
     assert_eq!(
         issues(&read),
         [
-            StructureInterpretIssue::AtomsMissing {
-                residue: label(1),
-                component_id: "GLY".to_owned(),
-                atoms: vec!["C".to_owned(), "O".to_owned()],
-            },
-            StructureInterpretIssue::TerminalAtomMissing {
-                residue: label(2),
-                component_id: "GLY".to_owned(),
-                atom_name: "OXT".to_owned(),
-                anchor: "C".to_owned(),
-            },
+            atoms_missing(&label(1), "GLY", &["C", "O"]),
+            terminal_atom_missing(&label(2), "GLY"),
         ]
     );
 }
@@ -891,15 +886,7 @@ fn conect_orders_are_decided_per_bonded_group() {
         .filter(|(_, _, order)| *order == BondOrder::Double)
         .count();
     assert_eq!(double, 3);
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::ResidueBondOrdersUnstated {
-            residue: author(1),
-            component_id: "LIG".to_owned(),
-            bonds: 6,
-            neutral_centres: Vec::new(),
-        }]
-    );
+    assert_eq!(issues(&read), [bond_orders_unstated(&author(1), "LIG", 6)]);
 }
 
 /// Glycine `N`, `CA`, `C`, and `O` with an extra `CB`, as a modelled
@@ -934,13 +921,7 @@ fn residues_fitting_no_template_take_the_bonds_records_state() {
             pair("CA", "N", BondOrder::Single),
         ]
     );
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::ResidueFitsNoTemplate {
-            residue: author(1),
-            component_id: "GLY".to_owned(),
-        }]
-    );
+    assert_eq!(issues(&read), [fits_no_template(&author(1), "GLY")]);
     assert_eq!(
         read.report().issues()[0].to_string(),
         "Author residue \"1\" of chain \"A\" in model \"1\" (component \"GLY\") fits no \
@@ -986,17 +967,13 @@ fn mmcif_writing_round_trips_residues_fitting_no_template() {
     let (text, _) = mmcif::write([&read], Default::default()).unwrap();
     let reread = read_mmcif(&text);
     assert_eq!(orders(&reread), orders(&read));
+    // The written block states author numbers, which name the residues.
+    let written = |sequence: i32| label(sequence).with_author_name("A", sequence.to_string());
     assert_eq!(
         issues(&reread),
         [
-            StructureInterpretIssue::ResidueFitsNoTemplate {
-                residue: label(1),
-                component_id: "GLY".to_owned(),
-            },
-            StructureInterpretIssue::ResidueFitsNoTemplate {
-                residue: label(2),
-                component_id: "GLY".to_owned(),
-            },
+            fits_no_template(&written(1), "GLY"),
+            fits_no_template(&written(2), "GLY"),
         ]
     );
 }
@@ -1091,10 +1068,8 @@ fn stated_orders_are_checked_against_the_variant_a_residue_takes() {
         issues(read)
             .into_iter()
             .filter(|issue| {
-                matches!(
-                    issue,
-                    StructureInterpretIssue::BondOrderDiffersFromTemplate { .. }
-                )
+                issue.starts_with("A connection record states a ")
+                    && issue.contains(" bond between atoms ")
             })
             .count()
     };
@@ -1102,10 +1077,7 @@ fn stated_orders_are_checked_against_the_variant_a_residue_takes() {
         issues(read)
             .into_iter()
             .filter(|issue| {
-                matches!(
-                    issue,
-                    StructureInterpretIssue::StatedOrdersDisagreeWithHydrogens { .. }
-                )
+                issue.contains("has stated bond orders that disagree with its hydrogens.")
             })
             .collect::<Vec<_>>()
     };
@@ -1154,7 +1126,7 @@ fn stated_orders_are_checked_against_the_variant_a_residue_takes() {
         assert_valences(&read);
         let disagreements = disagreements(&read);
         assert_eq!(disagreements.len(), 1, "{disagreements:?}");
-        assert!(disagreements[0].to_string().ends_with(
+        assert!(disagreements[0].ends_with(
             "(component \"HIS\") has stated bond orders that disagree with its hydrogens. \
              Its charges are derived from the stated orders and the hydrogens."
         ));
@@ -1185,14 +1157,7 @@ fn charmm_named_residues_keep_dictionary_charges() {
     .collect::<Vec<_>>();
     let read = read_pdb(&lines);
     assert_eq!(charges(&read), []);
-    assert_eq!(
-        issues(&read),
-        [StructureInterpretIssue::ForceFieldTemplate {
-            residue: author(1),
-            component_id: "ASP".to_owned(),
-            force_field: "CHARMM".to_owned(),
-        }]
-    );
+    assert_eq!(issues(&read), [charmm_template(&author(1), "ASP")]);
 }
 
 #[test]
@@ -1255,21 +1220,16 @@ fn hetatm_residues_with_linking_atoms_stay_in_terminated_chains() {
     let read = read_pdb(&lines);
     let breaks = issues(&read)
         .into_iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::ChainBreak { .. }))
+        .filter(|issue| issue.ends_with(" are not bonded. Their linking atoms are too far apart."))
         .collect::<Vec<_>>();
-    assert_eq!(
-        breaks,
-        [
-            StructureInterpretIssue::ChainBreak {
-                residue: author(1),
-                next: author(2),
-            },
-            StructureInterpretIssue::ChainBreak {
-                residue: author(2),
-                next: author(3),
-            },
-        ]
-    );
+    let chain_break = |residue: i32| {
+        format!(
+            "{} and {} are not bonded. Their linking atoms are too far apart.",
+            capitalized(&author(residue)),
+            author(residue + 1)
+        )
+    };
+    assert_eq!(breaks, [chain_break(1), chain_break(2)]);
 }
 
 /// A block of `HETATM` rows, `type name component asym seq x y z`, after a

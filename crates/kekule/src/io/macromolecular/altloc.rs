@@ -27,8 +27,7 @@ pub(super) use select::{inventory, select_alt_locations};
 /// atoms, the one that lacks the fewest heavy atoms is kept, and among those the
 /// preferred and the highest occupied one as above. The residue then has that
 /// alternative's atoms and the unlabelled ones, never atoms of another label,
-/// and [`StructureInterpretIssue::AlternateLocationAtomsMissing`](super::StructureInterpretIssue::AlternateLocationAtomsMissing)
-/// names the atoms it lacks.
+/// and an issue names the atoms it lacks.
 ///
 /// A ligand, ion, or water all of whose atoms carry one label is an
 /// alternative as a whole: an inhibitor modelled at the place of a sulfate, a
@@ -36,8 +35,7 @@ pub(super) use select::{inventory, select_alt_locations};
 /// atoms of another label that are kept lie at its place, within 2.2 Å of one
 /// of its atoms. Of several such residues at one place, those of one label
 /// stay: the preferred label, then the most occupied, then the first by label.
-/// The others are left out and reported as
-/// [`StructureInterpretIssue::ResidueAlternativeOmitted`](super::StructureInterpretIssue::ResidueAlternativeOmitted).
+/// The others are left out, and an issue names each.
 /// A residue that an [`AltLocSelection`] names by an override or a group is
 /// read as the selection says, the residues of another label at its place
 /// give way to it, and
@@ -515,8 +513,7 @@ pub enum AltLocSelectionReason {
         id: String,
     },
     /// The residue as a whole is an alternative that was not kept: none of
-    /// it is read. [`StructureInterpretIssue::ResidueAlternativeOmitted`](super::StructureInterpretIssue::ResidueAlternativeOmitted)
-    /// says why.
+    /// it is read. An issue of the report says why.
     ResidueOmitted,
 }
 
@@ -524,7 +521,7 @@ pub enum AltLocSelectionReason {
 /// left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum ResidueAlternativeReason {
+pub(crate) enum ResidueAlternativeReason {
     /// Atoms of another alternate location that were kept lie at its place.
     PlaceTaken {
         /// The residue of those atoms.

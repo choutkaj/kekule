@@ -9,16 +9,17 @@ use kekule::components::ComponentLibrary;
 use kekule::diagnostics::DiagnosticKind;
 use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use kekule::macromolecular::{
-    ConnectivityOptions, EntityKind, ModelSelection, NumberField, SourceResidueId,
-    SourceResiduePosition, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation,
+    ConnectivityOptions, EntityKind, ModelSelection, SourceResidueId, SourceResiduePosition,
+    StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{PdbWriteErrorKind, PdbWriteOptions};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::ResidueClass;
+use kekule::topology::{ResidueClass, TopologyAtomIndex};
 use kekule::{mmcif, pdb, smiles};
+
+use crate::support::{issue_containing, issue_messages};
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns: `name` fills
 /// columns 13-16 as written.
@@ -256,15 +257,20 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
         .collect::<Vec<_>>();
     assert_eq!(hydrogens[3..], [Some(0), Some(0)]);
     // Without hydrogens the file cannot tell dative from covalent bonds.
+    assert_eq!(
+        unstated_metal_bonds(&read),
+        [4],
+        "{:?}",
+        read.report().issues()
+    );
     let unstated = read
         .report()
         .issues()
         .iter()
         .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::MetalBondsUnstated { bonds: 4, .. }
-            )
+            issue.message()
+                == "Author residue \"1\" of chain \"A\" in model \"1\" has 4 metal bonds whose \
+                    source does not say if covalent or dative. They are read as covalent."
         })
         .count();
     assert_eq!(unstated, 1, "{:?}", read.report().issues());
@@ -333,13 +339,20 @@ fn first_atom_bonds(structure: &Structure) -> Vec<(usize, usize, BondOrder)> {
         .collect()
 }
 
+/// The number of bonds of each issue that says a residue has metal bonds
+/// whose source does not say if covalent or dative: `<residue> has 4 metal
+/// bonds whose source does not say if covalent or dative.`
 fn unstated_metal_bonds(read: &StructureInterpretation) -> Vec<usize> {
     read.report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::MetalBondsUnstated { bonds, .. } => Some(*bonds),
-            _ => None,
+        .filter_map(|issue| {
+            let (head, _) = (issue.message())
+                .split_once(" whose source does not say if covalent or dative. ")?;
+            let (_, bonds) = head.rsplit_once(" has ")?;
+            let (count, noun) = bonds.split_once(' ')?;
+            assert!(noun == "metal bond" || noun == "metal bonds", "{issue}");
+            Some(count.parse().unwrap())
         })
         .collect()
 }
@@ -374,11 +387,7 @@ fn explicit_hydrogens_tell_dative_metal_bonds_from_covalent_ones() {
         .map(|atom| atom.implicit_hydrogens())
         .collect::<Vec<_>>();
     assert_eq!(implicit, [Some(0); 5]);
-    assert!(!read
-        .report()
-        .issues()
-        .iter()
-        .any(|issue| matches!(issue, StructureInterpretIssue::MetalBondsUnstated { .. })));
+    assert!(unstated_metal_bonds(&read).is_empty());
 }
 
 /// Ethene as residue `ETH`, in two models, each with its own CONECT
@@ -874,19 +883,17 @@ fn reports_name_how_atoms_and_numbers_were_read() {
             "1",
         ),
     ]);
-    let issues = read(&text).report().issues().to_vec();
+    let issues = issue_messages(read(&text).report().issues());
     for issue in [
-        StructureInterpretIssue::ElementsFromTemplates {
-            source_lines: vec![1],
-        },
-        StructureInterpretIssue::ElementsInferredFromAtomNames {
-            source_lines: vec![2],
-        },
-        StructureInterpretIssue::UnsignedCharges {
-            source_lines: vec![3],
-        },
+        "The atom record at line 1 has no element symbol. Its element comes from its residue's \
+         template.",
+        "The atom record at line 2 has no element symbol. Its element comes from its atom name.",
+        "The charge at line 3 has no sign. It is read as positive.",
     ] {
-        assert!(issues.contains(&issue), "{issue:?} in {issues:?}");
+        assert!(
+            issues.iter().any(|message| message == issue),
+            "{issue:?} in {issues:?}"
+        );
     }
 
     let water = |serial: &str, sequence: &str, x: f64| {
@@ -902,27 +909,20 @@ fn reports_name_how_atoms_and_numbers_were_read() {
             "",
         )
     };
+    // Hexadecimal numbers past the columns, and numbers that wrap around to
+    // zero, as some writers number past the columns, read without an issue.
     let hexadecimal = entry(&[water("99999", "9999", 0.0), water("186a0", "2710", 3.0)]);
-    let issues = read(&hexadecimal).report().issues().to_vec();
-    for field in [NumberField::AtomSerial, NumberField::ResidueNumber] {
-        let issue = StructureInterpretIssue::HexadecimalNumbers {
-            field,
-            source_line: 2,
-        };
-        assert!(issues.contains(&issue), "{issue:?} in {issues:?}");
-    }
-
-    // Numbers that wrap around to zero, as some writers number past the
-    // columns.
+    let issues = issue_messages(read(&hexadecimal).report().issues());
+    assert!(
+        !issues.iter().any(|message| message.contains("hexadecimal")),
+        "{issues:?}"
+    );
     let wrapped = entry(&[water("99999", "9999", 0.0), water("0", "0", 3.0)]);
-    let issues = read(&wrapped).report().issues().to_vec();
-    for field in [NumberField::AtomSerial, NumberField::ResidueNumber] {
-        let issue = StructureInterpretIssue::NumbersRestart {
-            field,
-            source_line: 2,
-        };
-        assert!(issues.contains(&issue), "{issue:?} in {issues:?}");
-    }
+    let issues = issue_messages(read(&wrapped).report().issues());
+    assert!(
+        !issues.iter().any(|message| message.contains("restart")),
+        "{issues:?}"
+    );
 }
 
 #[test]
@@ -1196,10 +1196,12 @@ fn padded_hydrogen_names_read_as_hydrogen() {
         "CONECT    2    3".to_owned(),
     ]));
     assert_eq!(elements(read.structure()), ["C", "O", "H"]);
-    assert!(read.report().issues().iter().any(|issue| matches!(
-        issue,
-        StructureInterpretIssue::ElementsInferredFromAtomNames { .. }
-    )));
+    assert!(read.report().issues().iter().any(|issue| {
+        let message = issue.message();
+        message.ends_with(" has no element symbol. Its element comes from its atom name.")
+            || message
+                .ends_with(" have no element symbol. Their elements come from their atom names.")
+    }));
 
     // An atom with its element column shows nothing about alignment.
     let text = entry(&[
@@ -1474,22 +1476,27 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
         ]
     );
     assert_eq!(structure.topology().instances().count(), 2);
-    let repeated = StructureInterpretIssue::AtomNamesRepeated {
-        residue: SourceResidueId::from_parts(
-            "1",
-            "",
-            SourceResiduePosition::Author("0".into()),
-            None,
-        ),
-        atom_names: vec!["C".into(), "O".into()],
-        source_lines: vec![2, 4, 5, 6],
-    };
-    let issues = read.report().issues();
-    assert!(issues.contains(&repeated), "{issues:?}");
+    let residue =
+        SourceResidueId::from_parts("1", "", SourceResiduePosition::Author("0".into()), None);
     assert_eq!(
-        repeated.to_string(),
+        residue.to_string(),
+        r#"author residue "0" of chain "" in model "1""#
+    );
+    let repeated = issue_containing(read.report().issues(), " repeats atom name");
+    assert_eq!(
+        repeated.message(),
         r#"Author residue "0" of chain "" in model "1" repeats atom names "C" and "O" from line 2. Each record reads as an atom of its own."#
     );
+    assert_eq!(repeated.location().map(|location| location.line()), Some(2));
+    assert_eq!(repeated.residues().len(), 1);
+    // The records that repeat a name, at lines 2, 4, 5 and 6, are its atoms.
+    for line in [2, 4, 5, 6] {
+        assert!(
+            repeated.atoms().contains(&TopologyAtomIndex::new(line - 1)),
+            "{:?}",
+            repeated.atoms()
+        );
+    }
 
     // Bond records of both formats name atoms, so the writers refuse.
     let error = pdb::write(structure, Default::default()).unwrap_err();
@@ -1529,11 +1536,12 @@ fn each_model_reports_only_its_own_repeated_atom_names() {
             .report()
             .issues()
             .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::AtomNamesRepeated { residue, .. } => {
-                    Some(residue.model_id().to_owned())
-                }
-                _ => None,
+            .map(|issue| issue.message())
+            .filter(|message| message.contains(" repeats atom name"))
+            .map(|message| {
+                // `Author residue "0" of chain "" in model "1" repeats ...`
+                let (_, model) = message.split_once(" in model \"").unwrap();
+                model.split_once('"').unwrap().0.to_owned()
             })
             .collect::<Vec<_>>();
         assert_eq!(repeated, [model]);
@@ -1603,17 +1611,16 @@ HETATM 3 O O LIG . . 0 ? 2.000 1.350 0.000
         [(0, 1, BondOrder::Single), (1, 2, BondOrder::Single)]
     );
     let issues = read.report().issues();
-    assert!(
-        issues.contains(&StructureInterpretIssue::ChainIdentifierMissing {
-            source_lines: vec![15, 16, 17],
-        }),
-        "{issues:?}"
+    let missing = issue_containing(issues, " no chain identifier.");
+    assert_eq!(
+        missing.message(),
+        "3 atom sites from line 15 have no chain identifier. They read in a blank chain."
     );
+    assert_eq!(missing.atoms().len(), 3);
     assert!(
-        issues.iter().any(|issue| matches!(
-            issue,
-            StructureInterpretIssue::AtomNamesRepeated { atom_names, .. } if atom_names == &["C"]
-        )),
+        issues
+            .iter()
+            .any(|issue| issue.message().contains(" repeats atom name \"C\" ")),
         "{issues:?}"
     );
 }

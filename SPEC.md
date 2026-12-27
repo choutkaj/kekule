@@ -1011,8 +1011,14 @@ naming the record and the kind of content omitted. A deliberately lossy
 projection, such as base-only SMILES, says so in its name. Every stage reports
 through one diagnostics model: parse, interpretation, and write failures of
 every format are one `diagnostics::FormatError` with a structured kind and a
-location relative to the original input, and non-fatal report issues identify
-the records they concern.
+location relative to the original input. Every interpretation report states
+its non-fatal findings as one `diagnostics::Issue`: a severity, a message
+following the error-message rules, the source location, and the atoms and
+residues of the result it concerns. A note records a choice the reader made
+that a caller may want to see; a warning says the result may not mean what
+the source intended. Reports keep only issues that change what the data
+means, and say once what recurs: rows of other alternate locations and other
+coordinate models are one issue each, not one per row.
 
 Coordinate-only trajectory formats are the deliberate exception: they carry no
 chemistry, so codecs decode frames against a caller-supplied topology. XYZ is
@@ -1202,8 +1208,8 @@ A structure interpretation keeps two records apart. `StructureProvenance` is
 what the source states and the canonical owner does not hold: source
 identifiers, metal coordination, polymer entities, and assemblies. It is data
 of the structure: it follows edits, writers state it again, and native files
-store it. `StructureInterpretationReport` is how one reading went: issues,
-choices, and the evidence of each bond. It describes that reading only, so it
+store it. `StructureInterpretationReport` is how one reading went: its
+issues, the counts of its choices, and the evidence of each bond. It describes that reading only, so it
 follows no edit and is never stored.
 Borrowed projections reuse canonical owners; consuming projections explicitly
 discard richer information. Document-level reports borrow record reports

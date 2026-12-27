@@ -959,6 +959,27 @@ the main branch migrates by the table under "From the SampleSet API".
   `MinimizeOptions::with_scope` replaces `minimize_scoped` and its variants.
 - **Breaking:** `kekule_nagl::prepare_molecule` is removed; use
   `perception::prepare` with the NAGL policy.
+- **Breaking:** Every interpretation report states its findings as one
+  `diagnostics::Issue`: a `Severity` (`Note` or `Warning`), a message, the
+  source location, and the topology atoms and residues it concerns. `issues()`
+  of the mmCIF and PDB, Molfile, XYZ, component and SMILES reports returns
+  `&[Issue]`. `StructureInterpretIssue`, `CrystalIssue`,
+  `MolfileInterpretIssue`, `XyzInterpretIssue`, `ComponentInterpretIssue` and
+  their reason types (`CellOmissionReason`, `ConnectionResolutionReason`,
+  `AssemblyOmissionReason`, `ResidueAlternativeReason`, `NumberField`) are
+  gone; match on `issue.severity()` and show `issue.message()`, whose wording
+  is the old `Display`.
+  `SmilesInterpretationReport::omitted_tetrahedral_stereo`,
+  `omitted_allene_stereo` and `omitted_double_bond_stereo` are notes in
+  `issues()` naming the marked atoms, as is a directional mark with no partner
+  across a double bond. Reports keep only what changes the meaning of the
+  data: hexadecimal and restarting PDB numbers, ignored connection records,
+  inferred connectivity candidates, occupancy ties, omitted unit cells, and
+  stray Molfile wedges and parities are no longer reported
+  (`PdbDocument::hexadecimal_numbers` is gone; `connectivity_candidates()`
+  still counts candidates). Rows of other alternate locations are one issue
+  counting atom sites and residues, and other coordinate models are one issue,
+  where there was one per row or model.
 - **Breaking:** one opener per way of reading a trajectory file.
   `open_indexed_trajectory` and `open_indexed_trajectory_with` take a cached
   frame index from `TrajectoryOpenOptions::with_frame_index`, which

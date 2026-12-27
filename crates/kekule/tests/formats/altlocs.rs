@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::support::{error_detail, geometry_atoms};
+use crate::support::{error_detail, geometry_atoms, has_issue, issue_containing};
 use kekule::diagnostics::{FormatError, FormatErrorDetail};
 use kekule::macromolecular::*;
 use kekule::mmcif::*;
@@ -120,8 +120,17 @@ fn mmcif_altloc_ties_and_unknown_occupancies_are_reported() {
     let source = document("1 C C1 LIG X 1 1 . B ? 1 0 0 1\n2 C C1 LIG X 1 1 . A . 0 0 0 1");
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["A"]]);
-    assert!(result.report().issues().iter().any(|issue| matches!(issue, StructureInterpretIssue::AlternateLocationOccupancyTie { alternatives, .. } if alternatives == &["A", "B"])));
-    assert!(result.report().issues().iter().any(|issue| matches!(issue, StructureInterpretIssue::AlternateLocationOccupancyMissing { source_lines, .. } if source_lines.len() == 2)));
+    // The tie keeps the first label by label order, which no issue reports.
+    let issues = result.report().issues();
+    assert!(!has_issue(issues, "equal occupancy"));
+    let missing = issue_containing(issues, " without occupancy");
+    assert!(
+        missing
+            .message()
+            .ends_with(" has 2 alternate-location atom sites without occupancy from line 17."),
+        "{missing}"
+    );
+    assert_eq!(missing.residues().len(), 1);
     assert_eq!(
         result
             .structure()
@@ -136,7 +145,12 @@ fn mmcif_altloc_incomplete_alternatives_are_never_patched() {
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["B"]]);
     assert_eq!(result.structure().atom_count(), 2);
-    assert!(result.report().issues().iter().any(|issue| matches!(issue, StructureInterpretIssue::AlternateLocationIncomplete { alternative, missing_atoms, .. } if alternative == "A" && missing_atoms == &["O1"])));
+    assert!(result.report().issues().iter().any(|issue| {
+        issue.message().starts_with("Alternate location \"A\" of ")
+            && issue
+                .message()
+                .ends_with(" lacks atom \"O1\". It is not read.")
+    }));
     // The label asked for is read as it is.
     let exact = selected(&source, AltLocPolicy::SelectLabel("A".into())).unwrap();
     assert_eq!(choices(&exact), [vec!["A"]]);
@@ -216,15 +230,12 @@ END
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::AlternateLocationAtomsMissing { .. }
-                    | StructureInterpretIssue::AlternateLocationIncomplete { .. }
-                    | StructureInterpretIssue::AlternateLocationOmitted { .. }
-            )
-        })
         .map(ToString::to_string)
+        .filter(|message| {
+            message.starts_with("Alternate location ")
+                || message.contains(" is read at alternate location ")
+                || message.contains(" of other alternate locations ")
+        })
         .collect::<Vec<_>>();
     let residue = r#"author residue "1" of chain "A" in model "1""#;
     assert_eq!(
@@ -232,17 +243,13 @@ END
         [
             format!(r#"Alternate location "B" of {residue} lacks atom "HD2". It is not read."#),
             r#"Author residue "1" of chain "A" in model "1" is read at alternate location "A" without atom "H1"."#.to_owned(),
-            format!(
-                r#"Alternate location "B" of atom "CE" at line 9 is not read. The atom is in {residue}."#
-            ),
-            format!(
-                r#"Alternate location "B" of atom "NZ" at line 11 is not read. The atom is in {residue}."#
-            ),
-            format!(
-                r#"Alternate location "B" of atom "H1" at line 12 is not read. The atom is in {residue}."#
-            ),
+            // The rows of B at lines 9, 11 and 12.
+            "3 atom sites of other alternate locations in 1 residue are not read.".to_owned(),
         ]
     );
+    let omitted = issue_containing(result.report().issues(), " of other alternate locations ");
+    assert_eq!(omitted.location().map(|location| location.line()), Some(9));
+    assert_eq!(omitted.residues().len(), 1);
 }
 
 fn two_residues() -> MmcifDocument {
@@ -520,14 +527,13 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
             report.alternate_locations()[0].residue().model_id(),
             (index + 1).to_string()
         );
-        assert!(report
-            .issues()
-            .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::AlternateLocationOmitted { residue, .. } => Some(residue),
-                _ => None,
-            })
-            .all(|residue| residue.model_id() == (index + 1).to_string()));
+        // The rows each model leaves out are of its own residue.
+        let omitted = issue_containing(report.issues(), " of other alternate locations ");
+        assert_eq!(
+            omitted.message(),
+            "2 atom sites of other alternate locations in 1 residue are not read."
+        );
+        assert_eq!(omitted.residues().len(), 1);
     }
     let ids = source.blocks()[0]
         .alternate_locations()
@@ -739,14 +745,24 @@ fn mmcif_altloc_rejected_source_combinations_are_reported() {
     let source = with_conformations(DECLARED, "bad A\nbad B\nbad C\ngood A\ngood C\n");
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["C"]]);
-    assert!(result.report().issues().iter().any(|issue| matches!(issue,
-        StructureInterpretIssue::AlternateLocationCombinationRejected { alternative, reason, .. }
-        if alternative == "bad" && reason.contains("two selected sites")
-    )));
+    let rejected = |issue: &kekule::diagnostics::Issue| {
+        let message = issue.message();
+        message.starts_with("The alternate-location combination \"bad\" of ")
+            && message.contains(" is not read. ")
+    };
+    assert!(result
+        .report()
+        .issues()
+        .iter()
+        .any(|issue| rejected(issue) && issue.message().contains("two selected sites")));
     let source = with_conformations(DECLARED, "bad A\ngood A\ngood C\n");
-    assert!(source.interpret(Default::default()).unwrap().report().issues().iter().any(|issue| matches!(issue,
-        StructureInterpretIssue::AlternateLocationCombinationRejected { alternative, .. } if alternative == "bad"
-    )));
+    assert!(source
+        .interpret(Default::default())
+        .unwrap()
+        .report()
+        .issues()
+        .iter()
+        .any(rejected));
 }
 
 #[test]
@@ -762,5 +778,9 @@ fn mmcif_altloc_selection_does_not_change_first_source_model() {
                 .with_model_selection(ModelSelection::Select("2".into())),
         )
         .unwrap();
-    assert!(other.report().issues().iter().any(|issue| matches!(issue, StructureInterpretIssue::CoordinateModelIgnored { model_id, atom_site_rows: 2 } if model_id == "7")));
+    assert!(other
+        .report()
+        .issues()
+        .iter()
+        .any(|issue| issue.message() == "Coordinate model \"7\" with 2 atom sites is not read."));
 }

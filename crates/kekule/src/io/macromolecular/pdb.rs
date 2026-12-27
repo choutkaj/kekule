@@ -29,17 +29,16 @@ use super::altloc::inventory;
 use super::assemblies::read_pdb_assemblies;
 use super::atom_site::{read_element, require_atoms, AtomRow};
 use super::connections::{
-    AuthorConnectionSelector, ConnectionPartnerSelector, ConnectionRecord, DeclaredBond,
-    DeclaredOrder, PartnerSpec,
+    AuthorConnectionSelector, ConnectionPartnerSelector, DeclaredBond, DeclaredOrder, PartnerSpec,
 };
 use super::connectivity::{load_templates, within_bonding_distance, ConnectivityCatalog};
 use super::crystal::{asymmetric_unit_operations, document_crystal, stated_copy, CopyNames};
 use super::sequences::sequence_entities;
 use super::structure_set::interpret_models;
 use super::types::{
-    CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, NumberField,
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
-    StructureSetInterpretOptions, StructureSetInterpretation,
+    CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, Finding,
+    StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
+    StructureSetInterpretation,
 };
 use super::{
     interpret_source, stated_cell, AltLocResidue, SourceContent, SourceResidueId,
@@ -149,22 +148,12 @@ fn pdb_source(
             match stated_cell([a, b, c, alpha, beta, gamma], &space_groups) {
                 Ok(Ok(cell)) => match asymmetric_unit_operations(crystal.crystal.as_ref()) {
                     None => Some(cell),
-                    Some(operations) => {
-                        issues.push(StructureInterpretIssue::CellOmitted {
-                            reason: CellOmissionReason::SymmetryOperations { operations },
-                            location: record.location(),
-                        });
-                        None
-                    }
+                    Some(_) => None,
                 },
                 Ok(Err(reason)) => {
-                    if let CellOmissionReason::SpaceGroup { name } = &reason {
-                        space_group = Some(name.clone());
+                    if let CellOmissionReason::SpaceGroup(name) = reason {
+                        space_group = Some(name);
                     }
-                    issues.push(StructureInterpretIssue::CellOmitted {
-                        reason,
-                        location: record.location(),
-                    });
                     None
                 }
                 Err(error) => {
@@ -211,13 +200,13 @@ fn align_sequences(
     document: &PdbDocument,
     rows: &mut [AtomRow],
     templates: TemplateSources<'_>,
-    issues: &mut Vec<StructureInterpretIssue>,
+    issues: &mut Vec<Finding>,
 ) -> BTreeMap<String, Vec<String>> {
     let (sequences, places, unplaced) = sequence_places(document, rows, templates);
     issues.extend(
         unplaced
             .into_iter()
-            .map(|chain_id| StructureInterpretIssue::SequenceNotPlaced { chain_id }),
+            .map(|chain_id| Finding::SequenceNotPlaced { chain_id }),
     );
     for row in rows.iter_mut() {
         if let (Some(position), Some(places)) = (row.polymer_position, places.get(&row.asym_id)) {
@@ -879,7 +868,7 @@ fn read_rows(
     templates: TemplateSources<'_>,
     unknown_elements: UnknownElementPolicy,
     cancellation: Option<&Cancellation>,
-) -> Result<(Vec<AtomRow>, Vec<StructureInterpretIssue>), FormatError> {
+) -> Result<(Vec<AtomRow>, Vec<Finding>), FormatError> {
     let atoms = document.atoms();
     if atoms.is_empty() {
         return Err(structure_error(
@@ -956,7 +945,7 @@ fn read_rows(
         };
         let occurrence = (residue.repeat > 0).then_some(residue.repeat);
         let Some((element, isotope)) = element else {
-            issues.push(StructureInterpretIssue::UnknownElementOmitted {
+            issues.push(Finding::UnknownElementOmitted {
                 residue: SourceResidueId::new(
                     &model_id(atom.model()),
                     &residue.asym_id,
@@ -1006,21 +995,20 @@ fn read_rows(
         });
     }
     if !from_templates.is_empty() {
-        issues.push(StructureInterpretIssue::ElementsFromTemplates {
+        issues.push(Finding::ElementsFromTemplates {
             source_lines: from_templates,
         });
     }
     if !from_names.is_empty() {
-        issues.push(StructureInterpretIssue::ElementsInferredFromAtomNames {
+        issues.push(Finding::ElementsInferredFromAtomNames {
             source_lines: from_names,
         });
     }
     if !unsigned.is_empty() {
-        issues.push(StructureInterpretIssue::UnsignedCharges {
+        issues.push(Finding::UnsignedCharges {
             source_lines: unsigned,
         });
     }
-    issues.extend(numbering_issues(document));
     Ok((rows, issues))
 }
 
@@ -1051,48 +1039,6 @@ fn linking_role(name: &str) -> Option<(bool, u8)> {
         "O3'" | "O3*" => Some((false, 8)),
         _ => None,
     }
-}
-
-/// Reports where numbering turns hexadecimal and where it goes back: atom
-/// serial numbers that decrease within a model, and residue numbers that
-/// fall back after 9,999.
-fn numbering_issues(document: &PdbDocument) -> Vec<StructureInterpretIssue> {
-    let mut issues = document
-        .hexadecimal_numbers()
-        .iter()
-        .map(
-            |(field, location)| StructureInterpretIssue::HexadecimalNumbers {
-                field: *field,
-                source_line: location.line(),
-            },
-        )
-        .collect::<Vec<_>>();
-    let mut restarts = [None; 2];
-    let mut previous: Option<&PdbAtom> = None;
-    for atom in document.atoms() {
-        let Some(last) = previous
-            .replace(atom)
-            .filter(|last| last.model() == atom.model())
-        else {
-            continue;
-        };
-        let line = atom.location().line();
-        if matches!((last.serial(), atom.serial()), (Some(last), Some(serial)) if serial < last) {
-            restarts[0].get_or_insert(line);
-        }
-        if last.residue_sequence() == 9999 && atom.residue_sequence() < 9999 {
-            restarts[1].get_or_insert(line);
-        }
-    }
-    for (field, line) in [NumberField::AtomSerial, NumberField::ResidueNumber]
-        .into_iter()
-        .zip(restarts)
-    {
-        if let Some(source_line) = line {
-            issues.push(StructureInterpretIssue::NumbersRestart { field, source_line });
-        }
-    }
-    issues
 }
 
 /// What an atom name gives as its element.
@@ -1222,11 +1168,11 @@ fn element_from_atom_name(name_field: &str, residue_name: &str, conventional: bo
 fn connection_records(
     document: &PdbDocument,
     copies: &CopyNames,
-) -> Result<Vec<ConnectionRecord>, FormatError> {
+) -> Result<Vec<DeclaredBond>, FormatError> {
     let mut records = Vec::new();
     for record in document.ssbond_records() {
         let [left, right] = record.partners();
-        records.push(ConnectionRecord::Bond(Box::new(DeclaredBond {
+        records.push(DeclaredBond {
             connection_id: record.serial().map(|serial| serial.to_string()),
             connection_type: "SSBOND".to_owned(),
             line: Some(record.location().line()),
@@ -1237,13 +1183,13 @@ fn connection_records(
             ],
             connectivity_only: false,
             model: None,
-        })));
+        });
     }
     // LINK records state no bond type; a link between a metal and a
     // non-metal of different residues is coordination.
     for record in document.link_records() {
         let [left, right] = record.partners();
-        records.push(ConnectionRecord::Bond(Box::new(DeclaredBond {
+        records.push(DeclaredBond {
             connection_id: None,
             connection_type: "LINK".to_owned(),
             line: Some(record.location().line()),
@@ -1251,7 +1197,7 @@ fn connection_records(
             partners: [partner(left, None, copies), partner(right, None, copies)],
             connectivity_only: false,
             model: None,
-        })));
+        });
     }
     // Each bond is usually listed from both atoms. Listing a partner twice or
     // three times states a double or triple bond, by convention. Files that
@@ -1313,7 +1259,7 @@ fn connection_records(
                 ))
             }
         };
-        records.push(ConnectionRecord::Bond(Box::new(DeclaredBond {
+        records.push(DeclaredBond {
             connection_id: None,
             connection_type: "CONECT".to_owned(),
             line: Some(line),
@@ -1321,7 +1267,7 @@ fn connection_records(
             partners: [serial_partner(left), serial_partner(right)],
             connectivity_only: true,
             model: model.map(|model| model_id(Some(model))),
-        })));
+        });
     }
     Ok(records)
 }

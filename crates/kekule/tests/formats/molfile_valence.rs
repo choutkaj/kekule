@@ -1,10 +1,9 @@
 //! Molfile atoms whose drawing leaves their charge or hydrogens implicit:
 //! onium centres, their donor bonds, and metals.
 
-use kekule::molecule::{AtomId, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::diagnostics::{Issue, Severity, SourceLocation};
+use kekule::molecule::{BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::{molfile, smiles};
-
-use molfile::MolfileInterpretIssue as Issue;
 
 /// A V2000 record of `atoms` (symbol and charge) at spaced positions, bonded
 /// by single `bonds` between one-based atom numbers.
@@ -60,14 +59,82 @@ fn interpret(text: &str) -> molfile::MolfileInterpretation {
         .unwrap()
 }
 
-/// The published atom and source line of the `index`th source atom of a
-/// one-molecule interpretation.
-fn source_atom(
-    interpretation: &molfile::MolfileInterpretation,
-    index: usize,
-) -> (AtomId, kekule::diagnostics::SourceLocation) {
-    let mapping = interpretation.reports()[0].atom_mappings()[index];
-    (mapping.atom(), mapping.location())
+/// An issue as these tests compare it: its severity, message, source
+/// location, and the dense indices of the atoms it names.
+type Seen = (Severity, String, Option<SourceLocation>, Vec<usize>);
+
+/// The issues of the one molecule of `interpretation`, as [`Seen`].
+fn seen(interpretation: &molfile::MolfileInterpretation) -> Vec<Seen> {
+    let seen = |issue: &Issue| {
+        (
+            issue.severity(),
+            issue.message().to_owned(),
+            issue.location(),
+            issue.atoms().iter().map(|atom| atom.index()).collect(),
+        )
+    };
+    interpretation.reports()[0]
+        .issues()
+        .iter()
+        .map(seen)
+        .collect()
+}
+
+/// The source line of the `index`th atom of a [`v2000`] record.
+fn atom_line(index: usize) -> usize {
+    5 + index
+}
+
+/// The note that the `index`th atom takes `charge` from its bonds.
+fn charge_from_bonds(index: usize, charge: i8) -> Seen {
+    let line = atom_line(index);
+    (
+        Severity::Note,
+        format!("The atom at line {line} takes charge {charge:+} from its bonds."),
+        Some(SourceLocation::at_line(line)),
+        vec![index],
+    )
+}
+
+/// The note that the `index`th atom takes +1 from its bonds and its
+/// neighbor, the `acceptor`th atom, -1.
+fn charges_separated(index: usize, acceptor: usize) -> Seen {
+    let (line, acceptor_line) = (atom_line(index), atom_line(acceptor));
+    (
+        Severity::Note,
+        format!(
+            "The atom at line {line} takes charge +1 from its bonds. Its neighbor at line \
+             {acceptor_line} takes charge -1."
+        ),
+        Some(SourceLocation::at_line(line)),
+        vec![index.min(acceptor), index.max(acceptor)],
+    )
+}
+
+/// The note that the `index`th atom is a donor to metals.
+fn metal_donor(index: usize) -> Seen {
+    let line = atom_line(index);
+    (
+        Severity::Note,
+        format!("The atom at line {line} is read as a donor to metals. It takes no hydrogens."),
+        Some(SourceLocation::at_line(line)),
+        vec![index],
+    )
+}
+
+/// The warning that the `index`th atom, a metal, has `valence`, which its
+/// element and charge do not allow.
+fn metal_valence_incomplete(index: usize, valence: u8) -> Seen {
+    let line = atom_line(index);
+    (
+        Severity::Warning,
+        format!(
+            "The metal atom at line {line} has valence {valence}, invalid for its element and \
+             charge. It takes no hydrides."
+        ),
+        Some(SourceLocation::at_line(line)),
+        vec![index],
+    )
 }
 
 /// Each atom's symbol, formal charge, and total hydrogens after perception.
@@ -123,16 +190,7 @@ fn neutral_onium_centres_take_their_charge_not_a_hydrogen() {
             (center.to_owned(), 1, 0),
             "{center} with {ligands} carbons"
         );
-        let (atom, location) = source_atom(&interpretation, 0);
-        assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::ChargeFromBonds {
-                atom,
-                location,
-                charge: 1,
-            }],
-            "{center}"
-        );
+        assert_eq!(seen(&interpretation), [charge_from_bonds(0, 1)], "{center}");
     }
 }
 
@@ -158,15 +216,9 @@ fn single_bonds_to_terminal_chalcogens_separate_charges() {
         assert_eq!((atoms[chalcogen].1, atoms[chalcogen].2), (-1, 0), "{text}");
         let total_charge = atoms.iter().map(|(_, charge, _)| *charge).sum::<i8>();
         assert_eq!(total_charge, 0, "{text}");
-        let (atom, location) = source_atom(&interpretation, 0);
         assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::ChargesSeparated {
-                atom,
-                acceptor: source_atom(&interpretation, chalcogen).0,
-                location,
-                acceptor_location: source_atom(&interpretation, chalcogen).1,
-            }],
+            seen(&interpretation),
+            [charges_separated(0, chalcogen)],
             "{text}"
         );
     }
@@ -182,16 +234,7 @@ fn donor_bonds_to_boron_separate_charges() {
         let atoms = perceived(molecule);
         assert_eq!(atoms[0], (center.to_owned(), 1, 0));
         assert_eq!(atoms[carbons + 1], ("B".to_owned(), -1, 3));
-        let (atom, location) = source_atom(&interpretation, 0);
-        assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::ChargesSeparated {
-                atom,
-                acceptor: source_atom(&interpretation, carbons + 1).0,
-                location,
-                acceptor_location: source_atom(&interpretation, carbons + 1).1,
-            }]
-        );
+        assert_eq!(seen(&interpretation), [charges_separated(0, carbons + 1)]);
     }
 }
 
@@ -242,12 +285,7 @@ fn metal_donors_take_no_charge_or_hydrogen() {
         assert_eq!(read[0], (symbols[0].to_owned(), 0, 0), "{symbols:?}");
         let charge = read.iter().map(|(_, charge, _)| *charge).sum::<i8>();
         assert_eq!(charge, 0, "{symbols:?}");
-        let (atom, location) = source_atom(&interpretation, 0);
-        assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::MetalDonor { atom, location }],
-            "{symbols:?}"
-        );
+        assert_eq!(seen(&interpretation), [metal_donor(0)], "{symbols:?}");
     }
 }
 
@@ -277,22 +315,9 @@ fn chalcogens_bound_to_metals_take_the_opposite_charge() {
         assert_eq!(read[0], (symbols[0].to_owned(), 1, 0));
         assert_eq!(read[oxygen], ("O".to_owned(), -1, 0));
         assert_eq!(read.iter().map(|(_, charge, _)| *charge).sum::<i8>(), 0);
-        let (centre, location) = source_atom(&interpretation, 0);
-        let (acceptor, oxygen_line) = source_atom(&interpretation, oxygen);
         assert_eq!(
-            interpretation.reports()[0].issues(),
-            [
-                Issue::ChargesSeparated {
-                    atom: centre,
-                    acceptor,
-                    location,
-                    acceptor_location: oxygen_line,
-                },
-                Issue::MetalDonor {
-                    atom: acceptor,
-                    location: oxygen_line,
-                },
-            ],
+            seen(&interpretation),
+            [charges_separated(0, oxygen), metal_donor(oxygen)],
             "{symbols:?}"
         );
     }
@@ -349,15 +374,9 @@ fn over_bonded_atoms_take_charges_with_their_partners() {
             (symbols[partner].to_owned(), -1, hydrogens),
             "{symbols:?}"
         );
-        let (atom, location) = source_atom(&interpretation, 0);
         assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::ChargesSeparated {
-                atom,
-                acceptor: source_atom(&interpretation, partner).0,
-                location,
-                acceptor_location: source_atom(&interpretation, partner).1,
-            }],
+            seen(&interpretation),
+            [charges_separated(0, partner)],
             "{symbols:?}"
         );
     }
@@ -367,15 +386,7 @@ fn over_bonded_atoms_take_charges_with_their_partners() {
         let interpretation = interpret(&centre(center, 4, &[]));
         let molecule = interpretation.molecules().next().unwrap();
         assert_eq!(perceived(molecule)[0], (center.to_owned(), charge, 0));
-        let (atom, location) = source_atom(&interpretation, 0);
-        assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::ChargeFromBonds {
-                atom,
-                location,
-                charge,
-            }]
-        );
+        assert_eq!(seen(&interpretation), [charge_from_bonds(0, charge)]);
     }
 }
 
@@ -592,14 +603,9 @@ fn unbonded_metals_gain_no_hydrides_and_are_reported() {
         let interpretation = interpret(&v2000(&[(symbol, 0)], &[]));
         let molecule = interpretation.molecules().next().unwrap();
         assert_eq!(perceived(molecule), [(symbol.to_owned(), 0, 0)], "{symbol}");
-        let (atom, location) = source_atom(&interpretation, 0);
         assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::MetalValenceIncomplete {
-                atom,
-                location,
-                valence: 0,
-            }],
+            seen(&interpretation),
+            [metal_valence_incomplete(0, 0)],
             "{symbol}"
         );
     }
@@ -614,14 +620,9 @@ fn under_bonded_metals_gain_no_hydrides_and_are_reported() {
         let interpretation = interpret(&centre(center, carbons, &[]));
         let molecule = interpretation.molecules().next().unwrap();
         assert_eq!(perceived(molecule)[0], (center.to_owned(), 0, 0));
-        let (atom, location) = source_atom(&interpretation, 0);
         assert_eq!(
-            interpretation.reports()[0].issues(),
-            [Issue::MetalValenceIncomplete {
-                atom,
-                location,
-                valence,
-            }],
+            seen(&interpretation),
+            [metal_valence_incomplete(0, valence)],
             "{center}"
         );
     }

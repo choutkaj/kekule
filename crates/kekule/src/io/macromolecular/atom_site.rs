@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::math::Point3;
 use crate::molecule::Element;
 
-use super::types::{StructureInterpretIssue, StructureInterpretationReport, UnknownElementPolicy};
+use super::types::{Finding, StructureInterpretationReport, UnknownElementPolicy};
 use super::SourceResidueId;
 use crate::ccd::parse_structure_element_symbol;
 
@@ -316,12 +316,10 @@ pub(super) fn read_atom_rows(
                 ));
             }
             if inferred.insert(asym_id.clone()) {
-                report
-                    .issues
-                    .push(StructureInterpretIssue::EntityTypeInferred {
-                        asym_id: asym_id.clone(),
-                        kind: kind.clone(),
-                    });
+                report.findings.push(Finding::EntityTypeInferred {
+                    asym_id: asym_id.clone(),
+                    kind: kind.clone(),
+                });
             }
         }
         let label_seq_id = optional_i32(table, row, fields.label_seq_id)?;
@@ -374,26 +372,24 @@ pub(super) fn read_atom_rows(
         let formal_charge = optional_charge(table, row, fields.formal_charge)?;
         let point = optional_point(table, row, fields.cartn)?;
         let Some((element, isotope)) = element else {
-            report
-                .issues
-                .push(StructureInterpretIssue::UnknownElementOmitted {
-                    residue: SourceResidueId::new(
-                        &model_id,
-                        &asym_id,
-                        SourceResidueId::naming_chain(
-                            label_asym_id.as_deref(),
-                            label_seq_id,
-                            auth_asym_id.as_deref(),
-                        ),
+            report.findings.push(Finding::UnknownElementOmitted {
+                residue: SourceResidueId::new(
+                    &model_id,
+                    &asym_id,
+                    SourceResidueId::naming_chain(
+                        label_asym_id.as_deref(),
                         label_seq_id,
-                        auth_seq_id.as_deref(),
-                        insertion_code.as_deref(),
-                        occurrence,
-                        &comp_id,
+                        auth_asym_id.as_deref(),
                     ),
-                    atom_name,
-                    source_line: type_value.line(),
-                });
+                    label_seq_id,
+                    auth_seq_id.as_deref(),
+                    insertion_code.as_deref(),
+                    occurrence,
+                    &comp_id,
+                ),
+                atom_name,
+                source_line: type_value.line(),
+            });
             continue;
         };
         rows.push(AtomRow {
@@ -430,11 +426,9 @@ pub(super) fn read_atom_rows(
         });
     }
     if !chainless.is_empty() {
-        report
-            .issues
-            .push(StructureInterpretIssue::ChainIdentifierMissing {
-                source_lines: chainless,
-            });
+        report.findings.push(Finding::ChainIdentifierMissing {
+            source_lines: chainless,
+        });
     }
     Ok(rows)
 }

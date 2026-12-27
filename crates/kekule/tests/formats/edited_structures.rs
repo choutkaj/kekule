@@ -490,6 +490,23 @@ fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy(
 /// is renamed `H2`, placed `between` its `CA` and the `N` the template bonds
 /// an `H2` to, or left in place; returns its issues on `H2` and whether the
 /// read changed any atom's chemistry.
+/// The hydrogen and its bond count of an issue that says a hydrogen has
+/// several bonds: `Hydrogen "H2" of <residue> has 2 bonds.`
+fn hydrogen_with_several_bonds(message: &str) -> Option<(String, usize)> {
+    let (atom_name, rest) = message.strip_prefix("Hydrogen \"")?.split_once('"')?;
+    let (_, bonds) = rest.strip_suffix(" bonds.")?.rsplit_once(" has ")?;
+    Some((atom_name.to_owned(), bonds.parse().ok()?))
+}
+
+/// The hydrogen and the atom its template bonds it to of an issue that says
+/// the hydrogen lies beyond bonding distance of that atom.
+fn hydrogen_beyond_template_bond(message: &str) -> Option<(String, String)> {
+    let (atom_name, rest) = message.strip_prefix("Hydrogen \"")?.split_once('"')?;
+    let (_, anchor) = rest.split_once(" lies beyond bonding distance of \"")?;
+    let anchor = anchor.strip_suffix("\". The bond between them is left out.")?;
+    Some((atom_name.to_owned(), anchor.to_owned()))
+}
+
 fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
     let (edited, _) = with_hydrogens(&pdb_fixture(include_str!("../fixtures/pdb/1IRO.pdb")));
     let mut editor = edited.to_editor();
@@ -559,18 +576,15 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
         .report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            kekule::macromolecular::StructureInterpretIssue::HydrogenWithSeveralBonds {
-                atom_name,
-                bonds,
-                ..
-            } => Some(format!("{atom_name} has {bonds} bonds")),
-            kekule::macromolecular::StructureInterpretIssue::HydrogenBeyondTemplateBond {
-                atom_name,
-                anchor_name,
-                ..
-            } => Some(format!("{atom_name} is far from {anchor_name}")),
-            _ => None,
+        .filter_map(|issue| {
+            let message = issue.message();
+            if let Some((atom_name, bonds)) = hydrogen_with_several_bonds(message) {
+                Some(format!("{atom_name} has {bonds} bonds"))
+            } else {
+                hydrogen_beyond_template_bond(message).map(|(atom_name, anchor_name)| {
+                    format!("{atom_name} is far from {anchor_name}")
+                })
+            }
         })
         .collect();
     let changed = !chemistry_changes(&renamed, reread.structure()).is_empty();
@@ -699,16 +713,9 @@ fn a_hydrogen_far_from_the_atom_its_name_places_it_on_keeps_its_place() {
         .report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            kekule::macromolecular::StructureInterpretIssue::HydrogenBeyondTemplateBond {
-                atom_name,
-                anchor_name,
-                ..
-            } => Some((atom_name.as_str(), anchor_name.as_str())),
-            _ => None,
-        })
+        .filter_map(|issue| hydrogen_beyond_template_bond(issue.message()))
         .collect::<Vec<_>>();
-    assert_eq!(far, [("H2", "N")]);
+    assert_eq!(far, [("H2".to_owned(), "N".to_owned())]);
 }
 
 /// Crambin without the peptide bond from residue 10 to 11 and the
