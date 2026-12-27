@@ -977,7 +977,9 @@ fn the_native_format_keeps_the_crystal_and_its_links() {
     assert!(provenance.crystal().is_some());
     assert_eq!(provenance.symmetry_links().len(), 1);
     let sourced = interpretation.clone().into_sourced();
-    let bytes = kekule::native::write(&sourced, Default::default()).unwrap();
+    let bytes = kekule::native::write(&sourced, Default::default())
+        .unwrap()
+        .0;
     let kekule::native::NativeObject::SourcedStructure(restored) =
         kekule::native::read(bytes.as_slice(), Default::default()).unwrap()
     else {

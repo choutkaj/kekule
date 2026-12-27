@@ -82,7 +82,8 @@ fn a_sourced_set_of_no_geometries_is_a_structure_set_by_its_header() {
         NativeSource::sourced_structure_set(&set, &[]),
         NativeWriteOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     let read = native::read(written.as_slice(), NativeReadOptions::default()).unwrap();
     assert_eq!(read.kind(), NativeKind::SourcedStructureSet);
     let inspection = inspected(&written);

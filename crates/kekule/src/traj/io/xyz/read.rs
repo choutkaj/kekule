@@ -1,7 +1,7 @@
 use super::*;
 use crate::io::xyz::atom_line::AtomLine;
 use crate::io::xyz::frame::{
-    read_frame, read_tail, AtomLineFault, FrameError, FrameLine, FrameLines, FrameSink, LineRole,
+    read_frame, read_tail, FrameError, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
 use crate::traj::trajectory::reason::{Part, Reason};
 
@@ -360,25 +360,22 @@ impl FrameSink for StreamFrame<'_> {
 
     fn reject(&mut self, error: FrameError) -> TrajectoryIoError {
         use TrajectoryIoErrorKind::{InvalidFrame, TruncatedRecord};
-        match error {
-            FrameError::CountLine => self.error(InvalidFrame, Reason::AtomCountLine),
-            FrameError::ZeroAtoms => self.error(InvalidFrame, Reason::ZeroAtoms),
-            FrameError::NoComment => self.error(TruncatedRecord, Reason::NoCommentLine),
-            FrameError::EndsBeforeAtom { read, .. } => {
-                self.error(TruncatedRecord, Reason::EndsBeforeAtomLine(read))
-            }
-            FrameError::AtomLine { atom, error, .. } => self.error(
-                InvalidFrame,
-                match error {
-                    AtomLineFault::MissingField => Reason::AtomLineFields(atom),
-                    AtomLineFault::NotNumber(_) => Reason::CoordinateNotNumber(atom),
-                    AtomLineFault::NotFinite(_) => Reason::CoordinateNotFiniteOnLine(atom),
-                },
+        let (kind, fault) = match error {
+            FrameError::CountLine => (InvalidFrame, XyzFault::CountLine.at(None)),
+            FrameError::ZeroAtoms => (InvalidFrame, XyzFault::ZeroAtoms.at(None)),
+            FrameError::NoComment => (TruncatedRecord, XyzFault::NoComment.at(None)),
+            FrameError::EndsBeforeAtom { declared, read } => (
+                TruncatedRecord,
+                XyzFault::EndsBeforeAtom { declared, read }.at(None),
             ),
-            FrameError::ContentAfterBlank { .. } => {
-                self.error(InvalidFrame, Reason::ContentAfterBlankLine)
+            FrameError::AtomLine { atom, error, .. } => {
+                (InvalidFrame, XyzFault::from(error).at(Some(atom + 1)))
             }
-        }
+            FrameError::ContentAfterBlank { .. } => {
+                (InvalidFrame, XyzFault::ContentAfterBlank.at(None))
+            }
+        };
+        self.error(kind, Reason::Xyz(Box::new(fault)))
     }
 
     fn count(&mut self, count: usize) -> Result<(), TrajectoryIoError> {
@@ -420,10 +417,9 @@ impl FrameSink for StreamFrame<'_> {
         let element = element_of_token(parsed.element).ok_or_else(|| {
             self.error(
                 TrajectoryIoErrorKind::InvalidFrame,
-                Reason::UnknownElement {
-                    line: atom,
-                    symbol: parsed.element.into(),
-                },
+                Reason::Xyz(Box::new(
+                    XyzFault::UnknownElement(parsed.element.into()).at(Some(atom + 1)),
+                )),
             )
         })?;
         if element != expected {
@@ -440,7 +436,7 @@ impl FrameSink for StreamFrame<'_> {
             if self.options.extra_columns != UnsupportedContent::Report {
                 return Err(self.error(
                     TrajectoryIoErrorKind::UnsupportedVariant,
-                    Reason::ExtraColumns(atom),
+                    Reason::Xyz(Box::new(XyzFault::ExtraColumns.at(Some(atom + 1)))),
                 ));
             }
             *self.extra_columns = true;

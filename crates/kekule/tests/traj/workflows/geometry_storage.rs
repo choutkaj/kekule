@@ -294,7 +294,7 @@ fn writers_refuse_a_set_over_a_file_before_writing() {
         kekule::pdb::write_to(&mut sink, &set, Default::default()).map(drop),
         kekule::mmcif::write_to(&mut sink, [&set], Default::default()).map(drop),
         kekule::xyz::write_to(&mut sink, &set, Default::default()).map(drop),
-        kekule::native::write_to(&mut sink, &set, Default::default()),
+        kekule::native::write_to(&mut sink, &set, Default::default()).map(drop),
     ];
     for (error, format) in errors.into_iter().zip(["PDB", "mmCIF", "XYZ", "native"]) {
         let expected = format!("Cannot write the {format} output. {message}");

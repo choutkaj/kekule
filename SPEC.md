@@ -939,6 +939,30 @@ frame's atom count frames it, so the first malformed frame ends the stream.
 A file-level document is a convenience collection of parsed records;
 interpretation is always per record and never depends on a sibling record.
 
+Each format family has one entry to a structure set:
+
+| Family | Entry |
+| --- | --- |
+| mmCIF, PDB | `interpret_structure_set` on the parsed document (or an mmCIF block), returning `StructureSetInterpretation` |
+| XYZ, with a topology the frames imply | `XyzDocument::interpret_structure_set` |
+| SDF | `sdf::structure_set` over interpreted records |
+| DCD, TRR, XTC, XYZ, with a caller's topology | `traj::io::read_structure_set` into memory, or `traj::io::open_indexed_trajectory` then `into_structure_set` for a file-backed set |
+| Native | `native::read`, then `NativeObject::into_structure_set` |
+
+Four pairs that look alike are intended, because each member does what the
+other cannot:
+- An in-memory set, from `read_structure_set`, accepts writers and
+  superposition, which a file-backed set from `open_indexed_trajectory`
+  refuses.
+- The two XYZ homes share one frame grammar and one wording of its faults
+  (`io::xyz::frame`). `kekule::xyz` infers the topology and gives an
+  unordered set; `traj::io::xyz` takes the caller's topology, checks the
+  element order, and gives a time-ordered set.
+- `into_sourced_structure_set` keeps the source record, which
+  `into_structure_set` drops.
+- `MemoryTrajectoryWriter` is the sink of the trajectory-writer contract, not
+  a file entry.
+
 A format document is the typed syntax of one record or block, with source
 locations: what the source states, before chemistry. Reading source text,
 including CXSMILES extensions and Molfile property records, belongs to parsing;
@@ -1236,7 +1260,9 @@ the owners' boundaries.
 
 Exact persistence is the `native` format module, the one owner of Kekule's
 binary encoding of molecules, topologies, structures, structure sets, and
-structure provenance. It stores each owner's authoritative state; analysis
+structure provenance. Like every writer, `native::write` returns its
+`WriteReport` with the bytes, and `native::write_to` returns it; it is always
+empty, since the format omits nothing. It stores each owner's authoritative state; analysis
 results such as weights and clusterings are not native objects. A file is a
 header and tagged chunks: an unknown ancillary chunk is skipped, an unknown
 critical chunk is refused as written by a newer Kekule, and every chunk's

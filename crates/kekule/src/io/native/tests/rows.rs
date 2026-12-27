@@ -70,13 +70,18 @@ fn waters(count: usize) -> Topology {
 #[test]
 fn decoded_nodes_share_rows_of_equal_labels() {
     let source = waters(12);
-    let bytes = native::write(&source, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&source, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_topology()
         .unwrap();
     assert!(
-        native::write(&decoded, NativeWriteOptions::default()).unwrap() == bytes,
+        native::write(&decoded, NativeWriteOptions::default())
+            .unwrap()
+            .0
+            == bytes,
         "re-encoding the decoded topology changed its bytes"
     );
     let (hierarchy, written) = (decoded.hierarchy(), source.hierarchy());
@@ -153,7 +158,9 @@ fn waters_structure() -> Structure {
 
 #[test]
 fn every_truncation_and_resealed_corruption_of_a_hierarchy_fails_cleanly() {
-    let bytes = native::write(&waters_structure(), NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&waters_structure(), NativeWriteOptions::default())
+        .unwrap()
+        .0;
     for len in 0..bytes.len() {
         let error = read(&bytes[..len]).unwrap_err();
         assert_eq!(error.format(), Format::Native);

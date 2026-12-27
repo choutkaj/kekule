@@ -49,7 +49,7 @@
 //!
 //! let mut molecule = smiles::to_molecules("c1ccccc1O")?.remove(0);
 //! molecule.perceive()?;
-//! let bytes = native::write(&molecule, NativeWriteOptions::default())?;
+//! let bytes = native::write(&molecule, NativeWriteOptions::default())?.0;
 //! let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())?.into_molecule()?;
 //! assert_eq!(decoded, molecule);
 //! assert_eq!(decoded.perception(), molecule.perception());

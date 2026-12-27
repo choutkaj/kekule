@@ -294,7 +294,9 @@ fn native_files_keep_allenes_and_cumulenes() {
         "CC=C=[C@@]=C=CC",
     ] {
         let original = molecule(source);
-        let bytes = native::write(&original, native::NativeWriteOptions::default()).unwrap();
+        let bytes = native::write(&original, native::NativeWriteOptions::default())
+            .unwrap()
+            .0;
         let decoded = native::read(bytes.as_slice(), native::NativeReadOptions::default())
             .unwrap()
             .into_molecule()
