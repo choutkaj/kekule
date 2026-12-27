@@ -1,3 +1,6 @@
+use std::cmp::Ordering;
+
+use super::named::NAMED_UNITS;
 use super::*;
 
 #[test]

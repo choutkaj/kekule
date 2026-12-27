@@ -3,7 +3,7 @@ use super::*;
 use crate::failure::{CapacityExceeded, Countable, TopologyMismatch};
 use std::sync::Arc;
 
-use crate::molecule::{Atom, BondOrder, Element};
+use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
 use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use crate::substructure;
 use crate::topology::AtomSiteMetadata;
