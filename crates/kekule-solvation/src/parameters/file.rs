@@ -2,14 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
 
 use kekule::molecule::Element;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
 use super::{AtomValues, Globals, Set};
-use crate::AlpbParametersError;
+use crate::{SolvationError, SolvationErrorKind};
 
 const FORMAT: &str = "alpb-ff/parameters";
 const VERSION: u64 = 5;
@@ -81,23 +80,25 @@ struct TypeFile {
 }
 
 /// Reads and checks a parameter file.
-pub(super) fn parse(text: &str) -> Result<Set, AlpbParametersError> {
+pub(super) fn parse(text: &str) -> Result<Set, SolvationError> {
     let header: Header = serde_json::from_str(text).map_err(invalid)?;
     if header.format != FORMAT {
-        return Err(AlpbParametersError::UnsupportedFormat {
+        return Err(SolvationErrorKind::UnsupportedFormat {
             found: header.format.into(),
-        });
+        }
+        .into());
     }
     if header.version != VERSION {
-        return Err(AlpbParametersError::UnsupportedVersion {
+        return Err(SolvationErrorKind::UnsupportedVersion {
             found: header.version,
             supported: VERSION,
-        });
+        }
+        .into());
     }
     let file: File = serde_json::from_str(text).map_err(invalid)?;
     for (key, value) in [("name", &file.name), ("charge_model", &file.charge_model)] {
         if value.trim().is_empty() {
-            return Err(AlpbParametersError::EmptyText { key: key.into() });
+            return Err(SolvationErrorKind::EmptyText { key: key.into() }.into());
         }
     }
     let globals = file.globals.check()?;
@@ -108,7 +109,7 @@ pub(super) fn parse(text: &str) -> Result<Set, AlpbParametersError> {
             let values = values.check(&key, &globals)?;
             Ok((key, values))
         })
-        .collect::<Result<_, AlpbParametersError>>()?;
+        .collect::<Result<_, SolvationError>>()?;
     Ok(Set {
         name: file.name,
         description: file.description,
@@ -121,7 +122,7 @@ pub(super) fn parse(text: &str) -> Result<Set, AlpbParametersError> {
 }
 
 impl GlobalsFile {
-    fn check(&self) -> Result<Globals, AlpbParametersError> {
+    fn check(&self) -> Result<Globals, SolvationError> {
         let within = |key: &str, value, minimum, maximum| {
             check(|| format!("globals.{key}"), value, minimum, maximum)
         };
@@ -151,14 +152,14 @@ impl GlobalsFile {
 }
 
 impl TypeFile {
-    fn check(&self, key: &str, globals: &Globals) -> Result<AtomValues, AlpbParametersError> {
+    fn check(&self, key: &str, globals: &Globals) -> Result<AtomValues, SolvationError> {
         let mut parts = key.split('.');
         let element = parts.next().unwrap_or_default();
         let named =
             |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric());
         if Element::from_symbol(element).is_none_or(|e| e.symbol() != element) || !parts.all(named)
         {
-            return Err(AlpbParametersError::InvalidAtomType { key: key.into() });
+            return Err(SolvationErrorKind::InvalidAtomType { key: key.into() }.into());
         }
         let within = |field: &str, value, minimum, maximum| {
             check(|| format!("types.{key}.{field}"), value, minimum, maximum)
@@ -195,25 +196,22 @@ fn check(
     value: f64,
     minimum: f64,
     maximum: f64,
-) -> Result<f64, AlpbParametersError> {
+) -> Result<f64, SolvationError> {
     if (minimum..=maximum).contains(&value) {
         Ok(value)
     } else {
-        Err(AlpbParametersError::OutOfRange {
+        Err(SolvationErrorKind::OutOfRange {
             key: key().into(),
             value,
             minimum,
             maximum,
-        })
+        }
+        .into())
     }
 }
 
-fn invalid(error: serde_json::Error) -> AlpbParametersError {
-    AlpbParametersError::Invalid {
-        line: error.line(),
-        column: error.column(),
-        source: Arc::new(error),
-    }
+fn invalid(error: serde_json::Error) -> SolvationError {
+    SolvationError::invalid_parameters(error.line(), error.column(), error)
 }
 
 /// Reads the types, rejecting a repeated one instead of keeping the last.

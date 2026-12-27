@@ -13,7 +13,7 @@ use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::FrameBuffer;
 use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
-use kekule_mm::openff::{ForceField, OpenffConversionError, ParameterizedTopology, VdwMethod};
+use kekule_mm::openff::{ForceField, OpenffErrorKind, ParameterizedTopology};
 use kekule_mm::{MmPotential, MmSystemError};
 use kekule_potentials::{
     minimize, ComponentKey, EvaluationError, MinimizationScope, MinimizationStatus,
@@ -463,10 +463,8 @@ fn nonperiodic_vdw_cutoff_is_rejected_at_preparation() {
         )
         .unwrap();
     let error = p.to_mm_system().unwrap_err();
-    assert_eq!(
-        error,
-        OpenffConversionError::UnsupportedVdwMethod(VdwMethod::Cutoff)
-    );
+    assert_eq!(error.kind(), OpenffErrorKind::Conversion);
+    assert_eq!(error.detail(), error.to_string());
     assert_eq!(
         error.to_string(),
         "The potential does not support the nonperiodic vdW method \"cutoff\". \

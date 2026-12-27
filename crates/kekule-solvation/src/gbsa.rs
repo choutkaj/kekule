@@ -19,7 +19,7 @@ use crate::kernels::generalized_born::Adjoints;
 use crate::kernels::still;
 use crate::model::COULOMB;
 use crate::potential::coincident;
-use crate::GbsaError;
+use crate::{SolvationError, SolvationErrorKind};
 
 mod atoms;
 
@@ -137,9 +137,9 @@ impl GbsaPotential {
     ///
     /// # Errors
     ///
-    /// - [`GbsaError::Preparation`] if a definition has implicit hydrogens.
-    /// - [`GbsaError::MissingRadius`] if an element has no radius.
-    pub fn new(charges: &PartialCharges) -> Result<Self, GbsaError> {
+    /// - [`SolvationErrorKind::Preparation`] if a definition has implicit hydrogens.
+    /// - [`SolvationErrorKind::MissingRadius`] if an element has no radius.
+    pub fn new(charges: &PartialCharges) -> Result<Self, SolvationError> {
         let topology = charges.shared_topology();
         let mut definitions = Vec::new();
         for definition in topology.definitions() {
@@ -148,10 +148,8 @@ impl GbsaPotential {
             let policy = PreparationPolicy::default()
                 .with_pnictogen_separation(None)
                 .with_permissive_valence(true);
-            prepare(definition.molecule(), policy).map_err(|error| GbsaError::Preparation {
-                definition: definition.id(),
-                source: Box::new(error),
-            })?;
+            prepare(definition.molecule(), policy)
+                .map_err(|error| SolvationError::preparation(definition.id(), error))?;
             definitions.push(atoms::values(definition.molecule()));
         }
         let mut born = BornParameters {
@@ -170,10 +168,10 @@ impl GbsaPotential {
             let index = atom.atom().index();
             let values = definitions[definition.id().index()][index].ok_or_else(|| {
                 let data = definition.molecule().atom(atom.atom());
-                GbsaError::MissingRadius {
+                SolvationError::from(SolvationErrorKind::MissingRadius {
                     atom,
                     element: data.expect("the atom is one of the definition").element(),
-                }
+                })
             })?;
             let reduced = values.radius - OFFSET;
             born.radius.push(values.radius);

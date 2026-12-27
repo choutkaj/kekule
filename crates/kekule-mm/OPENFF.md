@@ -152,7 +152,7 @@ ID, or the origin the charge model or the supplied charges gave.
 
 ## Errors
 
-Every failure is a `kekule_mm::openff::OpenffError`. `OpenffError::kind()` returns a stable
+Every failure, lowering with `to_mm_system` included, is a `kekule_mm::openff::OpenffError`. `OpenffError::kind()` returns a stable
 `OpenffErrorKind` for programmatic handling. The display text is one or two
 sentences: the file or molecule definition that failed, such as `Cannot
 parameterize molecule definition 2.`, then the detail, such as `Atoms 3 and 5
@@ -180,6 +180,7 @@ SMIRKS pattern of bond parameter "b1".`, and does not repeat the source;
 | `Unparameterized` | The rules leave an atom or interaction without parameters |
 | `Charges` | Library charges are incomplete or do not conserve the formal charge, supplied charges are for another topology, or the charge model failed |
 | `ResourceLimit` | A bounded combinatorial search exceeded its limit |
+| `Conversion` | `ParameterizedTopology::to_mm_system` cannot lower the result: a nonperiodic method has no molecular-mechanics form, a torsion divisor is zero, or a parameter is invalid |
 | `Chemistry` | An underlying Kekule perception, matching, or editing operation failed |
 
 Private copies come from `kekule::perception::prepare`, with the policy that

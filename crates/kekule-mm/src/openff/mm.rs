@@ -12,7 +12,8 @@ use kekule::units::{
 };
 
 use crate::openff::{
-    ElectrostaticsMethod, ParameterAssignment, ParameterizedTopology, TorsionParameter, VdwMethod,
+    ElectrostaticsMethod, OpenffError, OpenffErrorKind, ParameterAssignment, ParameterizedTopology,
+    TorsionParameter, VdwMethod,
 };
 
 impl ParameterizedTopology {
@@ -35,18 +36,16 @@ impl ParameterizedTopology {
     ///
     /// # Errors
     ///
-    /// - [`OpenffConversionError::UnsupportedVdwMethod`] or
-    ///   [`OpenffConversionError::UnsupportedElectrostaticsMethod`] unless the
-    ///   nonperiodic methods are `no-cutoff` vdW and Coulomb.
-    /// - [`OpenffConversionError::ZeroTorsionDivisor`] for a torsion term whose
-    ///   `idivf` is zero.
-    /// - [`OpenffConversionError::Unit`] for a torsion term, sigma or epsilon
-    ///   that is not in its unit's dimension.
-    /// - [`OpenffConversionError::InvalidAtom`] for a term naming an atom outside
-    ///   the topology.
-    /// - [`OpenffConversionError::System`] for a parameter that is not finite, a
-    ///   bond or angle parameter not in its unit's dimension, or an
-    ///   assignment inconsistent with its topology.
+    /// An [`OpenffError`] of kind [`OpenffErrorKind::Conversion`]:
+    ///
+    /// - unless the nonperiodic methods are `no-cutoff` vdW and Coulomb;
+    /// - for a torsion term whose `idivf` is zero;
+    /// - for a torsion term, sigma or epsilon that is not in its unit's
+    ///   dimension, with the `UnitError` as the source;
+    /// - for a term naming an atom outside the topology;
+    /// - for a parameter that is not finite, a bond or angle parameter not in
+    ///   its unit's dimension, or an assignment inconsistent with its
+    ///   topology, with the [`MmSystemError`] as the source.
     ///
     /// # Example
     ///
@@ -100,16 +99,20 @@ impl ParameterizedTopology {
     /// assert_eq!(potential.component_keys().len(), 6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn to_mm_system(&self) -> Result<MmSystem, OpenffConversionError> {
+    pub fn to_mm_system(&self) -> Result<MmSystem, OpenffError> {
+        self.lower().map_err(OpenffError::from)
+    }
+
+    fn lower(&self) -> Result<MmSystem, ConversionFault> {
         let topology = self.topology();
         let settings = self.nonbonded_settings();
         if settings.vdw_nonperiodic_method() != VdwMethod::NoCutoff {
-            return Err(OpenffConversionError::UnsupportedVdwMethod(
+            return Err(ConversionFault::UnsupportedVdwMethod(
                 settings.vdw_nonperiodic_method(),
             ));
         }
         if settings.electrostatics_nonperiodic_method() != ElectrostaticsMethod::Coulomb {
-            return Err(OpenffConversionError::UnsupportedElectrostaticsMethod(
+            return Err(ConversionFault::UnsupportedElectrostaticsMethod(
                 settings.electrostatics_nonperiodic_method(),
             ));
         }
@@ -178,12 +181,12 @@ impl ParameterizedTopology {
 fn dense<const N: usize>(
     topology: &Topology,
     atoms: [InstanceAtomId; N],
-) -> Result<[TopologyAtomIndex; N], OpenffConversionError> {
+) -> Result<[TopologyAtomIndex; N], ConversionFault> {
     let mut indices = [TopologyAtomIndex::new(0); N];
     for (index, atom) in indices.iter_mut().zip(atoms) {
         *index = topology
             .atom_index(atom)
-            .ok_or(OpenffConversionError::InvalidAtom(atom))?;
+            .ok_or(ConversionFault::InvalidAtom(atom))?;
     }
     Ok(indices)
 }
@@ -191,22 +194,20 @@ fn dense<const N: usize>(
 fn torsions(
     topology: &Topology,
     interactions: &[ParameterAssignment<4, TorsionParameter>],
-) -> Result<Vec<PeriodicTorsion>, OpenffConversionError> {
+) -> Result<Vec<PeriodicTorsion>, ConversionFault> {
     let mut result = Vec::with_capacity(interactions.len());
     for term in interactions {
         let mut terms = Vec::with_capacity(term.parameter().terms().len());
         for t in term.parameter().terms() {
             let idivf = t.idivf();
             if !idivf.is_finite() {
-                return Err(OpenffConversionError::System(
-                    MmSystemError::InvalidParameter {
-                        parameter: MmParameter::TorsionIdivf,
-                        value: idivf,
-                    },
-                ));
+                return Err(ConversionFault::System(MmSystemError::InvalidParameter {
+                    parameter: MmParameter::TorsionIdivf,
+                    value: idivf,
+                }));
             }
             if idivf == 0.0 {
-                return Err(OpenffConversionError::ZeroTorsionDivisor);
+                return Err(ConversionFault::ZeroTorsionDivisor);
             }
             terms.push(FourierTerm::new(
                 Quantity::new(
@@ -225,11 +226,11 @@ fn torsions(
     Ok(result)
 }
 
-/// A parameterization that cannot be lowered to a molecular-mechanics
-/// system.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum OpenffConversionError {
+/// Why a parameterization cannot be lowered to a molecular-mechanics system;
+/// [`ParameterizedTopology::to_mm_system`] reports it as an [`OpenffError`]
+/// of kind [`OpenffErrorKind::Conversion`].
+#[derive(Debug)]
+enum ConversionFault {
     /// The nonperiodic vdW method has no molecular-mechanics form; only
     /// [`VdwMethod::NoCutoff`] is lowered.
     UnsupportedVdwMethod(VdwMethod),
@@ -241,15 +242,14 @@ pub enum OpenffConversionError {
     /// A term refers to an atom outside the parameterized topology.
     InvalidAtom(InstanceAtomId),
     /// A torsion term's barrier or phase, a sigma or an epsilon could not be
-    /// converted to the canonical unit; see the source. A bond or angle
-    /// parameter that cannot be converted fails as
-    /// [`OpenffConversionError::System`] with [`MmSystemError::Unit`].
+    /// converted to the canonical unit. A bond or angle parameter that cannot
+    /// be converted fails as `System` with [`MmSystemError::Unit`].
     Unit(UnitError),
-    /// The lowered terms do not form a valid system; see the source.
+    /// The lowered terms do not form a valid system.
     System(MmSystemError),
 }
 
-impl fmt::Display for OpenffConversionError {
+impl fmt::Display for ConversionFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedVdwMethod(method) => write!(
@@ -275,23 +275,28 @@ impl fmt::Display for OpenffConversionError {
     }
 }
 
-impl std::error::Error for OpenffConversionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => Some(error),
-            Self::System(error) => Some(error),
-            _ => None,
+impl From<ConversionFault> for OpenffError {
+    fn from(fault: ConversionFault) -> Self {
+        let detail = fault.to_string();
+        match fault {
+            ConversionFault::Unit(error) => {
+                Self::caused(OpenffErrorKind::Conversion, detail, error)
+            }
+            ConversionFault::System(error) => {
+                Self::caused(OpenffErrorKind::Conversion, detail, error)
+            }
+            _ => Self::new(OpenffErrorKind::Conversion, detail),
         }
     }
 }
 
-impl From<UnitError> for OpenffConversionError {
+impl From<UnitError> for ConversionFault {
     fn from(error: UnitError) -> Self {
         Self::Unit(error)
     }
 }
 
-impl From<MmSystemError> for OpenffConversionError {
+impl From<MmSystemError> for ConversionFault {
     fn from(error: MmSystemError) -> Self {
         Self::System(error)
     }
