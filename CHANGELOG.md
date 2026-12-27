@@ -935,7 +935,8 @@ the main branch migrates by the table under "From the SampleSet API".
   prerequisite is `PerceptionErrorKind::Missing(step)`. Messages keep their
   facts and put the step, and the definition, in the first sentence: `Cannot
   perceive valence in molecule definition 3. Atom 4 has valence 5, more than
-  the allowed 3.` replaces three chained sentences. Since resonance contributor errors
+  the allowed 3.` replaces three chained sentences, and no message has more
+  than two sentences. Since resonance contributor errors
   carry a `MoleculeError`, `PerceptionError`, `PreparationError`,
   `GasteigerError`, `EeqGraphError`, and the solvation crate's `AlpbError` and
   `GbsaError` are no longer `Eq`. `GasteigerError::Hybridization` holds a

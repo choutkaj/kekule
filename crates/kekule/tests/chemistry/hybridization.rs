@@ -292,7 +292,8 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     assert_eq!(unknown.atom(), AtomId::new(1));
     assert_eq!(
         error.to_string(),
-        format!("Cannot assign hybridization. {unknown}")
+        "Cannot assign hybridization because the hydrogen count of atom 1 is unknown. \
+         Perceive valence first, with permissive validation if strict validation fails."
     );
 
     // Fixed counts need no valence perception.

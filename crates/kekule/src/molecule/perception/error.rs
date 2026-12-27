@@ -372,14 +372,25 @@ impl PerceptionError {
         }
     }
 
-    /// Writes a message that names no step, after a leading sentence that
-    /// names the definition, if any.
-    fn write_own(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.definition.is_some() {
-            self.write_lead(formatter)?;
-            formatter.write_str(". ")?;
+    /// Writes a message that names no step. With a definition, the step and
+    /// the definition lead its first sentence, so the message stays within
+    /// two sentences.
+    fn write_own(
+        &self,
+        formatter: &mut fmt::Formatter<'_>,
+        message: fmt::Arguments<'_>,
+    ) -> fmt::Result {
+        if self.definition.is_none() {
+            return formatter.write_fmt(message);
         }
-        Ok(())
+        self.write_lead(formatter)?;
+        formatter.write_str(" because ")?;
+        let message = message.to_string();
+        let mut chars = message.chars();
+        match chars.next() {
+            Some(first) => write!(formatter, "{}{}", first.to_lowercase(), chars.as_str()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -394,17 +405,20 @@ impl fmt::Display for PerceptionError {
             }
             Kind::UnknownHydrogenCount(unknown) => {
                 self.write_lead(formatter)?;
-                write!(formatter, ". {unknown}")
+                write!(
+                    formatter,
+                    " because the hydrogen count of {} is unknown. Perceive valence first, with permissive validation if strict validation fails.",
+                    unknown.atom()
+                )
             }
             Kind::InvalidValence => {
                 self.write_lead(formatter)?;
-                formatter.write_str(". ")?;
                 match self.violations() {
-                    [] => formatter.write_str("The valence state is invalid."),
-                    [issue] => write!(formatter, "{issue}"),
+                    [] => formatter.write_str(". The valence state is invalid."),
+                    [issue] => write!(formatter, ". {issue}"),
                     [issue, ..] => write!(
                         formatter,
-                        "{issue} In all, {} atoms have an invalid valence state.",
+                        " because {} atoms have an invalid valence state. {issue}",
                         self.violations().len()
                     ),
                 }
@@ -452,135 +466,114 @@ impl fmt::Display for PerceptionError {
                 self.write_operation(formatter)?;
                 formatter.write_str(" reached an impossible electron count.")
             }
-            Kind::InvalidStructureLimit => {
-                self.write_own(formatter)?;
-                formatter.write_str("The resonance structure limit is 1. Use 0 or at least 2.")
-            }
+            Kind::InvalidStructureLimit => self.write_own(
+                formatter,
+                format_args!("The resonance structure limit is 1. Use 0 or at least 2."),
+            ),
             Kind::ContributorOutOfRange(error) => {
-                self.write_own(formatter)?;
-                write!(formatter, "{error}")
+                self.write_own(formatter, format_args!("{error}"))
             }
-            Kind::ContributorEdit => {
-                self.write_own(formatter)?;
-                formatter.write_str("Cannot edit the resonance contributor.")
-            }
-            Kind::ContributorPublication => {
-                self.write_own(formatter)?;
-                formatter.write_str("Cannot publish the resonance contributor.")
-            }
-            Kind::DuplicateConjugationMember => {
-                self.write_own(formatter)?;
-                formatter.write_str("A conjugation member is listed twice.")
-            }
+            Kind::ContributorEdit => self.write_own(
+                formatter,
+                format_args!("The resonance contributor cannot be edited."),
+            ),
+            Kind::ContributorPublication => self.write_own(
+                formatter,
+                format_args!("The resonance contributor cannot be published."),
+            ),
+            Kind::DuplicateConjugationMember => self.write_own(
+                formatter,
+                format_args!("A conjugation member is listed twice."),
+            ),
             Kind::ComponentCapacityExceeded(component) => {
-                self.write_own(formatter)?;
-                write!(formatter, "There are too many {component}.")
+                self.write_own(formatter, format_args!("There are too many {component}."))
             }
-            Kind::DuplicateInferredHydrogen(atom) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
-                    "The inferred hydrogens of {atom} are assigned twice."
-                )
-            }
+            Kind::DuplicateInferredHydrogen(atom) => self.write_own(
+                formatter,
+                format_args!("The inferred hydrogens of {atom} are assigned twice."),
+            ),
             Kind::DuplicateAromaticAtom(atom) => {
-                self.write_own(formatter)?;
-                write!(formatter, "Aromatic {atom} is listed twice.")
+                self.write_own(formatter, format_args!("Aromatic {atom} is listed twice."))
             }
             Kind::DuplicateAromaticBond(bond) => {
-                self.write_own(formatter)?;
-                write!(formatter, "Aromatic {bond} is listed twice.")
+                self.write_own(formatter, format_args!("Aromatic {bond} is listed twice."))
             }
-            Kind::DuplicateCipDescriptor(element) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
-                    "The CIP descriptor of {element} is assigned twice."
-                )
-            }
+            Kind::DuplicateCipDescriptor(element) => self.write_own(
+                formatter,
+                format_args!("The CIP descriptor of {element} is assigned twice."),
+            ),
             Kind::InvalidDelocalization(violation) => {
-                self.write_own(formatter)?;
-                write!(formatter, "{violation}")
+                self.write_own(formatter, format_args!("{violation}"))
             }
-            Kind::InvalidAtomId(atom) => {
-                self.write_own(formatter)?;
-                write!(formatter, "Perception names a missing {atom}.")
-            }
-            Kind::InferredHydrogensOnFixedAtom(atom) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+            Kind::InvalidAtomId(atom) => self.write_own(
+                formatter,
+                format_args!("Perception names a missing {atom}."),
+            ),
+            Kind::InferredHydrogensOnFixedAtom(atom) => self.write_own(
+                formatter,
+                format_args!(
                     "Perception infers hydrogens on {atom}. Its implicit hydrogen count is fixed."
-                )
-            }
-            Kind::InvalidBondId(bond) => {
-                self.write_own(formatter)?;
-                write!(formatter, "Perception names a missing {bond}.")
-            }
-            Kind::InvalidStereoElementId(element) => {
-                self.write_own(formatter)?;
-                write!(formatter, "Perception names a missing {element}.")
-            }
+                ),
+            ),
+            Kind::InvalidBondId(bond) => self.write_own(
+                formatter,
+                format_args!("Perception names a missing {bond}."),
+            ),
+            Kind::InvalidStereoElementId(element) => self.write_own(
+                formatter,
+                format_args!("Perception names a missing {element}."),
+            ),
             Kind::IncompatibleStereoDescriptor {
                 element,
                 descriptor,
-            } => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
-                    "The CIP descriptor {descriptor} does not apply to {element}."
-                )
-            }
-            Kind::RingAtomSlotCountMismatch { expected, actual } => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+            } => self.write_own(
+                formatter,
+                format_args!("The CIP descriptor {descriptor} does not apply to {element}."),
+            ),
+            Kind::RingAtomSlotCountMismatch { expected, actual } => self.write_own(
+                formatter,
+                format_args!(
                     "Ring perception has {actual} atom slots. The molecule has {expected}."
-                )
-            }
-            Kind::RingBondSlotCountMismatch { expected, actual } => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+                ),
+            ),
+            Kind::RingBondSlotCountMismatch { expected, actual } => self.write_own(
+                formatter,
+                format_args!(
                     "Ring perception has {actual} bond slots. The molecule has {expected}."
-                )
-            }
-            Kind::MalformedRing { ring, reason } => {
-                self.write_own(formatter)?;
-                write!(formatter, "Installed ring {ring} is malformed: {reason}.")
-            }
-            Kind::InconsistentRingAtomMembership(atom) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+                ),
+            ),
+            Kind::MalformedRing { ring, reason } => self.write_own(
+                formatter,
+                format_args!("Installed ring {ring} is malformed: {reason}."),
+            ),
+            Kind::InconsistentRingAtomMembership(atom) => self.write_own(
+                formatter,
+                format_args!(
                     "{} is in an installed ring and not marked as a ring atom.",
                     Capitalized(atom)
-                )
-            }
-            Kind::InconsistentRingBondMembership(bond) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+                ),
+            ),
+            Kind::InconsistentRingBondMembership(bond) => self.write_own(
+                formatter,
+                format_args!(
                     "{} is in an installed ring and not marked as a ring bond.",
                     Capitalized(bond)
-                )
-            }
-            Kind::RingAtomMissingFromBasis(atom) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+                ),
+            ),
+            Kind::RingAtomMissingFromBasis(atom) => self.write_own(
+                formatter,
+                format_args!(
                     "{} is marked as a ring atom and is in no installed ring.",
                     Capitalized(atom)
-                )
-            }
-            Kind::RingBondMissingFromBasis(bond) => {
-                self.write_own(formatter)?;
-                write!(
-                    formatter,
+                ),
+            ),
+            Kind::RingBondMissingFromBasis(bond) => self.write_own(
+                formatter,
+                format_args!(
                     "{} is marked as a ring bond and is in no installed ring.",
                     Capitalized(bond)
-                )
-            }
+                ),
+            ),
         }
     }
 }
@@ -593,5 +586,36 @@ impl std::error::Error for PerceptionError {
             (_, Detail::Publication(error)) => Some(error.as_ref()),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PerceptionError, PerceptionErrorKind as Kind};
+    use crate::molecule::valence_model::ValenceViolation;
+    use crate::molecule::AtomId;
+
+    #[test]
+    fn messages_with_a_definition_or_several_violations_keep_two_sentences() {
+        let fixed = PerceptionError::install(Kind::InferredHydrogensOnFixedAtom(AtomId::new(2)));
+        assert_eq!(
+            fixed.clone().to_string(),
+            "Perception infers hydrogens on atom 2. Its implicit hydrogen count is fixed."
+        );
+        assert_eq!(
+            fixed.in_definition_raw(3).to_string(),
+            "Cannot install perception in molecule definition 3 because perception infers \
+             hydrogens on atom 2. Its implicit hydrogen count is fixed."
+        );
+        let exceeded = |atom| ValenceViolation::ValenceExceeded {
+            atom: AtomId::new(atom),
+            explicit_valence: 5,
+            max_allowed: 3,
+        };
+        assert_eq!(
+            PerceptionError::invalid_valence(vec![exceeded(4), exceeded(7)]).to_string(),
+            "Cannot perceive valence because 2 atoms have an invalid valence state. \
+             Atom 4 has valence 5, more than the allowed 3."
+        );
     }
 }
