@@ -1,10 +1,9 @@
 //! Stereo inferred from positions, and its materialization.
-use std::fmt;
 
 use crate::algorithms::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
     double_bond_orientation_at, perceived_for_stereo, stereo_cleanup_plan, stereogenic_axes,
-    tetrahedral_orientation_at, AtomPositionSource, StereoCandidate, StereoSearchError,
+    tetrahedral_orientation_at, AtomPositionSource, StereoCandidate, StereoError,
     StereoSearchOptions,
 };
 use crate::failure::{Countable, LengthMismatch};
@@ -92,53 +91,6 @@ impl CoordinateStereoMaterializationReport {
     }
 }
 
-/// Failure while inferring or explicitly materializing coordinate stereo.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq)]
-pub enum CoordinateStereoError {
-    /// Stereo candidate detection failed; see the source.
-    Perception(StereoSearchError),
-    /// `positions` does not hold one position per atom.
-    PositionCountMismatch(LengthMismatch),
-    /// Represented stereo fails validation before or after materialization;
-    /// see the source.
-    InvalidStereo(StereoValidationError),
-    /// Adding an inferred stereo element to the editor failed; see the source.
-    CouldNotCreateElement(MoleculeError),
-}
-
-impl fmt::Display for CoordinateStereoError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Perception(_) => {
-                formatter.write_str("Cannot find the stereo elements of the molecule.")
-            }
-            Self::PositionCountMismatch(error) => error.fmt(formatter),
-            Self::InvalidStereo(_) => formatter.write_str("The represented stereo is invalid."),
-            Self::CouldNotCreateElement(_) => {
-                formatter.write_str("Cannot add a stereo element perceived from coordinates.")
-            }
-        }
-    }
-}
-
-impl std::error::Error for CoordinateStereoError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Perception(error) => Some(error),
-            Self::PositionCountMismatch { .. } => None,
-            Self::InvalidStereo(error) => Some(error),
-            Self::CouldNotCreateElement(error) => Some(error),
-        }
-    }
-}
-
-impl From<StereoValidationError> for CoordinateStereoError {
-    fn from(error: StereoValidationError) -> Self {
-        Self::InvalidStereo(error)
-    }
-}
-
 /// Infers coordinate-derived stereo without changing the molecule.
 ///
 /// Only foci without a stereo element are inferred: an asserted center,
@@ -157,29 +109,30 @@ impl From<StereoValidationError> for CoordinateStereoError {
 ///
 /// # Errors
 ///
-/// - [`CoordinateStereoError::PositionCountMismatch`] when `positions` does
+/// - [`StereoError::PositionCountMismatch`] when `positions` does
 ///   not hold one position per atom.
-/// - [`CoordinateStereoError::InvalidStereo`] when represented stereo fails
+/// - [`StereoError::InvalidStereo`] when represented stereo fails
 ///   stereo validation.
-/// - [`CoordinateStereoError::Perception`] when perceiving a temporary copy or
-///   detecting candidates fails; see [`detect_stereo_candidates`].
+/// - The errors of [`detect_stereo_candidates`] when perceiving a temporary
+///   copy or detecting candidates fails.
 pub fn infer_coordinate_stereo(
     mol: &Molecule,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<CoordinateStereoResult, CoordinateStereoError> {
+) -> Result<CoordinateStereoResult, StereoError> {
     if positions.len() != mol.atom_count() {
-        return Err(CoordinateStereoError::PositionCountMismatch(
-            LengthMismatch::new(Countable::Position, mol.atom_count(), positions.len()),
-        ));
+        return Err(StereoError::PositionCountMismatch(LengthMismatch::new(
+            Countable::Position,
+            mol.atom_count(),
+            positions.len(),
+        )));
     }
     crate::molecule::validate_represented_stereo(mol.graph())?;
-    let perceived = perceived_for_stereo(mol).map_err(CoordinateStereoError::Perception)?;
+    let perceived = perceived_for_stereo(mol)?;
     let mol = perceived.as_ref();
-    let candidates = detect_stereo_candidates(mol, options.perception)
-        .map_err(CoordinateStereoError::Perception)?;
+    let candidates = detect_stereo_candidates(mol, options.perception)?;
     let axes = if options.infer_axes {
-        stereogenic_axes(mol, options.perception).map_err(CoordinateStereoError::Perception)?
+        stereogenic_axes(mol, options.perception)?
     } else {
         Vec::new()
     };
@@ -243,14 +196,14 @@ fn without_dependent_configurations(
 /// # Errors
 ///
 /// The errors of [`infer_coordinate_stereo`];
-/// [`CoordinateStereoError::CouldNotCreateElement`] when the editor rejects an
-/// inferred element; and [`CoordinateStereoError::InvalidStereo`] when the
+/// [`StereoError::CouldNotCreateElement`] when the editor rejects an
+/// inferred element; and [`StereoError::InvalidStereo`] when the
 /// result fails stereo validation.
 pub fn materialize_coordinate_stereo(
     editor: &mut MoleculeEditor,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<CoordinateStereoMaterializationReport, CoordinateStereoError> {
+) -> Result<CoordinateStereoMaterializationReport, StereoError> {
     let (snapshot, compaction) = editor.snapshot();
     let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
     let mut staged = editor.clone();
@@ -259,7 +212,7 @@ pub fn materialize_coordinate_stereo(
         compaction.restore_draft_references(&mut element);
         let id = staged
             .add_stereo_element(element)
-            .map_err(CoordinateStereoError::CouldNotCreateElement)?;
+            .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
         created_elements.push(id);
     }
     crate::molecule::validate_represented_stereo(staged.graph())?;

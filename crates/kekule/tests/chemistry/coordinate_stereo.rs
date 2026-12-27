@@ -6,11 +6,11 @@ use kekule::molecule::{AtomId, Molecule, MoleculeEditor};
 use kekule::stereo::cleanup::detect_stereo_candidates;
 use kekule::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
-    CoordinateStereoError, CoordinateStereoOptions,
+    CoordinateStereoOptions,
 };
 use kekule::stereo::{
     DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
-    StereoGroup, StereoGroupKind, TetrahedralOrientation,
+    StereoError, StereoGroup, StereoGroupKind, TetrahedralOrientation,
 };
 use kekule::structure::Positions;
 
@@ -281,7 +281,7 @@ fn stating_is_transactional_on_mismatched_positions() {
     .unwrap_err();
 
     assert!(
-        !matches!(error, CoordinateStereoError::CouldNotCreateElement(_)),
+        !matches!(error, StereoError::CouldNotCreateElement(_)),
         "{error:?}"
     );
     assert_eq!(editor, before);

@@ -1565,7 +1565,7 @@ pub(super) fn molfile_coordinate_double_bonds(
     let flat = molfile_coordinates_are_flat(&molfile_points(molecule.graph(), geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
-        Err(crate::algorithms::StereoSearchError::Perception(
+        Err(crate::algorithms::StereoError::Perception(
             crate::algorithms::PerceptionError::Valence(_),
         )) => Ok(None),
         Err(_) if flat => Ok(None),
@@ -1598,10 +1598,8 @@ pub(super) fn molfile_coordinate_stereo(
         Default::default(),
     ) {
         Ok(inferred) => inferred,
-        Err(crate::stereo::coordinates::CoordinateStereoError::Perception(
-            crate::algorithms::StereoSearchError::Perception(
-                crate::algorithms::PerceptionError::Valence(error),
-            ),
+        Err(crate::algorithms::StereoError::Perception(
+            crate::algorithms::PerceptionError::Valence(error),
         )) => return Ok(Err(error)),
         Err(error) => {
             return Err(interpret_error(

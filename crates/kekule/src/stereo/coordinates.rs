@@ -5,6 +5,6 @@ mod inference;
 
 pub use inference::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
-    CoordinateStereoError, CoordinateStereoMaterializationReport, CoordinateStereoOptions,
-    CoordinateStereoResult, CoordinateStereoStatement,
+    CoordinateStereoMaterializationReport, CoordinateStereoOptions, CoordinateStereoResult,
+    CoordinateStereoStatement,
 };

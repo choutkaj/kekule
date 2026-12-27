@@ -1,5 +1,6 @@
+use crate::algorithms::StereoError;
 use crate::failure::LimitExceeded;
-use crate::molecule::{StereoViolation, UnknownHydrogenCount};
+use crate::molecule::{StereoValidationError, StereoViolation, UnknownHydrogenCount};
 use std::fmt;
 
 use crate::molecule::*;
@@ -7,47 +8,36 @@ use crate::molecule::*;
 mod ranking;
 
 type CipResult<T> = Result<T, CipAssignmentFailure>;
-type RankingResult<T> = Result<T, CipRankingError>;
+type RankingResult<T> = Result<T, RankingError>;
 
-/// Failure to compare rooted ligands without assigning a stereo descriptor.
-/// A resource limit or unresolved comparison is never an equal-priority result.
+/// Failure to compare rooted ligands without assigning a stereo descriptor,
+/// which the public API reports as a [`StereoError`]. A resource limit or
+/// unresolved comparison is never an equal-priority result.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum CipRankingError {
-    /// Expansion exceeded [`CipAssignmentOptions::max_depth`]
-    /// ([`Resource::DigraphDepth`](crate::diagnostics::Resource::DigraphDepth))
-    /// or [`CipAssignmentOptions::max_nodes`]
-    /// ([`Resource::DigraphNodes`](crate::diagnostics::Resource::DigraphNodes)).
+pub(crate) enum RankingError {
     LimitExceeded(LimitExceeded),
-    /// The ligands could not be ordered, for example because a nested
-    /// stereo element on a path still lacks its auxiliary descriptor.
     UnresolvedPriority,
-    /// The molecule's stereo elements fail validation.
+    /// The first violation of the molecule's stereo elements.
     InvalidStereo {
-        /// The first violation found.
         violation: StereoViolation,
     },
-    /// Run valence perception explicitly before ranking ligands whose inferred
-    /// hydrogen counts are unknown. No perception is installed by ranking.
     UnknownHydrogenCount(UnknownHydrogenCount),
 }
 
-impl fmt::Display for CipRankingError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::LimitExceeded(limit) => {
-                write!(f, "CIP ranking exceeded its {}.", limit.describe())
+impl From<RankingError> for StereoError {
+    fn from(error: RankingError) -> Self {
+        match error {
+            RankingError::LimitExceeded(limit) => Self::LimitExceeded(limit),
+            RankingError::UnresolvedPriority => Self::UnresolvedPriority,
+            RankingError::InvalidStereo { violation } => {
+                Self::InvalidStereo(StereoValidationError::new(vec![violation]))
             }
-            Self::UnresolvedPriority => f.write_str("CIP ranking cannot order the ligands."),
-            Self::InvalidStereo { violation } => write!(f, "{violation}"),
-            Self::UnknownHydrogenCount(error) => error.fmt(f),
+            RankingError::UnknownHydrogenCount(error) => Self::UnknownHydrogenCount(error),
         }
     }
 }
 
-impl std::error::Error for CipRankingError {}
-
-impl CipRankingError {
+impl RankingError {
     fn for_element(self, element: StereoElementId) -> CipAssignmentFailure {
         match self {
             Self::LimitExceeded(limit) => CipAssignmentFailure::LimitExceeded { element, limit },
@@ -146,25 +136,6 @@ impl CipAssignmentReport {
         &self.unranked
     }
 }
-
-/// CIP descriptor assignment failed and left existing CIP perception unchanged.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CipAssignmentError {
-    /// Every failure that prevented assignment.
-    pub failures: Vec<CipAssignmentFailure>,
-}
-
-/// Writes the first failure; [`Self::failures`] holds them all.
-impl fmt::Display for CipAssignmentError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.failures.first() {
-            None => formatter.write_str("Cannot assign CIP descriptors."),
-            Some(failure) => write!(formatter, "{failure}"),
-        }
-    }
-}
-
-impl std::error::Error for CipAssignmentError {}
 
 /// A CIP descriptor installed on one stereo element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,8 +265,8 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// # Errors
 ///
-/// [`CipAssignmentError`] listing every issue; nothing is installed. Its
-/// issues are [`CipAssignmentFailure::InvalidStereo`] for every stereo
+/// [`StereoError::CipAssignment`] listing every failure; nothing is
+/// installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
 /// validation failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for
 /// every atom with an unknown implicit hydrogen count, else
 /// [`CipAssignmentFailure::LimitExceeded`] and
@@ -304,7 +275,7 @@ impl fmt::Display for CipAssignmentFailure {
 pub fn assign_cip_descriptors(
     mol: &mut Molecule,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, CipAssignmentError> {
+) -> Result<CipAssignmentReport, StereoError> {
     ranking::assign_cip_descriptors(mol, options)
 }
 
@@ -343,15 +314,15 @@ pub fn assign_cip_descriptors(
 ///
 /// # Errors
 ///
-/// [`CipAssignmentError`] for a molecule no element of which can be ranked
-/// soundly; nothing is installed. Its issues are
+/// [`StereoError::CipAssignment`] for a molecule no element of which can be
+/// ranked soundly; nothing is installed. Its failures are
 /// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
 /// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
 /// with an unknown implicit hydrogen count.
 pub fn assign_rankable_cip_descriptors(
     mol: &mut Molecule,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, CipAssignmentError> {
+) -> Result<CipAssignmentReport, StereoError> {
     ranking::assign_rankable_cip_descriptors(mol, options)
 }
 

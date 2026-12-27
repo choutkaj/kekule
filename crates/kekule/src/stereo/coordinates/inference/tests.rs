@@ -11,7 +11,7 @@ use crate::test_fixtures::{
 };
 use crate::{
     stereo as stereo_api,
-    stereo::coordinates::{CoordinateStereoError, CoordinateStereoOptions},
+    stereo::{coordinates::CoordinateStereoOptions, StereoError},
 };
 
 #[test]
@@ -289,7 +289,7 @@ fn coordinate_stereo_materialization_is_transactional_on_invalid_representation(
     )
     .expect_err("invalid represented stereo must reject materialization");
 
-    assert!(matches!(error, CoordinateStereoError::InvalidStereo(_)));
+    assert!(matches!(error, StereoError::InvalidStereo(_)));
     assert_eq!(mol, before);
 }
 

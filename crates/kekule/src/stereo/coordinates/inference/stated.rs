@@ -3,8 +3,8 @@
 //! together, and the foci the molecule leaves unasserted take the
 //! configurations the coordinates give.
 use super::{
-    infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoError,
-    CoordinateStereoOptions, MoleculePositions,
+    infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoOptions,
+    MoleculePositions, StereoError,
 };
 use crate::algorithms::coordinates_contradict;
 use crate::molecule::*;
@@ -74,7 +74,7 @@ pub fn state_coordinate_stereo(
     editor: &mut MoleculeEditor,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<CoordinateStereoStatement, CoordinateStereoError> {
+) -> Result<CoordinateStereoStatement, StereoError> {
     let (snapshot, compaction) = editor.snapshot();
     // Validates the molecule and the positions.
     let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
@@ -136,7 +136,7 @@ pub fn state_coordinate_stereo(
         element.kind = inverted_kind(&element.kind).expect("a specified element");
         staged
             .replace_stereo_element(id, element)
-            .map_err(CoordinateStereoError::CouldNotCreateElement)?;
+            .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
     }
     let report = materialize_coordinate_stereo(&mut staged, positions, options)?;
     *editor = staged;

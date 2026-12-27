@@ -242,6 +242,10 @@ represented stereo, and reports unsupported or exhausted ranking rather than
 treating unfinished work as a tie. A separate function installs the
 descriptors that can be ranked and reports the elements that cannot; no
 descriptor it installs rests on the unknown one of an unranked element.
+Stereo symmetry searches, CIP ranking and assignment, and coordinate stereo
+fail with one `stereo::StereoError`; a failed CIP assignment lists every
+failure (`StereoError::cip_failures`), and a stereo validation failure every
+violation (`StereoValidationError::violations`).
 
 Perception runs once per reusable definition and publishes atomically: a
 definition whose installed default perception is unchanged since perception

@@ -500,8 +500,18 @@ impl fmt::Display for StereoViolation {
 /// The molecule's represented stereo elements and groups are inconsistent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StereoValidationError {
+    pub(crate) violations: Vec<StereoViolation>,
+}
+
+impl StereoValidationError {
+    pub(crate) const fn new(violations: Vec<StereoViolation>) -> Self {
+        Self { violations }
+    }
+
     /// Every violation found.
-    pub violations: Vec<StereoViolation>,
+    pub fn violations(&self) -> &[StereoViolation] {
+        &self.violations
+    }
 }
 
 /// Writes the first violation; [`Self::violations`] holds them all.

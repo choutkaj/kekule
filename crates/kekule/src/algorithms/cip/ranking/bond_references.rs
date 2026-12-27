@@ -42,7 +42,7 @@ pub(crate) fn bond_reference_atoms(
         return Ok((left[0] != right[0]).then_some([left[0], b, c, right[0]]));
     }
     if let Err(error) = crate::molecule::validate_represented_stereo(mol.graph()) {
-        return Err(CipRankingError::InvalidStereo {
+        return Err(RankingError::InvalidStereo {
             violation: error
                 .violations
                 .into_iter()
@@ -54,7 +54,7 @@ pub(crate) fn bond_reference_atoms(
     // must know the implicit hydrogens: missing perception is not zero H.
     for atom in mol.atom_ids() {
         if mol.implicit_hydrogens(atom).is_none() {
-            return Err(CipRankingError::UnknownHydrogenCount(
+            return Err(RankingError::UnknownHydrogenCount(
                 UnknownHydrogenCount::new(atom),
             ));
         }
@@ -115,7 +115,7 @@ fn reference(
                     && !descriptors.aux_labels.contains_key(&occurrence.key)
             })
         {
-            return Err(CipRankingError::UnresolvedPriority);
+            return Err(RankingError::UnresolvedPriority);
         }
         let candidates = signatures
             .iter()
