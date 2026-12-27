@@ -19,7 +19,7 @@ use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
 
 use crate::key::{ComponentKey, TermKey};
-use crate::workspace::{check_gradient, count_mismatch, Workspace};
+use crate::workspace::{check_gradient, Workspace};
 
 /// Energy-and-gradient evaluator bound to one topology layout.
 ///
@@ -29,10 +29,11 @@ use crate::workspace::{check_gradient, count_mismatch, Workspace};
 /// evaluations reuse live in a caller-owned [`Workspace`], passed to
 /// [`Self::evaluate_into`], not in the potential.
 ///
-/// Accepting a [`StructureView`] does not imply support for every structure
-/// field. [`Self::capabilities`] states what a potential supports, such as
-/// periodic cells, and unsupported state is rejected with a structured
-/// [`EvaluationError`].
+/// Callers use the provided entry points, [`Self::evaluate`],
+/// [`Self::energy`], [`Self::evaluate_into`] and [`Self::evaluate_into_with`].
+/// Each checks the preconditions of [`check_structure`] first, so a
+/// potential never sees a view of another topology layout or one with a
+/// periodic cell, and checks the gradient after.
 ///
 /// Potentials compose: [`Sum`](crate::Sum) adds the energies and gradients of
 /// several potentials of one topology, and `Arc<P>` and `Box<P>` are
@@ -40,53 +41,45 @@ use crate::workspace::{check_gradient, count_mismatch, Workspace};
 ///
 /// # Implementing this trait
 ///
-/// This trait is the extension point for energy backends. Only
-/// [`Self::topology`] and [`Self::evaluate`] are required; override the other
-/// methods when the potential can do better than their defaults. An
+/// This trait is the extension point for energy backends. Implement
+/// [`Self::topology`] and [`Self::compute`], and [`Self::compute_energy`]
+/// when an energy alone is cheaper; do not override the entry points. An
 /// implementation must keep this contract:
 ///
 /// - [`Self::topology`] returns the snapshot the potential was prepared for,
-///   unchanged for the potential's whole life. [`Self::capabilities`] and
-///   [`Self::component_keys`] are fixed for its life as well.
-/// - Every evaluation method accepts every view whose topology shares that
-///   layout, including perceived snapshots, and returns
-///   [`EvaluationError::TopologyMismatch`] for any other view, including
-///   one of an independently equal topology.
-/// - State the potential cannot evaluate, such as an unsupported periodic
-///   cell, is rejected with an error rather than ignored.
-/// - Results are built with [`Evaluation::new`], [`Energy`] and
-///   [`Workspace::finish`], so they are finite and in canonical units;
-///   gradients are exact derivatives.
+///   unchanged for the potential's whole life. [`Self::component_keys`] is
+///   fixed for its life as well.
+/// - [`Self::compute`] and [`Self::compute_energy`] are called only with a
+///   view that shares that layout and has no periodic cell.
+/// - [`Self::compute`] starts its gradient with [`Workspace::begin`] or
+///   [`Workspace::begin_split`], writes it there in the canonical gradient
+///   unit, and returns the energy. On failure, the workspace's contents are
+///   unspecified.
+/// - Results never depend on what the workspace held before: it may be
+///   fresh, or have served another structure or another potential, even one
+///   of the same type. Scratch such as a neighbor list checks itself against
+///   the potential and the coordinates, or is rebuilt.
+/// - Energies are built with [`Energy`], so they are finite and in canonical
+///   units; gradients are exact derivatives.
 /// - Every returned [`Energy`] has exactly the components of
 ///   [`Self::component_keys`], in that order, or none when that list is
 ///   empty.
-/// - [`Self::evaluate`], [`Self::energy`], [`Self::evaluate_into`] and
-///   [`Self::evaluate_into_with`] agree: the same structure gives the same
-///   energy and gradient through each, on any executor.
-/// - Evaluation does not mutate the potential, which is `Send + Sync`.
-///
-/// [`Self::evaluate_into`] and [`Self::evaluate_into_with`] add these rules:
-///
-/// 1. On success, [`Workspace::gradient`] is exactly the gradient
-///    [`Self::evaluate`] would return, and the method returns the value of
-///    [`Workspace::finish`].
-/// 2. On failure, the workspace's contents are unspecified.
-/// 3. Results never depend on what the workspace held before: it may be
-///    fresh, or have served another structure or another potential, even
-///    one of the same type. Scratch such as a neighbor list checks itself
-///    against the potential and the coordinates, or is rebuilt.
-/// 4. A composite potential gives each part its own child workspace,
-///    [`Workspace::part`], never its own scratch, and passes its run on to
-///    each.
+/// - [`Self::compute`] and [`Self::compute_energy`] agree: the same structure
+///   gives the same energy through each, on any executor. The result does
+///   not depend on the [`Run`]: not on its executor, nor on how many threads
+///   that has.
+/// - A composite potential gives each part its own child workspace,
+///   [`Workspace::part`], never its own scratch, and passes its run on to
+///   each.
 ///
 /// ```
 /// use std::sync::Arc;
 ///
-/// use kekule::diagnostics::TopologyMismatch;
+/// use kekule::parallel::Run;
 /// use kekule::structure::StructureView;
 /// use kekule::topology::Topology;
-/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
-/// use kekule_potentials::{Energy, Evaluation, EvaluationError, Potential};
+/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
+/// use kekule_potentials::{Energy, EvaluationError, Potential, Workspace};
 ///
 /// /// `k |x|^2` summed over atoms.
 /// struct Well {
@@ -99,23 +92,21 @@ use crate::workspace::{check_gradient, count_mismatch, Workspace};
 ///         &self.topology
 ///     }
 ///
-///     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-///         if !self.topology.shares_layout(structure.topology()) {
-///             return Err(EvaluationError::TopologyMismatch(TopologyMismatch::Structure));
-///         }
+///     fn compute(
+///         &self,
+///         structure: StructureView<'_>,
+///         workspace: &mut Workspace,
+///         _run: Run<'_>,
+///     ) -> Result<Energy, EvaluationError> {
 ///         let points = structure.positions().values().into_value();
+///         let gradient = workspace.begin(points.len());
 ///         let mut energy = 0.0;
-///         let mut gradient = Vec::with_capacity(points.len());
-///         for p in points {
+///         for (p, g) in points.iter().zip(gradient) {
 ///             let r = *p - kekule::math::Point3::new(0.0, 0.0, 0.0);
 ///             energy += self.k * r.norm_squared();
-///             gradient.push(r * (2.0 * self.k));
+///             *g = r * (2.0 * self.k);
 ///         }
-///         Evaluation::new(
-///             structure,
-///             Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
-///             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-///         )
+///         Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
 ///     }
 /// }
 /// ```
@@ -124,26 +115,6 @@ pub trait Potential: Send + Sync {
     /// accepts any snapshot sharing its layout.
     fn topology(&self) -> &Topology;
 
-    /// Evaluates the energy and its Cartesian gradient.
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError>;
-
-    /// Evaluates only the energy.
-    ///
-    /// Implementations should override this when an energy-only path is
-    /// cheaper, and then report [`Capabilities::cheap_energy`]. The default
-    /// evaluates and discards the gradient. Some coordinates, such as an
-    /// exactly linear strained angle, have a defined energy but no defined
-    /// gradient; an energy-only override may accept them.
-    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        self.evaluate(structure).map(Evaluation::into_energy)
-    }
-
-    /// What this potential supports. The default supports nothing beyond the
-    /// required methods: [`Capabilities::new`].
-    fn capabilities(&self) -> Capabilities {
-        Capabilities::new()
-    }
-
     /// The keys of the components of every [`Energy`] this potential
     /// returns, in order. The default, an empty list, means the energy is
     /// not decomposed.
@@ -151,93 +122,163 @@ pub trait Potential: Send + Sync {
         &[]
     }
 
-    /// Evaluates the energy and writes the gradient into `workspace`, where
-    /// [`Workspace::gradient`] reads it.
+    /// Computes the energy and writes its gradient into `workspace`; see the
+    /// [contract](Potential#implementing-this-trait). Callers use
+    /// [`Self::evaluate_into_with`] or the other entry points, which check
+    /// the structure first.
     ///
-    /// Repeated calls with one workspace reuse its allocations. The default
-    /// calls [`Self::evaluate`] and copies its gradient; a potential with its
-    /// own buffers or scratch overrides it, keeping the rules of the trait
-    /// documentation.
+    /// The potential may spread its work over the run's executor, and poll
+    /// its cancellation within a long evaluation.
+    ///
+    /// # Errors
+    ///
+    /// [`EvaluationError::InvalidGeometry`] for singular coordinates, and
+    /// any other [`EvaluationError`] of the backend.
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError>;
+
+    /// Computes only the energy, for a structure the caller checked as for
+    /// [`Self::compute`].
+    ///
+    /// The default computes the gradient too and discards it. Override it
+    /// when an energy-only path is cheaper. Some coordinates, such as an
+    /// exactly linear strained angle, have a defined energy but no defined
+    /// gradient; an energy-only override may accept them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::compute`].
+    fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+        self.compute(structure, &mut Workspace::new(), Run::new())
+    }
+
+    /// Evaluates the energy and its Cartesian gradient.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate_into_with`], without cancellation.
+    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+        let mut workspace = Workspace::new();
+        let energy = self.evaluate_into(structure, &mut workspace)?;
+        Ok(Evaluation {
+            topology: structure.shared_topology(),
+            energy,
+            gradient: workspace.take_gradient(),
+        })
+    }
+
+    /// Evaluates only the energy, with [`Self::compute_energy`].
+    ///
+    /// # Errors
+    ///
+    /// As [`check_structure`], then as [`Self::compute_energy`].
+    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+        check_structure(self.topology(), structure)?;
+        self.compute_energy(structure)
+    }
+
+    /// Evaluates the energy and writes the gradient into `workspace`, where
+    /// [`Workspace::gradient`] reads it. Repeated calls with one workspace
+    /// reuse its allocations.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::evaluate_into_with`], without cancellation.
     fn evaluate_into(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
     ) -> Result<Energy, EvaluationError> {
-        let evaluation = self.evaluate(structure)?;
-        if evaluation.gradient.len() != structure.atom_count() {
-            return Err(count_mismatch(structure, evaluation.gradient.len()));
-        }
-        workspace
-            .begin(structure.atom_count())
-            .copy_from_slice(&evaluation.gradient);
-        workspace.finish(structure, evaluation.into_energy())
+        self.evaluate_into_with(structure, workspace, Run::new())
     }
 
     /// [`Self::evaluate_into`] under a [`Run`], which an optimizer passes on
     /// from its own.
     ///
-    /// The result does not depend on the run: not on its executor, nor on how
-    /// many threads that has. An evaluation reports no progress. The default
-    /// polls the run's cancellation once and calls [`Self::evaluate_into`] on
-    /// the calling thread; a potential that can spread its work overrides it.
+    /// The result does not depend on the run. An evaluation reports no
+    /// progress. The run's cancellation is polled before the potential
+    /// computes, and by a potential that polls it within.
     ///
     /// # Errors
     ///
-    /// As [`Self::evaluate_into`], and [`EvaluationError::Cancelled`] once
-    /// the run's cancellation is requested.
+    /// - As [`check_structure`].
+    /// - [`EvaluationError::Cancelled`] once the run's cancellation is
+    ///   requested.
+    /// - Any error of [`Self::compute`].
+    /// - [`EvaluationError::GradientCountMismatch`] or
+    ///   [`EvaluationError::NonFiniteGradient`] if the potential wrote no
+    ///   finite gradient of one vector per atom.
     fn evaluate_into_with(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
         run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
+        check_structure(self.topology(), structure)?;
         run.check()?;
-        self.evaluate_into(structure, workspace)
+        let energy = self.compute(structure, workspace, run)?;
+        check_gradient(structure, workspace.gradient().into_value())?;
+        Ok(energy)
     }
+}
+
+/// Checks what every [`Potential`] entry point checks before the potential
+/// computes: that `structure` shares the layout of `topology`, the
+/// potential's, and has no periodic cell, which no potential evaluates.
+///
+/// A potential's own diagnostic paths, such as one that evaluates each
+/// component apart, call it too.
+///
+/// # Errors
+///
+/// [`EvaluationError::TopologyMismatch`] for a view of another layout,
+/// including one of an independently equal topology, and
+/// [`EvaluationError::UnsupportedPeriodicCell`] for a view with a cell.
+pub fn check_structure(
+    topology: &Topology,
+    structure: StructureView<'_>,
+) -> Result<(), EvaluationError> {
+    if !topology.shares_layout(structure.topology()) {
+        return Err(EvaluationError::TopologyMismatch(
+            TopologyMismatch::Structure,
+        ));
+    }
+    if structure.cell().is_some() {
+        return Err(EvaluationError::UnsupportedPeriodicCell);
+    }
+    Ok(())
 }
 
 macro_rules! forward_potential {
     ($pointer:ident) => {
-        /// Forwards every method to the pointee.
+        /// Forwards the potential's own methods to the pointee.
         impl<P: Potential + ?Sized> Potential for $pointer<P> {
             fn topology(&self) -> &Topology {
                 (**self).topology()
-            }
-
-            fn evaluate(
-                &self,
-                structure: StructureView<'_>,
-            ) -> Result<Evaluation, EvaluationError> {
-                (**self).evaluate(structure)
-            }
-
-            fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-                (**self).energy(structure)
-            }
-
-            fn capabilities(&self) -> Capabilities {
-                (**self).capabilities()
             }
 
             fn component_keys(&self) -> &[ComponentKey] {
                 (**self).component_keys()
             }
 
-            fn evaluate_into(
-                &self,
-                structure: StructureView<'_>,
-                workspace: &mut Workspace,
-            ) -> Result<Energy, EvaluationError> {
-                (**self).evaluate_into(structure, workspace)
-            }
-
-            fn evaluate_into_with(
+            fn compute(
                 &self,
                 structure: StructureView<'_>,
                 workspace: &mut Workspace,
                 run: Run<'_>,
             ) -> Result<Energy, EvaluationError> {
-                (**self).evaluate_into_with(structure, workspace, run)
+                (**self).compute(structure, workspace, run)
+            }
+
+            fn compute_energy(
+                &self,
+                structure: StructureView<'_>,
+            ) -> Result<Energy, EvaluationError> {
+                (**self).compute_energy(structure)
             }
         }
     };
@@ -245,62 +286,6 @@ macro_rules! forward_potential {
 
 forward_potential!(Arc);
 forward_potential!(Box);
-
-/// What a [`Potential`] supports, beyond the evaluation every potential
-/// provides.
-///
-/// [`Capabilities::new`] supports nothing; each `with_*` setter adds one
-/// capability. More capabilities may be added; each starts unsupported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Capabilities {
-    periodic_cells: bool,
-    cheap_energy: bool,
-}
-
-impl Capabilities {
-    /// No capabilities.
-    pub const fn new() -> Self {
-        Self {
-            periodic_cells: false,
-            cheap_energy: false,
-        }
-    }
-
-    /// Sets whether the potential evaluates views with a periodic cell.
-    #[must_use]
-    pub const fn with_periodic_cells(mut self, periodic_cells: bool) -> Self {
-        self.periodic_cells = periodic_cells;
-        self
-    }
-
-    /// Sets whether [`Potential::energy`] is cheaper than
-    /// [`Potential::evaluate`].
-    #[must_use]
-    pub const fn with_cheap_energy(mut self, cheap_energy: bool) -> Self {
-        self.cheap_energy = cheap_energy;
-        self
-    }
-
-    /// Whether the potential evaluates views with a periodic cell. Without
-    /// this capability, such a view fails with
-    /// [`EvaluationError::UnsupportedPeriodicCell`].
-    pub const fn periodic_cells(&self) -> bool {
-        self.periodic_cells
-    }
-
-    /// Whether [`Potential::energy`] is cheaper than [`Potential::evaluate`],
-    /// so that an optimizer can probe energies alone.
-    pub const fn cheap_energy(&self) -> bool {
-        self.cheap_energy
-    }
-}
-
-impl Default for Capabilities {
-    /// No capabilities, as [`Capabilities::new`].
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// One component of an [`Energy`]: a key and its energy.
 #[derive(Debug, Clone, PartialEq)]
@@ -430,18 +415,10 @@ impl PartialEq for Evaluation {
 }
 
 impl Evaluation {
-    /// Validates a backend's result for `structure`, which it binds by snapshot.
+    /// Validates a result for `structure`, which it binds by snapshot.
     ///
     /// `gradient` holds one vector per topology atom in dense order.
-    ///
-    /// # Errors
-    ///
-    /// - [`EvaluationError::Unit`] if `gradient` is not an energy per length.
-    /// - [`EvaluationError::GradientCountMismatch`] if it does not have one
-    ///   vector per atom of `structure`.
-    /// - [`EvaluationError::NonFiniteGradient`] naming the first atom whose
-    ///   gradient is not finite.
-    pub fn new(
+    pub(crate) fn new(
         structure: StructureView<'_>,
         energy: Energy,
         gradient: Quantity<Vec<Vector3>>,
@@ -545,7 +522,7 @@ pub enum EvaluationError {
     /// The evaluated view ([`TopologyMismatch::Structure`]) does not share the
     /// potential's topology layout.
     TopologyMismatch(TopologyMismatch),
-    /// The potential has no evaluation policy for periodic cells.
+    /// The evaluated view has a periodic cell, which no potential evaluates.
     UnsupportedPeriodicCell,
     /// The coordinates are singular for a required term.
     InvalidGeometry {

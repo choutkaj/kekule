@@ -354,7 +354,7 @@ id = "small-uff-implicit-hydrogens"
 task = "small.uff"
 match = ["error|uff:implicit-hydrogens|ok→uff:implicit-hydrogens"]
 verdict = "intended-policy"
-reason = "kekule-uff rejects atoms with implicit hydrogens, which the force field would silently leave out; RDKit types such an atom by its total hydrogen count but places no hydrogen. The NH2 component leaves one hydrogen of its nitrogen implicit."
+reason = "kekule-mm's UFF rejects atoms with implicit hydrogens, which the force field would silently leave out; RDKit types such an atom by its total hydrogen count but places no hydrogen. The NH2 component leaves one hydrogen of its nitrogen implicit."
 examples = ["ccd:NH2"]
 max_cases = { curated = 1, full = 1 }
 

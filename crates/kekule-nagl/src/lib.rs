@@ -33,12 +33,13 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 //!
 //! [`NaglModel`] implements [`kekule::charges::ChargeModel`], so
 //! [`kekule::charges::assign`] charges each molecule definition of a
-//! topology once and checks the result. `kekule-openff` uses the same model
-//! for SMIRNOFF parameterization, after a force field's library charges.
+//! topology once and checks the result. `kekule-mm`'s OpenFF
+//! parameterization takes it, as it takes any charge model, after a force
+//! field's library charges.
 //!
 //! Charging consumes explicit-hydrogen molecules. It prepares private copies
-//! as OpenFF NAGL does, with [`prepare_molecule`], and never changes the
-//! input. There is no molecule size limit: work grows linearly with the
+//! as OpenFF NAGL does, with [`kekule::perception::prepare`], and never
+//! changes the input. There is no molecule size limit: work grows linearly with the
 //! molecule, and bounded searches only stop pathological patterns. Every
 //! failure is a [`NaglError`] with a stable [`NaglErrorKind`]. See
 //! `CONTRACT.md` for the supported models, lookup and normalization
@@ -58,13 +59,11 @@ mod features;
 mod identity;
 mod model;
 mod network;
-mod preparation;
 mod search;
 
 pub use charge_model::NaglOrigin;
 pub use error::{NaglError, NaglErrorKind};
 pub use model::{ModelIdentity, NaglCharges, NaglModel, NaglSource};
-pub use preparation::prepare_molecule;
 
 pub(crate) use error::{NaglError as Error, NaglErrorKind as ErrorKind, Result};
 

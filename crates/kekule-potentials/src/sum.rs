@@ -3,16 +3,12 @@
 use std::fmt;
 use std::sync::Arc;
 
-use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::Topology;
-use kekule::units::{Quantity, CANONICAL_GRADIENT_UNIT};
 
 use crate::key::{ComponentKey, KeyError};
-use crate::potential::{
-    Capabilities, Energy, EnergyComponent, Evaluation, EvaluationError, Potential,
-};
+use crate::potential::{Energy, EnergyComponent, EvaluationError, Potential};
 use crate::workspace::Workspace;
 
 /// The sum of several potentials of one topology layout, itself a
@@ -36,9 +32,6 @@ use crate::workspace::Workspace;
 /// [`Potential::evaluate_into_with`] passes its run on to each part. The
 /// first part that fails fails the sum with its error.
 ///
-/// The sum supports periodic cells only when every part does, and reports a
-/// cheap energy when any part does.
-///
 /// Every part covers the whole topology. A model of only some of its atoms,
 /// such as an embedded region, is a part once it is wrapped as a potential
 /// of the whole topology.
@@ -51,9 +44,10 @@ use crate::workspace::Workspace;
 /// use std::sync::Arc;
 ///
 /// use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
+/// use kekule::parallel::Run;
 /// use kekule::topology::Topology;
-/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
-/// use kekule_potentials::{ComponentKey, Energy, Evaluation, EvaluationError, Potential, Sum};
+/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
+/// use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
 ///
 /// /// `1/2 |x|^2` kJ/mol per atom, with `x` in nm.
 /// struct Tether(Arc<Topology>);
@@ -63,15 +57,18 @@ use crate::workspace::Workspace;
 ///         &self.0
 ///     }
 ///
-///     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+///     fn compute(
+///         &self,
+///         structure: StructureView<'_>,
+///         workspace: &mut Workspace,
+///         _run: Run<'_>,
+///     ) -> Result<Energy, EvaluationError> {
 ///         let points = structure.positions().values().into_value();
 ///         let energy = points.iter().map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z)).sum();
-///         let gradient = points.iter().map(|p| Vector3::new(p.x, p.y, p.z)).collect();
-///         Evaluation::new(
-///             structure,
-///             Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
-///             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-///         )
+///         for (g, p) in workspace.begin(points.len()).iter_mut().zip(points) {
+///             *g = Vector3::new(p.x, p.y, p.z);
+///         }
+///         Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
 ///     }
 /// }
 ///
@@ -83,13 +80,14 @@ use crate::workspace::Workspace;
 ///         &self.0
 ///     }
 ///
-///     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-///         let gradient = vec![Vector3::zero(); structure.atom_count()];
-///         Evaluation::new(
-///             structure,
-///             Energy::new(Quantity::new(1.0, CANONICAL_ENERGY_UNIT))?,
-///             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-///         )
+///     fn compute(
+///         &self,
+///         structure: StructureView<'_>,
+///         workspace: &mut Workspace,
+///         _run: Run<'_>,
+///     ) -> Result<Energy, EvaluationError> {
+///         workspace.begin(structure.atom_count());
+///         Energy::new(Quantity::new(1.0, CANONICAL_ENERGY_UNIT))
 ///     }
 /// }
 ///
@@ -116,7 +114,6 @@ pub struct Sum {
     topology: Arc<Topology>,
     parts: Vec<Part>,
     keys: Vec<ComponentKey>,
-    capabilities: Capabilities,
 }
 
 #[derive(Clone)]
@@ -149,16 +146,6 @@ impl Sum {
         self.parts
             .iter()
             .map(|part| (&part.label, &*part.potential as &dyn Potential))
-    }
-
-    fn check_topology(&self, structure: StructureView<'_>) -> Result<(), EvaluationError> {
-        if self.topology.shares_layout(structure.topology()) {
-            Ok(())
-        } else {
-            Err(EvaluationError::TopologyMismatch(
-                TopologyMismatch::Structure,
-            ))
-        }
     }
 
     /// Appends the components of `part`'s `energy` under the sum's keys.
@@ -213,7 +200,6 @@ impl fmt::Debug for Sum {
                     .collect::<Vec<_>>(),
             )
             .field("component_keys", &self.keys)
-            .field("capabilities", &self.capabilities)
             .finish_non_exhaustive()
     }
 }
@@ -223,72 +209,40 @@ impl Potential for Sum {
         &self.topology
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        let mut workspace = Workspace::new();
-        let energy = self.evaluate_into(structure, &mut workspace)?;
-        Evaluation::new(
-            structure,
-            energy,
-            Quantity::new(workspace.take_gradient(), CANONICAL_GRADIENT_UNIT),
-        )
+    fn component_keys(&self) -> &[ComponentKey] {
+        &self.keys
+    }
+
+    /// Evaluates the parts one after another, each under `run`, through
+    /// [`Potential::evaluate_into_with`].
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
+        let mut components = Vec::with_capacity(self.keys.len());
+        let split = workspace.begin_split::<()>(structure.atom_count());
+        let mut parts = split.parts;
+        for (index, part) in self.parts.iter().enumerate() {
+            let child = parts.part(index);
+            let energy = part.potential.evaluate_into_with(structure, child, run)?;
+            self.collect(part, &energy, &mut components)?;
+            for (total, g) in split.gradient.iter_mut().zip(child.gradient().into_value()) {
+                *total += *g;
+            }
+        }
+        Energy::from_components(components)
     }
 
     /// Asks each part for its energy alone, with [`Potential::energy`].
-    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        self.check_topology(structure)?;
+    fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
         let mut components = Vec::with_capacity(self.keys.len());
         for part in &self.parts {
             let energy = part.potential.energy(structure)?;
             self.collect(part, &energy, &mut components)?;
         }
         Energy::from_components(components)
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        self.capabilities
-    }
-
-    fn component_keys(&self) -> &[ComponentKey] {
-        &self.keys
-    }
-
-    fn evaluate_into(
-        &self,
-        structure: StructureView<'_>,
-        workspace: &mut Workspace,
-    ) -> Result<Energy, EvaluationError> {
-        self.evaluate_into_with(structure, workspace, Run::new())
-    }
-
-    /// Evaluates the parts one after another, each under `run`.
-    fn evaluate_into_with(
-        &self,
-        structure: StructureView<'_>,
-        workspace: &mut Workspace,
-        run: Run<'_>,
-    ) -> Result<Energy, EvaluationError> {
-        self.check_topology(structure)?;
-        let atom_count = structure.atom_count();
-        let mut components = Vec::with_capacity(self.keys.len());
-        let mut split = workspace.begin_split::<()>(atom_count);
-        for (index, part) in self.parts.iter().enumerate() {
-            let child = split.parts.part(index);
-            let energy = part.potential.evaluate_into_with(structure, child, run)?;
-            self.collect(part, &energy, &mut components)?;
-            let gradient = child.gradient().into_value();
-            if gradient.len() != atom_count {
-                return Err(EvaluationError::GradientCountMismatch(LengthMismatch::new(
-                    Countable::Gradient,
-                    atom_count,
-                    gradient.len(),
-                )));
-            }
-            for (total, g) in split.gradient.iter_mut().zip(gradient) {
-                *total += *g;
-            }
-        }
-        let energy = Energy::from_components(components)?;
-        workspace.finish(structure, energy)
     }
 }
 
@@ -352,9 +306,6 @@ impl SumBuilder {
         }
         let mut parts: Vec<Part> = Vec::with_capacity(self.parts.len());
         let mut keys: Vec<ComponentKey> = Vec::new();
-        let mut capabilities = Capabilities::new()
-            .with_periodic_cells(true)
-            .with_cheap_energy(false);
         for (label, potential) in self.parts {
             if parts.iter().any(|part| part.label == label) {
                 return Err(SumError::DuplicateLabel(label));
@@ -386,10 +337,6 @@ impl SumBuilder {
             {
                 return Err(SumError::DuplicateComponent { key, part: label });
             }
-            let own = potential.capabilities();
-            capabilities = capabilities
-                .with_periodic_cells(capabilities.periodic_cells() && own.periodic_cells())
-                .with_cheap_energy(capabilities.cheap_energy() || own.cheap_energy());
             parts.push(Part {
                 label,
                 potential,
@@ -401,7 +348,6 @@ impl SumBuilder {
             topology: self.topology,
             parts,
             keys,
-            capabilities,
         })
     }
 }

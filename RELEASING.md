@@ -23,8 +23,8 @@ next release; then only check the sites below.
 
 | Site | What changes |
 | --- | --- |
-| `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-nagl`, `kekule-openff`, `kekule-uff`, `kekule-alpb` and the unpublished benchmark observer |
-| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-nagl` and `kekule-uff`, kept equal to the workspace version |
+| `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-nagl`, `kekule-solvation` and the unpublished benchmark observer |
+| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm` and `kekule-nagl`, kept equal to the workspace version |
 | `crates/kekule-openff-ash/Cargo.toml` `version` | Only when the Ash model data changes |
 | `Cargo.toml` `[workspace.dependencies] kekule-openff-ash` | Only when a new Ash version is released |
 | `Cargo.lock` and `fuzz/Cargo.lock` | Regenerated: `cargo update -w` and `cargo update --manifest-path fuzz/Cargo.toml -p kekule` |
@@ -103,29 +103,30 @@ requirement, is visible on crates.io:
    still names `kekule_openff::NaglModel::ash()`; the loader is now
    `kekule_nagl::NaglModel::ash()`, which its next data release documents.
 2. `kekule-potentials`, which depends only on `kekule`.
-3. `kekule-mm`, which depends on `kekule` and `kekule-potentials`.
-4. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.
-5. `kekule-uff` and `kekule-openff`, which depend on `kekule-mm`, and for
-   `kekule-openff` on `kekule-nagl`, and dev-depend on `kekule-potentials`.
-6. `kekule-alpb`, which depends on `kekule-potentials`, and dev-depends on
-   `kekule-mm`, `kekule-nagl` and `kekule-openff`.
+3. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.
+4. `kekule-mm`, which depends on `kekule` and `kekule-potentials`, and
+   dev-depends on `kekule-nagl`.
+5. `kekule-solvation`, which depends on `kekule-potentials`, and dev-depends
+   on `kekule-mm` and `kekule-nagl`.
 
 ```bash
 cargo publish -p kekule --locked
 cargo publish -p kekule-potentials --locked
-cargo publish -p kekule-mm --locked
 cargo publish -p kekule-nagl --locked
-cargo publish -p kekule-uff --locked
-cargo publish -p kekule-openff --locked
-cargo publish -p kekule-alpb --locked
+cargo publish -p kekule-mm --locked
+cargo publish -p kekule-solvation --locked
 ```
+
+`kekule-uff`, `kekule-openff` and `kekule-alpb` are no longer published: UFF
+and OpenFF are modules of `kekule-mm`, and ALPB is `kekule-solvation`. Their
+last releases stay on crates.io; deprecate them there rather than yanking.
 
 If a publish fails partway, fix the cause in a new patch version; a published
 version cannot be replaced, only yanked.
 
 After a crate's first release, remove it from the semver job's `exclude` in
-`.github/workflows/ci.yml` (currently `kekule-uff`, `kekule-mm`,
-`kekule-nagl` and `kekule-alpb`).
+`.github/workflows/ci.yml` (currently `kekule-mm`,
+`kekule-nagl` and `kekule-solvation`).
 
 ## 7. Tag and announce
 

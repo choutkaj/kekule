@@ -14,9 +14,9 @@ use kekule::parallel::{Executor, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{
-    Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, ELEMENTARY_CHARGE,
-    KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_NANOMETER, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER,
-    NANOMETER, PER_NANOMETER, RADIAN,
+    Quantity, CANONICAL_ENERGY_UNIT, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
+    KILOJOULE_PER_MOLE_PER_NANOMETER, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER,
+    PER_NANOMETER, RADIAN,
 };
 use kekule_mm::{
     CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemError,
@@ -414,7 +414,12 @@ impl Potential for Plain {
         &KEYS
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         let bonded = self.bonded.evaluate(structure)?;
         let mut gradient = bonded.gradient().into_value().to_vec();
         let x = structure.positions().values().into_value();
@@ -498,11 +503,8 @@ impl Potential for Plain {
         let components = keys
             .zip(energies)
             .map(|(key, e)| EnergyComponent::new(key, e));
-        Evaluation::new(
-            structure,
-            Energy::from_components(components)?,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-        )
+        workspace.begin(gradient.len()).copy_from_slice(&gradient);
+        Energy::from_components(components)
     }
 }
 

@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use kekule::diagnostics::ErrorChain;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, Topology, TopologyBuilder};
 use kekule::units::{Quantity, NANOMETER};
@@ -52,8 +53,8 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     )
     .map_err(|e| Failure::new("topology", e))?;
 
-    let parameters = kekule_uff::parameterize(structure.as_structure_view())
-        .map_err(|e| Failure::new("uff", e))?;
+    let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())
+        .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
     for (atom, kind) in topology.atom_ids().iter().zip(parameters.atom_types()) {
         facts.push(json!([
             "atom",
@@ -82,11 +83,11 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
 
     let system = parameters
         .to_mm_system()
-        .map_err(|e| Failure::new("uff", e))?;
+        .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
     let potential = MmPotential::new(system);
     let evaluation =
         kekule_potentials::Potential::evaluate(&potential, structure.as_structure_view())
-            .map_err(|e| Failure::new("uff", e))?;
+            .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
     let energy = evaluation.energy();
     // Summed by component: a total dominated by a huge van der Waals energy
     // would leave no precision for the bonded energy in a difference.

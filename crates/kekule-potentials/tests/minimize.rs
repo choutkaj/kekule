@@ -12,13 +12,13 @@ use kekule::parallel::{Progress, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT,
-    KILOJOULE_PER_MOLE_PER_NANOMETER, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER,
+    Quantity, ANGSTROM, CANONICAL_ENERGY_UNIT, KILOJOULE_PER_MOLE_PER_NANOMETER,
+    KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER,
 };
 use kekule_potentials::{
-    minimize, minimize_scoped, minimize_scoped_with, minimize_with, Energy, Evaluation,
-    EvaluationError, MinimizationError, MinimizationScope, MinimizationStatus, MinimizeOption,
-    MinimizeOptions, Potential, RestraintProblem, SingularGeometry, TermKey, Workspace,
+    minimize, minimize_with, Energy, EvaluationError, MinimizationError, MinimizationScope,
+    MinimizationStatus, MinimizeOption, MinimizeOptions, Potential, RestraintProblem,
+    SingularGeometry, TermKey, Workspace,
 };
 
 /// `sum_i sum_axis k_axis * scale * (x - center_i)^2`, optionally singular
@@ -50,12 +50,12 @@ impl Potential for Bowl {
         &self.topology
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        if !self.topology.shares_layout(structure.topology()) {
-            return Err(EvaluationError::TopologyMismatch(
-                TopologyMismatch::Structure,
-            ));
-        }
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         let x = structure.positions().values().into_value();
         let mut energy = 0.0;
         let mut gradient = Vec::with_capacity(x.len());
@@ -79,11 +79,8 @@ impl Potential for Bowl {
         if self.flat_energy {
             energy = 1.0;
         }
-        Evaluation::new(
-            structure,
-            Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-        )
+        workspace.begin(x.len()).copy_from_slice(&gradient);
+        Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
     }
 }
 
@@ -173,11 +170,11 @@ fn every_accepted_step_is_observed_and_observers_can_stop() {
     );
 }
 
-/// Counts the calls of each evaluation method of a [`Bowl`].
+/// Counts the calls of each method of a [`Bowl`].
 struct Counted {
     bowl: Bowl,
-    evaluate: AtomicUsize,
-    evaluate_into: AtomicUsize,
+    compute: AtomicUsize,
+    compute_energy: AtomicUsize,
 }
 
 impl Potential for Counted {
@@ -185,22 +182,19 @@ impl Potential for Counted {
         self.bowl.topology()
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        self.evaluate.fetch_add(1, Ordering::Relaxed);
-        self.bowl.evaluate(structure)
-    }
-
-    fn evaluate_into(
+    fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
+        run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        self.evaluate_into.fetch_add(1, Ordering::Relaxed);
-        let evaluation = self.bowl.evaluate(structure)?;
-        workspace
-            .begin(structure.atom_count())
-            .copy_from_slice(evaluation.gradient().into_value());
-        workspace.finish(structure, evaluation.into_energy())
+        self.compute.fetch_add(1, Ordering::Relaxed);
+        self.bowl.compute(structure, workspace, run)
+    }
+
+    fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+        self.compute_energy.fetch_add(1, Ordering::Relaxed);
+        self.bowl.compute_energy(structure)
     }
 }
 
@@ -209,13 +203,13 @@ fn every_evaluation_goes_through_one_workspace() {
     let structure = start();
     let counted = Counted {
         bowl: Bowl::new(&structure, centers()),
-        evaluate: AtomicUsize::new(0),
-        evaluate_into: AtomicUsize::new(0),
+        compute: AtomicUsize::new(0),
+        compute_energy: AtomicUsize::new(0),
     };
     let result = minimize(&counted, structure.as_structure_view(), &tight(1e-6)).unwrap();
-    assert_eq!(counted.evaluate.load(Ordering::Relaxed), 0);
+    assert_eq!(counted.compute_energy.load(Ordering::Relaxed), 0);
     assert_eq!(
-        counted.evaluate_into.load(Ordering::Relaxed),
+        counted.compute.load(Ordering::Relaxed),
         result.evaluations()
     );
     // The same path as the bowl's own `evaluate`, so the same result.
@@ -390,26 +384,22 @@ impl Potential for Chain {
         &self.topology
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        if !self.topology.shares_layout(structure.topology()) {
-            return Err(EvaluationError::TopologyMismatch(
-                TopologyMismatch::Structure,
-            ));
-        }
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         let x = structure.positions().values().into_value();
         let mut energy = 0.0;
-        let mut gradient = vec![Vector3::zero(); x.len()];
+        let gradient = workspace.begin(x.len());
         for i in 1..x.len() {
             let d = x[i] - x[i - 1] - self.offset;
             energy += d.norm_squared();
             gradient[i] += 2.0 * d;
             gradient[i - 1] -= 2.0 * d;
         }
-        Evaluation::new(
-            structure,
-            Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-        )
+        Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
     }
 }
 
@@ -433,8 +423,12 @@ fn fixed_atoms_keep_their_bits_and_pull_on_the_moving_atoms() {
         offset: Vector3::new(0.1, 0.0, 0.0),
     };
     let scope = moving(&structure, &[1]);
-    let result =
-        minimize_scoped(&chain, structure.as_structure_view(), &scope, &tight(1e-8)).unwrap();
+    let result = minimize(
+        &chain,
+        structure.as_structure_view(),
+        &tight(1e-8).with_scope(scope.clone()),
+    )
+    .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     let input = structure.positions().values().into_value();
     let output = result.positions().values().into_value();
@@ -451,11 +445,10 @@ fn fixed_atoms_keep_their_bits_and_pull_on_the_moving_atoms() {
     assert_eq!(result.restraint_energy().into_value(), 0.0);
     // Moving every atom reaches the unconstrained minimum instead.
     let free = minimize(&chain, structure.as_structure_view(), &tight(1e-8)).unwrap();
-    let all = minimize_scoped(
+    let all = minimize(
         &chain,
         structure.as_structure_view(),
-        &MinimizationScope::all(structure.shared_topology()),
-        &tight(1e-8),
+        &tight(1e-8).with_scope(MinimizationScope::all(structure.shared_topology())),
     )
     .unwrap();
     assert_eq!(free, all);
@@ -471,8 +464,12 @@ fn moving_atoms_converge_in_an_ill_conditioned_bowl_with_others_fixed() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
     let scope = moving(&structure, &[0, 2]);
-    let result =
-        minimize_scoped(&bowl, structure.as_structure_view(), &scope, &tight(1e-6)).unwrap();
+    let result = minimize(
+        &bowl,
+        structure.as_structure_view(),
+        &tight(1e-6).with_scope(scope.clone()),
+    )
+    .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     let output = result.positions().values().into_value();
     assert_eq!(output[1], structure.positions().values().into_value()[1]);
@@ -498,8 +495,12 @@ fn a_restraint_holds_an_atom_near_its_reference() {
                 Quantity::new(k, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
             )
             .unwrap();
-        let result =
-            minimize_scoped(&bowl, structure.as_structure_view(), &scope, &tight(1e-6)).unwrap();
+        let result = minimize(
+            &bowl,
+            structure.as_structure_view(),
+            &tight(1e-6).with_scope(scope.clone()),
+        )
+        .unwrap();
         assert_eq!(result.status(), MinimizationStatus::Converged);
         let o = Point3::origin();
         let expected = o + (2.0 * (centers()[2] - o) + k * (reference - o)) / (2.0 + k);
@@ -522,8 +523,12 @@ fn a_restraint_holds_an_atom_near_its_reference() {
             Quantity::new(1.0e7, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
         )
         .unwrap();
-    let result =
-        minimize_scoped(&bowl, structure.as_structure_view(), &stiff, &tight(1e-4)).unwrap();
+    let result = minimize(
+        &bowl,
+        structure.as_structure_view(),
+        &tight(1e-4).with_scope(stiff.clone()),
+    )
+    .unwrap();
     let position = result.positions().values().into_value()[2];
     assert!((position - Point3::new(0.1, 0.1, 0.1)).norm() < 1e-5);
     // A restraint on a fixed atom adds a constant energy and no force.
@@ -534,8 +539,12 @@ fn a_restraint_holds_an_atom_near_its_reference() {
             Quantity::new(2.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
         )
         .unwrap();
-    let result =
-        minimize_scoped(&bowl, structure.as_structure_view(), &fixed, &tight(1e-6)).unwrap();
+    let result = minimize(
+        &bowl,
+        structure.as_structure_view(),
+        &tight(1e-6).with_scope(fixed.clone()),
+    )
+    .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     let start = structure.positions().values().into_value()[2];
     assert_eq!(result.positions().values().into_value()[2], start);
@@ -556,11 +565,10 @@ fn scoped_observers_see_restraint_energies_and_can_stop() {
         )
         .unwrap();
     let mut seen = Vec::new();
-    let result = minimize_scoped_with(
+    let result = minimize_with(
         &bowl,
         structure.as_structure_view(),
-        &scope,
-        &tight(1e-6),
+        &tight(1e-6).with_scope(scope),
         |step| {
             seen.push((step.restraint_energy().into_value(), step.max_gradient()));
             assert_eq!(
@@ -589,8 +597,12 @@ fn an_empty_scope_converges_without_moving() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
     let scope = MinimizationScope::moving(AtomSelection::empty(structure.shared_topology()));
-    let result =
-        minimize_scoped(&bowl, structure.as_structure_view(), &scope, &tight(1e-6)).unwrap();
+    let result = minimize(
+        &bowl,
+        structure.as_structure_view(),
+        &tight(1e-6).with_scope(scope.clone()),
+    )
+    .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     assert_eq!(result.iterations(), 0);
     assert_eq!(result.evaluations(), 1);
@@ -605,7 +617,12 @@ fn invalid_scopes_and_restraints_are_rejected() {
     let other = self::structure(&centers());
     let foreign = MinimizationScope::all(other.shared_topology());
     assert_eq!(
-        minimize_scoped(&bowl, structure.as_structure_view(), &foreign, &tight(1e-6)).unwrap_err(),
+        minimize(
+            &bowl,
+            structure.as_structure_view(),
+            &tight(1e-6).with_scope(foreign.clone())
+        )
+        .unwrap_err(),
         MinimizationError::TopologyMismatch(TopologyMismatch::Selection)
     );
 
@@ -666,7 +683,12 @@ fn invalid_scopes_and_restraints_are_rejected() {
     assert_eq!(zero.position_restraints()[0].force_constant(), k(0.0));
     assert_eq!(zero.position_restraints()[0].atom(), atom);
     assert_eq!(
-        minimize_scoped(&bowl, structure.as_structure_view(), &zero, &tight(1e-6)).unwrap(),
+        minimize(
+            &bowl,
+            structure.as_structure_view(),
+            &tight(1e-6).with_scope(zero.clone())
+        )
+        .unwrap(),
         minimize(&bowl, structure.as_structure_view(), &tight(1e-6)).unwrap()
     );
 }
@@ -684,11 +706,7 @@ impl Potential for Observed {
         self.bowl.topology()
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        self.bowl.evaluate(structure)
-    }
-
-    fn evaluate_into_with(
+    fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
@@ -701,7 +719,7 @@ impl Potential for Observed {
             let cancellation = Cancellation::new(|| true);
             return Err(cancellation.check().unwrap_err().into());
         }
-        self.bowl.evaluate_into(structure, workspace)
+        self.bowl.compute(structure, workspace, run)
     }
 }
 

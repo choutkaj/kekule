@@ -1,16 +1,16 @@
-//! Workspaces, `evaluate_into`, capabilities, and pointer forwarding.
+//! Workspaces, `evaluate_into`, the checked entry points, and pointer
+//! forwarding.
 
 use std::error::Error;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use kekule::diagnostics::Cancellation;
+use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::Vector3;
 use kekule::parallel::Run;
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
+use kekule::units::Quantity;
 use kekule_potentials::{
-    Capabilities, ComponentKey, Energy, EvaluationError, MinimizationError, Potential, Sum,
-    Workspace,
+    check_structure, ComponentKey, EvaluationError, MinimizationError, Potential, Sum, Workspace,
 };
 
 use crate::support::{
@@ -19,7 +19,7 @@ use crate::support::{
 };
 
 #[test]
-fn the_default_evaluate_into_matches_evaluate() {
+fn evaluate_into_matches_evaluate() {
     let structure = start();
     let mut workspace = Workspace::new();
     assert!(workspace.gradient().into_value().is_empty());
@@ -36,7 +36,7 @@ fn the_default_evaluate_into_matches_evaluate() {
 }
 
 #[test]
-fn overrides_match_evaluate() {
+fn a_cached_evaluation_matches_evaluate() {
     let structure = start();
     let mut workspace = Workspace::new();
     let cached = Cached(Quadratic::new(&structure, 2.0));
@@ -100,46 +100,57 @@ fn scratch_and_parts_are_created_on_demand() {
 }
 
 #[test]
-fn begin_zeroes_and_finish_checks_the_gradient() {
-    let structure = start();
-    let view = structure.as_structure_view();
-    let energy = Energy::new(Quantity::new(1.0, CANONICAL_ENERGY_UNIT)).unwrap();
+fn begin_zeroes_the_gradient() {
     let mut workspace = Workspace::new();
     workspace.begin(3).fill(Vector3::new(1.0, 2.0, 3.0));
     assert_eq!(workspace.begin(3), [Vector3::zero(); 3]);
-    assert_eq!(workspace.finish(view, energy.clone()), Ok(energy.clone()));
-    workspace.begin(2);
-    assert!(matches!(
-        workspace.finish(view, energy.clone()),
-        Err(EvaluationError::GradientCountMismatch(_))
-    ));
-    workspace.begin(3)[1] = Vector3::new(f64::NAN, 0.0, 0.0);
-    assert_eq!(
-        workspace.finish(view, energy),
-        Err(EvaluationError::NonFiniteGradient {
-            atom: structure.topology().atom_ids()[1]
-        })
-    );
     workspace.begin(3)[2] = Vector3::new(0.0, 3.0, 4.0);
     assert_eq!(workspace.max_gradient_norm().into_value(), 5.0);
 }
 
 #[test]
-fn capabilities_start_empty_and_backends_declare_theirs() {
-    let empty = Capabilities::new();
-    assert!(!empty.periodic_cells() && !empty.cheap_energy());
-    assert_eq!(Capabilities::default(), empty);
-    let both = empty.with_periodic_cells(true).with_cheap_energy(true);
-    assert!(both.periodic_cells() && both.cheap_energy());
+fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
+    let structure = start();
+    let calls = Arc::new(Calls::default());
+    let probe = Probe {
+        inner: Split::new(&structure),
+        calls: Arc::clone(&calls),
+    };
+    // An independently equal topology does not share the layout.
+    let other = crate::support::structure_of(
+        kekule::smiles::to_topology("CCO").unwrap(),
+        &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
+    );
+    let view = other.as_structure_view();
+    let mismatch = EvaluationError::TopologyMismatch(TopologyMismatch::Structure);
+    assert_eq!(probe.evaluate(view).unwrap_err(), mismatch);
+    assert_eq!(probe.energy(view).unwrap_err(), mismatch);
     assert_eq!(
-        both.with_periodic_cells(false).with_cheap_energy(false),
-        empty
+        probe
+            .evaluate_into(view, &mut Workspace::new())
+            .unwrap_err(),
+        mismatch
+    );
+    assert_eq!(
+        check_structure(probe.topology(), view).unwrap_err(),
+        mismatch
     );
 
-    let structure = start();
-    let bowl = Quadratic::new(&structure, 1.0);
-    assert_eq!(bowl.capabilities(), empty);
-    assert!(bowl.component_keys().is_empty());
+    let mut boxed = structure.clone();
+    let edges = Quantity::new(Vector3::new(3.0, 3.0, 3.0), kekule::units::NANOMETER);
+    let cell = kekule::math::PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
+    boxed.geometry_mut().set_cell(Some(cell));
+    let view = boxed.as_structure_view();
+    assert_eq!(
+        probe.evaluate(view).unwrap_err(),
+        EvaluationError::UnsupportedPeriodicCell
+    );
+    assert_eq!(
+        probe.energy(view).unwrap_err(),
+        EvaluationError::UnsupportedPeriodicCell
+    );
+    assert_eq!(calls.compute.load(Ordering::Relaxed), 0);
+    assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 0);
 }
 
 #[test]
@@ -162,7 +173,6 @@ fn arc_and_box_forward_every_method() {
             pointer.component_keys(),
             [ComponentKey::new("test.a").unwrap(), key("test.b")]
         );
-        assert!(pointer.capabilities().cheap_energy());
         assert!(pointer.topology().shares_layout(structure.topology()));
         pointer.energy(view).unwrap();
         pointer.evaluate_into(view, &mut Workspace::new()).unwrap();
@@ -172,11 +182,9 @@ fn arc_and_box_forward_every_method() {
             .evaluate_into_with(view, &mut Workspace::new(), run)
             .unwrap();
     }
-    assert_eq!(calls.energy.load(Ordering::Relaxed), 4);
-    // `evaluate_into_with` of the probe calls its `evaluate_into`.
-    assert_eq!(calls.evaluate_into.load(Ordering::Relaxed), 8);
-    assert_eq!(calls.evaluate.load(Ordering::Relaxed), 4);
-    assert_eq!(*calls.threads.lock().unwrap(), [5; 4]);
+    assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 4);
+    assert_eq!(calls.compute.load(Ordering::Relaxed), 12);
+    assert_eq!(*calls.threads.lock().unwrap(), [1, 1, 5].repeat(4));
 }
 
 #[test]
@@ -241,7 +249,7 @@ fn a_split_workspace_lends_scratch_gradient_and_parts_at_once() {
     assert!(workspace.scratch::<Vec<Vector3>>().is_empty());
 }
 
-/// Returns an evaluation of `other`, a structure with more atoms.
+/// Writes the gradient of `other`, a structure with more atoms.
 struct WrongCount {
     topology: Arc<kekule::topology::Topology>,
     other: kekule::structure::Structure,
@@ -252,16 +260,18 @@ impl Potential for WrongCount {
         &self.topology
     }
 
-    fn evaluate(
+    fn compute(
         &self,
         _: kekule::structure::StructureView<'_>,
-    ) -> Result<kekule_potentials::Evaluation, EvaluationError> {
-        Quadratic::new(&self.other, 1.0).evaluate(self.other.as_structure_view())
+        workspace: &mut Workspace,
+        run: Run<'_>,
+    ) -> Result<kekule_potentials::Energy, EvaluationError> {
+        Quadratic::new(&self.other, 1.0).compute(self.other.as_structure_view(), workspace, run)
     }
 }
 
 #[test]
-fn the_default_evaluate_into_rejects_a_gradient_of_another_count() {
+fn entry_points_reject_a_gradient_of_another_count() {
     let structure = start();
     let other = crate::support::structure_of(
         kekule::smiles::to_topology("CCCO").unwrap(),

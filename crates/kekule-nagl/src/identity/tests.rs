@@ -1,7 +1,8 @@
 use super::*;
 
 fn prepared(smiles: &str) -> Molecule {
-    crate::prepare_molecule(&kekule::smiles::to_molecules(smiles).unwrap().remove(0)).unwrap()
+    crate::model::prepare_molecule(&kekule::smiles::to_molecules(smiles).unwrap().remove(0))
+        .unwrap()
 }
 
 #[test]

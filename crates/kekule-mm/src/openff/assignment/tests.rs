@@ -1,0 +1,98 @@
+use super::*;
+use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule::smiles;
+
+#[test]
+fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
+    let molecule = smiles::to_molecules("CCCC").unwrap().remove(0);
+    let query = kekule::smarts::parse_str("[#6:1]~[#6:2]", Default::default()).unwrap();
+    let cause = TaggedQuery::new(&query)
+        .unwrap()
+        .find_matches(
+            &PreparedTarget::new(&molecule),
+            SubstructureMatchOptions::default()
+                .with_max_search_states(1)
+                .unwrap(),
+            TupleMode::All,
+        )
+        .unwrap_err();
+    let limit = LimitExceeded::new(Resource::SearchStates, 1, 2);
+    let error = matching("parameter \"b1\"", cause);
+    assert_eq!(error.kind(), OpenffErrorKind::ResourceLimit);
+    assert_eq!(error.limit_exceeded(), Some(limit));
+    assert_eq!(
+        error.to_string(),
+        "Cannot match the SMIRKS pattern of parameter \"b1\"."
+    );
+    assert!(matches!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<TaggedMatchError>(),
+        Some(TaggedMatchError::Match(
+            SubstructureMatchError::LimitExceeded { .. }
+        ))
+    ));
+
+    let error = matching("parameter \"b1\"", TaggedMatchError::ZeroTag);
+    assert_eq!(error.kind(), OpenffErrorKind::ForceField);
+    assert_eq!(error.limit_exceeded(), None);
+    assert!(matches!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<TaggedMatchError>(),
+        Some(TaggedMatchError::ZeroTag)
+    ));
+}
+
+/// A model that must never be asked: library charges cover the molecule.
+struct Unreachable;
+
+impl ChargeModel for Unreachable {
+    fn name(&self) -> kekule::charges::ChargeModelName {
+        kekule::charges::ChargeModelName::from_static("test.unreachable")
+    }
+
+    fn compute(
+        &self,
+        _: kekule::charges::ChargeSystem<'_>,
+    ) -> std::result::Result<kekule::charges::ComputedCharges, kekule::charges::ChargeError> {
+        panic!("library charges must not invoke the model")
+    }
+}
+
+#[test]
+fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
+    let ff = ForceField::rosemary().unwrap();
+    let ion = smiles::to_molecules("[Na+]").unwrap().remove(0);
+    let assigned = ff.assign(&ion).unwrap();
+    let charges = ff
+        .definition_charges(ChargeMethod::Model(&Unreachable), &ion, &assigned)
+        .unwrap()
+        .unwrap();
+    assert_eq!(charges.charges.value(), &[1.0]);
+    assert_eq!(charges.origin.model().as_str(), "openff.library");
+    let methanol = smiles::to_molecules("[H]C([H])([H])O[H]")
+        .unwrap()
+        .remove(0);
+    let mut modified = ff;
+    let h = crate::openff::offxml::LibraryCharge {
+        source: ParameterIdentity {
+            id: "partial".into(),
+            smirks: "[#1:1]".into(),
+        },
+        charges: vec![0.0],
+    };
+    modified.library.push(Rule {
+        query: kekule::smarts::parse_str(&h.source.smirks, Default::default()).unwrap(),
+        parameter: h,
+    });
+    let assigned = modified.assign(&methanol).unwrap();
+    assert!(modified
+        .library_charges(&assigned.molecule)
+        .unwrap()
+        .is_none());
+    let error = modified
+        .definition_charges(ChargeMethod::LibraryOnly, &methanol, &assigned)
+        .unwrap_err();
+    assert_eq!(error.kind(), OpenffErrorKind::Charges);
+}

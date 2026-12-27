@@ -1,5 +1,5 @@
 //! Bounded substructure searches, with the bounds and failure mapping of
-//! `kekule-openff`'s SMIRKS assignment.
+//! `kekule-mm`'s OpenFF SMIRKS assignment.
 use crate::{Error, ErrorKind};
 use kekule::substructure::{SubstructureMatchError, SubstructureMatchOptions, TaggedMatchError};
 

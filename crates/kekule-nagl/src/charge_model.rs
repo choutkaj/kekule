@@ -14,7 +14,7 @@ const NAME: ChargeModelName = ChargeModelName::from_static("openff.nagl");
 /// supplied them.
 ///
 /// Every [`ChargeOrigin`] named `openff.nagl` carries one as its detail,
-/// whether [`kekule::charges::assign`] ran a [`NaglModel`] or `kekule-openff`
+/// whether [`kekule::charges::assign`] ran a [`NaglModel`] or an OpenFF
 /// parameterization charged the molecule. [`ChargeOrigin::from`] makes that
 /// origin, whose [model ID](ChargeOrigin::model_id) is the model's file name
 /// without `.pt`, the name OpenFF releases it under. The ID leaves out the

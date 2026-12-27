@@ -8,7 +8,7 @@ use kekule::math::Vector3;
 use kekule::structure::StructureView;
 use kekule::units::{Quantity, CANONICAL_GRADIENT_UNIT};
 
-use crate::potential::{max_norm, Energy, EvaluationError};
+use crate::potential::{max_norm, EvaluationError};
 
 /// Reusable buffers for [`Potential::evaluate_into`](crate::Potential::evaluate_into).
 ///
@@ -20,8 +20,8 @@ use crate::potential::{max_norm, Energy, EvaluationError};
 ///
 /// Callers read the result of the last successful evaluation with
 /// [`Self::gradient`]. The other methods serve implementors of
-/// [`Potential::evaluate_into`](crate::Potential::evaluate_into), whose
-/// contract they follow.
+/// [`Potential::compute`](crate::Potential::compute), whose contract they
+/// follow.
 #[derive(Default)]
 pub struct Workspace {
     gradient: Vec<Vector3>,
@@ -69,30 +69,6 @@ impl Workspace {
         self.gradient.clear();
         self.gradient.resize(atom_count, Vector3::zero());
         &mut self.gradient
-    }
-
-    /// Ends an evaluation: checks the gradient as [`Evaluation::new`] does
-    /// and returns `energy` unchanged.
-    ///
-    /// Every successful
-    /// [`Potential::evaluate_into`](crate::Potential::evaluate_into) returns
-    /// the value of this call.
-    ///
-    /// # Errors
-    ///
-    /// - [`EvaluationError::GradientCountMismatch`] unless the gradient has
-    ///   one vector per atom of `structure`.
-    /// - [`EvaluationError::NonFiniteGradient`] naming the first atom whose
-    ///   gradient is not finite.
-    ///
-    /// [`Evaluation::new`]: crate::Evaluation::new
-    pub fn finish(
-        &self,
-        structure: StructureView<'_>,
-        energy: Energy,
-    ) -> Result<Energy, EvaluationError> {
-        check_gradient(structure, &self.gradient)?;
-        Ok(energy)
     }
 
     /// This potential's typed scratch, such as a neighbor list.
@@ -210,7 +186,7 @@ pub(crate) fn check_gradient(
     Ok(())
 }
 
-pub(crate) fn count_mismatch(structure: StructureView<'_>, found: usize) -> EvaluationError {
+fn count_mismatch(structure: StructureView<'_>, found: usize) -> EvaluationError {
     EvaluationError::GradientCountMismatch(LengthMismatch::new(
         Countable::Gradient,
         structure.atom_count(),

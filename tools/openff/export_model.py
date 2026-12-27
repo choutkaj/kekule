@@ -53,7 +53,7 @@ def export(destination, checkpoint=None, checkpoint_sha256=None, license_path=No
     (destination / "ATTRIBUTION.txt").write_text(
         f"Source checkpoint: {checkpoint.name}\nSHA-256: {checkpoint_sha256}\n"
         "Retain the source model's license and attribution when distributing this bundle.\n"
-        "Converted to JSON and little-endian float32 tensors by kekule-openff.\n"
+        "Converted to JSON and little-endian float32 tensors by kekule.\n"
         "Weights and lookup values have not been retrained or symmetrized.\n",
         encoding="utf-8", newline="\n")
     print(json.dumps({k: v for k, v in metadata.items() if k not in ("lookup_tables", "config", "tensors")}, indent=2))

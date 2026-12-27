@@ -27,6 +27,13 @@
 //! assert_eq!(aromaticity.atoms().len(), 6);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`prepare`] returns the perceived private copy of an explicit-hydrogen
+//! molecule that atom typing and charge models read, by one
+//! [`PreparationPolicy`] that every such model in Kekule's companion crates
+//! shares: charge separation of pentavalent nitrogen and phosphorus,
+//! perception, and the rejection of implicit hydrogens and, optionally,
+//! radicals.
 
 /// Resonance delocalization perception, installed by default perception,
 /// and explicit RDKit-like contributor enumeration.
@@ -55,7 +62,7 @@ pub mod hybridization {
         HybridizationModel,
     };
 }
-pub use crate::algorithms::PerceptionError;
+pub use crate::algorithms::{prepare, PerceptionError, PreparationError, PreparationPolicy};
 pub use crate::molecule::perception::{
     DelocalizationViolation, Perception, PerceptionBuildError, PerceptionBuilder,
     PerceptionComponent, PerceptionInstallError, PerceptionWarning,

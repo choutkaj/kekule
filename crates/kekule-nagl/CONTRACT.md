@@ -4,8 +4,8 @@
 model: an exact entry of the model's lookup table first, otherwise neural
 inference, corrected to conserve the formal charge. `NaglModel::ash()` loads
 the bundled Ash model (`openff-gnn-am1bcc-1.0.0`), which OpenFF's Rosemary
-force field requires. `kekule-openff` uses the same model for SMIRNOFF
-parameterization, where a force field's LibraryCharges take precedence.
+force field requires. `kekule-mm`'s OpenFF parameterization takes it, as it
+takes any charge model, where a force field's LibraryCharges take precedence.
 
 ```rust
 use kekule::{charges, smiles, topology::Topology};
@@ -31,7 +31,8 @@ assignments. It implements `kekule::charges::ChargeModel` as `openff.nagl`:
 once, gives each instance an origin whose detail is its definition's
 `NaglOrigin` (the `ModelIdentity` and the `NaglSource`), and checks the
 per-instance sums. Every origin named `openff.nagl` carries a `NaglOrigin`, and
-the model's file name without `.pt` as its model ID, including those of `kekule-openff` parameterizations. A definition the model cannot
+the model's file name without `.pt` as its model ID, also in OpenFF
+parameterizations. A definition the model cannot
 charge fails as `ChargeError::Model` naming the definition, with the
 `NaglError` as its source.
 
@@ -63,14 +64,15 @@ writes the whole chain.
 | `ResourceLimit` | A bounded combinatorial search exceeded its limit |
 | `Chemistry` | An underlying Kekule perception, matching, or editing operation failed |
 
-`kekule-openff` converts every `NaglError` into its own `Error` with the same
-kind, detail, atoms, path, limit, and source.
+OpenFF parameterization keeps the `ChargeError`, and through it the
+`NaglError`, as the source of its own failure.
 
 ## Lookup and normalization semantics
 
-Private copies receive RDKit-compatible neutral valence-five nitrogen and
-phosphorus cleanup, preserving total charge; `prepare_molecule` returns this
-copy, and `kekule-openff` parameterizes the same one. NAGL then uses its own
+Private copies come from `kekule::perception::prepare`, with RDKit-compatible
+neutral valence-five nitrogen and phosphorus cleanup that preserves the total
+charge, and radicals refused; OpenFF parameterization prepares the same copy.
+NAGL then uses its own
 pinned normalization, resonance averaging, and selected SSSR ring features.
 This is not a general RDKit sanitization port.
 
@@ -137,7 +139,7 @@ Export a bundle in the reference environment (output must be new); with no
 ```text
 micromamba run -p target/openff-reference python tools/openff/export_model.py target/ash-bundle
 python tools/openff/package_ash.py target/ash-bundle crates/kekule-openff-ash/data
-cargo run -p kekule-openff --release --example parameterize -- CCO --model target/ash-bundle
+cargo run -p kekule-mm --release --example parameterize -- CCO --model target/ash-bundle
 ```
 
 For another trusted checkpoint, supply `--checkpoint PATH` and

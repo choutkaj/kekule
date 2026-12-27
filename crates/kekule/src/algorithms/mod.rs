@@ -7,6 +7,7 @@ mod hybridization;
 mod hydrogens;
 mod open_valence;
 mod perception;
+mod preparation;
 mod publication;
 mod resonance;
 mod rings;
@@ -49,6 +50,7 @@ pub(crate) use perception::{
     default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
     perceive_molecule_with,
 };
+pub use preparation::{prepare, PreparationError, PreparationPolicy};
 pub(crate) use publication::canonicalize_represented_chemistry;
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{

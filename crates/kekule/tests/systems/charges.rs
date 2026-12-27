@@ -497,7 +497,7 @@ fn model_names_are_namespaced() {
         assert_eq!(error.text(), invalid);
         assert_eq!(
             error.to_string(),
-            format!("\"{invalid}\" is not a valid charge model name.")
+            format!("\"{invalid}\" is not a namespaced name.")
         );
     }
     let long = format!("a.{}", "b".repeat(127));

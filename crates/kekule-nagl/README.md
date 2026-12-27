@@ -27,8 +27,9 @@ model's lookup table, otherwise neural inference, corrected to conserve the
 formal charge. There is no molecule size limit. See
 [CONTRACT.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-nagl/CONTRACT.md)
 for the supported models, lookup semantics, error kinds, and validation
-record. [`kekule-openff`](https://crates.io/crates/kekule-openff) uses these
-models for SMIRNOFF parameterization.
+record. The OpenFF force field of
+[`kekule-mm`](https://crates.io/crates/kekule-mm) takes these models, like any
+charge model, for SMIRNOFF parameterization.
 
 The Ash model is licensed under CC BY 4.0; see
 [THIRD_PARTY.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-nagl/THIRD_PARTY.md).

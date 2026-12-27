@@ -7,6 +7,7 @@ use std::error::Error;
 
 use kekule::charges::{self, ChargeError, EeqGraph, EeqGraphError, PartialCharges};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::topology::Topology;
 
@@ -124,7 +125,7 @@ fn hydrogens_must_be_atoms() {
     let error = assign("CO").unwrap_err();
     assert!(matches!(
         source(&error),
-        EeqGraphError::ImplicitHydrogens { atoms } if atoms.len() == 2
+        EeqGraphError::Preparation(PreparationError::ImplicitHydrogens(atoms)) if atoms.len() == 2
     ));
     assert_eq!(
         source(&error).to_string(),
