@@ -32,6 +32,22 @@ the main branch migrates by the table under "From the SampleSet API".
   order inference, stereo perception from coordinates, interactions and
   structure validation use them instead of private copies; DSSP keeps its
   single-precision kernels, which reproduce DSSP 4.6.1.
+- **Breaking:** `topology::polymer` is the one home of the polymer
+  vocabulary: `PolymerKind` (`Peptide`, `NucleicAcid`), `BackboneRole` with
+  its PDB names, `backbone_role` with one alias table (`OT1`/`OC1` for `O`,
+  `OT2`/`OC2` for `OXT`, `O1P`/`O2P`/`O3P`, `*` for `'`), and `atom_name`,
+  the one rule of which name roles read: the label atom name, else the
+  author atom name. `ResidueView::{polymer_kind, backbone_atom,
+  backbone_atoms, guide_atom}` apply it, with `BackboneOptions` for the C
+  terminus's `OXT` and bonded hydrogens. The selection language's `backbone`
+  and `sidechain`, DSSP, sequences and classification use it, so `backbone`
+  now reads label atom names first and also takes `O3P` and `O5*`-style
+  names, and DSSP takes a C terminus's `O` under its CHARMM and GROMACS
+  names. `sequence::PolymerKind` moves to `topology::polymer`, loses
+  `Mixed`, and `ChainSequence::kind()` returns `None` for a chain of both
+  kinds. `dssp::DsspBackboneAtom` is replaced by `BackboneRole` in
+  `DsspSkipReason::MissingBackboneAtoms` and
+  `DsspError::AmbiguousBackboneAtom`.
 - `perception::prepare` makes the private copy that charge models and force
   fields type from: perceived, every hydrogen explicit, and by a
   `PreparationPolicy` pentavalent nitrogen and phosphorus charge-separated,

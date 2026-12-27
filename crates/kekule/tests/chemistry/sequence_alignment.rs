@@ -1,7 +1,8 @@
 //! Pairwise alignment of chain sequences read from structures.
 
 use kekule::pdb;
-use kekule::sequence::{self, ChainSequence, PolymerKind, SequenceOptions, SequenceScoring};
+use kekule::sequence::{self, ChainSequence, SequenceOptions, SequenceScoring};
+use kekule::topology::polymer::PolymerKind;
 
 /// The chain sequences of a trace: one atom per residue, `atom` named, 3.8 Å
 /// apart, in chain A numbered from 1.
@@ -39,8 +40,8 @@ fn dna(residues: &[&str]) -> ChainSequence {
 fn chain_kinds_choose_the_scoring() {
     let kinase = peptide(&["MET", "LYS", "TRP", "GLU"]);
     let strand = dna(&["DG", "DA", "DT", "DC"]);
-    assert_eq!(kinase.kind(), PolymerKind::Peptide);
-    assert_eq!(strand.kind(), PolymerKind::NucleicAcid);
+    assert_eq!(kinase.kind(), Some(PolymerKind::Peptide));
+    assert_eq!(strand.kind(), Some(PolymerKind::NucleicAcid));
     assert_eq!(strand.sequence(), "GATC");
 
     assert_eq!(

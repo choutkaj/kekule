@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::molecule::{BondOrder, Molecule};
 
+use super::polymer::{self, BackboneRole, PolymerKind};
+
 use super::{
     AtomSiteId, Hierarchy, InstanceAtomId, MoleculeClass, MoleculeDefinition, MoleculeDefinitionId,
     MoleculeInstance, ResidueClass, ResidueId,
@@ -185,13 +187,9 @@ fn infer_instance_class(
     site_of: &dyn Fn(InstanceAtomId) -> Option<AtomSiteId>,
 ) -> Option<MoleculeClass> {
     let residue_of = |atom: InstanceAtomId| site_of(atom).map(|site| hierarchy.site_residue(site));
-    let name_of = |atom: InstanceAtomId| {
+    let role_of = |atom: InstanceAtomId, kind: PolymerKind| {
         let metadata = hierarchy.site_metadata(site_of(atom)?);
-        let name = metadata
-            .label_atom_id
-            .as_deref()
-            .or(metadata.auth_atom_id.as_deref())?;
-        Some(normalize_atom_name(name))
+        polymer::backbone_role(kind, polymer::atom_name(metadata)?)
     };
     let class_of = |residue: ResidueId| hierarchy.residue_class(residue);
     let qualified_atoms = molecule
@@ -244,17 +242,25 @@ fn infer_instance_class(
         if left_residue == right_residue {
             continue;
         }
-        let (left_name, right_name) = (name_of(left), name_of(right));
-        let (left_name, right_name) = (left_name.as_deref(), right_name.as_deref());
+        let peptide = (
+            role_of(left, PolymerKind::Peptide),
+            role_of(right, PolymerKind::Peptide),
+        );
         if matches!(
-            (left_name, right_name),
-            (Some("C"), Some("N")) | (Some("N"), Some("C"))
+            peptide,
+            (Some(BackboneRole::C), Some(BackboneRole::N))
+                | (Some(BackboneRole::N), Some(BackboneRole::C))
         ) {
             peptide_edges.push((left_residue, right_residue));
         }
+        let nucleic = (
+            role_of(left, PolymerKind::NucleicAcid),
+            role_of(right, PolymerKind::NucleicAcid),
+        );
         if matches!(
-            (left_name, right_name),
-            (Some("O3'"), Some("P")) | (Some("P"), Some("O3'"))
+            nucleic,
+            (Some(BackboneRole::O3Prime), Some(BackboneRole::P))
+                | (Some(BackboneRole::P), Some(BackboneRole::O3Prime))
         ) {
             nucleotide_edges.push((left_residue, right_residue));
         }
@@ -377,10 +383,6 @@ fn residue_components(edges: &[(ResidueId, ResidueId)]) -> Vec<BTreeSet<ResidueI
         components.push(component);
     }
     components
-}
-
-fn normalize_atom_name(name: &str) -> String {
-    name.trim().to_ascii_uppercase().replace(['*', '’'], "'")
 }
 
 const AMINO_ACIDS: &[&str] = &[

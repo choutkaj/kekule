@@ -61,6 +61,7 @@ mod hierarchy;
 mod hierarchy_index;
 mod lookup;
 mod perception;
+pub mod polymer;
 mod properties;
 mod reconstruct;
 mod selection;

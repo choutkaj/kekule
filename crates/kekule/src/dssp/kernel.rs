@@ -5,8 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::diagnostics::{Cancellation, Cancelled, LimitExceeded, Resource};
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
+use crate::topology::polymer::{self, BackboneRole, PolymerKind};
 use crate::topology::{
-    ChainId, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueId, ResidueLabels, Topology,
+    AtomSiteMetadata, ChainId, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueId,
+    ResidueLabels, Topology,
 };
 use crate::units::ANGSTROM;
 
@@ -341,7 +343,7 @@ struct PreparedResidue {
     label_sequence_id: Option<i32>,
     /// The dense indices of `N`, `CA`, `C`, `O`, or the first repeated
     /// atom.
-    atoms: Result<[Option<usize>; 4], DsspBackboneAtom>,
+    atoms: Result<[Option<usize>; 4], BackboneRole>,
     any_backbone_atom: bool,
     amino_acid: bool,
     is_proline: bool,
@@ -498,15 +500,10 @@ fn order_chain<'a>(hierarchy: &'a Hierarchy, logical: &LogicalChain) -> Vec<Chai
             let class = hierarchy.residue_class(entry.residue);
             class == ResidueClass::AminoAcid
                 || class == ResidueClass::Other
-                    && hierarchy.residue_sites(entry.residue).iter().any(|&site| {
-                        let metadata = hierarchy.site_metadata(site);
-                        metadata
-                            .label_atom_id
-                            .as_deref()
-                            .or(metadata.auth_atom_id.as_deref())
-                            .and_then(|name| backbone_index(name.trim()))
-                            .is_some()
-                    })
+                    && hierarchy
+                        .residue_sites(entry.residue)
+                        .iter()
+                        .any(|&site| backbone_index(hierarchy.site_metadata(site)).is_some())
         })
         .collect::<Vec<_>>();
     let number = |residue: &ResidueLabels| {
@@ -554,18 +551,12 @@ fn prepare_residue(topology: &Topology, entry: &ChainResidue<'_>) -> PreparedRes
     let mut any_backbone_atom = false;
     let mut repeated = None;
     for &site in hierarchy.residue_sites(entry.residue) {
-        let metadata = hierarchy.site_metadata(site);
-        let atom_name = metadata
-            .label_atom_id
-            .as_deref()
-            .or(metadata.auth_atom_id.as_deref())
-            .map(str::trim);
-        let Some(backbone_index) = atom_name.and_then(backbone_index) else {
+        let Some(backbone_index) = backbone_index(hierarchy.site_metadata(site)) else {
             continue;
         };
         any_backbone_atom = true;
         if backbone[backbone_index].is_some() {
-            repeated = Some(DsspBackboneAtom::ALL[backbone_index]);
+            repeated = Some(DSSP_BACKBONE[backbone_index]);
             break;
         }
         backbone[backbone_index] = Some(
@@ -591,7 +582,7 @@ fn prepare_residue(topology: &Topology, entry: &ChainResidue<'_>) -> PreparedRes
 struct ResidueBackbone<'p> {
     prepared: &'p PreparedResidue,
     /// `N`, `CA`, `C`, `O`, or the first repeated one.
-    atoms: Result<[Option<Vec3>; 4], DsspBackboneAtom>,
+    atoms: Result<[Option<Vec3>; 4], BackboneRole>,
     /// Whether DSSP can index every backbone atom found.
     representable: bool,
 }
@@ -708,7 +699,7 @@ fn extract_chain<'p>(
         let atoms = backbone
             .atoms
             .map_err(|atom| DsspError::AmbiguousBackboneAtom { residue: key, atom })?;
-        let missing = DsspBackboneAtom::ALL
+        let missing = DSSP_BACKBONE
             .into_iter()
             .enumerate()
             .filter_map(|(index, atom)| atoms[index].is_none().then_some(atom))
@@ -799,12 +790,21 @@ fn extract_chain<'p>(
     Ok(())
 }
 
-const BACKBONE_NAMES: [&str; 4] = ["N", "CA", "C", "O"];
+/// The backbone atoms DSSP reads, in its order.
+const DSSP_BACKBONE: [BackboneRole; 4] = [
+    BackboneRole::N,
+    BackboneRole::Ca,
+    BackboneRole::C,
+    BackboneRole::O,
+];
 
-fn backbone_index(name: &str) -> Option<usize> {
-    BACKBONE_NAMES
+/// The position in [`DSSP_BACKBONE`] of the atom of an atom site, by the
+/// polymer vocabulary's name and aliases.
+fn backbone_index(metadata: &AtomSiteMetadata) -> Option<usize> {
+    let role = polymer::backbone_role(PolymerKind::Peptide, polymer::atom_name(metadata)?)?;
+    DSSP_BACKBONE
         .iter()
-        .position(|candidate| *candidate == name)
+        .position(|&candidate| candidate == role)
 }
 
 /// The source labels of residue `key` of chain `chain`.
