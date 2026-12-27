@@ -3,7 +3,7 @@
 use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
 use crate::math::{self, bounding_box, Point3, PointGrid};
-use crate::molecule::{BondOrder, Element, VanDerWaalsRadiusSource};
+use crate::molecule::{BondOrder, Element};
 use crate::structure::placement::{
     atom_domains, builder_charges, builder_valences, ideal_bond_length, implicit_hydrogen_count,
     models_lone_pairs, AtomShape,
@@ -147,8 +147,7 @@ fn length(value: f64) -> Quantity<f64> {
 #[derive(Debug, Clone, Copy)]
 struct Radii {
     metal: bool,
-    /// Bondi's van der Waals radius as Mantina completes it, else Bondi's,
-    /// else Alvarez's, as molecular graphics draws atoms.
+    /// The element's display radius ([`Element::display_radius`]).
     van_der_waals: Option<f64>,
     /// Cordero's covalent radius.
     covalent: Option<f64>,
@@ -159,13 +158,7 @@ impl Radii {
         let nanometers = |radius: Quantity<f64>| radius.value_in(NANOMETER).ok();
         Self {
             metal: element.is_metal(),
-            van_der_waals: [
-                VanDerWaalsRadiusSource::BondiMantina,
-                VanDerWaalsRadiusSource::Bondi,
-                VanDerWaalsRadiusSource::Alvarez,
-            ]
-            .into_iter()
-            .find_map(|source| element.van_der_waals_radius(source).and_then(nanometers)),
+            van_der_waals: element.display_radius().and_then(nanometers),
             covalent: element.covalent_radius().and_then(nanometers),
         }
     }

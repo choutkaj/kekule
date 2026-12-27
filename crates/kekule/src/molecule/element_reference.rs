@@ -136,6 +136,34 @@ impl Element {
         }
     }
 
+    /// The van der Waals radius molecular graphics draws the element with:
+    /// Bondi's as Mantina completes it, else Bondi's, else Alvarez's
+    /// ([`VanDerWaalsRadiusSource`]); `None` only outside all three.
+    /// Structure validation measures clashes with it.
+    ///
+    /// ```
+    /// use kekule::molecule::Element;
+    /// use kekule::units::ANGSTROM;
+    ///
+    /// assert_eq!(Element::C.display_radius().unwrap().value_in(ANGSTROM)?, 1.70);
+    /// // Mantina completes Bondi's table for the main-group elements.
+    /// let barium = Element::from_symbol("Ba").unwrap();
+    /// assert!(barium.display_radius().is_some());
+    /// // Iron has neither, so Alvarez's radius stands in.
+    /// let iron = Element::from_symbol("Fe").unwrap();
+    /// assert_eq!(iron.display_radius().unwrap().value_in(ANGSTROM)?, 2.44);
+    /// # Ok::<(), kekule::units::UnitError>(())
+    /// ```
+    pub fn display_radius(self) -> Option<Quantity<f64>> {
+        [
+            VanDerWaalsRadiusSource::BondiMantina,
+            VanDerWaalsRadiusSource::Bondi,
+            VanDerWaalsRadiusSource::Alvarez,
+        ]
+        .into_iter()
+        .find_map(|source| self.van_der_waals_radius(source))
+    }
+
     fn charry_tkatchenko_radius_bohr(self, source: VanDerWaalsRadiusSource) -> Option<f64> {
         let index = usize::from(self.atomic_number());
         match source {

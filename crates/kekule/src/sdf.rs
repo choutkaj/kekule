@@ -39,5 +39,5 @@ pub use crate::io::{
     SdfDataField, SdfDocument, SdfParseOptions, SdfRecord, SdfRecordInterpretation,
     SdfRecordInterpretationReport, SdfRecordSource, SdfRecords, SdfWriteOptions,
     SDF_COORDINATE_FIELD as COORDINATE_FIELD, SDF_COORDINATE_UNIT_FIELD as COORDINATE_UNIT_FIELD,
-    SDF_STEP_FIELD as STEP_FIELD,
+    SDF_ENERGY_FIELD as ENERGY_FIELD, SDF_STEP_FIELD as STEP_FIELD,
 };
