@@ -15,15 +15,16 @@
 //!   crate, such as an implicit solvent model, names its own; [`Sum`] adds
 //!   potentials of one topology, and a caller-owned [`Workspace`] keeps
 //!   buffers alive across repeated evaluations through
-//!   [`Potential::evaluate_into`]. [`Potential::capabilities`] states what a
-//!   potential supports.
+//!   [`Potential::evaluate_into`]. An implementor writes one method,
+//!   [`Potential::compute`]; the entry points check the structure with
+//!   [`check_structure`] before it runs.
 //! - Potentials live where their models do. `kekule-mm` evaluates
-//!   classical molecular-mechanics systems, which the `kekule-openff` and
-//!   `kekule-uff` parameterizations lower to; another crate, such as an
-//!   implicit solvent model, implements [`Potential`] directly.
-//! - [`minimize()`] optimizes coordinates under any potential, and
-//!   [`minimize_scoped`] moves only selected atoms, optionally with position
-//!   restraints, while the others stay fixed.
+//!   classical molecular-mechanics systems, which its UFF and OpenFF
+//!   parameterizations lower to; another crate, such as the implicit solvent
+//!   models of `kekule-solvation`, implements [`Potential`] directly.
+//! - [`minimize()`] optimizes coordinates under any potential. Its options
+//!   may hold a [`MinimizationScope`], which moves only selected atoms,
+//!   optionally with position restraints, while the others stay fixed.
 //!
 //! Nothing here parameterizes, perceives, adds hydrogens, or otherwise changes
 //! chemistry. All values use Kekule's canonical units: nm, kJ/mol, kJ/mol/nm,
@@ -50,11 +51,12 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
+//! use kekule::parallel::Run;
 //! use kekule::topology::Topology;
-//! use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
+//! use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
 //! use kekule_potentials::{
-//!     minimize, Energy, Evaluation, EvaluationError, MinimizationStatus, MinimizeOptions,
-//!     Potential,
+//!     minimize, Energy, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
+//!     Workspace,
 //! };
 //!
 //! /// `1/2 |x|^2` kJ/mol per atom, with `x` in nm.
@@ -65,15 +67,18 @@
 //!         &self.0
 //!     }
 //!
-//!     fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+//!     fn compute(
+//!         &self,
+//!         structure: StructureView<'_>,
+//!         workspace: &mut Workspace,
+//!         _run: Run<'_>,
+//!     ) -> Result<Energy, EvaluationError> {
 //!         let points = structure.positions().values().into_value();
 //!         let energy = points.iter().map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z)).sum();
-//!         let gradient = points.iter().map(|p| Vector3::new(p.x, p.y, p.z)).collect();
-//!         Evaluation::new(
-//!             structure,
-//!             Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
-//!             Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-//!         )
+//!         for (g, p) in workspace.begin(points.len()).iter_mut().zip(points) {
+//!             *g = Vector3::new(p.x, p.y, p.z);
+//!         }
+//!         Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
 //!     }
 //! }
 //!
@@ -100,12 +105,12 @@ mod workspace;
 
 pub use key::{ComponentKey, KeyError, TermKey, MAX_KEY_LEN};
 pub use minimize::{
-    minimize, minimize_scoped, minimize_scoped_with, minimize_with, Minimization,
-    MinimizationError, MinimizationScope, MinimizationStatus, MinimizationStep, MinimizeOption,
-    MinimizeOptions, NumericalFailure, PositionRestraint, RestraintProblem,
+    minimize, minimize_with, Minimization, MinimizationError, MinimizationScope,
+    MinimizationStatus, MinimizationStep, MinimizeOption, MinimizeOptions, NumericalFailure,
+    PositionRestraint, RestraintProblem,
 };
 pub use potential::{
-    Capabilities, ComponentEvaluation, Energy, EnergyComponent, Evaluation, EvaluationError,
+    check_structure, ComponentEvaluation, Energy, EnergyComponent, Evaluation, EvaluationError,
     Potential, SingularGeometry,
 };
 pub use sum::{Sum, SumBuilder, SumError};

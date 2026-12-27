@@ -6,14 +6,28 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/kekule-mm"
-license.workspace = true
+# Also ships a port of RDKit's UFF typing and parameter table (BSD-3-Clause)
+# and the OpenFF Rosemary force field (CC BY 4.0); see THIRD_PARTY.md and
+# data/LICENSE-*.
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND CC-BY-4.0"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Molecular-mechanics systems of Kekule topologies, with their energies and gradients."
+description = "Molecular-mechanics systems of Kekule topologies, with UFF and OpenFF force fields, energies and gradients."
 publish = true
-# Integration tests (tests/) are not shipped.
-include = ["/src/**", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
+# Integration tests (tests/) are not shipped. The OFFXML reference fixture is
+# compiled into the unit tests in src/, so `cargo test` works from the package.
+include = [
+    "/src/**",
+    "/examples/**",
+    "/data/**",
+    "/tests/fixtures/offxml-generalization.json.gz",
+    "/README.md",
+    "/OPENFF.md",
+    "/THIRD_PARTY.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--cfg", "docsrs"]
@@ -21,7 +35,15 @@ rustdoc-args = ["--cfg", "docsrs"]
 [lints]
 workspace = true
 
-# Never depends, not even for tests, on a force-field crate: they depend on it.
+# Charges come from any `kekule::charges::ChargeModel`: no charge-model crate
+# is a dependency, only a test and example one.
 [dependencies]
 kekule.workspace = true
 kekule-potentials.workspace = true
+roxmltree = "0.20"
+
+[dev-dependencies]
+flate2.workspace = true
+kekule-nagl = { workspace = true, features = ["ash"] }
+serde_json.workspace = true
+sha2.workspace = true

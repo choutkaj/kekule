@@ -4,15 +4,13 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Executor, Run};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
+use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
 use kekule_potentials::{
-    Capabilities, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError, Potential,
-    Workspace,
+    ComponentKey, Energy, EnergyComponent, EvaluationError, Potential, Workspace,
 };
 
 /// Ethanol's heavy atoms at `points`.
@@ -53,21 +51,11 @@ pub(crate) fn moved(structure: &Structure, shift: f64) -> Structure {
     moved
 }
 
-fn check(topology: &Topology, structure: StructureView<'_>) -> Result<(), EvaluationError> {
-    if topology.shares_layout(structure.topology()) {
-        Ok(())
-    } else {
-        Err(EvaluationError::TopologyMismatch(
-            TopologyMismatch::Structure,
-        ))
-    }
-}
-
 fn joules(value: f64) -> Quantity<f64> {
     Quantity::new(value, CANONICAL_ENERGY_UNIT)
 }
 
-/// `k sum_i |x_i - c|^2`, undecomposed; only `evaluate` is implemented.
+/// `k sum_i |x_i - c|^2`, undecomposed; only `compute` is implemented.
 pub(crate) struct Quadratic {
     pub(crate) topology: Arc<Topology>,
     pub(crate) k: f64,
@@ -100,14 +88,17 @@ impl Potential for Quadratic {
         &self.topology
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        check(&self.topology, structure)?;
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         let (energy, gradient) = self.terms(structure);
-        Evaluation::new(
-            structure,
-            Energy::new(joules(energy))?,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-        )
+        workspace
+            .begin(structure.atom_count())
+            .copy_from_slice(&gradient);
+        Energy::new(joules(energy))
     }
 }
 
@@ -131,20 +122,12 @@ impl Potential for Cached {
         &self.0.topology
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        self.0.evaluate(structure)
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities::new().with_periodic_cells(true)
-    }
-
-    fn evaluate_into(
+    fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
+        _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        check(&self.0.topology, structure)?;
         let points = structure.positions().values().into_value();
         // The scratch is read while the gradient is written.
         let split = workspace.begin_split::<Memo>(structure.atom_count());
@@ -160,8 +143,7 @@ impl Potential for Cached {
             };
         }
         split.gradient.copy_from_slice(&memo.gradient);
-        let energy = memo.energy;
-        workspace.finish(structure, Energy::new(joules(energy))?)
+        Energy::new(joules(memo.energy))
     }
 }
 
@@ -189,25 +171,25 @@ impl Potential for Split {
         &self.topology
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        check(&self.topology, structure)?;
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         let (mut a, mut b) = (0.0, 0.0);
-        let mut gradient = Vec::new();
-        for p in structure.positions().values().into_value() {
+        let points = structure.positions().values().into_value();
+        let gradient = workspace.begin(points.len());
+        for (p, g) in points.iter().zip(gradient) {
             a += p.x * p.x;
             b += 3.0 * (p.y * p.y + p.z * p.z);
-            gradient.push(Vector3::new(2.0 * p.x, 6.0 * p.y, 6.0 * p.z));
+            *g = Vector3::new(2.0 * p.x, 6.0 * p.y, 6.0 * p.z);
         }
         let keys = self.reported.as_ref().unwrap_or(&self.keys);
-        let energy = Energy::from_components(
+        Energy::from_components(
             keys.iter()
                 .zip([a, b])
                 .map(|(key, energy)| EnergyComponent::new(key.clone(), joules(energy))),
-        )?;
-        Evaluation::new(
-            structure,
-            energy,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
         )
     }
 
@@ -216,7 +198,8 @@ impl Potential for Split {
     }
 }
 
-/// A constant energy whose `evaluate` panics: only `energy` may be called.
+/// A constant energy whose `compute` panics: only `compute_energy` may be
+/// called.
 pub(crate) struct EnergyOnly {
     pub(crate) topology: Arc<Topology>,
     pub(crate) energy: f64,
@@ -227,17 +210,17 @@ impl Potential for EnergyOnly {
         &self.topology
     }
 
-    fn evaluate(&self, _: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        panic!("evaluate was called on an energy-only potential")
+    fn compute(
+        &self,
+        _: StructureView<'_>,
+        _: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
+        panic!("compute was called on an energy-only potential")
     }
 
-    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        check(&self.topology, structure)?;
+    fn compute_energy(&self, _: StructureView<'_>) -> Result<Energy, EvaluationError> {
         Energy::new(joules(self.energy))
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities::new().with_cheap_energy(true)
     }
 }
 
@@ -252,42 +235,22 @@ impl Potential for Failing {
         &self.topology
     }
 
-    fn evaluate(&self, _: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+    fn compute(
+        &self,
+        _: StructureView<'_>,
+        _: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         Err(self.error.clone())
     }
-
-    fn energy(&self, _: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        Err(self.error.clone())
-    }
 }
 
-/// Reports fixed capabilities.
-pub(crate) struct Capable {
-    pub(crate) inner: Quadratic,
-    pub(crate) capabilities: Capabilities,
-}
-
-impl Potential for Capable {
-    fn topology(&self) -> &Topology {
-        &self.inner.topology
-    }
-
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        self.inner.evaluate(structure)
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        self.capabilities
-    }
-}
-
-/// Counts which methods are called; `energy` and `evaluate_into` are its own.
+/// Counts which methods are called.
 #[derive(Default)]
 pub(crate) struct Calls {
-    pub(crate) evaluate: AtomicUsize,
-    pub(crate) energy: AtomicUsize,
-    pub(crate) evaluate_into: AtomicUsize,
-    /// The threads each `evaluate_into_with` was given.
+    pub(crate) compute: AtomicUsize,
+    pub(crate) compute_energy: AtomicUsize,
+    /// The threads each `compute` was given.
     pub(crate) threads: Mutex<Vec<usize>>,
 }
 
@@ -301,47 +264,25 @@ impl Potential for Probe {
         self.inner.topology()
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        self.calls.evaluate.fetch_add(1, Ordering::Relaxed);
-        self.inner.evaluate(structure)
-    }
-
-    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
-        self.calls.energy.fetch_add(1, Ordering::Relaxed);
-        self.inner.evaluate(structure).map(Evaluation::into_energy)
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities::new().with_cheap_energy(true)
-    }
-
     fn component_keys(&self) -> &[ComponentKey] {
         self.inner.component_keys()
     }
 
-    fn evaluate_into(
-        &self,
-        structure: StructureView<'_>,
-        workspace: &mut Workspace,
-    ) -> Result<Energy, EvaluationError> {
-        self.calls.evaluate_into.fetch_add(1, Ordering::Relaxed);
-        let evaluation = self.inner.evaluate(structure)?;
-        workspace
-            .begin(structure.atom_count())
-            .copy_from_slice(evaluation.gradient().into_value());
-        workspace.finish(structure, evaluation.into_energy())
-    }
-
-    fn evaluate_into_with(
+    fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
         run: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        run.check()?;
+        self.calls.compute.fetch_add(1, Ordering::Relaxed);
         let threads = run.executor().parallelism().get();
         self.calls.threads.lock().unwrap().push(threads);
-        self.evaluate_into(structure, workspace)
+        self.inner.compute(structure, workspace, run)
+    }
+
+    fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+        self.calls.compute_energy.fetch_add(1, Ordering::Relaxed);
+        self.inner.compute_energy(structure)
     }
 }
 

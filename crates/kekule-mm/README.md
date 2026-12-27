@@ -10,11 +10,14 @@ evaluates its energies and exact gradients as a
 [`kekule-potentials`](https://crates.io/crates/kekule-potentials) `Potential`,
 so it can be minimized and summed with other potentials.
 
-Force fields lower their parameters to an `MmSystem`: `kekule-openff` and
-`kekule-uff` do so through `to_mm_system` behind their default `mm` feature.
+Two force fields ship as modules and lower their parameters to an `MmSystem`
+with `to_mm_system`: `kekule_mm::openff`, SMIRNOFF parameterization with the
+bundled OpenFF Rosemary force field and charges of any `kekule::charges`
+model, and `kekule_mm::uff`, Universal Force Field typing and parameters
+following RDKit.
 
 ```rust,ignore
-let parameters = kekule_uff::parameterize(structure.as_structure_view())?;
+let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
 let potential = kekule_mm::MmPotential::new(parameters.to_mm_system()?);
 ```
 
@@ -24,4 +27,7 @@ let potential = kekule_mm::MmPotential::new(parameters.to_mm_system()?);
 cargo add kekule-mm
 ```
 
-Licensed under MIT or Apache-2.0.
+The code is licensed under MIT or Apache-2.0. The UFF parameter table is
+derived from RDKit (BSD-3-Clause) and the bundled OpenFF force fields are
+CC BY 4.0; see
+[THIRD_PARTY.md](https://github.com/choutkaj/kekule/blob/main/crates/kekule-mm/THIRD_PARTY.md).

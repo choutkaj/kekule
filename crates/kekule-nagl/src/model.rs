@@ -2,9 +2,10 @@
 use crate::error::{atom_list, capitalized};
 use crate::search::options;
 use crate::{bundle, config, features, network};
-use crate::{identity, prepare_molecule, Error, NaglErrorKind, Result};
+use crate::{identity, Error, ErrorKind, NaglErrorKind, Result};
 use kekule::{
-    molecule::{Element, Molecule},
+    molecule::{Element, Molecule, RepeatedSeparation},
+    perception::{prepare, PreparationError, PreparationPolicy},
     query::QueryGraph,
     smarts,
     substructure::PreparedTarget,
@@ -52,6 +53,28 @@ impl ModelIdentity {
     pub fn checkpoint_sha256(&self) -> &str {
         &self.checkpoint_sha256
     }
+}
+
+/// The perceived private copy of an explicit-hydrogen molecule that
+/// [`NaglModel`] charges, prepared with [`kekule::perception::prepare`] as
+/// OpenFF NAGL reads a molecule that RDKit sanitized: a nitrogen is
+/// charge-separated as often as RDKit separates it, which must keep the
+/// total charge, and radicals are refused.
+///
+/// `kekule-mm`'s OpenFF parameterization prepares its copies with the same
+/// policy, so a change here changes both NAGL charges and Rosemary
+/// parameterizations.
+pub(crate) fn prepare_molecule(molecule: &Molecule) -> Result<Molecule> {
+    let policy = PreparationPolicy::default()
+        .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
+        .with_radicals_rejected(true);
+    prepare(molecule, policy).map_err(|error| match error {
+        PreparationError::ImplicitHydrogens(_) | PreparationError::Radicals(_) => {
+            let atoms = error.atoms().to_vec();
+            Error::new(ErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
+        }
+        _ => Error::chemistry("Cannot prepare the molecule.", error),
+    })
 }
 
 // OpenFF Toolkit's Molecule representation does not retain isotopic masses.
@@ -304,7 +327,7 @@ impl NaglModel {
     /// Charges for one explicit-hydrogen molecule: the model's lookup table
     /// first, otherwise neural inference, corrected to conserve the formal
     /// charge. Charges follow the molecule's atom order. A force field's
-    /// library charges are not consulted; `kekule-openff` applies them
+    /// library charges are not consulted; OpenFF parameterization applies them
     /// first. There is no molecule size limit.
     ///
     /// # Errors

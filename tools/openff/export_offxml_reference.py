@@ -4,7 +4,7 @@ Run in the environment from `environment.yml`:
 
     python tools/openff/export_offxml_reference.py
 
-It writes `crates/kekule-openff/tests/fixtures/offxml-generalization.json.gz`:
+It writes `crates/kekule-mm/tests/fixtures/offxml-generalization.json.gz`:
 every rule and setting of the file and of five variants, which only remove
 default attributes or optional sections, change equivalent encodings, or
 override one parameter. No Kekule code takes part.
@@ -18,8 +18,8 @@ import xml.etree.ElementTree as ET
 
 from common import ROOT
 
-SOURCE = ROOT / "crates/kekule-openff/data/rosemary.offxml"
-OUTPUT = ROOT / "crates/kekule-openff/tests/fixtures/offxml-generalization.json.gz"
+SOURCE = ROOT / "crates/kekule-mm/data/rosemary.offxml"
+OUTPUT = ROOT / "crates/kekule-mm/tests/fixtures/offxml-generalization.json.gz"
 HANDLERS = ("Bonds", "Angles", "ProperTorsions", "ImproperTorsions", "Constraints", "vdW", "LibraryCharges")
 
 

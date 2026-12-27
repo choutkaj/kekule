@@ -8,14 +8,13 @@ use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
 use kekule_potentials::{
-    minimize, Capabilities, ComponentKey, EnergyComponent, EvaluationError, KeyError,
-    MinimizationStatus, MinimizeOptions, Potential, SingularGeometry, Sum, SumError, TermKey,
-    Workspace, MAX_KEY_LEN,
+    minimize, ComponentKey, EnergyComponent, EvaluationError, KeyError, MinimizationStatus,
+    MinimizeOptions, Potential, SingularGeometry, Sum, SumError, TermKey, Workspace, MAX_KEY_LEN,
 };
 
 use crate::support::{
-    assert_into_matches, key, moved, start, structure_of, Cached, Calls, Capable, Claimed,
-    EnergyOnly, Failing, Probe, Quadratic, Split,
+    assert_into_matches, key, moved, start, structure_of, Cached, Calls, Claimed, EnergyOnly,
+    Failing, Probe, Quadratic, Split,
 };
 
 fn energies(components: &[EnergyComponent]) -> Vec<(ComponentKey, f64)> {
@@ -295,10 +294,8 @@ fn energy_asks_parts_only_for_energies() {
             .into_value(),
         3.0
     );
-    assert_eq!(calls.energy.load(Ordering::Relaxed), 1);
-    assert_eq!(calls.evaluate.load(Ordering::Relaxed), 0);
-    assert_eq!(calls.evaluate_into.load(Ordering::Relaxed), 0);
-    assert!(sum.capabilities().cheap_energy());
+    assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 1);
+    assert_eq!(calls.compute.load(Ordering::Relaxed), 0);
 }
 
 #[test]
@@ -329,12 +326,12 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
             *total += *g;
         }
     }
-    calls.evaluate.store(0, Ordering::Relaxed);
+    calls.compute.store(0, Ordering::Relaxed);
     let mut workspace = Workspace::new();
     let energy = sum.evaluate_into(view, &mut workspace).unwrap();
     assert_eq!(workspace.gradient().into_value(), expected);
-    assert_eq!(calls.evaluate_into.load(Ordering::Relaxed), 1);
-    assert_eq!(calls.evaluate.load(Ordering::Relaxed), 0);
+    assert_eq!(calls.compute.load(Ordering::Relaxed), 1);
+    assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 0);
     // Each part kept its own child workspace.
     assert_eq!(workspace.part(2).gradient().into_value().len(), 3);
     assert_eq!(
@@ -402,31 +399,6 @@ fn the_first_failing_part_fails_the_sum() {
         sum.evaluate_into(other.as_structure_view(), &mut Workspace::new()),
         mismatch
     );
-}
-
-#[test]
-fn capabilities_combine_periodic_cells_by_and_cheap_energy_by_or() {
-    let structure = start();
-    let capable = |capabilities| Capable {
-        inner: Quadratic::new(&structure, 1.0),
-        capabilities,
-    };
-    let periodic = Capabilities::new().with_periodic_cells(true);
-    let cheap = Capabilities::new().with_cheap_energy(true);
-    let both = periodic.with_cheap_energy(true);
-    let combined = |a, b| {
-        Sum::builder(structure.shared_topology())
-            .with_part(key("test.a"), capable(a))
-            .with_part(key("test.b"), capable(b))
-            .build()
-            .unwrap()
-            .capabilities()
-    };
-    assert_eq!(combined(periodic, periodic), periodic);
-    assert_eq!(combined(periodic, both), both);
-    assert_eq!(combined(both, cheap), cheap);
-    assert_eq!(combined(periodic, Capabilities::new()), Capabilities::new());
-    assert_eq!(combined(Capabilities::new(), cheap), cheap);
 }
 
 #[test]

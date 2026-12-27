@@ -52,7 +52,7 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     )
     .map_err(|e| Failure::new("topology", e))?;
 
-    let parameters = kekule_uff::parameterize(structure.as_structure_view())
+    let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())
         .map_err(|e| Failure::new("uff", e))?;
     for (atom, kind) in topology.atom_ids().iter().zip(parameters.atom_types()) {
         facts.push(json!([

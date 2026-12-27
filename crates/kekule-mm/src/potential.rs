@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
-use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
@@ -11,8 +10,8 @@ use kekule::units::{
     Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, CANONICAL_LENGTH_UNIT,
 };
 use kekule_potentials::{
-    Capabilities, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, Evaluation,
-    EvaluationError, Potential, TermKey, Workspace,
+    check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
+    Potential, TermKey, Workspace,
 };
 
 use crate::error::{non_negative, MmParameter, MmSystemError};
@@ -313,6 +312,7 @@ impl MmPotential {
         &self,
         structure: StructureView<'_>,
     ) -> Result<Vec<ComponentEvaluation>, EvaluationError> {
+        check_structure(self.system.topology(), structure)?;
         let mut gradients = Gradients::components(structure.atom_count());
         let energies = self.run(structure, &mut gradients, None, Run::new())?;
         let Gradients::Components(gradients) = gradients else {
@@ -341,14 +341,6 @@ impl MmPotential {
         run: Run<'_>,
     ) -> Result<[f64; kernels::COMPONENTS], EvaluationError> {
         let topology = self.system.topology();
-        if !topology.shares_layout(structure.topology()) {
-            return Err(EvaluationError::TopologyMismatch(
-                TopologyMismatch::Structure,
-            ));
-        }
-        if structure.cell().is_some() {
-            return Err(EvaluationError::UnsupportedPeriodicCell);
-        }
         let x = structure.positions().values().into_value();
         let located = |error: Singular| EvaluationError::InvalidGeometry {
             term: error.interaction,
@@ -404,32 +396,11 @@ impl Potential for MmPotential {
         self.system.topology()
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
-        let mut gradient = vec![Vector3::zero(); structure.atom_count()];
-        let energies = self.run(
-            structure,
-            &mut Gradients::Total(&mut gradient),
-            None,
-            Run::new(),
-        )?;
-        Evaluation::new(
-            structure,
-            self.energy_from(energies)?,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-        )
-    }
-
     /// Evaluates without a gradient. Bonds of zero length and the other
     /// coordinates whose energy is defined but whose gradient is not are
     /// accepted here.
-    fn energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
+    fn compute_energy(&self, structure: StructureView<'_>) -> Result<Energy, EvaluationError> {
         self.energy_from(self.run(structure, &mut Gradients::None, None, Run::new())?)
-    }
-
-    /// Energy-only evaluation skips every gradient; periodic cells are not
-    /// supported.
-    fn capabilities(&self) -> Capabilities {
-        Capabilities::new().with_cheap_energy(true)
     }
 
     /// Bonds, angles, proper torsions, improper torsions, van der Waals and,
@@ -438,19 +409,10 @@ impl Potential for MmPotential {
         self.keys
     }
 
-    /// Accumulates the gradient in the workspace's buffer, and keeps the
-    /// neighbor list in its scratch.
-    fn evaluate_into(
-        &self,
-        structure: StructureView<'_>,
-        workspace: &mut Workspace,
-    ) -> Result<Energy, EvaluationError> {
-        self.evaluate_into_with(structure, workspace, Run::new())
-    }
-
-    /// Spreads the nonbonded pairs and the building of the neighbor list over
-    /// the run's executor.
-    fn evaluate_into_with(
+    /// Accumulates the gradient in the workspace's buffer, keeps the
+    /// neighbor list in its scratch, and spreads the nonbonded pairs and the
+    /// building of the list over the run's executor.
+    fn compute(
         &self,
         structure: StructureView<'_>,
         workspace: &mut Workspace,
@@ -463,7 +425,7 @@ impl Potential for MmPotential {
             Some(parts.scratch),
             run,
         )?;
-        workspace.finish(structure, self.energy_from(energies)?)
+        self.energy_from(energies)
     }
 }
 

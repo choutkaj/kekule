@@ -1,11 +1,11 @@
-"""Export the two NAGL bundles that the ignored `kekule-nagl` and `kekule-openff`
+"""Export the two NAGL bundles that the ignored `kekule-nagl` and `kekule-mm`
 model tests read.
 
 Run in the environment from `environment.yml`, then point the tests at the output:
 
     python tools/openff/export_test_bundles.py target/openff-models
     KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-nagl --lib models -- --ignored
-    KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-openff --lib models -- --ignored
+    KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-mm --test openff models -- --ignored
 
 Each bundle is checked against the fingerprints in `models.lock.json`.
 """
@@ -21,7 +21,7 @@ def export_bundles(root: Path) -> None:
     from openff.nagl_models import get_model
 
     lock = json.loads((HERE / "models.lock.json").read_text(encoding="utf-8"))
-    rosemary = (ROOT / "crates/kekule-openff/data/rosemary.offxml").read_text(encoding="utf-8")
+    rosemary = (ROOT / "crates/kekule-mm/data/rosemary.offxml").read_text(encoding="utf-8")
     for model in lock["models"]:
         name, sha = model["name"], model["checkpoint_sha256"]
         checkpoint = Path(get_model(name))

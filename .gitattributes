@@ -1,7 +1,7 @@
 # Normalize line endings to LF in the repository; exact-byte data opts out below.
 * text=auto
 # Provenance-pinned external fixtures must retain byte-exact source checksums.
-crates/kekule-openff/data/** -text
+crates/kekule-mm/data/** -text
 crates/kekule-nagl/data/** -text
 crates/kekule/tests/fixtures/corpus/*/data/** binary
 crates/kekule/tests/fixtures/corpus/rdkit-structures/upstream/** binary
@@ -28,6 +28,6 @@ crates/kekule/data/components/*.cif -text
 crates/kekule/data/components/codes.tsv -text
 crates/kekule/data/components/charges.tsv -text
 # Bundled ALPB parameter sets keep the exact bytes alpb-ff wrote.
-crates/kekule-alpb/data/parameters/** -text
+crates/kekule-solvation/data/parameters/** -text
 # Dictionary excerpts keep the exact bytes of their release.
 crates/kekule/tests/fixtures/components/*.cif -text

@@ -8,7 +8,7 @@ use super::ChargeModelName;
 use crate::diagnostics::LengthMismatch;
 use crate::molecule::AtomId;
 use crate::perception::hybridization::HybridizationError;
-use crate::perception::PerceptionError;
+use crate::perception::{PerceptionError, PreparationError};
 use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex};
 use crate::units::{Quantity, UnitError};
 
@@ -115,45 +115,6 @@ impl From<UnitError> for ChargeError {
     }
 }
 
-/// The longest part of a rejected name, in characters, that a
-/// [`ChargeModelNameError`] message quotes.
-const QUOTED_CHARS: usize = 64;
-
-/// Text that is not a valid [`ChargeModelName`]: two or more `.`-separated
-/// segments of the form `[a-z][a-z0-9_]*`, at most 128 bytes long.
-///
-/// The message quotes at most the first 64 characters of the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChargeModelNameError {
-    text: String,
-}
-
-impl ChargeModelNameError {
-    pub(crate) const fn new(text: String) -> Self {
-        Self { text }
-    }
-
-    /// The rejected text, whole.
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-}
-
-impl fmt::Display for ChargeModelNameError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.text.char_indices().nth(QUOTED_CHARS) {
-            Some((end, _)) => write!(
-                f,
-                "\"{}…\" is not a valid charge model name.",
-                &self.text[..end]
-            ),
-            None => write!(f, "\"{}\" is not a valid charge model name.", self.text),
-        }
-    }
-}
-
-impl std::error::Error for ChargeModelNameError {}
-
 /// Why Gasteiger charges cannot be computed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -241,13 +202,11 @@ pub enum EeqGraphError {
         /// The atoms, in ID order.
         atoms: Box<[AtomId]>,
     },
-    /// Atoms have implicit hydrogens. The [`EeqGraph`](super::EeqGraph) model
-    /// charges every hydrogen as an atom of the topology; add them with
-    /// [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens).
-    ImplicitHydrogens {
-        /// The atoms, in ID order.
-        atoms: Box<[AtomId]>,
-    },
+    /// The molecule cannot be prepared, as when atoms have implicit
+    /// hydrogens: the [`EeqGraph`](super::EeqGraph) model charges every
+    /// hydrogen as an atom of the topology. The error displays its cause and
+    /// returns the cause's source.
+    Preparation(PreparationError),
     /// The molecule's energy has no minimum. Only a crowded graph can fail
     /// so, such as that of a large metal oxide cluster, whose shortest paths
     /// are unlike distances in space.
@@ -261,10 +220,17 @@ impl fmt::Display for EeqGraphError {
                 let verb = if atoms.len() == 1 { "has" } else { "have" };
                 write!(f, "{} {verb} no EEQ parameters.", AtomList(atoms))
             }
-            Self::ImplicitHydrogens { atoms } => write_implicit_hydrogens(f, atoms),
+            Self::Preparation(error) => error.fmt(f),
             Self::NoMinimum => f.write_str("The molecule has no equilibrium charges."),
         }
     }
 }
 
-impl std::error::Error for EeqGraphError {}
+impl std::error::Error for EeqGraphError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Preparation(error) => error.source(),
+            Self::Unparameterized { .. } | Self::NoMinimum => None,
+        }
+    }
+}

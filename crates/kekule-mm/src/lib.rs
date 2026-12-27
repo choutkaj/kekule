@@ -2,17 +2,17 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(rustdoc::broken_intra_doc_links)]
 
-//! Molecular-mechanics systems of topology-bound Kekule structures, and their
-//! energies and gradients.
+//! Molecular-mechanics systems of topology-bound Kekule structures, the UFF
+//! and OpenFF force fields that build them, and their energies and gradients.
 //!
 //! An [`MmSystem`] is a validated, immutable description of the classical
 //! terms of one topology snapshot: harmonic bonds and angles, cosine-expansion
 //! angles, periodic proper and improper torsions, inversions, Lennard-Jones
 //! and Coulomb nonbonded interactions with excluded and scaled pairs,
 //! distance constraints, and atomic masses. It knows no force-field rules:
-//! a force field's parameters lower to it, as `kekule-openff`'s
-//! `ParameterizedTopology::to_mm_system` and `kekule-uff`'s
-//! `UffParameters::to_mm_system` do, and exporters read it. Atoms are dense
+//! a force field's parameters lower to it, as
+//! [`openff::ParameterizedTopology::to_mm_system`] and
+//! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are dense
 //! [`TopologyAtomIndex`](kekule::topology::TopologyAtomIndex)es and every
 //! value carries canonical units: nm, kJ/mol, radians, elementary charges
 //! and daltons.
@@ -21,6 +21,18 @@
 //! [`kekule_potentials::Potential`], so it minimizes with
 //! [`kekule_potentials::minimize()`] and adds to other potentials with
 //! [`kekule_potentials::Sum`].
+//!
+//! # Force fields
+//!
+//! - [`uff`] types atoms and assigns Universal Force Field parameters, as
+//!   RDKit does, from the graph and coordinates alone.
+//! - [`openff`] compiles SMIRNOFF force fields, the bundled OpenFF Rosemary
+//!   among them, and assigns their parameters, with partial charges from
+//!   library rules, any [`ChargeModel`](kekule::charges::ChargeModel), or
+//!   the caller.
+//!
+//! Both prepare private copies of their molecules with
+//! [`kekule::perception::prepare`] and never change the input topology.
 //!
 //! # Hamiltonian and components
 //!
@@ -98,6 +110,9 @@
 //! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+
+pub mod openff;
+pub mod uff;
 
 mod error;
 mod kernels;

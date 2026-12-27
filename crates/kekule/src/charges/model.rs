@@ -2,14 +2,13 @@
 
 use std::any::Any;
 use std::borrow::Cow;
-use std::cmp::Ordering;
 use std::fmt;
-use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::Arc;
 
-use super::{ChargeError, ChargeModelNameError};
+use super::ChargeError;
 use crate::diagnostics::{Countable, LengthMismatch};
+use crate::properties::{NamespacedName, NamespacedNameError};
 use crate::structure::StructureView;
 use crate::topology::{MoleculeDefinition, Topology};
 use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
@@ -161,13 +160,10 @@ impl ComputedCharges {
             }
             definitions.push((values, charges.origin));
         }
-        let mut values = vec![0.0; topology.atom_count()];
-        for (index, atom) in topology.atom_ids().iter().enumerate() {
-            let instance = topology
-                .instance(atom.instance())
-                .expect("topology atoms belong to its instances");
-            values[index] = definitions[instance.definition_id().index()].0[atom.atom().index()];
-        }
+        let charges: Vec<&[f64]> = definitions.iter().map(|(v, _)| v.as_slice()).collect();
+        let values = topology
+            .expand_definition_values(&charges)
+            .expect("every definition has one charge per atom");
         let origins = topology
             .instances()
             .map(|instance| definitions[instance.definition_id().index()].1.clone())
@@ -198,16 +194,12 @@ impl DefinitionCharges {
     }
 }
 
-/// The longest [`ChargeModelName`], in bytes.
-const MAX_NAME_LEN: usize = 128;
-
 /// The validated name of a [`ChargeModel`], such as `kekule.gasteiger`.
 ///
-/// A name is two or more `.`-separated segments of the form
-/// `[a-z][a-z0-9_]*`, at most 128 bytes long. Its first segment names the
-/// package or model family that owns it; the `kekule.` namespace is reserved
-/// for Kekule's own models by convention. These are the rules of the
-/// component keys of `kekule-potentials`.
+/// A name is a [`NamespacedName`]: two or more `.`-separated segments of the
+/// form `[a-z][a-z0-9_]*`, at most 128 bytes long. Its first segment names
+/// the package or model family that owns it; the `kekule.` namespace is
+/// reserved for Kekule's own models by convention.
 ///
 /// Names compare byte for byte, display quoted, and cloning one never
 /// allocates.
@@ -222,33 +214,19 @@ const MAX_NAME_LEN: usize = 128;
 ///
 /// const GASTEIGER: ChargeModelName = ChargeModelName::from_static("kekule.gasteiger");
 /// assert_eq!(GASTEIGER.as_str(), "kekule.gasteiger");
-/// # Ok::<(), kekule::charges::ChargeModelNameError>(())
+/// # Ok::<(), kekule::properties::NamespacedNameError>(())
 /// ```
-#[derive(Clone)]
-pub struct ChargeModelName(Text);
-
-/// A name's text: static, or shared so that clones do not allocate.
-#[derive(Clone)]
-enum Text {
-    Static(&'static str),
-    Shared(Arc<str>),
-}
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ChargeModelName(NamespacedName);
 
 impl ChargeModelName {
     /// Validates a name. A `&'static str` is stored without allocating.
     ///
     /// # Errors
     ///
-    /// [`ChargeModelNameError`] for text that is not a namespaced name.
-    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, ChargeModelNameError> {
-        let name = name.into();
-        if !is_namespaced(&name) {
-            return Err(ChargeModelNameError::new(name.into_owned()));
-        }
-        Ok(Self(match name {
-            Cow::Borrowed(text) => Text::Static(text),
-            Cow::Owned(text) => Text::Shared(Arc::from(text)),
-        }))
+    /// [`NamespacedNameError`] for text that is not a namespaced name.
+    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, NamespacedNameError> {
+        NamespacedName::new(name).map(Self)
     }
 
     /// A name from static text, checked at compile time when used in a
@@ -265,73 +243,17 @@ impl ChargeModelName {
     /// const BARE: ChargeModelName = ChargeModelName::from_static("gasteiger");
     /// ```
     pub const fn from_static(name: &'static str) -> Self {
-        if !is_namespaced(name) {
-            panic!("the text is not a valid charge model name");
-        }
-        Self(Text::Static(name))
+        Self(NamespacedName::from_static(name))
     }
 
     /// The name's text, such as `kekule.gasteiger`.
     pub fn as_str(&self) -> &str {
-        match &self.0 {
-            Text::Static(text) => text,
-            Text::Shared(text) => text,
-        }
+        self.0.as_str()
     }
-}
 
-/// Two or more `[a-z][a-z0-9_]*` segments joined by `.`, at most
-/// [`MAX_NAME_LEN`] bytes.
-const fn is_namespaced(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    if bytes.len() > MAX_NAME_LEN {
-        return false;
-    }
-    let mut segments = 0;
-    let mut segment_start = true;
-    let mut index = 0;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if segment_start {
-            if !byte.is_ascii_lowercase() {
-                return false;
-            }
-            segment_start = false;
-            segments += 1;
-        } else if byte == b'.' {
-            segment_start = true;
-        } else if !(byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_') {
-            return false;
-        }
-        index += 1;
-    }
-    !segment_start && segments >= 2
-}
-
-impl PartialEq for ChargeModelName {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
-    }
-}
-
-impl Eq for ChargeModelName {}
-
-impl PartialOrd for ChargeModelName {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-/// Orders names by their text.
-impl Ord for ChargeModelName {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.as_str().cmp(other.as_str())
-    }
-}
-
-impl Hash for ChargeModelName {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.as_str().hash(state);
+    /// The name as a [`NamespacedName`].
+    pub fn as_namespaced(&self) -> &NamespacedName {
+        &self.0
     }
 }
 
@@ -346,7 +268,7 @@ impl fmt::Debug for ChargeModelName {
 /// Writes the quoted text, such as `"kekule.gasteiger"`.
 impl fmt::Display for ChargeModelName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.pad(&format!("\"{}\"", self.as_str()))
+        self.0.fmt(f)
     }
 }
 
@@ -358,10 +280,10 @@ impl AsRef<str> for ChargeModelName {
 
 /// Parses the text that [`ChargeModelName::as_str`] returns.
 impl FromStr for ChargeModelName {
-    type Err = ChargeModelNameError;
+    type Err = NamespacedNameError;
 
-    fn from_str(name: &str) -> Result<Self, ChargeModelNameError> {
-        Self::new(name.to_owned())
+    fn from_str(name: &str) -> Result<Self, NamespacedNameError> {
+        name.parse().map(Self)
     }
 }
 

@@ -18,6 +18,7 @@ mod gasteiger;
 mod hybridization;
 mod hydrogens;
 mod identity;
+mod preparation;
 mod resonance;
 mod sequence_alignment;
 mod standardization;

@@ -115,3 +115,34 @@ fn topology_subset_errors_expose_wrapped_causes() {
     assert!(error.source().unwrap().is::<MoleculePublicationError>());
     assert!(TopologySubsetError::EmptySelection.source().is_none());
 }
+
+#[test]
+fn per_definition_values_expand_to_every_atom_in_dense_order() {
+    // Water, sodium, water again: two definitions, three instances.
+    let molecule = |text| kekule::smiles::to_molecules(text).unwrap().remove(0);
+    let mut builder = kekule::topology::TopologyBuilder::new();
+    let water = builder
+        .add_molecule_definition(molecule("[H]O[H]"))
+        .unwrap();
+    let sodium = builder.add_molecule_definition(molecule("[Na+]")).unwrap();
+    for definition in [water, sodium, water] {
+        builder.add_instance(definition).unwrap();
+    }
+    let topology = builder.build().unwrap();
+    assert_eq!(topology.definition_count(), 2);
+    let values = [vec![1, 2, 3], vec![4]];
+    assert_eq!(
+        topology.expand_definition_values(&values).unwrap(),
+        [1, 2, 3, 4, 1, 2, 3]
+    );
+
+    let short = [vec![1, 2], vec![4]];
+    let error = topology.expand_definition_values(&short).unwrap_err();
+    assert_eq!(error.to_string(), "There are 2 values instead of 3.");
+    let missing = [vec![1, 2, 3]];
+    let error = topology.expand_definition_values(&missing).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "There is 1 molecule definition instead of 2."
+    );
+}

@@ -6,7 +6,7 @@
 //! and returns new [`Positions`] without changing its input. Periodic cells are
 //! passed through to the potential unchanged.
 //!
-//! [`minimize_scoped`] moves only the atoms of a [`MinimizationScope`]. The
+//! A [`MinimizationScope`] in the options moves only its atoms. The
 //! other atoms keep their input coordinates bit for bit but still enter every
 //! potential evaluation, so they shape the energy and the forces on the moving
 //! atoms. A scope may add harmonic position restraints,
@@ -22,7 +22,7 @@
 //! and a steepest-descent step is tried before reporting
 //! [`MinimizationStatus::LineSearchFailed`].
 //!
-//! [`minimize_with`] and [`minimize_scoped_with`] run under a
+//! [`minimize_with`] runs under a
 //! [`Run`](kekule::parallel::Run), which cancels the minimization with no
 //! result and reports accepted steps as progress, and call an observer
 //! after every accepted step, which may stop it with the result so far.
@@ -47,9 +47,11 @@ use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
 const ARMIJO: f64 = 1e-4;
 const CURVATURE: f64 = 0.9;
 
-/// Controls [`minimize`].
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Controls [`minimize`]: the atoms it moves, the restraints it adds, and
+/// when it stops.
+#[derive(Debug, Clone)]
 pub struct MinimizeOptions {
+    scope: Option<MinimizationScope>,
     max_iterations: usize,
     gradient_tolerance: Quantity<f64>,
     max_step: Quantity<f64>,
@@ -58,6 +60,20 @@ pub struct MinimizeOptions {
 }
 
 impl MinimizeOptions {
+    /// The atoms that move and the position restraints, or `None` when
+    /// every atom moves without restraints, the default.
+    pub fn scope(&self) -> Option<&MinimizationScope> {
+        self.scope.as_ref()
+    }
+
+    /// Sets [`Self::scope`]. The scope must share the layout of the
+    /// minimized structure.
+    #[must_use]
+    pub fn with_scope(mut self, scope: MinimizationScope) -> Self {
+        self.scope = Some(scope);
+        self
+    }
+
     /// Maximum number of accepted coordinate updates.
     pub const fn max_iterations(&self) -> usize {
         self.max_iterations
@@ -162,6 +178,7 @@ impl MinimizeOptions {
 impl Default for MinimizeOptions {
     fn default() -> Self {
         Self {
+            scope: None,
             max_iterations: 1_000,
             gradient_tolerance: Quantity::new(1.0, KILOJOULE_PER_MOLE_PER_NANOMETER),
             max_step: Quantity::new(0.03, NANOMETER),
@@ -171,7 +188,8 @@ impl Default for MinimizeOptions {
     }
 }
 
-/// The atoms a minimization moves and the position restraints it adds.
+/// The atoms a minimization moves and the position restraints it adds, set
+/// with [`MinimizeOptions::with_scope`].
 ///
 /// Atoms outside [`Self::moving_atoms`] are fixed: they keep their input
 /// coordinates exactly and still contribute to the energy and to the forces on
@@ -206,7 +224,8 @@ pub struct MinimizationScope {
 }
 
 impl MinimizationScope {
-    /// Moves every atom of `topology`, without restraints, as [`minimize`] does.
+    /// Moves every atom of `topology`, without restraints, as [`minimize`]
+    /// does without a scope.
     pub fn all(topology: impl Into<Arc<Topology>>) -> Self {
         Self::moving(AtomSelection::all(topology))
     }
@@ -448,15 +467,18 @@ impl Minimization {
     }
 }
 
-/// Minimizes the energy of `structure` under `potential`.
+/// Minimizes the energy of `structure` under `potential`, plus the position
+/// restraints of the options' scope, moving only the scope's atoms.
 ///
-/// A run that stops without converging is still `Ok`; check
-/// [`Minimization::status`].
+/// Fixed atoms keep their input coordinates bit for bit and still contribute
+/// to every evaluation. A run that stops without converging is still `Ok`;
+/// check [`Minimization::status`].
 ///
 /// # Errors
 ///
 /// - [`MinimizationError::InvalidOptions`] or [`MinimizationError::Unit`] if
-///   `options` are unusable.
+///   `options` are unusable, and [`MinimizationError::TopologyMismatch`] if
+///   their scope does not share the layout of `structure`.
 /// - [`MinimizationError::Evaluation`] if the initial evaluation fails, or a
 ///   trial fails for a reason other than singular geometry.
 /// - [`MinimizationError::NumericalFailure`] if finite evaluations cannot
@@ -468,8 +490,13 @@ pub fn minimize<P: Potential + ?Sized>(
     structure: StructureView<'_>,
     options: &MinimizeOptions,
 ) -> Result<Minimization, MinimizationError> {
-    let scope = MinimizationScope::all(structure.shared_topology());
-    minimize_scoped(potential, structure, &scope, options)
+    minimize_with(
+        potential,
+        structure,
+        options,
+        |_| ControlFlow::Continue(()),
+        Run::default(),
+    )
 }
 
 /// [`minimize`] under a [`Run`], calling `observer` after every accepted
@@ -494,56 +521,18 @@ pub fn minimize_with<P: Potential + ?Sized>(
     potential: &P,
     structure: StructureView<'_>,
     options: &MinimizeOptions,
-    observer: impl FnMut(&MinimizationStep<'_>) -> ControlFlow<()>,
-    run: Run<'_>,
-) -> Result<Minimization, MinimizationError> {
-    let scope = MinimizationScope::all(structure.shared_topology());
-    minimize_scoped_with(potential, structure, &scope, options, observer, run)
-}
-
-/// Minimizes the energy of `structure` under `potential` plus the scope's position
-/// restraints, moving only the scope's atoms.
-///
-/// Fixed atoms keep their input coordinates bit for bit and still contribute
-/// to every evaluation. A run that stops without converging is still `Ok`;
-/// check [`Minimization::status`].
-///
-/// # Errors
-///
-/// As [`minimize`], and [`MinimizationError::TopologyMismatch`] if
-/// `scope` does not share the layout of `structure`.
-pub fn minimize_scoped<P: Potential + ?Sized>(
-    potential: &P,
-    structure: StructureView<'_>,
-    scope: &MinimizationScope,
-    options: &MinimizeOptions,
-) -> Result<Minimization, MinimizationError> {
-    minimize_scoped_with(
-        potential,
-        structure,
-        scope,
-        options,
-        |_| ControlFlow::Continue(()),
-        Run::default(),
-    )
-}
-
-/// [`minimize_scoped`] under a [`Run`], calling `observer` after every
-/// accepted step, as [`minimize_with`] does.
-///
-/// # Errors
-///
-/// As [`minimize_scoped`], and [`MinimizationError::Cancelled`] once `run`'s
-/// cancellation is requested.
-pub fn minimize_scoped_with<P: Potential + ?Sized>(
-    potential: &P,
-    structure: StructureView<'_>,
-    scope: &MinimizationScope,
-    options: &MinimizeOptions,
     mut observer: impl FnMut(&MinimizationStep<'_>) -> ControlFlow<()>,
     run: Run<'_>,
 ) -> Result<Minimization, MinimizationError> {
     let limits = validate(options)?;
+    let all;
+    let scope = match &options.scope {
+        Some(scope) => scope,
+        None => {
+            all = MinimizationScope::all(structure.shared_topology());
+            &all
+        }
+    };
     if !scope.moving.topology().shares_layout(structure.topology()) {
         return Err(MinimizationError::TopologyMismatch(
             TopologyMismatch::Selection,
@@ -1151,7 +1140,7 @@ pub enum MinimizationError {
     /// source.
     Unit(Box<UnitError>),
     /// The run's [`Cancellation`](kekule::diagnostics::Cancellation) stopped
-    /// [`minimize_with`] or [`minimize_scoped_with`].
+    /// [`minimize_with`].
     Cancelled(Cancelled),
 }
 

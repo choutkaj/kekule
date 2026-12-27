@@ -174,6 +174,12 @@ properties is deliberate. Hybridization is such a result, not a section:
 `perception::hybridization` assigns it by RDKit's rules, on request, from
 installed conjugation and implicit hydrogens, for companion crates and
 other consumers to share, and an edit leaves an earlier result stale.
+`perception::prepare` is the one preparation that charge models and force
+fields type from: a perceived private copy with every hydrogen explicit, and
+by a `PreparationPolicy` the charges of pentavalent nitrogen and phosphorus
+separated without changing the total charge, radicals refused, and valences
+the valence model has no opinion on accepted. Each companion crate states its
+policy instead of keeping its own copy.
 
 `Perception` exposes only its sections, and each section owns its queries and
 records mandatory provenance: the model, the model's revision, plus the
@@ -1579,57 +1585,18 @@ reference toolkits are never runtime dependencies. See the
 `kekule-nagl` owns native OpenFF NAGL charge models: loaded bundles and their
 lookup and inference. Model bundles own feature ordering, network
 configuration, and lookup data. `NaglModel` charges one explicit-hydrogen
-molecule at a time on a private prepared copy, never mutating the input, and
-is a `kekule::charges::ChargeModel` that charges each definition of a topology
-once. Its models share the name `openff.nagl`, so their origins carry the
-model's file name without `.pt` as the model ID; the checkpoint's SHA-256 stays
-in the `NaglOrigin` detail. The crate owns that preparation, `prepare_molecule`, and
-`kekule-openff` parameterizes the same copy rather than keeping its own. Its
-charge separation of pentavalent nitrogen and phosphorus is
-`MoleculeEditor::normalize_pnictogens`, which `kekule-uff` shares; each crate
-states whether a nitrogen is separated twice, as RDKit does. The
+molecule at a time on a private copy from `perception::prepare`, never
+mutating the input, and is a `kekule::charges::ChargeModel` that charges each
+definition of a topology once. Its models share the name `openff.nagl`, so
+their origins carry the model's file name without `.pt` as the model ID; the
+checkpoint's SHA-256 stays in the `NaglOrigin` detail. Its preparation policy
+separates a nitrogen's charges twice, as RDKit does, and refuses radicals. The
 converted Ash model ships as data in the separate `kekule-openff-ash` crate,
 behind the default `ash` feature, so it works without external files while
-this crate stays within the crates.io size limit. Every failure is one typed error with a stable kind and every atom it
-concerns. The crate is pure Rust and depends only on `kekule` and,
-optionally, the Ash crate.
-
-`kekule-openff` owns compiled SMIRNOFF rules and typed `ParameterizedTopology`
-results keeping the caller's `Arc<Topology>`. It prepares temporary
-per-definition chemistry and expands assignments to instance-qualified atoms
-without mutating the topology or adding hydrogens. All numeric parameters
-carry canonical units, and complete force-field state stays in this result
-rather than in molecule properties. The crate is pure Rust. Charges come from
-complete library charges, then a supplied `kekule-nagl` model; OFFXML keeps
-the required checkpoint identity, which parameterization checks against the
-supplied model, and the result's charges convert to checked
-`kekule::charges::PartialCharges`. Labels list what no rule matches beside
-what one does; parameterization fails on it unless the caller asks for a
-partial result, which returns the same list and never invents a parameter. The default `ash` feature enables the
-Rosemary preset's Ash model in `kekule-nagl`; a dependent that needs neither
-the Ash model nor the lowering disables `kekule-openff`'s default features.
-Every failure is one typed error with a stable kind, the failing molecule
-definition, and every atom it concerns. Checkpoint conversion and the
-provenance of shipped data live in `tools/openff`. The default `mm` feature
-lowers a `ParameterizedTopology` to a `kekule-mm` system; without it, the
-crate does not depend on `kekule-mm`.
-
-`kekule-uff` owns UFF atom typing and typed `UffParameters` results keeping
-the caller's `Arc<Topology>`. Like `kekule-openff`, it types a private,
-perceived copy of each molecule definition and expands terms to
-instance-qualified atoms without mutating the topology or adding hydrogens;
-coordinates are read only to choose the opposite neighbors of a center. Typing
-and parameters follow one pinned RDKit release rule for rule, and the crate
-documents each departure. It departs only where the UFF paper or the center's
-coordination contradicts RDKit, not to improve on UFF elsewhere. Every atom
-must be typed. An atom whose label the table lacks takes a row of its element,
-and the result lists the bonded ones as approximated; only an element without a
-row fails. Hybridization comes
-from the core's `perception::hybridization`; the crate owns only the
-UFF-specific rules. A failure is one typed
-error naming the molecule definition and every atom it concerns. Parameters
-carry canonical units. The crate is pure Rust. The default `mm` feature
-lowers `UffParameters` to a `kekule-mm` system.
+this crate stays within the crates.io size limit. Every failure is one typed
+error with a stable kind and every atom it concerns. The crate is pure Rust;
+of Kekule's crates it depends only on `kekule` and, for the `ash` feature, the
+Ash crate.
 
 `kekule-potentials` owns the evaluation contract and geometry optimization;
 the foundational crate owns no potential, and this crate owns no force field.
@@ -1640,11 +1607,16 @@ separate result objects in canonical units, not geometry properties. The
 contract is open to potentials in other crates: energy components and
 singular terms are named by validated, namespaced `ComponentKey`s and
 `TermKey`s beside a fixed set of well-known ones, a potential declares its
-component keys and `Capabilities` for its whole life, and `Sum` composes
-potentials of one layout, keying each undecomposed part by its label. Buffers
+component keys for its whole life, and `Sum` composes potentials of one
+layout, keying each undecomposed part by its label. A custom key is a
+`kekule::properties::NamespacedName`, the name a charge model has too. A
+potential implements one computation into a `Workspace`, and every entry
+point checks the structure's layout and cell before calling it, so no
+potential repeats those checks; one that can skip gradients also implements an
+energy-only computation. Buffers
 and coordinate-dependent caches that repeated evaluations reuse live in a
 caller-owned `Workspace`, never in the potential, and never change a result.
-Nor does the `Run` that `evaluate_into_with` takes: the potential may spread
+Nor does the `Run` that the computation takes: the potential may spread
 its work over the run's executor, and the minimizer passes its own run's
 executor and cancellation to every evaluation.
 Unsupported geometry state, such as a periodic cell, is rejected rather than
@@ -1652,15 +1624,17 @@ ignored. Gradients are exact and never capped. Minimization reads a borrowed
 view and returns new positions without changing chemistry, topology, cell, or
 properties; fixed atoms keep their input coordinates bit for bit, and position
 restraints add to the minimized energy without becoming part of a potential.
+One `MinimizeOptions` holds every setting, the scope of moving atoms included.
 The crate depends only on `kekule`. See the
 [potential contract](crates/kekule-potentials/src/lib.rs),
 [keys](crates/kekule-potentials/src/key.rs),
 [sums](crates/kekule-potentials/src/sum.rs), and
 [workspaces](crates/kekule-potentials/src/workspace.rs).
 
-`kekule-mm` owns classical molecular-mechanics systems and their evaluation.
-An `MmSystem` is a validated, immutable description of one topology
-snapshot's terms, nonbonded parameters, exclusions and scaled pairs,
+`kekule-mm` owns classical molecular-mechanics systems, their evaluation, and
+the force fields that lower to them: OpenFF in `kekule_mm::openff` and UFF in
+`kekule_mm::uff`. An `MmSystem` is a validated, immutable description of one
+topology snapshot's terms, nonbonded parameters, exclusions and scaled pairs,
 constraints, and masses, in canonical units and dense atom indices, keeping
 the caller's `Arc<Topology>`; it knows no force-field rules and holds no rule
 provenance. Force fields lower to it, preserving the order of every term list
@@ -1676,17 +1650,52 @@ plain sum over pairs in order, whatever list, skin or executor serves them. A
 system built without charges opts into vacuum Coulomb
 electrostatics only through `MmSystem::with_electrostatics`, which keeps its
 exclusions and scaled pairs; no force-field lowering adds charges a force
-field does not define. The crate depends on `kekule` and `kekule-potentials` and never, even
-for tests, on a force-field crate. See the
-[system and its evaluation](crates/kekule-mm/src/lib.rs).
+field does not define. The crate is pure Rust and depends on `kekule` and
+`kekule-potentials`; charge-model crates are test and example dependencies
+only. See the [system and its evaluation](crates/kekule-mm/src/lib.rs).
 
-`kekule-alpb` owns the ALPB implicit-water model and its parameter sets.
+Both force fields type a private copy of each molecule definition from
+`perception::prepare` and expand per-definition results to instance-qualified
+atoms with `Topology::expand_definition_values`, without mutating the
+topology or adding hydrogens. Their results keep the caller's
+`Arc<Topology>`, carry canonical units, and keep complete force-field state
+rather than molecule properties. Each failure is one typed error naming the
+failing molecule definition and every atom it concerns.
+
+`kekule_mm::openff` owns compiled SMIRNOFF rules and typed
+`ParameterizedTopology` results. Its preparation policy is NAGL's, so a NAGL
+model charges the copy that was typed. Charges come from complete library
+charges, then any `kekule::charges::ChargeModel` for each remaining
+definition; a caller may instead supply checked `PartialCharges` for the
+whole topology, or use library charges only. When the force field names a
+NAGL model and the charges come from `openff.nagl`, the origin's model ID must
+match it; other models are the caller's choice. Each atom's charge keeps its
+origin, and the result's charges convert to checked
+`kekule::charges::PartialCharges`. Labels list what no rule matches beside
+what one does; parameterization fails on it unless the caller asks for a
+partial result, which returns the same list and never invents a parameter.
+Checkpoint conversion and the provenance of shipped data live in
+`tools/openff`. See the [OpenFF contract](crates/kekule-mm/OPENFF.md).
+
+`kekule_mm::uff` owns UFF atom typing and typed `UffParameters` results; its
+preparation separates a nitrogen's charges once. Coordinates are read only to
+choose the opposite neighbors of a center. Typing and parameters follow one
+pinned RDKit release rule for rule, and the module documents each departure.
+It departs only where the UFF paper or the center's coordination contradicts
+RDKit, not to improve on UFF elsewhere. Every atom must be typed. An atom
+whose label the table lacks takes a row of its element, and the result lists
+the bonded ones as approximated; only an element without a row fails.
+Hybridization comes from the core's `perception::hybridization`; the module
+owns only the UFF-specific rules.
+
+`kekule-solvation` owns implicit-solvent models: the ALPB implicit-water
+model and its parameter sets, and OBC2 GBSA.
 `AlpbPotential` prepares the model for checked
 `kekule::charges::PartialCharges` and evaluates it through the
 `kekule-potentials` contract, with one component per term; it adds to a vacuum
-force field in a `Sum` and is not part of `kekule-mm`. It types a private,
-perceived copy of each molecule definition, as `kekule-uff` does, without
-mutating the topology or adding hydrogens. A parameter set names the one charge
+force field in a `Sum` and is not part of `kekule-mm`. It types a private
+copy of each molecule definition from `perception::prepare`, as UFF does,
+without mutating the topology or adding hydrogens. A parameter set names the one charge
 model it was fitted for, and preparing a potential rejects charges of another
 unless the caller asks. The check compares that name with the `ChargeOrigin`'s
 model ID, or with its model name when it has none; it compares names, not
@@ -1694,7 +1703,8 @@ weights or digests, and reads no provider's detail. A set for a new charge
 model is a data file, not new code: the crate ships sets for Ash NAGL
 and EEQ-graph charges and reads others. Fitting happens in the `alpb-ff` repository. The
 crate depends on `kekule` and `kekule-potentials`, and on charge-model crates
-only for tests. See the [model](crates/kekule-alpb/MODEL.md).
+only for tests. Its CC BY-SA parameter data stays in this crate. See the
+[model](crates/kekule-solvation/MODEL.md).
 
 `GbsaPotential` in the same crate is OBC2 GBSA with published constants, for
 the elements and charge models that no ALPB set covers. It is approximate and

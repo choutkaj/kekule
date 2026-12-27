@@ -4,7 +4,7 @@ Run in the environment from `environment.yml`:
 
     python tools/openff/export_solvent_reference.py
 
-It writes `crates/kekule-openff/tests/fixtures/solvent.json`: for each molecule
+It writes `crates/kekule-mm/tests/fixtures/solvent.json`: for each molecule
 the Toolkit's rule labels and Interchange's charges and parameters. No Kekule
 code takes part. The audit fixture was recorded with 3.0.0-alpha2b, whose rules
 for water and ions differ; for its other molecules this script checks that the
@@ -17,8 +17,9 @@ import json
 
 from common import ROOT
 
-SOURCE = ROOT / "crates/kekule-openff/data/rosemary.offxml"
-FIXTURES = ROOT / "crates/kekule-openff/tests/fixtures"
+SOURCE = ROOT / "crates/kekule-mm/data/rosemary.offxml"
+FIXTURES = ROOT / "crates/kekule-mm/tests/fixtures"
+NAGL_FIXTURES = ROOT / "crates/kekule-nagl/tests/fixtures"
 MOLECULES = {
     "water": "[O:1]([H:2])[H:3]",
     "water-hydrogens-first": "[H:1][O:3][H:2]",
@@ -83,7 +84,7 @@ def canonical(handler, atoms):
 def check_audit(ff):
     from openff.toolkit import Molecule
 
-    audit = json.loads(gzip.decompress((FIXTURES / "audit.json.gz").read_bytes()))
+    audit = json.loads(gzip.decompress((NAGL_FIXTURES / "audit.json.gz").read_bytes()))
     changed = set()
     for record in audit["records"]:
         molecule = Molecule.from_mapped_smiles(record["mapped_smiles"], allow_undefined_stereo=True)

@@ -1,0 +1,232 @@
+//! The shared preparation of private copies for atom typing and charging.
+
+use std::error::Error;
+
+use kekule::molecule::{BondOrder, RepeatedSeparation};
+use kekule::perception::{prepare, PerceptionError, PreparationError, PreparationPolicy};
+use kekule::smiles;
+
+fn molecule(text: &str) -> kekule::molecule::Molecule {
+    smiles::to_molecules(text).unwrap().remove(0)
+}
+
+fn formal_charges(molecule: &kekule::molecule::Molecule) -> Vec<i8> {
+    molecule
+        .atoms()
+        .map(|(_, atom)| atom.formal_charge())
+        .collect()
+}
+
+#[test]
+fn pentavalent_nitrogen_is_separated_on_a_perceived_copy() {
+    let input = molecule("[H]C([H])([H])N(=O)=O");
+    let prepared = prepare(&input, PreparationPolicy::default()).unwrap();
+    assert_eq!(formal_charges(&prepared), [0, 0, 0, 0, 1, -1, 0]);
+    assert!(prepared.perception().aromaticity().is_some());
+    assert!(prepared.atom_ids().eq(input.atom_ids()));
+    // The input is not changed.
+    assert_eq!(formal_charges(&input), [0; 7]);
+    assert!(input.perception().valence().is_none());
+}
+
+/// The orders of bonds whose order preparation changed.
+fn changed_orders(
+    input: &kekule::molecule::Molecule,
+    prepared: &kekule::molecule::Molecule,
+) -> Vec<(usize, BondOrder)> {
+    input
+        .bonds()
+        .zip(prepared.bonds())
+        .filter(|((_, before), (_, after))| before.order() != after.order())
+        .map(|((id, _), (_, after))| (id.index(), after.order()))
+        .collect()
+}
+
+#[test]
+fn pentavalent_nitrogen_oxides_and_azides_are_charge_separated() {
+    // H0 C1 H2 H3 N4 (=O5) =O6.
+    let nitro = molecule("[H]C([H])([H])N(=O)=O");
+    let prepared = prepare(&nitro, PreparationPolicy::default()).unwrap();
+    assert_eq!(changed_orders(&nitro, &prepared), [(4, BondOrder::Single)]);
+    // H0 C1 H2 H3 N4 =N5 #N6: the central nitrogen separates its triple
+    // bond's charge.
+    let azide = molecule("[H]C([H])([H])N=N#N");
+    let prepared = prepare(&azide, PreparationPolicy::default()).unwrap();
+    assert_eq!(formal_charges(&prepared), [0, 0, 0, 0, 0, 1, -1]);
+    assert_eq!(changed_orders(&azide, &prepared), [(5, BondOrder::Double)]);
+}
+
+#[test]
+fn phosphorus_ylide_oxides_are_charge_separated() {
+    // H0 C1 H2 H3 P4 (=O5) =C6: the oxygen takes the charge and the ylide
+    // bond stays double.
+    let ylide = molecule("[H]C([H])([H])P(=O)=C([H])[H]");
+    let prepared = prepare(&ylide, PreparationPolicy::default()).unwrap();
+    assert_eq!(formal_charges(&prepared)[4..6], [1, -1]);
+    assert_eq!(changed_orders(&ylide, &prepared), [(4, BondOrder::Single)]);
+    // An already separated or ordinary molecule is only perceived.
+    let water = molecule("[H]O[H]");
+    let mut perceived = water.clone();
+    perceived.perceive().unwrap();
+    assert_eq!(
+        prepare(&water, PreparationPolicy::default()).unwrap(),
+        perceived
+    );
+}
+
+#[test]
+fn by_default_a_nitrogen_is_charge_separated_once() {
+    // O0=N1#N2: separating N=O leaves nitrous oxide, [O-][N+]#N, neutral and
+    // with no hydrogens to add.
+    let input = molecule("O=N#N");
+    let prepared = prepare(&input, PreparationPolicy::default()).unwrap();
+    assert_eq!(formal_charges(&prepared), [-1, 1, 0]);
+    assert_eq!(changed_orders(&input, &prepared), [(0, BondOrder::Single)]);
+}
+
+#[test]
+fn without_separation_strict_perception_rejects_pentavalent_nitrogen() {
+    let policy = PreparationPolicy::default().with_pnictogen_separation(None);
+    let error = prepare(&molecule("[H]C([H])([H])N(=O)=O"), policy).unwrap_err();
+    assert!(matches!(
+        error,
+        PreparationError::Perception(PerceptionError::Valence(_))
+    ));
+    assert_eq!(error.to_string(), "Cannot perceive valence.");
+    assert!(error.source().is_some());
+}
+
+#[test]
+fn permissive_valence_accepts_what_the_strict_model_rejects() {
+    let policy = PreparationPolicy::default()
+        .with_pnictogen_separation(None)
+        .with_permissive_valence(true);
+    let prepared = prepare(&molecule("FCl(F)F"), policy).unwrap();
+    assert!(prepared.perception().valence().is_some());
+    assert!(prepared.perception().aromaticity().is_none());
+    assert!(prepare(&molecule("FCl(F)F"), PreparationPolicy::default()).is_err());
+}
+
+#[test]
+fn separating_like_rdkit_must_keep_the_total_charge() {
+    let policy =
+        PreparationPolicy::default().with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit));
+    let error = prepare(&molecule("O=N#N"), policy).unwrap_err();
+    assert_eq!(
+        error,
+        PreparationError::ChargeChanged {
+            before: 0,
+            after: -1
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "Separating the charges of pentavalent nitrogen changes the total charge from 0 to -1."
+    );
+    let skipped = prepare(&molecule("O=N#N"), PreparationPolicy::default()).unwrap();
+    assert_eq!(skipped.formal_charge(), 0);
+}
+
+#[test]
+fn implicit_hydrogens_are_rejected_naming_every_atom() {
+    let error = prepare(&molecule("CO"), PreparationPolicy::default()).unwrap_err();
+    assert_eq!(error.atoms().len(), 2);
+    assert!(matches!(error, PreparationError::ImplicitHydrogens(_)));
+    assert_eq!(
+        error.to_string(),
+        "Atoms 0 and 1 have implicit hydrogens. Add them as explicit atoms."
+    );
+}
+
+#[test]
+fn radicals_are_rejected_only_when_the_policy_says_so() {
+    let methyl = molecule("[H][C]([H])[H]");
+    assert!(prepare(&methyl, PreparationPolicy::default()).is_ok());
+    let policy = PreparationPolicy::default().with_radicals_rejected(true);
+    let error = prepare(&methyl, policy).unwrap_err();
+    assert!(matches!(error, PreparationError::Radicals(_)));
+    assert_eq!(error.to_string(), "Atom 1 is a radical.");
+    // A bare metal ion is no radical.
+    assert!(prepare(&molecule("[Cu+2]"), policy).is_ok());
+}
+
+#[test]
+fn errors_stay_small() {
+    assert!(std::mem::size_of::<PreparationError>() <= 120);
+}
+
+/// The policy OpenFF NAGL reads molecules with, which RDKit sanitized.
+fn like_nagl() -> PreparationPolicy {
+    PreparationPolicy::default()
+        .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
+        .with_radicals_rejected(true)
+}
+
+// Expected graphs are RDKit's sanitized forms, which upstream identifies.
+// Canonical SMILES without atom maps compare the graphs.
+fn same_graph(prepared: &kekule::molecule::Molecule, expected: &str) -> bool {
+    let canonical = |molecule: &kekule::molecule::Molecule| {
+        let mut editor = molecule.to_editor();
+        for id in molecule.atom_ids() {
+            editor.atom_mut(id).unwrap().set_atom_map(None);
+        }
+        let mut unmapped = editor.finish().unwrap();
+        unmapped.perceive().unwrap();
+        smiles::write(&unmapped, smiles::SmilesWriteOptions::canonical()).unwrap()
+    };
+    canonical(prepared) == canonical(&molecule(expected))
+}
+
+#[test]
+fn like_nagl_neutral_valence_five_nitrogen_matches_charge_separated_input() {
+    for (s, expected) in [
+        ("[H:4][N:2](=[O:1])=[O:3]", "[H][N+](=O)[O-]"),
+        ("[H:4][N:2](#[N:3])[F:1]", "[H][N+](=[N-])F"),
+    ] {
+        let input = molecule(s);
+        let prepared = prepare(&input, like_nagl()).unwrap();
+        assert!(same_graph(&prepared, expected), "{s}");
+        assert!(input.atoms().all(|(_, a)| a.formal_charge() == 0));
+    }
+}
+
+#[test]
+fn like_nagl_the_ash_phosphorus_entry_matches_rdkit_without_mutating_input() {
+    let input = molecule("[H:5][N:3]=[P:2](=[O:1])[H:4]");
+    let normalized = prepare(&input, like_nagl()).unwrap();
+    assert!(same_graph(&normalized, "[H]N=[P+]([H])[O-]"));
+    assert!(input.atoms().all(|(_, a)| a.formal_charge() == 0));
+    assert!(input.atom_ids().eq(normalized.atom_ids()));
+    assert_eq!(input.formal_charge(), normalized.formal_charge());
+}
+
+#[test]
+fn a_nitrogen_counts_its_bonds_and_hydrogens_as_rdkit_does() {
+    // The fixed hydrogen makes nitrogen 0 five-valent, so the molecule is
+    // perceived and that hydrogen is named.
+    let error = prepare(&molecule("[NH](=O)=O"), like_nagl()).unwrap_err();
+    assert_eq!(error.atoms(), [kekule::molecule::AtomId::new(0)]);
+    assert_eq!(
+        error.to_string(),
+        "Atom 0 has implicit hydrogens. Add them as explicit atoms."
+    );
+    // H0 C1 H2 H3 N4 O5 O6 Fe7: a donated pair and a zero-order bond are no
+    // valence of the nitrogen.
+    let nitro = molecule("[H]C([H])([H])N(=O)(=O)[Fe]");
+    for order in [BondOrder::Dative, BondOrder::Zero] {
+        let mut editor = nitro.to_editor();
+        let bond = nitro
+            .bond_between(
+                kekule::molecule::AtomId::new(4),
+                kekule::molecule::AtomId::new(7),
+            )
+            .expect("bonded");
+        editor.bond_mut(bond).unwrap().set_order(order);
+        let prepared = prepare(&editor.finish().unwrap(), like_nagl()).unwrap();
+        assert_eq!(
+            formal_charges(&prepared),
+            [0, 0, 0, 0, 1, -1, 0, 0],
+            "{order:?}"
+        );
+    }
+}

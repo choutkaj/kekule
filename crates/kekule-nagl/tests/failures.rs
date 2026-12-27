@@ -86,6 +86,38 @@ mod ash {
     }
 
     #[test]
+    fn radicals_are_refused_but_bare_metal_ions_are_none() {
+        let ash = NaglModel::ash().unwrap();
+        // H0 C1 H2 H3: the carbon is a radical.
+        let error = ash.assign_charges(&molecule("[H][C]([H])[H]")).unwrap_err();
+        assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+        assert_eq!(error.atoms(), ids(&[1]));
+        assert_eq!(error.to_string(), "Atom 1 is a radical.");
+        // The unpaired electrons of a bare metal ion make no radical, so the
+        // ion reaches the model's element domain.
+        let error = ash.assign_charges(&molecule("[Cu+2]")).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The NAGL model does not support element Cu of atom 0."
+        );
+        let error = ash.assign_charges(&molecule("[Cl]")).unwrap_err();
+        assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
+    }
+
+    #[test]
+    fn a_nitrogen_that_rdkit_separates_twice_is_refused() {
+        // RDKit makes O=N#N [O-][N+]=[N-], which has a net charge.
+        let ash = NaglModel::ash().unwrap();
+        let error = ash.assign_charges(&molecule("O=N#N")).unwrap_err();
+        assert_eq!(error.kind(), NaglErrorKind::Chemistry);
+        assert_eq!(
+            ErrorChain::new(&error).to_string(),
+            "Cannot prepare the molecule. Separating the charges of pentavalent nitrogen \
+             changes the total charge from 0 to -1."
+        );
+    }
+
+    #[test]
     fn the_charge_model_charges_each_definition_once_and_names_failures() {
         let ash = NaglModel::ash().unwrap();
         let explicit = |text: &str| {

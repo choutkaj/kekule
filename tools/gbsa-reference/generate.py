@@ -1,11 +1,11 @@
-"""Reference energies and gradients of OpenMM's OBC2 GBSA for kekule-alpb.
+"""Reference energies and gradients of OpenMM's OBC2 GBSA for kekule-solvation.
 
 Run from the repository root:
 
     uv run --no-project --python 3.12 --with openmm==8.6.1 python tools/gbsa-reference/generate.py
 
 It reads the molecules, geometries and Ash charges of
-crates/kekule-alpb/tests/fixtures/golden.json and writes golden-gbsa.json beside it. Radii and
+crates/kekule-solvation/tests/fixtures/golden.json and writes golden-gbsa.json beside it. Radii and
 screening factors are OpenMM's own, except those of bromine and iodine, to which OpenMM gives a
 default of 1.5 A: they get Bondi's radii, as in kekule. The energies are those of GBSAOBCForce on
 the Reference platform, in double precision.
@@ -19,7 +19,7 @@ from openmm import unit
 from openmm.app import Topology, element
 from openmm.app.internal.customgbforces import GBSAOBC2Force
 
-FIXTURES = Path(__file__).parents[2] / "crates" / "kekule-alpb" / "tests" / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "crates" / "kekule-solvation" / "tests" / "fixtures"
 #: Bondi, J. Phys. Chem. 68, 441 (1964), in nm.
 BONDI = {35: 0.185, 53: 0.198}
 

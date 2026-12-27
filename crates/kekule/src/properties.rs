@@ -51,6 +51,9 @@
 //! assert_eq!(atoms.value(&charge, AtomId::new(0))?, None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`NamespacedName`] names the members of open vocabularies that packages
+//! outside Kekule extend, such as charge models and energy components.
 
 use crate::failure::{Countable, IndexOutOfRange, LengthMismatch};
 use std::collections::BTreeMap;
@@ -1605,8 +1608,10 @@ impl From<UnitError> for PropertyError {
     }
 }
 
+mod name;
 mod period;
 
+pub use name::{NamespacedName, NamespacedNameError};
 pub use period::Period;
 
 #[cfg(test)]

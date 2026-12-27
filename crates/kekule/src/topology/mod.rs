@@ -1049,6 +1049,62 @@ impl Topology {
         self.definitions.len()
     }
 
+    /// Expands values given per atom of each definition to one value per
+    /// topology atom, in dense order: each atom takes the value of its atom
+    /// ID in its instance's definition.
+    ///
+    /// `per_definition` holds one list per definition, in definition order,
+    /// each with one value per atom of the definition in atom ID order, as a
+    /// model that types or charges each definition once returns them.
+    /// Instances need not be contiguous in dense order.
+    ///
+    /// ```
+    /// let topology = kekule::smiles::to_topology("[H]O[H].[Na+]")?;
+    /// let symbols: Vec<Vec<&str>> = topology
+    ///     .definitions()
+    ///     .map(|d| d.molecule().atoms().map(|(_, a)| a.element().symbol()).collect())
+    ///     .collect();
+    /// assert_eq!(topology.expand_definition_values(&symbols)?, ["H", "O", "H", "Na"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`LengthMismatch`](crate::diagnostics::LengthMismatch) of molecule
+    /// definitions, or of values when a list does not have one value per atom
+    /// of its definition.
+    pub fn expand_definition_values<T: Clone>(
+        &self,
+        per_definition: &[impl AsRef<[T]>],
+    ) -> Result<Vec<T>, crate::failure::LengthMismatch> {
+        use crate::failure::{Countable, LengthMismatch};
+        if per_definition.len() != self.definitions.len() {
+            return Err(LengthMismatch::new(
+                Countable::MoleculeDefinition,
+                self.definitions.len(),
+                per_definition.len(),
+            ));
+        }
+        for (definition, values) in self.definitions.iter().zip(per_definition) {
+            let atoms = definition.molecule().atom_count();
+            if values.as_ref().len() != atoms {
+                return Err(LengthMismatch::new(
+                    Countable::Value,
+                    atoms,
+                    values.as_ref().len(),
+                ));
+            }
+        }
+        Ok(self
+            .atom_ids()
+            .iter()
+            .map(|atom| {
+                let definition = self.instances[atom.instance().index()].definition();
+                per_definition[definition.index()].as_ref()[atom.atom().index()].clone()
+            })
+            .collect())
+    }
+
     /// The number of molecule instances.
     pub fn instance_count(&self) -> usize {
         self.instances.len()

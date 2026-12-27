@@ -12,9 +12,7 @@ use super::{
     DefinitionCharges, EeqGraphError,
 };
 use crate::molecule::{AtomId, Molecule};
-use crate::perception::valence::{
-    perceive_valence, ValenceModel, ValenceOptions, ValenceValidation,
-};
+use crate::perception::{prepare, PreparationPolicy};
 use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 use parameters::{parameters, Parameters};
 
@@ -154,12 +152,12 @@ fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, EeqGraphError> {
 /// The parameters of every atom, in atom ID order, when all hydrogens are
 /// atoms.
 fn element_parameters(molecule: &Molecule) -> Result<Vec<Parameters>, EeqGraphError> {
-    let implicit = atoms_with_implicit_hydrogens(molecule);
-    if !implicit.is_empty() {
-        return Err(EeqGraphError::ImplicitHydrogens {
-            atoms: implicit.into_boxed_slice(),
-        });
-    }
+    // The model reads the graph alone, so valences the strict model has no
+    // opinion on, such as those of ClF3, pass.
+    let policy = PreparationPolicy::default()
+        .with_pnictogen_separation(None)
+        .with_permissive_valence(true);
+    prepare(molecule, policy).map_err(EeqGraphError::Preparation)?;
     let mut missing = Vec::new();
     let mut rows = Vec::with_capacity(molecule.atom_count());
     for (atom, data) in molecule.atoms() {
@@ -175,31 +173,6 @@ fn element_parameters(molecule: &Molecule) -> Result<Vec<Parameters>, EeqGraphEr
             atoms: missing.into_boxed_slice(),
         })
     }
-}
-
-/// Counts that are not known yet are perceived on a copy, without rejecting
-/// the valences the model has no opinion on, such as those of ClF3.
-fn atoms_with_implicit_hydrogens(molecule: &Molecule) -> Vec<AtomId> {
-    let with_hydrogens = |molecule: &Molecule| {
-        molecule
-            .atom_ids()
-            .filter(|&atom| molecule.implicit_hydrogens(atom) != Some(0))
-            .collect()
-    };
-    if molecule
-        .atom_ids()
-        .all(|atom| molecule.implicit_hydrogens(atom).is_some())
-    {
-        return with_hydrogens(molecule);
-    }
-    let mut copy = molecule.clone();
-    perceive_valence(
-        &mut copy,
-        ValenceModel::RdkitLike,
-        ValenceOptions::default().with_validation(ValenceValidation::Permissive),
-    )
-    .expect("permissive valence perception does not fail");
-    with_hydrogens(&copy)
 }
 
 /// Replaces `lengths` with the lengths in pm of the shortest paths from atom

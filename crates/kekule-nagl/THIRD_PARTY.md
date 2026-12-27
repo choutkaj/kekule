@@ -27,7 +27,8 @@ materials retain their own licenses; the package license does not relicense them
   table. Checkpoint/bundle fingerprints and package versions are recorded in
   `tools/openff/models.lock.json` and `tests/fixtures/models.json.gz`.
 * **Greg Landrum and other RDKit contributors**: private nitrogen and phosphorus
-  preparation (`prepare_molecule`, which `kekule-openff` also uses) follows
+  preparation (`kekule::perception::prepare`, which OpenFF parameterization in
+  `kekule-mm` also uses) follows
   [RDKit Release_2026_03_3](https://github.com/rdkit/rdkit/tree/Release_2026_03_3),
   especially `Code/GraphMol/MolOps.cpp`. The cleanup itself is in the `kekule`
   crate, which carries its own RDKit notice in `LICENSE-RDKit`.
@@ -43,7 +44,7 @@ source provenance recorded in the retired
 the PubChem corpus locks and
 [`benchmarks/openff/archive/previous-validation.zip`](https://github.com/choutkaj/kekule/blob/ead90ca94f66e6b4f3082e5db49d6ddc042cc32c/benchmarks/openff/archive/previous-validation.zip)
 at that revision. `tests/fixtures/models.json.gz` holds the two-model
-observations. Both are byte-identical to the copies in `kekule-openff`. Tests
+observations. The OpenFF tests of `kekule-mm` read both from here. Tests
 use reference fields; original native observations and failures remain
 unmodified.
 

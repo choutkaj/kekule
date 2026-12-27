@@ -5,19 +5,20 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
+use kekule::parallel::Run;
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{Topology, TopologyAtomIndex};
 use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, DALTON, DEGREE,
-    ELEMENTARY_CHARGE, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE,
-    KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER, RADIAN,
+    Quantity, ANGSTROM, CANONICAL_ENERGY_UNIT, DALTON, DEGREE, ELEMENTARY_CHARGE,
+    KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER,
+    RADIAN,
 };
 use kekule_mm::{
     CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
     Inversion, MmParameter, MmPotential, MmSystem, MmSystemError, PeriodicTorsion, ScaledPair,
     SigmaMixing, VdwCutoff,
 };
-use kekule_potentials::{ComponentKey, Energy, Evaluation, EvaluationError, Potential, Sum};
+use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
 
 fn at(i: u32) -> TopologyAtomIndex {
     TopologyAtomIndex::new(i)
@@ -630,18 +631,22 @@ impl Potential for Tether {
         &self.0
     }
 
-    fn evaluate(&self, structure: StructureView<'_>) -> Result<Evaluation, EvaluationError> {
+    fn compute(
+        &self,
+        structure: StructureView<'_>,
+        workspace: &mut Workspace,
+        _: Run<'_>,
+    ) -> Result<Energy, EvaluationError> {
         let points = structure.positions().values().into_value();
         let energy = points
             .iter()
             .map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z))
             .sum();
-        let gradient = points.iter().map(|p| Vector3::new(p.x, p.y, p.z)).collect();
-        Evaluation::new(
-            structure,
-            Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))?,
-            Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
-        )
+        let gradient = workspace.begin(points.len());
+        for (g, p) in gradient.iter_mut().zip(points) {
+            *g = Vector3::new(p.x, p.y, p.z);
+        }
+        Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
     }
 }
 

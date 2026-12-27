@@ -23,6 +23,17 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `perception::prepare` makes the private copy that charge models and force
+  fields type from: perceived, every hydrogen explicit, and by a
+  `PreparationPolicy` pentavalent nitrogen and phosphorus charge-separated,
+  radicals refused, and unopinionated valences accepted. Failures are one
+  `PreparationError` naming every atom. NAGL, UFF, OpenFF, ALPB, GBSA and
+  EEQ-graph use it instead of private copies.
+- `properties::NamespacedName` is the one validated name of open vocabularies:
+  `ChargeModelName` and the custom keys of `kekule-potentials` wrap it.
+- `Topology::expand_definition_values` expands per-definition values to every
+  atom in dense order.
+
 - `StructureProvenance::follow_edit` and `follow_append` give a residue that
   an edit adds its position in the sequence. A position of a
   `PolymerEntityInstance` that no source residue fills takes the residue of
@@ -904,11 +915,37 @@ the main branch migrates by the table under "From the SampleSet API".
   the classes take the words of the selection language.
 - `MoleculeEditor::normalize_pnictogens` separates the charges of neutral
   nitrogen and phosphorus drawn with five bonds, as RDKit's sanitization
-  does. `kekule-nagl`, `kekule-openff` and `kekule-uff` now share it, and its
+  does. `kekule-nagl` and the force fields of `kekule-mm` now share it, and its
   `molecule::RepeatedSeparation` states their one difference: whether the
   nitrogen of `O=N#N` is separated twice, as RDKit does, or once.
 
 ### Changed
+
+- **Breaking:** `kekule-uff` and `kekule-openff` are the `uff` and `openff`
+  modules of `kekule-mm`, which has no features. `kekule_openff::Error` and
+  `ErrorKind` are `kekule_mm::openff::OpenffError` and `OpenffErrorKind`,
+  without the `Model` and `Identity` kinds, and `MmConversionError` is
+  `OpenffConversionError`. UFF's `Perception`, `Normalization` and
+  `ImplicitHydrogens` errors are one `UffError::Preparation`.
+- **Breaking:** OpenFF parameterization takes any charge model:
+  `ChargeMethod::Model(&dyn ChargeModel)` (or `From<&M>`), supplied
+  `PartialCharges` with `ChargeMethod::Supplied`, or `LibraryOnly`.
+  `kekule-mm` no longer depends on `kekule-nagl`. A force field's NAGL model
+  is checked against charges from `openff.nagl` by model ID; the checkpoint
+  digest is no longer compared. Each atom's charge keeps its `ChargeOrigin`
+  (`ParameterizedTopology::charge_origins`), library charges with the
+  `openff.library` origin and `LibraryCharges` detail.
+  `DeclaredChargeModel` replaces the force field's model record.
+- **Breaking:** `kekule-alpb` is `kekule-solvation`. `AlpbError::Perception`
+  and `ImplicitHydrogens`, and `GbsaError::ImplicitHydrogens`, are
+  `Preparation` errors with a `PreparationError` source.
+- **Breaking:** A `Potential` implements one required `compute` into a
+  `Workspace` and optionally `compute_energy`; the provided `evaluate`,
+  `energy`, `evaluate_into` and `evaluate_into_with` check the layout and cell
+  first, which `check_structure` exposes. `Capabilities` is removed.
+  `MinimizeOptions::with_scope` replaces `minimize_scoped` and its variants.
+- **Breaking:** `kekule_nagl::prepare_molecule` is removed; use
+  `perception::prepare` with the NAGL policy.
 
 - **Breaking:** `kekule-openff`'s `ForceField::label_molecule` succeeds when
   interactions match no rule and lists them in `MoleculeLabels::unassigned()`,
@@ -1595,6 +1632,9 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Removed
 
+- **Breaking:** The `kekule-uff`, `kekule-openff` and `kekule-alpb` crates;
+  see "Changed". `ChargeModelNameError` is `NamespacedNameError`.
+
 - **Breaking:** The parsed records of the PDB, Molfile, and SMILES documents
   are private: `PdbAtom`, `PdbAtomKind`, `PdbConect`, `PdbCryst1`, `PdbLink`,
   `PdbModel`, `PdbPartner`, `PdbRecord`, `PdbSsbond`, `PdbTer`; `MolfileAtom`,
@@ -1653,6 +1693,10 @@ the main branch migrates by the table under "From the SampleSet API".
   writer writes atoms without provenance as it does unsourced structures.
 
 ### Fixed
+
+- `AlpbPotential::new` accepts nitrogen drawn with five bonds, such as
+  `[H]C([H])([H])N(=O)=O`, typing it as its charge-separated form; it failed
+  to perceive its valence.
 
 - `kekule-nagl`'s `prepare_molecule`, and with it `kekule-openff`, no longer
   refuses a bare metal ion with unpaired electrons, such as `[Cu+2]`, as a

@@ -1,6 +1,6 @@
 # OpenFF data provenance
 
-These scripts produced the OpenFF data shipped in `kekule-openff`,
+These scripts produced the OpenFF data shipped in `kekule-mm`,
 `kekule-nagl` and `kekule-openff-ash`. Python, PyTorch and the OpenFF packages are exporter
 dependencies only, never Rust runtime dependencies.
 
@@ -12,7 +12,7 @@ dependencies only, never Rust runtime dependencies.
 | `export_normalizations.py` | Extracts `crates/kekule-nagl/data/normalizations.json` from the pinned NAGL source in `upstream/` |
 | `export_offxml_reference.py` | Records the OpenFF Toolkit's reading of the bundled force field and its variants, `offxml-generalization.json.gz` |
 | `export_solvent_reference.py` | Records OpenFF's assignment of the force field's water, ions and xenon, `solvent.json` |
-| `export_test_bundles.py` | Exports the two bundles that the ignored `kekule-nagl` and `kekule-openff` model tests read |
+| `export_test_bundles.py` | Exports the two bundles that the ignored `kekule-nagl` and `kekule-mm` model tests read |
 | `sources.lock.json` | URL, revision and SHA-256 of each upstream source and shipped licence |
 | `models.lock.json` | Checkpoint and bundle fingerprints of both NAGL models |
 | `test_provenance.py` | Offline check that the shipped data still matches these records |
@@ -40,7 +40,7 @@ The ignored two-model tests need both exported bundles:
 ```sh
 micromamba run -p target/openff-reference python tools/openff/export_test_bundles.py target/openff-models
 KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-nagl --lib models -- --ignored
-KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-openff --lib models -- --ignored
+KEKULE_OPENFF_MODELS=target/openff-models cargo test -p kekule-mm --test openff models -- --ignored
 ```
 
 The numerical validation against OpenFF and OpenMM that used to live in
