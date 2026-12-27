@@ -284,10 +284,7 @@ fn grouped_fragment() -> Molecule {
     let mut editor = molecule("F[C@](Cl)(Br)I").into_editor();
     let stereo = editor.stereo_element_ids().next().unwrap();
     editor
-        .add_stereo_group(StereoGroup {
-            kind: StereoGroupKind::And,
-            members: vec![stereo],
-        })
+        .add_stereo_group(StereoGroup::new(StereoGroupKind::And, vec![stereo]))
         .unwrap();
     let atom = editor.atom_ids().next().unwrap();
     let bond = editor.bond_ids().next().unwrap();
@@ -399,11 +396,13 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
     let focus = source.bond_between(atoms[2], atoms[3]).unwrap();
     let double = source.stereo_element_ids().next().unwrap();
     let axis = source
-        .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
-            axis: focus,
-            carriers: [StereoCarrier::Atom(atoms[1]), StereoCarrier::Atom(atoms[4])],
-            orientation: Some(AxisOrientation::Clockwise),
-        })))
+        .add_stereo_element(StereoElement::new(StereoElementKind::Axis(
+            AxisStereo::new(
+                focus,
+                [StereoCarrier::Atom(atoms[1]), StereoCarrier::Atom(atoms[4])],
+                Some(AxisOrientation::Clockwise),
+            ),
+        )))
         .unwrap();
     let removed = source.add_atom(atom("H")).unwrap();
     source.delete_atom(removed).unwrap();
@@ -530,22 +529,13 @@ fn stereo_group_replacement_preserves_identity_and_rewiring_prunes_affected_ster
         .unwrap();
     let before = snapshot(&editor);
     assert!(editor
-        .replace_stereo_group(
-            id,
-            StereoGroup {
-                kind: StereoGroupKind::Or,
-                members: vec![]
-            }
-        )
+        .replace_stereo_group(id, StereoGroup::new(StereoGroupKind::Or, vec![]))
         .is_err());
     assert_eq!(snapshot(&editor), before);
     editor
         .replace_stereo_group(
             id,
-            StereoGroup {
-                kind: StereoGroupKind::Or,
-                members: group.members.clone(),
-            },
+            StereoGroup::new(StereoGroupKind::Or, group.members.clone()),
         )
         .unwrap();
     assert_eq!(editor.stereo_group(id).unwrap().kind, StereoGroupKind::Or);
@@ -573,32 +563,19 @@ fn stereo_group_replacement_preserves_identity_and_rewiring_prunes_affected_ster
     }
     let added = editor
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
-            TetrahedralStereo {
-                center,
-                carriers: carriers.try_into().unwrap(),
-                orientation: original.orientation,
-            },
+            TetrahedralStereo::new(center, carriers.try_into().unwrap(), original.orientation),
         )))
         .unwrap();
     let before = snapshot(&editor);
     assert!(editor
         .replace_stereo_group(
             id,
-            StereoGroup {
-                kind: StereoGroupKind::And,
-                members: vec![added, added]
-            }
+            StereoGroup::new(StereoGroupKind::And, vec![added, added])
         )
         .is_err());
     assert_eq!(snapshot(&editor), before);
     editor
-        .replace_stereo_group(
-            id,
-            StereoGroup {
-                kind: StereoGroupKind::And,
-                members: vec![added],
-            },
-        )
+        .replace_stereo_group(id, StereoGroup::new(StereoGroupKind::And, vec![added]))
         .unwrap();
     assert_eq!(
         editor.stereo_element(group.members[0]).unwrap().group(),
@@ -658,10 +635,7 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
     editor.delete_atom(AtomId::new(0)).unwrap();
     let kind = editor.remove_stereo_group(group).unwrap().kind;
     let regrouped = editor
-        .add_stereo_group(StereoGroup {
-            kind,
-            members: vec![element],
-        })
+        .add_stereo_group(StereoGroup::new(kind, vec![element]))
         .unwrap();
     assert_eq!(regrouped, StereoGroupId::new(1));
     let (published, ids) = editor.finish_with_correspondence().unwrap();

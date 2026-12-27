@@ -937,11 +937,11 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
         let mut editor = molecule.to_editor();
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
-                TetrahedralStereo {
+                TetrahedralStereo::new(
                     center,
-                    carriers: carriers.try_into().unwrap(),
-                    orientation: Some(TetrahedralOrientation::Clockwise),
-                },
+                    carriers.try_into().unwrap(),
+                    Some(TetrahedralOrientation::Clockwise),
+                ),
             )))
             .unwrap();
         let report = cleanup_stereo(&mut editor, Default::default()).unwrap();

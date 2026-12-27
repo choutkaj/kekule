@@ -157,6 +157,19 @@ Enhanced stereo groups
 belong to a connected molecule: splitting a correlated group across components
 is rejected at publication, while absolute memberships may split. Formats that
 cannot encode a relationship fail explicitly.
+The stereo value types (`StereoElement`, `TetrahedralStereo`,
+`DoubleBondStereo`, `AxisStereo`, `AlleneStereo`, `StereoGroup`) are
+non-exhaustive: callers build them with `new` and read their fields. Their
+fields stay public and writable (an element's group excepted, which only
+group edits set), so the constructors check nothing and nothing relies on
+them: the molecule editor validates every element and group it is given,
+and readers build stereo through it.
+`StereoElement::inverted` states the other configuration of the same focus
+and carriers. `StereoDescriptor::opposite` is the descriptor of an element
+inverted alone (`S` for `R`, `s` for `r`, `Z` for `E`), not of the mirror
+image, and `StereoDescriptor::grouped_name` writes the label of a member of
+an enhanced stereo group: `RS`, `SR`, `MP`, or `PM` for a center or axis of
+an AND or racemic group, the descriptor with a star (`R*`, `E*`) otherwise.
 
 `Perception` is reconstructible state derived from the exact represented graph
 under an explicit model or policy: valence, rings, aromaticity, conjugation,

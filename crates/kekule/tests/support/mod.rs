@@ -248,10 +248,10 @@ pub(crate) fn renumbered(molecule: &Molecule, seed: u64) -> (Molecule, Vec<AtomI
     }
     for (_, group) in molecule.stereo_groups() {
         editor
-            .add_stereo_group(StereoGroup {
-                kind: group.kind,
-                members: group.members.iter().map(|id| elements[id]).collect(),
-            })
+            .add_stereo_group(StereoGroup::new(
+                group.kind,
+                group.members.iter().map(|id| elements[id]).collect(),
+            ))
             .unwrap();
     }
     let (copy, published) = editor.finish_with_correspondence().unwrap();

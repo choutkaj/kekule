@@ -831,10 +831,7 @@ fn split_fragments_equal_hand_built_molecules() {
     let centers = editor.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(centers.len(), 2);
     editor
-        .add_stereo_group(StereoGroup {
-            kind: StereoGroupKind::Absolute,
-            members: centers,
-        })
+        .add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, centers))
         .unwrap();
     let source: Molecule = editor.finish().unwrap();
     let index_of = |atom| atoms.iter().position(|&id| id == atom).unwrap();
@@ -882,19 +879,16 @@ fn split_fragments_equal_hand_built_molecules() {
                 StereoCarrier::Atom(atom) => StereoCarrier::Atom(local[&index_of(atom)]),
                 other => other,
             });
-            let kind = StereoElementKind::Tetrahedral(TetrahedralStereo {
+            let kind = StereoElementKind::Tetrahedral(TetrahedralStereo::new(
                 center,
                 carriers,
-                orientation: stereo.orientation,
-            });
+                stereo.orientation,
+            ));
             members.push(editor.add_stereo_element(StereoElement::new(kind)).unwrap());
         }
         assert_eq!(members.len(), 1);
         editor
-            .add_stereo_group(StereoGroup {
-                kind: StereoGroupKind::Absolute,
-                members,
-            })
+            .add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, members))
             .unwrap();
         editor.finish().unwrap()
     });

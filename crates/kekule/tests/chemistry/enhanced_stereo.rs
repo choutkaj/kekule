@@ -369,10 +369,10 @@ fn renumber(source: &Molecule, shift: usize) -> Molecule {
         );
     }
     for (_, group) in source.stereo_groups().collect::<Vec<_>>().into_iter().rev() {
-        edit.add_stereo_group(StereoGroup {
-            kind: group.kind,
-            members: group.members.iter().rev().map(|s| elements[s]).collect(),
-        })
+        edit.add_stereo_group(StereoGroup::new(
+            group.kind,
+            group.members.iter().rev().map(|s| elements[s]).collect(),
+        ))
         .unwrap();
     }
     let mut mol = edit.finish().unwrap();

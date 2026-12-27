@@ -4,8 +4,8 @@ use kekule::topology::{InstanceBondId, Topology};
 use kekule::{
     molecule::{Atom, AtomId, Bond, BondId, BondOrder, Element, Molecule, MoleculeError},
     stereo::{
-        AxisStereo, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
-        StereoGroupKind,
+        AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId,
+        StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralStereo,
     },
 };
 
@@ -68,10 +68,7 @@ fn order_changes_update_stereo_groups_without_removing_unrelated_assertions() {
     assert_eq!(elements.len(), 2);
     let mut editor = source.into_editor();
     let group = editor
-        .add_stereo_group(StereoGroup {
-            kind: StereoGroupKind::And,
-            members: elements,
-        })
+        .add_stereo_group(StereoGroup::new(StereoGroupKind::And, elements))
         .unwrap();
     let source = editor.finish().unwrap();
     let mut editor = source.to_editor();
@@ -190,10 +187,7 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
     let elements = source.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(elements.len(), 2);
     let group = source
-        .add_stereo_group(StereoGroup {
-            kind: StereoGroupKind::And,
-            members: elements.clone(),
-        })
+        .add_stereo_group(StereoGroup::new(StereoGroupKind::And, elements.clone()))
         .unwrap();
     let source = source.finish().unwrap();
     let StereoElementKind::Tetrahedral(stereo) = &source.stereo_element(elements[0]).unwrap().kind
@@ -279,11 +273,13 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
 fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
     let mut axis = molecule("FCCF").into_editor();
     let atoms = axis.atom_ids().collect::<Vec<_>>();
-    axis.add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
-        axis: axis.bond_between(atoms[1], atoms[2]).unwrap(),
-        carriers: [StereoCarrier::Atom(atoms[0]), StereoCarrier::Atom(atoms[3])],
-        orientation: None,
-    })))
+    axis.add_stereo_element(StereoElement::new(StereoElementKind::Axis(
+        AxisStereo::new(
+            axis.bond_between(atoms[1], atoms[2]).unwrap(),
+            [StereoCarrier::Atom(atoms[0]), StereoCarrier::Atom(atoms[3])],
+            None,
+        ),
+    )))
     .unwrap();
     for source in [
         molecule("F[C@]1(Cl)CCNC1"),
@@ -317,6 +313,44 @@ fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
         assert_eq!(format!("{editor:?}"), before);
         assert_eq!(editor.finish().unwrap(), source);
     }
+}
+
+#[test]
+fn constructed_stereo_values_are_validated_after_their_fields_change() {
+    let source = molecule("F[C@H](Cl)Br");
+    let (id, stored) = source.stereo_elements().next().unwrap();
+    let StereoElementKind::Tetrahedral(stored) = &stored.kind else {
+        unreachable!("the fixture has one center");
+    };
+    let mutations: [fn(&mut TetrahedralStereo); 2] = [
+        |stereo| stereo.carriers[1] = stereo.carriers[0],
+        |stereo| stereo.carriers[0] = StereoCarrier::Atom(stereo.center),
+    ];
+    for mutate in mutations {
+        let mut stereo = TetrahedralStereo::new(stored.center, stored.carriers, stored.orientation);
+        mutate(&mut stereo);
+        let element = StereoElement::new(StereoElementKind::Tetrahedral(stereo));
+        let mut editor = source.to_editor();
+        assert!(matches!(
+            editor.add_stereo_element(element.clone()),
+            Err(MoleculeError::InvalidStereoReference(_))
+        ));
+        assert!(matches!(
+            editor.replace_stereo_element(id, element),
+            Err(MoleculeError::InvalidStereoReference(_))
+        ));
+        assert_eq!(editor.finish().unwrap(), source);
+    }
+
+    // A group whose members change after construction is checked too.
+    let mut group = StereoGroup::new(StereoGroupKind::Racemic, vec![id]);
+    group.members.push(id);
+    let mut editor = source.to_editor();
+    assert!(matches!(
+        editor.add_stereo_group(group),
+        Err(MoleculeError::InvalidStereoReference(_))
+    ));
+    assert_eq!(editor.finish().unwrap(), source);
 }
 
 /// Canonical isomeric SMILES of `molecule`, perceived.
@@ -602,16 +636,16 @@ fn implicit_hydrogen_carriers_must_match_inferred_counts() {
     let mut editor = molecule("CC(=C)F").into_editor();
     let center = AtomId::new(1);
     let element = StereoElement::new(StereoElementKind::Tetrahedral(
-        kekule::stereo::TetrahedralStereo {
+        kekule::stereo::TetrahedralStereo::new(
             center,
-            carriers: [
+            [
                 StereoCarrier::Atom(AtomId::new(0)),
                 StereoCarrier::Atom(AtomId::new(2)),
                 StereoCarrier::Atom(AtomId::new(3)),
                 StereoCarrier::ImplicitHydrogen,
             ],
-            orientation: Some(kekule::stereo::TetrahedralOrientation::Clockwise),
-        },
+            Some(kekule::stereo::TetrahedralOrientation::Clockwise),
+        ),
     ));
     assert_eq!(
         editor.add_stereo_element(element),
@@ -731,14 +765,7 @@ fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
             .stereo_groups()
             .map(|(_, group)| group.clone())
             .collect::<Vec<_>>();
-        assert_eq!(
-            groups,
-            [StereoGroup {
-                kind,
-                members: vec![id]
-            }],
-            "{tag}"
-        );
+        assert_eq!(groups, [StereoGroup::new(kind, vec![id])], "{tag}");
     }
 }
 /// The element at center atom `center` of `molecule`, if any.
@@ -772,16 +799,16 @@ fn edits_never_prune_stereo_the_rules_refused_before() {
         let mut editor = molecule("CN(CC)CCC").to_editor();
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
-                kekule::stereo::TetrahedralStereo {
-                    center: AtomId::new(1),
-                    carriers: [
+                kekule::stereo::TetrahedralStereo::new(
+                    AtomId::new(1),
+                    [
                         StereoCarrier::Atom(AtomId::new(0)),
                         StereoCarrier::ImplicitLonePair,
                         StereoCarrier::Atom(AtomId::new(2)),
                         StereoCarrier::Atom(AtomId::new(4)),
                     ],
-                    orientation: Some(kekule::stereo::TetrahedralOrientation::Clockwise),
-                },
+                    Some(kekule::stereo::TetrahedralOrientation::Clockwise),
+                ),
             )))
             .unwrap();
         editor.finish().unwrap()
@@ -1032,14 +1059,16 @@ fn an_element_edit_that_makes_a_biaryl_ring_symmetric_prunes_its_axis() {
     let mut editor = molecule("Fc1cccc(Cl)c1-c1c(Br)cccc1I").into_editor();
     let axis = editor.bond_between(AtomId::new(7), AtomId::new(8)).unwrap();
     editor
-        .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
-            axis,
-            carriers: [
-                StereoCarrier::Atom(AtomId::new(1)),
-                StereoCarrier::Atom(AtomId::new(9)),
-            ],
-            orientation: Some(kekule::stereo::AxisOrientation::Clockwise),
-        })))
+        .add_stereo_element(StereoElement::new(StereoElementKind::Axis(
+            AxisStereo::new(
+                axis,
+                [
+                    StereoCarrier::Atom(AtomId::new(1)),
+                    StereoCarrier::Atom(AtomId::new(9)),
+                ],
+                Some(kekule::stereo::AxisOrientation::Clockwise),
+            ),
+        )))
         .unwrap();
     let source = editor.finish().unwrap();
     // Iodine made chlorine keeps the axis: each ring still has two
@@ -1064,4 +1093,71 @@ fn an_element_edit_that_makes_a_biaryl_ring_symmetric_prunes_its_axis() {
         editor.take_pruned_stereo_elements(),
         [StereoElementId::new(0)]
     );
+}
+
+#[test]
+fn inverted_elements_state_the_other_configuration_in_their_group() {
+    for (text, other) in [
+        ("F[C@H](Cl)Br", "F[C@@H](Cl)Br"),
+        ("F/C=C/F", "F/C=C\\F"),
+        ("CC=[C@]=CC", "CC=[C@@]=CC"),
+    ] {
+        let source = molecule(text);
+        let mut editor = source.to_editor();
+        let elements = source.stereo_elements().collect::<Vec<_>>();
+        assert_eq!(elements.len(), 1, "{text}");
+        let (id, element) = elements[0];
+        editor
+            .replace_stereo_element(id, element.inverted())
+            .unwrap();
+        let inverted = editor.finish().unwrap();
+        assert_eq!(canonical(&inverted), canonical(&molecule(other)), "{text}");
+    }
+    // A grouped element keeps its group, and an unknown configuration stays
+    // unknown.
+    let grouped = molecule("F[C@H](Cl)[C@@H](Br)I |o1:1,3|");
+    let (_, element) = grouped.stereo_elements().next().unwrap();
+    assert!(element.group().is_some());
+    assert_eq!(element.inverted().group(), element.group());
+    assert_ne!(element.inverted(), *element);
+    assert_eq!(element.inverted().inverted(), *element);
+    let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
+        unreachable!("a tetrahedral center");
+    };
+    let unknown = StereoElement::new(StereoElementKind::Tetrahedral(TetrahedralStereo::new(
+        stereo.center,
+        stereo.carriers,
+        None,
+    )));
+    assert_eq!(unknown.inverted(), unknown);
+}
+
+#[test]
+fn descriptors_have_opposites_and_grouped_names() {
+    for descriptor in StereoDescriptor::ALL {
+        assert_ne!(descriptor.opposite(), descriptor);
+        assert_eq!(descriptor.opposite().opposite(), descriptor);
+        assert_eq!(descriptor.grouped_name(None), descriptor.name());
+        assert_eq!(
+            descriptor.grouped_name(Some(StereoGroupKind::Absolute)),
+            descriptor.name()
+        );
+        for kind in [StereoGroupKind::Or, StereoGroupKind::Relative] {
+            assert_eq!(
+                descriptor.grouped_name(Some(kind)),
+                format!("{}*", descriptor.name())
+            );
+        }
+    }
+    let mixture = |descriptor: StereoDescriptor| {
+        [StereoGroupKind::And, StereoGroupKind::Racemic]
+            .map(|kind| descriptor.grouped_name(Some(kind)))
+    };
+    assert_eq!(mixture(StereoDescriptor::R), ["RS", "RS"]);
+    assert_eq!(mixture(StereoDescriptor::S), ["SR", "SR"]);
+    assert_eq!(mixture(StereoDescriptor::M), ["MP", "MP"]);
+    assert_eq!(mixture(StereoDescriptor::P), ["PM", "PM"]);
+    assert_eq!(mixture(StereoDescriptor::LowerR), ["r*", "r*"]);
+    assert_eq!(mixture(StereoDescriptor::E), ["E*", "E*"]);
+    assert_eq!(mixture(StereoDescriptor::SeqCis), ["seqCis*", "seqCis*"]);
 }

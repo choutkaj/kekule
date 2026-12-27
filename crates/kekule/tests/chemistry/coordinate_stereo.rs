@@ -111,10 +111,7 @@ fn asserted(
         .collect::<Vec<_>>();
     if grouped > 0 {
         editor
-            .add_stereo_group(StereoGroup {
-                kind: group,
-                members: ids[..grouped].to_vec(),
-            })
+            .add_stereo_group(StereoGroup::new(group, ids[..grouped].to_vec()))
             .unwrap();
     }
     (editor, ids)
