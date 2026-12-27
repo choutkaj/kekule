@@ -9,7 +9,7 @@ use kekule::macromolecular::*;
 use kekule::mmcif::{self, MmcifDocument};
 use kekule::pdb;
 
-use crate::support::fixture;
+use crate::support::{fixture, has_issue};
 
 /// Serine 70 of 4BD0 with the inhibitor bound to it (label `A`, occupancy
 /// 0.67) and the sulfate modelled at the same place (label `B`, 0.33).
@@ -36,30 +36,30 @@ fn components(result: &StructureInterpretation) -> Vec<String> {
 }
 
 /// Each residue left out as another's alternative: its component and label,
-/// then the component and label kept at its place.
+/// then the component and label kept at its place, as its issue names them:
+/// `<residue> (component "SO4") has only alternate location "B" and is not
+/// read. Alternate location "A" of <residue> (component "BZB") is kept at its
+/// place.`
 fn left_out(result: &StructureInterpretation) -> Vec<[String; 4]> {
+    let quoted = |text: &str, after: &str| -> String {
+        let (_, rest) = text.split_once(after).unwrap();
+        rest.split_once('"').unwrap().0.to_owned()
+    };
     result
         .report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ResidueAlternativeOmitted {
-                component_id,
-                alternative,
-                reason:
-                    ResidueAlternativeReason::PlaceTaken {
-                        component_id: kept,
-                        alternative: kept_alternative,
-                        ..
-                    },
-                ..
-            } => Some([
-                component_id.clone(),
-                alternative.clone(),
-                kept.clone(),
-                kept_alternative.clone(),
-            ]),
-            _ => None,
+        .map(|issue| issue.message())
+        .filter(|message| message.contains(" and is not read. Alternate location "))
+        .map(|message| {
+            let (omitted, kept) = message.split_once(" is not read. ").unwrap();
+            assert!(kept.ends_with(") is kept at its place."), "{message}");
+            [
+                quoted(omitted, "(component \""),
+                quoted(omitted, "has only alternate location \""),
+                quoted(kept, "(component \""),
+                quoted(kept, "Alternate location \""),
+            ]
         })
         .collect()
 }
@@ -185,18 +185,14 @@ fn of_two_waters_at_one_place_the_more_occupied_stays() {
     let result = interpret(&document, AltLocPolicy::HighestOccupancy);
     assert_eq!(result.structure().atom_count(), 2);
     assert_eq!(left_out(&result), [strings(["HOH", "A", "HOH", "B"])]);
-    // Equal occupancies keep the first label and say so.
+    // Equal occupancies keep the first label, which no issue reports.
     let tied = rows(
         "HETATM 1 O O HOH W 101 A 0.5 0 0 0\n\
          HETATM 2 O O HOH W 102 B 0.5 0.9 0 0",
     );
     let result = interpret(&tied, AltLocPolicy::HighestOccupancy);
     assert_eq!(left_out(&result), [strings(["HOH", "B", "HOH", "A"])]);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        StructureInterpretIssue::AlternateLocationOccupancyTie { alternatives, .. }
-            if alternatives == &["A", "B"]
-    )));
+    assert!(!has_issue(result.report().issues(), "equal occupancy"));
 }
 
 #[test]
@@ -207,10 +203,10 @@ fn waters_without_labels_are_both_read_however_near() {
     );
     let result = interpret(&document, AltLocPolicy::HighestOccupancy);
     assert_eq!(result.structure().atom_count(), 2);
-    assert!(result.report().issues().iter().all(|issue| !matches!(
-        issue,
-        StructureInterpretIssue::ResidueAlternativeOmitted { .. }
-    )));
+    assert!(!has_issue(
+        result.report().issues(),
+        "and is not read. Alternate location "
+    ));
 }
 
 #[test]

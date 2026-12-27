@@ -1,8 +1,6 @@
 //! Charges and hydrogens of mmCIF residues whose component tables give no
 //! charges: onium centres, charge pairs, and metals.
-use kekule::macromolecular::{
-    SourceResidueId, SourceResiduePosition, StructureInterpretIssue, StructureInterpretation,
-};
+use kekule::macromolecular::{SourceResidueId, SourceResiduePosition, StructureInterpretation};
 use kekule::mmcif;
 
 /// A minimal block of `HETATM` records whose `rows` are `type name
@@ -32,14 +30,26 @@ fn interpret(text: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-/// Report issues other than the entity kinds these minimal blocks omit.
-fn issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssue> {
+/// The messages of report issues other than the entity kinds these minimal
+/// blocks omit.
+fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| !matches!(issue, StructureInterpretIssue::EntityTypeInferred { .. }))
-        .cloned()
+        .map(|issue| issue.message().to_owned())
+        .filter(|message| !message.contains(" has no entity type."))
+        .collect()
+}
+
+/// The messages that say a residue's atoms take charges from their bonds.
+fn charges_from_bonds(result: &StructureInterpretation) -> Vec<String> {
+    issues(result)
+        .into_iter()
+        .filter(|message| {
+            message.ends_with(" takes charges from its bonds.")
+                || message.ends_with(" take charges from their bonds.")
+        })
         .collect()
 }
 
@@ -67,6 +77,16 @@ fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
 /// Residue `sequence` of chain A by label.
 fn label(sequence: i32) -> SourceResidueId {
     SourceResidueId::from_parts("1", "A", SourceResiduePosition::Label(sequence), None)
+}
+
+/// The residue as a noun phrase that starts a sentence.
+fn capitalized(residue: SourceResidueId) -> String {
+    let text = residue.to_string();
+    let mut characters = text.chars();
+    characters
+        .next()
+        .map(|first| first.to_uppercase().chain(characters).collect())
+        .unwrap_or_default()
 }
 
 #[test]
@@ -111,20 +131,15 @@ fn onium_centres_without_template_charges_take_a_charge_not_a_hydrogen() {
             assert_eq!(atom.total_hydrogens(), Some(0), "{}", atom.element());
         }
     }
-    let charged = issues(&result)
-        .into_iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ChargesFromBonds { charged_atoms, .. } => Some(charged_atoms),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
     assert_eq!(
-        charged,
-        [
-            vec![("S".to_owned(), 1)],
-            vec![("P".to_owned(), 1)],
-            vec![("I".to_owned(), 1)],
-        ]
+        charges_from_bonds(&result),
+        [(1, "XSM", "S"), (2, "XPM", "P"), (3, "XIM", "I")].map(|(sequence, component, atom)| {
+            format!(
+                "{} (component {component:?}) has no template charges. Atom {atom:?} (+1) takes \
+                 charges from its bonds.",
+                capitalized(label(sequence))
+            )
+        })
     );
 }
 
@@ -168,8 +183,9 @@ fn onium_oxides_and_boranes_without_template_charges_separate_charges() {
              O O XNO A 4 30.800 -0.800 -0.800",
         &table,
     ));
-    let separated = [("S", "O"), ("P", "B"), ("N", "B"), ("N", "O")]
-        .map(|(centre, partner)| vec![(centre.to_owned(), 1), (partner.to_owned(), -1)]);
+    let pairs = [("S", "O"), ("P", "B"), ("N", "B"), ("N", "O")];
+    let separated =
+        pairs.map(|(centre, partner)| vec![(centre.to_owned(), 1), (partner.to_owned(), -1)]);
     assert_eq!(charges(&result), separated.concat());
     let mut perceived = result.structure().clone();
     perceived.perceive().unwrap();
@@ -192,14 +208,18 @@ fn onium_oxides_and_boranes_without_template_charges_separate_charges() {
             ("O", 0)
         ]
     );
-    let charged = issues(&result)
-        .into_iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ChargesFromBonds { charged_atoms, .. } => Some(charged_atoms),
-            _ => None,
+    let components = ["XSO", "XPB", "XNB", "XNO"];
+    let expected = (1..)
+        .zip(components.into_iter().zip(pairs))
+        .map(|(sequence, (component, (centre, partner)))| {
+            format!(
+                "{} (component {component:?}) has no template charges. Atoms {centre:?} (+1) \
+                 and {partner:?} (-1) take charges from their bonds.",
+                capitalized(label(sequence))
+            )
         })
         .collect::<Vec<_>>();
-    assert_eq!(charged, separated);
+    assert_eq!(charges_from_bonds(&result), expected);
 }
 
 #[test]
@@ -229,7 +249,7 @@ fn metals_without_templates_report_valences_their_element_does_not_allow() {
     }
     let incomplete = issues(&result)
         .into_iter()
-        .filter(|issue| !matches!(issue, StructureInterpretIssue::ResidueBondsInferred { .. }))
+        .filter(|message| !message.contains(" has no template or bond table."))
         .collect::<Vec<_>>();
     assert_eq!(
         incomplete,
@@ -239,12 +259,11 @@ fn metals_without_templates_report_valences_their_element_does_not_allow() {
             ("XAL", "AL", 3, 2)
         ]
         .map(|(component, atom, sequence, valence)| {
-            StructureInterpretIssue::MetalValenceIncomplete {
-                residue: label(sequence),
-                component_id: component.to_owned(),
-                atom_name: atom.to_owned(),
-                valence,
-            }
+            format!(
+                "Atom {atom:?} of {} (component {component:?}) is a metal atom with valence \
+                 {valence}, which its element does not allow. It takes no hydrogens.",
+                label(sequence)
+            )
         })
     );
 }

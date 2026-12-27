@@ -5,7 +5,16 @@
 //! connection (`CONECT`, `LINK`, `SSBOND`) records are typed by their fixed
 //! columns; every other record is kept verbatim. Numbers wider than their
 //! columns follow the hybrid-36 convention, or VMD's hexadecimal one where
-//! the numbering proves it (see [`PdbDocument::hexadecimal_numbers`]).
+//! the numbering proves it.
+//!
+//! VMD writes serial numbers above 99,999 and residue numbers above 9,999
+//! as lower-case hexadecimal in the same columns, such as `186a0` for
+//! 100,000 and `2710` for 10,000. A field reads so only where the numbering
+//! proves it: the decimal reading is invalid or goes back, while the
+//! hexadecimal one continues the previous record's number by one or two.
+//! Later fields of that kind then read as hexadecimal while they do not go
+//! back, within the `MODEL` block. `CONECT` serial numbers read as
+//! hexadecimal when only that reading names an atom.
 use std::collections::{BTreeSet, HashSet};
 
 use crate::diagnostics::{
@@ -14,7 +23,7 @@ use crate::diagnostics::{
 use crate::math::Point3;
 
 use crate::io::macromolecular::{
-    interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations, NumberField,
+    interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations,
 };
 use crate::io::{
     AltLocResidue, StructureInterpretOptions, StructureInterpretation,
@@ -484,7 +493,6 @@ pub struct PdbDocument {
     ssbond_records: Vec<PdbSsbond>,
     other_records: Vec<PdbRecord>,
     biomolecules: Vec<PdbBiomolecule>,
-    hexadecimal_numbers: Vec<(NumberField, SourceLocation)>,
 }
 
 impl PdbDocument {
@@ -536,18 +544,6 @@ impl PdbDocument {
     /// The coordinate records from which atom serial numbers or residue
     /// numbers read as hexadecimal, in source order.
     ///
-    /// VMD writes serial numbers above 99,999 and residue numbers above 9,999
-    /// as lower-case hexadecimal in the same columns, such as `186a0` for
-    /// 100,000 and `2710` for 10,000. A field reads so only where the
-    /// numbering proves it: the decimal reading is invalid or goes back,
-    /// while the hexadecimal one continues the previous record's number by
-    /// one or two. Later fields of that kind then read as hexadecimal while
-    /// they do not go back, within the `MODEL` block. `CONECT` serial numbers
-    /// read as hexadecimal when only that reading names an atom.
-    pub fn hexadecimal_numbers(&self) -> &[(NumberField, SourceLocation)] {
-        &self.hexadecimal_numbers
-    }
-
     /// Interprets one selected coordinate model under the model,
     /// alternate-location, and connectivity policy of `options`.
     ///
@@ -670,19 +666,16 @@ impl Parser {
             ssbond_records: Vec::new(),
             other_records: Vec::new(),
             biomolecules: Vec::new(),
-            hexadecimal_numbers: Vec::new(),
         })
     }
 
     /// Decodes the serial number in columns 7-11 and the residue number in
-    /// columns 23-26 of a coordinate or `TER` record, recording where
-    /// hexadecimal numbering starts.
+    /// columns 23-26 of a coordinate or `TER` record.
     fn numbers(
         &mut self,
         fields: &Fields<'_>,
         residue_required: bool,
     ) -> Result<(Option<u32>, Option<i32>), FormatError> {
-        let at_line = SourceLocation::at_line(fields.number);
         let serial = if fields.is_overflow(7, 11) {
             None
         } else {
@@ -693,9 +686,6 @@ impl Parser {
             if began {
                 self.first_hexadecimal_serial
                     .get_or_insert(value.expect("a hexadecimal number is stated"));
-                self.document()
-                    .hexadecimal_numbers
-                    .push((NumberField::AtomSerial, at_line));
             }
             value
                 .map(|value| {
@@ -703,15 +693,10 @@ impl Parser {
                 })
                 .transpose()?
         };
-        let (residue, began) = self
+        let (residue, _) = self
             .residues
             .decode(fields.text(23, 26), 4)
             .map_err(|()| fields.invalid(23, 26, "residue sequence number"))?;
-        if began {
-            self.document()
-                .hexadecimal_numbers
-                .push((NumberField::ResidueNumber, at_line));
-        }
         let residue = residue
             .map(|value| {
                 i32::try_from(value).map_err(|_| fields.invalid(23, 26, "residue sequence number"))
@@ -1424,7 +1409,7 @@ struct Numbering {
 
 impl Numbering {
     /// Decodes a field of `width` columns and whether it starts hexadecimal
-    /// numbering; see [`PdbDocument::hexadecimal_numbers`].
+    /// numbering (see the module documentation).
     fn decode(&mut self, field: &str, width: usize) -> Result<(Option<i64>, bool), ()> {
         let hexadecimal = vmd_hexadecimal(field, width);
         let continues = |value: i64| self.previous.is_none_or(|previous| value >= previous);

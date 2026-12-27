@@ -5,15 +5,24 @@ use kekule::bond_orders::{
     assign_bond_orders, assign_structure_bond_orders, infer_bond_orders, BondOrderError,
     BondOrderIssue, BondOrderOptions, HydrogenCompleteness,
 };
+use kekule::diagnostics::Severity;
 use kekule::macromolecular::StructureInterpretOptions;
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens, Molecule};
 use kekule::pdb;
 use kekule::structure::Structure;
 use kekule::topology::TopologyAtomIndex;
-use kekule::xyz::{self, XyzInterpretIssue, XyzInterpretOptions, XyzInterpretationReport};
+use kekule::xyz::{self, XyzInterpretOptions, XyzInterpretationReport};
 
-use crate::support::{self, read_smiles, CoordinateCase};
+use crate::support::{self, issue_messages, read_smiles, CoordinateCase};
+
+/// The note of a frame read without bond order perception.
+const ORDERS_UNKNOWN: &str = "The XYZ file states no bond orders or charges. Bonds are read as \
+                              single or dative, and atoms as neutral.";
+
+/// The note of a frame whose bond orders are perceived.
+const ORDERS_PERCEIVED: &str =
+    "The XYZ file states no bond orders or charges. They are perceived from the coordinates.";
 
 fn cases() -> Vec<CoordinateCase> {
     support::coordinate_cases()
@@ -203,18 +212,14 @@ fn a_frame_is_read_single_bonded_unless_perception_is_asked_for() {
         .inferred_bonds()
         .iter()
         .all(|bond| bond.order() == BondOrder::Single));
-    assert_eq!(
-        report.issues(),
-        [XyzInterpretIssue::BondOrdersAndChargesUnknown]
-    );
+    assert_eq!(issue_messages(report.issues()), [ORDERS_UNKNOWN]);
+    assert_eq!(report.issues()[0].severity(), Severity::Note);
     assert!(report.bond_orders().is_none());
 
     let (structure, report) = interpret(&benzene, perceiving(BondOrderOptions::default()));
     assert_eq!(molecules(&structure), canonical_smiles("c1ccccc1"));
-    assert_eq!(
-        report.issues(),
-        [XyzInterpretIssue::BondOrdersAndChargesPerceived]
-    );
+    assert_eq!(issue_messages(report.issues()), [ORDERS_PERCEIVED]);
+    assert_eq!(report.issues()[0].severity(), Severity::Note);
     assert_eq!(
         report.issues()[0].to_string(),
         "The XYZ file states no bond orders or charges. They are perceived from the coordinates."
@@ -344,27 +349,24 @@ fn no_radical_is_invented() {
         // A neutral molecule is then no assignment.
         let (_, report) = interpret(text, perceiving(complete.with_total_charge(Some(0))));
         assert_eq!(
-            report.issues()[1],
-            XyzInterpretIssue::BondOrderPerception(BondOrderIssue::TotalChargeUnreachable {
-                requested: 0,
-                assigned: i32::from(charge),
-            })
+            report.issues()[1].message(),
+            format!("No assignment has a total charge of 0. The result has {charge}.")
         );
+        assert_eq!(report.issues()[1].severity(), Severity::Warning);
     }
 
     // A carbon with one hydrogen has no valence at any charge, and is
     // reported without one.
     let (structure, report) = interpret(METHYLIDYNE, perceiving(complete));
     assert_eq!(
-        report.issues(),
+        issue_messages(report.issues()),
         [
-            XyzInterpretIssue::BondOrdersAndChargesPerceived,
-            XyzInterpretIssue::BondOrderPerception(BondOrderIssue::AtomUnresolved {
-                atom: index(0),
-                element: Element::C,
-            }),
+            ORDERS_PERCEIVED,
+            "Atom 1 (C) has no valence its element allows. Check its bonds and hydrogens.",
         ]
     );
+    assert_eq!(report.issues()[1].severity(), Severity::Warning);
+    assert_eq!(report.issues()[1].atoms(), [index(0)]);
     assert_eq!(
         report.issues()[1].to_string(),
         "Atom 1 (C) has no valence its element allows. Check its bonds and hydrogens."
@@ -378,12 +380,14 @@ fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
     for text in [METHANE_LESS_ONE, METHYLIDYNE] {
         let (structure, report) = interpret(text, perceiving(BondOrderOptions::default()));
         assert_eq!(
-            report.issues(),
+            issue_messages(report.issues()),
             [
-                XyzInterpretIssue::BondOrdersAndChargesPerceived,
-                XyzInterpretIssue::BondOrderPerception(BondOrderIssue::HydrogensIncomplete),
+                ORDERS_PERCEIVED,
+                "The hydrogen atoms do not account for the geometry. Atoms took implicit \
+                 hydrogens.",
             ]
         );
+        assert_eq!(report.issues()[1].severity(), Severity::Warning);
         assert_eq!(
             report.bond_orders().unwrap().hydrogens(),
             HydrogenCompleteness::Incomplete
@@ -453,11 +457,8 @@ fn a_total_charge_chooses_the_protonation_state() {
         perceiving(BondOrderOptions::default().with_total_charge(Some(3))),
     );
     assert_eq!(molecules(&structure), canonical_smiles("O"));
-    let issue = XyzInterpretIssue::BondOrderPerception(BondOrderIssue::TotalChargeUnreachable {
-        requested: 3,
-        assigned: 0,
-    });
-    assert_eq!(report.issues()[1], issue);
+    let unreachable = "No assignment has a total charge of 3. The result has 0.";
+    assert_eq!(report.issues()[1].message(), unreachable);
 
     // An atom that is not assigned keeps its charge, so a frame of one
     // metal atom reaches no total but zero.
@@ -466,19 +467,16 @@ fn a_total_charge_chooses_the_protonation_state() {
             "1\n\nNa 0.0 0.0 0.0\n",
             perceiving(BondOrderOptions::default().with_total_charge(Some(requested))),
         );
-        let unreachable = report.issues().iter().any(|issue| {
-            matches!(
-                issue,
-                XyzInterpretIssue::BondOrderPerception(
-                    BondOrderIssue::TotalChargeUnreachable { .. }
-                )
-            )
-        });
+        let unreachable = support::has_issue(report.issues(), "No assignment has a total charge");
         assert_eq!(unreachable, !reached, "{requested}");
     }
     assert_eq!(
-        issue.to_string(),
-        "No assignment has a total charge of 3. The result has 0."
+        BondOrderIssue::<TopologyAtomIndex>::TotalChargeUnreachable {
+            requested: 3,
+            assigned: 0,
+        }
+        .to_string(),
+        unreachable
     );
 }
 
@@ -550,15 +548,24 @@ fn a_tautomer_that_fits_as_well_is_reported_as_an_alternative() {
         assert_eq!(hydrogens, 1 - chosen(atom));
     }
     assert_eq!(alternative.bonds().len(), 2);
-    assert!(report.issues().iter().any(|issue| matches!(
-        issue,
-        XyzInterpretIssue::BondOrdersAmbiguous { alternatives } if *alternatives >= 1
-    )));
-    let ambiguous = XyzInterpretIssue::BondOrdersAmbiguous { alternatives: 1 };
-    assert_eq!(
-        ambiguous.to_string(),
-        "1 other assignment is nearly as plausible as the perceived bond orders."
+    let ambiguous = support::issue_containing(
+        report.issues(),
+        "nearly as plausible as the perceived bond orders",
     );
+    // Every alternative within the margin counts.
+    let margin = BondOrderOptions::default().ambiguity_margin();
+    let close = (assignment.alternatives().iter())
+        .filter(|alternative| alternative.penalty() <= margin)
+        .count();
+    let expected = match close {
+        1 => "1 other assignment is nearly as plausible as the perceived bond orders.".to_owned(),
+        alternatives => format!(
+            "{alternatives} other assignments are nearly as plausible as the perceived bond \
+             orders."
+        ),
+    };
+    assert_eq!(ambiguous.message(), expected);
+    assert_eq!(ambiguous.severity(), Severity::Warning);
 
     // No margin, no alternatives.
     let (_, report) = interpret(
@@ -566,10 +573,7 @@ fn a_tautomer_that_fits_as_well_is_reported_as_an_alternative() {
         perceiving(BondOrderOptions::default().with_ambiguity_margin(0.0)),
     );
     assert!(report.bond_orders().unwrap().alternatives().is_empty());
-    assert_eq!(
-        report.issues(),
-        [XyzInterpretIssue::BondOrdersAndChargesPerceived]
-    );
+    assert_eq!(issue_messages(report.issues()), [ORDERS_PERCEIVED]);
 }
 
 #[test]

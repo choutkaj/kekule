@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+use kekule::{diagnostics::Severity, smiles, stereo};
 use kekule::{
     molecule::{Molecule, MoleculeEditor, MoleculeError},
     stereo::{
@@ -8,10 +9,39 @@ use kekule::{
         StereoElement, StereoElementKind,
     },
 };
-use kekule::{smiles, stereo};
+
+use crate::support::issue_messages;
 
 fn molecule(source: &str) -> Molecule {
     smiles::to_molecules(source).unwrap().pop().unwrap()
+}
+
+/// How the issue of a dropped `@` or `@@` at a tetrahedral center begins.
+const CENTER: &str = "The chirality mark on atom ";
+/// How the issue of dropped directional marks at a double bond begins.
+const DOUBLE_BOND: &str = "The directional marks on the double bond between ";
+/// How the issue of a dropped directional mark without a partner begins.
+const UNPAIRED: &str = "The directional mark on the bond between ";
+
+/// The issues of `report` whose message begins with `kind`, each as the
+/// dense indices of its atoms. Every dropped mark is a note.
+fn dropped(report: &smiles::SmilesInterpretationReport, kind: &str) -> Vec<Vec<usize>> {
+    (report.issues().iter())
+        .filter(|issue| issue.message().starts_with(kind))
+        .map(|issue| {
+            assert_eq!(issue.severity(), Severity::Note, "{issue}");
+            issue.atoms().iter().map(|atom| atom.index()).collect()
+        })
+        .collect()
+}
+
+/// The message of a dropped `@` or `@@` at the atom of dense index `atom`,
+/// which is its source index in a one-component record.
+fn center_message(atom: usize) -> String {
+    format!(
+        "The chirality mark on atom {} is not read. The atom is no stereocenter.",
+        atom + 1
+    )
 }
 
 #[test]
@@ -309,15 +339,32 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
             "{source}"
         );
         let mappings = component.report().bond_mappings();
-        let expected = unpaired
+        let ends = unpaired
             .iter()
-            .map(|&index| mappings[index].bond())
+            .map(|&index| {
+                let bond = component.molecule().bond(mappings[index].bond()).unwrap();
+                [bond.a().index(), bond.b().index()]
+            })
+            .collect::<Vec<_>>();
+        let messages = (ends.iter())
+            .map(|[a, b]| {
+                format!(
+                    "The directional mark on the bond between atoms {} and {} is not read. It \
+                     has no partner across a double bond.",
+                    a + 1,
+                    b + 1
+                )
+            })
             .collect::<Vec<_>>();
         assert_eq!(
-            component.report().unpaired_directional_bonds(),
-            expected,
+            issue_messages(component.report().issues()),
+            messages,
             "{source}"
         );
+        let atoms = (ends.iter())
+            .map(|&[a, b]| vec![a.min(b), a.max(b)])
+            .collect::<Vec<_>>();
+        assert_eq!(dropped(component.report(), UNPAIRED), atoms, "{source}");
     }
 }
 
@@ -523,15 +570,17 @@ fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
             .unwrap_or_else(|error| panic!("{source}: {error}"));
         let component = &interpretation.components()[0];
         assert_eq!(
-            component
-                .report()
-                .omitted_tetrahedral_stereo()
-                .iter()
-                .map(|atom| atom.index())
-                .collect::<Vec<_>>(),
-            omitted,
+            dropped(component.report(), CENTER),
+            omitted.iter().map(|&atom| vec![atom]).collect::<Vec<_>>(),
             "{source}"
         );
+        let messages = issue_messages(component.report().issues());
+        for &atom in &omitted {
+            assert!(
+                messages.contains(&center_message(atom)),
+                "{source}: {messages:#?}"
+            );
+        }
         assert_eq!(
             component.molecule().stereo_elements().count(),
             kept,
@@ -595,12 +644,12 @@ fn cumulene_cis_trans_marks_are_read() {
             "{source}"
         );
         assert_eq!(
-            component.report().unpaired_directional_bonds().len(),
+            dropped(component.report(), UNPAIRED).len(),
             unpaired,
             "{source}"
         );
         assert_eq!(
-            component.report().omitted_double_bond_stereo().len(),
+            dropped(component.report(), DOUBLE_BOND).len(),
             omitted,
             "{source}"
         );
@@ -640,7 +689,7 @@ fn small_ring_directional_marks_have_no_partner() {
         .into_parts()
         .unwrap();
     assert_eq!(cyclohexene.stereo_elements().count(), 0);
-    assert_eq!(report.unpaired_directional_bonds().len(), 2);
+    assert_eq!(dropped(&report, UNPAIRED).len(), 2);
 
     let (cyclooctene, report) = smiles::parse_str(r"C1/C=C\CCCCC1", Default::default())
         .unwrap()
@@ -686,17 +735,23 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
         let elements = molecule.stereo_elements().count();
         if kept {
             assert_eq!(elements, nitrogens.len(), "{source}");
-            assert!(
-                component.report().omitted_tetrahedral_stereo().is_empty(),
-                "{source}"
-            );
+            assert!(dropped(component.report(), CENTER).is_empty(), "{source}");
         } else {
             assert_eq!(elements, 0, "{source}");
             assert_eq!(
-                component.report().omitted_tetrahedral_stereo(),
-                nitrogens,
+                dropped(component.report(), CENTER),
+                (nitrogens.iter())
+                    .map(|atom| vec![atom.index()])
+                    .collect::<Vec<_>>(),
                 "{source}"
             );
+            let messages = issue_messages(component.report().issues());
+            for atom in &nitrogens {
+                assert!(
+                    messages.contains(&center_message(atom.index())),
+                    "{source}: {messages:#?}"
+                );
+            }
             // The written SMILES has no mark at the nitrogen.
             let written = smiles::write(molecule, smiles::SmilesWriteOptions::isomeric())
                 .map(|(text, _)| text)
@@ -753,8 +808,8 @@ fn configurations_at_atoms_that_are_no_stereocenters_are_dropped_and_reported() 
         let report = component.report();
         assert_eq!(
             (
-                report.omitted_tetrahedral_stereo().len(),
-                report.omitted_double_bond_stereo().len(),
+                dropped(report, CENTER).len(),
+                dropped(report, DOUBLE_BOND).len(),
                 component.molecule().stereo_elements().count()
             ),
             (omitted, double_bonds, kept),

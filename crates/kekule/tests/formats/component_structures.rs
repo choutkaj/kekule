@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use kekule::components::{
-    Component, ComponentCoordinatePreference, ComponentCoordinates, ComponentInterpretIssue,
-    ComponentInterpretOptions, ComponentInterpretation, ComponentLibrary,
+    Component, ComponentCoordinatePreference, ComponentCoordinates, ComponentInterpretOptions,
+    ComponentInterpretation, ComponentLibrary,
 };
-use kekule::diagnostics::DiagnosticKind;
+use kekule::diagnostics::{DiagnosticKind, Severity};
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
@@ -77,6 +77,91 @@ fn descriptors(
         .collect()
 }
 
+/// An issue as these tests compare it: its severity, its message, and the
+/// names of the atoms it names, in the entry's atom order.
+type Seen = (Severity, String, Vec<String>);
+
+/// The issues of the interpretation of `component`, as [`Seen`].
+fn seen(component: &Component, interpretation: &ComponentInterpretation) -> Vec<Seen> {
+    let seen = |issue: &kekule::diagnostics::Issue| {
+        let names = (issue.atoms().iter())
+            .map(|atom| component.atoms()[atom.index()].name().to_owned())
+            .collect();
+        (issue.severity(), issue.message().to_owned(), names)
+    };
+    interpretation.report().issues().iter().map(seen).collect()
+}
+
+/// `names` in the entry's atom order, as an issue names its atoms.
+fn in_entry_order(component: &Component, names: &[String]) -> Vec<String> {
+    let mut names = names.to_vec();
+    names.sort_by_key(|name| component.atom(name).map(|(index, _)| index));
+    names
+}
+
+/// `Atom "C1"`, `Atoms "C1" and "C2"`, or `Atoms "C1", "C2" and "C3"`.
+fn named_atoms(names: &[String]) -> String {
+    let quoted = names
+        .iter()
+        .map(|name| format!("{name:?}"))
+        .collect::<Vec<_>>();
+    match quoted.as_slice() {
+        [name] => format!("Atom {name}"),
+        [first @ .., last] => format!("Atoms {} and {last}", first.join(", ")),
+        [] => unreachable!("an issue names atoms"),
+    }
+}
+
+/// The note that the atoms `names` take model coordinates.
+fn model_coordinates_used(component: &Component, names: &[String]) -> Seen {
+    let verb = if names.len() == 1 { "has" } else { "have" };
+    (
+        Severity::Note,
+        format!(
+            "{} {verb} no ideal coordinates. The structure has the model coordinates.",
+            named_atoms(names)
+        ),
+        in_entry_order(component, names),
+    )
+}
+
+/// The warning that the configuration at the atom or bond `names` that the
+/// entry states as `stated` is `perceived` in the coordinates.
+fn stereo_mismatch(
+    component: &Component,
+    names: &[&str],
+    stated: Option<StereoDescriptor>,
+    perceived: Option<StereoDescriptor>,
+) -> Seen {
+    let subject = match names {
+        [center] => format!("Atom {center:?}"),
+        [left, right] => format!("The bond between atoms {left:?} and {right:?}"),
+        _ => unreachable!("a configuration is at one atom or one bond"),
+    };
+    let message = match (stated, perceived) {
+        (Some(stated), Some(perceived)) => {
+            format!("{subject} is {perceived} in the coordinates but {stated} in the dictionary.")
+        }
+        (Some(stated), None) => format!(
+            "{subject} has no configuration in the coordinates but is {stated} in the dictionary."
+        ),
+        (None, Some(perceived)) => format!(
+            "{subject} is {perceived} in the coordinates but has no configuration in the \
+             dictionary."
+        ),
+        (None, None) => unreachable!("a mismatch has a configuration"),
+    };
+    let names = names
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect::<Vec<_>>();
+    (
+        Severity::Warning,
+        message,
+        in_entry_order(component, &names),
+    )
+}
+
 /// The configurations the entry states, keyed as in [`descriptors`].
 fn stated(component: &Component) -> BTreeMap<Vec<String>, StereoDescriptor> {
     let atoms = component.atoms();
@@ -100,10 +185,7 @@ fn stated(component: &Component) -> BTreeMap<Vec<String>, StereoDescriptor> {
 /// phosphorus is no stereocenter, whatever the dictionary states.
 fn stated_without_phosphorus(
     component: &Component,
-) -> (
-    BTreeMap<Vec<String>, StereoDescriptor>,
-    Vec<ComponentInterpretIssue>,
-) {
+) -> (BTreeMap<Vec<String>, StereoDescriptor>, Vec<Seen>) {
     let phosphorus = |name: &str| {
         component
             .atom(name)
@@ -116,13 +198,10 @@ fn stated_without_phosphorus(
     mismatches.sort_by_key(|(key, _)| component.atom(&key[0]).map(|(index, _)| index));
     let mismatches = mismatches
         .into_iter()
-        .map(
-            |(atom_names, stated)| ComponentInterpretIssue::StereoMismatch {
-                atom_names,
-                stated: Some(stated),
-                perceived: None,
-            },
-        )
+        .map(|(atom_names, stated)| {
+            let names = atom_names.iter().map(String::as_str).collect::<Vec<_>>();
+            stereo_mismatch(component, &names, Some(stated), None)
+        })
         .collect();
     (kept.into_iter().collect(), mismatches)
 }
@@ -154,10 +233,9 @@ fn ideal_coordinates_give_the_stated_stereo() {
             (count, phosphorus),
             "{id}"
         );
-        let mut issues = interpretation.report().issues().to_vec();
-        let order = |issue: &ComponentInterpretIssue| format!("{issue:?}");
-        issues.sort_by_key(order);
-        mismatches.sort_by_key(order);
+        let mut issues = seen(&component, &interpretation);
+        issues.sort();
+        mismatches.sort();
         assert_eq!(issues, mismatches, "{id}");
         assert_eq!(descriptors(&interpretation), stated, "{id}");
     }
@@ -192,13 +270,9 @@ fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
             ComponentCoordinates::Ideal
         );
         for issue in interpretation.report().issues() {
-            if let ComponentInterpretIssue::StereoMismatch {
-                atom_names,
-                stated,
-                perceived,
-            } = issue
-            {
-                mismatches.push((component.id(), atom_names.join("-"), *stated, *perceived));
+            if issue.message().contains(" in the coordinates but ") {
+                assert_eq!(issue.severity(), Severity::Warning, "{issue}");
+                mismatches.push((component.id(), issue.message().to_owned()));
             }
         }
     }
@@ -206,17 +280,14 @@ fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
     // The dictionary states configurations at phosphate phosphorus atoms,
     // whose terminal oxygens interchange, so they are no stereocenters, and
     // one at the iron-bound nitrogen of heme c.
-    fn phosphate(
-        id: &'static str,
-        atom: &str,
-        stated: StereoDescriptor,
-    ) -> (
-        &'static str,
-        String,
-        Option<StereoDescriptor>,
-        Option<StereoDescriptor>,
-    ) {
-        (id, atom.to_owned(), Some(stated), None)
+    fn phosphate(id: &'static str, atom: &str, stated: StereoDescriptor) -> (&'static str, String) {
+        (
+            id,
+            format!(
+                "Atom {atom:?} has no configuration in the coordinates but is {stated} in the \
+                 dictionary."
+            ),
+        )
     }
     assert_eq!(
         mismatches,
@@ -230,7 +301,7 @@ fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
             phosphate("COA", "P2A", S),
             phosphate("FAD", "PA", R),
             phosphate("FAD", "P", R),
-            ("HEC", "NA".to_owned(), Some(R), None),
+            phosphate("HEC", "NA", R),
             phosphate("NAD", "PA", S),
             phosphate("NAI", "PA", S),
             phosphate("NAI", "PN", S),
@@ -257,7 +328,7 @@ fn variants_keep_only_the_coordinates_their_bonds_fit() {
     // The histidine tautomers only lose a hydrogen.
     for variant in library.variants("HIS") {
         let interpretation = variant.interpret(Default::default()).unwrap();
-        assert_eq!(interpretation.report().issues(), []);
+        assert_eq!(seen(variant, &interpretation), []);
     }
 }
 
@@ -306,10 +377,9 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
         .unwrap();
     assert_eq!(model.report().coordinates(), ComponentCoordinates::Model);
     let (stated_elsewhere, phosphorus) = stated_without_phosphorus(&atp);
-    assert_eq!(model.report().issues().len(), phosphorus.len());
-    assert!(phosphorus
-        .iter()
-        .all(|issue| model.report().issues().contains(issue)));
+    let issues = seen(&atp, &model);
+    assert_eq!(issues.len(), phosphorus.len());
+    assert!(phosphorus.iter().all(|issue| issues.contains(issue)));
     let first = model.topology().atom_sites().next().unwrap().atom().id();
     assert_close(
         model.structure().position(first),
@@ -336,9 +406,9 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
         .iter()
         .map(|atom| atom.name().to_owned())
         .collect::<Vec<_>>();
-    let mut expected = vec![ComponentInterpretIssue::ModelCoordinatesUsed { atom_names: names }];
+    let mut expected = vec![model_coordinates_used(&atp, &names)];
     expected.extend(phosphorus.iter().cloned());
-    assert_eq!(interpretation.report().issues(), expected);
+    assert_eq!(seen(&atp, &interpretation), expected);
     let error = flagged
         .interpret(options(ComponentCoordinatePreference::Ideal))
         .unwrap_err();
@@ -349,11 +419,14 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     assert!(text.contains(ideal));
     let partial = component(&text.replace(ideal, "?       ?        ?    "));
     let interpretation = partial.interpret(Default::default()).unwrap();
-    let mut expected = vec![ComponentInterpretIssue::ModelCoordinatesUsed {
-        atom_names: vec!["C1'".to_owned()],
-    }];
+    let mut expected = vec![(
+        Severity::Note,
+        "Atom \"C1'\" has no ideal coordinates. The structure has the model coordinates."
+            .to_owned(),
+        vec!["C1'".to_owned()],
+    )];
     expected.extend(phosphorus);
-    assert_eq!(interpretation.report().issues(), expected);
+    assert_eq!(seen(&atp, &interpretation), expected);
     let error = partial
         .interpret(options(ComponentCoordinatePreference::Ideal))
         .unwrap_err();
@@ -387,22 +460,26 @@ fn heme_is_one_molecule_with_dative_iron_bonds() {
         [0, -1, 0, -1, 0, 0, 0]
     );
     // The entry charges the propionate oxygens that carry its hydrogens.
+    let changed = |name: &str| {
+        (
+            Severity::Note,
+            format!(
+                "Atom {name:?} cannot hold the stated charge -1 with its bonds and hydrogens. It \
+                 has charge 0."
+            ),
+            vec![name.to_owned()],
+        )
+    };
     assert_eq!(
-        interpretation.report().issues(),
+        seen(&heme, &interpretation),
         [
-            ComponentInterpretIssue::ChargesUnknown {
-                atom_names: vec!["FE".to_owned()]
-            },
-            ComponentInterpretIssue::ChargeChanged {
-                atom_name: "O2A".to_owned(),
-                stated: -1,
-                charge: 0
-            },
-            ComponentInterpretIssue::ChargeChanged {
-                atom_name: "O2D".to_owned(),
-                stated: -1,
-                charge: 0
-            },
+            (
+                Severity::Note,
+                "Atom \"FE\" has no stated charge. It is read as neutral.".to_owned(),
+                vec!["FE".to_owned()]
+            ),
+            changed("O2A"),
+            changed("O2D"),
         ]
     );
     molecule.clone().perceive().unwrap();
@@ -421,13 +498,14 @@ fn a_contradicted_configuration_is_reported_and_not_replaced() {
     );
     let interpretation = alanine.interpret(Default::default()).unwrap();
     assert_eq!(
-        interpretation.report().issues(),
-        [ComponentInterpretIssue::StereoMismatch {
-            atom_names: vec!["CA".to_owned()],
-            stated: Some(StereoDescriptor::R),
-            perceived: Some(StereoDescriptor::S),
-        }]
+        seen(&alanine, &interpretation),
+        [(
+            Severity::Warning,
+            "Atom \"CA\" is S in the coordinates but R in the dictionary.".to_owned(),
+            vec!["CA".to_owned()]
+        )]
     );
+
     assert_eq!(
         descriptors(&interpretation),
         BTreeMap::from([(vec!["CA".to_owned()], StereoDescriptor::S)])
@@ -449,13 +527,15 @@ fn an_invalid_valence_leaves_the_structure_without_stereo() {
         ),
     ));
     let interpretation = alanine.interpret(Default::default()).unwrap();
-    let [ComponentInterpretIssue::CoordinateStereoValenceUnsupported { atom_name, error }] =
-        interpretation.report().issues()
-    else {
-        panic!("{:?}", interpretation.report().issues());
-    };
-    assert_eq!(atom_name, "N");
-    assert_eq!(error.violations.len(), 2);
+    assert_eq!(
+        seen(&alanine, &interpretation),
+        [(
+            Severity::Warning,
+            "Atom \"N\" has valence 4, more than the allowed 3. The structure has no stereo."
+                .to_owned(),
+            vec!["N".to_owned()]
+        )]
+    );
     let molecule = interpretation
         .topology()
         .instances()
@@ -463,9 +543,6 @@ fn an_invalid_valence_leaves_the_structure_without_stereo() {
         .unwrap()
         .molecule();
     assert_eq!(molecule.stereo_elements().count(), 0);
-    let text = interpretation.report().issues()[0].to_string();
-    assert!(text.starts_with("Atom \"N\" has valence 4"), "{text}");
-    assert!(text.ends_with(" The structure has no stereo."), "{text}");
 }
 
 #[test]
@@ -497,46 +574,44 @@ fn invalid_coordinates_and_stereo_fail_to_read() {
 }
 
 #[test]
-fn issue_texts_are_sentences() {
-    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-    let issues = [
-        ComponentInterpretIssue::ModelCoordinatesUsed {
-            atom_names: names(&["C1"]),
-        },
-        ComponentInterpretIssue::ChargesUnknown {
-            atom_names: names(&["FE1", "FE2", "FE3"]),
-        },
-        ComponentInterpretIssue::ChargeChanged {
-            atom_name: "O2A".to_owned(),
-            stated: -1,
-            charge: 0,
-        },
-        ComponentInterpretIssue::StereoMismatch {
-            atom_names: names(&["C2", "C3"]),
-            stated: Some(StereoDescriptor::E),
-            perceived: Some(StereoDescriptor::Z),
-        },
-        ComponentInterpretIssue::StereoMismatch {
-            atom_names: names(&["PA"]),
-            stated: None,
-            perceived: Some(StereoDescriptor::S),
-        },
-        ComponentInterpretIssue::StereoMismatch {
-            atom_names: names(&["NA"]),
-            stated: Some(StereoDescriptor::R),
-            perceived: None,
-        },
-    ];
-    let texts = issues.iter().map(ToString::to_string).collect::<Vec<_>>();
+fn issue_texts_name_atoms_and_configurations() {
+    // An issue that names several atoms, as the flagged entry of
+    // `model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing`.
+    let atp = component(&entry_text("ATP"));
+    let names = ["C5'", "C4'", "O4'"].map(str::to_owned);
     assert_eq!(
-        texts,
-        [
-            "Atom \"C1\" has no ideal coordinates. The structure has the model coordinates.",
-            "Atoms \"FE1\", \"FE2\" and \"FE3\" have no stated charge. They are read as neutral.",
-            "Atom \"O2A\" cannot hold the stated charge -1 with its bonds and hydrogens. It has charge 0.",
-            "The bond between atoms \"C2\" and \"C3\" is Z in the coordinates but E in the dictionary.",
-            "Atom \"PA\" is S in the coordinates but has no configuration in the dictionary.",
-            "Atom \"NA\" has no configuration in the coordinates but is R in the dictionary.",
-        ]
+        model_coordinates_used(&atp, &names).1,
+        "Atoms \"C5'\", \"C4'\" and \"O4'\" have no ideal coordinates. The structure has the \
+         model coordinates."
+    );
+    // Chlorophyll a's double bond stated Z, whose coordinates are E.
+    let row = "CLA C2  C3   DOUB N E";
+    let text = entry_text("CLA");
+    assert!(text.contains(row));
+    let chlorophyll = component(&text.replace(row, "CLA C2  C3   DOUB N Z"));
+    let interpretation = chlorophyll.interpret(Default::default()).unwrap();
+    let issues = seen(&chlorophyll, &interpretation);
+    let expected = (
+        Severity::Warning,
+        "The bond between atoms \"C2\" and \"C3\" is E in the coordinates but Z in the \
+         dictionary."
+            .to_owned(),
+        vec!["C2".to_owned(), "C3".to_owned()],
+    );
+    assert!(issues.contains(&expected), "{issues:#?}");
+    // Alanine's center stated without a configuration.
+    let row = "ALA CA  CA  C 0 1 N N S";
+    let text = entry_text("ALA");
+    assert!(text.contains(row));
+    let alanine = component(&text.replace(row, "ALA CA  CA  C 0 1 N N N"));
+    let interpretation = alanine.interpret(Default::default()).unwrap();
+    assert_eq!(
+        seen(&alanine, &interpretation),
+        [(
+            Severity::Warning,
+            "Atom \"CA\" is S in the coordinates but has no configuration in the dictionary."
+                .to_owned(),
+            vec!["CA".to_owned()]
+        )]
     );
 }

@@ -15,7 +15,7 @@ The score is the arithmetic mean of labelled-atom occupancies. Shared atoms do n
 contribute. Missing occupancies contribute zero and produce a report issue; the
 stored occupancy remains missing. Explicitly linked residue groups use the mean
 of their residue scores. Equal scores choose the lexically smallest alternative
-identifier and produce a tie issue. This avoids favouring alternatives merely
+identifier. This avoids favouring alternatives merely
 because they have more atoms.
 
 Completeness is relative to the source atom names for the same chemical component,
@@ -25,7 +25,7 @@ excluded and reported while the residue has a complete one. Where every
 alternative is incomplete, as in 2VB1 where each lacks hydrogens the other has,
 the one that lacks the fewest heavy atoms is read, then the best by score. It
 gives its own atoms and the unlabelled ones; atoms that exist only under another
-label are not read, and the `AlternateLocationAtomsMissing` issue names them.
+label are not read, and a report issue names them.
 Exact selection of an incomplete alternative reads it the same way. This is the
 default because the choice is still one alternative the source models and the
 report says what it lacks, while the alternative is a file that cannot be read.
@@ -101,8 +101,9 @@ selection uses residue-sized groups and makes no claim about unknown correlation
 
 `report.alternate_locations()` records the selected labels, available labels,
 selection reason and selected/omitted source lines for the selected coordinate
-model. `report.issues()` records ties, missing occupancies, incomplete alternatives
-and omissions. `AltLocDecision::missing_atoms` lists what a chosen alternative
+model. `report.issues()` records missing occupancies and incomplete
+alternatives, and one issue counts the rows of other alternate locations that
+are not read. `AltLocDecision::missing_atoms` lists what a chosen alternative
 lacks. All source rows remain validated, even in unselected models.
 
 ## Structure sets

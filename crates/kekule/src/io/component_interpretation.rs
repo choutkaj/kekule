@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::algorithms::{assign_cip_descriptors, PerceptionError, ValenceError};
-use crate::diagnostics::{DiagnosticKind, FormatError};
+use crate::diagnostics::{DiagnosticKind, FormatError, Issue, Severity};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor, StereoDescriptor,
@@ -14,7 +14,7 @@ use crate::molecule::{
 };
 use crate::stereo::coordinates::materialize_coordinate_stereo;
 use crate::structure::{Positions, Structure, StructureBuilder};
-use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology};
+use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
 use crate::units::{Quantity, ANGSTROM};
 
 use super::macromolecular::connectivity::{
@@ -33,8 +33,7 @@ pub enum ComponentCoordinatePreference {
     /// The model coordinates.
     Model,
     /// The ideal coordinates when every atom has them, else the model
-    /// coordinates, which [`ComponentInterpretIssue::ModelCoordinatesUsed`]
-    /// reports.
+    /// coordinates, which the report names.
     #[default]
     IdealElseModel,
 }
@@ -60,10 +59,10 @@ impl ComponentInterpretOptions {
     }
 }
 
-/// A non-fatal finding of [`Component::interpret`].
+/// What [`Component::interpret`] found, in its own words until it is an
+/// [`Issue`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ComponentInterpretIssue {
+enum ComponentFinding {
     /// Atoms lack ideal coordinates, so the structure has the model
     /// coordinates. Every atom lacks them when the entry flags them as
     /// missing.
@@ -116,7 +115,7 @@ pub enum ComponentInterpretIssue {
     },
 }
 
-impl fmt::Display for ComponentInterpretIssue {
+impl fmt::Display for ComponentFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ModelCoordinatesUsed { atom_names } => write!(
@@ -178,6 +177,35 @@ impl fmt::Display for ComponentInterpretIssue {
     }
 }
 
+impl ComponentFinding {
+    /// The issue of the finding in the structure of `component`, whose
+    /// atoms are in dictionary order.
+    fn to_issue(&self, component: &Component) -> Issue {
+        let severity = match self {
+            Self::ModelCoordinatesUsed { .. }
+            | Self::ChargesUnknown { .. }
+            | Self::ChargeChanged { .. } => Severity::Note,
+            Self::StereoMismatch { .. } | Self::CoordinateStereoValenceUnsupported { .. } => {
+                Severity::Warning
+            }
+        };
+        let names: &[String] = match self {
+            Self::ModelCoordinatesUsed { atom_names }
+            | Self::ChargesUnknown { atom_names }
+            | Self::StereoMismatch { atom_names, .. } => atom_names,
+            Self::ChargeChanged { atom_name, .. }
+            | Self::CoordinateStereoValenceUnsupported { atom_name, .. } => {
+                std::slice::from_ref(atom_name)
+            }
+        };
+        let atoms = names.iter().filter_map(|name| {
+            let index = component.atoms.iter().position(|atom| atom.name == *name)?;
+            Some(TopologyAtomIndex::new(u32::try_from(index).ok()?))
+        });
+        Issue::new(severity, self.to_string()).with_atoms(atoms)
+    }
+}
+
 /// A list of quoted names after a noun, as in `Atoms "C1" and "C2"`.
 struct Names<'a>(&'a str, &'a [String]);
 
@@ -204,7 +232,7 @@ impl fmt::Display for Names<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentInterpretationReport {
     coordinates: ComponentCoordinates,
-    issues: Vec<ComponentInterpretIssue>,
+    issues: Vec<Issue>,
 }
 
 impl ComponentInterpretationReport {
@@ -213,10 +241,12 @@ impl ComponentInterpretationReport {
         self.coordinates
     }
 
-    /// [`ComponentInterpretIssue::ModelCoordinatesUsed`], unknown charges,
-    /// changed charges in dictionary order, an unsupported valence, then
-    /// stereo mismatches in dictionary order of atoms and then bonds.
-    pub fn issues(&self) -> &[ComponentInterpretIssue] {
+    /// The atoms without ideal coordinates when the structure has the model
+    /// ones, unknown charges, changed charges in dictionary order, an
+    /// unsupported valence, then stereo mismatches in dictionary order of
+    /// atoms and then bonds. Atoms are named by their dense index, which is
+    /// their dictionary order.
+    pub fn issues(&self) -> &[Issue] {
         &self.issues
     }
 }
@@ -236,8 +266,7 @@ impl ComponentInterpretationReport {
 ///
 /// Tetrahedral and double-bond stereo comes from the chosen coordinates, as
 /// from a conformation. The configurations the entry states never replace
-/// it: each difference is a
-/// [`StereoMismatch`](ComponentInterpretIssue::StereoMismatch).
+/// it: each difference is an issue.
 ///
 /// ```
 /// use kekule::components::{ComponentCoordinates, ComponentLibrary};
@@ -319,7 +348,7 @@ fn interpret_component(
             {
                 ComponentCoordinates::Ideal
             } else {
-                issues.push(ComponentInterpretIssue::ModelCoordinatesUsed {
+                issues.push(ComponentFinding::ModelCoordinatesUsed {
                     atom_names: names_without(component, ComponentCoordinates::Ideal),
                 });
                 ComponentCoordinates::Model
@@ -353,7 +382,7 @@ fn interpret_component(
         .map(|atom| atom.name.clone())
         .collect::<Vec<_>>();
     if !unknown_charges.is_empty() {
-        issues.push(ComponentInterpretIssue::ChargesUnknown {
+        issues.push(ComponentFinding::ChargesUnknown {
             atom_names: unknown_charges,
         });
     }
@@ -362,7 +391,7 @@ fn interpret_component(
     let unsupported = issues.iter().any(|issue| {
         matches!(
             issue,
-            ComponentInterpretIssue::CoordinateStereoValenceUnsupported { .. }
+            ComponentFinding::CoordinateStereoValenceUnsupported { .. }
         )
     });
     if !unsupported {
@@ -373,7 +402,9 @@ fn interpret_component(
         structure,
         report: ComponentInterpretationReport {
             coordinates,
-            issues,
+            issues: (issues.iter())
+                .map(|finding| finding.to_issue(component))
+                .collect(),
         },
     })
 }
@@ -403,7 +434,7 @@ fn failed(component: &Component, what: &str) -> FormatError {
 fn build_molecule(
     component: &Component,
     coordinates: ComponentCoordinates,
-    issues: &mut Vec<ComponentInterpretIssue>,
+    issues: &mut Vec<ComponentFinding>,
 ) -> Result<(Molecule, Positions), FormatError> {
     let failed = || failed(component, "molecule");
     let state = hydrogen_state(component);
@@ -427,7 +458,7 @@ fn build_molecule(
                 .filter(|&charge| charge != stated)
             {
                 atom.formal_charge = charge;
-                issues.push(ComponentInterpretIssue::ChargeChanged {
+                issues.push(ComponentFinding::ChargeChanged {
                     atom_name: template.name.clone(),
                     stated,
                     charge,
@@ -475,12 +506,10 @@ fn build_molecule(
                 .first()
                 .expect("a valence error has a violation")
                 .atom();
-            issues.push(
-                ComponentInterpretIssue::CoordinateStereoValenceUnsupported {
-                    atom_name: component.atoms[atom.index()].name.clone(),
-                    error,
-                },
-            );
+            issues.push(ComponentFinding::CoordinateStereoValenceUnsupported {
+                atom_name: component.atoms[atom.index()].name.clone(),
+                error,
+            });
         }
         Err(error) => return Err(failed().with_source(error)),
         Ok(()) => {
@@ -539,7 +568,7 @@ fn hydrogen_state(component: &Component) -> Option<Protonation<'_>> {
 fn stereo_mismatches(
     component: &Component,
     molecule: &Molecule,
-) -> Result<Vec<ComponentInterpretIssue>, FormatError> {
+) -> Result<Vec<ComponentFinding>, FormatError> {
     let failed = || failed(component, "stereo");
     let mut ranked = molecule.clone();
     ranked
@@ -593,7 +622,7 @@ fn stereo_mismatches(
         .filter_map(|key| {
             let stated = stated.get(&key).copied();
             let perceived = perceived.get(&key).copied().flatten();
-            (letter(stated) != letter(perceived)).then(|| ComponentInterpretIssue::StereoMismatch {
+            (letter(stated) != letter(perceived)).then(|| ComponentFinding::StereoMismatch {
                 atom_names: key
                     .iter()
                     .map(|&index| component.atoms[index].name.clone())
@@ -662,4 +691,27 @@ fn build_structure(
             .map_err(|error| failed().with_source(error))?;
     }
     builder.build().map_err(|error| failed().with_source(error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ComponentFinding;
+
+    #[test]
+    fn unstated_charges_name_one_atom_or_several() {
+        let unknown = |names: &[&str]| {
+            ComponentFinding::ChargesUnknown {
+                atom_names: names.iter().map(|name| (*name).to_owned()).collect(),
+            }
+            .to_string()
+        };
+        assert_eq!(
+            unknown(&["N"]),
+            r#"Atom "N" has no stated charge. It is read as neutral."#
+        );
+        assert_eq!(
+            unknown(&["N", "CA", "O"]),
+            r#"Atoms "N", "CA" and "O" have no stated charge. They are read as neutral."#
+        );
+    }
 }

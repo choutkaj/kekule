@@ -11,10 +11,7 @@ use super::connections::{DeclaredConnection, DeclaredCoordination, InstanceUnion
 use super::connectivity::{
     covalent_bonding_radius, within_bonding_distance, OrderSource, COVALENT_BOND_TOLERANCE_ANGSTROM,
 };
-use super::{
-    poll_every, BondEvidence, SourceResidueId, StructureInterpretIssue,
-    StructureInterpretationReport,
-};
+use super::{poll_every, BondEvidence, Finding, SourceResidueId, StructureInterpretationReport};
 
 /// The residue names of cysteines that can form a disulfide: the dictionary's
 /// and the AMBER name of a cysteine in one. A thiolate, such as AMBER `CYM`,
@@ -208,11 +205,9 @@ pub(super) fn infer_disulfides(
             within_residue: false,
             unstated_metal_bond: false,
         });
-        report
-            .issues
-            .push(StructureInterpretIssue::DisulfideInferred {
-                residues: [SourceResidueId::of(left), SourceResidueId::of(right)],
-            });
+        report.findings.push(Finding::DisulfideInferred {
+            residues: [SourceResidueId::of(left), SourceResidueId::of(right)],
+        });
     }
     Ok(())
 }

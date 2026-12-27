@@ -96,20 +96,21 @@ unit, its structure has no cell, and `CellOmitted` says so.
 | `SCALEn`, `_atom_sites.fract_transf_matrix`, `fract_transf_vector` | The cell's orientation and origin, when they differ from the standard ones and the matrix is of a cell with the stated lengths (within 0.1 %) and angles (within 0.1°). The stated lengths and angles stay the cell's |
 | `MTRIXn` without the given flag, `_struct_ncs_oper.code` `generate` | Reported; nothing applies them |
 
-What reading finds is a `StructureInterpretIssue::Crystal`:
+What reading finds is a report issue; a link to a symmetry mate is a
+warning, the others are notes:
 
-| `CrystalIssue` | Meaning |
+| Finding | Meaning |
 | --- | --- |
-| `SpaceGroupUnknown` | The name is no setting and no operations are listed. No crystal |
-| `OperationsInvalid` | The listed operations are not a group. The name is read |
-| `OperationsDifferFromName` | The listed operations are another group than the named one. They are used |
-| `HexagonalAxes` | An unqualified rhombohedral name on a cell with angles 90°, 90°, 120°. Read on hexagonal axes |
-| `CellInvalid` | The cell's lengths and angles are no cell. No crystal |
-| `CellContradictsSpaceGroup` | An operation does not keep the cell's lengths and angles, as a fourfold axis with a ≠ b. No crystal |
-| `FractionalizationStated` | The stated matrix orients or places the cell otherwise than the standard one. It is used |
-| `FractionalizationIgnored` | The stated matrix is of another cell. The standard one is used |
-| `NcsCopiesAbsent` | Non-crystallographic operators whose copies the entry leaves out. The model is less than the asymmetric unit, and its mates are those of the atoms it holds |
-| `SymmetryLink` | A link to a symmetry mate, placed; see below |
+| Space group unknown | The name is no setting and no operations are listed. No crystal |
+| Operations invalid | The listed operations are not a group. The name is read |
+| Operations differ from the name | The listed operations are another group than the named one. They are used |
+| Hexagonal axes | An unqualified rhombohedral name on a cell with angles 90°, 90°, 120°. Read on hexagonal axes |
+| Cell invalid | The cell's lengths and angles are no cell. No crystal |
+| Cell contradicts the space group | An operation does not keep the cell's lengths and angles, as a fourfold axis with a ≠ b. No crystal |
+| Fractionalization stated | The stated matrix orients or places the cell otherwise than the standard one. It is used |
+| Fractionalization ignored | The stated matrix is of another cell. The standard one is used |
+| NCS copies absent | Non-crystallographic operators whose copies the entry leaves out. The model is less than the asymmetric unit, and its mates are those of the atoms it holds |
+| Symmetry link | A link to a symmetry mate, placed; see below |
 
 ## Symmetry mates
 
@@ -171,10 +172,10 @@ A `_struct_conn` row whose partners have different `ptnr1_symmetry` and
 differ, joins the model to another copy. Such a link is never a bond of the
 structure. With a crystal that has the operation, both partners are placed,
 the link is kept in the provenance (`StructureProvenance::symmetry_links`,
-a `SymmetryLink` with both atoms and both copies) and reported as
-`CrystalIssue::SymmetryLink` with the distance between the placed partners.
-Without a crystal, or with an operation the group lacks, the connection is
-unresolved (`ConnectionResolutionReason::UnsupportedSymmetry`).
+a `SymmetryLink` with both atoms and both copies) and reported
+as an issue with the distance between the placed partners. Without a crystal,
+or with an operation the group lacks, the connection is unresolved, and an
+issue says so.
 
 More would be right, and is not done:
 

@@ -1,7 +1,8 @@
 //! Charges of residues whose component has no template, from the formal
 //! charges of the complete Chemical Component Dictionary.
 use kekule::components::DictionaryCharges;
-use kekule::macromolecular::{StructureInterpretIssue, StructureInterpretation};
+use kekule::diagnostics::Issue;
+use kekule::macromolecular::StructureInterpretation;
 use kekule::{mmcif, pdb};
 
 /// The atoms of TRS (tris, the buffer) with the dictionary's ideal
@@ -90,41 +91,79 @@ fn charge(result: &StructureInterpretation, component: &str, name: &str) -> i8 {
         .formal_charge()
 }
 
-fn dictionary_issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssue> {
+/// Whether a message says a residue without a template took charges from
+/// the dictionary: `<residue> (component "TRS") has no template.`, then the
+/// atoms that took them and those whose bonds cannot hold them.
+fn is_charges_from_dictionary(message: &str) -> bool {
+    message.contains(") has no template.")
+}
+
+/// The issues about charges of residues without a template: from the
+/// dictionary, from bonds, or from nothing; dictionary entries that do not
+/// fit; template atoms without a charge; and the assumed protonation.
+fn dictionary_issues(result: &StructureInterpretation) -> Vec<Issue> {
     result
         .report()
         .issues()
         .iter()
         .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::ChargesFromDictionary { .. }
-                    | StructureInterpretIssue::DictionaryAtomsUnmatched { .. }
-                    | StructureInterpretIssue::ChargesFromBonds { .. }
-                    | StructureInterpretIssue::TemplateMissing { .. }
-                    | StructureInterpretIssue::TemplateChargeUnknown { .. }
-                    | StructureInterpretIssue::ProtonationAssumed { .. }
-            )
+            let message = issue.message();
+            is_charges_from_dictionary(message)
+                || (message.starts_with("The Chemical Component Dictionary entry of component ")
+                    && message.contains(" does not name "))
+                || message.ends_with(" takes charges from its bonds.")
+                || message.ends_with(" take charges from their bonds.")
+                || message.contains(") has no template, and the source states no charges for it.")
+                || (message.starts_with("The template of ")
+                    && message.contains(" states no charge for "))
+                || message.contains(" no hydrogens on heteroatoms. ")
         })
         .cloned()
         .collect()
 }
 
-/// The component, charged atoms, and unheld charges of a
-/// `ChargesFromDictionary` issue.
+/// The component, charged atoms, and unheld charges of an issue that says a
+/// residue took charges from the dictionary.
 type Applied = (String, Vec<(String, i8)>, Vec<(String, i8)>);
+
+/// Atom names with their charges as a message lists them, such as `"N"
+/// (+1)`, `"O1" (-1) and "N" (+1)`.
+fn charged_atoms(listed: &str) -> Vec<(String, i8)> {
+    let parts = listed.split('"').collect::<Vec<_>>();
+    (1..parts.len())
+        .step_by(2)
+        .map(|index| {
+            let charge = parts[index + 1];
+            let (_, charge) = charge.split_once('(').unwrap();
+            let (charge, _) = charge.split_once(')').unwrap();
+            (parts[index].to_owned(), charge.parse().unwrap())
+        })
+        .collect()
+}
 
 fn applied(result: &StructureInterpretation) -> Vec<Applied> {
     dictionary_issues(result)
-        .into_iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ChargesFromDictionary {
-                component_id,
-                charged_atoms,
-                unheld,
-                ..
-            } => Some((component_id, charged_atoms, unheld)),
-            _ => None,
+        .iter()
+        .map(Issue::message)
+        .filter(|message| is_charges_from_dictionary(message))
+        .map(|message| {
+            let (head, rest) = message.split_once(") has no template.").unwrap();
+            let (_, component) = head.rsplit_once("(component \"").unwrap();
+            let component = component.strip_suffix('"').unwrap();
+            let (mut charged, mut unheld) = (Vec::new(), Vec::new());
+            // Atom names and charges hold no full stops.
+            for sentence in rest.split_terminator('.').map(str::trim) {
+                if sentence.ends_with(" from the Chemical Component Dictionary") {
+                    charged = charged_atoms(sentence);
+                } else if let Some((atoms, _)) =
+                    sentence.split_once(", which cannot hold the dictionary's")
+                {
+                    unheld = charged_atoms(atoms);
+                } else {
+                    panic!("{message}");
+                }
+            }
+            (component.to_owned(), charged, unheld)
         })
         .collect()
 }
@@ -174,14 +213,12 @@ fn unbundled_charged_components_without_hydrogens_take_their_dictionary_charges(
         ]
     );
     let issues = dictionary_issues(&result);
-    assert!(issues.iter().any(|issue| matches!(
-        issue,
-        StructureInterpretIssue::TemplateChargeUnknown { component_id, atoms, .. }
-            if component_id == "2ES" && atoms == &["AU"]
-    )));
-    assert!(!issues
-        .iter()
-        .any(|issue| matches!(issue, StructureInterpretIssue::TemplateMissing { .. })));
+    assert!(issues.iter().any(|issue| issue.message()
+        == "The template of author residue \"3\" of chain \"A\" in model \"1\" (component \
+            \"2ES\") states no charge for atom \"AU\". It is read as neutral."));
+    assert!(!issues.iter().any(|issue| issue
+        .message()
+        .contains(") has no template, and the source states no charges for it.")));
     for issue in &issues {
         assert!(issue.to_string().ends_with('.'), "{issue}");
     }
@@ -243,11 +280,7 @@ fn atom_names_the_dictionary_lacks_are_reported_and_take_no_charges() {
     let result = read_pdb(&format!("{}END\n", hetatm("TRS", 1, &renamed, 0.0)));
     assert_eq!(charge(&result, "TRS", "N1"), 0);
     let issues = dictionary_issues(&result);
-    assert!(matches!(
-        &issues[..],
-        [StructureInterpretIssue::DictionaryAtomsUnmatched { component_id, atoms, .. }]
-            if component_id == "TRS" && atoms == &["N1"]
-    ));
+    assert_eq!(issues.len(), 1, "{issues:?}");
     assert_eq!(
         issues[0].to_string(),
         "The Chemical Component Dictionary entry of component \"TRS\" does not name atom \
@@ -352,11 +385,12 @@ fn neutral_acid_hydroxyls_of_dictionary_charged_residues_take_their_ph_7_state()
     assert_eq!(charge(&stated, "BET", "N"), 1);
     assert_eq!(charge(&stated, "BET", "OXT"), -1);
     assert_eq!(charge(&stated, "BET", "O"), 0);
-    assert!(dictionary_issues(&stated).iter().any(|issue| matches!(
-        issue,
-        StructureInterpretIssue::ProtonationAssumed { components }
-            if components == &[("BET".to_owned(), 1)]
-    )));
+    assert!(dictionary_issues(&stated)
+        .iter()
+        .any(|issue| issue.message()
+            == "1 residue has no hydrogens on heteroatoms. It takes its assumed protonation: \
+            \"BET\" (1). Acid groups take their state at pH 7, and residues of polymer templates \
+            their usual one. Other ligands take nothing else."));
     let mut perceived = stated.structure().clone();
     perceived.perceive().unwrap();
     let inferred = read(false);
@@ -364,7 +398,7 @@ fn neutral_acid_hydroxyls_of_dictionary_charged_residues_take_their_ph_7_state()
     assert_eq!(charge(&inferred, "BET", "OXT"), 0);
     assert!(!dictionary_issues(&inferred)
         .iter()
-        .any(|issue| matches!(issue, StructureInterpretIssue::ProtonationAssumed { .. })));
+        .any(|issue| issue.message().contains(" no hydrogens on heteroatoms. ")));
 }
 
 #[test]

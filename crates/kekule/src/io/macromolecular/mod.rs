@@ -11,6 +11,7 @@ mod crystal;
 pub(super) mod disulfides;
 mod entity;
 mod follow_edit;
+mod issues;
 use crate::algorithms::is_metal;
 mod mmcif;
 pub(super) mod pdb;
@@ -32,19 +33,19 @@ use altloc::select_alt_locations;
 use atom_site::AtomRow;
 use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
 use connections::{
-    resolve_connections, ConnectionRecord, DeclaredConnection, InstanceUnion, ResolvedConnections,
+    resolve_connections, DeclaredBond, DeclaredConnection, InstanceUnion, ResolvedConnections,
 };
 use connectivity::{inference::unobserved_hydrogens, ConnectivityCatalog};
 
 pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, ResidueAlternativeReason, SourceResidueId, SourceResiduePosition,
+    AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
 };
 pub use assemblies::{
     Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
     AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };
-pub use crystal::{CrystalIssue, SymmetryLink};
+pub use crystal::SymmetryLink;
 pub use entity::EntityKind;
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
@@ -57,13 +58,13 @@ pub use sequences::{
 };
 pub(in crate::io) use types::{poll, poll_every};
 pub use types::{
-    AssemblyOmissionReason, AtomProvenance, BondEvidence, BondProvenance, CellOmissionReason,
-    ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions, CoordinationProvenance,
-    EntityMetadataPolicy, InstanceProvenance, ModelSelection, NumberField, SourcedStructure,
-    SourcedStructureError, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    AtomProvenance, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
+    CoordinationProvenance, EntityMetadataPolicy, InstanceProvenance, ModelSelection,
+    SourcedStructure, SourcedStructureError, SourcedStructureSet, StructureInterpretOptions,
     StructureInterpretation, StructureInterpretationReport, StructureProvenance,
     StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
 };
+pub(crate) use types::{CellOmissionReason, Finding};
 
 /// The cell PDB records for structures without a crystal lattice, such as
 /// NMR and EM models.
@@ -90,9 +91,7 @@ fn stated_cell(
             .collect::<String>()
             .eq_ignore_ascii_case("P1")
     }) {
-        return Ok(Err(CellOmissionReason::SpaceGroup {
-            name: (*name).to_owned(),
-        }));
+        return Ok(Err(CellOmissionReason::SpaceGroup((*name).to_owned())));
     }
     if [a, b, c, alpha, beta, gamma] == PLACEHOLDER_CELL {
         return Ok(Err(CellOmissionReason::Placeholder));
@@ -115,7 +114,7 @@ struct SourceContent {
     conformations: BTreeMap<String, BTreeSet<String>>,
     /// Polymer chains in declared order.
     polymer_order: BTreeMap<String, usize>,
-    connections: Vec<ConnectionRecord>,
+    connections: Vec<DeclaredBond>,
     catalog: ConnectivityCatalog,
     /// The periodic cell of every coordinate model, if the source has one.
     cell: Option<PeriodicCell>,
@@ -124,7 +123,7 @@ struct SourceContent {
     /// The crystal the source states, P 1 included.
     crystal: Option<Crystal>,
     /// Issues found while reading the source.
-    issues: Vec<StructureInterpretIssue>,
+    issues: Vec<Finding>,
     /// The polymer entities the source states, not yet placed in a structure.
     polymer_entities: Vec<PolymerEntity>,
     /// The biological assemblies the source states.
@@ -175,7 +174,7 @@ struct PreparedSource {
     provenance: StructureProvenance,
     report: StructureInterpretationReport,
     polymer_order: BTreeMap<String, usize>,
-    connections: Vec<ConnectionRecord>,
+    connections: Vec<DeclaredBond>,
     catalog: ConnectivityCatalog,
     cell: Option<PeriodicCell>,
     polymer_entities: Vec<PolymerEntity>,
@@ -204,7 +203,7 @@ impl PreparedSource {
             assemblies,
         } = source;
         let mut report = StructureInterpretationReport {
-            issues,
+            findings: issues,
             ..StructureInterpretationReport::empty()
         };
         // Alternate-location validation still covers the complete source,
@@ -319,31 +318,24 @@ impl PreparedSource {
         report
             .alternate_locations
             .retain(|choice| choice.residue.model_id == model_id);
-        report.issues.retain(|issue| match issue {
-            StructureInterpretIssue::AlternateLocationOmitted { residue, .. }
-            | StructureInterpretIssue::AlternateLocationIncomplete { residue, .. }
-            | StructureInterpretIssue::AlternateLocationAtomsMissing { residue, .. }
-            | StructureInterpretIssue::ResidueAlternativeOmitted { residue, .. }
-            | StructureInterpretIssue::UnknownElementOmitted { residue, .. }
-            | StructureInterpretIssue::AlternateLocationCombinationRejected { residue, .. }
-            | StructureInterpretIssue::AlternateLocationOccupancyMissing { residue, .. }
-            | StructureInterpretIssue::AtomNamesRepeated { residue, .. } => {
-                residue.model_id == model_id
-            }
-            StructureInterpretIssue::AlternateLocationOccupancyTie { residues, .. } => {
-                residues.iter().any(|residue| residue.model_id == model_id)
-            }
+        report.findings.retain(|issue| match issue {
+            Finding::AlternateLocationOmitted { residue, .. }
+            | Finding::AlternateLocationIncomplete { residue, .. }
+            | Finding::AlternateLocationAtomsMissing { residue, .. }
+            | Finding::ResidueAlternativeOmitted { residue, .. }
+            | Finding::UnknownElementOmitted { residue, .. }
+            | Finding::AlternateLocationCombinationRejected { residue, .. }
+            | Finding::AlternateLocationOccupancyMissing { residue, .. }
+            | Finding::AtomNamesRepeated { residue, .. } => residue.model_id == model_id,
             _ => true,
         });
         for (ignored, count) in &self.model_sizes {
             if ignored != model_id {
                 provenance.ignored_coordinate_models.push(ignored.clone());
-                report
-                    .issues
-                    .push(StructureInterpretIssue::CoordinateModelIgnored {
-                        model_id: ignored.clone(),
-                        atom_site_rows: *count,
-                    });
+                report.findings.push(Finding::CoordinateModelIgnored {
+                    model_id: ignored.clone(),
+                    atom_site_rows: *count,
+                });
             }
         }
         publish_structure(self, rows, provenance, report).map(|mut interpretation| {
@@ -411,8 +403,8 @@ fn omit_unobserved_hydrogens(
     });
     for (residue, atoms) in omitted.into_values() {
         report
-            .issues
-            .push(StructureInterpretIssue::ZeroOccupancyHydrogens { residue, atoms });
+            .findings
+            .push(Finding::ZeroOccupancyHydrogens { residue, atoms });
     }
     selected
 }
@@ -610,6 +602,7 @@ fn publish_structure(
             SQUARE_NANOMETER,
         )))
         .map_err(graph_error)?;
+    report.finish(&structure, &provenance);
     Ok(StructureInterpretation {
         structure,
         provenance,

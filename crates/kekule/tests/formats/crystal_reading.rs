@@ -2,10 +2,8 @@
 //! fractionalization, and links to symmetry mates.
 
 use kekule::crystal::{symmetry_mates, Crystal};
-use kekule::macromolecular::{
-    CellOmissionReason, ConnectionResolutionReason, CrystalIssue, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::diagnostics::{Issue, Severity};
+use kekule::macromolecular::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::units::{Quantity, ANGSTROM};
 
@@ -49,17 +47,86 @@ fn interpret(entry: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-fn crystal_issues(interpretation: &StructureInterpretation) -> Vec<CrystalIssue> {
-    interpretation
-        .report()
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::Crystal(issue) => Some(issue.clone()),
-            _ => None,
-        })
+/// Whether the issue is about the crystal: its space group, operations,
+/// cell, fractionalization, non-crystallographic copies, or a link to a
+/// symmetry mate.
+fn is_crystal_issue(issue: &Issue) -> bool {
+    [
+        "Space group ",
+        "symmetry operations",
+        "Symmetry operation ",
+        "The cell lengths and angles",
+        "fractionalization",
+        "non-crystallographic operators",
+        "Symmetry copies ",
+    ]
+    .iter()
+    .any(|needle| issue.message().contains(needle))
+}
+
+/// The messages of the crystal's issues, in order. Each is a note but a
+/// link to a symmetry mate, which is a warning.
+fn crystal_issues(interpretation: &StructureInterpretation) -> Vec<String> {
+    let issues = (interpretation.report().issues().iter())
+        .filter(|issue| is_crystal_issue(issue))
+        .collect::<Vec<_>>();
+    for issue in &issues {
+        let link = issue.message().starts_with("Symmetry copies ");
+        let severity = if link {
+            Severity::Warning
+        } else {
+            Severity::Note
+        };
+        assert_eq!(issue.severity(), severity, "{}", issue.message());
+    }
+    issues
+        .into_iter()
+        .map(|issue| issue.message().to_owned())
         .collect()
 }
+
+/// Whether the report says why the stated cell is not the structure's
+/// periodic cell, which it no longer does.
+fn reports_cell_omission(interpretation: &StructureInterpretation) -> bool {
+    crate::support::has_issue(
+        interpretation.report().issues(),
+        "is not the structure's periodic cell",
+    )
+}
+
+/// The message of a link to a symmetry mate; `connection` names the record
+/// as `connection "metalc1" of type "metalc"`, and `issue` gives its line.
+fn symmetry_link_message(
+    issue: &Issue,
+    connection: &str,
+    [left, right]: [&str; 2],
+    distance: f64,
+) -> String {
+    let line = (issue.location())
+        .map(|location| format!(" at line {}", location.line()))
+        .unwrap_or_default();
+    format!(
+        "Symmetry copies {left} and {right} meet in {connection}{line}, {distance:.2} Å apart. \
+         It is not a bond."
+    )
+}
+
+fn space_group_unknown(name: &str) -> String {
+    format!("Space group {name:?} is not known. The crystal's symmetry is not read.")
+}
+
+fn operations_differ_from_name(name: &str) -> String {
+    format!(
+        "The listed symmetry operations are not those of space group {name:?}. The operations \
+         are used."
+    )
+}
+
+const FRACTIONALIZATION_STATED: &str =
+    "The stated fractionalization places the cell another way than the standard one. It is used.";
+
+const NCS_COPIES_ABSENT: &str =
+    "2 non-crystallographic operators make copies that are not given. Symmetry mates lack them.";
 
 fn operations(crystal: &Crystal) -> Vec<String> {
     crystal
@@ -94,20 +161,10 @@ fn an_entry_states_its_crystal() {
     assert!(crystal.cell().is_at_coordinate_origin());
     assert!(crystal_issues(&interpretation).is_empty());
     // The model is an asymmetric unit, so the structure itself has no
-    // periodic cell, and the report says why.
+    // periodic cell; the provenance names the space group that says why.
     assert!(interpretation.structure().cell().is_none());
     assert_eq!(provenance.space_group(), Some("P 21 21 21"));
-    assert!(interpretation
-        .report()
-        .issues()
-        .iter()
-        .any(|issue| matches!(
-            issue,
-            StructureInterpretIssue::CellOmitted {
-                reason: CellOmissionReason::SpaceGroup { name },
-                ..
-            } if name == "P 21 21 21"
-        )));
+    assert!(!reports_cell_omission(&interpretation));
     // The crystal finds the model's neighbours.
     let mates = symmetry_mates(
         interpretation.structure(),
@@ -143,16 +200,17 @@ fn a_name_that_cannot_be_read_is_reported() {
     assert!(interpretation.provenance().crystal().is_none());
     assert_eq!(
         crystal_issues(&interpretation),
-        [CrystalIssue::SpaceGroupUnknown {
-            name: "P 5 5 5".to_owned()
-        }]
+        [space_group_unknown("P 5 5 5")]
     );
     // A fourfold axis, the third operation of P 41, in a cell with a ≠ b.
     let interpretation = interpret(&[cryst1(lengths, angles, "P 41"), atoms()].concat());
     assert!(interpretation.provenance().crystal().is_none());
     assert_eq!(
         crystal_issues(&interpretation),
-        [CrystalIssue::CellContradictsSpaceGroup { operation: 3 }]
+        [
+            "Symmetry operation 3 does not keep the lengths and angles of the cell. The crystal's \
+          symmetry is not read."
+        ]
     );
 }
 
@@ -175,9 +233,7 @@ fn a_rhombohedral_group_takes_the_axes_of_its_cell() {
         read(hexagonal, "R 3"),
         (
             "R 3 :H".to_owned(),
-            vec![CrystalIssue::HexagonalAxes {
-                name: "R 3".to_owned()
-            }]
+            vec!["Space group \"R 3\" is read on hexagonal axes, which the cell has.".to_owned()]
         )
     );
     assert_eq!(read(hexagonal, "R 3 2").0, "R 3 2 :H");
@@ -237,9 +293,7 @@ fn listed_operations_outrank_the_name() {
     assert_eq!(crystal.space_group().name(), Some("P 1 21 1"));
     assert_eq!(
         crystal_issues(&interpretation),
-        [CrystalIssue::OperationsDifferFromName {
-            name: "P 21 21 21".to_owned()
-        }]
+        [operations_differ_from_name("P 21 21 21")]
     );
 
     // Operations that are no group: the name is used.
@@ -255,7 +309,8 @@ fn listed_operations_outrank_the_name() {
     assert_eq!(crystal.space_group().number(), Some(19));
     assert_eq!(
         crystal_issues(&interpretation),
-        [CrystalIssue::OperationsInvalid { operations: 3 }]
+        ["The 3 listed symmetry operations are not those of a space group. The space-group name \
+          is used."]
     );
 
     // Operations alone state the group of a name that cannot be read.
@@ -304,10 +359,7 @@ fn a_stated_fractionalization_places_the_cell() {
     let mut shifted = standard;
     shifted[0][3] = 0.25;
     let interpretation = interpret(&entry(shifted));
-    assert_eq!(
-        crystal_issues(&interpretation),
-        [CrystalIssue::FractionalizationStated]
-    );
+    assert_eq!(crystal_issues(&interpretation), [FRACTIONALIZATION_STATED]);
     let crystal = interpretation.provenance().crystal().unwrap();
     let origin = crystal.cell().origin().value_in(ANGSTROM).unwrap();
     assert!(
@@ -344,10 +396,7 @@ fn a_stated_fractionalization_places_the_cell() {
         [0.0, 0.0, 0.033333, 0.0],
     ];
     let interpretation = interpret(&entry(turned));
-    assert_eq!(
-        crystal_issues(&interpretation),
-        [CrystalIssue::FractionalizationStated]
-    );
+    assert_eq!(crystal_issues(&interpretation), [FRACTIONALIZATION_STATED]);
     let vectors = interpretation
         .provenance()
         .crystal()
@@ -366,7 +415,7 @@ fn a_stated_fractionalization_places_the_cell() {
     let interpretation = interpret(&entry(other));
     assert_eq!(
         crystal_issues(&interpretation),
-        [CrystalIssue::FractionalizationIgnored]
+        ["The stated fractionalization is not one of the cell. The standard one is used."]
     );
     assert_eq!(interpretation.provenance().crystal().unwrap(), &unshifted);
 
@@ -398,10 +447,7 @@ fn copies_the_entry_leaves_to_ncs_operators_are_reported() {
     let interpretation = interpret(&entry(
         [mtrix(1, true), mtrix(2, false), mtrix(3, false)].concat(),
     ));
-    assert_eq!(
-        crystal_issues(&interpretation),
-        [CrystalIssue::NcsCopiesAbsent { operators: 2 }]
-    );
+    assert_eq!(crystal_issues(&interpretation), [NCS_COPIES_ABSENT]);
     assert!(interpretation.provenance().crystal().is_some());
     let interpretation = interpret(&entry([mtrix(1, true), mtrix(2, true)].concat()));
     assert!(crystal_issues(&interpretation).is_empty());
@@ -420,23 +466,19 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
     ]
     .concat();
     let interpretation = interpret(&entry);
-    let issues = crystal_issues(&interpretation);
-    let [CrystalIssue::SymmetryLink {
-        connection_id: None,
-        connection_type,
-        source_line: Some(4),
-        copies,
-        distance,
-    }] = issues.as_slice()
-    else {
-        panic!("{issues:?}");
-    };
-    assert_eq!(connection_type, "LINK");
-    assert_eq!(copies.map(|copy| copy.to_string()), ["1_555", "2_654"]);
     // -x+1/2,-y,z+1/2 and a cell along a, a cell back along c.
     let zinc = Point3::new(-8.5 + 5.0 + 10.0, -2.5, 13.0 + 15.0 - 30.0);
     let expected = (zinc - Point3::new(1.0, 2.0, 3.0)).norm();
-    assert!((distance.value_in(ANGSTROM).unwrap() - expected).abs() < 1e-9);
+    assert_eq!(
+        crystal_issues(&interpretation),
+        [format!(
+            "Symmetry copies 1_555 and 2_654 meet in a connection of type \"LINK\" at line 4, \
+             {expected:.2} Å apart. It is not a bond."
+        )]
+    );
+    let issue =
+        crate::support::issue_containing(interpretation.report().issues(), "Symmetry copies");
+    assert_eq!(issue.location().map(|location| location.line()), Some(4));
     // The link is no bond and joins no molecules, and the provenance keeps
     // it with its atoms.
     assert_eq!(interpretation.report().applied_connections(), 0);
@@ -454,7 +496,10 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
             .to_owned()
     });
     assert_eq!(elements, ["O", "Zn"]);
-    assert_eq!(links[0].copies(), *copies);
+    assert_eq!(
+        links[0].copies().map(|copy| copy.to_string()),
+        ["1_555", "2_654"]
+    );
     assert_eq!(links[0].connection_type(), "LINK");
     assert_eq!(links[0].connection_id(), None);
     assert_eq!(links[0].source_line(), Some(4));
@@ -502,22 +547,16 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
     ] {
         let interpretation = interpret(&entry);
         assert!(interpretation.provenance().symmetry_links().is_empty());
-        assert!(
-            interpretation
-                .report()
-                .issues()
-                .iter()
-                .any(|issue| matches!(
-                    issue,
-                    StructureInterpretIssue::ConnectionUnresolved {
-                        partner: 2,
-                        reason: ConnectionResolutionReason::UnsupportedSymmetry { .. },
-                        ..
-                    }
-                )),
-            "{:?}",
-            interpretation.report().issues()
-        );
+        let issues = interpretation.report().issues();
+        let unresolved = issues.iter().find(|issue| {
+            let message = issue.message();
+            message.starts_with("Partner 2 of a connection of type \"LINK\" at line ")
+                && message.contains(" is not found. The partner is symmetry mate \"")
+                && message.ends_with("\", which cannot be placed.")
+        });
+        let unresolved =
+            unresolved.unwrap_or_else(|| panic!("{:#?}", crate::support::issue_messages(issues)));
+        assert_eq!(unresolved.severity(), Severity::Note);
     }
 }
 
@@ -612,9 +651,7 @@ _symmetry_equiv.pos_as_xyz
     );
     assert_eq!(
         crystal_issues(&interpretation),
-        [CrystalIssue::OperationsDifferFromName {
-            name: "P 21 21 21".to_owned()
-        }]
+        [operations_differ_from_name("P 21 21 21")]
     );
 
     // Its fractionalization and the operators whose copies it leaves out.
@@ -641,10 +678,7 @@ _struct_ncs_oper.code
     let interpretation = interpret_mmcif(&format!("{MMCIF}{stated}"));
     assert_eq!(
         crystal_issues(&interpretation),
-        [
-            CrystalIssue::FractionalizationStated,
-            CrystalIssue::NcsCopiesAbsent { operators: 2 }
-        ]
+        [FRACTIONALIZATION_STATED, NCS_COPIES_ABSENT]
     );
     let origin = interpretation
         .provenance()
@@ -674,21 +708,15 @@ _struct_conn.ptnr2_symmetry
 metalc1 metalc W HOH O 1_555 Z ZN ZN 2_654
 "#;
     let interpretation = interpret_mmcif(&format!("{MMCIF}{connection}"));
-    let issues = crystal_issues(&interpretation);
-    let [CrystalIssue::SymmetryLink {
-        connection_id: Some(id),
-        copies,
-        distance,
-        ..
-    }] = issues.as_slice()
-    else {
-        panic!("{issues:?}");
+    let links = symmetry_links(&interpretation);
+    let [(id, copies, distance)] = links.as_slice() else {
+        panic!("{links:?}");
     };
     assert_eq!(id, "metalc1");
-    assert_eq!(copies.map(|copy| copy.to_string()), ["1_555", "2_654"]);
+    assert_eq!(copies, &["1_555", "2_654"]);
     let zinc = Point3::new(6.5, -2.5, -2.0);
     let expected = (zinc - Point3::new(1.0, 2.0, 3.0)).norm();
-    assert!((distance.value_in(ANGSTROM).unwrap() - expected).abs() < 1e-9);
+    assert!((distance - expected).abs() < 1e-9);
     let links = interpretation.provenance().symmetry_links();
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].connection_id(), Some("metalc1"));
@@ -720,23 +748,56 @@ _struct_conn.ptnr2_symmetry
     text
 }
 
+/// The links to symmetry mates of `_struct_conn` rows of type `metalc`, as
+/// the provenance keeps them: the record, the copies, and the distance in Å
+/// between the partners where the copies place them. Each is reported,
+/// in order, by one issue that names the record, the copies, and the
+/// distance.
 fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [String; 2], f64)> {
-    crystal_issues(interpretation)
-        .into_iter()
-        .filter_map(|issue| match issue {
-            CrystalIssue::SymmetryLink {
-                connection_id,
-                copies,
-                distance,
-                ..
-            } => Some((
-                connection_id.unwrap_or_default(),
-                copies.map(|copy| copy.to_string()),
-                distance.value_in(ANGSTROM).unwrap(),
-            )),
-            _ => None,
+    let topology = interpretation.structure().topology();
+    let positions = interpretation.structure().positions().values().into_value();
+    let crystal = interpretation.provenance().crystal().expect("a crystal");
+    let links = interpretation
+        .provenance()
+        .symmetry_links()
+        .iter()
+        .map(|link| {
+            let [left, right] = [0, 1].map(|partner| {
+                let index = topology.atom_index(link.atoms()[partner]).unwrap();
+                crystal
+                    .image(
+                        link.copies()[partner],
+                        Quantity::new(positions[index.index()], kekule::units::NANOMETER),
+                    )
+                    .unwrap()
+                    .value_in(ANGSTROM)
+                    .unwrap()
+            });
+            (
+                link.connection_id().unwrap_or_default().to_owned(),
+                link.copies().map(|copy| copy.to_string()),
+                (left - right).norm(),
+            )
         })
-        .collect()
+        .collect::<Vec<_>>();
+    let issues = (interpretation.report().issues().iter())
+        .filter(|issue| issue.message().starts_with("Symmetry copies "))
+        .collect::<Vec<_>>();
+    assert_eq!(issues.len(), links.len(), "{issues:#?}");
+    for (issue, (id, [left, right], distance)) in issues.iter().zip(&links) {
+        let connection = format!("connection {id:?} of type \"metalc\"");
+        assert_eq!(
+            issue.message(),
+            symmetry_link_message(
+                issue,
+                &connection,
+                [left.as_str(), right.as_str()],
+                *distance
+            )
+        );
+        assert_eq!(issue.severity(), Severity::Warning);
+    }
+    links
 }
 
 #[test]
@@ -773,24 +834,24 @@ _space_group_symop.operation_xyz
         .report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::ConnectionUnresolved {
-                connection_id,
-                reason,
-                ..
-            } => Some((connection_id.as_deref(), reason.clone())),
-            _ => None,
+        .filter(|issue| {
+            issue.message().starts_with("Partner ") && issue.message().contains(" is not found. ")
         })
         .collect::<Vec<_>>();
+    let [unresolved] = unresolved.as_slice() else {
+        panic!("{unresolved:#?}");
+    };
+    let line = (unresolved.location())
+        .map(|location| format!(" at line {}", location.line()))
+        .unwrap_or_default();
     assert_eq!(
-        unresolved,
-        [(
-            Some("metalc2"),
-            ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry: "2_654".to_owned()
-            }
-        )]
+        unresolved.message(),
+        format!(
+            "Partner 2 of connection \"metalc2\" of type \"metalc\"{line} is not found. The \
+             partner is symmetry mate \"2_654\", which cannot be placed."
+        )
     );
+    assert_eq!(unresolved.severity(), Severity::Note);
 }
 
 #[test]
@@ -840,17 +901,6 @@ _space_group_symop.operation_xyz
 1 x,y,z
 2 -x,y+1/2,-z
 "#;
-    let omitted = |interpretation: &StructureInterpretation| {
-        interpretation
-            .report()
-            .issues()
-            .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::CellOmitted { reason, .. } => Some(reason.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
     let unnamed = MMCIF.replace("_symmetry.space_group_name_H-M 'P 21 21 21'\n", "");
     let triclinic = MMCIF.replace("'P 21 21 21'", "'P 1'");
     assert_ne!(unnamed, MMCIF);
@@ -860,25 +910,17 @@ _space_group_symop.operation_xyz
     for block in [&unnamed, &triclinic] {
         let interpretation = interpret_mmcif(block);
         assert!(interpretation.structure().cell().is_some());
-        assert!(omitted(&interpretation).is_empty());
+        assert!(!reports_cell_omission(&interpretation));
     }
     // Under listed operations they are an asymmetric unit, whatever the
     // name says.
     for (block, issues) in [
         (&unnamed, vec![]),
-        (
-            &triclinic,
-            vec![CrystalIssue::OperationsDifferFromName {
-                name: "P 1".to_owned(),
-            }],
-        ),
+        (&triclinic, vec![operations_differ_from_name("P 1")]),
     ] {
         let interpretation = interpret_mmcif(&format!("{block}{screw}"));
         assert!(interpretation.structure().cell().is_none());
-        assert_eq!(
-            omitted(&interpretation),
-            [CellOmissionReason::SymmetryOperations { operations: 2 }]
-        );
+        assert!(!reports_cell_omission(&interpretation));
         assert_eq!(crystal_issues(&interpretation), issues);
         let crystal = interpretation.provenance().crystal().expect("a crystal");
         assert_eq!(crystal.space_group().name(), Some("P 1 21 1"));
@@ -903,10 +945,7 @@ _space_group_symop.operation_xyz
     .concat();
     let interpretation = interpret(&entry);
     assert!(interpretation.structure().cell().is_none());
-    assert_eq!(
-        omitted(&interpretation),
-        [CellOmissionReason::SymmetryOperations { operations: 2 }]
-    );
+    assert!(!reports_cell_omission(&interpretation));
     let entry = [cryst1(lengths, angles, "P 1"), atoms()].concat();
     assert!(interpret(&entry).structure().cell().is_some());
 }

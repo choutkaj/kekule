@@ -1,14 +1,19 @@
-use kekule::diagnostics::{DiagnosticKind, Format, FormatErrorDetail, UnsupportedContent};
+use kekule::diagnostics::{
+    DiagnosticKind, Format, FormatErrorDetail, Severity, SourceLocation, UnsupportedContent,
+};
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::topology::TopologyAtomIndex;
 use kekule::units::{ANGSTROM, BOHR, KELVIN};
-use kekule::xyz::{
-    self, XyzFrameSelection, XyzInterpretIssue, XyzInterpretOptions,
-    XyzStructureSetInterpretOptions,
-};
+use kekule::xyz::{self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions};
+
+use crate::support::{issue_containing, issue_messages};
 
 const WATER: &str = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
+
+/// The note of every frame read without bond order perception.
+const ORDERS_UNKNOWN: &str = "The XYZ file states no bond orders or charges. Bonds are read as \
+                              single or dative, and atoms as neutral.";
 
 fn interpret(text: &str, options: XyzInterpretOptions) -> xyz::XyzInterpretation {
     xyz::parse_str(text, Default::default())
@@ -53,10 +58,8 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
         .inferred_bonds()
         .iter()
         .all(|bond| bond.order() == BondOrder::Single));
-    assert_eq!(
-        report.issues(),
-        [XyzInterpretIssue::BondOrdersAndChargesUnknown]
-    );
+    assert_eq!(issue_messages(report.issues()), [ORDERS_UNKNOWN]);
+    assert_eq!(report.issues()[0].severity(), Severity::Note);
     // Dense atom order is the atom-line order.
     for row in 0..12 {
         let element = topology.atom_at(index(row)).unwrap().element();
@@ -108,13 +111,16 @@ fn metal_ligand_contacts_are_dative_and_close_contacts_unbonded() {
     assert_eq!(report.inferred_bonds().len(), 1);
     assert_eq!(report.inferred_bonds()[0].order(), BondOrder::Dative);
     assert_eq!(interpretation.topology().instance_count(), 3);
-    let [XyzInterpretIssue::BondOrdersAndChargesUnknown, XyzInterpretIssue::CloseContact { atoms, distance }] =
-        report.issues()
-    else {
-        panic!("one close contact: {:?}", report.issues())
-    };
-    assert_eq!(*atoms, [index(2), index(3)]);
-    assert!((distance.value_in(ANGSTROM).unwrap() - 0.3).abs() < 1e-9);
+    assert_eq!(
+        issue_messages(report.issues()),
+        [
+            ORDERS_UNKNOWN,
+            "Atoms 3 and 4 are only 0.30 Å apart. They are not bonded."
+        ]
+    );
+    let contact = &report.issues()[1];
+    assert_eq!(contact.severity(), Severity::Warning);
+    assert_eq!(contact.atoms(), [index(2), index(3)]);
 }
 
 #[test]
@@ -128,12 +134,18 @@ fn elements_without_a_covalent_radius_use_the_reported_fallback() {
             .unwrap(),
         0.77
     );
-    let fallback = report
-        .issues()
-        .iter()
-        .filter(|issue| matches!(issue, XyzInterpretIssue::FallbackCovalentRadius { .. }))
-        .count();
-    assert_eq!(fallback, 2);
+    assert_eq!(
+        issue_messages(report.issues()),
+        [
+            ORDERS_UNKNOWN,
+            "Atom 1 (Es) has no tabulated covalent radius. Its bonds use the fallback radius.",
+            "Atom 2 (Es) has no tabulated covalent radius. Its bonds use the fallback radius.",
+        ]
+    );
+    for (issue, atom) in report.issues()[1..].iter().zip([index(0), index(1)]) {
+        assert_eq!(issue.severity(), Severity::Warning);
+        assert_eq!(issue.atoms(), [atom]);
+    }
 }
 
 #[test]
@@ -166,15 +178,38 @@ fn extra_columns_fail_unless_reported_as_omitted() {
     assert_eq!(error.location().unwrap().line(), 3);
     let options = XyzInterpretOptions::default().with_extra_columns(UnsupportedContent::Report);
     let interpretation = interpret(text, options);
-    let [XyzInterpretIssue::BondOrdersAndChargesUnknown, XyzInterpretIssue::ExtraColumnsOmitted { atom, location }] =
-        interpretation.report().issues()
-    else {
-        panic!("one omission")
-    };
-    assert_eq!((*atom, location.line()), (index(0), 3));
+    let issues = interpretation.report().issues();
+    assert_eq!(
+        issue_messages(issues),
+        [
+            ORDERS_UNKNOWN,
+            "The columns after the coordinates of atom 1 at line 3 are not read."
+        ]
+    );
+    let omission = &issues[1];
+    assert_eq!(omission.severity(), Severity::Warning);
+    assert_eq!(
+        (omission.atoms(), omission.location()),
+        (&[index(0)][..], Some(SourceLocation::at_line(3)))
+    );
     assert_eq!(
         interpretation.report().comment(),
         "Properties=species:S:1:pos:R:3:charge:R:1"
+    );
+    // The columns of several atom lines are one issue.
+    let text = "2\nProperties=species:S:1:pos:R:3:charge:R:1\nHe 0 0 0 0.5\nHe 9 0 0 -0.5\n";
+    let interpretation = interpret(text, options);
+    let issues = interpretation.report().issues();
+    assert_eq!(
+        issue_messages(issues),
+        [
+            ORDERS_UNKNOWN,
+            "The columns after the coordinates of 2 atoms from line 3 are not read."
+        ]
+    );
+    assert_eq!(
+        (issues[1].atoms(), issues[1].location()),
+        (&[index(0), index(1)][..], Some(SourceLocation::at_line(3)))
     );
 }
 
@@ -720,10 +755,10 @@ fn bicyclopentane() -> String {
 #[test]
 fn every_frame_reports_unknown_bond_orders_and_charges() {
     let interpretation = interpret(WATER, Default::default());
-    assert_eq!(
-        interpretation.report().issues(),
-        [XyzInterpretIssue::BondOrdersAndChargesUnknown]
-    );
+    let issues = interpretation.report().issues();
+    assert_eq!(issue_messages(issues), [ORDERS_UNKNOWN]);
+    assert_eq!(issues[0].severity(), Severity::Note);
+    assert_eq!((issues[0].location(), issues[0].atoms()), (None, &[][..]));
 }
 
 #[test]
@@ -736,23 +771,17 @@ fn bicyclopentane_bridgeheads_stay_unbonded() {
         .inferred_bonds()
         .iter()
         .any(|bond| bond.atoms() == [index(0), index(1)]));
-    let unbonded = report
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            XyzInterpretIssue::LongContactNotBonded { atoms, distance } => {
-                Some((*atoms, distance.value_in(ANGSTROM).unwrap()))
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(unbonded.len(), 1);
-    assert_eq!(unbonded[0].0, [index(0), index(1)]);
-    assert!((unbonded[0].1 - 1.86).abs() < 1e-9);
-    assert!(!report
-        .issues()
-        .iter()
-        .any(|issue| matches!(issue, XyzInterpretIssue::ValenceExceeded { .. })));
+    let unbonded = issue_containing(report.issues(), "near bonding distance");
+    assert_eq!(
+        unbonded.message(),
+        "Atoms 1 and 2 are 1.86 Å apart, near bonding distance. They are not bonded."
+    );
+    assert_eq!(unbonded.severity(), Severity::Warning);
+    assert_eq!(unbonded.atoms(), [index(0), index(1)]);
+    assert!(!crate::support::has_issue(
+        report.issues(),
+        "more than its largest valence"
+    ));
 }
 
 #[test]
@@ -763,8 +792,8 @@ fn a_long_bond_within_valence_is_kept() {
     let interpretation = interpret(text, Default::default());
     assert_eq!(interpretation.topology().bond_count(), 5);
     assert_eq!(
-        interpretation.report().issues(),
-        [XyzInterpretIssue::BondOrdersAndChargesUnknown]
+        issue_messages(interpretation.report().issues()),
+        [ORDERS_UNKNOWN]
     );
 }
 
@@ -777,15 +806,17 @@ fn atoms_beyond_their_largest_valence_are_reported() {
     );
     let interpretation = interpret(&text, Default::default());
     assert_eq!(interpretation.topology().bond_count(), 5);
-    assert!(interpretation
-        .report()
-        .issues()
-        .contains(&XyzInterpretIssue::ValenceExceeded {
-            atom: index(0),
-            element: Element::C,
-            bonds: 5,
-            maximum: 4,
-        }));
+    let exceeded = issue_containing(
+        interpretation.report().issues(),
+        "more than its largest valence",
+    );
+    assert_eq!(
+        exceeded.message(),
+        "Atom 1 (C) has 5 single bonds, more than its largest valence of 4. Its distances do \
+         not give its connectivity."
+    );
+    assert_eq!(exceeded.severity(), Severity::Warning);
+    assert_eq!(exceeded.atoms(), [index(0)]);
 }
 
 #[test]
@@ -811,16 +842,15 @@ fn alkali_metals_do_not_bond_the_carbon_of_a_chelating_carboxylate() {
             "{metal}"
         );
         assert!(
-            interpretation
-                .report()
-                .issues()
-                .iter()
-                .any(|issue| matches!(
-                    issue,
-                    XyzInterpretIssue::LongContactNotBonded { atoms, .. }
-                        if *atoms == [index(0), index(7)]
-                )),
-            "{metal}"
+            interpretation.report().issues().iter().any(|issue| {
+                issue.message().starts_with("Atoms 1 and 8 are ")
+                    && issue
+                        .message()
+                        .ends_with(" apart, near bonding distance. They are not bonded.")
+                    && issue.atoms() == [index(0), index(7)]
+            }),
+            "{metal}: {:#?}",
+            issue_messages(interpretation.report().issues())
         );
     }
 }
@@ -831,13 +861,15 @@ fn long_metal_carbon_contacts_are_reported_unbonded() {
     let interpretation = interpret("2\n\nLi 0 0 0\nC 0 0 2.28\n", Default::default());
     let report = interpretation.report();
     assert!(report.inferred_bonds().is_empty());
-    let [XyzInterpretIssue::BondOrdersAndChargesUnknown, XyzInterpretIssue::LongContactNotBonded { atoms, distance }] =
-        report.issues()
-    else {
-        panic!("{:?}", report.issues());
-    };
-    assert_eq!(*atoms, [index(0), index(1)]);
-    assert!((distance.value_in(ANGSTROM).unwrap() - 2.28).abs() < 1e-9);
+    assert_eq!(
+        issue_messages(report.issues()),
+        [
+            ORDERS_UNKNOWN,
+            "Atoms 1 and 2 are 2.28 Å apart, near bonding distance. They are not bonded."
+        ]
+    );
+    assert_eq!(report.issues()[1].severity(), Severity::Warning);
+    assert_eq!(report.issues()[1].atoms(), [index(0), index(1)]);
 }
 
 /// A reader that counts the bytes taken from it.

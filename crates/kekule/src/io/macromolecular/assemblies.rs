@@ -33,7 +33,7 @@ use super::connectivity::{
     covalent_bonding_radius, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
 };
 use super::disulfides::CYSTEINES;
-use super::types::{AssemblyOmissionReason, StructureInterpretIssue};
+use super::types::{AssemblyOmissionReason, Finding};
 use crate::cif::{MmcifBlock, MmcifCategory};
 use crate::io::pdb::document::PdbBiomolecule;
 
@@ -1289,7 +1289,7 @@ fn expression_operations(
 /// read are left out with an issue.
 pub(super) fn read_mmcif_assemblies(
     block: &MmcifBlock,
-    issues: &mut Vec<StructureInterpretIssue>,
+    issues: &mut Vec<Finding>,
 ) -> Result<Vec<Assembly>, FormatError> {
     struct Stated {
         id: Option<String>,
@@ -1385,7 +1385,7 @@ pub(super) fn read_mmcif_assemblies(
     let mut assemblies = Vec::new();
     let mut budget = MAX_OPERATOR_USES;
     for assembly in stated {
-        let omitted = |reason| StructureInterpretIssue::AssemblyOmitted {
+        let omitted = |reason| Finding::AssemblyOmitted {
             assembly: assembly.id.clone(),
             reason,
             line: assembly.line,
@@ -1435,13 +1435,13 @@ pub(super) fn read_mmcif_assemblies(
 /// Those that cannot be read are left out with an issue.
 pub(super) fn read_pdb_assemblies(
     biomolecules: &[PdbBiomolecule],
-    issues: &mut Vec<StructureInterpretIssue>,
+    issues: &mut Vec<Finding>,
 ) -> Vec<Assembly> {
     let mut assemblies = Vec::new();
     let mut budget = MAX_OPERATOR_USES;
     for biomolecule in biomolecules {
         let id = Some(biomolecule.id.clone()).filter(|id| !id.is_empty());
-        let omitted = |reason| StructureInterpretIssue::AssemblyOmitted {
+        let omitted = |reason| Finding::AssemblyOmitted {
             assembly: id.clone(),
             reason,
             line: Some(biomolecule.location.line()),

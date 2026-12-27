@@ -13,9 +13,7 @@ fn only_whole_p1_unit_cells_are_stated_cells() {
     let placeholder = PLACEHOLDER_CELL.map(Some);
     let mut incomplete = box_;
     incomplete[2] = None;
-    let space_group = |name: &str| CellOmissionReason::SpaceGroup {
-        name: name.to_owned(),
-    };
+    let space_group = |name: &str| CellOmissionReason::SpaceGroup(name.to_owned());
     for (parameters, space_groups, expected) in [
         (box_, &[][..], Ok(())),
         (box_, &["P 1"][..], Ok(())),

@@ -2,8 +2,7 @@
 //! bonds within them.
 
 use kekule::macromolecular::{
-    BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretIssue,
-    StructureInterpretation,
+    BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
@@ -289,10 +288,11 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
         (
             [copy_b, copy_b_gal, copy_c, copy_c_gal_far].concat(),
             vec![("B", "B")],
-            vec![StructureInterpretIssue::ChainBreak {
-                residue: residue("C", "20"),
-                next: residue("C", "21"),
-            }],
+            vec![format!(
+                "A{} and {} are not bonded. Their linking atoms are too far apart.",
+                &residue("C", "20").to_string()[1..],
+                residue("C", "21")
+            )],
         ),
     ] {
         let text = two_branch_copies(&rows);
@@ -325,8 +325,10 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
             .report()
             .issues()
             .iter()
-            .filter(|issue| matches!(issue, StructureInterpretIssue::ChainBreak { .. }))
-            .cloned()
+            .map(|issue| issue.message())
+            .filter(|message| {
+                message.ends_with(" are not bonded. Their linking atoms are too far apart.")
+            })
             .collect::<Vec<_>>();
         assert_eq!(actual_breaks, breaks, "{rows}");
     }

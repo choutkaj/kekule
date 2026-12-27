@@ -1,16 +1,18 @@
 //! Allene and cumulene stereo: CIP descriptors, which chains are
 //! stereogenic, the stereo that coordinates give them, and edits.
 
+use kekule::diagnostics::Severity;
 use kekule::math::Point3;
 use kekule::molecule::{Atom, AtomId, BondOrder, Element, Molecule};
 use kekule::smiles as smiles_api;
 use kekule::stereo::coordinates::state_coordinate_stereo;
 use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};
 use kekule::structure::{Positions, Structure};
+use kekule::topology::TopologyAtomIndex;
 
 use crate::support::{
-    cip_atom_labels as labels, perceived_smiles as molecule, positions as test_positions,
-    read_smiles, read_smiles_with_report,
+    cip_atom_labels as labels, issue_messages, perceived_smiles as molecule,
+    positions as test_positions, read_smiles, read_smiles_with_report,
 };
 
 fn canonical(molecule: &Molecule) -> String {
@@ -136,8 +138,18 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
         let (molecule, report) = read_smiles_with_report(source).unwrap();
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
         assert_eq!(
-            report.omitted_allene_stereo(),
-            [AtomId::new(omitted)],
+            issue_messages(report.issues()),
+            [format!(
+                "The chirality mark on allene atom {} is not read. The allene cannot have a \
+                 configuration.",
+                omitted + 1
+            )],
+            "{source}"
+        );
+        assert_eq!(report.issues()[0].severity(), Severity::Note, "{source}");
+        assert_eq!(
+            report.issues()[0].atoms(),
+            [TopologyAtomIndex::new(omitted)],
             "{source}"
         );
     }
@@ -185,10 +197,18 @@ fn ring_butatrienes_have_e_z_only_in_large_rings() {
             usize::from(stereo),
             "{marked}"
         );
+        let omitted = (report.issues().iter())
+            .filter(|issue| {
+                issue
+                    .message()
+                    .starts_with("The directional marks on the double bond between")
+            })
+            .count();
         assert_eq!(
-            report.omitted_double_bond_stereo().len(),
+            omitted,
             usize::from(!stereo),
-            "{marked}"
+            "{marked}: {:#?}",
+            issue_messages(report.issues())
         );
         let plain = self::molecule(&format!("C1=C=C=C{bridge}1"));
         assert_eq!(

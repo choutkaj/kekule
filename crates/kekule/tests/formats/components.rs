@@ -226,14 +226,10 @@ fn common_ions_take_their_bundled_charges_without_a_charge_column() {
             .unwrap()
             .interpret(Default::default())
             .unwrap();
-        assert!(interpretation
-            .report()
-            .issues()
-            .iter()
-            .all(|issue| !matches!(
-                issue,
-                kekule::macromolecular::StructureInterpretIssue::MetalValenceIncomplete { .. }
-            )));
+        assert!(!crate::support::has_issue(
+            interpretation.report().issues(),
+            "is a metal atom with valence"
+        ));
         let mut structure = interpretation.into_structure();
         structure.perceive().unwrap();
         let atom = structure.topology().atoms().next().unwrap();

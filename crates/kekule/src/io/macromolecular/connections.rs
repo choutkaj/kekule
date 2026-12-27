@@ -14,23 +14,11 @@ use super::atom_site::AtomRow;
 use super::connectivity::{inference::is_coordination, OrderSource};
 use super::crystal::{resolve_symmetry_link, DeclaredSymmetryLink};
 use super::types::{
-    poll, BondEvidence, ConnectionResolutionReason, StructureInterpretIssue,
-    StructureInterpretationReport,
+    poll, BondEvidence, ConnectionResolutionReason, Finding, StructureInterpretationReport,
 };
 
-/// One connection record of a source, before a coordinate model is chosen.
-#[derive(Debug, Clone)]
-pub(super) enum ConnectionRecord {
-    /// The records of one non-covalent type, such as the hydrogen bonds a
-    /// file lists: never bonded, and reported once with their count.
-    Ignored {
-        connection_type: String,
-        count: usize,
-    },
-    Bond(Box<DeclaredBond>),
-}
-
-/// A covalent connection record and the selectors of its two partners.
+/// A covalent connection record of a source, before a coordinate model is
+/// chosen, and the selectors of its two partners.
 #[derive(Debug, Clone)]
 pub(super) struct DeclaredBond {
     pub(super) connection_id: Option<String>,
@@ -111,7 +99,7 @@ pub(super) struct ResolvedConnections {
 /// symmetry copies of `crystal` is a link, not a bond.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_connections(
-    records: &[ConnectionRecord],
+    records: &[DeclaredBond],
     rows: &[&AtomRow],
     all_rows: &[AtomRow],
     selected_model: &str,
@@ -122,35 +110,14 @@ pub(super) fn resolve_connections(
 ) -> Result<ResolvedConnections, FormatError> {
     let sites = records
         .iter()
-        .any(|record| {
-            matches!(
-                record,
-                ConnectionRecord::Bond(bond)
-                    if bond.partners.iter().flatten().any(|selector| selector.site_id.is_some())
-            )
-        })
+        .any(|bond| (bond.partners.iter().flatten()).any(|selector| selector.site_id.is_some()))
         .then(|| SiteIndex::new(rows, all_rows, selected_model));
     let names = NameIndex::new(rows);
     let mut resolved = ResolvedConnections::default();
     let mut declared = BTreeSet::new();
-    for record in records {
+    for bond in records {
         // Resolving a partner can scan every row of the model.
         poll(cancellation)?;
-        let bond = match record {
-            ConnectionRecord::Ignored {
-                connection_type,
-                count,
-            } => {
-                report
-                    .issues
-                    .push(StructureInterpretIssue::ConnectionsIgnored {
-                        connection_type: connection_type.clone(),
-                        count: *count,
-                    });
-                continue;
-            }
-            ConnectionRecord::Bond(bond) => bond,
-        };
         if bond
             .model
             .as_deref()
@@ -253,28 +220,24 @@ fn report_connection_partner_resolution<'a>(
     match resolution {
         ConnectionPartnerResolution::Resolved(atom) => Some(atom),
         ConnectionPartnerResolution::Unresolved(reason) => {
-            report
-                .issues
-                .push(StructureInterpretIssue::ConnectionUnresolved {
-                    connection_id: bond.connection_id.clone(),
-                    connection_type: bond.connection_type.clone(),
-                    partner,
-                    source_line: bond.line,
-                    reason,
-                });
+            report.findings.push(Finding::ConnectionUnresolved {
+                connection_id: bond.connection_id.clone(),
+                connection_type: bond.connection_type.clone(),
+                partner,
+                source_line: bond.line,
+                reason,
+            });
             None
         }
         ConnectionPartnerResolution::Ambiguous { candidates, reason } => {
-            report
-                .issues
-                .push(StructureInterpretIssue::ConnectionAmbiguous {
-                    connection_id: bond.connection_id.clone(),
-                    connection_type: bond.connection_type.clone(),
-                    partner,
-                    source_line: bond.line,
-                    candidates,
-                    reason,
-                });
+            report.findings.push(Finding::ConnectionAmbiguous {
+                connection_id: bond.connection_id.clone(),
+                connection_type: bond.connection_type.clone(),
+                partner,
+                source_line: bond.line,
+                candidates,
+                reason,
+            });
             None
         }
     }

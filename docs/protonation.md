@@ -2,8 +2,7 @@
 
 mmCIF and PDB interpretation gives each residue read with a component
 template the protonation state that the model and the source support. It
-never changes chemistry without a report issue
-(`macromolecular::StructureInterpretIssue`). The code is in
+never changes chemistry without a report issue (`diagnostics::Issue`). The code is in
 [connectivity](../crates/kekule/src/io/macromolecular/connectivity.rs) and
 [protonation](../crates/kekule/src/io/macromolecular/connectivity/protonation.rs).
 
@@ -167,7 +166,7 @@ fewest atoms. So a C-terminal histidine stays neutral, and a free amino acid
 is the zwitterion. A variant that gives the stated charges by its own
 hydrogens or a resonance form comes first: a histidine stated with `NE2` +1
 is the imidazolium. Other ligands take nothing else. One issue per structure counts
-the residues with an assumed state by component (`ProtonationAssumed`).
+the residues with an assumed state by component.
 Force-field residues, whose names state their protonation, take their
 template's state. Coordination then takes the place of a hydrogen the state
 leaves.

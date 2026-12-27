@@ -28,10 +28,7 @@ use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use kekule::crystal::{symmetry_mates_with, Crystal, SymmetryMates};
-use kekule::macromolecular::{
-    ConnectionResolutionReason, CrystalIssue, ModelSelection, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
@@ -206,49 +203,55 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
     let structure = interpretation.structure();
     let provenance = interpretation.provenance();
     let mut issues = Vec::new();
-    let mut links = Vec::new();
     let mut unplaced = Vec::new();
-    // The partners of each link, by the key its issue has.
-    let names = labels(structure);
-    let partners: HashMap<String, Vec<&str>> = provenance
-        .symmetry_links()
-        .iter()
-        .map(|link| {
-            let atoms = link
+    for issue in interpretation.report().issues() {
+        let message = issue.message();
+        if is_crystal_issue(message) {
+            issues.push(message.to_owned());
+        } else if let Some(link) = unplaced_link(message) {
+            unplaced.push(link);
+        }
+    }
+    let points = angstroms(structure.positions().values().into_value());
+    let mut links = Vec::new();
+    if let Some(crystal) = provenance.crystal() {
+        let names = labels(structure);
+        for link in provenance.symmetry_links() {
+            let key = link_key(link.connection_id(), link.source_line());
+            let indices = link
                 .atoms()
                 .iter()
                 .filter_map(|&atom| structure.topology().atom_index(atom))
+                .collect::<Vec<_>>();
+            let atoms = indices
+                .iter()
                 .map(|atom| names[atom.index()].as_str())
-                .collect();
-            (link_key(link.connection_id(), link.source_line()), atoms)
-        })
-        .collect();
-    for issue in interpretation.report().issues() {
-        match issue {
-            StructureInterpretIssue::Crystal(CrystalIssue::SymmetryLink {
-                connection_id,
-                connection_type,
-                source_line,
-                copies,
-                distance,
-            }) => {
-                let key = link_key(connection_id.as_deref(), *source_line);
-                links.push(json!({
-                    "id": key,
-                    "atoms": partners.get(&key),
-                    "type": connection_type,
-                    "copies": copies.map(|copy| copy.to_string()),
-                    "distance": distance.value_in(ANGSTROM).map_err(|error| error.to_string())?,
-                    "stated": stated.get(&key),
-                }));
-            }
-            StructureInterpretIssue::Crystal(issue) => issues.push(issue.to_string()),
-            StructureInterpretIssue::ConnectionUnresolved {
-                connection_id,
-                reason: ConnectionResolutionReason::UnsupportedSymmetry { symmetry },
-                ..
-            } => unplaced.push(json!({"id": connection_id, "symmetry": symmetry})),
-            _ => {}
+                .collect::<Vec<_>>();
+            // The distance between the partners under their copies.
+            let distance = match indices.as_slice() {
+                [left, right] => {
+                    let [left_copy, right_copy] = link.copies();
+                    let place = |copy, atom: usize| {
+                        crystal
+                            .image(copy, Quantity::new(points[atom], ANGSTROM))
+                            .map_err(|error| error.to_string())?
+                            .value_in(ANGSTROM)
+                            .map_err(|error| error.to_string())
+                    };
+                    let left = place(left_copy, left.index())?;
+                    let right = place(right_copy, right.index())?;
+                    Some((left - right).norm())
+                }
+                _ => None,
+            };
+            links.push(json!({
+                "id": key,
+                "atoms": atoms,
+                "type": link.connection_type(),
+                "copies": link.copies().map(|copy| copy.to_string()),
+                "distance": distance,
+                "stated": stated.get(&key),
+            }));
         }
     }
     let mut value = json!({
@@ -264,7 +267,6 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
         return Ok(value);
     };
     value["crystal"] = describe(crystal)?;
-    let points = angstroms(structure.positions().values().into_value());
     if options.sites {
         value["sites"] = structure
             .atoms()
@@ -295,6 +297,35 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
     value["runs"] = json!(runs);
     value["mates"] = contacts(structure, &points, &mates, options.distance);
     Ok(value)
+}
+
+/// Whether a message is what reading the source's crystal symmetry found,
+/// other than a link to a symmetry mate: its space group, symmetry
+/// operations, cell, fractionalization, or non-crystallographic copies.
+fn is_crystal_issue(message: &str) -> bool {
+    message.starts_with("Space group ")
+        || message.contains("listed symmetry operations are not those of ")
+        || message.starts_with("The cell lengths and angles do not make a cell.")
+        || (message.starts_with("Symmetry operation ")
+            && message.contains(" does not keep the lengths and angles of the cell."))
+        || message.starts_with("The stated fractionalization ")
+        || message.contains(" non-crystallographic operators make copies that are not given.")
+}
+
+/// The connection identifier and the copy of a link to a symmetry mate that
+/// cannot be placed, from its message: `Partner 2 of connection "covale1"
+/// of type "covale" at line 40 is not found. The partner is symmetry mate
+/// "2_655", which cannot be placed.`
+fn unplaced_link(message: &str) -> Option<Value> {
+    let (record, symmetry) =
+        message.split_once(" is not found. The partner is symmetry mate \"")?;
+    let symmetry = symmetry.strip_suffix("\", which cannot be placed.")?;
+    let (_, record) = record.strip_prefix("Partner ")?.split_once(" of ")?;
+    let id = record
+        .strip_prefix("connection \"")
+        .and_then(|rest| rest.split_once("\" of type "))
+        .map(|(id, _)| id);
+    Some(json!({"id": id, "symmetry": symmetry}))
 }
 
 /// What names a link: its connection identifier, else its source line.

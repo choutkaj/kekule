@@ -23,7 +23,7 @@ use super::super::PdbDocument;
 use super::atom_site::{optional, AtomRow};
 use super::connections::DeclaredBond;
 use super::types::{
-    Connection, ConnectionResolutionReason, InstanceProvenance, StructureInterpretIssue,
+    Connection, ConnectionResolutionReason, Finding, InstanceProvenance,
     StructureInterpretationReport,
 };
 use super::PLACEHOLDER_CELL;
@@ -45,7 +45,7 @@ const HEXAGONAL_ANGLE_TOLERANCE: f64 = 0.5;
 /// What reading a source's crystal symmetry found.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub enum CrystalIssue {
+pub(crate) enum CrystalFinding {
     /// No setting has the space-group name the source states, and it lists
     /// no operations, so the structure's provenance has no crystal.
     SpaceGroupUnknown {
@@ -115,9 +115,9 @@ pub enum CrystalIssue {
 }
 
 // Distances are finite, so equality is reflexive.
-impl Eq for CrystalIssue {}
+impl Eq for CrystalFinding {}
 
-impl fmt::Display for CrystalIssue {
+impl fmt::Display for CrystalFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SpaceGroupUnknown { name } => write!(
@@ -397,7 +397,7 @@ impl CopyNames {
 pub(super) fn stated_crystal(
     parameters: [Option<f64>; 6],
     stated: &StatedSymmetry,
-    issues: &mut Vec<StructureInterpretIssue>,
+    issues: &mut Vec<Finding>,
 ) -> SourceCrystal {
     let mut listed_is_read = false;
     let crystal = read_crystal(parameters, stated, &mut listed_is_read, issues);
@@ -421,9 +421,9 @@ fn read_crystal(
     parameters: [Option<f64>; 6],
     stated: &StatedSymmetry,
     listed_is_read: &mut bool,
-    issues: &mut Vec<StructureInterpretIssue>,
+    issues: &mut Vec<Finding>,
 ) -> Option<Crystal> {
-    let mut issue = |issue: CrystalIssue| issues.push(StructureInterpretIssue::Crystal(issue));
+    let mut issue = |issue: CrystalFinding| issues.push(Finding::Crystal(issue));
     let [Some(a), Some(b), Some(c), Some(alpha), Some(beta), Some(gamma)] = parameters else {
         return None;
     };
@@ -435,7 +435,7 @@ fn read_crystal(
         lengths: Quantity::new([a, b, c], ANGSTROM),
         angles: Quantity::new([alpha, beta, gamma], DEGREE),
     }) else {
-        issue(CrystalIssue::CellInvalid);
+        issue(CrystalFinding::CellInvalid);
         return None;
     };
 
@@ -459,7 +459,7 @@ fn read_crystal(
                 .collect::<Result<Vec<_>, _>>();
             let group = operations.and_then(SpaceGroup::from_operations);
             if group.is_err() {
-                issue(CrystalIssue::OperationsInvalid {
+                issue(CrystalFinding::OperationsInvalid {
                     operations: stated.operations.len(),
                 });
             }
@@ -473,7 +473,7 @@ fn read_crystal(
                     .as_ref()
                     .is_some_and(|group| listed.has_operations_of(group));
             if !agrees {
-                issue(CrystalIssue::OperationsDifferFromName { name: name.clone() });
+                issue(CrystalFinding::OperationsDifferFromName { name: name.clone() });
             }
             *listed_is_read = true;
             listed
@@ -483,13 +483,13 @@ fn read_crystal(
             listed
         }
         (None, Some((name, _, Some(on_hexagonal)))) => {
-            issue(CrystalIssue::HexagonalAxes { name: name.clone() });
+            issue(CrystalFinding::HexagonalAxes { name: name.clone() });
             on_hexagonal
         }
         (None, Some((_, group, None))) => group,
         (None, None) => {
             if let Some(name) = stated.names.first() {
-                issue(CrystalIssue::SpaceGroupUnknown { name: name.clone() });
+                issue(CrystalFinding::SpaceGroupUnknown { name: name.clone() });
             }
             return None;
         }
@@ -501,27 +501,27 @@ fn read_crystal(
     {
         None | Some(Fractionalization::Standard) => standard,
         Some(Fractionalization::Stated(cell)) => {
-            issue(CrystalIssue::FractionalizationStated);
+            issue(CrystalFinding::FractionalizationStated);
             cell
         }
         Some(Fractionalization::Inconsistent) => {
-            issue(CrystalIssue::FractionalizationIgnored);
+            issue(CrystalFinding::FractionalizationIgnored);
             standard
         }
     };
     if stated.absent_ncs_operators > 0 {
-        issue(CrystalIssue::NcsCopiesAbsent {
+        issue(CrystalFinding::NcsCopiesAbsent {
             operators: stated.absent_ncs_operators,
         });
     }
     match Crystal::new(cell, space_group) {
         Ok(crystal) => Some(crystal),
         Err(CrystalError::CellContradictsSpaceGroup { operation }) => {
-            issue(CrystalIssue::CellContradictsSpaceGroup { operation });
+            issue(CrystalFinding::CellContradictsSpaceGroup { operation });
             None
         }
         Err(_) => {
-            issue(CrystalIssue::CellInvalid);
+            issue(CrystalFinding::CellInvalid);
             None
         }
     }
@@ -654,7 +654,7 @@ pub(super) fn asymmetric_unit_operations(crystal: Option<&Crystal>) -> Option<us
 /// The crystal an mmCIF block states; `issues` takes what reading it found.
 pub(super) fn block_crystal(
     block: &MmcifBlock,
-    issues: &mut Vec<StructureInterpretIssue>,
+    issues: &mut Vec<Finding>,
 ) -> Result<SourceCrystal, FormatError> {
     let Some(table) = block.category("_cell")? else {
         return Ok(SourceCrystal::default());
@@ -681,10 +681,7 @@ pub(super) fn block_crystal(
 }
 
 /// The crystal a PDB entry states; `issues` takes what reading it found.
-pub(super) fn document_crystal(
-    document: &PdbDocument,
-    issues: &mut Vec<StructureInterpretIssue>,
-) -> SourceCrystal {
+pub(super) fn document_crystal(document: &PdbDocument, issues: &mut Vec<Finding>) -> SourceCrystal {
     let Some(record) = document.cryst1() else {
         return SourceCrystal::default();
     };
@@ -783,29 +780,27 @@ pub(super) fn resolve_symmetry_link(
     let (Some(left), Some(right)) = (placed(0), placed(1)) else {
         // The partner the record places in another copy is the one not found.
         let partner = usize::from(copies[0].is_none());
-        report
-            .issues
-            .push(StructureInterpretIssue::ConnectionUnresolved {
-                connection_id: bond.connection_id.clone(),
-                connection_type: bond.connection_type.clone(),
-                partner: if partner == 0 { 1 } else { 2 },
-                source_line: bond.line,
-                reason: ConnectionResolutionReason::UnsupportedSymmetry {
-                    symmetry: copies[partner].unwrap_or(model).to_string(),
-                },
-            });
+        report.findings.push(Finding::ConnectionUnresolved {
+            connection_id: bond.connection_id.clone(),
+            connection_type: bond.connection_type.clone(),
+            partner: if partner == 0 { 1 } else { 2 },
+            source_line: bond.line,
+            reason: ConnectionResolutionReason::UnsupportedSymmetry {
+                symmetry: copies[partner].unwrap_or(model).to_string(),
+            },
+        });
         return None;
     };
     let copies = copies.map(|copy| copy.unwrap_or(model));
-    report.issues.push(StructureInterpretIssue::Crystal(
-        CrystalIssue::SymmetryLink {
+    report
+        .findings
+        .push(Finding::Crystal(CrystalFinding::SymmetryLink {
             connection_id: bond.connection_id.clone(),
             connection_type: bond.connection_type.clone(),
             source_line: bond.line,
             copies,
             distance: Quantity::new((left - right).norm(), ANGSTROM),
-        },
-    ));
+        }));
     Some(DeclaredSymmetryLink {
         rows: rows.map(|row| row.row_index),
         copies,
