@@ -171,6 +171,7 @@ pub(super) fn canonical_key(
     }
     let write = |molecule: &Molecule| {
         smiles::write(molecule, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
             .map_err(|error| TautomerError::Identity(Box::new(error)))
     };
     let has_directions = (projected.stereo_elements())

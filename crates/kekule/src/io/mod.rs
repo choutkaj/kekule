@@ -1,6 +1,7 @@
 //! Format parsing, interpretation, and writing. Items are published through
 //! the format modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`,
-//! `pdb`, `xyz`, `components`, `macromolecular`); this module only organizes them.
+//! `pdb`, `xyz`, `components`, `macromolecular`, `formats`); this module only
+//! organizes them.
 //!
 //! Each format has one directory holding its parser, document types,
 //! interpretation, writer, and entry points. Plumbing shared by several
@@ -8,6 +9,7 @@
 
 mod component_interpretation;
 mod definition_reuse;
+mod detect;
 mod lines;
 mod macromolecular;
 pub(crate) mod mmcif;
@@ -26,22 +28,26 @@ pub use component_interpretation::{
     ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
     ComponentInterpretation, ComponentInterpretationReport,
 };
+pub use detect::{detect_structure_format, StructureFormat};
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence,
     AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOmissionReason, AssemblyOperation,
     AssemblyReport, AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence,
     BondProvenance, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
-    ConnectivityOptions, CoordinationProvenance, CrystalIssue, EntityMetadataPolicy, EntityMonomer,
-    EntityPolymerType, InstanceProvenance, ModelSelection, NumberField, PolymerEntity,
-    PolymerEntityInstance, ResidueAlternativeReason, SequencePosition, SequenceSource,
-    SourceResidueId, SourceResiduePosition, SourcedStructure, SourcedStructureError,
-    SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
+    ConnectivityOptions, CoordinationProvenance, CrystalIssue, EntityKind, EntityMetadataPolicy,
+    EntityMonomer, EntityPolymerType, InstanceProvenance, ModelSelection, NumberField,
+    PolymerEntity, PolymerEntityInstance, ResidueAlternativeReason, SequencePosition,
+    SequenceSource, SourceResidueId, SourceResiduePosition, SourcedStructure,
+    SourcedStructureError, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
     StructureInterpretation, StructureInterpretationReport, StructureProvenance,
     StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink, UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
-pub use mmcif::{MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
+pub use mmcif::{
+    MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
+    MmcifWriteOptions,
+};
 pub(crate) use molfile::{
     parse_molfile_document, parse_molfile_reader, write_molfile, write_molfile_to,
 };
@@ -53,10 +59,11 @@ pub use molfile::{
 };
 pub(crate) use native::{inspect_native, read_native, write_native, write_native_to};
 pub use native::{
-    NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeObject, NativeReadOptions,
-    NativeSource, NativeWriteOptions, DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS,
-    DEFAULT_NATIVE_MAX_INPUT_BYTES, DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES,
-    NATIVE_FILE_EXTENSION, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
+    NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeKind, NativeObject,
+    NativeReadErrorKind, NativeReadOptions, NativeSource, NativeWriteOptions,
+    DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES,
+    DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION,
+    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 pub use normalization::UnrepresentableStereoReason;
 pub(crate) use normalization::{
@@ -71,7 +78,9 @@ pub(crate) use pdb::{
     parse_pdb_reader, parse_pdb_str, write_pdb, write_pdb_to, PdbAtom, PdbAtomKind, PdbConect,
     PdbPartner,
 };
-pub use pdb::{PdbChainIdPolicy, PdbDocument, PdbParseOptions, PdbSource, PdbWriteOptions};
+pub use pdb::{
+    PdbChainIdPolicy, PdbDocument, PdbParseOptions, PdbSource, PdbWriteErrorKind, PdbWriteOptions,
+};
 pub(crate) use sdf::{
     parse_sdf_document, parse_sdf_reader, sdf_structure_set, write_sdf, write_sdf_to,
 };

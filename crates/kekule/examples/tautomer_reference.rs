@@ -175,7 +175,8 @@ fn standard_forms(source: &str) -> Observed {
         for part in standard.into_molecules() {
             let mut molecule = part.into_molecule();
             molecule.perceive()?;
-            let written = smiles::write(&molecule, SmilesWriteOptions::canonical())?;
+            let written =
+                smiles::write(&molecule, SmilesWriteOptions::canonical()).map(|(text, _)| text)?;
             // Radicals follow in an extension that RDKit does not write.
             let plain = written.split(' ').next().unwrap_or_default();
             parts.push(plain.to_owned());

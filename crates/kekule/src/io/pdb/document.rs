@@ -14,8 +14,7 @@ use crate::diagnostics::{
 use crate::math::Point3;
 
 use crate::io::macromolecular::{
-    interpret_pdb, interpret_pdb_conformations, interpret_pdb_structure_set,
-    pdb_alternate_locations, NumberField,
+    interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations, NumberField,
 };
 use crate::io::{
     AltLocResidue, StructureInterpretOptions, StructureInterpretation,
@@ -586,23 +585,6 @@ impl PdbDocument {
         options: StructureSetInterpretOptions,
     ) -> Result<StructureSetInterpretation, FormatError> {
         interpret_pdb_structure_set(self, options).map_err(pdb)
-    }
-
-    /// Interprets explicit model and alternate-location selections, in the
-    /// supplied order, as a structure set, as
-    /// [`Self::interpret_structure_set`] gives one. Atom identities, chemistry,
-    /// and topology layout must agree between selections.
-    ///
-    /// # Errors
-    ///
-    /// As
-    /// [`MmcifDocument::interpret_conformations`](crate::mmcif::MmcifDocument::interpret_conformations),
-    /// in [`Format::Pdb`].
-    pub fn interpret_conformations(
-        &self,
-        selections: &[StructureInterpretOptions],
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_pdb_conformations(self, selections).map_err(pdb)
     }
 
     /// Residues with alternate locations, by the identities that

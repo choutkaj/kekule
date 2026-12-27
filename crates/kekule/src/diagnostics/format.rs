@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
@@ -163,10 +164,13 @@ impl fmt::Display for FormatStage {
     }
 }
 
-/// Typed, matchable detail of a [`FormatError`] beyond its kind.
+/// Typed, matchable detail of a [`FormatError`] beyond its kind, shared by
+/// formats.
 ///
 /// Most failures carry no detail: their [`DiagnosticKind`], location and
 /// message describe them. A variant names the failures callers can act on.
+/// A failure that only one format has carries that format's own detail
+/// instead, which [`FormatError::format_detail`] returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormatErrorDetail {
@@ -234,10 +238,6 @@ pub enum FormatErrorDetail {
         /// The field name.
         name: String,
     },
-    /// A failure specific to the mmCIF writer.
-    MmcifWrite(super::MmcifWriteErrorKind),
-    /// A failure specific to the PDB writer.
-    PdbWrite(super::PdbWriteErrorKind),
     /// The written structure, geometry, or trajectory frame has this state,
     /// which the format cannot carry, and the writer's policy for it is
     /// [`UnrepresentablePolicy::Fail`](super::UnrepresentablePolicy::Fail).
@@ -245,53 +245,6 @@ pub enum FormatErrorDetail {
     /// A configured or built-in resource limit was exceeded; the kind is
     /// [`DiagnosticKind::Limit`].
     LimitExceeded(LimitExceeded),
-    /// The input does not start with the native format's magic bytes; the
-    /// kind is [`DiagnosticKind::Syntax`].
-    NativeMagic,
-    /// The input starts with the magic bytes of the pre-release native
-    /// format, which is no longer read; the kind is
-    /// [`DiagnosticKind::Unsupported`].
-    NativePreRelease,
-    /// The native input holds a critical chunk this reader does not know,
-    /// written by a newer Kekule; the kind is
-    /// [`DiagnosticKind::Unsupported`].
-    NativeChunk {
-        /// The chunk's four-letter tag.
-        tag: [u8; 4],
-    },
-    /// The input is in a native format version above the newest this reader
-    /// reads, so a newer Kekule wrote it; the kind is
-    /// [`DiagnosticKind::Unsupported`].
-    NativeVersion {
-        /// The version the input declares.
-        found: u32,
-        /// The oldest version this reader reads.
-        oldest: u32,
-        /// The newest version this reader reads, the one its writer writes.
-        newest: u32,
-    },
-    /// The native input's checksum does not match its content; the kind is
-    /// [`DiagnosticKind::Inconsistent`].
-    NativeChecksum {
-        /// The checksum the input stores.
-        stored: u32,
-        /// The checksum of the content read.
-        computed: u32,
-    },
-    /// A native input holds a different kind of object than the projection
-    /// requested; the kind is [`DiagnosticKind::Inconsistent`].
-    NativeKind {
-        /// The kind the projection requires.
-        expected: super::NativeKind,
-        /// The kind the input holds.
-        found: super::NativeKind,
-    },
-    /// A native structure set record stores its geometries elsewhere, so it has
-    /// none to give; the kind is [`DiagnosticKind::Inconsistent`].
-    NativeExternalGeometries {
-        /// The number of geometries the record describes.
-        geometries: usize,
-    },
 }
 
 /// Geometry, structure set, or trajectory frame state named by
@@ -488,8 +441,17 @@ struct FormatErrorData {
     record: Option<usize>,
     message: String,
     detail: Option<FormatErrorDetail>,
+    format_detail: Option<Arc<dyn FormatDetail>>,
     source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
+
+/// A detail that only one format's failures carry, such as
+/// [`MmcifWriteErrorKind`](crate::mmcif::MmcifWriteErrorKind). Any value
+/// that can be debugged and shared between threads is one; callers reach it
+/// by its type through [`FormatError::format_detail`].
+trait FormatDetail: Any + fmt::Debug + Send + Sync {}
+
+impl<T: Any + fmt::Debug + Send + Sync> FormatDetail for T {}
 
 impl FormatError {
     pub(crate) fn new(
@@ -508,6 +470,7 @@ impl FormatError {
             record: None,
             message: message.into(),
             detail: None,
+            format_detail: None,
             source: None,
         }))
     }
@@ -601,6 +564,17 @@ impl FormatError {
         self
     }
 
+    /// Attaches the detail that only this format's failures have, such as
+    /// a writer's `*WriteErrorKind`.
+    #[must_use]
+    pub(crate) fn with_format_detail(
+        mut self,
+        detail: impl Any + fmt::Debug + Send + Sync,
+    ) -> Self {
+        self.0.format_detail = Some(Arc::new(detail));
+        self
+    }
+
     /// Marks the error as exhaustion of `limit`.
     #[must_use]
     pub(crate) fn exceeding(self, limit: LimitExceeded) -> Self {
@@ -670,6 +644,26 @@ impl FormatError {
     /// Typed detail of the failure, when it has any.
     pub fn detail(&self) -> Option<&FormatErrorDetail> {
         self.0.detail.as_ref()
+    }
+
+    /// The detail that only this failure's format has, when it is of type
+    /// `T`: [`MmcifWriteErrorKind`](crate::mmcif::MmcifWriteErrorKind),
+    /// [`PdbWriteErrorKind`](crate::pdb::PdbWriteErrorKind), or
+    /// [`NativeReadErrorKind`](crate::native::NativeReadErrorKind).
+    ///
+    /// ```
+    /// use kekule::native::{NativeReadErrorKind, NativeReadOptions};
+    ///
+    /// let error = kekule::native::read(&b"not native"[..], NativeReadOptions::default())
+    ///     .unwrap_err();
+    /// assert_eq!(
+    ///     error.format_detail::<NativeReadErrorKind>(),
+    ///     Some(&NativeReadErrorKind::Magic)
+    /// );
+    /// ```
+    pub fn format_detail<T: Any>(&self) -> Option<&T> {
+        let detail: &dyn Any = self.0.format_detail.as_deref()?;
+        detail.downcast_ref()
     }
 
     /// What went wrong, in one or two sentences, without the format, stage,

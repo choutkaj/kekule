@@ -9,6 +9,7 @@ mod connections;
 pub(super) mod connectivity;
 mod crystal;
 pub(super) mod disulfides;
+mod entity;
 mod follow_edit;
 use crate::algorithms::is_metal;
 mod mmcif;
@@ -44,15 +45,12 @@ pub use assemblies::{
     AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };
 pub use crystal::{CrystalIssue, SymmetryLink};
+pub use entity::EntityKind;
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
-    interpret_mmcif_conformations, interpret_mmcif_conformations_block,
     interpret_mmcif_structure_set, interpret_mmcif_structure_set_block,
 };
-pub(crate) use pdb::{
-    interpret_pdb, interpret_pdb_conformations, interpret_pdb_structure_set,
-    pdb_alternate_locations,
-};
+pub(crate) use pdb::{interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations};
 pub use sequences::{
     EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition,
     SequenceSource,

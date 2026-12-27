@@ -19,7 +19,10 @@ use kekule::structure::{
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
-use kekule::traj::io::{open_indexed_structure_set, write_structure_set, TrajectoryWriteOptions};
+use kekule::traj::io::{
+    open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
+    TrajectoryWriteOptions,
+};
 use kekule::traj::periodic::{self, MoleculeImager};
 use kekule::traj::{
     FitReference, FrameBuffer, FrameSuperposer, FrameView, Processed, ProcessingError,
@@ -844,8 +847,9 @@ fn a_set_read_from_a_file_processes_like_the_set_in_memory() {
         ),
     )
     .unwrap();
-    let file =
-        open_indexed_structure_set(&path, set.shared_topology(), Default::default()).unwrap();
+    let file = open_indexed_trajectory(&path, set.shared_topology(), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let memory = StructureSet::from_reader(&file, 0..file.len()).unwrap();
     // The file holds the frames: their times, steps, cells, and positions to
     // TRR's single precision.

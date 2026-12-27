@@ -1,7 +1,8 @@
 //! Emit prepared rows with format-specific quoting and numeric formatting.
 use super::prepare::{AtomRow, PreparedModel};
+use super::MmcifWriteErrorKind;
 use super::{fail, sink, MmcifWriteOptions};
-use crate::diagnostics::{FormatError, MmcifWriteErrorKind};
+use crate::diagnostics::FormatError;
 use crate::molecule::BondOrder;
 use std::collections::BTreeMap;
 use std::io::Write;

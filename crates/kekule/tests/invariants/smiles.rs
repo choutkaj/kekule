@@ -23,7 +23,7 @@ fn smiles_writers_round_trip_every_corpus_molecule() {
                 SmilesWriteOptions::isomeric(),
                 SmilesWriteOptions::canonical(),
             ] {
-                match smiles::write(&molecule, options) {
+                match smiles::write(&molecule, options).map(|(text, _)| text) {
                     Err(error) if error.kind() == DiagnosticKind::Unsupported => {}
                     other => fail(format!(
                         "axial stereo must be rejected explicitly, got {other:?}"
@@ -32,20 +32,21 @@ fn smiles_writers_round_trip_every_corpus_molecule() {
             }
             continue;
         }
-        let canonical = match smiles::write(&molecule, SmilesWriteOptions::canonical()) {
-            Ok(canonical) => canonical,
-            Err(error) => {
-                fail(format!("canonical writer failed: {error}"));
-                continue;
-            }
-        };
+        let canonical =
+            match smiles::write(&molecule, SmilesWriteOptions::canonical()).map(|(text, _)| text) {
+                Ok(canonical) => canonical,
+                Err(error) => {
+                    fail(format!("canonical writer failed: {error}"));
+                    continue;
+                }
+            };
         let has_stereo = molecule.stereo_elements().next().is_some();
         for (writer, options) in [
             ("canonical", SmilesWriteOptions::canonical()),
             ("isomeric", SmilesWriteOptions::isomeric()),
             ("ordinary", SmilesWriteOptions::ordinary()),
         ] {
-            let written = match smiles::write(&molecule, options) {
+            let written = match smiles::write(&molecule, options).map(|(text, _)| text) {
                 Ok(written) => written,
                 Err(error)
                     if writer == "ordinary"
@@ -78,7 +79,9 @@ fn canonical_smiles_and_cip_labels_are_invariant_under_atom_renumbering() {
     let (mut renumberings, mut identities) = (0, 0);
     for sample in molecules() {
         let mut molecule = sample.perceived();
-        let canonical = smiles::write(&molecule, SmilesWriteOptions::canonical()).ok();
+        let canonical = smiles::write(&molecule, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .ok();
         let labels = cip_labels(&mut molecule);
         for seed in [1, 2, 3] {
             let (mut copy, mapping) = renumbered(&sample.molecule, seed);
@@ -94,7 +97,9 @@ fn canonical_smiles_and_cip_labels_are_invariant_under_atom_renumbering() {
             }
             copy.perceive()
                 .unwrap_or_else(|error| panic!("{} seed {seed}: {error}", sample.label));
-            let copy_canonical = smiles::write(&copy, SmilesWriteOptions::canonical()).ok();
+            let copy_canonical = smiles::write(&copy, SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .ok();
             if copy_canonical != canonical {
                 failures.push((
                     sample.label.clone(),
@@ -139,6 +144,7 @@ fn canonical_topology_smiles_is_invariant_under_component_order() {
                 &Topology::from_molecules(molecules).unwrap(),
                 SmilesWriteOptions::canonical(),
             )
+            .map(|(text, _)| text)
             .unwrap()
         };
         let expected = canonical(components.clone());

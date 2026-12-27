@@ -14,7 +14,7 @@
 //! let molecules = smiles::to_molecules("CCO.[Na+].[Cl-]")?;
 //! assert_eq!(molecules.len(), 3);
 //! assert_eq!(molecules[0].atom_count(), 3);
-//! assert_eq!(smiles::write(&molecules[0], SmilesWriteOptions::ordinary())?, "CCO");
+//! assert_eq!(smiles::write(&molecules[0], SmilesWriteOptions::ordinary())?.0, "CCO");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

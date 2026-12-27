@@ -68,12 +68,12 @@ not by the file name.
 The header carries one format version, `NATIVE_FORMAT_VERSION`, which is
 **1**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
 **1**, to the newest. A version above the newest is rejected with
-`FormatErrorDetail::NativeVersion` of kind `DiagnosticKind::Unsupported`:
+`NativeReadErrorKind::Version` of kind `DiagnosticKind::Unsupported`:
 "The input is in native format version 2, written by a newer Kekule. Update
 Kekule to read it." Version 0 is not a version and is rejected as invalid.
 
 A file that starts with the magic of the pre-release format (first byte
-`0x89`) is rejected with `FormatErrorDetail::NativePreRelease` of kind
+`0x89`) is rejected with `NativeReadErrorKind::PreRelease` of kind
 `Unsupported`: "The input is in an early pre-release Kekule format that is no
 longer read."
 
@@ -207,7 +207,7 @@ walking its block lengths.
 `crc` is the CRC-32 (IEEE 802.3, reflected polynomial `0xEDB88320`, as used
 by zlib and PNG) of every preceding byte, header and framing included. The
 decoded object is returned only after the checksum matches
-(`FormatErrorDetail::NativeChecksum` otherwise).
+(`NativeReadErrorKind::Checksum` otherwise).
 
 ### Chunks
 
@@ -257,7 +257,7 @@ every known chunk, critical or ancillary, at its place in this order, and
 rejects a known chunk out of place. An unknown ancillary chunk may stand at
 any chunk boundary, from just after the header to just before the end, and
 is skipped: the reader cannot know where a newer writer placed it, and
-skipping it is safe wherever it stands. An unknown critical chunk is rejected with `FormatErrorDetail::NativeChunk` of
+skipping it is safe wherever it stands. An unknown critical chunk is rejected with `NativeReadErrorKind::Chunk` of
 kind `Unsupported`: "The input holds a "XXXX" chunk written by a newer
 Kekule. Update Kekule to read it."
 

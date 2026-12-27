@@ -22,14 +22,12 @@ use super::chunks::{
 use super::encode::{ABSENT_STRING, BASE_DIMENSIONS};
 use super::restore::{self, DefinitionParts, MoleculeParts, RestoredMolecule, TopologyParts};
 use super::{
-    NativeKind, NativeObject, NativeReadOptions, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
-    NATIVE_MAGIC, PRE_RELEASE_MAGIC,
+    NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions, NATIVE_FORMAT_OLDEST,
+    NATIVE_FORMAT_VERSION, NATIVE_MAGIC, PRE_RELEASE_MAGIC,
 };
 use crate::clustering::Clustering;
 use crate::crc32::Crc32;
-use crate::diagnostics::{
-    DiagnosticKind, Format, FormatError, FormatErrorDetail, LimitExceeded, Resource,
-};
+use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::io::{SourcedStructure, SourcedStructureSet};
 use crate::math::{PeriodicCell, Point3, Vector3};
@@ -315,7 +313,7 @@ impl<R: Read> Decoder<'_, R> {
                             chunks::name(tag)
                         ),
                     )
-                    .with_detail(FormatErrorDetail::NativeChunk { tag }));
+                    .with_format_detail(NativeReadErrorKind::Chunk { tag }));
             }
             self.chunk = Some(tag);
             self.end_chunk()?;
@@ -741,7 +739,7 @@ impl<R: Read> Decoder<'_, R> {
                     DiagnosticKind::Unsupported,
                     "The input is in an early pre-release Kekule format that is no longer read.",
                 )
-                .with_detail(FormatErrorDetail::NativePreRelease));
+                .with_format_detail(NativeReadErrorKind::PreRelease));
         }
         if magic != NATIVE_MAGIC {
             return Err(self
@@ -749,7 +747,7 @@ impl<R: Read> Decoder<'_, R> {
                     DiagnosticKind::Syntax,
                     "The input does not start with the native format's magic bytes.",
                 )
-                .with_detail(FormatErrorDetail::NativeMagic));
+                .with_format_detail(NativeReadErrorKind::Magic));
         }
         let version = u32::from_le_bytes(self.raw_array()?);
         // The oldest version is 1 and never rises, so only 0 is below it.
@@ -767,7 +765,7 @@ impl<R: Read> Decoder<'_, R> {
                          Kekule. Update Kekule to read it."
                     ),
                 )
-                .with_detail(FormatErrorDetail::NativeVersion {
+                .with_format_detail(NativeReadErrorKind::Version {
                     found: version,
                     oldest: NATIVE_FORMAT_OLDEST,
                     newest: NATIVE_FORMAT_VERSION,
@@ -808,7 +806,7 @@ impl<R: Read> Decoder<'_, R> {
                     DiagnosticKind::Inconsistent,
                     "The checksum does not match the content.",
                 )
-                .with_detail(FormatErrorDetail::NativeChecksum { stored, computed }));
+                .with_format_detail(NativeReadErrorKind::Checksum { stored, computed }));
         }
         Ok(())
     }

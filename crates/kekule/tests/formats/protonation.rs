@@ -551,10 +551,8 @@ fn metal_coordination_replaces_a_hydrogen() {
     assert_eq!(charges(&reread), charges(&result));
     let error = kekule::pdb::write(result.structure(), Default::default()).unwrap_err();
     assert!(matches!(
-        error.detail(),
-        Some(kekule::diagnostics::FormatErrorDetail::PdbWrite(
-            kekule::pdb::PdbWriteErrorKind::DictionaryBondConflict { .. }
-        ))
+        error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+        Some(kekule::pdb::PdbWriteErrorKind::DictionaryBondConflict { .. })
     ));
 }
 

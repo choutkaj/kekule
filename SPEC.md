@@ -738,7 +738,11 @@ that no set holds. `StructureSetRead` is the random access to geometries;
 `SeekableTrajectoryReader` reads a codec's frame by index into a reused
 `FrameBuffer`.
 `read_structure_set` reads a file as a structure set of a time order, and
-`write_structure_set` writes a set of a time order or of none.
+`write_structure_set` writes a set of a time order or of none. A file opens
+one way per access: `open_trajectory` streams its frames, and
+`open_indexed_trajectory` verifies and indexes them for random access, from
+a cached frame index its options hold, and its reader becomes a structure set
+of `IndexedFile` storage.
 
 A frame table (`kekule::traj::frames`) holds a run's per-step records, such as
 energies and bias, as tab-separated text beside its trajectory, with the
@@ -1017,6 +1021,14 @@ this pipeline, and `kekule::traj` streams its coordinates against a topology.
 `kekule::xyz::write` writes a structure or a structure set, and the
 `kekule::traj` codec streams frames in the same text.
 
+`formats::detect_structure_format` names the format of a file or of
+pasted text from its extension, else its content; each format family has one
+structure-set route: `interpret_structure_set` of the macromolecular
+documents, whose options select coordinate models and alternate-location
+conformations, `sdf::structure_set`, `XyzDocument::interpret_structure_set`,
+and `traj::io::read_structure_set` with the indexed reader's set for
+coordinate-only files.
+
 | Format scope | Interpretation and projection |
 | --- | --- |
 | SMILES record | All connected components, with topology projection |
@@ -1198,9 +1210,10 @@ discard richer information. Document-level reports borrow record reports
 instead of duplicating them. Format-specific constructors and save methods do
 not belong on canonical owners.
 
-Writers live in format namespaces as one `write(source, options)` returning a
-string and one `write_to(writer, source, options)` streaming into the caller's
-writer without buffering it. Each source type is a struct with private fields
+Writers live in format namespaces as one `write(source, options)` returning
+the text with its `WriteReport` and one `write_to(writer, source, options)`
+streaming into the caller's writer without buffering it and returning the
+report. Each source type is a struct with private fields
 that converts from the inputs the format can represent. Coordinate-bearing
 writers emit atoms in dense order. Unsupported representational content fails
 explicitly: set or frame state the format cannot carry fails unless the caller
@@ -1328,7 +1341,7 @@ The public modules of `kekule`, by domain:
 | Standard forms | `tautomers`, `standardization` |
 | Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
 | Analysis | `alignment`, `clustering`, `statistics`, `dssp`, `interactions` |
-| Formats | `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
+| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`; `frames`) |
 
 The top-level modules, private ones included, form layers, and a module uses
@@ -1343,7 +1356,8 @@ only layers below its own. From the bottom:
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `statistics`,
    `clustering`, `charges`, `crystal`, `dssp`, `interactions`, `select`.
-5. `io`, and above it the format modules, `build`, `traj` and `prelude`, and
+5. `io`, and above it the format modules and `formats`, `build`, `traj` and
+   `prelude`, and
    `tautomers` and `standardization`, which compare molecules by their canonical
    SMILES.
 
@@ -1356,9 +1370,13 @@ by perceiving it. The test reads paths, not method calls, so code below such a
 method must not call it.
 
 A public path can lie above the implementation: `molecule` implements the
-represented stereo that `stereo` publishes, and `diagnostics` every term
-`FormatError` names, such as `mmcif::MmcifWriteErrorKind`, which the format
-modules publish.
+represented stereo that `stereo` publishes.
+
+`diagnostics` names no format's own terms. A failure that only one format
+has, such as an mmCIF writer's `mmcif::MmcifWriteErrorKind` or a native
+reader's `native::NativeReadErrorKind`, lives with its format and reaches
+callers as the typed `FormatError::format_detail`, so a format adds its
+details without changing `diagnostics`.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
@@ -1481,7 +1499,10 @@ Every operation has exactly one home.
   atom 3.`
 - Every format's parse, interpretation, and write failures, SMARTS included,
   are one `diagnostics::FormatError`. It carries the stage, a
-  `DiagnosticKind`, the format, the source location, and the record.
+  `DiagnosticKind`, the format, the source location, and the record; a
+  shared `FormatErrorDetail` where formats share the failure, and the
+  format's own detail type, such as a writer's `*WriteErrorKind`, where
+  only that format has it.
 - Resource exhaustion is reported everywhere as
   `diagnostics::LimitExceeded`, naming the resource, the limit, and the
   observed value. The error of the operation names it in its own sentence:

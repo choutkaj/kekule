@@ -83,13 +83,17 @@ fn canonical(structure: &Structure) -> String {
     let mut molecule = perceived_molecule(structure);
     molecule.remove_hydrogens().unwrap();
     molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical()).unwrap()
+    smiles::write(&molecule, SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 fn canonical_of(text: &str) -> String {
     let mut molecule = smiles::to_molecules(text).unwrap().remove(0);
     molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical()).unwrap()
+    smiles::write(&molecule, SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 fn perceived_molecule(structure: &Structure) -> Molecule {

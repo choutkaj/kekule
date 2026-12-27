@@ -743,6 +743,7 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 &topology,
                 smiles::SmilesWriteOptions::default().with_mode(mode),
             )
+            .map(|(text, _)| text)
             .map_err(|e| Failure::new("write", e))?
         }
         "molfile-v2000" | "molfile-v3000" | "sdf" => {

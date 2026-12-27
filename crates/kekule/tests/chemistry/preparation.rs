@@ -172,7 +172,9 @@ fn same_graph(prepared: &kekule::molecule::Molecule, expected: &str) -> bool {
         }
         let mut unmapped = editor.finish().unwrap();
         unmapped.perceive().unwrap();
-        smiles::write(&unmapped, smiles::SmilesWriteOptions::canonical()).unwrap()
+        smiles::write(&unmapped, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
     };
     canonical(prepared) == canonical(&molecule(expected))
 }

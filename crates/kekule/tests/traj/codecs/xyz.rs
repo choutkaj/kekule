@@ -14,9 +14,9 @@ use kekule::topology::Topology;
 use kekule::traj::io::xyz::{IndexedXyzReader, XyzReadOptions, XyzReader, XyzWriter};
 use kekule::traj::io::{
     create_trajectory_writer, detect_trajectory_format, open_indexed_trajectory,
-    open_indexed_trajectory_from_index, open_indexed_trajectory_with, open_trajectory,
-    FieldAvailability, FormatDetectionEvidence, RandomAccessCapability, TrajectoryFormatHint,
-    TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryWriteOptions,
+    open_indexed_trajectory_with, open_trajectory, FieldAvailability, FormatDetectionEvidence,
+    RandomAccessCapability, TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenNote,
+    TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
     FrameBuffer, FrameData, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
@@ -1223,9 +1223,13 @@ fn xyz_open_reports_count_the_frames_with_extra_columns() {
     let reader = open_indexed_trajectory(&path, Arc::clone(&topology), options.clone());
     // Reopened from its index, the file is noted alike, and options that
     // reject the columns refuse the index.
-    let reopen = |options| {
+    let reopen = |options: TrajectoryOpenOptions| {
         let bytes = reader.as_ref().unwrap().to_frame_index().to_bytes();
-        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), &bytes, options)
+        open_indexed_trajectory(
+            &path,
+            Arc::clone(&topology),
+            options.with_frame_index(bytes.as_slice()),
+        )
     };
     let reopened = reopen(options).map(|reader| reader.open_report().notes().to_vec());
     let strict = reopen(TrajectoryOpenOptions::default()).err();

@@ -570,6 +570,7 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
     assert_eq!(total_hydrogens, 5);
 
     let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::default())
+        .map(|(text, _)| text)
         .expect("perceived pyrrole should write");
     assert!(written.contains("[nH]"), "{written}");
 }

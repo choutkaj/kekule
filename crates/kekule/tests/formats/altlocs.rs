@@ -590,14 +590,22 @@ fn mmcif_altloc_structure_set_rejects_changed_chemistry_and_keeps_single_plain_m
     assert_eq!(interpreted.provenance()[0].selected_model(), Some("1"));
 }
 
+/// Options reading every coordinate model at each label in turn.
+fn conformations(labels: &[&str]) -> StructureSetInterpretOptions {
+    let policies = labels
+        .iter()
+        .map(|&label| AltLocPolicy::SelectLabel(label.into()))
+        .collect();
+    StructureSetInterpretOptions::default()
+        .with_conformations(Some(policies))
+        .unwrap()
+}
+
 #[test]
 fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
     let source = document(CROSSED);
-    let options = ["B", "A", "B"].map(|label| {
-        StructureInterpretOptions::default()
-            .with_altloc_policy(AltLocPolicy::SelectLabel(label.into()))
-    });
-    let result = source.interpret_conformations(&options).unwrap();
+    let options = conformations(&["B", "A", "B"]);
+    let result = source.interpret_structure_set(options.clone()).unwrap();
     assert_eq!(result.structure_set().len(), 3);
     // C1, O1, and the shared N1, at the B, A, and B sites in turn.
     let b = vec![
@@ -618,7 +626,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
             .replace("B 0.8 2.4 1.2 0 1", "B 0.8 11.2 0 0 1"),
     );
     assert!(matches!(
-        error_detail(detached.interpret_conformations(&options)),
+        error_detail(detached.interpret_structure_set(options.clone())),
         Some(FormatErrorDetail::InconsistentTopology { .. })
     ));
     assert_eq!(
@@ -633,9 +641,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         .provenance()
         .iter()
         .all(|provenance| provenance.selected_model() == Some("1")));
-    let block = source.blocks()[0]
-        .interpret_conformations(&options)
-        .unwrap();
+    let block = source.blocks()[0].interpret_structure_set(options).unwrap();
     assert_eq!(block.reports(), result.reports());
     assert_eq!(
         geometry_atoms(block.structure_set()),
@@ -653,13 +659,11 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         .topology()
         .same_layout(result.structure_set().topology()));
     assert!(matches!(
-        error_detail(source.interpret_conformations(&[])),
+        error_detail(StructureSetInterpretOptions::default().with_conformations(Some(Vec::new()))),
         Some(FormatErrorDetail::EmptyConformationSelection)
     ));
-    let bad = [StructureInterpretOptions::default()
-        .with_altloc_policy(AltLocPolicy::SelectLabel("Z".into()))];
     assert!(matches!(
-        error_detail(source.interpret_conformations(&bad)),
+        error_detail(source.interpret_structure_set(conformations(&["Z"]))),
         Some(FormatErrorDetail::Conformation { selection: 0, .. })
     ));
 }
@@ -667,12 +671,8 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
 #[test]
 fn mmcif_altloc_explicit_conformer_structure_set_rejects_microheterogeneity() {
     let source = document("1 C CA GLY X 1 1 . A 0.4 0 0 0 1\n2 C CA ALA X 1 1 . B 0.6 5 0 0 1\n3 C CB ALA X 1 1 . B 0.6 6.5 0 0 1");
-    let options = ["A", "B"].map(|label| {
-        StructureInterpretOptions::default()
-            .with_altloc_policy(AltLocPolicy::SelectLabel(label.into()))
-    });
     assert!(matches!(
-        error_detail(source.interpret_conformations(&options)),
+        error_detail(source.interpret_structure_set(conformations(&["A", "B"]))),
         Some(FormatErrorDetail::InconsistentAtomSet { .. })
     ));
 }

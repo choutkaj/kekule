@@ -8,7 +8,7 @@ use super::canonical::write_canonical_smiles;
 use super::parse::{parse_smiles_document, parse_smiles_reader};
 use super::write::{write_isomeric_smiles, write_smiles};
 use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
-use crate::diagnostics::{DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{DiagnosticKind, Format, FormatError, WriteReport};
 use crate::molecule::Molecule;
 use crate::topology::Topology;
 
@@ -211,7 +211,7 @@ pub fn to_topology(input: &str) -> Result<Arc<Topology>, FormatError> {
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
 /// let ethanol = smiles::to_molecules("CCO")?.remove(0);
-/// let line = smiles::write(SmilesSource::molecule(&ethanol).with_name("ethanol"), Default::default())?;
+/// let (line, _) = smiles::write(SmilesSource::molecule(&ethanol).with_name("ethanol"), Default::default())?;
 /// assert_eq!(line, "CCO ethanol");
 /// let document = smiles::parse_str(&line, Default::default())?;
 /// assert_eq!(document.name(), Some("ethanol"));
@@ -275,7 +275,11 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
     }
 }
 
-/// Writes one SMILES record.
+/// Writes one SMILES record, with the [`WriteReport`] that every writer
+/// returns.
+///
+/// SMILES writing fails rather than leave content out, so the report is
+/// always empty.
 ///
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
 /// Canonical output of a molecule with a ring requires installed
@@ -307,7 +311,9 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
 /// let canonical = |source: &str| -> Result<String, Box<dyn std::error::Error>> {
 ///     let mut molecule = smiles::to_molecules(source)?.remove(0);
 ///     molecule.perceive()?;
-///     Ok(smiles::write(&molecule, SmilesWriteOptions::canonical())?)
+///     let (text, report) = smiles::write(&molecule, SmilesWriteOptions::canonical())?;
+///     assert!(report.is_empty());
+///     Ok(text)
 /// };
 /// assert_eq!(canonical("OCC")?, "CCO");
 /// assert_eq!(canonical("CC1=C(C)C=CC=C1")?, canonical("CC1=CC=CC=C1C")?);
@@ -316,7 +322,7 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
 pub fn write<'a>(
     source: impl Into<SmilesSource<'a>>,
     options: SmilesWriteOptions,
-) -> Result<String, FormatError> {
+) -> Result<(String, WriteReport), FormatError> {
     let source = source.into();
     if let Some(name) = source.name {
         if name.is_empty() || name.trim() != name || name.contains(['\r', '\n']) {
@@ -340,11 +346,12 @@ pub fn write<'a>(
         record.push(' ');
         record.push_str(name);
     }
-    Ok(record)
+    Ok((record, WriteReport::empty()))
 }
 
 /// Writes one SMILES record as a line terminated by `\n`, so repeated
-/// calls produce a line-delimited SMILES file. See [`write()`].
+/// calls produce a line-delimited SMILES file, and returns its report. See
+/// [`write()`].
 ///
 /// # Errors
 ///
@@ -354,12 +361,13 @@ pub fn write_to<'a>(
     writer: &mut impl std::io::Write,
     source: impl Into<SmilesSource<'a>>,
     options: SmilesWriteOptions,
-) -> Result<(), FormatError> {
-    let mut line = write(source, options)?;
+) -> Result<WriteReport, FormatError> {
+    let (mut line, report) = write(source, options)?;
     line.push('\n');
     writer
         .write_all(line.as_bytes())
-        .map_err(|error| FormatError::sink(Format::Smiles, error))
+        .map_err(|error| FormatError::sink(Format::Smiles, error))?;
+    Ok(report)
 }
 
 fn write_topology(

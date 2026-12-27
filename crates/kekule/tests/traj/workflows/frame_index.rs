@@ -13,8 +13,7 @@ use kekule::traj::io::dcd::{DcdReadOptions, DcdTimePolicy};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrScalarPrecision, TrrWriteOptions, TrrWriter};
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::io::{
-    open_indexed_trajectory, open_indexed_trajectory_from_index,
-    open_indexed_trajectory_from_index_with, open_indexed_trajectory_with, CoordinateEncoding,
+    open_indexed_trajectory, open_indexed_trajectory_with, CoordinateEncoding,
     IndexedFileTrajectoryReader, ScalarPrecision, TrajectoryFileFingerprint, TrajectoryFrameIndex,
     TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
 };
@@ -99,7 +98,11 @@ fn reopen(
     topology: &Arc<Topology>,
     bytes: &[u8],
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
-    open_indexed_trajectory_from_index(path, Arc::clone(topology), bytes, Default::default())
+    open_indexed_trajectory(
+        path,
+        Arc::clone(topology),
+        TrajectoryOpenOptions::default().with_frame_index(bytes),
+    )
 }
 
 /// Whether the reader scanned the file rather than use the cached index.
@@ -389,11 +392,10 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
 
         let steps = Mutex::new(Vec::<Progress>::new());
         let record = |step| steps.lock().unwrap().push(step);
-        let result = open_indexed_trajectory_from_index_with(
+        let result = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            &index.to_bytes(),
-            Default::default(),
+            TrajectoryOpenOptions::default().with_frame_index(index.to_bytes()),
             Run::new().with_progress(&record),
         );
         let mut reopened = result.unwrap();
@@ -442,11 +444,10 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(partial).unwrap();
         drop(file);
-        let strict = open_indexed_trajectory_from_index(
+        let strict = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            &extended.to_bytes(),
-            Default::default(),
+            TrajectoryOpenOptions::default().with_frame_index(extended.to_bytes()),
         );
         match name.rsplit('.').next() {
             // XYZ accepts a last line without its line break.
@@ -457,11 +458,12 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
                 "{name}"
             ),
         }
-        let growing = open_indexed_trajectory_from_index(
+        let growing = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            &extended.to_bytes(),
-            TrajectoryOpenOptions::default().with_growing(true),
+            TrajectoryOpenOptions::default()
+                .with_growing(true)
+                .with_frame_index(extended.to_bytes()),
         )
         .unwrap();
         assert_eq!(growing.frame_count(), Some(expected.len()), "{name}");
@@ -695,8 +697,12 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
     assert_stamps(&decoded, &expected);
 
     // The same policy reopens it with the same frames.
-    let mut reopened =
-        open_indexed_trajectory_from_index(&path, Arc::clone(&topology), &bytes, timed).unwrap();
+    let mut reopened = open_indexed_trajectory(
+        &path,
+        Arc::clone(&topology),
+        timed.with_frame_index(bytes.as_slice()),
+    )
+    .unwrap();
     assert!(!scanned(&reopened));
     assert_eq!(frames(&mut reopened), expected);
     assert_eq!(reopened.to_frame_index(), index);
@@ -707,11 +713,10 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
         DcdTimePolicy::Absent,
         DcdTimePolicy::HeaderDelta { unit: PICOSECOND },
     ] {
-        let mut reopened = open_indexed_trajectory_from_index(
+        let mut reopened = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            &bytes,
-            with_policy(policy),
+            with_policy(policy).with_frame_index(bytes.as_slice()),
         )
         .unwrap();
         assert!(scanned(&reopened));
@@ -735,11 +740,12 @@ fn opening_from_an_index_respects_the_index_limits() {
         kind(TrajectoryFrameIndex::from_bytes(&index.to_bytes(), &limits)),
         TrajectoryIoErrorKind::LimitExceeded
     );
-    let error = open_indexed_trajectory_from_index(
+    let error = open_indexed_trajectory(
         &path,
         topology,
-        &index.to_bytes(),
-        TrajectoryOpenOptions::default().with_limits(limits),
+        TrajectoryOpenOptions::default()
+            .with_limits(limits)
+            .with_frame_index(index.to_bytes()),
     )
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::LimitExceeded);

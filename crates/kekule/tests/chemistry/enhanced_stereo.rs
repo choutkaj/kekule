@@ -17,7 +17,9 @@ fn molecule(text: &str) -> Molecule {
 }
 
 fn canonical(text: &str) -> String {
-    smiles::write(&molecule(text), smiles::SmilesWriteOptions::canonical()).unwrap()
+    smiles::write(&molecule(text), smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 #[test]
@@ -27,7 +29,9 @@ fn enhanced_groups_round_trip_and_canonicalize_joint_inversion() {
         let inverted = format!("F[C@@H](Cl)[C@H](Br)I |{tag}:3,1|");
         let diastereomer = format!("F[C@H](Cl)[C@H](Br)I |{tag}:1,3|");
         let mol = molecule(&a);
-        let output = smiles::write(&mol, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        let output = smiles::write(&mol, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap();
         let restored = molecule(&output);
         assert_eq!(
             restored.stereo_groups().next().unwrap().1.kind,
@@ -61,6 +65,7 @@ fn topology_export_has_one_extension_and_record_global_indices() {
             &topology,
             smiles::SmilesWriteOptions::default().with_mode(mode),
         )
+        .map(|(text, _)| text)
         .unwrap();
         assert_eq!(text.matches('|').count(), 2, "{text}");
         let restored = smiles::to_molecules(&text).unwrap();
@@ -87,7 +92,9 @@ fn relative_flag_does_not_weaken_ungrouped_absolute_centers() {
     group.kind = StereoGroupKind::Relative;
     edit.replace_stereo_group(id, group).unwrap();
     let mol = edit.finish().unwrap();
-    let text = smiles::write(&mol, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let text = smiles::write(&mol, smiles::SmilesWriteOptions::isomeric())
+        .map(|(text, _)| text)
+        .unwrap();
     let restored = molecule(&text);
     assert_eq!(
         restored
@@ -103,7 +110,9 @@ fn relative_flag_does_not_weaken_ungrouped_absolute_centers() {
             .count(),
         1
     );
-    let text = smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
+    let text = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap();
     assert_eq!(canonical(&text), text);
 }
 
@@ -255,7 +264,9 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
             cleaned.stereo_groups().count(),
             source.stereo_groups().count()
         );
-        let text = smiles::write(&cleaned, smiles::SmilesWriteOptions::canonical()).unwrap();
+        let text = smiles::write(&cleaned, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap();
         assert_eq!(canonical(&text), text);
     }
 }
@@ -264,7 +275,9 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
 fn hydrogen_transforms_preserve_membership_and_configuration() {
     for tag in ["a", "o1", "&1"] {
         let mut mol = molecule(&format!("F[C@H](Cl)[C@@H](Br)I |{tag}:1,3|"));
-        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
+        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap();
         let groups = mol
             .stereo_groups()
             .map(|(id, g)| (id, g.clone()))
@@ -272,7 +285,9 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
         mol.add_hydrogens(Default::default()).unwrap();
         mol.perceive().unwrap();
         assert_eq!(
-            smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
+            smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap(),
             expected
         );
         assert_eq!(
@@ -284,7 +299,9 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
         mol.remove_hydrogens().unwrap();
         mol.perceive().unwrap();
         assert_eq!(
-            smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
+            smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap(),
             expected
         );
     }
@@ -372,13 +389,16 @@ fn canonical_groups_are_invariant_to_atom_bond_element_and_group_numbering() {
         "C[C@H](O)[C@@H](O)[C@H](O)[C@@H](O)C |a:1,&9:3,7,o5:5|",
     ] {
         let mol = molecule(text);
-        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
+        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap();
         for shift in 0..mol.atom_count() {
             assert_eq!(
                 smiles::write(
                     &renumber(&mol, shift),
                     smiles::SmilesWriteOptions::canonical()
                 )
+                .map(|(text, _)| text)
                 .unwrap(),
                 expected,
                 "{text}, shift={shift}"
@@ -397,8 +417,12 @@ fn unencodable_group_semantics_fail_explicitly() {
             edit.replace_stereo_group(id, group).unwrap();
         }
         let mol = edit.finish().unwrap();
-        assert!(smiles::write(&mol, smiles::SmilesWriteOptions::isomeric()).is_err());
-        assert!(smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).is_err());
+        assert!(smiles::write(&mol, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .is_err());
+        assert!(smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .is_err());
     }
     assert!(smiles::to_molecules("F[C@H](Cl)Br.F[C@H](Cl)Br |o1:1,5|").is_err());
 }
@@ -475,7 +499,9 @@ fn canonical_projection_merges_absolute_sets_and_shields_relative_groups() {
             edit.replace_stereo_group(id, group).unwrap();
         }
         let mol = edit.finish().unwrap();
-        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
+        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap();
         assert_eq!(canonical(&expected), expected);
         for shift in 0..mol.atom_count() {
             assert_eq!(
@@ -483,6 +509,7 @@ fn canonical_projection_merges_absolute_sets_and_shields_relative_groups() {
                     &renumber(&mol, shift),
                     smiles::SmilesWriteOptions::canonical()
                 )
+                .map(|(text, _)| text)
                 .unwrap(),
                 expected
             );

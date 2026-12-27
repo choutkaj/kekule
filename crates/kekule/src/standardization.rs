@@ -18,7 +18,7 @@
 //! let mut molecule = acid.molecule().clone();
 //! molecule.perceive()?;
 //! assert_eq!(
-//!     smiles::write(&molecule, SmilesWriteOptions::canonical())?,
+//!     smiles::write(&molecule, SmilesWriteOptions::canonical())?.0,
 //!     "O=C(O)c1ccc([N+](=O)[O-])cc1",
 //! );
 //! // The second molecule of the input, whose nitro group was rewritten, whose

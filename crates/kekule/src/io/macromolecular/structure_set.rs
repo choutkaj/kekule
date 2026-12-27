@@ -1,5 +1,6 @@
-//! Assembles interpreted coordinate models or explicit conformation
-//! selections into one shared-topology, unordered structure set.
+//! Assembles interpreted coordinate models, each under one or several
+//! alternate-location selections, into one shared-topology, unordered
+//! structure set.
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -7,7 +8,7 @@ use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail}
 use crate::structure::{Geometry, StructureSet, StructureSetError};
 
 use super::types::{
-    structure_set_error, StructureInterpretOptions, StructureInterpretation, StructureProvenance,
+    structure_set_error, StructureInterpretation, StructureProvenance,
     StructureSetInterpretOptions, StructureSetInterpretation,
 };
 use super::{PreparedSource, SourceContent};
@@ -17,7 +18,7 @@ use super::{PreparedSource, SourceContent};
 pub(super) fn interpret_models(
     available: Vec<String>,
     options: StructureSetInterpretOptions,
-    source: impl FnOnce(&StructureSetInterpretOptions) -> Result<SourceContent, FormatError>,
+    source: impl Fn(&StructureSetInterpretOptions) -> Result<SourceContent, FormatError>,
 ) -> Result<StructureSetInterpretation, FormatError> {
     if available.is_empty() {
         return Err(no_coordinate_models());
@@ -48,47 +49,57 @@ pub(super) fn interpret_models(
         }
     }
 
-    let mut prepared = source(&options)
-        .and_then(|source| {
-            PreparedSource::new(
-                source,
-                options.altloc_policy(),
-                options.cancellation().cloned(),
-            )
-        })
-        .map_err(|error| in_model(error, selected[0].clone()))?;
-    let mut selected = selected.into_iter();
-    let first_id = selected.next().expect("validated nonempty model selection");
-    let first = prepared
-        .interpret_model(&first_id)
-        .map_err(|error| in_model(error, first_id))?;
-    let remaining = selected.map(|model_id| {
-        prepared
+    // One prepared source per conformation, each choosing alternate
+    // locations by its own policy; without conformations, one by the set's.
+    let policies = match options.conformations() {
+        Some(policies) => policies.iter().map(Some).collect::<Vec<_>>(),
+        None => vec![None],
+    };
+    let mut prepared = Vec::with_capacity(policies.len());
+    for (selection, policy) in policies.into_iter().enumerate() {
+        let failed = |error: FormatError| match policy {
+            Some(_) => in_conformation(error, selection),
+            None => in_model(error, selected[0].clone()),
+        };
+        let source = source(&options).map_err(failed)?;
+        let policy = policy.unwrap_or(options.altloc_policy());
+        prepared.push(
+            PreparedSource::new(source, policy, options.cancellation().cloned()).map_err(failed)?,
+        );
+    }
+    let conformations = options.conformations().is_some();
+    let count = prepared.len();
+    let mut geometries = selected
+        .into_iter()
+        .flat_map(|model_id| (0..count).map(move |selection| (model_id.clone(), selection)));
+    let mut interpret = |(model_id, selection): (String, usize)| {
+        prepared[selection]
             .interpret_model(&model_id)
-            .map_err(|error| in_model(error, model_id))
-    });
-    assemble(first, remaining)
+            .map_err(|error| match conformations {
+                true => in_conformation(error, selection),
+                false => in_model(error, model_id),
+            })
+    };
+    let first = interpret(
+        geometries
+            .next()
+            .expect("validated nonempty model selection"),
+    )?;
+    assemble(first, geometries.map(interpret))
 }
 
-/// Explicit caller-selected alternate conformations, never automatic altloc
-/// enumeration.
-pub(super) fn interpret_conformations(
-    selections: &[StructureInterpretOptions],
-    interpret: impl Fn(&StructureInterpretOptions) -> Result<StructureInterpretation, FormatError>,
-) -> Result<StructureSetInterpretation, FormatError> {
-    if selections.is_empty() {
-        return Err(structure_set_error(
-            DiagnosticKind::Inconsistent,
-            "The conformation selection is empty.",
-            FormatErrorDetail::EmptyConformationSelection,
-        ));
-    }
-    let mut interpreted = selections.iter().enumerate().map(|(selection, options)| {
-        interpret(options)
-            .map_err(|error| error.with_detail(FormatErrorDetail::Conformation { selection }))
-    });
-    let first = interpreted.next().expect("validated nonempty selections")?;
-    assemble(first, interpreted)
+/// Interpreting the zero-based conformation `selection` failed with `error`.
+fn in_conformation(error: FormatError, selection: usize) -> FormatError {
+    error.with_detail(FormatErrorDetail::Conformation { selection })
+}
+
+/// An explicit conformation selection is empty.
+pub(super) fn empty_conformation_selection() -> FormatError {
+    structure_set_error(
+        DiagnosticKind::Inconsistent,
+        "The conformation selection is empty.",
+        FormatErrorDetail::EmptyConformationSelection,
+    )
 }
 
 /// An explicit coordinate-model selection is empty.

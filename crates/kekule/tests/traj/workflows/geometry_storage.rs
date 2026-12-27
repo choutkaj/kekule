@@ -25,9 +25,9 @@ use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::dcd::{DcdEndian, DcdWriteOptions};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
-    append_trajectory, open_indexed_structure_set, open_indexed_structure_set_from_index,
-    open_indexed_trajectory, read_structure_set, write_structure_set, IndexedFile, KeepFrames,
-    TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions,
+    append_trajectory, open_indexed_trajectory, read_structure_set, write_structure_set,
+    IndexedFile, IndexedFileTrajectoryReader, KeepFrames, TrajectoryIoLimits,
+    TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
     FrameView, Processed, ProcessingSteps, SeekableTrajectoryReader, TrajectoryFormat,
@@ -165,8 +165,9 @@ fn assert_frame(set: &impl StructureSetRead, index: usize, geometry: &Geometry, 
 fn every_read_is_the_indexed_frame_of_every_format() {
     for (path, topology) in fixtures() {
         let frames = indexed_frames(&path, &topology);
-        let set =
-            open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+        let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+            .map(IndexedFileTrajectoryReader::into_structure_set)
+            .unwrap();
         assert_eq!(set.len(), frames.len(), "{path:?}");
         assert!(set.len() >= 2, "{path:?}");
         assert!(Arc::ptr_eq(&set.shared_topology(), &topology));
@@ -191,12 +192,12 @@ fn every_read_is_the_indexed_frame_of_every_format() {
 
         // Opened again from the kept index, the set reads the same geometries.
         let index = set.storage().frame_index().to_bytes();
-        let reopened = open_indexed_structure_set_from_index(
+        let reopened = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            &index,
-            Default::default(),
+            TrajectoryOpenOptions::default().with_frame_index(index.as_slice()),
         )
+        .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
         assert_eq!(reopened.order(), set.order());
         for (index, frame) in frames.iter().enumerate() {
@@ -208,8 +209,9 @@ fn every_read_is_the_indexed_frame_of_every_format() {
 #[test]
 fn loading_gives_the_set_in_memory_with_its_order() {
     for (path, topology) in fixtures() {
-        let set =
-            open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+        let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+            .map(IndexedFileTrajectoryReader::into_structure_set)
+            .unwrap();
         let loaded = StructureSet::from_reader(&set, 0..set.len()).unwrap();
         let read = read_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
         assert_eq!(loaded.len(), read.len(), "{path:?}");
@@ -233,7 +235,9 @@ fn loading_gives_the_set_in_memory_with_its_order() {
     let path = directory.0.join("run.xtc");
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     write_structure_set(&path, &chain(&topology, 8), options).unwrap();
-    let set = open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let kept = (0..set.len())
         .filter(|index| index % 3 != 1)
         .collect::<Vec<_>>();
@@ -268,7 +272,9 @@ fn loading_gives_the_set_in_memory_with_its_order() {
 #[test]
 fn reads_from_many_threads_at_once_equal_sequential_reads() {
     for (path, topology) in fixtures() {
-        let set = open_indexed_structure_set(&path, topology, Default::default()).unwrap();
+        let set = open_indexed_trajectory(&path, topology, Default::default())
+            .map(IndexedFileTrajectoryReader::into_structure_set)
+            .unwrap();
         let sequential = (0..set.len())
             .map(|index| set.read(index).unwrap())
             .collect::<Vec<_>>();
@@ -304,7 +310,9 @@ fn refresh_takes_appended_frames_and_weights_extend_over_them() {
     write_structure_set(&path, &head, options.clone()).unwrap();
 
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(set.len(), 3);
     let weights = Weights::equal(set.len());
     assert_eq!(set.refresh().unwrap(), 0);
@@ -345,7 +353,8 @@ fn refresh_takes_appended_frames_and_weights_extend_over_them() {
     assert_eq!(extended.samples().collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(set.storage().frame_index().frame_count(), frames.len());
     assert_eq!(
-        open_indexed_structure_set(&path, topology, Default::default())
+        open_indexed_trajectory(&path, topology, Default::default())
+            .map(IndexedFileTrajectoryReader::into_structure_set)
             .unwrap()
             .order(),
         set.order()
@@ -365,7 +374,9 @@ fn refresh_grows_the_columns_with_missing_cells() {
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     write_structure_set(&path, &head, options.clone()).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(set.columns().len(), 2);
     let bias = PropertyKey::new("bias").unwrap();
     set.columns_mut()
@@ -420,7 +431,9 @@ fn refresh_counts_from_the_set_after_concurrent_reads() {
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     write_structure_set(&path, &head, options.clone()).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let (mut writer, _) =
         append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(2), options).unwrap();
     for (count, frame) in all.iter().enumerate().skip(2) {
@@ -506,7 +519,9 @@ fn a_failed_read_leaves_the_reader_reading() {
     let directory = Directory::new();
     let path = chain_trr(&directory, &topology, 6);
     let frames = indexed_frames(&path, &topology);
-    let set = open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     // The last coordinates of frame 3 become NaN.
     let end = set.storage().frame_index().frame_offsets()[4];
     let mut file = OpenOptions::new().write(true).open(&path).unwrap();
@@ -544,8 +559,9 @@ fn a_truncated_file_fails_the_frames_it_lost_alike() {
     let topology = linear_carbon_topology(12);
     let directory = Directory::new();
     let path = chain_trr(&directory, &topology, 8);
-    let mut set =
-        open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let starts = set.storage().frame_index().frame_offsets().to_vec();
     let expected = (0..set.len())
         .map(|index| set.read(index).unwrap())
@@ -601,8 +617,9 @@ fn a_replaced_file_reads_as_before_and_refresh_fails() {
     let topology = linear_carbon_topology(12);
     let directory = Directory::new();
     let path = chain_trr(&directory, &topology, 6);
-    let mut set =
-        open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let expected = (0..set.len())
         .map(|index| set.read(index).unwrap())
         .collect::<Vec<_>>();
@@ -623,7 +640,9 @@ fn a_replaced_file_reads_as_before_and_refresh_fails() {
     assert!(refused.to_string().ends_with("Open the file again."));
     assert_eq!(set.len(), expected.len());
     // Opened again, the set reads the new file.
-    let reopened = open_indexed_structure_set(&path, topology, Default::default()).unwrap();
+    let reopened = open_indexed_trajectory(&path, topology, Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(reopened.len(), 9);
 }
 
@@ -639,7 +658,9 @@ fn a_processed_growing_file_reads_the_appended_geometries() {
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     write_structure_set(&path, &head, options.clone()).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let ids = topology.atom_ids();
     let middle =
         AtomSelection::from_atoms(Arc::clone(&topology), ids[4..8].iter().copied()).unwrap();
@@ -664,7 +685,9 @@ fn a_processed_growing_file_reads_the_appended_geometries() {
     processed = Processed::new(set, steps.clone()).unwrap();
     assert_eq!(processed.len(), 7);
 
-    let reopened = open_indexed_structure_set(&path, topology, Default::default()).unwrap();
+    let reopened = open_indexed_trajectory(&path, topology, Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let expected = Processed::new(reopened, steps).unwrap();
     for index in 0..7 {
         let geometry = processed.read(index).unwrap();
@@ -679,7 +702,9 @@ fn a_processed_growing_file_reads_the_appended_geometries() {
 #[test]
 fn wrapping_a_file_without_cells_reads_the_geometries_as_stored() {
     let (path, topology) = fixtures()[0].clone();
-    let set = open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let steps = ProcessingSteps::default()
         .with_whole(true)
         .with_wrap(AtomSelection::all(Arc::clone(&topology)));
@@ -712,7 +737,9 @@ fn a_failed_refresh_changes_nothing() {
     let path = directory.0.join("run.xtc");
     fs::copy(&fixture, &path).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let len = set.len();
     let order = set.order().cloned();
     // Another trajectory replaces the indexed bytes.
@@ -732,7 +759,9 @@ fn a_failed_refresh_changes_nothing() {
 #[test]
 fn a_set_in_memory_lends_what_a_file_reads() {
     let (path, topology) = fixtures()[3].clone();
-    let file = open_indexed_structure_set(&path, topology, Default::default()).unwrap();
+    let file = open_indexed_trajectory(&path, topology, Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let memory = StructureSet::from_reader(&file, 0..file.len()).unwrap();
     let readers: [&dyn StructureSetRead; 2] = [&file, &memory];
     for index in 0..file.len() {
@@ -776,8 +805,9 @@ fn a_frame_rewritten_in_place_reads_as_it_now_is() {
     let other = directory.0.join("other.trr");
     write_structure_set(&other, &shifted(&chain(&topology, 6), 0.05), trr_options()).unwrap();
     let rewritten = indexed_frames(&other, &topology);
-    let mut set =
-        open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let before = (0..set.len())
         .map(|index| set.read(index).unwrap())
         .collect::<Vec<_>>();
@@ -821,7 +851,9 @@ fn refresh_takes_a_replacement_that_begins_with_the_indexed_frames() {
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
     write_structure_set(&path, &head, options.clone()).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     read_at_once(&set, 4);
 
     let other = directory.0.join("other.xtc");
@@ -872,7 +904,9 @@ fn xyz_and_dcd_sets_take_appended_frames_on_refresh() {
         let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
         write_structure_set(&path, &head, options.clone()).unwrap();
         let growing = TrajectoryOpenOptions::default().with_growing(true);
-        let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+        let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+            .map(IndexedFileTrajectoryReader::into_structure_set)
+            .unwrap();
         assert_eq!(set.len(), 3, "{format}");
         let before = read_at_once(&set, 4).remove(0);
 
@@ -915,7 +949,9 @@ fn a_dcd_with_fixed_atoms_reads_whole_frames_through_a_set() {
     let path = directory.0.join("fixed.dcd");
     fs::write(&path, fixed_atom_fixture(DcdEndian::Little)).unwrap();
     let frames = indexed_frames(&path, &topology);
-    let set = open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(set.len(), 2);
     // Frame 1 first, so the fixed atoms do not come from a read of frame 0.
     for index in [1, 0, 1] {
@@ -965,7 +1001,9 @@ fn a_set_from_an_open_reader_and_its_clone_read_without_opening_the_file() {
     let growing = TrajectoryOpenOptions::default().with_growing(true);
     let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing.clone()).unwrap();
     let mut set = reader.into_structure_set();
-    let opened = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let opened = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(set.len(), 3);
     assert_eq!(set.order(), opened.order());
     for index in 0..3 {
@@ -1040,7 +1078,9 @@ fn a_clone_and_its_set_grow_apart() {
         writer.finish().unwrap();
     };
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let mut copy = set.clone();
 
     append(2, 4);
@@ -1131,7 +1171,9 @@ fn reads_under(
     fs::write(file.path, &file.opened).unwrap();
     let limits = TrajectoryIoLimits::default().with_max_scratch_bytes(bytes);
     let options = TrajectoryOpenOptions::default().with_limits(limits);
-    let Ok(set) = open_indexed_structure_set(file.path, Arc::clone(topology), options) else {
+    let Ok(set) = open_indexed_trajectory(file.path, Arc::clone(topology), options)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+    else {
         return false;
     };
     let mut rewrite = OpenOptions::new().write(true).open(file.path).unwrap();
@@ -1236,11 +1278,13 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
         }
         fs::write(&path, &file.opened).unwrap();
         let limits = TrajectoryIoLimits::default().with_max_scratch_bytes(fresh - 1);
-        if let Ok(set) = open_indexed_structure_set(
+        if let Ok(set) = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
             TrajectoryOpenOptions::default().with_limits(limits),
-        ) {
+        )
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        {
             let mut rewrite = OpenOptions::new().write(true).open(&path).unwrap();
             rewrite.write_all(&file.read).unwrap();
             drop(rewrite);
@@ -1286,8 +1330,9 @@ fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
     // The host saves the description of the three geometries and their
     // weights, and keeps following the file.
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut followed =
-        open_indexed_structure_set(&path, Arc::clone(&topology), growing.clone()).unwrap();
+    let mut followed = open_indexed_trajectory(&path, Arc::clone(&topology), growing.clone())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let saved = StructureSetDescription::of(&followed);
     assert_eq!(saved.geometry_count(), 3);
     let stored = native::write(&saved_weights(), NativeWriteOptions::default()).unwrap();
@@ -1304,7 +1349,9 @@ fn saved_weights_bind_to_a_grown_file_as_its_first_geometries() {
 
     // Opened again, the file has five geometries; the saved weights of three
     // do not cover them, and extended they do, bit for bit.
-    let reopened = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let reopened = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(reopened.len(), 5);
     let weights = native::read(stored.as_slice(), NativeReadOptions::default())
         .unwrap()
@@ -1495,7 +1542,9 @@ fn a_released_set_lets_its_folder_move_and_reads_from_the_new_place() {
     fs::create_dir_all(folder.join("data")).unwrap();
     let path = folder.join("data").join("md.xtc");
     fs::copy(&fixture, &path).unwrap();
-    let set = open_indexed_structure_set(&path, topology, Default::default()).unwrap();
+    let set = open_indexed_trajectory(&path, topology, Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let expected = read_every(&set);
     let copy = set.clone();
 
@@ -1539,7 +1588,9 @@ fn a_released_set_fails_its_reads_until_it_is_reopened() {
     let directory = Directory::new();
     let path = directory.0.join("md.xtc");
     fs::copy(&fixture, &path).unwrap();
-    let mut set = open_indexed_structure_set(&path, topology, Default::default()).unwrap();
+    let mut set = open_indexed_trajectory(&path, topology, Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let expected = read_every(&set);
     read_at_once(&set, 4);
     let offsets = set.storage().frame_index().frame_offsets().as_ptr();
@@ -1579,8 +1630,9 @@ fn a_reopen_at_other_bytes_is_refused_and_the_set_stays_released() {
     let topology = linear_carbon_topology(12);
     let directory = Directory::new();
     let path = chain_trr(&directory, &topology, 6);
-    let mut set =
-        open_indexed_structure_set(&path, Arc::clone(&topology), Default::default()).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let expected = read_every(&set);
     let other = directory.0.join("other.trr");
     write_structure_set(&other, &shifted(&chain(&topology, 6), 0.05), trr_options()).unwrap();
@@ -1631,7 +1683,9 @@ fn refresh_after_a_reopen_takes_the_frames_appended_at_the_new_place() {
     let head = time_ordered(Arc::clone(&topology), frames[..3].iter().cloned());
     write_structure_set(&path, &head, options.clone()).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let mut copy = set.clone();
     read_at_once(&set, 4);
 
@@ -1669,7 +1723,9 @@ fn a_release_and_a_reopen_through_a_clone_reach_every_clone() {
     let directory = Directory::new();
     let path = chain_trr(&directory, &topology, 6);
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let mut first = set.clone();
     let mut second = first.clone();
     // Each refresh opens a reader of its own, since clones share it.
@@ -1717,7 +1773,9 @@ fn a_reopen_or_refresh_refuses_a_file_without_the_frames_a_clone_indexed() {
     };
     write_structure_set(&path, &first(&all, 3), options.clone()).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let mut copy = set.clone();
     let (mut writer, _) = append_trajectory(
         &path,

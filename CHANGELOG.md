@@ -33,7 +33,22 @@ the main branch migrates by the table under "From the SampleSet API".
   `ChargeModelName` and the custom keys of `kekule-potentials` wrap it.
 - `Topology::expand_definition_values` expands per-definition values to every
   atom in dense order.
-
+- **Breaking:** `diagnostics` names no format's own terms.
+  `FormatError::format_detail::<T>()` returns the detail only one format
+  has, by its type: `mmcif::MmcifWriteErrorKind`, `pdb::PdbWriteErrorKind`,
+  or the new `native::NativeReadErrorKind`. `FormatErrorDetail` keeps the
+  details formats share and loses `MmcifWrite`, `PdbWrite` and the
+  `Native*` variants, which are `NativeReadErrorKind::{Magic, PreRelease,
+  Chunk, Version, Checksum, Kind, ExternalGeometries}` with the same
+  fields. Match `error.format_detail::<MmcifWriteErrorKind>()` where code
+  matched `error.detail()` against `FormatErrorDetail::MmcifWrite(kind)`.
+  `EntityKind`, `MmcifSharedCategory`, `MmcifWriteErrorKind`,
+  `PdbWriteErrorKind` and `NativeKind` keep their public paths and move
+  into their formats' implementation.
+- `kekule::formats::detect_structure_format(name, bytes)` names the
+  `StructureFormat` of a file or of pasted text (SMILES, Molfile, SDF,
+  mmCIF, PDB, XYZ, chemical component, native): from the extension, and
+  else from the content, so hosts need not sniff formats themselves.
 - `StructureProvenance::follow_edit` and `follow_append` give a residue that
   an edit adds its position in the sequence. A position of a
   `PolymerEntityInstance` that no source residue fills takes the residue of
@@ -239,8 +254,7 @@ the main branch migrates by the table under "From the SampleSet API".
   geometries from any set or a host's own reader (`StructureSetReadError`,
   whose `Reader` variant holds a reader's own failure, such as a
   `TrajectoryIoError`; `GeometryView::new` checks a host-lent geometry).
-- `traj::io::open_indexed_structure_set` (and `_from_index`) and
-  `IndexedFileTrajectoryReader::into_structure_set` give a set that decodes
+- `IndexedFileTrajectoryReader::into_structure_set` gives a set that decodes
   XYZ, DCD, TRR, or XTC geometries on demand, from many threads at once.
 - `StructureSet<IndexedFile>` is `Clone` and takes appended frames with
   `refresh`; for a growing file, `Weights` and `StructureSetDescription` gain
@@ -343,12 +357,12 @@ the main branch migrates by the table under "From the SampleSet API".
 - A native file is a header and tagged chunks, so the format grows without a
   new version: a reader skips unknown ancillary chunks, trailing fields, and
   property values and columns of unknown types, refuses an unknown critical
-  chunk as written by a newer Kekule (`FormatErrorDetail::NativeChunk`), and
+  chunk as written by a newer Kekule (`NativeReadErrorKind::Chunk`), and
   keeps an issue of an unknown kind, or one whose fields do not decode, as
   `StructureInterpretIssue::Unrecognized`, written back unchanged. A newer
-  version fails with `FormatErrorDetail::NativeVersion { found, oldest,
+  version fails with `NativeReadErrorKind::Version { found, oldest,
   newest }`, and the pre-release format with
-  `FormatErrorDetail::NativePreRelease`. Fixture files of every generation
+  `NativeReadErrorKind::PreRelease`. Fixture files of every generation
   are tested.
 - Native decoding validates untrusted input within `NativeReadOptions` and
   fails with a `FormatError` of `Format::Native`, never a panic. It restores
@@ -426,12 +440,11 @@ the main branch migrates by the table under "From the SampleSet API".
   molecule of a frame nearest a reference structure.
 - `IndexedFileTrajectoryReader::to_frame_index` exports a `TrajectoryFrameIndex`
   (with `times`, `steps`, `to_bytes`), a cache of the scan:
-  `open_indexed_trajectory_from_index` opens a file from the index's bytes
-  without scanning it, and scans it instead when the index is damaged, of
+  `open_indexed_trajectory` given the index's bytes by
+  `TrajectoryOpenOptions::with_frame_index` opens a file without scanning it, and scans it instead when the index is damaged, of
   another version, or of other content. The open report notes
   `TrajectoryOpenNote::IndexImported` or `IndexVerified`.
-- `open_indexed_trajectory_with` and `open_indexed_trajectory_from_index_with`
-  report and cancel the scan (`TrajectoryIoErrorKind::Cancelled`).
+- `open_indexed_trajectory_with` reports and cancels the scan (`TrajectoryIoErrorKind::Cancelled`).
 - `TrajectoryFileFingerprint` (`of_path`, `matches_path`, `same_content`,
   `is_prefix_of_path`, `Display`/`FromStr`) identifies a file, and
   `TrajectoryFrameIndex::prefix_fingerprint` its first frames. Its sampling
@@ -946,7 +959,25 @@ the main branch migrates by the table under "From the SampleSet API".
   `MinimizeOptions::with_scope` replaces `minimize_scoped` and its variants.
 - **Breaking:** `kekule_nagl::prepare_molecule` is removed; use
   `perception::prepare` with the NAGL policy.
-
+- **Breaking:** one opener per way of reading a trajectory file.
+  `open_indexed_trajectory` and `open_indexed_trajectory_with` take a cached
+  frame index from `TrajectoryOpenOptions::with_frame_index`, which
+  replaces `open_indexed_trajectory_from_index` and
+  `open_indexed_trajectory_from_index_with`; an index that does not fit the
+  file is still ignored. `open_indexed_structure_set` and
+  `open_indexed_structure_set_from_index` are gone: open the reader and take
+  `IndexedFileTrajectoryReader::into_structure_set()`.
+- **Breaking:** one structure-set route per macromolecular source.
+  `StructureSetInterpretOptions::with_conformations` reads each selected
+  coordinate model once per alternate-location policy, so
+  `interpret_structure_set` replaces `MmcifDocument::interpret_conformations`,
+  `MmcifBlock::interpret_conformations` and
+  `PdbDocument::interpret_conformations`. Their per-selection
+  `StructureInterpretOptions` become `AltLocPolicy` values; the other
+  options are the set's.
+- **Breaking:** `smiles::write` returns `(String, WriteReport)` and
+  `smiles::write_to` returns the `WriteReport`, as every other writer does.
+  The report is empty: SMILES writing fails rather than leave content out.
 - **Breaking:** `kekule-openff`'s `ForceField::label_molecule` succeeds when
   interactions match no rule and lists them in `MoleculeLabels::unassigned()`,
   beside the labels of all others. It failed as `Unparameterized` and gave no
@@ -2227,7 +2258,7 @@ its geometries. The `Model` items became `Structure` items as listed under Chang
 | `XyzSampleSetInterpretation`, `XyzSampleSetInterpretOptions` | `XyzStructureSetInterpretation`, `XyzStructureSetInterpretOptions` |
 | `sdf::sample_set` | `sdf::structure_set`, without a distribution |
 | `traj::io::read_sample_set`, `write_sample_set(_to)` | `read_structure_set`, `write_structure_set(_to)` |
-| `open_indexed_sample_set(_from_index)`, `into_sample_set` | `open_indexed_structure_set(_from_index)`, `into_structure_set` |
+| `open_indexed_sample_set(_from_index)`, `into_sample_set` | `open_indexed_trajectory(..)?.into_structure_set()`, a cached index by `TrajectoryOpenOptions::with_frame_index` |
 | `StructureField` | `GeometryField`, without `Weight`, `Energy`, `State`, `Temperature`, `StateProperties`, `Representative`, and `Membership` |
 | `sample_metadata`, `with_sample_metadata` | `geometry_metadata`, `with_geometry_metadata` |
 | `PdbWriteIssue`, `MmcifWriteIssue` (`UnrepresentableSample`, `EmptySampleSet`) | `PdbWriteErrorKind`, `MmcifWriteErrorKind` (`UnrepresentableGeometry`, `EmptyStructureSet`) |

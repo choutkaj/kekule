@@ -15,7 +15,7 @@ fuzz_target!(|data: &[u8]| {
             return;
         };
         for molecule in interpreted.molecules() {
-            if let Ok(output) = write(molecule, SmilesWriteOptions::ordinary()) {
+            if let Ok((output, _)) = write(molecule, SmilesWriteOptions::ordinary()) {
                 let document =
                     parse_str(&output, Default::default()).expect("writer output must parse");
                 document

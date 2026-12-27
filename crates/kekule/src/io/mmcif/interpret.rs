@@ -6,42 +6,12 @@ use crate::diagnostics::DiagnosticKind;
 use crate::diagnostics::FormatError;
 use crate::io::macromolecular::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
-    interpret_mmcif_conformations, interpret_mmcif_conformations_block,
     interpret_mmcif_structure_set, interpret_mmcif_structure_set_block, AltLocResidue,
     StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
     StructureSetInterpretation,
 };
 
 impl MmcifDocument {
-    /// Interprets caller-supplied selections as an unordered structure set, one
-    /// geometry per selection in the supplied order. Repeated selections
-    /// are retained. Exactly one atom-site
-    /// block is required; atom identities, chemistry and topology layout must
-    /// agree between selections. No combinations or statistical weights are inferred.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Self::interpret`] for each selection, with
-    /// [`FormatErrorDetail::Conformation`](crate::diagnostics::FormatErrorDetail::Conformation)
-    /// naming the failing one, and
-    /// [`Inconsistent`](DiagnosticKind::Inconsistent) errors whose
-    /// [`detail`](FormatError::detail) is
-    /// [`EmptyConformationSelection`](crate::diagnostics::FormatErrorDetail::EmptyConformationSelection)
-    /// for no selections,
-    /// [`NoCoordinateModels`](crate::diagnostics::FormatErrorDetail::NoCoordinateModels)
-    /// or
-    /// [`MultipleAtomSiteBlocks`](crate::diagnostics::FormatErrorDetail::MultipleAtomSiteBlocks)
-    /// without exactly one atom-site block, or, when selections disagree,
-    /// [`InconsistentAtomSet`](crate::diagnostics::FormatErrorDetail::InconsistentAtomSet),
-    /// [`InconsistentDenseAtomOrder`](crate::diagnostics::FormatErrorDetail::InconsistentDenseAtomOrder),
-    /// or [`InconsistentTopology`](crate::diagnostics::FormatErrorDetail::InconsistentTopology).
-    pub fn interpret_conformations(
-        &self,
-        selections: &[StructureInterpretOptions],
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_mmcif_conformations(self, selections)
-    }
-
     /// Interprets the exactly one structural block as one selected coordinate
     /// model under the model, alternate-location, and connectivity policy of
     /// `options`.
@@ -100,22 +70,6 @@ impl MmcifDocument {
 }
 
 impl MmcifBlock {
-    /// Interprets explicit selections from this block as a structure set, as
-    /// [`MmcifDocument::interpret_conformations`] does.
-    /// See [`MmcifDocument::interpret_conformations`] for compatibility
-    /// requirements.
-    ///
-    /// # Errors
-    ///
-    /// As [`MmcifDocument::interpret_conformations`], except that this block
-    /// is interpreted whatever the other blocks contain.
-    pub fn interpret_conformations(
-        &self,
-        selections: &[StructureInterpretOptions],
-    ) -> Result<StructureSetInterpretation, FormatError> {
-        interpret_mmcif_conformations_block(self, selections)
-    }
-
     /// Inventories alternate labels and stable residue identities without
     /// selecting coordinates or changing the source document. Identities can be
     /// used in [`crate::io::AltLocSelection`] overrides and residue groups.

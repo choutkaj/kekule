@@ -31,13 +31,8 @@ use crate::ccd::{
     structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, DictionaryCharges,
     ResidueTemplate, TemplateSources,
 };
-use crate::diagnostics::{
-    AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail,
-};
-use crate::diagnostics::{
-    Omissions, PdbWriteErrorKind, UnrepresentablePolicy, WriteOmission, WriteReport,
-    MAX_ATOM_SERIAL,
-};
+use crate::diagnostics::{AtomField, CellReason, DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::io::macromolecular::connectivity::inference::{
     adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
     template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
@@ -280,8 +275,7 @@ impl PdbWriteOptions {
 }
 
 fn fail(issue: PdbWriteErrorKind) -> FormatError {
-    FormatError::write(Format::Pdb, issue.kind(), issue.to_string())
-        .with_detail(FormatErrorDetail::PdbWrite(issue))
+    FormatError::write(Format::Pdb, issue.kind(), issue.to_string()).with_format_detail(issue)
 }
 
 /// One PDB entry to write: a structure or a structure set, and the
@@ -2648,6 +2642,11 @@ fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValu
     }
     Ok(rows)
 }
+
+mod error;
+
+pub use error::PdbWriteErrorKind;
+use error::MAX_ATOM_SERIAL;
 
 #[cfg(test)]
 mod tests;

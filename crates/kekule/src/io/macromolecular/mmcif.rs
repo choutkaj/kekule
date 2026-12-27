@@ -21,7 +21,7 @@ use super::connections::{
 use super::connectivity::{load_templates, ConnectivityCatalog};
 use super::crystal::{asymmetric_unit_operations, block_crystal, stated_copy, CopyNames};
 use super::sequences::read_polymer_entities;
-use super::structure_set::{interpret_conformations, interpret_models, no_coordinate_models};
+use super::structure_set::{interpret_models, no_coordinate_models};
 use super::types::{
     structure_set_error, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
     ConnectivityOptions, StructureInterpretIssue, StructureInterpretOptions,
@@ -97,24 +97,6 @@ pub(crate) fn interpret_mmcif_structure_set_block(
             options.connectivity(),
             options.cancellation(),
         )
-    })
-}
-
-/// Explicit caller-selected alternate conformations, never automatic altloc
-/// enumeration.
-pub(crate) fn interpret_mmcif_conformations(
-    document: &MmcifDocument,
-    selections: &[StructureInterpretOptions],
-) -> Result<StructureSetInterpretation, FormatError> {
-    interpret_mmcif_conformations_block(atom_site_block(document)?, selections)
-}
-
-pub(crate) fn interpret_mmcif_conformations_block(
-    block: &MmcifBlock,
-    selections: &[StructureInterpretOptions],
-) -> Result<StructureSetInterpretation, FormatError> {
-    interpret_conformations(selections, |options| {
-        interpret_mmcif_block(block, options.clone())
     })
 }
 

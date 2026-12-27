@@ -10,9 +10,10 @@
 //! which reads back in a time order. Every operation takes its options,
 //! which set the codec and field policies; the defaults detect the format.
 //! Use [`open_trajectory`] for sequential processing with
-//! a reusable frame buffer, [`open_indexed_trajectory`] for verified random access,
-//! [`open_indexed_structure_set`] for a structure set that reads each geometry from
-//! the file when asked ([`IndexedFile`]), [`create_trajectory_writer`] for atomic path-backed writing, or
+//! a reusable frame buffer, and [`open_indexed_trajectory`] for verified random
+//! access, from a cached frame index when the options hold one; its reader
+//! becomes a structure set that reads each geometry from the file when asked
+//! ([`IndexedFile`]). Use [`create_trajectory_writer`] for atomic path-backed writing, or
 //! [`create_trajectory_stream_writer`] and [`write_structure_set_to`] for writing
 //! into a host's stream, so that the host places the file. Each operation
 //! takes a topology directly or from its structure set. Path readers expose opening
@@ -84,8 +85,8 @@
 //! [`Run`](crate::parallel::Run) that follows and cancels it. Its offsets
 //! export as a [`TrajectoryFrameIndex`] bound to a
 //! [`TrajectoryFileFingerprint`] of the bytes it covers, and
-//! [`open_indexed_trajectory_from_index`] reopens the file from it without
-//! scanning those bytes again. Such a reader still verifies every frame it
+//! [`TrajectoryOpenOptions::with_frame_index`] reopens the file from it
+//! without scanning those bytes again. Such a reader still verifies every frame it
 //! decodes and checks that each random read ends where the index places the
 //! next frame. The index is a cache: one that does not fit the file is
 //! ignored, and the file is scanned. The fingerprint is frozen, so a host
@@ -196,9 +197,8 @@ pub use detect::{
     TrajectoryFormatHint,
 };
 pub use file_reader::{
-    open_indexed_trajectory, open_indexed_trajectory_from_index,
-    open_indexed_trajectory_from_index_with, open_indexed_trajectory_with, open_trajectory,
-    read_structure_set, IndexedFileTrajectoryReader, SequentialFileTrajectoryReader,
+    open_indexed_trajectory, open_indexed_trajectory_with, open_trajectory, read_structure_set,
+    IndexedFileTrajectoryReader, SequentialFileTrajectoryReader,
 };
 pub use file_writer::{
     create_trajectory_stream_writer, create_trajectory_writer, write_structure_set,
@@ -207,9 +207,7 @@ pub use file_writer::{
 };
 pub use frame_index::{TrajectoryFileFingerprint, TrajectoryFrameIndex};
 pub use frame_state::FrameTimingPolicy;
-pub use indexed_file::{
-    open_indexed_structure_set, open_indexed_structure_set_from_index, IndexedFile,
-};
+pub use indexed_file::IndexedFile;
 pub use limits::TrajectoryIoLimits;
 pub use metadata::{
     CoordinateEncoding, FieldAvailability, FileTrajectoryMetadata, RandomAccessCapability,

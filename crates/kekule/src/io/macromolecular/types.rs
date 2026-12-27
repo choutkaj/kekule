@@ -8,11 +8,12 @@ use super::altloc::{AltLocDecision, AltLocPolicy, ResidueAlternativeReason, Sour
 use super::assemblies::Assembly;
 use super::crystal::{CrystalIssue, SymmetryLink};
 use super::sequences::PolymerEntity;
+use super::EntityKind;
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::crystal::Crystal;
 use crate::diagnostics::{
-    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, EntityKind,
-    Format, FormatError, FormatErrorDetail, Signed, SourceLocation,
+    counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
+    FormatError, FormatErrorDetail, Signed, SourceLocation,
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
@@ -354,22 +355,6 @@ impl Default for StructureInterpretOptions {
             connectivity: ConnectivityOptions::default(),
             cancellation: None,
         }
-    }
-}
-
-impl EntityKind {
-    pub(super) fn from_mmcif(value: &str) -> Self {
-        match value.to_ascii_lowercase().as_str() {
-            "polymer" => Self::Polymer,
-            "branched" => Self::Branched,
-            "non-polymer" => Self::NonPolymer,
-            "water" => Self::Water,
-            _ => Self::Other(value.to_owned()),
-        }
-    }
-
-    pub(super) fn is_macro(&self) -> bool {
-        matches!(self, Self::Polymer | Self::Branched)
     }
 }
 
@@ -3169,8 +3154,10 @@ pub(in crate::io) fn structure_set_error(
 }
 
 /// Converts deposited coordinate models to geometries, applying `altloc_policy`
-/// within each model. Alternate locations never generate additional geometries or
-/// statistical weights. A single coordinate model yields a single geometry.
+/// within each model, or one geometry per selected model and
+/// [conformation](Self::conformations). Alternate locations never generate
+/// geometries the caller did not select, nor statistical weights. A single
+/// coordinate model without conformations yields a single geometry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureSetInterpretOptions {
     entity_metadata: EntityMetadataPolicy,
@@ -3178,6 +3165,7 @@ pub struct StructureSetInterpretOptions {
     altloc_policy: AltLocPolicy,
     connectivity: ConnectivityOptions,
     model_ids: Option<Vec<String>>,
+    conformations: Option<Vec<AltLocPolicy>>,
     cancellation: Option<Cancellation>,
 }
 
@@ -3254,6 +3242,37 @@ impl StructureSetInterpretOptions {
         Ok(self)
     }
 
+    /// Explicit alternate-location selections, each one geometry of every
+    /// selected coordinate model, in place of [`Self::altloc_policy`].
+    /// `None` by default: each model is one geometry. Geometries follow the
+    /// models' order, and a model's conformations their order here;
+    /// repeated selections are kept. Atom identities, chemistry and
+    /// topology layout must agree between all geometries, so a residue whose
+    /// alternatives are different components cannot be read so.
+    ///
+    /// A failing geometry's error names its zero-based conformation with
+    /// [`FormatErrorDetail::Conformation`](crate::diagnostics::FormatErrorDetail::Conformation)
+    /// instead of its model.
+    pub fn conformations(&self) -> Option<&[AltLocPolicy]> {
+        self.conformations.as_deref()
+    }
+
+    /// Sets [`Self::conformations`].
+    ///
+    /// # Errors
+    ///
+    /// An interpretation [`FormatError`] with [`FormatErrorDetail::EmptyConformationSelection`](crate::diagnostics::FormatErrorDetail::EmptyConformationSelection) for `Some` of an empty list.
+    pub fn with_conformations(
+        mut self,
+        conformations: Option<Vec<AltLocPolicy>>,
+    ) -> Result<Self, FormatError> {
+        if conformations.as_ref().is_some_and(Vec::is_empty) {
+            return Err(super::structure_set::empty_conformation_selection());
+        }
+        self.conformations = conformations;
+        Ok(self)
+    }
+
     /// The cancellation interpretation polls, if any; `None` by default.
     ///
     /// Interpretation polls it between its stages and periodically inside
@@ -3281,6 +3300,7 @@ impl Default for StructureSetInterpretOptions {
             altloc_policy: AltLocPolicy::HighestOccupancy,
             connectivity: ConnectivityOptions::default(),
             model_ids: None,
+            conformations: None,
             cancellation: None,
         }
     }

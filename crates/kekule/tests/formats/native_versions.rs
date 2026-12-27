@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kekule::clustering::Clustering;
-use kekule::diagnostics::{DiagnosticKind, FormatErrorDetail};
+use kekule::diagnostics::DiagnosticKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{
     Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
@@ -689,8 +689,8 @@ fn hand_built_files_read_as_stated() {
     let error = read(&with_unknown_chunks(*b"Xtra")).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::NativeChunk { tag: *b"Xtra" })
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Chunk { tag: *b"Xtra" })
     );
     assert_eq!(
         error.to_string(),
@@ -698,7 +698,10 @@ fn hand_built_files_read_as_stated() {
          a newer Kekule. Update Kekule to read it."
     );
     let error = read(&pre_release()).unwrap_err();
-    assert_eq!(error.detail(), Some(&FormatErrorDetail::NativePreRelease));
+    assert_eq!(
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::PreRelease)
+    );
     assert_eq!(
         error.to_string(),
         "Cannot parse the native input at byte 8. The input is in an early pre-release Kekule \

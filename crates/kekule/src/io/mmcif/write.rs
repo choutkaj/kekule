@@ -1,11 +1,9 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
-use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail};
+use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Countable, LengthMismatch};
-use crate::diagnostics::{
-    EntityKind, MmcifWriteErrorKind, Omissions, UnrepresentablePolicy, WriteOmission, WriteReport,
-    MAX_COORDINATE_PRECISION,
-};
+use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
+use crate::io::macromolecular::EntityKind;
 use crate::io::macromolecular::{
     SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
     StructureSetInterpretation,
@@ -23,6 +21,10 @@ use std::sync::Arc;
 
 mod emit;
 mod entities;
+mod error;
+
+use error::MAX_COORDINATE_PRECISION;
+pub use error::{MmcifSharedCategory, MmcifWriteErrorKind};
 mod implied;
 mod prepare;
 use emit::{render_model_to, write_atom_rows, write_block_end, write_block_start};
@@ -282,8 +284,7 @@ fn validate_block_name(name: &str) -> Result<(), FormatError> {
 
 /// The write error carrying `issue` as its detail.
 pub(super) fn fail(issue: MmcifWriteErrorKind) -> FormatError {
-    FormatError::write(Format::Mmcif, issue.kind(), issue.to_string())
-        .with_detail(FormatErrorDetail::MmcifWrite(issue))
+    FormatError::write(Format::Mmcif, issue.kind(), issue.to_string()).with_format_detail(issue)
 }
 
 /// The source structure is internally inconsistent or incomplete.

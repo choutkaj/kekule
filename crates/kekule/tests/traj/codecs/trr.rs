@@ -16,10 +16,9 @@ use kekule::traj::io::trr::{
 };
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::io::{
-    open_indexed_structure_set, open_indexed_trajectory, open_indexed_trajectory_from_index,
-    open_indexed_trajectory_with, open_trajectory, CoordinateEncoding, ScalarPrecision,
-    TrajectoryFormatHint, TrajectoryIoLimits, TrajectoryOpenNote, TrajectoryOpenOptions,
-    ZeroBoxPolicy,
+    open_indexed_trajectory, open_indexed_trajectory_with, open_trajectory, CoordinateEncoding,
+    IndexedFileTrajectoryReader, ScalarPrecision, TrajectoryFormatHint, TrajectoryIoLimits,
+    TrajectoryOpenNote, TrajectoryOpenOptions, ZeroBoxPolicy,
 };
 use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
@@ -1349,8 +1348,13 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
         .unwrap()
         .to_frame_index()
         .to_bytes();
-    let reopen =
-        |options| open_indexed_trajectory_from_index(&path, Arc::clone(&topology), &index, options);
+    let reopen = |options: TrajectoryOpenOptions| {
+        open_indexed_trajectory(
+            &path,
+            Arc::clone(&topology),
+            options.with_frame_index(index.as_slice()),
+        )
+    };
     // The reopened reader notes the skipped frame and reads the frame after it.
     let reopened = reopen(limited(3)).map(|mut reader| {
         let noted = reader
@@ -1402,7 +1406,9 @@ fn a_shared_trr_structure_set_refreshes_with_the_frames_its_index_skipped() {
     let options = skipping_options()
         .with_growing(true)
         .with_limits(TrajectoryIoLimits::default().with_max_frames(2));
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), options).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), options)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let shared = set.clone();
     bytes.extend(raw_frame(10, None, true, true));
     fs::write(&path, &bytes).unwrap();

@@ -20,7 +20,8 @@ use crate::cif::structure_error;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::types::{poll, poll_every};
-use crate::diagnostics::{Cancellation, DiagnosticKind, EntityKind, FormatError};
+use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::io::macromolecular::EntityKind;
 use crate::molecule::{BondOrder, Element};
 
 use super::super::{PdbAtom, PdbAtomKind, PdbConect, PdbDocument, PdbPartner};
@@ -34,7 +35,7 @@ use super::connections::{
 use super::connectivity::{load_templates, within_bonding_distance, ConnectivityCatalog};
 use super::crystal::{asymmetric_unit_operations, document_crystal, stated_copy, CopyNames};
 use super::sequences::sequence_entities;
-use super::structure_set::{interpret_conformations, interpret_models};
+use super::structure_set::interpret_models;
 use super::types::{
     CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, NumberField,
     StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
@@ -84,17 +85,6 @@ pub(crate) fn interpret_pdb_structure_set(
             options.connectivity(),
             options.cancellation(),
         )
-    })
-}
-
-/// Explicit caller-selected alternate conformations, never automatic altloc
-/// enumeration.
-pub(crate) fn interpret_pdb_conformations(
-    document: &PdbDocument,
-    selections: &[StructureInterpretOptions],
-) -> Result<StructureSetInterpretation, FormatError> {
-    interpret_conformations(selections, |options| {
-        interpret_pdb(document, options.clone())
     })
 }
 

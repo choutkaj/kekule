@@ -43,10 +43,10 @@ pub(crate) fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
 pub(crate) fn mmcif_issue<T>(
     result: Result<T, crate::diagnostics::FormatError>,
 ) -> Option<crate::mmcif::MmcifWriteErrorKind> {
-    match error_detail(result)? {
-        crate::diagnostics::FormatErrorDetail::MmcifWrite(issue) => Some(issue),
-        _ => None,
-    }
+    result
+        .err()?
+        .format_detail::<crate::mmcif::MmcifWriteErrorKind>()
+        .cloned()
 }
 
 /// The 0-based byte offset of a SMILES or SMARTS failure within its record.
@@ -123,6 +123,7 @@ pub(crate) fn perceive(molecule: &mut Molecule) -> Result<(), Box<dyn std::error
 
 pub(crate) fn canonical_smiles_round_trip(molecule: &Molecule) -> (String, Molecule) {
     let written = smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("canonical SMILES should write: {error}"));
     let mut reparsed = read_smiles(&written)
         .unwrap_or_else(|error| panic!("canonical output should parse: {written}: {error}"));

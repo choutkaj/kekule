@@ -93,11 +93,15 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
     let topology = builder.build().unwrap();
 
     assert_eq!(
-        smiles::write(&water, SmilesWriteOptions::default()).unwrap(),
+        smiles::write(&water, SmilesWriteOptions::default())
+            .map(|(text, _)| text)
+            .unwrap(),
         "O"
     );
     assert_eq!(
-        smiles::write(&topology, SmilesWriteOptions::default()).unwrap(),
+        smiles::write(&topology, SmilesWriteOptions::default())
+            .map(|(text, _)| text)
+            .unwrap(),
         "O.O.[Na+]"
     );
 
@@ -107,14 +111,18 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
             &chiral,
             SmilesWriteOptions::default().with_mode(SmilesWriteMode::Isomeric)
         )
+        .map(|(text, _)| text)
         .unwrap(),
-        smiles::write(&chiral, smiles::SmilesWriteOptions::isomeric()).unwrap()
+        smiles::write(&chiral, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap()
     );
     assert_eq!(
         smiles::write(
             &molecule("OCC"),
             SmilesWriteOptions::default().with_mode(SmilesWriteMode::Canonical)
         )
+        .map(|(text, _)| text)
         .unwrap(),
         "CCO"
     );
@@ -124,12 +132,13 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
 fn smiles_write_to_emits_each_record_as_one_line() {
     let mut output = Vec::new();
     for source in ["OCC", "[Na+].[Cl-]"] {
-        smiles::write_to(
+        let report = smiles::write_to(
             &mut output,
             &smiles::to_topology(source).unwrap(),
             SmilesWriteOptions::canonical(),
         )
         .unwrap();
+        assert!(report.is_empty());
     }
     assert_eq!(String::from_utf8(output).unwrap(), "CCO\n[Cl-].[Na+]\n");
 }
@@ -190,8 +199,11 @@ fn molfile_3d_wedges_read_right_as_a_drawing() {
         let (y, z) = (y * ax.cos() - z * ax.sin(), y * ax.sin() + z * ax.cos());
         [x * ay.cos() + z * ay.sin(), y, -x * ay.sin() + z * ay.cos()]
     };
-    let canonical =
-        |topology: &Topology| smiles::write(topology, SmilesWriteOptions::canonical()).unwrap();
+    let canonical = |topology: &Topology| {
+        smiles::write(topology, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
+    };
     let read = |text: &str| {
         molfile::parse_str(text, Default::default())
             .unwrap()
@@ -518,8 +530,11 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
         [-1.0, -0.5, 1.5],
     ];
     let raised_drawing = structure("C[C@H](N)O", &layout);
-    let canonical =
-        |topology: &Topology| smiles::write(topology, SmilesWriteOptions::canonical()).unwrap();
+    let canonical = |topology: &Topology| {
+        smiles::write(topology, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
+    };
     assert_eq!(canonical(raised_drawing.topology()), "C[C@H](N)O");
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let text = molfile::write(
@@ -1690,9 +1705,9 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
         .with_block_name("two words")
         .unwrap_err();
     assert_eq!(
-        invalid.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::InvalidBlockName("two words".to_owned())
+        invalid.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::InvalidBlockName(
+            "two words".to_owned()
         ))
     );
 
@@ -1715,10 +1730,8 @@ fn mmcif_blocks_take_their_own_names_and_read_back_under_them() {
         let error = mmcif::write_to(&mut sink, blocks, MmcifWriteOptions::default()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
         assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::DuplicateBlockName(clash.to_owned())
-            ))
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(&MmcifWriteErrorKind::DuplicateBlockName(clash.to_owned()))
         );
         assert!(sink.is_empty());
     }
@@ -2273,13 +2286,9 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     .map(|(text, _)| text)
     .unwrap_err();
     assert_eq!(
-        structure_error.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
-                Countable::Provenance,
-                1,
-                0
-            ))
+        structure_error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::ProvenanceCountMismatch(
+            LengthMismatch::new(Countable::Provenance, 1, 0)
         ))
     );
     assert_eq!(
@@ -2295,13 +2304,9 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     .map(|(text, _)| text)
     .unwrap_err();
     assert_eq!(
-        set_error.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
-                Countable::Provenance,
-                2,
-                0
-            ))
+        set_error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::ProvenanceCountMismatch(
+            LengthMismatch::new(Countable::Provenance, 2, 0)
         ))
     );
     assert_eq!(
@@ -2321,10 +2326,10 @@ fn described(error: FormatError) -> (DiagnosticKind, Option<FormatErrorDetail>, 
 
 /// The mmCIF writer issue of a failed write.
 fn mmcif_issue<T>(result: Result<T, FormatError>) -> Option<MmcifWriteErrorKind> {
-    match result.err()?.detail()? {
-        FormatErrorDetail::MmcifWrite(issue) => Some(issue.clone()),
-        _ => None,
-    }
+    result
+        .err()?
+        .format_detail::<MmcifWriteErrorKind>()
+        .cloned()
 }
 
 struct FailingWriter;
@@ -2427,7 +2432,9 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
     }
 
     let named = smiles::SmilesSource::molecule(&ethanol).with_name("ethanol 1");
-    let line = smiles::write(named, SmilesWriteOptions::default()).unwrap();
+    let line = smiles::write(named, SmilesWriteOptions::default())
+        .map(|(text, _)| text)
+        .unwrap();
     assert_eq!(line, "CCO ethanol 1");
     let document = smiles::parse_str(&line, Default::default()).unwrap();
     assert_eq!(document.name(), Some("ethanol 1"));
@@ -2437,6 +2444,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
             smiles::SmilesSource::topology(&topology).with_name("solution"),
             SmilesWriteOptions::default()
         )
+        .map(|(text, _)| text)
         .unwrap(),
         "CCO.O solution"
     );
@@ -2447,6 +2455,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
                     smiles::SmilesSource::molecule(&ethanol).with_name(name),
                     SmilesWriteOptions::default()
                 )
+                .map(|(text, _)| text)
                 .unwrap_err()
             ),
             (
@@ -2747,10 +2756,8 @@ fn structure_sets_write_their_order_or_fail_on_it() {
                 let error = outcome.unwrap_err();
                 assert_eq!(error.kind(), DiagnosticKind::Unsupported);
                 assert_eq!(
-                    error.detail(),
-                    Some(&FormatErrorDetail::PdbWrite(
-                        pdb::PdbWriteErrorKind::UnrepresentableGeometry { geometry: 1, field }
-                    ))
+                    error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+                    Some(&pdb::PdbWriteErrorKind::UnrepresentableGeometry { geometry: 1, field })
                 );
                 assert_eq!(
                     error.to_string(),
@@ -2928,10 +2935,8 @@ fn structure_sets_report_or_refuse_the_order_pdb_and_mmcif_lose() {
             format!("Cannot write the mmCIF output. {}", lost("mmCIF"))
         );
         assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::MmcifWrite(
-                MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field }
-            )),
+            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+            Some(&MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field }),
             "{error}"
         );
 
@@ -3033,13 +3038,11 @@ fn mmcif_geometries_share_the_first_geometry_s_entities() {
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::MmcifWrite(
-            MmcifWriteErrorKind::IncompatibleGeometry {
-                geometry: 2,
-                category: kekule::mmcif::MmcifSharedCategory::Entities,
-            }
-        ))
+        error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
+        Some(&MmcifWriteErrorKind::IncompatibleGeometry {
+            geometry: 2,
+            category: kekule::mmcif::MmcifSharedCategory::Entities,
+        })
     );
     assert_eq!(
         error.to_string(),
@@ -3705,13 +3708,11 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .unwrap();
     let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
     assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::PdbWrite(
-            pdb::PdbWriteErrorKind::UnrepresentableGeometry {
-                geometry: 1,
-                field: GeometryField::SetProperties,
-            }
-        ))
+        error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
+        Some(&pdb::PdbWriteErrorKind::UnrepresentableGeometry {
+            geometry: 1,
+            field: GeometryField::SetProperties,
+        })
     );
     assert_eq!(
         error.to_string(),
@@ -3794,7 +3795,9 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             SmilesWriteOptions::isomeric(),
             SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write(&original, options).unwrap();
+            let written = smiles::write(&original, options)
+                .map(|(text, _)| text)
+                .unwrap();
             let mut restored = smiles::to_molecules(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"))
                 .pop()

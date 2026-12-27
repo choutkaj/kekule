@@ -55,7 +55,7 @@ pub trait TrajectoryReader {
 ///
 /// It reads a codec's frames through one cursor. Geometries read by index
 /// from any thread go through a structure set over the file
-/// ([`open_indexed_structure_set`](crate::traj::io::open_indexed_structure_set))
+/// ([`IndexedFileTrajectoryReader::into_structure_set`](crate::traj::io::IndexedFileTrajectoryReader::into_structure_set))
 /// and [`StructureSetRead`](crate::structure::StructureSetRead).
 ///
 /// Implementations may build an index eagerly; callers should inspect

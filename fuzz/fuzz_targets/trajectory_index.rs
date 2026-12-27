@@ -10,8 +10,8 @@ use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Geometry, OrderPlace};
 use kekule::topology::{Topology, TopologyBuilder};
 use kekule::traj::io::{
-    open_indexed_trajectory, open_indexed_trajectory_from_index, TrajectoryFileFingerprint,
-    TrajectoryFrameIndex, TrajectoryIoLimits,
+    open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
+    TrajectoryOpenOptions,
 };
 use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 use libfuzzer_sys::fuzz_target;
@@ -188,11 +188,10 @@ fuzz_target!(|data: &[u8]| {
     let checksum = fnv1a(&forged);
     forged.extend_from_slice(&checksum.to_le_bytes());
     TrajectoryFrameIndex::from_bytes(&forged, &limits).expect("forged index decodes");
-    let Ok(mut reader) = open_indexed_trajectory_from_index(
+    let Ok(mut reader) = open_indexed_trajectory(
         &case.path,
         Arc::clone(&case.topology),
-        &forged,
-        Default::default(),
+        TrajectoryOpenOptions::default().with_frame_index(forged),
     ) else {
         return;
     };

@@ -5,7 +5,9 @@ use kekule::{molfile, smiles};
 
 fn canonical(mut molecule: Molecule) -> String {
     molecule.perceive().unwrap();
-    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
+    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 fn smiles_molecule(source: &str) -> Molecule {
