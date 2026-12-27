@@ -1209,6 +1209,54 @@ fn xyz_trajectories_read_the_atom_lines_the_structure_parser_reads() {
 }
 
 #[test]
+fn xyz_trajectories_reject_the_frames_the_structure_parser_rejects() {
+    use kekule::diagnostics::DiagnosticKind::{InvalidValue, Syntax};
+    use TrajectoryIoErrorKind::{InvalidFrame, TruncatedRecord};
+    let strict = || TrajectoryOpenOptions::from(XyzReadOptions::default());
+    for (text, parse, stream) in [
+        ("two\nfirst\nC 0 0 0\nCl 1 0 0\n", Syntax, InvalidFrame),
+        ("0\nfirst\n", InvalidValue, InvalidFrame),
+        ("2\n", Syntax, TruncatedRecord),
+        ("2\nfirst\nC 0 0 0\n", Syntax, TruncatedRecord),
+        ("2\nfirst\nC 0 0\nCl 1 0 0\n", Syntax, InvalidFrame),
+        (
+            "2\nfirst\nC 0 zero 0\nCl 1 0 0\n",
+            InvalidValue,
+            InvalidFrame,
+        ),
+        (
+            "2\nfirst\nC 0 0 inf\nCl 1 0 0\n",
+            InvalidValue,
+            InvalidFrame,
+        ),
+        ("2\nfirst\nC 0 0 0\nCl 1 0 0\n\nC\n", Syntax, InvalidFrame),
+    ] {
+        let error = kekule::xyz::parse_str(text, XyzParseOptions::default()).unwrap_err();
+        assert_eq!(error.kind(), parse, "{text:?}");
+        let topology = build_topology(&["C", "Cl"], &[(0, 1)]);
+        let mut reader = XyzReader::new(
+            Cursor::new(text.as_bytes()),
+            Arc::clone(&topology),
+            strict(),
+        )
+        .unwrap();
+        let mut buffer = reader.frame_buffer();
+        let error = loop {
+            match reader.read_next(&mut buffer) {
+                Ok(true) => {}
+                Ok(false) => panic!("{text:?} reads"),
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(codec_kind(&error), Some(stream), "{text:?}");
+        let error = IndexedXyzReader::new(Cursor::new(text.as_bytes()), topology, strict())
+            .err()
+            .unwrap();
+        assert_eq!(codec_kind(&error), Some(stream), "{text:?}");
+    }
+}
+
+#[test]
 fn xyz_open_reports_count_the_frames_with_extra_columns() {
     let path = temporary_path(Some("xyz"));
     std::fs::write(

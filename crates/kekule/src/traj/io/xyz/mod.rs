@@ -55,7 +55,7 @@
 //! ```
 
 use crate::diagnostics::{LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport};
-use crate::io::xyz::atom_line::{element_of_token, parse_atom_line, AtomLineError};
+use crate::io::xyz::atom_line::element_of_token;
 use crate::traj::trajectory::reason::Reason;
 use crate::traj::FrameView;
 use std::fmt;

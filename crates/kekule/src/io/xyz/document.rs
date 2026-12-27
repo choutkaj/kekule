@@ -21,7 +21,10 @@ use crate::io::lines::read_line;
 use crate::math::Point3;
 use crate::molecule::Element;
 
-use super::atom_line::{parse_atom_line, AtomLineError};
+use super::atom_line::AtomLine;
+use super::frame::{
+    read_frame, AtomLineFault, FrameError, FrameLine, FrameLines, FrameSink, LineRole,
+};
 use super::interpret::{interpret_xyz, interpret_xyz_structure_set};
 use super::{
     XyzInterpretOptions, XyzInterpretation, XyzStructureSetInterpretOptions,
@@ -307,10 +310,12 @@ pub(crate) fn parse_xyz_str(
                 .flat_map(|chunk| chunk.strip_suffix('\r').unwrap_or(chunk).split('\r'))
         })
         .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, line)| (index + 1, line));
-    let mut lines = TextLines(lines, std::marker::PhantomData);
+        .flatten();
+    let mut lines = TextLines {
+        lines,
+        number: 0,
+        text: std::marker::PhantomData,
+    };
     let mut frames = Vec::new();
     let mut atom_records = 0usize;
     while let Some(frame) = next_frame(&mut lines, &options, &mut atom_records)? {
@@ -369,17 +374,32 @@ impl<R: Read> Iterator for XyzFrames<R> {
 
 impl<R: Read> std::iter::FusedIterator for XyzFrames<R> {}
 
-/// The lines of an XYZ input, numbered from 1, without their terminators.
-trait Lines {
-    fn next_line(&mut self) -> Result<Option<(usize, &str)>, FormatError>;
+/// The lines of an XYZ input, numbered from 1.
+trait NumberedLines: FrameLines<Error = FormatError> {
+    /// The number of the last line read, 0 before the first.
+    fn number(&self) -> usize;
 }
 
 /// The lines of an input held whole.
-struct TextLines<'a, I>(I, std::marker::PhantomData<&'a str>);
+struct TextLines<'a, I> {
+    lines: I,
+    number: usize,
+    text: std::marker::PhantomData<&'a str>,
+}
 
-impl<'a, I: Iterator<Item = (usize, &'a str)>> Lines for TextLines<'a, I> {
-    fn next_line(&mut self) -> Result<Option<(usize, &str)>, FormatError> {
-        Ok(self.0.next())
+impl<'a, I: Iterator<Item = &'a str>> FrameLines for TextLines<'a, I> {
+    type Error = FormatError;
+
+    fn next_line(&mut self, _role: LineRole) -> Result<Option<&str>, FormatError> {
+        let line = self.lines.next();
+        self.number += usize::from(line.is_some());
+        Ok(line)
+    }
+}
+
+impl<'a, I: Iterator<Item = &'a str>> NumberedLines for TextLines<'a, I> {
+    fn number(&self) -> usize {
+        self.number
     }
 }
 
@@ -392,8 +412,10 @@ struct ReadLines<R> {
     max_bytes: usize,
 }
 
-impl<R: Read> Lines for ReadLines<R> {
-    fn next_line(&mut self) -> Result<Option<(usize, &str)>, FormatError> {
+impl<R: Read> FrameLines for ReadLines<R> {
+    type Error = FormatError;
+
+    fn next_line(&mut self, _role: LineRole) -> Result<Option<&str>, FormatError> {
         // A line is read no further than the bytes left and one more, which
         // tells that the input exceeds them, so an endless line ends too.
         let room = self.max_bytes.saturating_sub(self.reader.consumed);
@@ -421,7 +443,13 @@ impl<R: Read> Lines for ReadLines<R> {
             )
             .with_source(error)
         })?;
-        Ok(Some((self.number, text)))
+        Ok(Some(text))
+    }
+}
+
+impl<R: Read> NumberedLines for ReadLines<R> {
+    fn number(&self) -> usize {
+        self.number
     }
 }
 
@@ -465,102 +493,125 @@ fn input_limit(line: usize, max_bytes: usize, observed: usize) -> FormatError {
 /// The next frame of `lines`, `atom_records` counting the atom lines of the
 /// frames before; `None` after the last.
 fn next_frame(
-    lines: &mut impl Lines,
+    lines: &mut impl NumberedLines,
     options: &XyzParseOptions,
     atom_records: &mut usize,
 ) -> Result<Option<XyzFrame>, FormatError> {
-    let (count_line, blank, count) = match lines.next_line()? {
-        None => return Ok(None),
-        Some((line, text)) => (line, text.trim().is_empty(), text.trim().parse::<usize>()),
+    let mut frame = DocumentFrame {
+        first_line: lines.number() + 1,
+        options,
+        atom_records,
+        comment: String::new(),
+        atoms: Vec::new(),
     };
-    if blank {
-        // Blank lines may only trail the last frame.
-        while let Some((line, text)) = lines.next_line()? {
-            if !text.trim().is_empty() {
-                return Err(xyz_parse_error(
-                    DiagnosticKind::Syntax,
-                    line,
-                    "Content follows a blank line after the last frame.",
-                ));
-            }
-        }
+    if !read_frame(lines, &mut frame)? {
         return Ok(None);
     }
-    let count = count.map_err(|_| {
-        xyz_parse_error(
-            DiagnosticKind::Syntax,
-            count_line,
-            "The atom count line does not hold one whole number.",
-        )
-    })?;
-    if count == 0 {
-        return Err(xyz_parse_error(
-            DiagnosticKind::InvalidValue,
-            count_line,
-            "The frame has zero atoms.",
-        ));
-    }
-    let total = atom_records.saturating_add(count);
-    if total > options.max_atom_records {
-        let limit = LimitExceeded::new(Resource::Atoms, options.max_atom_records, total);
-        return Err(xyz_parse_error(
-            DiagnosticKind::Limit,
-            count_line,
-            format!("The input exceeds its {}.", limit.describe()),
-        )
-        .exceeding(limit));
-    }
-    *atom_records = total;
-    let Some((_, comment)) = lines.next_line()? else {
-        return Err(xyz_parse_error(
-            DiagnosticKind::Syntax,
-            count_line,
-            "The frame ends before its comment line.",
-        ));
-    };
-    let comment = comment.to_owned();
-    let mut atoms = Vec::with_capacity(count);
-    for atom_index in 0..count {
-        let Some((line, text)) = lines.next_line()? else {
-            return Err(xyz_parse_error(
-                DiagnosticKind::Syntax,
-                count_line,
-                format!(
-                    "The frame declares {} but ends after {atom_index}.",
-                    crate::diagnostics::counted(count, "atom", "atoms")
-                ),
-            ));
-        };
-        atoms.push(parse_atom(line, text)?);
-    }
     Ok(Some(XyzFrame {
-        comment,
-        atoms,
-        line: count_line,
+        comment: frame.comment,
+        atoms: frame.atoms,
+        line: frame.first_line,
         parsed: true,
     }))
 }
 
-fn parse_atom(line: usize, text: &str) -> Result<XyzAtom, FormatError> {
-    let atom = parse_atom_line(text).map_err(|error| match error {
-        AtomLineError::MissingField => xyz_parse_error(
-            DiagnosticKind::Syntax,
-            line,
-            "The atom line lacks an element or one of three coordinates.",
-        ),
-        AtomLineError::NotNumber(value) | AtomLineError::NotFinite(value) => xyz_parse_error(
-            DiagnosticKind::InvalidValue,
-            line,
-            format!("The coordinate {value:?} is not a finite number."),
-        ),
-    })?;
-    Ok(XyzAtom {
-        element: atom.element.to_owned(),
-        position: atom.position,
-        extra: atom.extra.map(str::to_owned),
-        line,
-        parsed: true,
-    })
+/// A frame being parsed into an [`XyzFrame`].
+struct DocumentFrame<'a> {
+    /// The line number of the frame's atom-count line.
+    first_line: usize,
+    options: &'a XyzParseOptions,
+    atom_records: &'a mut usize,
+    comment: String,
+    atoms: Vec<XyzAtom>,
+}
+
+impl FrameSink for DocumentFrame<'_> {
+    type Error = FormatError;
+
+    fn reject(&mut self, error: FrameError) -> FormatError {
+        let at = |line: usize| self.first_line + line;
+        match error {
+            FrameError::CountLine => xyz_parse_error(
+                DiagnosticKind::Syntax,
+                self.first_line,
+                "The atom count line does not hold one whole number.",
+            ),
+            FrameError::ZeroAtoms => xyz_parse_error(
+                DiagnosticKind::InvalidValue,
+                self.first_line,
+                "The frame has zero atoms.",
+            ),
+            FrameError::NoComment => xyz_parse_error(
+                DiagnosticKind::Syntax,
+                self.first_line,
+                "The frame ends before its comment line.",
+            ),
+            FrameError::EndsBeforeAtom { declared, read } => xyz_parse_error(
+                DiagnosticKind::Syntax,
+                self.first_line,
+                format!(
+                    "The frame declares {} but ends after {read}.",
+                    crate::diagnostics::counted(declared, "atom", "atoms")
+                ),
+            ),
+            FrameError::AtomLine { line, error, .. } => match error {
+                AtomLineFault::MissingField => xyz_parse_error(
+                    DiagnosticKind::Syntax,
+                    at(line),
+                    "The atom line lacks an element or one of three coordinates.",
+                ),
+                AtomLineFault::NotNumber(value) | AtomLineFault::NotFinite(value) => {
+                    xyz_parse_error(
+                        DiagnosticKind::InvalidValue,
+                        at(line),
+                        format!("The coordinate {value:?} is not a finite number."),
+                    )
+                }
+            },
+            FrameError::ContentAfterBlank { line } => xyz_parse_error(
+                DiagnosticKind::Syntax,
+                at(line),
+                "Content follows a blank line after the last frame.",
+            ),
+        }
+    }
+
+    fn count(&mut self, count: usize) -> Result<(), FormatError> {
+        let total = self.atom_records.saturating_add(count);
+        if total > self.options.max_atom_records {
+            let limit = LimitExceeded::new(Resource::Atoms, self.options.max_atom_records, total);
+            return Err(xyz_parse_error(
+                DiagnosticKind::Limit,
+                self.first_line,
+                format!("The input exceeds its {}.", limit.describe()),
+            )
+            .exceeding(limit));
+        }
+        *self.atom_records = total;
+        self.atoms = Vec::with_capacity(count);
+        Ok(())
+    }
+
+    fn comment(&mut self, comment: &str) -> Result<(), FormatError> {
+        comment.clone_into(&mut self.comment);
+        Ok(())
+    }
+
+    fn atom(
+        &mut self,
+        line: FrameLine,
+        _atom: usize,
+        parsed: AtomLine<'_>,
+    ) -> Result<(), FormatError> {
+        self.atoms.push(XyzAtom {
+            element: parsed.element.to_owned(),
+            position: parsed.position,
+            extra: parsed.extra.map(str::to_owned),
+            line: self.first_line + line,
+            parsed: true,
+        });
+        Ok(())
+    }
 }
 
 #[cfg(test)]
