@@ -1,31 +1,31 @@
 //! A structure set over an indexed trajectory file: [`IndexedFile`].
 
-use crate::diagnostics::{Countable, IndexOutOfRange};
+use std::any::Any;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{
-    geometry_storage, Geometry, GeometryIndex, GeometryStorage, GeometryView, Order, StructureSet,
-    StructureSetRead, StructureSetReadError, TimeAxis,
+    FileGeometries, Geometry, Order, Storage, StructureSet, StructureSetReadError, TimeAxis,
 };
-use crate::topology::Topology;
 use crate::traj::{
     SeekableTrajectoryReader, TrajectoryIoError, TrajectoryIoOperation, TrajectoryReader,
 };
 
 use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFrameIndex};
 
-/// The storage of a [`StructureSet`] read from an indexed trajectory file: the
-/// open file, its frame index, and a pool of readers.
+/// The file of a [`StructureSet`] read from an indexed trajectory file: the
+/// open file, its frame index, and a pool of readers, reached through
+/// [`StructureSet::indexed_file`].
 ///
-/// The set holds no geometry in memory. [`StructureSetRead::read`] decodes
+/// The set holds no geometry in memory.
+/// [`StructureSetRead::read`](crate::structure::StructureSetRead::read) decodes
 /// frame `i` once into the arrays of the returned [`Geometry`], allocated on
 /// the reading thread: positions, cell, velocities, forces, and properties.
 /// XTC decodes coordinates to single precision first, and a DCD with fixed
 /// atoms fills each frame's array with the fixed atoms before its free ones.
-/// [`StructureSetRead::peek`] lends none.
+/// [`StructureSetRead::peek`](crate::structure::StructureSetRead::peek) lends
+/// none.
 ///
 /// Reads from several threads run at once: each takes a reader of the pool,
 /// or forks one when all are busy, so the pool grows to the most reads that
@@ -79,11 +79,12 @@ use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFr
 /// let set = open_indexed_trajectory("Kinase/data/run.xtc", topology, Default::default())?
 ///     .into_structure_set();
 /// let copy = set.clone();
-/// set.storage().release();
+/// let file = set.indexed_file().expect("the set reads a file");
+/// file.release();
 /// std::fs::rename("Kinase", "Kinase 2")?;
-/// copy.storage().reopen("Kinase 2/data/run.xtc")?;
+/// copy.indexed_file().expect("the copy reads the file").reopen("Kinase 2/data/run.xtc")?;
 /// let geometry = set.read(0)?;
-/// assert_eq!(set.storage().path(), copy.storage().path());
+/// assert_eq!(file.path(), copy.indexed_file().unwrap().path());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -215,13 +216,27 @@ impl IndexedFile {
     }
 }
 
-impl geometry_storage::Storage for IndexedFile {
+impl FileGeometries for IndexedFile {
     fn geometry_count(&self) -> usize {
         self.reader.frame_count().unwrap_or(0)
     }
-}
 
-impl GeometryStorage for IndexedFile {}
+    fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
+        Self::read(self, index).map_err(|source| StructureSetReadError::reader(index, source))
+    }
+
+    fn clone_box(&self) -> Box<dyn FileGeometries> {
+        Box::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
 
 impl IndexedFileTrajectoryReader {
     /// A [`StructureSet`] over the reader's indexed frames, without opening
@@ -245,14 +260,14 @@ impl IndexedFileTrajectoryReader {
     /// let geometry = set.read(0)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn into_structure_set(self) -> StructureSet<IndexedFile> {
+    pub fn into_structure_set(self) -> StructureSet {
         let topology = self.shared_topology();
         let order = time_order(&self.to_frame_index());
         let storage = IndexedFile {
             reader: Arc::new(self),
             idle: Mutex::new(Vec::new()),
         };
-        StructureSet::from_storage(topology, storage, Some(order))
+        StructureSet::from_storage(topology, Storage::File(Box::new(storage)), Some(order))
     }
 }
 
@@ -263,10 +278,20 @@ fn time_order(index: &TrajectoryFrameIndex) -> Order {
     ))
 }
 
-impl StructureSet<IndexedFile> {
+impl StructureSet {
+    /// The indexed trajectory file the set reads its geometries from, or
+    /// `None` for a set in memory.
+    pub fn indexed_file(&self) -> Option<&IndexedFile> {
+        match self.storage() {
+            Storage::File(file) => file.as_any().downcast_ref(),
+            Storage::Memory(_) => None,
+        }
+    }
+
     /// Indexes the frames appended to the file since the set was opened or
     /// last refreshed, as [`IndexedFileTrajectoryReader::refresh`] does, and
-    /// takes them as new geometries; returns how many there are.
+    /// takes them as new geometries; returns how many there are. A set in
+    /// memory has no file, so it gains none.
     ///
     /// The new geometries extend the time order with their times and steps,
     /// and the columns with missing cells.
@@ -306,7 +331,12 @@ impl StructureSet<IndexedFile> {
     /// [`TrajectoryIoErrorKind::Released`]: crate::traj::TrajectoryIoErrorKind::Released
     pub fn refresh(&mut self) -> Result<usize, TrajectoryIoError> {
         let previous = self.len();
-        let storage = self.storage_mut();
+        let Some(storage) = (match self.storage_mut() {
+            Storage::File(file) => file.as_any_mut().downcast_mut::<IndexedFile>(),
+            Storage::Memory(_) => None,
+        }) else {
+            return Ok(0);
+        };
         if Arc::get_mut(&mut storage.reader).is_none() {
             // A clone shares the reader, so this set refreshes one of its own.
             let slot = Arc::clone(storage.reader.slot());
@@ -336,47 +366,5 @@ impl StructureSet<IndexedFile> {
         let order = time_order(&reader.to_frame_index());
         self.grown(Some(order));
         Ok(count - previous)
-    }
-}
-
-impl StructureSetRead for StructureSet<IndexedFile> {
-    fn topology(&self) -> &Arc<Topology> {
-        self.topology_handle()
-    }
-
-    fn len(&self) -> usize {
-        StructureSet::len(self)
-    }
-
-    fn order(&self) -> Option<&Order> {
-        StructureSet::order(self)
-    }
-
-    fn properties(&self) -> Option<&OwnerProperties> {
-        Some(StructureSet::properties(self))
-    }
-
-    fn columns(&self) -> Option<&PropertyTable<GeometryIndex>> {
-        Some(StructureSet::columns(self))
-    }
-
-    fn periods(&self) -> &[(PropertyKey, Period)] {
-        StructureSet::periods(self)
-    }
-
-    fn peek(&self, _index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
-        None
-    }
-
-    fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
-        let len = StructureSet::len(self);
-        if index >= len {
-            return Err(StructureSetReadError::IndexOutOfRange(
-                IndexOutOfRange::new(Countable::Geometry, index, len),
-            ));
-        }
-        self.storage()
-            .read(index)
-            .map_err(|source| StructureSetReadError::reader(index, source))
     }
 }

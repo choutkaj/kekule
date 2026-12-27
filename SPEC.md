@@ -596,7 +596,7 @@ cells as owner values again. Selecting, loading through a reader, an atom
 subset, and a `Processed` reader keep each geometry's row; a removed geometry
 takes its row; a geometry added later, pushed or appended to a growing file,
 has missing cells unless it brings values. A geometry read from a file
-(`StructureSet<IndexedFile>`) keeps its codec's per-frame values, such as a
+(a set over an `IndexedFile`) keeps its codec's per-frame values, such as a
 TRR frame's lambda, as its own; they are no columns until `from_reader` moves
 them. `columns_mut` edits them without changing the
 row count, `row` reads one geometry's cells, and `column_values` reads a real or integer column, or the order's
@@ -647,12 +647,15 @@ the `SetRequirement` an operation lacks; a geometry's own edits fail with
 holds one coordinate, so a multi-dimensional scan uses `Order::Step` with the
 coordinate values as set columns.
 
-Where the geometries live is a type parameter. `StructureSet`
-(`StructureSet<InMemory>`) holds them and lends them by reference, so its
-accessors cannot fail. `StructureSet<IndexedFile>` holds none: it reads geometry
-`i` from an indexed trajectory file as an owned `Geometry`, and a read can
-fail. Both share the topology, properties, order, columns, and the operations on them;
-only a set in memory edits geometries or its order. A set of either storage
+Where the geometries live is not part of the type: `StructureSet` keeps them
+in memory, or reads them from a file behind a private storage, so no
+signature names a storage. A set in memory lends them by reference, so its
+accessors cannot fail. A set over an indexed trajectory file holds none: it
+reads geometry `i` as an owned `Geometry`, a read can fail, and
+`StructureSet::indexed_file` reaches the file. Both share the topology,
+properties, order, columns, and the operations on them. Only a set in memory
+lends or edits geometries: `get`, `get_mut`, and `iter` lend none of a file's
+set, and its edits fail with `SetRequirement::InMemory`. Every set
 reads through the object-safe `StructureSetRead` trait, which is open to hosts.
 Everything in Kekule that reads many geometries takes a `&dyn StructureSetRead`.
 A read fails with `StructureSetReadError`; a reader's own failure, such as a
@@ -726,7 +729,7 @@ omitting it, and the writer reports what it left out. A codec never invents
 frame state, except times and steps numbered under an explicit timing policy,
 which it reports.
 
-`StructureSet<IndexedFile>` decodes geometry `i` from frame `i` on every read,
+A set over an `IndexedFile` decodes geometry `i` from frame `i` on every read,
 from any number of threads at once, and reads whatever bytes the file holds at
 the indexed offsets; `refresh` takes appended frames and fails without change
 when the indexed bytes changed. A clone shares the set's reader and index and

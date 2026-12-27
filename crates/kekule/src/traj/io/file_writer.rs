@@ -738,7 +738,8 @@ pub fn write_structure_set_to<W: Write + Seek + ?Sized>(
     Ok(report)
 }
 
-/// Fails for structure set state no trajectory format stores: set
+/// Fails for a set over a file, which lends no geometry, and for structure
+/// set state no trajectory format stores: set
 /// properties, column periods, and a step or coordinate
 /// order. A `format` that stores no cells fails for a row with cells when
 /// its properties policy fails, so that no frame is written first; TRR's
@@ -748,6 +749,9 @@ fn check_structure_set(
     format: TrajectoryFormat,
     options: &TrajectoryWriteOptions,
 ) -> Result<(), TrajectoryIoError> {
+    if !set.is_in_memory() {
+        return Err(TrajectoryIoError::new(TrajectoryIoErrorKind::NotInMemory));
+    }
     let properties = match format {
         TrajectoryFormat::Xyz => Some(options.xyz_options().properties()),
         TrajectoryFormat::Dcd => Some(options.dcd_options().properties()),

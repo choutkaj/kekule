@@ -1,52 +1,63 @@
-//! Where a [`super::StructureSet`] keeps its geometries: [`InMemory`], or a file.
+//! Where a [`super::StructureSet`] keeps its geometries: in memory, or in a
+//! file that a higher module reads.
 
+use std::any::Any;
 use std::fmt;
 
-use super::Geometry;
+use super::{Geometry, StructureSetReadError};
 
-pub(crate) mod sealed {
-    /// Restricts [`super::GeometryStorage`] to Kekule's storages.
-    pub trait Storage {
-        /// The number of geometries stored.
-        fn geometry_count(&self) -> usize;
+/// The geometries of a set.
+pub(crate) enum Storage {
+    /// Held in memory, lent by reference; reading them cannot fail.
+    Memory(Vec<Geometry>),
+    /// Read on demand from a file, such as an indexed trajectory
+    /// ([`IndexedFile`](crate::traj::io::IndexedFile)).
+    File(Box<dyn FileGeometries>),
+}
+
+impl Storage {
+    /// The number of geometries stored.
+    pub(crate) fn geometry_count(&self) -> usize {
+        match self {
+            Self::Memory(geometries) => geometries.len(),
+            Self::File(file) => file.geometry_count(),
+        }
     }
 }
 
-/// Where a [`StructureSet`](super::StructureSet) keeps its geometries, its type
-/// parameter: [`InMemory`], the default, or an indexed trajectory file
-/// ([`IndexedFile`](crate::traj::io::IndexedFile)).
-///
-/// Every storage shares the topology, the set properties, the order, and
-/// the operations on them. Only an in-memory set lends
-/// its geometries by reference; any set is read through
-/// [`StructureSetRead`](super::StructureSetRead). The trait is sealed.
-pub trait GeometryStorage: sealed::Storage + fmt::Debug + Send + Sync {}
-
-/// Geometries held in memory, the default storage of a
-/// [`StructureSet`](super::StructureSet): they are lent by reference, and reading
-/// them cannot fail.
-#[derive(Debug, Clone, Default)]
-pub struct InMemory {
-    pub(super) geometries: Vec<Geometry>,
-}
-
-impl InMemory {
-    pub(super) const fn new(geometries: Vec<Geometry>) -> Self {
-        Self { geometries }
-    }
-
-    /// The geometries for editing past the set's checks, so that tests can
-    /// encode a set no public edit makes.
-    #[cfg(test)]
-    pub(crate) fn geometries_unchecked(&mut self) -> &mut [Geometry] {
-        &mut self.geometries
+impl Clone for Storage {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Memory(geometries) => Self::Memory(geometries.clone()),
+            Self::File(file) => Self::File(file.clone_box()),
+        }
     }
 }
 
-impl sealed::Storage for InMemory {
-    fn geometry_count(&self) -> usize {
-        self.geometries.len()
+impl fmt::Debug for Storage {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Memory(geometries) => formatter.debug_tuple("Memory").field(geometries).finish(),
+            Self::File(file) => formatter.debug_tuple("File").field(file).finish(),
+        }
     }
 }
 
-impl GeometryStorage for InMemory {}
+/// Geometries that a set reads from a file. `structure` depends on no codec,
+/// so the trajectory module that opens the file implements it.
+pub(crate) trait FileGeometries: fmt::Debug + Send + Sync + Any {
+    /// The number of geometries in the file's index.
+    fn geometry_count(&self) -> usize;
+
+    /// Reads geometry `index`, which is below [`Self::geometry_count`].
+    fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError>;
+
+    /// A clone that shares the file and reads nothing.
+    fn clone_box(&self) -> Box<dyn FileGeometries>;
+
+    /// The implementor, for its own module to reach.
+    fn as_any(&self) -> &dyn Any;
+
+    /// The implementor, mutably, for its own module to reach.
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}

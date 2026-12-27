@@ -9,8 +9,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, PointGrid};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
 use crate::structure::{
-    AsStructureView, GeometryStorage, MergeMismatch, ObservationError, StructureSet,
-    StructureSetRead,
+    AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
 use crate::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology, TopologyAtomIndex};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
@@ -774,10 +773,7 @@ impl GroupContactOccupancyResult {
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S>
-where
-    Self: StructureSetRead,
-{
+impl StructureSet {
     /// Cartesian contact occupancies, as defined by
     /// [`ContactOccupancyAccumulator`], over the geometries
     /// [`StructureSet::rmsf`] observes, with the same weights. Without

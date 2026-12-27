@@ -79,8 +79,17 @@ fn a_clone_of_a_set_over_a_file_reads_nothing() {
     assert_eq!(copy.len(), 3);
     assert_eq!(copy.order(), opened.order());
     assert_eq!(
-        copy.storage().frame_index().frame_offsets().as_ptr(),
-        opened.storage().frame_index().frame_offsets().as_ptr()
+        copy.indexed_file()
+            .unwrap()
+            .frame_index()
+            .frame_offsets()
+            .as_ptr(),
+        opened
+            .indexed_file()
+            .unwrap()
+            .frame_index()
+            .frame_offsets()
+            .as_ptr()
     );
     assert_eq!(copy.read(2).unwrap(), opened.read(2).unwrap());
     assert!(reads() > before);
@@ -144,7 +153,7 @@ fn a_release_waits_for_the_reads_running() {
         };
         paused.recv_timeout(Duration::from_secs(60)).unwrap();
         let releasing = scope.spawn(|| {
-            opened.storage().release();
+            opened.indexed_file().unwrap().release();
             resumed.load(Ordering::SeqCst)
         });
         // The release has time to return, if it does not wait.

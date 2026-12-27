@@ -618,6 +618,11 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
             duplicate.clone(),
         )));
     }
+    if blocks.iter().any(
+        |block| matches!(block.content, BlockContent::StructureSet(set) if !set.is_in_memory()),
+    ) {
+        return Err(fail(MmcifWriteErrorKind::GeometriesNotInMemory));
+    }
     for (block, block_name) in blocks.into_iter().zip(names) {
         let block_options = MmcifWriteOptions {
             block_name,

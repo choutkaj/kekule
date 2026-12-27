@@ -5,7 +5,7 @@ use crate::alignment::{
 };
 use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
-use crate::structure::{GeometryStorage, StructureSet, StructureSetRead};
+use crate::structure::{StructureSet, StructureSetRead};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::driver::{undirected, Clustered, FittedAtoms};
@@ -555,10 +555,7 @@ fn weighted_medoids(
         .collect()
 }
 
-impl<S: GeometryStorage> StructureSet<S>
-where
-    StructureSet<S>: StructureSetRead,
-{
+impl StructureSet {
     /// Fitted RMSD between every pair of members, after a
     /// [`fit`](crate::alignment::fit) over `atoms` with the weights and
     /// periodic policy of `options`: the geometries with a log weight in
@@ -696,7 +693,7 @@ where
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S> {
+impl StructureSet {
     /// Hierarchical clustering of the members, on `distances` indexed by
     /// member position ([`Self::pairwise_fitted_rmsd`] with the same
     /// weights), cut into flat clusters, each represented by its weighted

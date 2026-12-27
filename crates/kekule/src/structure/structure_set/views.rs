@@ -358,7 +358,7 @@ impl<'a> GeometryIter<'a> {
     pub(crate) fn new(set: &'a StructureSet) -> Self {
         Self {
             set,
-            indices: 0..set.len(),
+            indices: 0..if set.is_in_memory() { set.len() } else { 0 },
         }
     }
 }

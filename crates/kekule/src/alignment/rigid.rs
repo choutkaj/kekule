@@ -7,7 +7,7 @@ use crate::diagnostics::{
 use std::fmt;
 
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
-use crate::structure::{GeometryError, StructureSetReadError, StructureView};
+use crate::structure::{GeometryError, SetRequirement, StructureSetReadError, StructureView};
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex, TopologyPerceptionError};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
@@ -660,6 +660,10 @@ pub enum AlignmentError {
     Transform(GeometryError),
     /// A geometry cannot be read; see the source.
     Read(StructureSetReadError),
+    /// The structure set lacks what the operation needs: superposing a set
+    /// edits its geometries, so they must be in memory
+    /// ([`SetRequirement::InMemory`]).
+    Missing(SetRequirement),
     /// The measurement was cancelled.
     Cancelled(Cancelled),
 }
@@ -762,6 +766,7 @@ impl fmt::Display for AlignmentError {
             Self::Item { index, .. } => write!(formatter, "Cannot align structure {index}."),
             Self::Transform(_) => formatter.write_str("Cannot apply the fitted transform."),
             Self::Read(error) => fmt::Display::fmt(error, formatter),
+            Self::Missing(requirement) => write!(formatter, "The structure set {requirement}."),
             Self::Cancelled(error) => fmt::Display::fmt(error, formatter),
         }
     }
@@ -785,6 +790,7 @@ impl std::error::Error for AlignmentError {
             Self::Item { source, .. } => Some(source.as_ref()),
             Self::Transform(error) => Some(error),
             Self::Read(error) => std::error::Error::source(error),
+            Self::Missing(_) => None,
             _ => None,
         }
     }

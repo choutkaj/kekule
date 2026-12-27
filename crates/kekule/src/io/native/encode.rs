@@ -53,6 +53,17 @@ pub(crate) fn write_native_to<'a>(
     options: NativeWriteOptions,
 ) -> Result {
     let source = source.into();
+    if let NativeContent::StructureSet(set) | NativeContent::SourcedStructureSet(set, _) =
+        &source.content
+    {
+        if !set.is_in_memory() {
+            return Err(FormatError::write(
+                Format::Native,
+                DiagnosticKind::Unsupported,
+                "The structure set needs its geometries in memory.",
+            ));
+        }
+    }
     let provenance = match source.content {
         NativeContent::SourcedStructureSet(set, provenance) => Some((set.len(), provenance)),
         _ => None,

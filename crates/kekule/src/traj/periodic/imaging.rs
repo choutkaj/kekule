@@ -7,7 +7,7 @@ use std::fmt;
 use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::structure::{
     AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, OrderPlace, Positions,
-    StructureSet, StructureSetError,
+    SetRequirement, StructureSet, StructureSetError,
 };
 use crate::topology::{AtomSelection, InstanceBondId, TopologyAtomIndex};
 use crate::traj::FrameView;
@@ -156,6 +156,7 @@ impl std::error::Error for PeriodicError {
 /// [`PeriodicError::Position`] or [`PeriodicError::Publication`] when the
 /// result cannot be stored. On error the set is unchanged.
 pub fn make_molecules_whole(trajectory: &mut StructureSet) -> Result<(), PeriodicError> {
+    require_in_memory(trajectory)?;
     let positions = whole_positions(trajectory, None)?;
     publish(trajectory, positions)
 }
@@ -183,6 +184,7 @@ pub fn image_molecules(
     trajectory: &mut StructureSet,
     anchors: &AtomSelection,
 ) -> Result<(), PeriodicError> {
+    require_in_memory(trajectory)?;
     let positions = whole_positions(trajectory, Some(anchors))?;
     publish(trajectory, positions)
 }
@@ -226,6 +228,7 @@ pub fn image_onto(
     trajectory: &mut StructureSet,
     reference: &(impl AsStructureView + ?Sized),
 ) -> Result<(), PeriodicError> {
+    require_in_memory(trajectory)?;
     let imager = MoleculeImager::new(trajectory.shared_topology());
     let reference = reference.as_structure_view();
     let positions = trajectory
@@ -265,6 +268,7 @@ pub fn image_onto(
 /// [`PeriodicError::Position`] or [`PeriodicError::Publication`] when the
 /// result cannot be stored. On error the set is unchanged.
 pub fn unwrap_trajectory(trajectory: &mut StructureSet) -> Result<(), PeriodicError> {
+    require_in_memory(trajectory)?;
     let mut unwrapper = TrajectoryUnwrapper::new(trajectory.shared_topology());
     let positions = trajectory
         .iter()
@@ -297,6 +301,16 @@ fn whole_positions(
             imager.frame_positions(index, item.as_structure_view(), anchors.as_deref())
         })
         .collect()
+}
+
+/// Imaging rewrites every geometry in place, so a set over a file fails
+/// before any is read, as its publication would.
+fn require_in_memory(trajectory: &StructureSet) -> Result<(), PeriodicError> {
+    if trajectory.is_in_memory() {
+        Ok(())
+    } else {
+        Err(PeriodicError::Publication(SetRequirement::InMemory.into()))
+    }
 }
 
 fn publish(trajectory: &mut StructureSet, positions: Vec<Positions>) -> Result<(), PeriodicError> {

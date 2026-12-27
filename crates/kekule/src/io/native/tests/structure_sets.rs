@@ -194,7 +194,9 @@ fn with_owner_values(
 ) -> StructureSet {
     let mut set = geometries(Order::Step(STEPS.to_vec()));
     let key = crate::properties::PropertyKey::new("replica").unwrap();
-    let stored = set.storage_mut().geometries_unchecked();
+    let crate::structure::Storage::Memory(stored) = set.storage_mut() else {
+        unreachable!("the set is in memory")
+    };
     for (geometry, value) in stored.iter_mut().zip([first, second]) {
         geometry
             .properties_mut()

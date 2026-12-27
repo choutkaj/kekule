@@ -28,10 +28,10 @@
 //!   as a bias energy, and [`ColumnRef`] names one to read as numbers.
 //!   [`GeometryView`] and [`SetGeometryMut`] read and edit the geometries, and
 //!   [`RowView`] reads one geometry's row; the set's
-//!   operations fail with a [`StructureSetError`]. Its storage ([`GeometryStorage`]) is a type
-//!   parameter: [`InMemory`] by default, or a file's
-//!   ([`crate::traj::io::IndexedFile`]), whose geometries are read on demand.
-//!   Sets of either storage, and a host's own readers, read through
+//!   operations fail with a [`StructureSetError`]. A set holds its geometries
+//!   in memory, or reads them on demand from a file
+//!   ([`crate::traj::io::IndexedFile`]). Every set, and a host's own readers,
+//!   read through
 //!   [`StructureSetRead`], which fails with [`StructureSetReadError`];
 //!   [`StructureSet::from_reader`] loads chosen geometries of any reader into
 //!   memory. File codecs and streaming live in [`crate::traj`]. A
@@ -167,10 +167,10 @@ pub use structure_editor::{
     StructureAppend, StructureAppendReport, StructureEditError, StructureEditor,
     StructureEditorProperties, StructureEditorPropertiesMut, StructureEditorTopologyMut,
 };
-pub(crate) use structure_set::{check_bound, sealed as geometry_storage, visit_geometry, Periods};
+pub(crate) use structure_set::{check_bound, visit_geometry, FileGeometries, Periods, Storage};
 pub use structure_set::{
-    ColumnRef, GeometryIndex, GeometryIter, GeometryStorage, GeometryView, InMemory, Order,
-    OrderPlace, RowView, SetColumnsMut, SetContext, SetGeometryMut, SetRequirement, StructureSet,
+    ColumnRef, GeometryIndex, GeometryIter, GeometryView, Order, OrderPlace, RowView,
+    SetColumnsMut, SetContext, SetGeometryMut, SetRequirement, StructureSet,
     StructureSetDescription, StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
 };
 pub(crate) use view::sealed::Sealed as StructureViewSealed;

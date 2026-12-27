@@ -6,7 +6,7 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::topology::Topology;
 
-use super::{GeometryIndex, GeometryStorage, Order, Periods, StructureSet, StructureSetError};
+use super::{GeometryIndex, Order, Periods, StructureSet, StructureSetError};
 
 /// A structure set without its geometries: the topology, set properties,
 /// order, columns, and column periods of a set whose
@@ -62,7 +62,7 @@ impl StructureSetDescription {
     /// The description of `set`, in memory or read from a file: its
     /// topology, set properties, order, columns, column periods, and number
     /// of geometries.
-    pub fn of<S: GeometryStorage>(set: &StructureSet<S>) -> Self {
+    pub fn of(set: &StructureSet) -> Self {
         Self {
             topology: set.shared_topology(),
             properties: set.properties().clone(),

@@ -415,6 +415,12 @@ pub(crate) fn write_xyz_to<'a>(
                     "The structure set has no geometries.",
                 ));
             }
+            if !set.is_in_memory() {
+                return Err(fail(
+                    DiagnosticKind::Unsupported,
+                    "The structure set needs its geometries in memory.",
+                ));
+            }
             // The set's properties and columns fail once for the whole set.
             // Omitted, the check of each geometry below records them.
             if let Some(&field) = set_fields(set).first() {

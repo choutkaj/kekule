@@ -17,14 +17,15 @@ use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::structure::{
     ColumnRef, Geometry, GeometryIndex, LogWeightError, ObservationError, Order, Positions,
-    StructureSet, StructureSetDescription, StructureSetRead, StructureSetReadError,
+    SetRequirement, StructureSet, StructureSetDescription, StructureSetError, StructureSetRead,
+    StructureSetReadError,
 };
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::dcd::{DcdEndian, DcdWriteOptions};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
     append_trajectory, open_indexed_trajectory, read_structure_set, write_structure_set,
-    IndexedFile, IndexedFileTrajectoryReader, KeepFrames, TrajectoryIoLimits,
+    write_structure_set_to, IndexedFileTrajectoryReader, KeepFrames, TrajectoryIoLimits,
     TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
@@ -160,6 +161,154 @@ fn assert_frame(set: &impl StructureSetRead, index: usize, geometry: &Geometry, 
 }
 
 #[test]
+fn a_set_over_a_file_lends_no_geometry_and_edits_none_in_place() {
+    let [(path, topology), ..] = fixtures();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
+    assert!(!set.is_in_memory());
+    assert!(set.len() >= 2);
+    assert!(set.get(0).is_none());
+    assert!(set.get_mut(0).is_none());
+    assert_eq!(set.iter().len(), 0);
+    let missing = StructureSetError::Missing(SetRequirement::InMemory);
+    let geometry = set.read(0).unwrap();
+    assert_eq!(set.push(geometry.clone(), None), Err(missing.clone()));
+    assert_eq!(set.replace(0, geometry), Err(missing.clone()));
+    assert_eq!(set.remove(0).unwrap_err(), missing);
+    assert_eq!(set.set_order(None), Err(missing.clone()));
+    assert_eq!(set.select([0]).unwrap_err(), missing);
+    assert_eq!(set.clear_velocities_and_forces(), Err(missing.clone()));
+    assert_eq!(
+        missing.to_string(),
+        "The structure set needs its geometries in memory."
+    );
+    let loaded = StructureSet::from_reader(&set, 0..set.len()).unwrap();
+    assert!(loaded.is_in_memory());
+    assert!(loaded.indexed_file().is_none());
+    assert_eq!(loaded.iter().len(), set.len());
+    assert_eq!(set.into_geometries().unwrap_err(), missing);
+}
+
+/// Every analysis of a set over a file reads its geometries and agrees with
+/// the set loaded into memory, and every in-place operation refuses it: none
+/// answers as if the set were empty.
+#[test]
+fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
+    // The water fixture is bent, so every fit is defined.
+    let [(path, topology), ..] = fixtures();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
+    let loaded = StructureSet::from_reader(&set, 0..set.len()).unwrap();
+    assert!(set.len() >= 2 && !set.is_in_memory());
+    let all = AtomSelection::all(Arc::clone(&topology));
+    let debug = |value: &dyn std::fmt::Debug| format!("{value:?}");
+    assert_eq!(
+        debug(&set.rmsf(&all, None).unwrap()),
+        debug(&loaded.rmsf(&all, None).unwrap())
+    );
+    let [first, second, ..] = topology.atom_ids() else {
+        panic!("the fixture has atoms");
+    };
+    let cutoff = Quantity::new(0.5, NANOMETER);
+    let contacts = |set: &StructureSet| {
+        debug(
+            &set.contact_occupancy([(*first, *second)], cutoff, None)
+                .unwrap(),
+        )
+    };
+    assert_eq!(contacts(&set), contacts(&loaded));
+    let groups = |set: &StructureSet| {
+        let mut head = AtomSelection::empty(Arc::clone(&topology));
+        head.insert(*first).unwrap();
+        let groups = [head.complement(), head];
+        debug(
+            &set.group_contact_occupancy(groups, [(0, 1)], cutoff, None)
+                .unwrap(),
+        )
+    };
+    assert_eq!(groups(&set), groups(&loaded));
+    let rmsd = |set: &StructureSet| set.rmsd(0, &all, Default::default()).unwrap();
+    assert_eq!(rmsd(&set), rmsd(&loaded));
+    assert_eq!(rmsd(&set).value().len(), set.len());
+    let aligned = |set: &StructureSet| set.aligned_rmsd(0, &all, &all, Default::default()).unwrap();
+    assert_eq!(aligned(&set), aligned(&loaded));
+    let distances = set
+        .pairwise_fitted_rmsd(&all, None, Default::default())
+        .unwrap();
+    assert_eq!(
+        debug(&distances),
+        debug(
+            &loaded
+                .pairwise_fitted_rmsd(&all, None, Default::default())
+                .unwrap()
+        )
+    );
+    let radius = |set: &StructureSet| {
+        let radius = Quantity::new(0.01, NANOMETER);
+        debug(
+            &set.cluster_by_radius(radius, &all, None, Default::default())
+                .unwrap(),
+        )
+    };
+    assert_eq!(radius(&set), radius(&loaded));
+    let hierarchical = |set: &StructureSet| {
+        let cut = kekule::clustering::Cut::Count(2);
+        let linkage = kekule::clustering::Linkage::Average;
+        debug(
+            &set.cluster_hierarchical(&distances, None, linkage, cut)
+                .unwrap(),
+        )
+    };
+    assert_eq!(hierarchical(&set), hierarchical(&loaded));
+    let medoids = |set: &StructureSet| debug(&set.cluster_k_medoids(&distances, None, 2).unwrap());
+    assert_eq!(medoids(&set), medoids(&loaded));
+    assert_eq!(set.columns().len(), loaded.columns().len());
+    assert_eq!(
+        set.column_values(&ColumnRef::Time).ok(),
+        loaded.column_values(&ColumnRef::Time).ok()
+    );
+
+    let missing = StructureSetError::Missing(SetRequirement::InMemory);
+    assert_eq!(set.select([0]).unwrap_err(), missing);
+    assert_eq!(set.subset(&all).unwrap_err(), missing);
+    assert_eq!(
+        set.superpose(0, &all, Default::default()).unwrap_err(),
+        kekule::alignment::AlignmentError::Missing(SetRequirement::InMemory)
+    );
+    assert_eq!(
+        kekule::traj::periodic::make_molecules_whole(&mut set).unwrap_err(),
+        kekule::traj::periodic::PeriodicError::Publication(missing)
+    );
+}
+
+#[test]
+fn writers_refuse_a_set_over_a_file_before_writing() {
+    let [(path, topology), ..] = fixtures();
+    let set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
+    let message = "The structure set needs its geometries in memory.";
+    let mut sink = Vec::new();
+    let errors = [
+        kekule::pdb::write_to(&mut sink, &set, Default::default()).map(drop),
+        kekule::mmcif::write_to(&mut sink, [&set], Default::default()).map(drop),
+        kekule::xyz::write_to(&mut sink, &set, Default::default()).map(drop),
+        kekule::native::write_to(&mut sink, &set, Default::default()),
+    ];
+    for (error, format) in errors.into_iter().zip(["PDB", "mmCIF", "XYZ", "native"]) {
+        let expected = format!("Cannot write the {format} output. {message}");
+        assert_eq!(error.unwrap_err().to_string(), expected);
+    }
+    let mut stream = std::io::Cursor::new(Vec::new());
+    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
+    let error = write_structure_set_to(&mut stream, &set, options).unwrap_err();
+    assert_eq!(error.to_string(), message);
+    assert!(sink.is_empty() && stream.into_inner().is_empty());
+}
+
+#[test]
 fn every_read_is_the_indexed_frame_of_every_format() {
     for (path, topology) in fixtures() {
         let frames = indexed_frames(&path, &topology);
@@ -169,11 +318,14 @@ fn every_read_is_the_indexed_frame_of_every_format() {
         assert_eq!(set.len(), frames.len(), "{path:?}");
         assert!(set.len() >= 2, "{path:?}");
         assert!(Arc::ptr_eq(&set.shared_topology(), &topology));
-        assert_eq!(set.storage().path(), path);
-        assert_eq!(set.storage().frame_index().frame_count(), frames.len());
+        assert_eq!(set.indexed_file().unwrap().path(), path);
         assert_eq!(
-            set.storage().fingerprint(),
-            set.storage().frame_index().fingerprint()
+            set.indexed_file().unwrap().frame_index().frame_count(),
+            frames.len()
+        );
+        assert_eq!(
+            set.indexed_file().unwrap().fingerprint(),
+            set.indexed_file().unwrap().frame_index().fingerprint()
         );
         // Out of order, and twice.
         for index in (0..set.len()).rev().chain(0..set.len()) {
@@ -189,7 +341,7 @@ fn every_read_is_the_indexed_frame_of_every_format() {
         );
 
         // Opened again from the kept index, the set reads the same geometries.
-        let index = set.storage().frame_index().to_bytes();
+        let index = set.indexed_file().unwrap().frame_index().to_bytes();
         let reopened = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
@@ -331,7 +483,10 @@ fn refresh_takes_appended_frames() {
     for (index, geometry) in before.iter().enumerate() {
         assert_eq!(&set.read(index).unwrap(), geometry);
     }
-    assert_eq!(set.storage().frame_index().frame_count(), frames.len());
+    assert_eq!(
+        set.indexed_file().unwrap().frame_index().frame_count(),
+        frames.len()
+    );
     assert_eq!(
         open_indexed_trajectory(&path, topology, Default::default())
             .map(IndexedFileTrajectoryReader::into_structure_set)
@@ -468,7 +623,7 @@ fn trr_options() -> TrajectoryWriteOptions {
 /// Reads every geometry of `set` on `threads` threads at once, each in its
 /// own order, so that some readers are opened for the reads.
 fn read_at_once(
-    set: &StructureSet<IndexedFile>,
+    set: &StructureSet,
     threads: usize,
 ) -> Vec<Vec<Result<Geometry, StructureSetReadError>>> {
     let barrier = std::sync::Barrier::new(threads);
@@ -503,7 +658,7 @@ fn a_failed_read_leaves_the_reader_reading() {
         .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
     // The last coordinates of frame 3 become NaN.
-    let end = set.storage().frame_index().frame_offsets()[4];
+    let end = set.indexed_file().unwrap().frame_index().frame_offsets()[4];
     let mut file = OpenOptions::new().write(true).open(&path).unwrap();
     file.seek(SeekFrom::Start(end - 8)).unwrap();
     file.write_all(&[0xff; 8]).unwrap();
@@ -542,7 +697,12 @@ fn a_truncated_file_fails_the_frames_it_lost_alike() {
     let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
         .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
-    let starts = set.storage().frame_index().frame_offsets().to_vec();
+    let starts = set
+        .indexed_file()
+        .unwrap()
+        .frame_index()
+        .frame_offsets()
+        .to_vec();
     let expected = (0..set.len())
         .map(|index| set.read(index).unwrap())
         .collect::<Vec<_>>();
@@ -794,7 +954,12 @@ fn a_frame_rewritten_in_place_reads_as_it_now_is() {
     read_at_once(&set, 4);
 
     // Frame 2 of the other file, at the same offsets.
-    let starts = set.storage().frame_index().frame_offsets().to_vec();
+    let starts = set
+        .indexed_file()
+        .unwrap()
+        .frame_index()
+        .frame_offsets()
+        .to_vec();
     let bytes = fs::read(&other).unwrap();
     let frame = &bytes[starts[2] as usize..starts[3] as usize];
     let mut file = OpenOptions::new().write(true).open(&path).unwrap();
@@ -1006,7 +1171,7 @@ fn a_set_from_an_open_reader_and_its_clone_read_without_opening_the_file() {
     assert_eq!(set.refresh().unwrap(), 3);
     assert_eq!(set.len(), 6);
     assert_eq!(copy.len(), 3);
-    assert_eq!(copy.storage().frame_index().frame_count(), 3);
+    assert_eq!(copy.indexed_file().unwrap().frame_index().frame_count(), 3);
 
     // Another file at the path: the clone reads the file it shares.
     let other = directory.0.join("other.xtc");
@@ -1067,13 +1232,13 @@ fn a_clone_and_its_set_grow_apart() {
     assert_eq!(copy.refresh().unwrap(), 2);
     assert_eq!(copy.len(), 4);
     assert_eq!(set.len(), 2);
-    assert_eq!(set.storage().frame_index().frame_count(), 2);
+    assert_eq!(set.indexed_file().unwrap().frame_index().frame_count(), 2);
 
     append(4, 6);
     assert_eq!(set.refresh().unwrap(), 4);
     assert_eq!(set.len(), 6);
     assert_eq!(copy.len(), 4);
-    assert_eq!(copy.storage().frame_index().frame_count(), 4);
+    assert_eq!(copy.indexed_file().unwrap().frame_index().frame_count(), 4);
 
     let frames = indexed_frames(&path, &topology);
     for (index, frame) in frames.iter().enumerate() {
@@ -1484,7 +1649,7 @@ fn read_every(set: &impl StructureSetRead) -> Vec<Geometry> {
 
 /// Checks that a read and a refresh of `set` fail because its file is
 /// released.
-fn assert_released(set: &mut StructureSet<IndexedFile>) {
+fn assert_released(set: &mut StructureSet) {
     let failed = set.read(1).unwrap_err();
     let (geometry, error) = trajectory_failure(&failed);
     assert_eq!(geometry, 1);
@@ -1522,16 +1687,19 @@ fn a_released_set_lets_its_folder_move_and_reads_from_the_new_place() {
     let background = thread::spawn(move || {
         ready.send(read_every(&analysis)).unwrap();
         wait.recv().unwrap();
-        (read_every(&analysis), analysis.storage().path())
+        (
+            read_every(&analysis),
+            analysis.indexed_file().unwrap().path(),
+        )
     });
     assert_eq!(read.recv().unwrap(), expected);
 
     let moved = directory.0.join("Kinase 2");
     assert!(fs::rename(&folder, &moved).is_err());
-    copy.storage().release();
+    copy.indexed_file().unwrap().release();
     fs::rename(&folder, &moved).unwrap();
     let new_path = moved.join("data").join("md.xtc");
-    set.storage().reopen(&new_path).unwrap();
+    set.indexed_file().unwrap().reopen(&new_path).unwrap();
     reopened.send(()).unwrap();
 
     let (background_reads, background_path) = background.join().unwrap();
@@ -1544,7 +1712,7 @@ fn a_released_set_lets_its_folder_move_and_reads_from_the_new_place() {
                 assert_eq!(read.unwrap(), expected[index], "geometry {index}");
             }
         }
-        assert_eq!(reader.storage().path(), new_path);
+        assert_eq!(reader.indexed_file().unwrap().path(), new_path);
     }
 }
 
@@ -1561,11 +1729,16 @@ fn a_released_set_fails_its_reads_until_it_is_reopened() {
         .unwrap();
     let expected = read_every(&set);
     read_at_once(&set, 4);
-    let offsets = set.storage().frame_index().frame_offsets().as_ptr();
-    let fingerprint = set.storage().fingerprint().clone();
+    let offsets = set
+        .indexed_file()
+        .unwrap()
+        .frame_index()
+        .frame_offsets()
+        .as_ptr();
+    let fingerprint = set.indexed_file().unwrap().fingerprint().clone();
 
-    set.storage().release();
-    set.storage().release();
+    set.indexed_file().unwrap().release();
+    set.indexed_file().unwrap().release();
     assert_released(&mut set);
     assert_eq!(set.len(), expected.len());
     for reads in read_at_once(&set, 4) {
@@ -1578,16 +1751,20 @@ fn a_released_set_fails_its_reads_until_it_is_reopened() {
         }
     }
 
-    set.storage().reopen(&path).unwrap();
+    set.indexed_file().unwrap().reopen(&path).unwrap();
     assert_eq!(read_every(&set), expected);
     assert_eq!(
-        set.storage().frame_index().frame_offsets().as_ptr(),
+        set.indexed_file()
+            .unwrap()
+            .frame_index()
+            .frame_offsets()
+            .as_ptr(),
         offsets
     );
-    assert_eq!(set.storage().fingerprint(), &fingerprint);
+    assert_eq!(set.indexed_file().unwrap().fingerprint(), &fingerprint);
     assert_eq!(set.refresh().unwrap(), 0);
     // Reopening an open set takes the file again.
-    set.storage().reopen(&path).unwrap();
+    set.indexed_file().unwrap().reopen(&path).unwrap();
     assert_eq!(read_every(&set), expected);
 }
 
@@ -1607,9 +1784,9 @@ fn a_reopen_at_other_bytes_is_refused_and_the_set_stays_released() {
     let shorter = directory.0.join("shorter.trr");
     write_structure_set(&shorter, &chain(&topology, 3), trr_options()).unwrap();
 
-    set.storage().release();
+    set.indexed_file().unwrap().release();
     for refused in [&other, &shorter] {
-        let error = set.storage().reopen(refused).unwrap_err();
+        let error = set.indexed_file().unwrap().reopen(refused).unwrap_err();
         assert_eq!(
             error.kind(),
             TrajectoryIoErrorKind::IndexMismatch,
@@ -1621,11 +1798,12 @@ fn a_reopen_at_other_bytes_is_refused_and_the_set_stays_released() {
                 .ends_with("The file does not begin with the bytes the index covers."),
             "{error}"
         );
-        assert_eq!(set.storage().path(), path);
+        assert_eq!(set.indexed_file().unwrap().path(), path);
         assert_released(&mut set);
     }
     let missing = set
-        .storage()
+        .indexed_file()
+        .unwrap()
         .reopen(directory.0.join("missing.trr"))
         .unwrap_err();
     assert_eq!(missing.kind(), TrajectoryIoErrorKind::Io);
@@ -1633,8 +1811,8 @@ fn a_reopen_at_other_bytes_is_refused_and_the_set_stays_released() {
 
     // Moved there, the file is taken.
     fs::rename(&path, &other).unwrap();
-    set.storage().reopen(&other).unwrap();
-    assert_eq!(set.storage().path(), other);
+    set.indexed_file().unwrap().reopen(&other).unwrap();
+    assert_eq!(set.indexed_file().unwrap().path(), other);
     assert_eq!(read_every(&set), expected);
 }
 
@@ -1657,10 +1835,10 @@ fn refresh_after_a_reopen_takes_the_frames_appended_at_the_new_place() {
     let mut copy = set.clone();
     read_at_once(&set, 4);
 
-    set.storage().release();
+    set.indexed_file().unwrap().release();
     let moved = directory.0.join("moved.xtc");
     fs::rename(&path, &moved).unwrap();
-    set.storage().reopen(&moved).unwrap();
+    set.indexed_file().unwrap().reopen(&moved).unwrap();
     let (mut writer, _) =
         append_trajectory(&moved, Arc::clone(&topology), KeepFrames::First(3), options).unwrap();
     for frame in all.iter().skip(3) {
@@ -1674,7 +1852,7 @@ fn refresh_after_a_reopen_takes_the_frames_appended_at_the_new_place() {
     assert_eq!(copy.refresh().unwrap(), 3);
     let written = indexed_frames(&moved, &topology);
     for reader in [&set, &copy] {
-        assert_eq!(reader.storage().path(), moved);
+        assert_eq!(reader.indexed_file().unwrap().path(), moved);
         for reads in read_at_once(reader, 4) {
             for (index, read) in reads.into_iter().enumerate() {
                 assert_frame(reader, index, &read.unwrap(), &written[index]);
@@ -1704,15 +1882,15 @@ fn a_release_and_a_reopen_through_a_clone_reach_every_clone() {
         read_at_once(reader, 3);
     }
 
-    first.storage().release();
+    first.indexed_file().unwrap().release();
     for reader in [&mut set, &mut first, &mut second] {
         assert_released(reader);
     }
     let moved = directory.0.join("moved.trr");
     fs::rename(&path, &moved).unwrap();
-    second.storage().reopen(&moved).unwrap();
+    second.indexed_file().unwrap().reopen(&moved).unwrap();
     for reader in [&set, &first, &second] {
-        assert_eq!(reader.storage().path(), moved);
+        assert_eq!(reader.indexed_file().unwrap().path(), moved);
         for reads in read_at_once(reader, 3) {
             for (index, read) in reads.into_iter().enumerate() {
                 assert_eq!(read.unwrap(), expected[index], "geometry {index}");
@@ -1785,9 +1963,9 @@ fn a_reopen_or_refresh_refuses_a_file_without_the_frames_a_clone_indexed() {
     let moved = directory.0.join("moved.xtc");
     fs::rename(&path, &moved).unwrap();
     for other in [&rewritten, &shorter] {
-        let refused = set.storage().reopen(other).unwrap_err();
+        let refused = set.indexed_file().unwrap().reopen(other).unwrap_err();
         assert_eq!(refused.kind(), TrajectoryIoErrorKind::IndexMismatch);
-        assert_eq!(set.storage().path(), path);
+        assert_eq!(set.indexed_file().unwrap().path(), path);
 
         fs::copy(other, &path).unwrap();
         let refused = set.refresh().unwrap_err();
@@ -1798,7 +1976,7 @@ fn a_reopen_or_refresh_refuses_a_file_without_the_frames_a_clone_indexed() {
     }
 
     // The file the clone indexed is taken.
-    set.storage().reopen(&moved).unwrap();
+    set.indexed_file().unwrap().reopen(&moved).unwrap();
     assert_eq!(read_every(&copy), expected);
     assert_eq!(set.refresh().unwrap(), 3);
     assert_eq!(read_every(&set), expected);

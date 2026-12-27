@@ -2,7 +2,7 @@
 
 use crate::properties::{Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
 
-use super::{GeometryStorage, StructureSet, StructureSetError};
+use super::{StructureSet, StructureSetError};
 
 /// The period of each periodic column of a set, in key order, each key
 /// once. A column with a period is a real column of the period's dimension,
@@ -105,7 +105,7 @@ fn check_column(
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S> {
+impl StructureSet {
     /// The period of the column `key`, when its values lie on a circle, such
     /// as a dihedral's from −180° to 180°.
     ///

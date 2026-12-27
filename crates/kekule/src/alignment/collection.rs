@@ -5,7 +5,7 @@ use crate::diagnostics::{Cancellation, Countable, IndexOutOfRange, TopologyMisma
 use crate::math::RigidTransform;
 use crate::parallel::{Progress, Run};
 use crate::structure::{
-    visit_geometry, AsStructureView, Geometry, GeometryStorage, GeometryView, StructureSet,
+    visit_geometry, AsStructureView, Geometry, GeometryView, SetRequirement, StructureSet,
     StructureSetRead, StructureView,
 };
 use crate::topology::{AtomSelection, Topology};
@@ -558,6 +558,9 @@ impl StructureSet {
         atoms: impl Into<FitAtoms<'a>>,
         options: AlignmentOptions<'_>,
     ) -> Result<SuperpositionReport, AlignmentError> {
+        if !self.is_in_memory() {
+            return Err(AlignmentError::Missing(SetRequirement::InMemory));
+        }
         let report = {
             let items = self
                 .iter()
@@ -577,10 +580,7 @@ impl StructureSet {
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S>
-where
-    Self: StructureSetRead,
-{
+impl StructureSet {
     /// Direct RMSD from every geometry to `reference`, measured as stored.
     ///
     /// Never fits or changes the set. A set of any storage is measured by

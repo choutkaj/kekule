@@ -15,8 +15,7 @@ use crate::math::Point3;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::structure::observation::check_log_weights;
 use crate::structure::{
-    visit_geometry, GeometryStorage, LogWeightError, StructureSet, StructureSetRead,
-    StructureSetReadError,
+    visit_geometry, LogWeightError, StructureSet, StructureSetRead, StructureSetReadError,
 };
 use crate::topology::TopologyAtomIndex;
 use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
@@ -358,10 +357,7 @@ impl FittedAtoms {
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S>
-where
-    StructureSet<S>: StructureSetRead,
-{
+impl StructureSet {
     /// Leader clustering on fitted RMSD within `radius`, a finite,
     /// nonnegative length.
     ///

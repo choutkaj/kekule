@@ -538,7 +538,7 @@ fn geometries_leave_a_set_with_their_rows_and_come_back_to_them() {
     let kilojoules = |value: f64| Some(PropertyValue::real(value, KILOJOULE_PER_MOLE).unwrap());
     let structure = set.get(2).unwrap().to_structure();
     assert_eq!(energy_of(&structure), kilojoules(2.0));
-    let geometries = set.clone().into_geometries();
+    let geometries = set.clone().into_geometries().unwrap();
     for (index, geometry) in (0..).zip(&geometries) {
         assert_eq!(energy_of(geometry), kilojoules(f64::from(index)));
     }
