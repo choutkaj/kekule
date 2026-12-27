@@ -25,12 +25,12 @@
 //!
 //! One frame becomes a [`Structure`](crate::structure::Structure); several frames of
 //! the same atoms become a [`StructureSet`](crate::structure::StructureSet) without
-//! an order, and every frame must infer the same bonds. Interpretation keeps atom lines in source order as dense atom
-//! order, so a trajectory reader such as [`crate::traj::io::xyz::XyzReader`] can
-//! stream the frames of the same file against the interpreted topology when
-//! the file spells every element as a symbol in its standard letter case,
-//! the only element tokens that reader accepts; interpretation also accepts
-//! other letter cases and atomic numbers.
+//! an order, and every frame must infer the same bonds. Interpretation keeps
+//! atom lines in source order as dense atom order, so
+//! [`crate::traj::io::xyz::XyzReader`] can stream the frames of the same file
+//! against the interpreted topology. Both read frames with one engine: an
+//! element token is a symbol in any letter case or an atomic number, and the
+//! same text fails in both for the same reason.
 //!
 //! [`write()`] writes a structure as one frame or a structure set as one
 //! frame per geometry, in dense atom order, so the file interprets back to

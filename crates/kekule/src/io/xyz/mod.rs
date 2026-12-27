@@ -3,6 +3,7 @@
 pub(crate) mod atom_line;
 mod document;
 pub(crate) mod entry_points;
+pub(crate) mod frame;
 mod interpret;
 pub(crate) mod write;
 

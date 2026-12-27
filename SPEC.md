@@ -905,8 +905,10 @@ coordinate models are one issue each, not one per row.
 
 Coordinate-only trajectory formats are the deliberate exception: they carry no
 chemistry, so codecs decode frames against a caller-supplied topology. XYZ is
-read both ways, from the same atom lines: `kekule::xyz` interprets its frames into structures through
-this pipeline, and `kekule::traj` streams its coordinates against a topology.
+read both ways with one frame reader: `kekule::xyz` interprets its frames
+into structures through this pipeline, and `kekule::traj` streams its
+coordinates against a topology. Both accept and reject the same text; each
+words its errors in its own error type.
 `kekule::xyz::write` writes a structure or a structure set, and the
 `kekule::traj` codec streams frames in the same text.
 
