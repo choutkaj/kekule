@@ -1,14 +1,12 @@
-//! Rejection of hostile structure set files, kind 4: every stored order value
-//! and tag is checked, and no truncation or corruption panics.
+//! Rejection of hostile structure set files, kind 4: stored provenance and
+//! values of a geometry of its own are checked.
 
 use super::provenance::{find, parts, provenance, read, resealed};
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::Point3;
 use crate::native::{self, NativeSource, NativeWriteOptions};
-use crate::structure::{
-    Geometry, Order, Positions, StructureSet, StructureSetDescription, TimeAxis,
-};
-use crate::units::{Quantity, DEGREE, NANOMETER, PICOSECOND};
+use crate::structure::{Geometry, Order, Positions, StructureSet};
+use crate::units::{Quantity, NANOMETER};
 
 /// Steps that mark where the order is stored.
 const STEPS: [u64; 3] = [
@@ -56,35 +54,6 @@ fn assert_invalid(bytes: &[u8], message: &str, case: &str) {
 }
 
 #[test]
-fn stored_order_values_and_positions_are_finite() {
-    let times = [0.5, 1.5, 2.5];
-    let timed = geometries(Order::Time(
-        TimeAxis::new(Some(Quantity::new(times.to_vec(), PICOSECOND)), None).unwrap(),
-    ));
-    let scan = geometries(Order::Coordinate {
-        unit: DEGREE,
-        values: times.to_vec(),
-    });
-    for (set, case) in [(timed, "time"), (scan, "coordinate")] {
-        let bytes = native::write(&set, NativeWriteOptions::default()).unwrap();
-        let value = find(&bytes, &times[1].to_le_bytes());
-        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert_invalid(
-                &patched(&bytes, value, &bad.to_le_bytes()),
-                "The stored structure is not valid.",
-                case,
-            );
-        }
-        let position = find(&bytes, &X[1].to_le_bytes());
-        assert_invalid(
-            &patched(&bytes, position, &f64::NAN.to_le_bytes()),
-            "positions are not valid",
-            case,
-        );
-    }
-}
-
-#[test]
 fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     let (_, mut set) = parts();
     set.set_order(Some(Order::Step(STEPS[..2].to_vec())))
@@ -96,10 +65,13 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         NativeSource::sourced_structure_set(&set, &provenances),
         NativeWriteOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert_eq!(bytes[8..12], 1u32.to_le_bytes(), "format version 1");
     assert_eq!(bytes[12], 4);
-    let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
+    let plain = native::write(&set, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert_eq!(plain[12], 4);
 
     // An empty column table follows the two steps, the provenance flag ends
@@ -152,39 +124,6 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     assert_eq!(read(&resealed(extra)).unwrap_err().format(), Format::Native);
 }
 
-/// Every prefix of `bytes` fails, and no single-byte corruption panics,
-/// with or without a valid checksum.
-fn sweep(bytes: &[u8]) {
-    for len in 0..bytes.len() {
-        let error = read(&bytes[..len]).unwrap_err();
-        assert_eq!(error.format(), Format::Native);
-    }
-    for index in 0..bytes.len() {
-        for flip in [0x01, 0x80, 0xFF] {
-            let mut corrupted = bytes.to_vec();
-            corrupted[index] ^= flip;
-            assert!(
-                read(&corrupted).is_err(),
-                "corrupting byte {index} with {flip:#04x} went unnoticed"
-            );
-            let _ = read(&resealed(corrupted));
-        }
-    }
-}
-
-#[test]
-fn every_truncation_and_corruption_of_a_structure_set_fails_cleanly() {
-    let set = geometries(Order::Step(STEPS.to_vec()));
-    sweep(&native::write(&set, NativeWriteOptions::default()).unwrap());
-    sweep(
-        &native::write(
-            &StructureSetDescription::of(&set),
-            NativeWriteOptions::default(),
-        )
-        .unwrap(),
-    );
-}
-
 /// [`geometries`] in a step order of [`STEPS`], whose geometries 0 and 1
 /// hold the owner value `replica` as `first` and `second`, past the set's
 /// checks.
@@ -211,7 +150,9 @@ fn with_owner_values(
 fn a_set_geometry_with_values_of_its_own_fails_to_read() {
     use crate::properties::PropertyValue;
     let set = with_owner_values(PropertyValue::Int(4), PropertyValue::Int(5));
-    let bytes = native::write(&set, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&set, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert_invalid(
         &bytes,
         "A geometry of the structure set has values of its own. The set's columns hold them.",

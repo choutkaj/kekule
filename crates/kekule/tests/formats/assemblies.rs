@@ -482,7 +482,9 @@ fn building_stops_when_cancelled() {
 #[test]
 fn reports_keep_assemblies_through_the_native_format() {
     let interpretation = from_mmcif(INSULIN_RECEPTOR_KINASE_CIF);
-    let bytes = kekule::native::write(&interpretation, Default::default()).unwrap();
+    let bytes = kekule::native::write(&interpretation, Default::default())
+        .unwrap()
+        .0;
     let decoded = kekule::native::read(bytes.as_slice(), Default::default())
         .unwrap()
         .into_sourced_structure()

@@ -57,9 +57,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         for _ in 0..ROUNDS {
             let start = Instant::now();
             let bytes = if with_provenance {
-                native::write(&interpretation, options)?
+                native::write(&interpretation, options)?.0
             } else {
-                native::write(interpretation.structure(), options)?
+                native::write(interpretation.structure(), options)?.0
             };
             writes.push(start.elapsed());
             size = bytes.len();

@@ -9,6 +9,120 @@
 //! error.
 
 use super::atom_line::{parse_atom_line, AtomLine, AtomLineError};
+use std::fmt;
+
+/// An XYZ fault, worded once for both readers. Each reader gives the place
+/// its own way: the document parser in its error's location, which needs no
+/// line in the text, and a trajectory reader by the atom line, counted from
+/// 1 within the frame. [`Self::at`] pairs the fault with that line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum XyzFault {
+    /// The atom-count line does not hold one whole number.
+    CountLine,
+    /// The atom-count line holds zero.
+    ZeroAtoms,
+    /// The input ends before the comment line.
+    NoComment,
+    /// The input ends after `read` of the `declared` atom lines.
+    EndsBeforeAtom { declared: usize, read: usize },
+    /// An atom line lacks an element or one of three coordinates.
+    MissingField,
+    /// A coordinate is not a number.
+    NotNumber(String),
+    /// A coordinate is a number that is not finite.
+    NotFinite(String),
+    /// A line after a blank line after the last frame is not blank.
+    ContentAfterBlank,
+    /// An atom line has columns after its coordinates.
+    ExtraColumns,
+    /// An atom line's first token is neither an element symbol nor an
+    /// atomic number.
+    UnknownElement(String),
+}
+
+impl XyzFault {
+    /// The fault on atom line `line`, counted from 1, for a message that
+    /// carries no other place; `None` words it for a located message.
+    pub(crate) fn at(self, line: Option<usize>) -> XyzFaultAt {
+        XyzFaultAt { fault: self, line }
+    }
+}
+
+impl From<AtomLineFault> for XyzFault {
+    fn from(fault: AtomLineFault) -> Self {
+        match fault {
+            AtomLineFault::MissingField => Self::MissingField,
+            AtomLineFault::NotNumber(value) => Self::NotNumber(value),
+            AtomLineFault::NotFinite(value) => Self::NotFinite(value),
+        }
+    }
+}
+
+impl fmt::Display for XyzFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.clone().at(None), formatter)
+    }
+}
+
+/// An [`XyzFault`] with the atom line it names, if its message gives one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct XyzFaultAt {
+    fault: XyzFault,
+    line: Option<usize>,
+}
+
+impl fmt::Display for XyzFaultAt {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let line = |formatter: &mut fmt::Formatter<'_>| match self.line {
+            Some(line) => write!(formatter, "Atom line {line}"),
+            None => formatter.write_str("The atom line"),
+        };
+        match &self.fault {
+            XyzFault::CountLine => {
+                formatter.write_str("The atom-count line does not hold one whole number.")
+            }
+            XyzFault::ZeroAtoms => formatter.write_str("The frame has zero atoms."),
+            XyzFault::NoComment => formatter.write_str("The frame ends before its comment line."),
+            XyzFault::EndsBeforeAtom { declared, read } => write!(
+                formatter,
+                "The frame declares {} but ends after {read}.",
+                crate::diagnostics::counted(*declared, "atom", "atoms")
+            ),
+            XyzFault::MissingField => {
+                line(formatter)?;
+                formatter.write_str(" lacks an element or one of three coordinates.")
+            }
+            XyzFault::NotNumber(value) => {
+                line(formatter)?;
+                write!(
+                    formatter,
+                    " has the coordinate {value:?}. It is not a number."
+                )
+            }
+            XyzFault::NotFinite(value) => {
+                line(formatter)?;
+                write!(
+                    formatter,
+                    " has the coordinate {value:?}. It is not finite."
+                )
+            }
+            XyzFault::ContentAfterBlank => {
+                formatter.write_str("Content follows a blank line after the last frame.")
+            }
+            XyzFault::ExtraColumns => {
+                line(formatter)?;
+                formatter.write_str(" has columns after its coordinates.")
+            }
+            XyzFault::UnknownElement(token) => {
+                line(formatter)?;
+                write!(
+                    formatter,
+                    " names {token:?}. It is neither an element symbol nor an atomic number."
+                )
+            }
+        }
+    }
+}
 
 /// What a line is read as, so a source can apply a limit per role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

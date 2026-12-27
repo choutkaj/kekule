@@ -1,11 +1,14 @@
 //! The public native-format entry points that `crate::native` re-exports.
 
-use crate::diagnostics::FormatError;
+use crate::diagnostics::{FormatError, WriteReport};
 use crate::io::{
     NativeInspection, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
 };
 
-/// Encodes one object into a new byte vector.
+/// Encodes one object into a new byte vector, with its report.
+///
+/// The format holds everything its objects hold, so the report is always
+/// empty; it is returned so that every writer answers what it left out.
 ///
 /// # Errors
 ///
@@ -13,14 +16,17 @@ use crate::io::{
 pub fn write<'a>(
     source: impl Into<NativeSource<'a>>,
     options: NativeWriteOptions,
-) -> Result<Vec<u8>, FormatError> {
-    crate::io::write_native(source, options)
+) -> Result<(Vec<u8>, WriteReport), FormatError> {
+    Ok((
+        crate::io::write_native(source, options)?,
+        WriteReport::empty(),
+    ))
 }
 
 /// Encodes one object into `writer`, staging output through a buffer of
 /// at most 128 KiB, plus the entry being written for a stereo element,
 /// issue, alternate-location decision, polymer entity, or assembly, rather
-/// than holding the whole encoding.
+/// than holding the whole encoding. Returns the report [`write()`] returns.
 ///
 /// # Errors
 ///
@@ -33,8 +39,9 @@ pub fn write_to<'a>(
     writer: &mut impl std::io::Write,
     source: impl Into<NativeSource<'a>>,
     options: NativeWriteOptions,
-) -> Result<(), FormatError> {
-    crate::io::write_native_to(writer, source, options)
+) -> Result<WriteReport, FormatError> {
+    crate::io::write_native_to(writer, source, options)?;
+    Ok(WriteReport::empty())
 }
 
 /// Decodes one object from `reader`, reading exactly its bytes, so

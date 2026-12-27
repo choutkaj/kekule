@@ -22,7 +22,7 @@ fn encode(object: &NativeObject) -> Option<Vec<u8>> {
         NativeObject::StructureSetDescription(value) => native::write(value.as_ref(), options),
         _ => return None,
     };
-    Some(bytes.expect("a decoded object encodes"))
+    Some(bytes.expect("a decoded object encodes").0)
 }
 
 /// The topology of a decoded object, if it has one.
