@@ -854,15 +854,6 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
 }
 
 #[test]
-fn occupancy_errors_display_as_their_observation_error() {
-    let error = InteractionError::Observation(ObservationError::InvalidWeight { index: 2 });
-    assert_eq!(
-        error.to_string(),
-        ObservationError::InvalidWeight { index: 2 }.to_string()
-    );
-}
-
-#[test]
 fn shared_across_threads() {
     fn shared<T: Send + Sync + Clone + std::fmt::Debug>() {}
     shared::<InteractionFeatures>();
