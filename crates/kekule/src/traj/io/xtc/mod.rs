@@ -27,9 +27,7 @@
 //! use kekule::math::Point3;
 //! use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 //! use kekule::{smiles, topology::Topology};
-//! use kekule::traj::io::xtc::{
-//!     XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter,
-//! };
+//! use kekule::traj::io::xtc::{//!     XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter, //!};
 //! use kekule::traj::io::ZeroBoxPolicy;
 //! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
 //!

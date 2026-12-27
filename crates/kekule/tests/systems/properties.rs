@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kekule::molecule::{AtomId, Molecule};
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, GeometryError, Positions, Structure, StructureSet};
+use kekule::structure::{Geometry, Positions, Structure, StructureError, StructureSet};
 use kekule::topology::{
     edit::{TopologyEditError, TopologyEditor},
     AtomSelection, AtomSiteMetadata, Topology,
@@ -129,7 +129,7 @@ fn structures_reject_mismatched_property_rows_transactionally() {
     let original = structure.properties().clone();
     assert_eq!(
         structure.geometry_mut().set_properties(bound.clone()),
-        Err(GeometryError::Array(Box::new(
+        Err(StructureError::Positions(Box::new(
             kekule::structure::DenseArrayError::CountMismatch(LengthMismatch::new(
                 Countable::Row,
                 1,
@@ -144,7 +144,7 @@ fn structures_reject_mismatched_property_rows_transactionally() {
     let detached = member.properties().clone();
     assert_eq!(
         member.set_properties(bound.clone()),
-        Err(GeometryError::BondCountMismatch(LengthMismatch::new(
+        Err(StructureError::BondCountMismatch(LengthMismatch::new(
             Countable::Row,
             0,
             1

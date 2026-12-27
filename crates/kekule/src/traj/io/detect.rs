@@ -89,10 +89,7 @@ impl TrajectoryFormatDetection {
 /// ```
 /// use std::io::Cursor;
 ///
-/// use kekule::traj::io::{
-///     detect_trajectory_format, FormatDetectionEvidence, TrajectoryFormatHint,
-///     TrajectoryIoLimits,
-/// };
+/// use kekule::traj::io::{///     detect_trajectory_format, FormatDetectionEvidence, TrajectoryFormatHint, ///     TrajectoryIoLimits, ///};
 /// use kekule::traj::TrajectoryFormat;
 ///
 /// let mut content = Cursor::new(b"1\ncomment\nO 0.0 0.0 0.0\n".to_vec());

@@ -1,7 +1,7 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, AtomId, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
-use kekule::structure::{Positions, Structure, StructureEditError, StructureEditor, StructureSet};
+use kekule::structure::{Positions, Structure, StructureEditor, StructureError, StructureSet};
 use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
     MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
@@ -786,7 +786,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     let before = format!("{editor:?}");
     assert!(matches!(
         editor.append_structure(&source),
-        Err(StructureEditError::AppendProperty {
+        Err(StructureError::AppendProperty {
             domain: kekule::properties::PropertyDomain::GeometryAtoms,
             ..
         })
@@ -810,7 +810,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     let before = format!("{editor:?}");
     assert!(matches!(
         editor.append_structure(&source),
-        Err(StructureEditError::AppendProperty {
+        Err(StructureError::AppendProperty {
             domain: kekule::properties::PropertyDomain::GeometryAtoms,
             ..
         })
@@ -838,7 +838,7 @@ fn periodic_cell_rules_are_explicit_and_transactional() {
     let before = format!("{editor:?}");
     assert!(matches!(
         editor.append_structure(&source),
-        Err(StructureEditError::IncompatibleAppendCell)
+        Err(StructureError::IncompatibleAppendCell)
     ));
     assert_eq!(format!("{editor:?}"), before);
     editor.set_cell(Some(
@@ -858,7 +858,7 @@ fn periodic_cell_rules_are_explicit_and_transactional() {
         let before = format!("{editor:?}");
         assert!(matches!(
             editor.append_structure(&source),
-            Err(StructureEditError::IncompatibleAppendCell)
+            Err(StructureError::IncompatibleAppendCell)
         ));
         assert_eq!(format!("{editor:?}"), before);
     }

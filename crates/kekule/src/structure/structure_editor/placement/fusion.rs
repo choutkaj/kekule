@@ -10,7 +10,6 @@ use crate::structure::placement::{
     fusion_dropped, fusion_orders, single_heavy_neighbor, unit, Fragment, FusedFragment, FusionEnd,
     FusionOrders, NameAllocator, PlacementError, Rotation,
 };
-use crate::structure::StructureEditError;
 use crate::topology::edit::{EditAtomId, EditBondId, TopologyEditor};
 use crate::topology::{FusionEndPlan, FusionPlan};
 use std::collections::BTreeMap;
@@ -461,9 +460,7 @@ impl StructureEditor {
         let side = &orientations[chosen.orientation];
 
         // The edit.
-        self.slots
-            .try_reserve_atoms(kept.len())
-            .map_err(StructureEditError::from)?;
+        self.slots.try_reserve_atoms(kept.len())?;
         let index_of = kept
             .iter()
             .enumerate()

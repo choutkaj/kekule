@@ -222,11 +222,11 @@ pub(super) fn solvate(
         let def = builder
             .topology_mut()
             .add_molecule_definition(water)
-            .map_err(StructureBuildError::from)?;
+            .map_err(StructureError::from)?;
         builder
             .topology_mut()
             .set_molecule_class(def, MoleculeClass::Water)
-            .map_err(StructureBuildError::from)?;
+            .map_err(StructureError::from)?;
         let chain = new_chain(&mut builder, "SOL")?;
         for (index, water) in waters.iter().enumerate().filter(|(i, _)| !is_ion[*i]) {
             let source = template(water.template);
@@ -271,11 +271,11 @@ pub(super) fn solvate(
         let def = builder
             .topology_mut()
             .add_molecule_definition(ion)
-            .map_err(StructureBuildError::from)?;
+            .map_err(StructureError::from)?;
         builder
             .topology_mut()
             .set_molecule_class(def, MoleculeClass::Ion)
-            .map_err(StructureBuildError::from)?;
+            .map_err(StructureError::from)?;
         let chain = new_chain(&mut builder, "ION")?;
         for (index, &site) in indices.iter().enumerate() {
             let point = translated(origin, waters[site].oxygen)?;

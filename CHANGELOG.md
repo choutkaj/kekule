@@ -918,6 +918,14 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** structures and geometries fail with one error,
+  `structure::StructureError`, which absorbs `StructureBuildError`,
+  `StructureEditError` and `GeometryError`. Its variants are the union of
+  theirs, flattened: `GeometryError::Array` and `StructureEditError::Position`
+  are `StructureError::Positions`, `StructureBuildError::Topology` is
+  `StructureError::TopologyBuild` (boxed), and the wrapping variants
+  `StructureError::Geometry`, `StructureEditError::{Geometry, Structure}` and
+  `StructureBuildError::Structure` are gone. Messages are unchanged.
 - **Breaking:** `native::write` returns `(Vec<u8>, WriteReport)` and
   `native::write_to` returns `WriteReport`, as every other writer does. The
   report is always empty.

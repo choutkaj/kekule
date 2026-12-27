@@ -43,9 +43,7 @@
 //!
 //! ```
 //! use kekule::math::Point3;
-//! use kekule::interactions::{
-//!     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
-//! };
+//! use kekule::interactions::{//!     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind, //!};
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::topology::AtomSelection;
 //! use kekule::units::{Quantity, ANGSTROM};

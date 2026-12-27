@@ -13,6 +13,7 @@ mod dense_storage;
 mod edit_chemistry;
 mod edit_scale;
 mod editors;
+mod geometry_edits;
 mod hierarchy;
 mod inversion;
 mod orders;

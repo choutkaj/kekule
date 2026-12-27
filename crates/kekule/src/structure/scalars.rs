@@ -6,7 +6,7 @@ use crate::topology::TopologyAtomIndex;
 use crate::units::{Quantity, SQUARE_NANOMETER};
 
 use super::geometry_validation::atom_row;
-use super::GeometryError;
+use super::StructureError;
 
 /// One optional per-atom scalar column in dense atom order, such as the
 /// occupancies or B-factors of a structure or geometry.
@@ -44,7 +44,7 @@ impl AtomScalars {
         atom: TopologyAtomIndex,
         len: usize,
         value: Option<f64>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         let row = atom_row(len, atom)?;
         self.set_row(row, len, value)
     }
@@ -54,10 +54,10 @@ impl AtomScalars {
         &mut self,
         len: usize,
         values: Option<Vec<Option<f64>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         if let Some(values) = &values {
             if values.len() != len {
-                return Err(GeometryError::Array(Box::new(
+                return Err(StructureError::Positions(Box::new(
                     DenseArrayError::CountMismatch(LengthMismatch::new(
                         Countable::Row,
                         len,
@@ -69,9 +69,9 @@ impl AtomScalars {
                 .iter()
                 .position(|value| value.is_some_and(|value| !value.is_finite()))
             {
-                return Err(GeometryError::Array(Box::new(DenseArrayError::NonFinite {
-                    index,
-                })));
+                return Err(StructureError::Positions(Box::new(
+                    DenseArrayError::NonFinite { index },
+                )));
             }
         }
         self.0 = values
@@ -119,11 +119,16 @@ impl AtomScalars {
         }
     }
 
-    fn set_row(&mut self, row: usize, len: usize, value: Option<f64>) -> Result<(), GeometryError> {
+    fn set_row(
+        &mut self,
+        row: usize,
+        len: usize,
+        value: Option<f64>,
+    ) -> Result<(), StructureError> {
         if value.is_some_and(|value| !value.is_finite()) {
-            return Err(GeometryError::Array(Box::new(DenseArrayError::NonFinite {
-                index: row,
-            })));
+            return Err(StructureError::Positions(Box::new(
+                DenseArrayError::NonFinite { index: row },
+            )));
         }
         match (&mut self.0, value) {
             (Some(values), value) => {
@@ -145,7 +150,7 @@ impl AtomScalars {
 /// Converts one B-factor to the stored square nanometres.
 pub(crate) fn canonical_b_factor(
     value: Option<Quantity<f64>>,
-) -> Result<Option<f64>, GeometryError> {
+) -> Result<Option<f64>, StructureError> {
     Ok(value
         .map(|value| value.into_unit(SQUARE_NANOMETER).map(Quantity::into_value))
         .transpose()?)
@@ -154,7 +159,7 @@ pub(crate) fn canonical_b_factor(
 /// Converts a B-factor column to the stored square nanometres.
 pub(crate) fn canonical_b_factors(
     values: Option<Quantity<Vec<Option<f64>>>>,
-) -> Result<Option<Vec<Option<f64>>>, GeometryError> {
+) -> Result<Option<Vec<Option<f64>>>, StructureError> {
     values
         .map(|values| {
             let factor = values.unit().conversion_factor_to(SQUARE_NANOMETER)?;

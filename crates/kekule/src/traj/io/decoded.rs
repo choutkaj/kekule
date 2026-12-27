@@ -4,7 +4,7 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::properties::OwnerProperties;
 use crate::structure::GeometryProperties;
-use crate::structure::{DenseArrayError, Forces, GeometryError, Positions, Velocities};
+use crate::structure::{DenseArrayError, Forces, Positions, StructureError, Velocities};
 use crate::topology::Topology;
 use crate::units::Quantity;
 
@@ -23,14 +23,14 @@ pub(crate) struct DecodedGeometry {
 impl DecodedGeometry {
     /// The decoded frame of `topology`'s atoms as a geometry, keeping the
     /// decoded arrays and converting them to canonical units in place.
-    pub(crate) fn into_geometry(self, topology: &Topology) -> Result<Geometry, GeometryError> {
+    pub(crate) fn into_geometry(self, topology: &Topology) -> Result<Geometry, StructureError> {
         let frame = self;
         let atoms = topology.atom_count();
         let count = |actual: usize| {
             if actual == atoms {
                 Ok(())
             } else {
-                Err(GeometryError::Array(Box::new(
+                Err(StructureError::Positions(Box::new(
                     DenseArrayError::CountMismatch(LengthMismatch::new(
                         Countable::Row,
                         atoms,
@@ -45,14 +45,14 @@ impl DecodedGeometry {
             .velocities
             .map(|values| {
                 count(values.value().len())?;
-                Ok::<_, GeometryError>(Velocities::from_vec(values)?)
+                Ok::<_, StructureError>(Velocities::from_vec(values)?)
             })
             .transpose()?;
         let forces = frame
             .forces
             .map(|values| {
                 count(values.value().len())?;
-                Ok::<_, GeometryError>(Forces::from_vec(values)?)
+                Ok::<_, StructureError>(Forces::from_vec(values)?)
             })
             .transpose()?;
         let mut properties = GeometryProperties::new(atoms);

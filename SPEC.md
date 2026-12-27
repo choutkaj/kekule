@@ -571,6 +571,12 @@ and table dimensions on insertion, replacement, or publication. Empty property
 tables may acquire their owner's dimensions; populated tables may not be
 silently resized or discarded.
 
+Building, editing, and validating a structure or geometry fail with one
+`StructureError`: `Structure`, `Geometry`, `GeometryMut`, the
+`StructureEditor`, and structure building share it, and its variants name
+the fault (a non-finite position, a count mismatch, an incompatible cell) or
+wrap the topology edit, topology build, or hierarchy error that caused it.
+
 `crystal` holds space groups and the copies of a model in its crystal. A
 `SpaceGroup` is one setting: its operations in order, read by name from a
 bundled table of the 230 groups in the settings and spellings of the
@@ -693,7 +699,7 @@ A geometry is shared through `Arc` and copied on write, so selecting copies
 no coordinates, and editing one geometry copies that geometry alone. Set
 operations fail with one `StructureSetError`, whose `Missing` variant names
 the `SetRequirement` an operation lacks; a geometry's own edits fail with
-`GeometryError`. Clusterings fail with `ClusteringError`.
+`StructureError`. Clusterings fail with `ClusteringError`.
 
 `Order`
 holds one coordinate, so a multi-dimensional scan uses `Order::Step` with the

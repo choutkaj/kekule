@@ -103,10 +103,7 @@ impl Scope {
 /// observed the ranges.
 ///
 /// ```
-/// use kekule::interactions::{
-///     find_interactions_within, HydrogenBondOccupancyAccumulator, InteractionCriteria,
-///     InteractionFeatures,
-/// };
+/// use kekule::interactions::{///     find_interactions_within, HydrogenBondOccupancyAccumulator, InteractionCriteria, ///     InteractionFeatures, ///};
 /// use kekule::math::Point3;
 /// use kekule::structure::{Structure, Positions};
 /// use kekule::topology::AtomSelection;

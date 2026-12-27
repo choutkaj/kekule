@@ -4,7 +4,7 @@
 use super::BuilderValenceError;
 use crate::diagnostics::LimitExceeded;
 use crate::molecule::Element;
-use crate::structure::StructureEditError;
+use crate::structure::StructureError;
 use crate::topology::edit::{EditAtomId, EditBondId};
 use std::fmt;
 
@@ -234,7 +234,7 @@ impl SettledBondsReport {
 pub enum PlacementError {
     /// Editing the draft failed, for example on a deleted handle; see the
     /// source.
-    Edit(StructureEditError),
+    Edit(StructureError),
     /// The atom's element, charge, or valence is outside the builder's
     /// states, so [`StructureEditor::settle_atoms`] cannot give it hydrogens;
     /// see [`builder_hydrogen_count`](super::builder_hydrogen_count).
@@ -497,8 +497,8 @@ impl std::error::Error for PlacementError {
     }
 }
 
-impl From<StructureEditError> for PlacementError {
-    fn from(error: StructureEditError) -> Self {
+impl From<StructureError> for PlacementError {
+    fn from(error: StructureError) -> Self {
         Self::Edit(error)
     }
 }

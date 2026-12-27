@@ -239,9 +239,7 @@ impl StructureEditor {
 
         let total = hydrogens.iter().map(|plan| plan.new.len()).sum();
         if total > 0 {
-            self.slots
-                .try_reserve_atoms(total)
-                .map_err(super::super::StructureEditError::from)?;
+            self.slots.try_reserve_atoms(total)?;
         }
         let components = self.components.clone();
         let mut names = NameAllocator::new(components.as_deref());

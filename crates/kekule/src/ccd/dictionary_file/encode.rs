@@ -23,10 +23,7 @@ fn write_error(kind: DiagnosticKind, message: impl Into<String>) -> FormatError 
 /// so equal entries give equal files.
 ///
 /// ```
-/// use kekule::components::{
-///     ComponentDetails, ComponentDictionary, ComponentDictionaryEntry, ComponentDictionaryWriter,
-///     ComponentLibrary,
-/// };
+/// use kekule::components::{///     ComponentDetails, ComponentDictionary, ComponentDictionaryEntry, ComponentDictionaryWriter, ///     ComponentLibrary, ///};
 ///
 /// let mut writer = ComponentDictionaryWriter::new(Vec::new())?;
 /// for component in ComponentLibrary::bundled().components() {

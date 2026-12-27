@@ -64,9 +64,9 @@
 //!
 //! Owners accept semantic atom and bond IDs (and, in `*_at` methods, dense
 //! indexes), translate IDs to dense indexes, and check every array's length.
-//! Each owner has its own error type ([`StructureError`], [`StructureBuildError`],
-//! [`StructureEditError`], [`StructureSetError`]);
-//! [`GeometryError`] and [`DenseArrayError`] report invalid geometry state
+//! Each owner has its own error type ([`StructureError`], [`StructureError`],
+//! [`StructureError`], [`StructureSetError`]);
+//! [`StructureError`] and [`DenseArrayError`] report invalid geometry state
 //! shared by all of them, and [`CoordinateError`] reports failed
 //! measurements and geometry edits.
 //!
@@ -137,6 +137,7 @@
 mod builder;
 mod coordinate_error;
 mod dynamics;
+mod error;
 mod geometry;
 mod geometry_edit;
 mod geometry_validation;
@@ -153,20 +154,20 @@ pub mod validation;
 mod view;
 mod whole_molecules;
 
-pub use builder::StructureBuildError;
 pub(crate) use builder::StructureBuilder;
 pub use coordinate_error::CoordinateError;
 pub use dynamics::{Forces, Velocities};
+pub use error::StructureError;
 pub(crate) use geometry::{subset_rows, GeometryData};
-pub use geometry::{Geometry, GeometryError, GeometryMut};
+pub use geometry::{Geometry, GeometryMut};
 pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
 pub use observation::{LogWeightError, MergeMismatch, ObservationError};
-pub use owned::{Structure, StructureError};
+pub use owned::Structure;
 pub use positions::{DenseArrayError, Positions};
 pub use properties::{GeometryProperties, GeometryPropertiesMut};
 pub use structure_editor::{
-    StructureAppend, StructureAppendReport, StructureEditError, StructureEditor,
-    StructureEditorProperties, StructureEditorPropertiesMut, StructureEditorTopologyMut,
+    StructureAppend, StructureAppendReport, StructureEditor, StructureEditorProperties,
+    StructureEditorPropertiesMut, StructureEditorTopologyMut,
 };
 pub(crate) use structure_set::{check_bound, visit_geometry, FileGeometries, Periods, Storage};
 pub use structure_set::{

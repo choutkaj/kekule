@@ -29,9 +29,7 @@
 //! use kekule::math::{Point3, Vector3};
 //! use kekule::units::{Quantity, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND};
 //! use kekule::{smiles, topology::Topology};
-//! use kekule::traj::io::trr::{
-//!     TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrWriteOptions, TrrWriter,
-//! };
+//! use kekule::traj::io::trr::{//!     TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrWriteOptions, TrrWriter, //!};
 //! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
 //!
 //! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();

@@ -73,7 +73,7 @@ impl<'a> FrameView<'a> {
     /// [`StructureSetError::Geometry`] when the geometry does not have a
     /// position per atom and a property row per atom and bond of `topology`,
     /// such as an unbound geometry of a topology with bonds
-    /// ([`GeometryError::BondCountMismatch`](crate::structure::GeometryError::BondCountMismatch)),
+    /// ([`StructureError::BondCountMismatch`](crate::structure::StructureError::BondCountMismatch)),
     /// and [`StructureSetError::NonFiniteTime`] or [`StructureSetError::Unit`]
     /// for an invalid time.
     pub fn new(

@@ -61,13 +61,13 @@ impl StructureEditor {
     pub fn append_structure(
         &mut self,
         source: &(impl AsStructureView + ?Sized),
-    ) -> Result<StructureAppend, StructureEditError> {
+    ) -> Result<StructureAppend, StructureError> {
         let source = source.as_structure_view();
         let cell = match (self.cell().copied(), source.cell().copied()) {
             (None, cell) if self.topology.is_empty() => cell,
             (cell, None) => cell,
             (Some(left), Some(right)) if compatible_cells(left, right) => Some(left),
-            _ => return Err(StructureEditError::IncompatibleAppendCell),
+            _ => return Err(StructureError::IncompatibleAppendCell),
         };
         let report = StructureAppendReport {
             cleared_topology_properties: self
@@ -125,7 +125,7 @@ impl StructureEditor {
         rotation: Matrix3,
         translation: Vector3,
         chain_ids: &ChainIds<'_>,
-    ) -> Result<AppendMapping, StructureEditError> {
+    ) -> Result<AppendMapping, StructureError> {
         let (mapping, atom_rows) = self.append_unstaged(source.as_structure_view(), chain_ids)?;
         let moved = atom_rows
             .iter()
@@ -154,7 +154,7 @@ impl StructureEditor {
         &mut self,
         source: StructureView<'_>,
         chain_ids: &ChainIds<'_>,
-    ) -> Result<(AppendMapping, Vec<usize>), StructureEditError> {
+    ) -> Result<(AppendMapping, Vec<usize>), StructureError> {
         self.slots.try_reserve_atoms(source.atom_count())?;
         let mapping = self
             .topology
@@ -181,14 +181,14 @@ impl StructureEditor {
         properties
             .atoms_raw_mut()
             .copy_rows_from(source.properties().atoms().raw(), &atom_rows)
-            .map_err(|error| StructureEditError::AppendProperty {
+            .map_err(|error| StructureError::AppendProperty {
                 domain: crate::properties::PropertyDomain::GeometryAtoms,
                 error: Box::new(error),
             })?;
         properties
             .bonds_raw_mut()
             .copy_rows_from(source.properties().bonds().raw(), &bond_rows)
-            .map_err(|error| StructureEditError::AppendProperty {
+            .map_err(|error| StructureError::AppendProperty {
                 domain: crate::properties::PropertyDomain::GeometryBonds,
                 error: Box::new(error),
             })?;

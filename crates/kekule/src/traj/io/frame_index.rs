@@ -915,9 +915,7 @@ pub(crate) fn index_mismatch(
 ///
 /// ```no_run
 /// use kekule::{smiles, topology::Topology};
-/// use kekule::traj::io::{
-///     open_indexed_trajectory, TrajectoryOpenNote, TrajectoryOpenOptions,
-/// };
+/// use kekule::traj::io::{///     open_indexed_trajectory, TrajectoryOpenNote, TrajectoryOpenOptions, ///};
 /// use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 ///
 /// let molecule = smiles::to_molecules("CC")?.pop().unwrap();

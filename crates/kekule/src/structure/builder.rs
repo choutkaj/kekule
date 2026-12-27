@@ -1,6 +1,5 @@
 use crate::diagnostics::{CapacityExceeded, Countable, LengthMismatch};
 use crate::draft::Draft;
-use std::fmt;
 use std::sync::Arc;
 
 use crate::molecule::Molecule;
@@ -9,9 +8,7 @@ use crate::topology::{
     Topology, TopologyBuildError, TopologyBuilder,
 };
 
-use super::{
-    DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Structure, StructureError,
-};
+use super::{Geometry, GeometryData, Positions, Structure, StructureError};
 
 /// Convenience builder that assembles topology and one complete structure.
 ///
@@ -41,8 +38,8 @@ impl Default for StructureBuilder {
 
 impl Draft for StructureBuilder {
     type Published = Structure;
-    type Error = StructureBuildError;
-    fn into_published(self) -> Result<Structure, StructureBuildError> {
+    type Error = StructureError;
+    fn into_published(self) -> Result<Structure, StructureError> {
         self.build()
     }
 }
@@ -90,7 +87,7 @@ impl StructureBuilder {
     pub(crate) fn set_atom_order(
         &mut self,
         order: impl IntoIterator<Item = InstanceAtomId>,
-    ) -> Result<(), StructureBuildError> {
+    ) -> Result<(), StructureError> {
         let previous = self.topology.reorder_atoms(order)?;
         self.geometry.data_in_place().reorder_atoms(&previous);
         Ok(())
@@ -101,7 +98,7 @@ impl StructureBuilder {
         &mut self,
         definition: MoleculeDefinitionId,
         positions: &Positions,
-    ) -> Result<MoleculeInstanceId, StructureBuildError> {
+    ) -> Result<MoleculeInstanceId, StructureError> {
         let molecule = self.topology.require_definition(definition)?.molecule();
         let added_bonds = molecule.bond_count();
         validate_position_count(molecule.atom_count(), positions.len())?;
@@ -116,7 +113,7 @@ impl StructureBuilder {
         &mut self,
         molecule: Molecule,
         positions: &Positions,
-    ) -> Result<MoleculeInstanceId, StructureBuildError> {
+    ) -> Result<MoleculeInstanceId, StructureError> {
         validate_position_count(molecule.atom_count(), positions.len())?;
         self.reserve(positions.len())?;
         let bonds = molecule.bond_count();
@@ -126,18 +123,16 @@ impl StructureBuilder {
     }
 
     /// Validates and publishes the staged topology and structure.
-    pub(crate) fn build(self) -> Result<Structure, StructureBuildError> {
+    pub(crate) fn build(self) -> Result<Structure, StructureError> {
         let topology = Arc::new(self.topology.build()?);
-        Ok(Structure::from_parts(topology, self.geometry)?)
+        Structure::from_parts(topology, self.geometry)
     }
 
-    fn reserve(&mut self, additional: usize) -> Result<(), StructureBuildError> {
+    fn reserve(&mut self, additional: usize) -> Result<(), StructureError> {
         self.geometry
             .data_in_place()
             .try_reserve_atoms(additional)
-            .map_err(|_| {
-                StructureBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Atom))
-            })
+            .map_err(|_| StructureError::CapacityExceeded(CapacityExceeded::new(Countable::Atom)))
     }
 
     fn extend(&mut self, positions: &Positions, added_bonds: usize) {
@@ -149,64 +144,13 @@ impl StructureBuilder {
     }
 }
 
-fn validate_position_count(expected: usize, actual: usize) -> Result<(), StructureBuildError> {
+fn validate_position_count(expected: usize, actual: usize) -> Result<(), StructureError> {
     if actual != expected {
-        return Err(StructureBuildError::InstancePositionCountMismatch(
+        return Err(StructureError::InstancePositionCountMismatch(
             LengthMismatch::new(Countable::Position, expected, actual),
         ));
     }
     Ok(())
-}
-
-/// A structure builder edit or the final build was rejected.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum StructureBuildError {
-    /// An added instance's positions do not match its molecule's atom count.
-    InstancePositionCountMismatch(LengthMismatch),
-    /// The structure cannot hold more atoms or residues.
-    CapacityExceeded(CapacityExceeded),
-    /// A topology edit or the topology build failed; see the source.
-    Topology(TopologyBuildError),
-    /// A chain, residue or atom-site edit failed; see the source.
-    Hierarchy(crate::topology::HierarchyError),
-    /// Final structure validation failed after topology publication.
-    Structure(StructureError),
-}
-
-impl fmt::Display for StructureBuildError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InstancePositionCountMismatch(error) => error.fmt(formatter),
-            Self::CapacityExceeded(error) => error.fmt(formatter),
-            Self::Topology(_) => formatter.write_str("Cannot build the topology."),
-            Self::Hierarchy(_) => formatter.write_str("Cannot build the hierarchy."),
-            Self::Structure(error) => error.fmt(formatter),
-        }
-    }
-}
-
-impl std::error::Error for StructureBuildError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Topology(e) => Some(e),
-            Self::Hierarchy(e) => Some(e),
-            Self::Structure(e) => e.source(),
-            _ => None,
-        }
-    }
-}
-
-impl From<DenseArrayError> for StructureBuildError {
-    fn from(error: DenseArrayError) -> Self {
-        StructureError::from(error).into()
-    }
-}
-
-impl From<GeometryError> for StructureBuildError {
-    fn from(error: GeometryError) -> Self {
-        StructureError::from(error).into()
-    }
 }
 
 /// The edits of a [`StructureBuilder`]'s staged topology that add no atoms:
@@ -237,23 +181,5 @@ impl<'a> StructureBuilderTopologyMut<'a> {
         class: MoleculeClass,
     ) -> Result<(), TopologyBuildError> {
         self.topology.set_molecule_class(definition, class)
-    }
-}
-
-impl From<StructureError> for StructureBuildError {
-    fn from(error: StructureError) -> Self {
-        Self::Structure(error)
-    }
-}
-
-impl From<TopologyBuildError> for StructureBuildError {
-    fn from(error: TopologyBuildError) -> Self {
-        Self::Topology(error)
-    }
-}
-
-impl From<crate::topology::HierarchyError> for StructureBuildError {
-    fn from(error: crate::topology::HierarchyError) -> Self {
-        Self::Hierarchy(error)
     }
 }

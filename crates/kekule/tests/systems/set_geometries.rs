@@ -10,7 +10,7 @@ use kekule::properties::{
     PropertyColumn, PropertyError, PropertyKey, PropertyValue, PropertyValueRef,
 };
 use kekule::structure::{
-    DenseArrayError, Geometry, GeometryError, GeometryIndex, Positions, Structure, StructureSet,
+    DenseArrayError, Geometry, GeometryIndex, Positions, Structure, StructureError, StructureSet,
 };
 use kekule::topology::{
     AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
@@ -114,7 +114,7 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
         assert_eq!(member.properties(), &properties);
         assert_eq!(
             member.set_positions(Quantity::new(vec![Point3::origin(); 3], NANOMETER)),
-            Err(GeometryError::Array(Box::new(
+            Err(StructureError::Positions(Box::new(
                 DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 3))
             )))
         );
