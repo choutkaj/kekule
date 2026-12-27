@@ -51,15 +51,15 @@ pub const NATIVE_FORMAT_VERSION: u32 = 1;
 pub const NATIVE_FORMAT_OLDEST: u32 = 1;
 
 /// Default [`NativeReadOptions::max_input_bytes`]: 64 GiB.
-pub const DEFAULT_NATIVE_MAX_INPUT_BYTES: usize = 64 << 30;
+const DEFAULT_NATIVE_MAX_INPUT_BYTES: usize = 64 << 30;
 /// Default [`NativeReadOptions::max_atoms`].
-pub const DEFAULT_NATIVE_MAX_ATOMS: usize = 100_000_000;
+const DEFAULT_NATIVE_MAX_ATOMS: usize = 100_000_000;
 /// Default [`NativeReadOptions::max_bonds`].
-pub const DEFAULT_NATIVE_MAX_BONDS: usize = 200_000_000;
+const DEFAULT_NATIVE_MAX_BONDS: usize = 200_000_000;
 /// Default [`NativeReadOptions::max_items`].
-pub const DEFAULT_NATIVE_MAX_ITEMS: usize = 100_000_000;
+const DEFAULT_NATIVE_MAX_ITEMS: usize = 100_000_000;
 /// Default [`NativeReadOptions::max_string_bytes`]: 1 MiB.
-pub const DEFAULT_NATIVE_MAX_STRING_BYTES: usize = 1 << 20;
+const DEFAULT_NATIVE_MAX_STRING_BYTES: usize = 1 << 20;
 
 impl NativeKind {
     /// The header's object kind. A structure or structure set with provenance
@@ -517,19 +517,19 @@ impl NativeReadOptions {
     }
 
     native_limit!(
-        /// Maximum bytes read, trailer included.
+        /// Maximum bytes read, trailer included; 64 GiB by default.
         max_input_bytes,
         with_max_input_bytes
     );
     native_limit!(
         /// Maximum atoms of one molecule or topology, counting every instance
-        /// of a reused definition.
+        /// of a reused definition; 100,000,000 by default.
         max_atoms,
         with_max_atoms
     );
     native_limit!(
         /// Maximum bonds of one molecule or topology, counting every instance
-        /// of a reused definition.
+        /// of a reused definition; 200,000,000 by default.
         max_bonds,
         with_max_bonds
     );
@@ -540,11 +540,12 @@ impl NativeReadOptions {
         /// It also bounds every other stored list that atoms or bonds do not
         /// bound: property columns and owner values, hierarchy chains and
         /// residues, and the residues listed by all chains together.
+        /// 100,000,000 by default.
         max_items,
         with_max_items
     );
     native_limit!(
-        /// Maximum bytes of one stored string.
+        /// Maximum bytes of one stored string; 1 MiB by default.
         max_string_bytes,
         with_max_string_bytes
     );
