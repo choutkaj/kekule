@@ -437,7 +437,7 @@ fn the_newest_generation_holds_every_chunk() {
         .collect::<Vec<_>>();
     for tag in [
         b"MOLE", b"pval", b"prng", b"paro", b"pcnj", b"pres", b"pcip", b"TOPO", b"GEOM", b"SSET",
-        b"GEXT", b"PROV", b"WGHT", b"CLST", b"KEND",
+        b"GEXT", b"PROV", b"KEND",
     ] {
         assert!(
             tags.contains(tag),

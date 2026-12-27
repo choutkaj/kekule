@@ -1195,7 +1195,7 @@ fn structure_set_clusterings_follow_their_definitions() {
         .unwrap_err();
     assert_eq!(
         refusal.to_string(),
-        "The weights cover 8 geometries, but the structure set has 3."
+        "There are 8 log weights, but the structure set has 3 geometries."
     );
 
     // Unweighted, a set and a trajectory's frames cluster every geometry

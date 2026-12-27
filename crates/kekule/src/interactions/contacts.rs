@@ -324,7 +324,7 @@ const DIRECT_PAIRS: usize = 256;
 /// cutoff as [`ContactOccupancyAccumulator`] compares them, without a
 /// tolerance. Accumulators of the same groups, pairs, and cutoff
 /// [merge](Self::merge), so ranges of observations can be observed in
-/// parallel, as shown for [`RmsfAccumulator`].
+/// parallel, as shown for [`RmsfAccumulator`](crate::alignment::RmsfAccumulator).
 ///
 /// ```
 /// use kekule::math::Point3;

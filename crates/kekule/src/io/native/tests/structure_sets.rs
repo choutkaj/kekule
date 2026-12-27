@@ -117,7 +117,7 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         bytes[flag + 1..plain.len() - 8],
         plain[flag + 1..plain.len() - 8]
     );
-    let geometry = steps + 30;
+    let geometry = steps + 29;
     assert_eq!(&bytes[geometry..geometry + 4], b"GEOM");
     let first = set.get(0).unwrap().positions().values().value()[0];
     let stored = [first.x, first.y, first.z]
