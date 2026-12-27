@@ -14,7 +14,7 @@ use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, TopologyBuilder};
+use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
 use kekule::units::{Quantity, NANOMETER};
 use kekule_mm::uff::{UffError, UffParameters, UnsupportedBond};
 
@@ -29,12 +29,7 @@ fn explicit(text: &str) -> Molecule {
 /// Parameterizes one instance of each molecule at the origin; typing reads no
 /// coordinates.
 fn parameterize(molecules: Vec<Molecule>) -> Result<UffParameters, UffError> {
-    let mut builder = TopologyBuilder::new();
-    for molecule in molecules {
-        let definition = builder.add_molecule_definition(molecule).unwrap();
-        builder.add_instance(definition).unwrap();
-    }
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(Topology::from_molecules(molecules).unwrap());
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
     let structure = Structure::new(
         topology,

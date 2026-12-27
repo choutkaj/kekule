@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::topology::TopologyBuilder;
+use kekule::topology::Topology;
 use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
@@ -30,10 +30,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     molecule.add_bond(atoms[0], atoms[1], BondOrder::Single)?;
     molecule.add_bond(atoms[0], atoms[2], BondOrder::Single)?;
     let molecule = molecule.finish()?;
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone())?;
-    builder.add_instance(definition)?;
-    let topology = Arc::new(builder.build()?);
+    let topology = Arc::new(Topology::from_molecule(molecule)?);
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         .with_overwrite_policy(OverwritePolicy::Replace)
         .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float32));

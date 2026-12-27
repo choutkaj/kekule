@@ -13,7 +13,8 @@ use kekule::structure::{
     DenseArrayError, Geometry, GeometryError, GeometryIndex, Positions, Structure, StructureSet,
 };
 use kekule::topology::{
-    AtomSelection, InstanceAtomId, TopologyAtomIndex, TopologyBondIndex, TopologyBuilder,
+    AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+    TopologyBondIndex,
 };
 use kekule::units::{Quantity, NANOMETER};
 
@@ -34,9 +35,8 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId) {
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(editor.finish().unwrap()).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
+    let instance = MoleculeInstanceId::new(0);
     let positions = Positions::new(Quantity::new(
         [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
         NANOMETER,

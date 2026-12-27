@@ -1,10 +1,14 @@
 use std::sync::Arc;
 
-use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor};
-use kekule::structure::{Positions, Structure};
+use crate::support::classed_instances;
+
+use kekule::molecule::{
+    Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
+};
+use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::{
-    AtomSelection, AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology,
-    TopologyBuilder,
+    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, InstanceAtomId, MoleculeClass,
+    ResidueClass, Topology,
 };
 
 fn atom(symbol: &str) -> Atom {
@@ -29,50 +33,48 @@ fn linear_residue_topology(
         residue_atoms.push([first, second]);
     }
     let molecule = editor.finish().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(molecule.clone()).unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
+    let mut editor = TopologyEditor::new();
+    let instance = editor.add_molecule(molecule).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
     for (index, (&name, atoms)) in residue_names.iter().zip(&residue_atoms).enumerate() {
-        let residue = builder
-            .hierarchy_mut()
+        let residue = editor
             .add_residue(chain, name, Some(index as i32 + 1), None, None)
             .unwrap();
-        for (atom, name) in atoms.iter().copied().zip([atom_names.0, atom_names.1]) {
-            builder
-                .hierarchy_mut()
+        for (atom, name) in atoms.iter().zip([atom_names.0, atom_names.1]) {
+            editor
                 .add_atom_site(
                     residue,
-                    InstanceAtomId::new(instance, atom),
+                    instance.atoms()[atom],
                     AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned())),
                 )
                 .unwrap();
         }
     }
-    (builder.build().unwrap(), residue_atoms)
+    (editor.finish().unwrap(), residue_atoms)
 }
 
 fn one_residue_topology(
     molecule: &Molecule,
     component: &str,
 ) -> (Topology, kekule::topology::ResidueId) {
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(molecule.clone()).unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
+    let mut editor = TopologyEditor::new();
+    let instance = editor.add_molecule(molecule.clone()).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, component, Some(1), None, None)
         .unwrap();
-    for (index, atom) in molecule.atom_ids().enumerate() {
-        builder
-            .hierarchy_mut()
+    for (index, &atom) in instance.atoms().values().enumerate() {
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, atom),
+                atom,
                 AtomSiteMetadata::default().with_label_atom_id(Some(format!("X{}", index + 1))),
             )
             .unwrap();
     }
-    (builder.build().unwrap(), residue)
+    let topology = editor.finish().unwrap();
+    let residue = topology.residues().next().unwrap().id();
+    (topology, residue)
 }
 
 #[test]
@@ -186,32 +188,27 @@ fn recognized_carbohydrate_component_classifies_its_molecule() {
 #[test]
 fn explicit_definition_and_residue_overrides_win() {
     let molecule = kekule::smiles::to_molecules("CC").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    let instance = builder.add_instance(definition).unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
+    let mut editor = TopologyEditor::new();
+    let instance = editor.add_molecule(molecule).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, "UNL", Some(1), None, None)
         .unwrap();
-    for atom in molecule.atom_ids() {
-        builder
-            .hierarchy_mut()
-            .add_atom_site(
-                residue,
-                InstanceAtomId::new(instance, atom),
-                AtomSiteMetadata::default(),
-            )
+    for &atom in instance.atoms().values() {
+        editor
+            .add_atom_site(residue, atom, AtomSiteMetadata::default())
             .unwrap();
     }
-    builder
-        .set_molecule_class(definition, MoleculeClass::Protein)
+    let atom = instance.atoms()[&AtomId::new(0)];
+    editor
+        .set_molecule_class(atom, MoleculeClass::Protein)
         .unwrap();
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_class(residue, ResidueClass::AminoAcid)
         .unwrap();
-    let topology = builder.build().unwrap();
+    let topology = editor.finish().unwrap();
+    let definition = topology.instances().next().unwrap().definition_id();
+    let residue = topology.residues().next().unwrap().id();
     assert_eq!(
         topology.definition(definition).unwrap().class(),
         MoleculeClass::Protein
@@ -227,26 +224,24 @@ fn reused_definition_shares_class_and_conflicting_strong_instances_become_other(
     let (template, _) = linear_residue_topology(&["ALA", "GLY"], ("N", "C"));
     let molecule = template.instances().next().unwrap().molecule().clone();
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    let peptide = builder.add_instance(definition).unwrap();
-    let dna = builder.add_instance(definition).unwrap();
+    let molecule = Arc::new(molecule);
+    let mut editor = TopologyEditor::new();
+    let peptide = editor.add_molecule(Arc::clone(&molecule)).unwrap();
+    let dna = editor.add_molecule(molecule).unwrap();
     for (chain_name, instance, residues, names) in [
-        ("P", peptide, ["ALA", "GLY"], ["N", "C"]),
-        ("D", dna, ["DA", "DC"], ["P", "O3'"]),
+        ("P", &peptide, ["ALA", "GLY"], ["N", "C"]),
+        ("D", &dna, ["DA", "DC"], ["P", "O3'"]),
     ] {
-        let chain = builder.hierarchy_mut().add_chain(chain_name, None).unwrap();
+        let chain = editor.add_chain(chain_name, None).unwrap();
         for index in 0..2 {
-            let residue = builder
-                .hierarchy_mut()
+            let residue = editor
                 .add_residue(chain, residues[index], Some(index as i32 + 1), None, None)
                 .unwrap();
             for offset in 0..2 {
-                builder
-                    .hierarchy_mut()
+                editor
                     .add_atom_site(
                         residue,
-                        InstanceAtomId::new(instance, atoms[index * 2 + offset]),
+                        instance.atoms()[&atoms[index * 2 + offset]],
                         AtomSiteMetadata::default()
                             .with_label_atom_id(Some(names[offset].to_owned())),
                     )
@@ -254,7 +249,9 @@ fn reused_definition_shares_class_and_conflicting_strong_instances_become_other(
             }
         }
     }
-    let topology = builder.build().unwrap();
+    let topology = editor.finish().unwrap();
+    assert_eq!(topology.definition_count(), 1);
+    let definition = topology.instances().next().unwrap().definition_id();
     assert_eq!(
         topology.definition(definition).unwrap().class(),
         MoleculeClass::Other
@@ -294,10 +291,10 @@ fn append_preserves_class_and_structural_subset_reinfers() {
         .residues()
         .map(|residue| residue.class())
         .collect::<Vec<_>>();
-    let mut builder = Arc::try_unwrap(source).unwrap().into_builder();
+    let mut editor = Arc::try_unwrap(source).unwrap().into_editor();
     let ligand = kekule::smiles::to_molecules("CCO").unwrap().pop().unwrap();
-    builder.add_molecule(ligand.clone()).unwrap();
-    let appended = builder.build().unwrap();
+    editor.add_molecule(ligand).unwrap();
+    let appended = editor.finish().unwrap();
     assert_eq!(appended.instances().next().unwrap().class(), existing_class);
     assert_eq!(
         appended
@@ -324,36 +321,26 @@ fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes()
         ids.atom(second).unwrap(),
         ids.bond(bond).unwrap(),
     );
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder
-        .set_molecule_class(definition, MoleculeClass::Other)
-        .unwrap();
-    let mut instances = Vec::new();
-    for name in ["A", "B", "C"] {
-        let instance = builder.add_instance(definition).unwrap();
-        instances.push(instance);
-        let chain = builder.hierarchy_mut().add_chain(name, None).unwrap();
-        let residue = builder
-            .hierarchy_mut()
-            .add_residue(chain, "UNL", None, None, None)
-            .unwrap();
+    let shared = classed_instances(Arc::new(molecule), MoleculeClass::Other, 3);
+    let instances = shared.instances().map(|m| m.id()).collect::<Vec<_>>();
+    let mut editor = TopologyEditor::from_topology(shared);
+    for (name, &instance) in ["A", "B", "C"].into_iter().zip(&instances) {
+        let chain = editor.add_chain(name, None).unwrap();
+        let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
         for atom in [first, second] {
-            builder
-                .hierarchy_mut()
-                .add_atom_site(
-                    residue,
-                    InstanceAtomId::new(instance, atom),
-                    AtomSiteMetadata::default(),
-                )
+            let atom = editor
+                .atom_handle(InstanceAtomId::new(instance, atom))
+                .unwrap();
+            editor
+                .add_atom_site(residue, atom, AtomSiteMetadata::default())
                 .unwrap();
         }
-        builder
-            .hierarchy_mut()
+        editor
             .set_residue_class(residue, ResidueClass::Water)
             .unwrap();
     }
-    let source = Arc::new(builder.build().unwrap());
+    let source = Arc::new(editor.finish().unwrap());
+    assert_eq!(source.definition_count(), 1);
     let selection = AtomSelection::from_atoms(
         Arc::clone(&source),
         instances.iter().enumerate().flat_map(|(index, &instance)| {
@@ -477,14 +464,22 @@ fn generic_mmcif_writing_maps_canonical_protein_water_and_small_molecule_classes
 fn readme_combined_structure_workflow_needs_no_mmcif_classification_sidecar() {
     let first = kekule::smiles::to_molecules("CC").unwrap().pop().unwrap();
     let second = kekule::smiles::to_molecules("CO").unwrap().pop().unwrap();
-    let mut builder = Structure::builder();
-    let first_id = builder
-        .add_molecule(first.clone(), &Positions::zeros(first.atom_count()))
+    let mut editor = StructureEditor::new();
+    let first_count = first.atom_count();
+    let first = editor
+        .add_molecule(first, &Positions::zeros(first_count))
         .unwrap();
-    let second_id = builder
-        .add_molecule(second.clone(), &Positions::zeros(second.atom_count()))
+    let second_count = second.atom_count();
+    let second = editor
+        .add_molecule(second, &Positions::zeros(second_count))
         .unwrap();
-    let combined = builder.build().unwrap();
+    let (combined, ids) = editor.finish_with_correspondence().unwrap();
+    let [first_id, second_id] = [first, second].map(|added| {
+        ids.atom(added.atoms()[&AtomId::new(0)])
+            .unwrap()
+            .0
+            .instance()
+    });
     assert_eq!(
         combined.topology().instance(first_id).unwrap().class(),
         MoleculeClass::SmallMolecule

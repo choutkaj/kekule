@@ -8,20 +8,15 @@ use kekule::{
     topology::{
         AtomSelection, BondSelection, BondSelectionMode, InstanceAtomId, InstanceBondId,
         MoleculeDefinitionId, MoleculeInstanceId, SelectionError, Topology, TopologyAtomIndex,
-        TopologyBondIndex, TopologyBuilder,
+        TopologyBondIndex,
     },
 };
 
 fn topology() -> Arc<Topology> {
-    let molecule = smiles::to_molecules("CC=O").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder
-        .add_molecule((smiles::to_molecules("[Na+]").unwrap()[0]).clone())
-        .unwrap();
-    Arc::new(builder.build().unwrap())
+    let molecule = Arc::new(smiles::to_molecules("CC=O").unwrap().pop().unwrap());
+    let sodium = smiles::to_molecules("[Na+]").unwrap().remove(0);
+    let molecules = [Arc::clone(&molecule), molecule, Arc::new(sodium)];
+    Arc::new(Topology::from_molecules(molecules).unwrap())
 }
 
 fn atoms(top: &Arc<Topology>, mask: u32) -> AtomSelection {
@@ -425,12 +420,8 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
 
 #[test]
 fn all_selects_dense_atoms_across_reused_definitions_and_binds_the_exact_topology() {
-    let molecule = smiles::to_molecules("CO").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let molecule = Arc::new(smiles::to_molecules("CO").unwrap().pop().unwrap());
+    let topology = Arc::new(Topology::from_molecules(vec![Arc::clone(&molecule); 2]).unwrap());
     let all = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(
         all.indices()
@@ -446,25 +437,14 @@ fn all_selects_dense_atoms_across_reused_definitions_and_binds_the_exact_topolog
     );
     assert!(std::ptr::eq(all.topology(), topology.as_ref()));
     assert!(all.ensure_compatible(&topology).is_ok());
-    let mut independent = TopologyBuilder::new();
-    let definition = independent
-        .add_molecule_definition(molecule.clone())
-        .unwrap();
-    independent.add_instance(definition).unwrap();
-    independent.add_instance(definition).unwrap();
-    let independent = Arc::new(independent.build().unwrap());
+    let independent = Arc::new(Topology::from_molecules(vec![molecule; 2]).unwrap());
     assert!(topology.same_layout(&independent));
     assert!(all.ensure_compatible(&independent).is_err());
 }
 
 fn carbons(count: usize) -> Arc<Topology> {
     let molecule = smiles::to_molecules("C").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    for _ in 0..count {
-        builder.add_instance(definition).unwrap();
-    }
-    Arc::new(builder.build().unwrap())
+    Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), count)).unwrap())
 }
 
 fn indices(raw: &[u32]) -> Vec<TopologyAtomIndex> {

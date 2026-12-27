@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, Element};
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::traj::io::dcd::{DcdReader, DcdWriteOptions, DcdWriter, IndexedDcdReader};
 use kekule::traj::io::trr::{
     IndexedTrrReader, TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrWriteOptions, TrrWriter,
@@ -302,10 +302,7 @@ fn topology(atom_count: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
         previous = Some(atom);
     }
     let molecule = molecule.finish()?;
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone())?;
-    builder.add_instance(definition)?;
-    Ok(Arc::new(builder.build()?))
+    Ok(Arc::new(Topology::from_molecule(molecule)?))
 }
 
 fn positions(topology: &Topology) -> Vec<Point3> {

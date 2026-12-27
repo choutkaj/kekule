@@ -2,7 +2,6 @@ use kekule::molecule::{Atom, Element, MoleculeEditor};
 use kekule::topology::{
     edit::TopologyEditor, AtomSiteId, AtomSiteMetadata, AtomSiteView, ChainId, ChainView,
     HierarchyIdKind, InstanceAtomId, MoleculeClass, ResidueId, ResidueView, TopologyAtomIndex,
-    TopologyBuilder,
 };
 
 fn atom(symbol: &str) -> Atom {
@@ -10,38 +9,35 @@ fn atom(symbol: &str) -> Atom {
 }
 
 #[test]
-fn hierarchy_views_read_what_the_builder_staged() {
+fn hierarchy_views_read_what_the_editor_staged() {
     let mut editor = MoleculeEditor::new();
     let atom = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
     let molecule = editor.finish().unwrap();
 
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(molecule.clone()).unwrap();
-    let chain: ChainId = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue: ResidueId = builder
-        .hierarchy_mut()
+    let mut editor = TopologyEditor::new();
+    let added = editor.add_molecule(molecule).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, "GLY", Some(1), None, None)
         .unwrap();
-    let site: AtomSiteId = builder
-        .hierarchy_mut()
-        .add_atom_site(
-            residue,
-            InstanceAtomId::new(instance, atom),
-            AtomSiteMetadata::default(),
-        )
+    editor
+        .add_atom_site(residue, added.atoms()[&atom], AtomSiteMetadata::default())
         .unwrap();
-    let staged = builder.hierarchy();
     assert_eq!(
         (
-            staged.chain_count(),
-            staged.residue_count(),
-            staged.atom_site_count()
+            editor.chains().len(),
+            editor.residues().len(),
+            editor.atom_sites().len()
         ),
         (1, 1, 1)
     );
-    let topology = builder.build().unwrap();
+    let (topology, ids) = editor.finish_with_correspondence().unwrap();
+    let instance = ids.atom(added.atoms()[&atom]).unwrap().0.instance();
+    let chain: ChainId = topology.chains().next().unwrap().id();
+    let residue: ResidueId = topology.residues().next().unwrap().id();
+    let site: AtomSiteId = topology.atom_sites().next().unwrap().id();
 
     let chain_view: ChainView<'_> = topology.chain(chain).unwrap();
     let residue_view: ResidueView<'_> = topology.residue(residue).unwrap();
@@ -214,7 +210,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         }
     }
     let (best, _) = time(&|| {
-        let rebuilt = topology.clone().into_builder().build().unwrap();
+        let rebuilt = topology.to_editor().finish().unwrap();
         rebuilt.atom_count()
     });
     eprintln!("republication: {best:?}");

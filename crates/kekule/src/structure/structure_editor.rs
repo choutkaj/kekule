@@ -106,7 +106,7 @@ impl StructureEditor {
     /// ([`Self::place_atom`], [`Self::place_fragment`]).
     pub fn new() -> Self {
         Self {
-            topology: TopologyEditor::empty(),
+            topology: TopologyEditor::new(),
             slots: GeometryData::default(),
             components: None,
         }
@@ -219,9 +219,10 @@ impl StructureEditor {
     /// exhausted, and [`StructureEditError::Topology`] when the molecule is rejected.
     pub fn add_molecule(
         &mut self,
-        molecule: Molecule,
+        molecule: impl Into<Arc<Molecule>>,
         positions: &Positions,
     ) -> Result<EditMolecule, StructureEditError> {
+        let molecule = molecule.into();
         if positions.len() != molecule.atom_count() {
             return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
                 Countable::Row,
@@ -649,6 +650,10 @@ impl<'a> StructureEditorTopologyMut<'a> {
         class: MoleculeClass,
     ) -> Result<(), TopologyEditError> {
         self.topology.set_molecule_class(atom, class)
+    }
+    /// See [`TopologyEditor::clear_molecule_class`].
+    pub fn clear_molecule_class(&mut self, atom: EditAtomId) -> Result<(), TopologyEditError> {
+        self.topology.clear_molecule_class(atom)
     }
     /// See [`TopologyEditor::set_residue_class`].
     pub fn set_residue_class(

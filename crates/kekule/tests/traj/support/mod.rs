@@ -10,7 +10,7 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{
     Geometry, GeometryView, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
 };
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdEndian;
 use kekule::traj::{
     FrameBuffer, FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
@@ -210,10 +210,7 @@ pub(crate) fn topology(symbols: &[&str], bonds: &[(usize, usize)]) -> Arc<Topolo
     }
 
     let molecule = graph.finish().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    Arc::new(builder.build().unwrap())
+    Arc::new(Topology::from_molecule(molecule).unwrap())
 }
 
 pub(crate) fn linear_carbon_topology(atom_count: usize) -> Arc<Topology> {

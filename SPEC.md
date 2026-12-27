@@ -282,15 +282,14 @@ Chain, residue, and atom-site IDs are topology-global. Dense indices are a
 separate coordinate and property ordering, never interchangeable with semantic
 IDs; publication establishes complete, deterministic, constant-time mappings
 between them. Dense atom order is stored, not derived: format interpretation
-keeps source atom-row order, builders default to instance order or accept an
-explicit permutation, and editors and subsets keep surviving atoms in source
-order. Dense bond order is instance order, then local bond ID.
+keeps source atom-row order, and editors and subsets keep surviving atoms in
+source order and append added atoms in the order they were added. Dense bond order is instance order, then local bond ID.
 
 `Hierarchy` is owned exactly once by `Topology`. Its storage is private and
 columnar: chain, residue, and atom-site views read the columns directly and are
-the only read path. Builders stage it by ID through one `HierarchyBuilder`; the
-topology editor stages edits by handle over its source, and both publish the
-same columns. Atom sites refer to live `InstanceAtomId`
+the only read path. The topology editor stages edits by handle over its
+source, format interpretation stages it by ID, and both publish the same
+columns. Atom sites refer to live `InstanceAtomId`
 values and do not copy atoms. One chain or residue may span molecules, and one
 molecule may span chains. Source labels and author identifiers remain typed
 metadata with their namespaces and insertion codes. Hierarchy membership never
@@ -340,26 +339,31 @@ author identifiers instead. See
 
 ## Construction, editing, and subsets
 
-Published structural state changes through builders, editors, or explicit
-transformations. Builders construct from scratch and editors start from a
-published value; the exceptions are `MoleculeEditor`, which builds a molecule
-atom by atom, and an empty `StructureEditor`, which builds a structure atom by
-atom with derived coordinates. Every draft publishes an owned value. Drafts may
+Published structural state changes through editors or explicit
+transformations. Editors are the one construction and mutation route: `new()`
+starts an empty editor that builds a value from scratch, and `to_editor()` or
+`into_editor()` starts one from a published value. Adding one shared
+`Arc<Molecule>` several times publishes instances of one definition.
+`Topology::from_molecules`, `Topology::from_molecule`, and
+`Structure::from_molecule` publish complete molecules in one call. Every draft
+publishes an owned value. Drafts may
 temporarily violate connectedness; publication may not. Checked boundaries
-reject invalid references, dimensions, and empty systems. `validate`,
-`try_build`, and `try_finish` support recovery without consuming the draft.
+reject invalid references, dimensions, and empty systems. `validate` and
+`try_finish` support recovery without consuming the draft.
 Mutable access must preserve safety immediately, without depending on a
 mutation guard's destructor being called. A structure draft reads its topology
 draft through `topology()`, and `topology_mut()` reaches the topology edits
-that need no coordinates.
+that need no coordinates. `StructureEditor` repeats a `TopologyEditor` edit as
+its own method only when the edit must keep the draft's geometry in step
+(slots resized, annotations cleared, rows of deleted atoms dropped); an edit
+that needs no such coordination is reached through `topology_mut()` and is
+never repeated.
 
 | Surface | Scope of work | Publication |
 | --- | --- | --- |
 | `MoleculeEditor` | One molecular graph, possibly disconnected while editing | Exactly one nonempty connected molecule |
-| `TopologyBuilder` | Complete definitions, instances, hierarchy, classification, properties | Immutable topology |
-| `StructureBuilder` | Complete composition with explicit coordinates | Valid structure |
-| `TopologyEditor` | Instance-local atom and bond changes, whole instances, and hierarchy | Repartitioned topology |
-| `StructureEditor` | Structural edits coordinated with one structure | Topology and coordinates together |
+| `TopologyEditor` | Complete molecules, instance-local atom and bond changes, whole instances, hierarchy, classification, properties | Immutable topology |
+| `StructureEditor` | The same edits coordinated with explicit or derived coordinates | Topology and coordinates together |
 
 `MoleculeEditor` is a draft, not a molecule view: it owns its draft graph,
 perception, and properties. Mutable chemistry access invalidates perception

@@ -907,6 +907,17 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** editors are the one construction and mutation route.
+  `TopologyBuilder`, `StructureBuilder`, `HierarchyBuilder`,
+  `StructureBuilderTopologyMut`, `Topology::{builder, into_builder}` and
+  `Structure::{builder, into_builder, to_builder}` are gone from the public
+  API. `TopologyEditor::new()` (also `Default`) and `StructureEditor::new()`
+  start empty drafts; `to_editor()` and `into_editor()` start from a published
+  value. `TopologyEditor::add_molecule`, `StructureEditor::add_molecule` and
+  `Topology::from_molecules` take `impl Into<Arc<Molecule>>`: adding one
+  shared `Arc` several times publishes instances of one definition. A custom
+  dense atom order (`TopologyBuilder::set_atom_order`) has no public
+  replacement; format interpretation still keeps file atom-row order.
 - **Breaking:** the molecular graph storage is private.
   `molecule::{Graph, DraftGraph, SlotLiveness, Dense, Sparse}` are no longer
   public, `Molecule` and `MoleculeEditor` lose their `Deref` to them, and

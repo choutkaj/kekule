@@ -20,7 +20,8 @@ use kekule::structure::{
     StructureSetDescription, TimeAxis, Velocities,
 };
 use kekule::topology::{
-    AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
+    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
+    ResidueClass, Topology, TopologyAtomIndex,
 };
 use kekule::units::{
     Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE, NANOMETER,
@@ -300,11 +301,7 @@ fn equal_units_encode_to_equal_bytes() {
 /// A topology of `copies` instances of one carbon chain of `atoms` atoms.
 fn chain_copies(atoms: usize, copies: u32) -> Vec<u8> {
     let chain = smiles::to_molecules(&"C".repeat(atoms)).unwrap().remove(0);
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(chain).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = builder.build().unwrap();
+    let topology = Topology::from_molecules(std::iter::repeat_n(Arc::new(chain), 2)).unwrap();
     let bytes = native::write(
         &topology,
         NativeWriteOptions::default().with_perception(false),
@@ -394,60 +391,74 @@ fn adjacency_order_is_part_of_the_round_trip() {
 /// hierarchy with author and label identifiers, explicit and inferred classes,
 /// and annotations at every topology scope.
 fn rich_topology() -> Topology {
-    let water = smiles::to_molecules("O").unwrap().remove(0);
-    let ligand = perceived("OCC(=O)[O-]");
-    let mut builder = TopologyBuilder::new();
-    let water_definition = builder.add_molecule_definition(water).unwrap();
-    let first = builder.add_instance(water_definition).unwrap();
-    let ligand_instance = builder.add_molecule(ligand).unwrap();
-    let second = builder.add_instance(water_definition).unwrap();
-    builder
-        .set_molecule_class(
-            kekule::topology::MoleculeDefinitionId::new(1),
-            MoleculeClass::Other,
-        )
-        .unwrap();
-    let atom = |instance, atom| InstanceAtomId::new(instance, AtomId::new(atom));
-    let mut order = vec![atom(ligand_instance, 0), atom(second, 0), atom(first, 0)];
-    order.extend((1..5).map(|index| atom(ligand_instance, index)));
-    builder.set_atom_order(order).unwrap();
-    let hierarchy = builder.hierarchy_mut();
-    let chain = hierarchy.add_chain("B", Some("A".into())).unwrap();
-    let solvent = hierarchy.add_chain("C", None).unwrap();
-    let residue = hierarchy
+    let water = Arc::new(smiles::to_molecules("O").unwrap().remove(0));
+    // Publication keeps a residue's atoms together, so the ligand's first
+    // atom starts its residue, and its others wait in a residue placed after
+    // the waters until a second edit moves their sites in, which empties and
+    // so removes the waiting residue. Sites are numbered in creation order.
+    let mut editor = TopologyEditor::new();
+    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomId::new(0)];
+    let ligand = editor
+        .add_molecule(perceived("OCC(=O)[O-]"))
+        .unwrap()
+        .atoms()
+        .clone();
+    let second = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let chain = editor.add_chain("B", Some("A".into())).unwrap();
+    let solvent = editor.add_chain("C", None).unwrap();
+    let residue = editor
         .add_residue(chain, "GLC", Some(1), Some("101".into()), Some("A".into()))
         .unwrap();
-    hierarchy
+    editor
         .set_residue_component_ids(residue, Some("GLC".into()), Some("LIG".into()))
         .unwrap();
-    hierarchy
-        .set_residue_class(residue, ResidueClass::Carbohydrate)
+    let number = |number: u32| Some(number.to_string());
+    let late = editor
+        .add_residue(solvent, "HOH", None, number(201), None)
+        .unwrap();
+    let early = editor
+        .add_residue_after(late, "HOH", None, number(200), None)
+        .unwrap();
+    let waiting = editor
+        .add_residue_after(early, "UNK", None, None, None)
         .unwrap();
     for index in 0..5 {
-        hierarchy
-            .add_atom_site(
-                residue,
-                atom(ligand_instance, index),
-                AtomSiteMetadata::default()
-                    .with_label_atom_id(Some(format!("C{index}")))
-                    .with_auth_atom_id(Some(format!("X{index}")))
-                    .with_type_symbol(Some("C".into())),
-            )
+        let metadata = AtomSiteMetadata::default()
+            .with_label_atom_id(Some(format!("C{index}")))
+            .with_auth_atom_id(Some(format!("X{index}")))
+            .with_type_symbol(Some("C".into()));
+        let place = if index == 0 { residue } else { waiting };
+        editor
+            .add_atom_site(place, ligand[&AtomId::new(index)], metadata)
             .unwrap();
     }
-    for (number, instance) in [(201, second), (200, first)] {
-        let residue = hierarchy
-            .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
-            .unwrap();
-        hierarchy
-            .add_atom_site(
-                residue,
-                atom(instance, 0),
-                AtomSiteMetadata::default().with_label_atom_id(Some("O".into())),
-            )
-            .unwrap();
+    for (residue, atom) in [(late, second), (early, first)] {
+        let metadata = AtomSiteMetadata::default().with_label_atom_id(Some("O".into()));
+        editor.add_atom_site(residue, atom, metadata).unwrap();
     }
-    let mut topology = builder.build().unwrap();
+    let mut editor = TopologyEditor::from_topology(editor.finish().unwrap());
+    let residue = editor.residues().next().unwrap().0;
+    let waiting = editor.residues().last().unwrap().0;
+    let sites = editor
+        .atom_sites()
+        .filter(|(_, site)| site.residue() == waiting);
+    for site in sites.map(|(site, _)| site).collect::<Vec<_>>() {
+        editor.set_atom_site_residue(site, residue).unwrap();
+    }
+    editor
+        .set_residue_class(residue, ResidueClass::Carbohydrate)
+        .unwrap();
+    let ligand = InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0));
+    let ligand = editor.atom_handle(ligand).unwrap();
+    editor
+        .set_molecule_class(ligand, MoleculeClass::Other)
+        .unwrap();
+    let mut topology = editor.finish().unwrap();
+    let ligand_residue = topology
+        .atom_site_at(TopologyAtomIndex::new(0))
+        .unwrap()
+        .residue();
+    let (chain, residue) = (ligand_residue.chain().id(), ligand_residue.id());
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
@@ -455,7 +466,11 @@ fn rich_topology() -> Topology {
         .unwrap();
     properties
         .molecule_instances_mut()
-        .set_value(key("tag"), first, Some(PropertyValue::Int(-3)))
+        .set_value(
+            key("tag"),
+            MoleculeInstanceId::new(0),
+            Some(PropertyValue::Int(-3)),
+        )
         .unwrap();
     properties
         .atoms_mut()
@@ -1644,45 +1659,40 @@ fn stored_ids_resolve_against_the_decoded_owner() {
 /// A solvated system of about one million atoms: one protein-sized molecule
 /// and water, every atom placed in the hierarchy.
 fn million_atom_structure() -> Structure {
-    let water = smiles::to_molecules("[H]O[H]").unwrap().remove(0);
+    let water = Arc::new(smiles::to_molecules("[H]O[H]").unwrap().remove(0));
     let chain_smiles = "NCC(=O)".repeat(2000) + "O";
     let peptide = smiles::to_molecules(&chain_smiles).unwrap().remove(0);
-    let mut builder = TopologyBuilder::new();
-    let peptide_instance = builder.add_molecule(peptide).unwrap();
-    let water_definition = builder.add_molecule_definition(water).unwrap();
-    let peptide_atoms = builder.atom_count();
-    let waters = (1_000_000 - peptide_atoms) / 3;
-    builder.reserve_instances(waters).unwrap();
+    let mut editor = TopologyEditor::new();
+    let peptide = editor.add_molecule(peptide).unwrap();
+    let waters = (1_000_000 - editor.atom_count()) / 3;
     let instances = (0..waters)
-        .map(|_| builder.add_instance(water_definition).unwrap())
+        .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
         .collect::<Vec<_>>();
-    let hierarchy = builder.hierarchy_mut();
-    let protein = hierarchy.add_chain("A", Some("A".into())).unwrap();
-    let residue = hierarchy
+    let protein = editor.add_chain("A", Some("A".into())).unwrap();
+    let residue = editor
         .add_residue(protein, "GLY", Some(1), Some("1".into()), None)
         .unwrap();
-    for atom in 0..peptide_atoms {
-        let id = InstanceAtomId::new(peptide_instance, AtomId::new(atom as u32));
-        hierarchy
-            .add_atom_site(residue, id, AtomSiteMetadata::default())
+    for &atom in peptide.atoms().values() {
+        editor
+            .add_atom_site(residue, atom, AtomSiteMetadata::default())
             .unwrap();
     }
-    let solvent = hierarchy.add_chain("W", Some("W".into())).unwrap();
+    let solvent = editor.add_chain("W", Some("W".into())).unwrap();
     for (number, instance) in instances.into_iter().enumerate() {
-        let residue = hierarchy
+        let residue = editor
             .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
             .unwrap();
-        for (atom, name) in ["H1", "O", "H2"].into_iter().enumerate() {
-            hierarchy
+        for (&atom, name) in instance.atoms().values().zip(["H1", "O", "H2"]) {
+            editor
                 .add_atom_site(
                     residue,
-                    InstanceAtomId::new(instance, AtomId::new(atom as u32)),
+                    atom,
                     AtomSiteMetadata::default().with_label_atom_id(Some(name.into())),
                 )
                 .unwrap();
         }
     }
-    let topology = builder.build().unwrap();
+    let topology = editor.finish().unwrap();
     let points = (0..topology.atom_count())
         .map(|index| {
             let index = index as f64;
@@ -1728,18 +1738,15 @@ fn million_atom_structure_round_trips_within_a_second() {
 
 #[test]
 fn empty_hierarchy_nodes_count_against_items_not_atoms() {
-    let mut builder = TopologyBuilder::new();
-    builder
+    let mut editor = TopologyEditor::new();
+    editor
         .add_molecule(smiles::to_molecules("[Na+]").unwrap().remove(0))
         .unwrap();
-    let hierarchy = builder.hierarchy_mut();
     for label in ["A", "B", "C"] {
-        let chain = hierarchy.add_chain(label, None).unwrap();
-        hierarchy
-            .add_residue(chain, "UNK", None, None, None)
-            .unwrap();
+        let chain = editor.add_chain(label, None).unwrap();
+        editor.add_residue(chain, "UNK", None, None, None).unwrap();
     }
-    let topology = builder.build().unwrap();
+    let topology = editor.finish().unwrap();
     let bytes = native::write(&topology, NativeWriteOptions::default()).unwrap();
     // One atom, three empty chains and residues: the atom limit does not
     // bound hierarchy nodes.

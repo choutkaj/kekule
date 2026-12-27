@@ -13,7 +13,7 @@ use kekule::math::Point3;
 use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuilder};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 use kekule::units::{Quantity, NANOMETER};
 use kekule_mm::uff::UffParameters;
 
@@ -41,12 +41,9 @@ fn parameterize_molecule(
 ) -> UffParameters {
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    for _ in 0..instances {
-        builder.add_instance(definition).unwrap();
-    }
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(
+        Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), instances)).unwrap(),
+    );
     let per_copy = topology.atom_count() / instances;
     let points = (0..topology.atom_count())
         .map(|i| match points {

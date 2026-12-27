@@ -3,7 +3,7 @@
 
 use kekule::{
     smiles,
-    topology::{Topology, TopologyBuilder},
+    topology::Topology,
     units::{ELEMENTARY_CHARGE, NANOMETER},
 };
 use kekule_mm::openff::{
@@ -33,11 +33,7 @@ fn molecule(text: &str) -> kekule::molecule::Molecule {
 fn library_only_repeated_definitions_retain_exact_binding_and_nonbonded_constraint() {
     let ff = ForceField::from_offxml(WATER).unwrap();
     let m = molecule("O");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(m.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(m), 2)).unwrap());
     let p = ff
         .parameterize(
             Arc::clone(&topology),
@@ -269,11 +265,7 @@ fn incomplete_or_nonconserving_charges_and_implicit_nonbonded_distances_fail() {
 
 fn two_waters() -> Arc<Topology> {
     let m = molecule("O");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(m.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    Arc::new(builder.build().unwrap())
+    Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(m), 2)).unwrap())
 }
 
 #[test]
@@ -404,11 +396,8 @@ fn fourteen_scaling_uses_shortest_bond_distance() {
 #[test]
 fn reused_definitions_snapshot_trefoils_constraints_and_exceptions() {
     let molecule = smiles::to_molecules("[H]C([H])=O").unwrap().remove(0);
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology =
+        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap());
     let ff = ForceField::rosemary().unwrap();
     let zeros = Zeros::default();
     let p = ff.parameterize(Arc::clone(&topology), &zeros).unwrap();

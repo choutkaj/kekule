@@ -10,8 +10,8 @@ use kekule::mmcif::{
 };
 use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use kekule::pdb;
-use kekule::structure::{Positions, Structure, StructureBuilder, StructureEditor};
-use kekule::topology::{AtomSiteMetadata, InstanceAtomId, MoleculeClass};
+use kekule::structure::{Positions, Structure, StructureEditor};
+use kekule::topology::{AtomSiteMetadata, MoleculeClass};
 use kekule::units::{Quantity, ANGSTROM};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -328,12 +328,8 @@ fn a_molecule_outside_the_hierarchy_takes_a_name_no_chain_states() {
 #[test]
 fn a_site_without_an_author_id_takes_the_one_its_chain_states() {
     // Two waters of chain A, one stating author chain A, one stating none.
-    let mut builder = StructureBuilder::new();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("A", None)
-        .unwrap();
+    let mut editor = StructureEditor::new();
+    let chain = editor.add_chain("A", None).unwrap();
     for (sequence, author) in [(1, Some("A".to_owned())), (2, None)] {
         let mut water = MoleculeEditor::new();
         water
@@ -341,24 +337,23 @@ fn a_site_without_an_author_id_takes_the_one_its_chain_states() {
             .unwrap();
         let position = Point3::new(5.0 * f64::from(sequence), 0.0, 0.0);
         let positions = Positions::new(Quantity::new(vec![position], ANGSTROM)).unwrap();
-        let instance = builder
+        let instance = editor
             .add_molecule(water.finish().unwrap(), &positions)
             .unwrap();
-        let hierarchy = builder.topology_mut().hierarchy_mut();
-        let residue = hierarchy
+        let residue = editor
             .add_residue(chain, "HOH", None, Some(sequence.to_string()), None)
             .unwrap();
-        hierarchy
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, AtomId::new(0)),
+                instance.atoms()[&AtomId::new(0)],
                 AtomSiteMetadata::default()
                     .with_label_atom_id(Some("O".to_owned()))
                     .with_auth_asym_id(author),
             )
             .unwrap();
     }
-    let structure = builder.build().unwrap();
+    let structure = editor.finish().unwrap();
     let (text, _) = mmcif::write([&structure], MmcifWriteOptions::default()).unwrap();
     let water = [("HOH", "1"), ("HOH", "2")]
         .map(|(name, sequence)| (name.to_owned(), sequence.to_owned()))
@@ -813,26 +808,25 @@ fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Stru
             .add_bond(atoms[left], atoms[right], BondOrder::Single)
             .unwrap();
     }
-    let mut builder = StructureBuilder::new();
-    let instance = builder
+    let mut editor = StructureEditor::new();
+    let instance = editor
         .add_molecule(graph.finish().unwrap(), &Positions::zeros(atoms.len()))
         .unwrap();
-    let hierarchy = builder.topology_mut().hierarchy_mut();
-    let chain = hierarchy.add_chain("A", None).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
     for (index, (&component, atom)) in components.iter().zip(atoms).enumerate() {
         let sequence = i32::try_from(index).unwrap() + 1;
-        let residue = hierarchy
+        let residue = editor
             .add_residue(chain, component, Some(sequence), None, None)
             .unwrap();
-        hierarchy
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, atom),
+                instance.atoms()[&atom],
                 AtomSiteMetadata::default().with_label_atom_id(Some("C1".to_owned())),
             )
             .unwrap();
     }
-    builder.build().unwrap()
+    editor.finish().unwrap()
 }
 
 #[test]

@@ -11,13 +11,13 @@
 //! - [`Structure`]: one shared, immutable [`Topology`](crate::topology::Topology)
 //!   plus one geometry of it, read through `Deref` and edited through
 //!   [`Structure::geometry_mut`].
-//! - Publication: [`StructureBuilder`] assembles a new topology and its positions
-//!   together; [`StructureEditor`] edits a detached draft of a structure whose
-//!   positions follow atoms through structural edits, and
+//! - Publication: [`StructureEditor`] builds a new structure from
+//!   [`StructureEditor::new`], or edits a detached draft of one, with positions
+//!   that follow atoms through structural edits;
 //!   [`StructureEditor::append_structure`] imports another structure
-//!   ([`StructureAppend`], [`StructureAppendReport`]). Both drafts read their
+//!   ([`StructureAppend`], [`StructureAppendReport`]). The draft reads its
 //!   topology draft through `topology()`, and `topology_mut()`
-//!   ([`StructureBuilderTopologyMut`], [`StructureEditorTopologyMut`]) reaches
+//!   ([`StructureEditorTopologyMut`]) reaches
 //!   the topology edits that need no coordinates; [`StructureEditor::properties_mut`]
 //!   ([`StructureEditorPropertiesMut`]) edits structure annotations.
 //! - [`StructureSet`]: many geometries of one shared topology, with an
@@ -153,7 +153,8 @@ pub mod validation;
 mod view;
 mod whole_molecules;
 
-pub use builder::{StructureBuildError, StructureBuilder, StructureBuilderTopologyMut};
+pub use builder::StructureBuildError;
+pub(crate) use builder::StructureBuilder;
 pub use coordinate_error::CoordinateError;
 pub use dynamics::{Forces, Velocities};
 pub(crate) use geometry::{subset_rows, GeometryData};

@@ -55,19 +55,15 @@ fn charge_model_failures_keep_the_models_error_as_their_source() {
 
 #[test]
 fn system_failures_name_atoms_of_the_failing_definition() {
-    use kekule::topology::TopologyBuilder;
+    use kekule::topology::{MoleculeInstanceId, Topology};
     use std::sync::Arc;
 
-    let mut builder = TopologyBuilder::new();
-    let water = builder
-        .add_molecule_definition(molecule("[H]O[H]"))
-        .unwrap();
-    let magnesium = builder
-        .add_molecule_definition(molecule("[H][Mg][H]"))
-        .unwrap();
-    builder.add_instance(water).unwrap();
-    builder.add_instance(magnesium).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Topology::from_molecules([molecule("[H]O[H]"), molecule("[H][Mg][H]")]);
+    let topology = Arc::new(topology.unwrap());
+    let magnesium = topology
+        .instance(MoleculeInstanceId::new(1))
+        .unwrap()
+        .definition_id();
     let ash = kekule_nagl::NaglModel::ash().unwrap();
     let error = ForceField::rosemary()
         .unwrap()

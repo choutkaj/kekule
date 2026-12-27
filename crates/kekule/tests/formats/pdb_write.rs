@@ -14,10 +14,8 @@ use kekule::macromolecular::{
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{AtomId, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
-use kekule::structure::{
-    Geometry, Order, Positions, Structure, StructureBuilder, StructureSet, Velocities,
-};
-use kekule::topology::{InstanceAtomId, Topology};
+use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 use kekule::units::{Quantity, ANGSTROM, DEGREE, MOLAR, NANOMETER};
 use kekule::{mmcif, smiles};
 
@@ -439,23 +437,23 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
 
 #[test]
 fn residues_must_be_consecutive_in_dense_order() {
-    let water = smiles::to_molecules("[H]O[H]").unwrap().remove(0);
-    let mut builder = StructureBuilder::new();
-    let positions = Positions::zeros(3);
-    let first = builder.add_molecule(water.clone(), &positions).unwrap();
-    let second = builder.add_molecule(water, &positions).unwrap();
+    // Two waters, the second's first hydrogen between the first's atoms:
+    // SMILES keeps the written atom order across its components.
+    let topology = smiles::to_topology("[H]1.[H]2.O1[H].O2[H]").unwrap();
+    let [first, second] = [0, 1].map(MoleculeInstanceId::new);
     let atom = |instance, index| InstanceAtomId::new(instance, AtomId::new(index));
-    builder
-        .set_atom_order([
+    assert_eq!(
+        topology.atom_ids(),
+        [
             atom(first, 0),
             atom(second, 0),
             atom(first, 1),
             atom(first, 2),
             atom(second, 1),
             atom(second, 2),
-        ])
-        .unwrap();
-    let structure = builder.build().unwrap();
+        ]
+    );
+    let structure = Structure::new(topology, Positions::zeros(6)).unwrap();
     let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
     let error = pdb::write(&structure, omit)
         .map(|(text, _)| text)

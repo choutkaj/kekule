@@ -4,8 +4,9 @@ use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::sdf::{self, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::TopologyBuilder;
+use kekule::topology::Topology;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 fn molecule(source: &str) -> Molecule {
     smiles::to_molecules(source).unwrap().pop().unwrap()
@@ -326,18 +327,13 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
 
 #[test]
 fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_reused_instances() {
-    let mut builder = TopologyBuilder::new();
     let atom =
         Atom::new(Element::from_symbol("C").unwrap()).with_hydrogens(ImplicitHydrogens::Fixed(0));
     let mut editor = MoleculeEditor::new();
     editor.add_atom(atom).unwrap();
-    let definition = builder
-        .add_molecule_definition(editor.finish().unwrap().clone())
-        .unwrap();
-    for _ in 0..1_000 {
-        builder.add_instance(definition).unwrap();
-    }
-    let structure = Structure::new(builder.build().unwrap(), Positions::zeros(1_000)).unwrap();
+    let carbon = Arc::new(editor.finish().unwrap());
+    let topology = Topology::from_molecules(vec![carbon; 1_000]).unwrap();
+    let structure = Structure::new(topology, Positions::zeros(1_000)).unwrap();
     let molfile = molfile::write(&structure, molfile::MolfileWriteOptions::default())
         .unwrap()
         .0;

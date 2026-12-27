@@ -1,17 +1,13 @@
-//! Explicit dense atom order: construction, interpretation, editing, subsets.
+//! Explicit dense atom order: interpretation, editing, subsets.
 
-use kekule::diagnostics::Countable;
-use kekule::diagnostics::LengthMismatch;
 use std::sync::Arc;
 
 use kekule::math::Point3;
 use kekule::molecule::{Atom, AtomId, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::smiles;
-use kekule::structure::{Positions, Structure, StructureBuilder};
+use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
-    TopologyBuildError, TopologyBuilder,
 };
 use kekule::units::{Quantity, ANGSTROM};
 
@@ -62,108 +58,29 @@ fn atom(instance: MoleculeInstanceId, raw: u32) -> InstanceAtomId {
 }
 
 /// Methanol C and O with a water oxygen between them, at x = 0, 1, 2 Å.
+/// SMILES keeps the written atom order across its components.
 fn interleaved() -> (Structure, [InstanceAtomId; 3]) {
-    let mut builder = StructureBuilder::new();
-    let methanol = builder
-        .add_molecule((molecule("CO")).clone(), &positions(&[0.0, 2.0]))
-        .unwrap();
-    let water = builder
-        .add_molecule((molecule("O")).clone(), &positions(&[1.0]))
-        .unwrap();
+    let topology = smiles::to_topology("C1.O.O1").unwrap();
+    let [methanol, water] = [0, 1].map(MoleculeInstanceId::new);
     let order = [atom(methanol, 0), atom(water, 0), atom(methanol, 1)];
-    builder.set_atom_order(order).unwrap();
-    (builder.build().unwrap(), order)
+    assert_eq!(topology.atom_ids(), order);
+    let structure = Structure::new(topology, positions(&[0.0, 1.0, 2.0])).unwrap();
+    (structure, order)
 }
 
 #[test]
-fn builder_order_is_a_validated_permutation_carrying_atom_rows() {
-    let mut builder = TopologyBuilder::new();
-    let methanol = builder.add_molecule((molecule("CO")).clone()).unwrap();
-    let water = builder.add_molecule((molecule("O")).clone()).unwrap();
-    let [carbon, oxygen, water_oxygen] = [atom(methanol, 0), atom(methanol, 1), atom(water, 0)];
-    assert_eq!(builder.atom_ids(), &[carbon, oxygen, water_oxygen]);
-    let tag = PropertyKey::new("row").unwrap();
-    builder
-        .properties_mut()
-        .atoms_mut()
-        .insert(
-            tag.clone(),
-            PropertyColumn::Int(vec![Some(0), Some(1), Some(2)]),
-        )
-        .unwrap();
-
-    let before = builder.clone();
-    for (order, error) in [
-        (
-            vec![carbon, water_oxygen],
-            TopologyBuildError::AtomOrderLengthMismatch(LengthMismatch::new(Countable::Atom, 3, 2)),
-        ),
-        (
-            vec![carbon, water_oxygen, atom(water, 1)],
-            TopologyBuildError::InvalidAtomOrderEntry(atom(water, 1)),
-        ),
-        (
-            vec![carbon, water_oxygen, carbon],
-            TopologyBuildError::DuplicateAtomOrderEntry(carbon),
-        ),
-        (
-            vec![carbon, water_oxygen, atom(MoleculeInstanceId::new(9), 0)],
-            TopologyBuildError::InvalidAtomOrderEntry(atom(MoleculeInstanceId::new(9), 0)),
-        ),
-    ] {
-        assert_eq!(builder.set_atom_order(order), Err(error));
-        assert_eq!(builder, before);
-    }
-
-    builder
-        .set_atom_order([carbon, water_oxygen, oxygen])
-        .unwrap();
-    // A later instance appends after the explicit order.
-    let ion = builder.add_molecule((molecule("[Na+]")).clone()).unwrap();
-    let topology = builder.build().unwrap();
-    assert_eq!(
-        topology.atom_ids(),
-        &[carbon, water_oxygen, oxygen, atom(ion, 0)]
-    );
+fn an_explicit_order_maps_ids_rows_and_positions_both_ways() {
+    let (structure, order) = interleaved();
+    let topology = structure.topology();
     for (dense, &id) in topology.atom_ids().iter().enumerate() {
         assert_eq!(
             topology.atom_index(id),
             Some(TopologyAtomIndex::new(dense as u32))
         );
     }
-    assert_eq!(
-        topology.properties().atoms().get(&tag),
-        Some(&PropertyColumn::Int(vec![Some(0), Some(2), Some(1), None]))
-    );
     // Bonds stay in instance order regardless of atom order.
     assert_eq!(topology.bond_ids().len(), 1);
-    assert_eq!(topology.bond_ids()[0].instance(), methanol);
-
-    // Append-oriented rebuilding keeps the explicit order.
-    let default_order =
-        Topology::from_molecules([molecule("CO"), molecule("O"), molecule("[Na+]")].clone())
-            .unwrap();
-    assert!(!topology.same_layout(&default_order));
-    let ammonia = molecule("N");
-    let mut extended = topology.into_builder();
-    let appended = extended.add_molecule(ammonia.clone()).unwrap();
-    let extended = extended.build().unwrap();
-    assert_eq!(
-        extended.atom_ids(),
-        &[
-            carbon,
-            water_oxygen,
-            oxygen,
-            atom(ion, 0),
-            atom(appended, 0)
-        ]
-    );
-}
-
-#[test]
-fn structure_builder_order_moves_positions_with_atoms() {
-    let (structure, order) = interleaved();
-    assert_eq!(structure.topology().atom_ids(), order);
+    assert_eq!(topology.bond_ids()[0].instance(), order[0].instance());
     assert_eq!(xs(&structure), [0.0, 1.0, 2.0]);
     for (atom, x) in order.into_iter().zip([0.0, 1.0, 2.0]) {
         assert_eq!(
@@ -171,6 +88,16 @@ fn structure_builder_order_moves_positions_with_atoms() {
             x
         );
     }
+
+    // Appending a molecule keeps the explicit order.
+    let mut extended = topology.to_editor();
+    let ammonia = extended.add_molecule(molecule("N")).unwrap();
+    let (extended, ids) = extended.finish_with_correspondence().unwrap();
+    let (appended, _) = ids.atom(ammonia.atoms()[&AtomId::new(0)]).unwrap();
+    assert_eq!(
+        extended.atom_ids(),
+        &[order[0], order[1], order[2], appended]
+    );
 }
 
 #[test]

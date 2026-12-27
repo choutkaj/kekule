@@ -17,7 +17,7 @@ use kekule::structure::{
     Forces, Geometry, GeometryIndex, GeometryView, Order, Positions, Structure, StructureSet,
     StructureSetRead, StructureSetReadError, Velocities,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
     open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
@@ -46,11 +46,8 @@ fn source() -> StructureSet {
         graph.add_bond(pair[0], pair[1], BondOrder::Single).unwrap();
     }
     let molecule = graph.finish().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology =
+        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap());
     let mut frames = Vec::new();
     for index in 0..7 {
         let t = index as f64;

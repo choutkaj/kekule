@@ -497,18 +497,18 @@ impl TopologyEditor {
                     );
                 }
                 GroupChemistry::Added(owned, default_perception) => {
-                    // Only explicit shared definitions are reused, never chemical guesses.
-                    // A copy of perceived chemistry keeps its profile.
-                    let identity = Arc::as_ptr(&owned);
-                    let definition = match group.class {
-                        None => builder.add_shared_definition(owned, default_perception)?,
-                        Some(_) if added_definitions.contains_key(&identity) => {
-                            added_definitions[&identity]
-                        }
-                        Some(class) => {
+                    // Only explicit shared definitions are reused, never chemical
+                    // guesses: groups share one when they hold the same `Arc` with
+                    // the same class. A copy of perceived chemistry keeps its profile.
+                    let key = (Arc::as_ptr(&owned), group.class, group.class_explicit);
+                    let definition = match added_definitions.get(&key) {
+                        Some(&id) => id,
+                        None => {
                             let id = builder.add_shared_definition(owned, default_perception)?;
-                            builder.preserve_molecule_class(id, class, group.class_explicit)?;
-                            added_definitions.insert(identity, id);
+                            if let Some(class) = group.class {
+                                builder.preserve_molecule_class(id, class, group.class_explicit)?;
+                            }
+                            added_definitions.insert(key, id);
                             id
                         }
                     };

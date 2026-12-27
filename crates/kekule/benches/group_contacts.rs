@@ -11,7 +11,7 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::Point3;
 use kekule::smiles;
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{Quantity, NANOMETER};
 
 /// Atoms on a cubic lattice of this many points a side.
@@ -189,12 +189,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn topology(atoms: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
     let molecule = smiles::to_molecules("C")?.pop().expect("one molecule");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule)?;
-    for _ in 0..atoms {
-        builder.add_instance(definition)?;
-    }
-    Ok(Arc::new(builder.build()?))
+    Ok(Arc::new(Topology::from_molecules(std::iter::repeat_n(
+        Arc::new(molecule),
+        atoms,
+    ))?))
 }
 
 /// Two frames of the lattice, each atom displaced by up to a third of the

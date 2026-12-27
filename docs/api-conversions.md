@@ -11,8 +11,8 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | Interpretation `into_molecule()`, `into_molecules()`, `into_structure()`, `into_parts()` | Consume the interpretation and extract canonical results. |
 | `smiles::to_molecules(&str)`, `smiles::to_topology(&str)` | Interpret borrowed input. |
 | Collection item view `to_structure()`, `payload().clone()` | Materialize an owned structure or payload while retaining the collection. |
-| `Structure::to_builder()` | Clone into staging. |
-| `Structure::into_builder()`, `Topology::into_builder()` | Consume the owner to resume assembly. |
+| `Structure::to_editor()`, `Topology::to_editor()` | Clone into a mutable draft. |
+| `Structure::into_editor()`, `Topology::into_editor()` | Consume the owner into a mutable draft. |
 | `Quantity::to_unit(unit)` | Convert a borrowed, cloneable payload. |
 | `Quantity::into_unit(unit)`, `Quantity::into_value()` | Consume the quantity; the payload need not be cloneable. |
 | `FrameBuffer::into_geometry()` | Consume a buffer; its geometry and place move without copying. |

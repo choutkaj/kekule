@@ -1,7 +1,8 @@
-//! Topology publication: consuming builders and editors, and subset errors.
+//! Topology publication: consuming editors, and subset errors.
 
 use kekule::diagnostics::TopologyMismatch;
 use std::error::Error;
+use std::sync::Arc;
 
 use kekule::molecule::{Atom, Element, Molecule, MoleculeEditor, MoleculePublicationError};
 use kekule::properties::{PropertyKey, PropertyValue};
@@ -120,15 +121,9 @@ fn topology_subset_errors_expose_wrapped_causes() {
 fn per_definition_values_expand_to_every_atom_in_dense_order() {
     // Water, sodium, water again: two definitions, three instances.
     let molecule = |text| kekule::smiles::to_molecules(text).unwrap().remove(0);
-    let mut builder = kekule::topology::TopologyBuilder::new();
-    let water = builder
-        .add_molecule_definition(molecule("[H]O[H]"))
-        .unwrap();
-    let sodium = builder.add_molecule_definition(molecule("[Na+]")).unwrap();
-    for definition in [water, sodium, water] {
-        builder.add_instance(definition).unwrap();
-    }
-    let topology = builder.build().unwrap();
+    let water = Arc::new(molecule("[H]O[H]"));
+    let sodium = Arc::new(molecule("[Na+]"));
+    let topology = Topology::from_molecules([Arc::clone(&water), sodium, water]).unwrap();
     assert_eq!(topology.definition_count(), 2);
     let values = [vec![1, 2, 3], vec![4]];
     assert_eq!(

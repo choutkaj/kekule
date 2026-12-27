@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER};
 use kekule_mm::uff::UffParameters;
 use kekule_mm::MmPotential;
@@ -35,12 +35,7 @@ fn topology(instances: usize) -> Arc<Topology> {
         .unwrap()
         .remove(0);
     molecule.perceive().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    for _ in 0..instances {
-        builder.add_instance(definition).unwrap();
-    }
-    Arc::new(builder.build().unwrap())
+    Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), instances)).unwrap())
 }
 
 /// Instances are offset along z so intermolecular pairs are evaluated at full strength.
@@ -568,11 +563,8 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     // 0.2886 nm, so pairs interact up to 2.886 nm.
     let mut molecule = kekule::smiles::to_molecules("[H][H]").unwrap().remove(0);
     molecule.perceive().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology =
+        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap());
     let vdw = |separation: f64| {
         let points = vec![
             Point3::new(0.0, 0.0, 0.0),
@@ -616,7 +608,7 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
 /// atoms at `heavy` (nm, in SMILES order) and each hydrogen tetrahedrally
 /// 0.11 nm from its atom, minimized under UFF.
 fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
-    let mut builder = TopologyBuilder::new();
+    let mut definitions = Vec::new();
     let mut coordinates = Vec::new();
     for &(text, heavy) in molecules {
         let mut molecule = kekule::smiles::to_molecules(text).unwrap().remove(0);
@@ -655,10 +647,9 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
             points.push([0, 1, 2].map(|i| origin[i] + 0.11 * direction[i]));
         }
         coordinates.push(points);
-        let definition = builder.add_molecule_definition(molecule).unwrap();
-        builder.add_instance(definition).unwrap();
+        definitions.push(molecule);
     }
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(Topology::from_molecules(definitions).unwrap());
     let points = topology
         .atom_ids()
         .iter()

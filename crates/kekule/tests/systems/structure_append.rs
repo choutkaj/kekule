@@ -3,11 +3,14 @@ use kekule::molecule::{Atom, AtomId, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
 use kekule::structure::{Positions, Structure, StructureEditError, StructureEditor, StructureSet};
 use kekule::topology::{
-    AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass, MoleculeInstanceId,
-    ResidueClass, TopologyAtomIndex, TopologyBuilder,
+    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
+    MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
 };
 use kekule::units::{Quantity, ANGSTROM, KELVIN, NANOMETER, SQUARE_ANGSTROM};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+use crate::support::classed_instances;
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
@@ -119,35 +122,44 @@ fn annotated(conflict: Option<&str>) -> Structure {
     assert!(molecule.perception().valence().is_some());
     assert!(molecule.perception().cip().is_some());
     assert!(molecule.stereo_elements().count() > 0);
-    let mut builder = TopologyBuilder::new();
-    let shared = builder.add_molecule_definition(molecule.clone()).unwrap();
-    let separate = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder
-        .set_molecule_class(shared, MoleculeClass::Other)
+    // The same molecule with two explicit classes: one definition shared by
+    // the first two instances and one for the third.
+    let molecule = Arc::new(molecule);
+    let shared = classed_instances(Arc::clone(&molecule), MoleculeClass::Other, 2);
+    let mut editor = TopologyEditor::from_topology(shared);
+    let third = editor
+        .add_molecule(Arc::clone(&molecule))
+        .unwrap()
+        .atoms()
+        .clone();
+    editor
+        .set_molecule_class(third[&AtomId::new(0)], MoleculeClass::SmallMolecule)
         .unwrap();
-    builder
-        .set_molecule_class(separate, MoleculeClass::SmallMolecule)
-        .unwrap();
-    let instances = [shared, shared, separate].map(|id| builder.add_instance(id).unwrap());
-    let chain = builder
-        .hierarchy_mut()
-        .add_chain("A", Some("source-A".into()))
-        .unwrap();
-    let residue = builder
-        .hierarchy_mut()
+    let mut instances = [0, 1]
+        .map(|instance| {
+            molecule
+                .atom_ids()
+                .map(|atom| {
+                    let id = InstanceAtomId::new(MoleculeInstanceId::new(instance), atom);
+                    (atom, editor.atom_handle(id).unwrap())
+                })
+                .collect::<BTreeMap<_, _>>()
+        })
+        .to_vec();
+    instances.push(third);
+    let chain = editor.add_chain("A", Some("source-A".into())).unwrap();
+    let residue = editor
         .add_residue(chain, "LIG", Some(9), Some("42".into()), Some("B".into()))
         .unwrap();
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_component_ids(residue, Some("ALA".into()), Some("ALT".into()))
         .unwrap();
-    for instance in instances {
+    for atoms in instances {
         for (id, value) in molecule.atoms() {
-            builder
-                .hierarchy_mut()
+            editor
                 .add_atom_site(
                     residue,
-                    InstanceAtomId::new(instance, id),
+                    atoms[&id],
                     AtomSiteMetadata::default()
                         .with_type_symbol(Some(value.element().symbol().into()))
                         .with_label_asym_id(Some("A".into()))
@@ -158,18 +170,19 @@ fn annotated(conflict: Option<&str>) -> Structure {
                 .unwrap();
         }
     }
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_class(residue, ResidueClass::Other)
         .unwrap();
+    let mut topology = editor.finish().unwrap();
+    assert_eq!(topology.definition_count(), 2);
     let atom_count = molecule.atom_count() * 3;
     let bond_count = molecule.bond_count() * 3;
-    builder
+    topology
         .properties_mut()
         .molecule_instances_mut()
         .insert(key("tag"), column(3, 300, conflict == Some("instance")))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .atoms_mut()
         .insert(
@@ -177,7 +190,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
             column(atom_count, 400, conflict == Some("topology atom")),
         )
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .bonds_mut()
         .insert(
@@ -185,17 +198,17 @@ fn annotated(conflict: Option<&str>) -> Structure {
             column(bond_count, 500, conflict == Some("topology bond")),
         )
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .chains_mut()
         .insert(key("tag"), column(1, 600, conflict == Some("chain")))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .residues_mut()
         .insert(key("tag"), column(1, 700, conflict == Some("residue")))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .atom_sites_mut()
         .insert(
@@ -203,7 +216,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
             column(atom_count, 800, conflict == Some("atom site")),
         )
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .owner_mut()
         .insert(
@@ -211,7 +224,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
             PropertyValue::String("original system".into()),
         )
         .unwrap();
-    let mut structure = Structure::new(builder.build().unwrap(), positions(atom_count)).unwrap();
+    let mut structure = Structure::new(topology, positions(atom_count)).unwrap();
     structure
         .geometry_mut()
         .properties_mut()
@@ -943,23 +956,21 @@ fn edited_source_ids_and_reordered_definition_occurrences_keep_dense_state_assoc
         .unwrap()
         .pop()
         .unwrap();
-    let mut builder = TopologyBuilder::new();
-    let organic = builder.add_molecule_definition(sparse.clone()).unwrap();
-    let ion = builder.add_molecule_definition(sodium.clone()).unwrap();
-    for definition in [ion, organic, organic] {
-        builder.add_instance(definition).unwrap();
-    }
-    builder
+    let sparse = Arc::new(sparse);
+    let mut topology =
+        Topology::from_molecules([Arc::new(sodium), Arc::clone(&sparse), sparse]).unwrap();
+    assert_eq!(topology.definition_count(), 2);
+    topology
         .properties_mut()
         .atoms_mut()
         .insert(key("tag"), column(5, 200, false))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .bonds_mut()
         .insert(key("tag"), column(2, 300, false))
         .unwrap();
-    let mut source = Structure::new(builder.build().unwrap(), positions(5)).unwrap();
+    let mut source = Structure::new(topology, positions(5)).unwrap();
     let mut geometry = source.geometry_mut();
     let mut properties = geometry.properties_mut();
     properties
@@ -1067,26 +1078,18 @@ fn appended_copies_share_identical_definitions() {
 #[test]
 fn a_class_edit_stays_with_its_occurrence_around_appends() {
     let water = kekule::smiles::to_molecules("O").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(water.clone()).unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
-        .add_residue(chain, "UNL", None, None, None)
+    let mut editor = TopologyEditor::new();
+    let atom = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    editor
+        .add_atom_site(residue, atom, AtomSiteMetadata::default())
         .unwrap();
-    builder
-        .hierarchy_mut()
-        .add_atom_site(
-            residue,
-            InstanceAtomId::new(instance, AtomId::new(0)),
-            AtomSiteMetadata::default(),
-        )
-        .unwrap();
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_class(residue, ResidueClass::Water)
         .unwrap();
-    let source = Structure::new(builder.build().unwrap(), positions(1)).unwrap();
+    let source = Structure::new(editor.finish().unwrap(), positions(1)).unwrap();
+    let residue = source.topology().residues().next().unwrap().id();
     let classes = |structure: &Structure| {
         structure
             .topology()

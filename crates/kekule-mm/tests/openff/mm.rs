@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
+use kekule::molecule::Molecule;
 use kekule::structure::{Geometry, Order, StructureSet, TimeAxis};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomSelection, Topology, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::FrameBuffer;
 use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
 use kekule_mm::openff::{ForceField, OpenffConversionError, ParameterizedTopology, VdwMethod};
@@ -48,17 +49,16 @@ const GEOMETRY: [[f64; 3]; 7] = [
     [0.214, 0.108, 0.001],
 ];
 
-fn topology(instances: usize) -> Arc<Topology> {
+fn acetaldehyde() -> Arc<Molecule> {
     let mut molecule = kekule::smiles::to_molecules(ACETALDEHYDE)
         .unwrap()
         .remove(0);
     molecule.perceive().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    for _ in 0..instances {
-        builder.add_instance(definition).unwrap();
-    }
-    Arc::new(builder.build().unwrap())
+    Arc::new(molecule)
+}
+
+fn topology(instances: usize) -> Arc<Topology> {
+    Arc::new(Topology::from_molecules(vec![acetaldehyde(); instances]).unwrap())
 }
 
 /// Instances are offset along z so intermolecular pairs are evaluated at full strength.
@@ -658,18 +658,35 @@ fn potentials_are_shareable_trait_objects() {
 #[test]
 fn atom_parameters_follow_an_interleaved_dense_order() {
     use kekule::molecule::AtomId;
-    use kekule::topology::{InstanceAtomId, MoleculeInstanceId};
+    use kekule::topology::edit::TopologyEditor;
+    use kekule::topology::{AtomSiteMetadata, InstanceAtomId, MoleculeInstanceId};
 
     let ordered = topology(2);
-    // Alternate the two instances atom by atom, as a source file's rows may.
+    // Alternate the two instances atom by atom, as a source file's rows may:
+    // an added atom placed in a residue follows the residue's earlier atoms.
+    let molecule = acetaldehyde();
+    let mut editor = TopologyEditor::new();
+    let added = [0, 1].map(|_| editor.add_molecule(Arc::clone(&molecule)).unwrap());
+    let chain = editor.add_chain("A", None).unwrap();
+    for local in 0..7 {
+        let residue = editor.add_residue(chain, "UNK", None, None, None).unwrap();
+        for instance in &added {
+            let atom = instance.atoms()[&AtomId::new(local)];
+            editor
+                .add_atom_site(residue, atom, AtomSiteMetadata::default())
+                .unwrap();
+        }
+    }
+    let interleaved = Arc::new(editor.finish().unwrap());
     let interleaved_order = (0..7).flat_map(|local| {
         [0, 1].map(|instance| {
             InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(local))
         })
     });
-    let mut builder = Arc::try_unwrap(topology(2)).unwrap().into_builder();
-    builder.set_atom_order(interleaved_order).unwrap();
-    let interleaved = Arc::new(builder.build().unwrap());
+    assert_eq!(
+        interleaved.atom_ids(),
+        interleaved_order.collect::<Vec<_>>()
+    );
     let reference = structure(&ordered);
     let moved = Structure::new(
         Arc::clone(&interleaved),

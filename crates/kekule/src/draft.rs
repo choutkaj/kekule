@@ -1,9 +1,9 @@
-//! Recoverable publication, written once for every builder and editor.
+//! Recoverable publication, written once for every draft.
 use std::fmt;
 
-/// A builder or editor whose publication can be attempted without losing it.
+/// A draft whose publication can be attempted without losing it.
 ///
-/// `validate`, `try_build` and `try_finish` of every draft are [`Self::check`]
+/// `validate` and `try_finish` of every editor are [`Self::check`]
 /// and [`Self::attempt`]: by default they publish a copy, so a failure leaves
 /// the draft exactly as it was.
 pub(crate) trait Draft: Clone {
@@ -29,11 +29,9 @@ pub(crate) trait Draft: Clone {
 /// A failed recoverable publication that returns the unmodified draft with
 /// the error.
 ///
-/// `try_build` and `try_finish` of [`MoleculeEditor`](crate::molecule::MoleculeEditor),
-/// [`TopologyBuilder`](crate::topology::TopologyBuilder),
-/// [`TopologyEditor`](crate::topology::edit::TopologyEditor),
-/// [`StructureBuilder`](crate::structure::StructureBuilder) and
-/// [`StructureEditor`](crate::structure::StructureEditor) fail with it, so a caller can
+/// `try_finish` of [`MoleculeEditor`](crate::molecule::MoleculeEditor),
+/// [`TopologyEditor`](crate::topology::edit::TopologyEditor) and
+/// [`StructureEditor`](crate::structure::StructureEditor) fails with it, so a caller can
 /// repair the draft and retry. It is transparent: it displays as its
 /// [`error`](Self::error) and returns that error's
 /// [`source`](std::error::Error::source).

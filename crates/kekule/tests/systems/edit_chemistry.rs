@@ -8,7 +8,7 @@ use kekule::perception::valence::open_valences;
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;
 use kekule::topology::edit::{EditAtomId, EditBond, EditBondId, PrunedStereo, TopologyEditor};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{Quantity, NANOMETER};
 use std::sync::Arc;
 
@@ -17,11 +17,7 @@ fn molecules(text: &str) -> Vec<Molecule> {
 }
 
 fn topology(text: &str) -> Arc<Topology> {
-    let mut builder = TopologyBuilder::new();
-    for molecule in molecules(text) {
-        builder.add_molecule(molecule).unwrap();
-    }
-    Arc::new(builder.build().unwrap())
+    Arc::new(Topology::from_molecules(molecules(text)).unwrap())
 }
 
 fn handle(editor: &TopologyEditor, index: usize) -> EditAtomId {

@@ -7,7 +7,9 @@ use kekule::math::Point3;
 use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, InstanceBondId, TopologyAtomIndex, TopologyBuilder};
+use kekule::topology::{
+    InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+};
 use kekule::units::{Quantity, NANOMETER, SQUARE_ANGSTROM};
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
@@ -26,9 +28,8 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(editor.finish().unwrap()).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
+    let instance = MoleculeInstanceId::new(0);
     let positions = Positions::new(Quantity::new(
         [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
         NANOMETER,

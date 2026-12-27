@@ -13,41 +13,36 @@ use kekule::topology::edit::{
 };
 use kekule::topology::{
     AtomSiteMetadata, AtomView, ChainId, InstanceAtomId, ResidueId, Topology, TopologyAtomIndex,
-    TopologyBondIndex, TopologyBuilder,
+    TopologyBondIndex,
 };
 use kekule::units::{Quantity, ANGSTROM, SQUARE_ANGSTROM};
 
 /// Ethanol, benzene, two waters and a sodium ion, each a residue; the first
 /// three in chain A, the rest in chain B.
 fn system() -> Arc<Topology> {
-    let mut builder = TopologyBuilder::new();
+    let mut editor = TopologyEditor::new();
     let names = ["EOH", "BNZ", "HOH", "HOH", "NA"];
     let molecules = kekule::smiles::to_molecules("CCO.c1ccccc1.O.O.[Na+]").unwrap();
     let mut instances = Vec::new();
     for molecule in molecules {
-        instances.push(builder.add_molecule(molecule).unwrap());
+        instances.push(editor.add_molecule(molecule).unwrap());
     }
     let chains = [
-        builder.hierarchy_mut().add_chain("A", None).unwrap(),
-        builder.hierarchy_mut().add_chain("B", None).unwrap(),
+        editor.add_chain("A", None).unwrap(),
+        editor.add_chain("B", None).unwrap(),
     ];
-    let atoms = builder.atom_ids().to_vec();
-    for (index, (&instance, name)) in instances.iter().zip(names).enumerate() {
+    for (index, (instance, name)) in instances.iter().zip(names).enumerate() {
         let chain = chains[usize::from(index >= 3)];
-        let residue = builder
-            .hierarchy_mut()
+        let residue = editor
             .add_residue(chain, name, Some(index as i32 + 1), None, None)
             .unwrap();
-        for &atom in atoms.iter().filter(|atom| atom.instance() == instance) {
-            let metadata = AtomSiteMetadata::default()
-                .with_label_atom_id(Some(format!("X{}", atom.atom().index())));
-            builder
-                .hierarchy_mut()
-                .add_atom_site(residue, atom, metadata)
-                .unwrap();
+        for (local, &atom) in instance.atoms() {
+            let metadata =
+                AtomSiteMetadata::default().with_label_atom_id(Some(format!("X{}", local.index())));
+            editor.add_atom_site(residue, atom, metadata).unwrap();
         }
     }
-    Arc::new(builder.build().unwrap())
+    Arc::new(editor.finish().unwrap())
 }
 
 /// The draft handle of every source atom and bond, in dense order.
@@ -387,28 +382,20 @@ fn perception_after_an_edit_perceives_only_the_edited_definitions() {
 fn untouched_residues_keep_their_source_atoms_in_a_draft() {
     // Ethanol named C1, C2, O3 in one residue: placement names the next
     // carbon after its source atoms before any edit touches the residue.
-    let mut builder = TopologyBuilder::new();
-    let instance = builder
+    let mut editor = TopologyEditor::new();
+    let instance = editor
         .add_molecule(kekule::smiles::to_molecules("CCO").unwrap().remove(0))
         .unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, "EOH", Some(1), None, None)
         .unwrap();
-    let atoms = builder.atom_ids().to_vec();
-    for (atom, name) in atoms
-        .iter()
-        .filter(|atom| atom.instance() == instance)
-        .zip(["C1", "C2", "O3"])
-    {
+    for (&atom, name) in instance.atoms().values().zip(["C1", "C2", "O3"]) {
         let metadata = AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned()));
-        builder
-            .hierarchy_mut()
-            .add_atom_site(residue, *atom, metadata)
-            .unwrap();
+        editor.add_atom_site(residue, atom, metadata).unwrap();
     }
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(editor.finish().unwrap());
+    let residue = topology.residues().next().unwrap().id();
     let structure = Structure::new(Arc::clone(&topology), Positions::zeros(3)).unwrap();
     let editor = structure.into_editor();
     let handle = editor.topology().residue_handle(residue).unwrap();

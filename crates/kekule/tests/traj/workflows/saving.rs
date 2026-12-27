@@ -890,19 +890,13 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
 fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::structure::{Geometry, GeometryError, StructureSetError};
-    use kekule::topology::TopologyBuilder;
+    use kekule::topology::Topology;
     use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
-    let mut builder = TopologyBuilder::new();
-    let water = builder
-        .add_molecule_definition(kekule::smiles::to_molecules("[H]O[H]").unwrap().remove(0))
-        .unwrap();
-    for _ in 0..waters {
-        builder.add_instance(water).unwrap();
-    }
-    let topology = Arc::new(builder.build().unwrap());
+    let water = Arc::new(kekule::smiles::to_molecules("[H]O[H]").unwrap().remove(0));
+    let topology = Arc::new(Topology::from_molecules(vec![water; waters]).unwrap());
     assert_eq!(topology.bond_count(), 2 * waters);
     let points = (0..topology.atom_count())
         .map(|atom| {

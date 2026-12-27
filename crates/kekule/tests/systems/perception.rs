@@ -1,7 +1,7 @@
 use kekule::diagnostics::TopologyMismatch;
 use std::error::Error;
 
-use crate::support::hierarchy_record;
+use crate::support::{classed_instances, hierarchy_record};
 use std::sync::{Arc, Weak};
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
@@ -9,8 +9,9 @@ use kekule::parallel::Run;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule::topology::{
-    AtomSelection, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
-    ResidueClass, SelectionError, Topology, TopologyAtomIndex, TopologyBondIndex, TopologyBuilder,
+    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, InstanceAtomId, MoleculeClass,
+    MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, SelectionError, Topology,
+    TopologyAtomIndex, TopologyBondIndex,
 };
 use kekule::units::{Quantity, NANOMETER};
 use kekule::{
@@ -111,45 +112,39 @@ fn perceived_topology_preserves_edited_ids_reuse_hierarchy_and_annotations() {
         .set_value(key(), bond, Some(PropertyValue::Int(3)))
         .unwrap();
 
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    let first = builder.add_instance(definition).unwrap();
-    let second = builder.add_instance(definition).unwrap();
-    builder
-        .set_molecule_class(definition, MoleculeClass::Other)
-        .unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
+    let shared = classed_instances(Arc::new(molecule.clone()), MoleculeClass::Other, 2);
+    let instances = [0, 1].map(MoleculeInstanceId::new);
+    let mut editor = TopologyEditor::from_topology(shared);
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, "LIG", Some(1), None, None)
         .unwrap();
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_class(residue, ResidueClass::Other)
         .unwrap();
-    for instance in [first, second] {
+    for instance in instances {
         for atom in [carbon, oxygen] {
-            builder
-                .hierarchy_mut()
-                .add_atom_site(
-                    residue,
-                    InstanceAtomId::new(instance, atom),
-                    AtomSiteMetadata::default(),
-                )
+            let atom = editor
+                .atom_handle(InstanceAtomId::new(instance, atom))
+                .unwrap();
+            editor
+                .add_atom_site(residue, atom, AtomSiteMetadata::default())
                 .unwrap();
         }
     }
-    builder
+    editor
         .properties_mut()
         .owner_mut()
         .insert(key(), PropertyValue::Int(4))
         .unwrap();
-    builder
+    editor
         .properties_mut()
         .atoms_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(5); 4]))
         .unwrap();
-    let source = Arc::new(builder.build().unwrap());
+    let source = Arc::new(editor.finish().unwrap());
+    let [first, second] = instances;
+    let definition = source.instance(first).unwrap().definition_id();
     let target = Arc::new(source.perceived().unwrap());
 
     assert!(source.same_layout(&target));

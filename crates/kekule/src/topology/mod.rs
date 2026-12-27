@@ -15,7 +15,7 @@
 //!
 //! The system-wide hierarchy organizes those atoms into chains, residues,
 //! and atom sites, read through [`ChainView`], [`ResidueView`], and
-//! [`AtomSiteView`] and staged through [`HierarchyBuilder`]. Hierarchy is
+//! [`AtomSiteView`] and edited through [`TopologyEditor`](edit::TopologyEditor). Hierarchy is
 //! independent of covalent connectedness: one chain may span several molecule
 //! instances, and one connected molecule may contribute to several chains.
 //! Each definition has one [`MoleculeClass`] and each residue one
@@ -25,10 +25,10 @@
 //! Read access is through borrowed views: [`InstanceView`], [`AtomView`],
 //! [`BondView`], [`ChainView`], [`ResidueView`], and [`AtomSiteView`].
 //!
-//! Topology structure is immutable after publication. Use [`TopologyBuilder`]
-//! for assembly, [`Topology::into_builder`] for append-oriented transformation,
-//! the [`edit`] module's [`TopologyEditor`](edit::TopologyEditor) for
-//! structural edits, and [`Topology::subset`] with an [`AtomSelection`] or
+//! Topology structure is immutable after publication. The [`edit`] module's
+//! [`TopologyEditor`](edit::TopologyEditor) assembles a new topology and edits
+//! a published one, [`Topology::from_molecules`] publishes complete molecules
+//! in one call, and [`Topology::subset`] with an [`AtomSelection`] or
 //! [`BondSelection`] for checked structural subsets. Explicit
 //! [`Topology::perceived`] derives chemistry in a new snapshot with the same
 //! layout, and [`Topology::properties_mut`] edits annotations without changing
@@ -79,7 +79,8 @@ use std::sync::Arc;
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{AtomId, BondId, Molecule};
 use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
-pub use builder::{TopologyBuildError, TopologyBuilder};
+pub use builder::TopologyBuildError;
+pub(crate) use builder::TopologyBuilder;
 use dense_order::DenseOrder;
 
 /// The most atoms, and the most bonds, one topology holds.
@@ -90,11 +91,11 @@ pub(crate) use editor::{
 };
 pub use entity_views::{AtomView, BondView};
 pub use hierarchy::{
-    AtomSiteId, AtomSiteMetadata, ChainId, HierarchyBuilder, HierarchyError, HierarchyIdKind,
-    ResidueId,
+    AtomSiteId, AtomSiteMetadata, ChainId, HierarchyError, HierarchyIdKind, ResidueId,
 };
 pub(crate) use hierarchy::{
-    Hierarchy, RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueLabels,
+    Hierarchy, HierarchyBuilder, RawAtomSites, RawChain, RawHierarchyError, RawResidues,
+    ResidueLabels,
 };
 use hierarchy_index::HierarchyIndex;
 pub(crate) use hierarchy_index::SiteNames;
@@ -229,7 +230,8 @@ named_enum! {
 /// Broad canonical classification of one topology-owned hierarchy residue.
 ///
 /// Residue classes are inferred during topology publication and can be
-/// explicitly assigned through [`HierarchyBuilder::set_residue_class`]. They describe component
+/// explicitly assigned through
+/// [`TopologyEditor::set_residue_class`](edit::TopologyEditor::set_residue_class). They describe component
 /// identity rather than contextual roles or source-format entity semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
@@ -877,9 +879,9 @@ impl<'a> InstanceView<'a> {
 ///
 /// Dense atom order is stored explicitly and chosen at publication; it need not
 /// keep an instance's atoms contiguous. Format interpretations keep source
-/// atom-row order, so coordinate-file index `i` is dense atom `i`. Builders
-/// default to instance order and accept [`TopologyBuilder::set_atom_order`];
-/// editors and subsets keep surviving atoms in their source order. Dense bond
+/// atom-row order, so coordinate-file index `i` is dense atom `i`. Editors
+/// and subsets keep surviving atoms in their source order and append added
+/// atoms in the order they were added. Dense bond
 /// order is instance order, then local bond ID. Both orders map to and from
 /// qualified IDs in constant time.
 ///
@@ -930,25 +932,6 @@ impl LayoutId {
 }
 
 impl Topology {
-    /// An empty [`TopologyBuilder`].
-    pub fn builder() -> TopologyBuilder {
-        TopologyBuilder::new()
-    }
-
-    /// Consumes this published topology and stages a topology transformation.
-    ///
-    /// Existing definitions, instances, semantic identifiers, dense order,
-    /// hierarchy, and entity properties are retained. Appending clears inherited
-    /// owner annotations because the system has changed. Appending through the
-    /// returned builder assigns new identifiers after the retained identity
-    /// spaces, and [`TopologyBuilder::build`] reconstructs derived lookups.
-    /// Explicit class assignments survive rebuilding. Automatically inferred
-    /// classes are reevaluated when hierarchy evidence for retained atoms or
-    /// residues changes; unrelated append-only extension preserves them.
-    pub fn into_builder(self) -> TopologyBuilder {
-        TopologyBuilder::from_topology(self)
-    }
-
     /// Builds a topology containing one explicit instance of `molecule`.
     ///
     /// The molecule is installed as its own definition and instance. No
@@ -964,25 +947,41 @@ impl Topology {
 
     /// Builds a topology containing one explicit instance per input molecule.
     ///
-    /// Input order becomes authoritative instance order. Each input is
-    /// installed as a fresh definition; definition reuse and interning remain
-    /// explicit [`TopologyBuilder`] policies. No hierarchy is fabricated and no
-    /// chemical perception is run.
+    /// Input order becomes authoritative instance order. Inputs that are one
+    /// shared [`Arc`] become instances of one definition; every other input
+    /// is a definition of its own. No hierarchy is fabricated and no chemical
+    /// perception is run.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use kekule::topology::Topology;
+    ///
+    /// let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().remove(0));
+    /// let topology = Topology::from_molecules(vec![Arc::clone(&water); 3]).unwrap();
+    /// assert_eq!((topology.definition_count(), topology.instance_count()), (1, 3));
+    /// ```
     ///
     /// # Errors
     ///
     /// [`TopologyBuildError::NoMoleculeInstances`] for empty input,
     /// [`TopologyBuildError::CapacityExceeded`] when an ID space
     /// overflows, or another [`TopologyBuildError`] when publication fails.
-    pub fn from_molecules(
-        molecules: impl IntoIterator<Item = Molecule>,
+    pub fn from_molecules<M: Into<Arc<Molecule>>>(
+        molecules: impl IntoIterator<Item = M>,
     ) -> Result<Self, TopologyBuildError> {
         let molecules = molecules.into_iter();
         let mut builder = TopologyBuilder::new();
-        builder.reserve_definitions(molecules.size_hint().0)?;
         builder.reserve_instances(molecules.size_hint().0)?;
+        let mut definitions = std::collections::HashMap::new();
         for molecule in molecules {
-            builder.add_molecule(molecule)?;
+            let molecule = molecule.into();
+            let definition = match definitions.entry(Arc::as_ptr(&molecule)) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    *entry.insert(builder.add_shared_definition(molecule, false)?)
+                }
+            };
+            builder.add_instance(definition)?;
         }
         builder.build()
     }
