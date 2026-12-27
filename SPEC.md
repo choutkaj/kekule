@@ -145,6 +145,12 @@ stored center — adding its hydrogen, attaching in its hydrogen's or lone
 pair's place, fusing a ring, settling — realizes
 the stored configuration where the placement decides it, as at a center drawn
 flat; a configuration the coordinates already contradict stays as found.
+`StructureEditor::invert_stereocenter` and `flip_double_bond` invert a
+center or a double bond by moving atoms: the center's two smallest branches
+outside a ring swap places by a half turn each, and the double bond's
+smaller side turns half a turn about it, so no other configuration changes
+and nothing is mirrored; stored stereo at the focus is inverted with them
+(`StereoElement::inverted`), keeping its group.
 `cleanup_stereo` removes, and reports, the stored assertions the full
 symmetry analysis proves non-stereogenic, such as the center of 3-pentanol
 stated through an editor, and a group keeps its other members.
