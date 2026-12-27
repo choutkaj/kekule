@@ -335,7 +335,7 @@ the main branch migrates by the table under "From the SampleSet API".
   refuse a geometry with cells by default, naming the first such geometry,
   or omit them under the `properties` policy (`GeometryField::SetColumns`); XYZ, DCD, and XTC
   trajectory writers refuse before writing a frame.
-- Periodic columns (K111): `properties::Period` states that a real column's
+- Periodic columns: `properties::Period` states that a real column's
   values lie on a circle, such as a dihedral's from −180° to 180°
   (`PropertyError::InvalidPeriod` when it is empty).
   A structure set keeps it per column key (`StructureSet::period`,

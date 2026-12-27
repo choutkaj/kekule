@@ -802,9 +802,9 @@ fn explicit_structure(text: &str, points: &[[f64; 3]]) -> kekule::structure::Str
     editor.finish().unwrap()
 }
 
-/// One published edit as SeekDelta makes it: `change`, then the changed
-/// bonds take their lengths and the changed atoms the hydrogens their
-/// element and charge take.
+/// One published edit as an interactive editor makes it: `change`, then the
+/// changed bonds take their lengths and the changed atoms the hydrogens
+/// their element and charge take.
 fn published_step(
     structure: &kekule::structure::Structure,
     change: impl FnOnce(&mut StructureEditor, &[EditAtomId]) -> (Vec<EditBondId>, Vec<EditAtomId>),
