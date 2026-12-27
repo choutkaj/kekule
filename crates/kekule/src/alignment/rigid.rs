@@ -12,8 +12,8 @@ use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex, Topology
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::{
-    AlignedRmsdOptions, AmbiguousLabel, AtomCorrespondence, CorrespondenceSide,
-    LabelCorrespondence, SequenceCorrespondence, SymmetricSelection,
+    AmbiguousLabel, AtomCorrespondence, CorrespondenceSide, LabelCorrespondence,
+    SequenceCorrespondence, SymmetricSelection,
 };
 
 /// Moving/reference topology atom index pairs.
@@ -167,84 +167,6 @@ pub fn fit<'a>(
     let sets = atoms.pair_sets(moving, reference)?;
     let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
     best_kabsch(moving, reference, &sets, weights, options.periodic_policy)
-}
-
-/// Direct RMSD over paired atoms, measured exactly as stored without fitting.
-///
-/// `options` selects the weights, which follow pair order, and the periodic
-/// policy. The value is in [`CANONICAL_LENGTH_UNIT`].
-///
-/// # Errors
-///
-/// - [`AlignmentError::TopologyMismatch`] when a selection's views, the
-///   selection itself or a correspondence do not share one topology layout.
-/// - [`AlignmentError::WeightCountMismatch`],
-///   [`AlignmentError::NonFiniteWeight`], or
-///   [`AlignmentError::NonPositiveWeight`] for invalid explicit weights.
-/// - [`AlignmentError::PeriodicCoordinates`] when either view has a cell under
-///   [`PeriodicPolicy::RejectPeriodic`].
-/// - [`AlignmentError::EmptySelection`] when there are no pairs.
-/// - [`AlignmentError::NumericalFailure`] when the value is not finite.
-pub fn rmsd<'a>(
-    moving: StructureView<'_>,
-    reference: StructureView<'_>,
-    atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
-) -> Result<Quantity<f64>, AlignmentError> {
-    let atoms = atoms.into();
-    let sets = atoms.pair_sets(moving, reference)?;
-    let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
-    let value = best_measure(
-        moving,
-        reference,
-        &sets,
-        weights,
-        options.periodic_policy,
-        None,
-    )?;
-    Ok(Quantity::new(value, CANONICAL_LENGTH_UNIT))
-}
-
-/// Fits `moving` onto `reference` on `fit` pairs and measures the RMSD over
-/// `measurement` pairs under that fit, without changing either view.
-///
-/// For example, fit a protein backbone and measure ligand motion. The best fit
-/// fixes the transform; a symmetric measurement then takes its own best
-/// permutation under it. `options` holds the fit options, whose periodic
-/// policy applies to both steps, and the measurement weights. The value is in
-/// [`CANONICAL_LENGTH_UNIT`].
-///
-/// # Errors
-///
-/// Any error of [`fit`] for the fit pairs, and of [`rmsd`] for the
-/// measurement pairs.
-pub fn aligned_rmsd<'a>(
-    moving: StructureView<'_>,
-    reference: StructureView<'_>,
-    fit: impl Into<FitAtoms<'a>>,
-    measurement: impl Into<FitAtoms<'a>>,
-    options: AlignedRmsdOptions<'_>,
-) -> Result<Quantity<f64>, AlignmentError> {
-    let fit = fit.into();
-    let measurement = measurement.into();
-    let fit_sets = fit.pair_sets(moving, reference)?;
-    let measurement_sets = measurement.pair_sets(moving, reference)?;
-    check_fit_count(fit.pair_count())?;
-    check_measurement_count(measurement.pair_count())?;
-    let fit_weights = NormalizedWeights::new(options.fit().weighting, fit.pair_count())?;
-    let measurement_weights =
-        NormalizedWeights::new(options.measurement_weighting(), measurement.pair_count())?;
-    let policy = options.fit().periodic_policy;
-    let alignment = best_kabsch(moving, reference, &fit_sets, fit_weights, policy)?;
-    let value = best_measure(
-        moving,
-        reference,
-        &measurement_sets,
-        measurement_weights,
-        policy,
-        Some(alignment.transform()),
-    )?;
-    Ok(Quantity::new(value, CANONICAL_LENGTH_UNIT))
 }
 
 /// The positions of one structure as the fitting and measuring kernels
@@ -968,69 +890,24 @@ type Matrix = [[f64; 3]; 3];
 type DominantSingularBases = ([Vector3; 2], [Vector3; 2], [f64; 3]);
 
 fn ensure_rank_two(scatter: Matrix, geometry: AlignmentGeometry) -> Result<(), AlignmentError> {
-    let eigenvalues = symmetric_eigenvalues(scatter)?;
+    if !matrix_is_finite(scatter) {
+        return Err(AlignmentError::NumericalFailure);
+    }
+    // The scatter matrix is symmetric, so its rows are its columns.
+    let eigenvalues = Matrix3::from_columns(
+        matrix_column(scatter, 0),
+        matrix_column(scatter, 1),
+        matrix_column(scatter, 2),
+    )
+    .symmetric_eigen()
+    .ok_or(AlignmentError::NumericalFailure)?
+    .values();
     let largest = eigenvalues[0];
     let second = eigenvalues[1];
     if largest <= 0.0 || second <= largest * RANK_RELATIVE_TOLERANCE {
         return Err(AlignmentError::DegenerateGeometry { geometry });
     }
     Ok(())
-}
-
-fn symmetric_eigenvalues(mut matrix: Matrix) -> Result<[f64; 3], AlignmentError> {
-    if !matrix_is_finite(matrix) {
-        return Err(AlignmentError::NumericalFailure);
-    }
-    for _ in 0..JACOBI_MAX_SWEEPS {
-        let (p, q, off_diagonal) = largest_off_diagonal(matrix);
-        let scale = matrix_scale(matrix);
-        if off_diagonal <= JACOBI_RELATIVE_TOLERANCE * scale {
-            let mut eigenvalues = [matrix[0][0], matrix[1][1], matrix[2][2]];
-            eigenvalues.sort_by(|left, right| right.total_cmp(left));
-            if eigenvalues.into_iter().all(f64::is_finite) {
-                return Ok(eigenvalues);
-            }
-            return Err(AlignmentError::NumericalFailure);
-        }
-        apply_symmetric_jacobi_rotation(&mut matrix, p, q);
-        if !matrix_is_finite(matrix) {
-            return Err(AlignmentError::NumericalFailure);
-        }
-    }
-    Err(AlignmentError::NumericalFailure)
-}
-
-fn apply_symmetric_jacobi_rotation(matrix: &mut Matrix, p: usize, q: usize) {
-    let app = matrix[p][p];
-    let aqq = matrix[q][q];
-    let apq = matrix[p][q];
-    let scale = app.abs().max(aqq.abs()).max(apq.abs());
-    let zeta = ((aqq / scale) - (app / scale)) / (2.0 * (apq / scale));
-    let tangent = if zeta >= 0.0 {
-        1.0 / (zeta + (1.0 + zeta * zeta).sqrt())
-    } else {
-        -1.0 / (-zeta + (1.0 + zeta * zeta).sqrt())
-    };
-    let cosine = 1.0 / (1.0 + tangent * tangent).sqrt();
-    let sine = tangent * cosine;
-
-    for k in [0, 1, 2] {
-        if k == p || k == q {
-            continue;
-        }
-        let akp = matrix[k][p];
-        let akq = matrix[k][q];
-        let new_kp = cosine * akp - sine * akq;
-        let new_kq = sine * akp + cosine * akq;
-        matrix[k][p] = new_kp;
-        matrix[p][k] = new_kp;
-        matrix[k][q] = new_kq;
-        matrix[q][k] = new_kq;
-    }
-    matrix[p][p] = cosine * cosine * app - 2.0 * sine * cosine * apq + sine * sine * aqq;
-    matrix[q][q] = sine * sine * app + 2.0 * sine * cosine * apq + cosine * cosine * aqq;
-    matrix[p][q] = 0.0;
-    matrix[q][p] = 0.0;
 }
 
 fn proper_rotation(cross_covariance: Matrix) -> Result<Matrix3, AlignmentError> {
@@ -1157,22 +1034,6 @@ fn normalize(value: Vector3) -> Option<Vector3> {
         return None;
     }
     Some(value * (1.0 / norm))
-}
-
-fn largest_off_diagonal(matrix: Matrix) -> (usize, usize, f64) {
-    [(0, 1), (0, 2), (1, 2)]
-        .into_iter()
-        .map(|(p, q)| (p, q, matrix[p][q].abs()))
-        .max_by(|left, right| left.2.total_cmp(&right.2))
-        .expect("fixed non-empty pair list")
-}
-
-fn matrix_scale(matrix: Matrix) -> f64 {
-    matrix
-        .into_iter()
-        .flatten()
-        .map(f64::abs)
-        .fold(0.0, f64::max)
 }
 
 fn matrix_column(matrix: Matrix, column: usize) -> Vector3 {

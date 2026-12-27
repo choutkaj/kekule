@@ -1,5 +1,5 @@
-//! Superposition of the geometries of a [`StructureSet`] in memory, and RMSD over the geometries of any [`StructureSetRead`] through
-//! one loop.
+//! Superposition of the geometries of a [`StructureSet`] in memory, and RMSD
+//! over listed geometries of any [`StructureSetRead`] through one loop.
 
 use crate::diagnostics::{Cancellation, Countable, IndexOutOfRange, TopologyMismatch};
 use crate::math::RigidTransform;
@@ -11,6 +11,8 @@ use crate::structure::{
 use crate::topology::{AtomSelection, Topology};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
+use super::scope::sealed::{self, Token};
+use super::scope::Superpose;
 use super::{
     best_kabsch, best_measure, check_fit_count, check_measurement_count, AlignmentError,
     AlignmentOptions, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy, RigidAlignment,
@@ -148,17 +150,25 @@ fn fit_items<'a>(
     })
 }
 
-/// What an RMSD measures: direct RMSD over one pairing, or RMSD over one
-/// pairing after a fit over another.
+/// What an RMSD measures: direct RMSD over one pairing, the post-fit RMSD
+/// of a fit over one pairing, or RMSD over one pairing after a fit over
+/// another.
 #[derive(Clone, Copy)]
-enum Measured<'a, 'w> {
+pub(super) enum Measured<'a, 'w> {
     Direct(FitAtoms<'a>, AlignmentOptions<'w>),
+    Fitted(FitAtoms<'a>, AlignmentOptions<'w>),
     Aligned(FitAtoms<'a>, FitAtoms<'a>, AlignedRmsdOptions<'w>),
 }
 
 /// An RMSD to one reference, validated once and measured for many items.
 enum Measurement<'r, 'w> {
     Direct {
+        reference: StructureView<'r>,
+        sets: Vec<Pairs>,
+        weights: NormalizedWeights<'w>,
+        policy: PeriodicPolicy,
+    },
+    Fitted {
         reference: StructureView<'r>,
         sets: Vec<Pairs>,
         weights: NormalizedWeights<'w>,
@@ -194,6 +204,16 @@ impl<'r, 'w> Measurement<'r, 'w> {
                     policy: options.periodic_policy,
                 })
             }
+            Measured::Fitted(atoms, options) => {
+                let sets = item_pair_sets(topology, first, reference, atoms)?;
+                check_fit_count(atoms.pair_count())?;
+                Ok(Self::Fitted {
+                    reference,
+                    sets,
+                    weights: NormalizedWeights::new(options.weighting, atoms.pair_count())?,
+                    policy: options.periodic_policy,
+                })
+            }
             Measured::Aligned(fit, measurement, options) => {
                 let fit_sets = item_pair_sets(topology, first, reference, fit)?;
                 let measurement_sets = item_pair_sets(topology, first, reference, measurement)?;
@@ -223,6 +243,14 @@ impl<'r, 'w> Measurement<'r, 'w> {
                 weights,
                 policy,
             } => best_measure(moving, *reference, sets, *weights, *policy, None),
+            Self::Fitted {
+                reference,
+                sets,
+                weights,
+                policy,
+            } => Ok(best_kabsch(moving, *reference, sets, *weights, *policy)?
+                .rmsd()
+                .into_value()),
             // The best fit fixes the transform; the measurement then takes
             // its own best permutation under that transform.
             Self::Aligned {
@@ -251,7 +279,7 @@ impl<'r, 'w> Measurement<'r, 'w> {
 /// or read in turn, polling `run`'s cancellation before starting, while
 /// listing the geometries, and before each, and reporting the geometries
 /// measured.
-fn geometry_values(
+pub(super) fn geometry_values(
     reader: &dyn StructureSetRead,
     geometries: impl IntoIterator<Item = usize>,
     reference: AlignmentReference<'_>,
@@ -321,128 +349,6 @@ fn geometry_values(
     }
     run.report(Progress::of(values.len(), values.len()));
     Ok(Quantity::new(values, CANONICAL_LENGTH_UNIT))
-}
-
-/// Direct RMSD from each of `geometries` of `reader`, in the listed order, to
-/// `reference`, measured as stored, as [`StructureSet::rmsd`] measures every
-/// geometry of a set.
-///
-/// `reference` is a geometry index of `reader` or any borrowed view. Each
-/// geometry is lent when the reader lends it and read otherwise, one at a
-/// time, so memory stays that of one geometry. Ranges and strides are written
-/// as `(start..end).step_by(stride)`. The geometries are measured on the
-/// calling thread; to spread them over threads, split the list and measure
-/// each part.
-///
-/// ```
-/// use kekule::alignment::geometry_rmsd;
-/// use kekule::math::Point3;
-/// use kekule::structure::{Positions, Geometry, StructureSet};
-/// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, NANOMETER};
-///
-/// let topology = kekule::smiles::to_topology("CCO")?;
-/// let mut set = StructureSet::new(topology.clone());
-/// for x in [0.0, 0.1, 0.2, 0.3] {
-///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0), Point3::new(0.0, 0.1, 0.0)];
-///     set.push(Geometry::new(Positions::new(Quantity::new(points, NANOMETER))?), None)?;
-/// }
-/// let atoms = AtomSelection::all(topology);
-/// let every_other = geometry_rmsd(&set, (0..set.len()).step_by(2), 0, &atoms, Default::default())?;
-/// let all = set.rmsd(0, &atoms, Default::default())?;
-/// assert_eq!(every_other.value(), &[all.value()[0], all.value()[2]]);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// [`AlignmentError::ReferenceOutOfRange`] for a reference index past the
-/// last geometry, [`AlignmentError::Read`] when a geometry cannot be read,
-/// [`AlignmentError::Item`] wrapping the failure of the first failing
-/// geometry, named by its geometry index, and otherwise the errors of
-/// [`rmsd`](super::rmsd) for the pairing and weights.
-pub fn geometry_rmsd<'a>(
-    reader: &dyn StructureSetRead,
-    geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<AlignmentReference<'a>>,
-    atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
-) -> Result<Quantity<Vec<f64>>, AlignmentError> {
-    geometry_rmsd_with(
-        reader,
-        geometries,
-        reference,
-        atoms,
-        options,
-        Run::default(),
-    )
-}
-
-/// [`geometry_rmsd`] under a [`Run`], measuring on the calling thread.
-/// Progress counts the geometries measured.
-///
-/// # Errors
-///
-/// As [`geometry_rmsd`], and [`AlignmentError::Cancelled`] once `run`'s
-/// cancellation is requested.
-pub fn geometry_rmsd_with<'a>(
-    reader: &dyn StructureSetRead,
-    geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<AlignmentReference<'a>>,
-    atoms: impl Into<FitAtoms<'a>>,
-    options: AlignmentOptions<'_>,
-    run: Run<'_>,
-) -> Result<Quantity<Vec<f64>>, AlignmentError> {
-    let measured = Measured::Direct(atoms.into(), options);
-    geometry_values(reader, geometries, reference.into(), measured, run)
-}
-
-/// RMSD over `measurement` pairs of each of `geometries` of `reader`, in the
-/// listed order, after fitting it onto `reference` over `fit` pairs, as
-/// [`StructureSet::aligned_rmsd`] measures every geometry of a set;
-/// geometries are reached as [`geometry_rmsd`] reaches them.
-///
-/// # Errors
-///
-/// As [`geometry_rmsd`], with the errors of
-/// [`aligned_rmsd`](super::aligned_rmsd) for the pairings and weights.
-pub fn geometry_aligned_rmsd<'a>(
-    reader: &dyn StructureSetRead,
-    geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<AlignmentReference<'a>>,
-    fit: impl Into<FitAtoms<'a>>,
-    measurement: impl Into<FitAtoms<'a>>,
-    options: AlignedRmsdOptions<'_>,
-) -> Result<Quantity<Vec<f64>>, AlignmentError> {
-    geometry_aligned_rmsd_with(
-        reader,
-        geometries,
-        reference,
-        fit,
-        measurement,
-        options,
-        Run::default(),
-    )
-}
-
-/// [`geometry_aligned_rmsd`] under a [`Run`], measuring on the calling
-/// thread. Progress counts the geometries measured.
-///
-/// # Errors
-///
-/// As [`geometry_aligned_rmsd`], and [`AlignmentError::Cancelled`] once
-/// `run`'s cancellation is requested.
-pub fn geometry_aligned_rmsd_with<'a>(
-    reader: &dyn StructureSetRead,
-    geometries: impl IntoIterator<Item = usize>,
-    reference: impl Into<AlignmentReference<'a>>,
-    fit: impl Into<FitAtoms<'a>>,
-    measurement: impl Into<FitAtoms<'a>>,
-    options: AlignedRmsdOptions<'_>,
-    run: Run<'_>,
-) -> Result<Quantity<Vec<f64>>, AlignmentError> {
-    let measured = Measured::Aligned(fit.into(), measurement.into(), options);
-    geometry_values(reader, geometries, reference.into(), measured, run)
 }
 
 fn reference_view<'a>(
@@ -529,34 +435,18 @@ fn item_error(index: usize, source: AlignmentError) -> AlignmentError {
     }
 }
 
-impl StructureSet {
-    /// Fits every geometry onto `reference` and applies each transform in place.
-    ///
-    /// `reference` is a geometry index of this set or any borrowed view
-    /// (`&structure`, `&other.get(0).unwrap()`, ...); `atoms` is an
-    /// [`AtomSelection`](crate::topology::AtomSelection) or
-    /// [`SymmetricSelection`](super::SymmetricSelection) of this layout, or an
-    /// [`AtomCorrespondence`](super::AtomCorrespondence) to an independent
-    /// reference. Positions and cells move; velocities and forces rotate; all
-    /// other state, the order among it, is kept. The fit
-    /// is transactional: on failure nothing changes. Coordinates are fitted as
-    /// stored; no imaging or unwrapping is performed. Clone first to keep the
-    /// original; a clone shares coordinates until this fit replaces them.
-    /// `options` selects the fit weights, in pair order, and the periodic
-    /// policy.
-    ///
-    /// # Errors
-    ///
-    /// [`AlignmentError::ReferenceOutOfRange`] for a reference index beyond
-    /// the set, [`AlignmentError::Item`] wrapping the failure of the first
-    /// failing geometry, and otherwise the errors of [`fit`](super::fit) for
-    /// the pairing and weights. [`AlignmentError::Transform`] when a fitted
-    /// transform cannot be applied to a geometry.
-    pub fn superpose<'a>(
+impl sealed::Sealed for StructureSet {}
+
+impl<'a> Superpose<'a> for StructureSet {
+    type Reference = AlignmentReference<'a>;
+    type Report = SuperpositionReport;
+
+    fn superpose(
         &mut self,
-        reference: impl Into<AlignmentReference<'a>>,
-        atoms: impl Into<FitAtoms<'a>>,
+        reference: AlignmentReference<'a>,
+        atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
+        _: Token,
     ) -> Result<SuperpositionReport, AlignmentError> {
         if !self.is_in_memory() {
             return Err(AlignmentError::Missing(SetRequirement::InMemory));
@@ -566,62 +456,10 @@ impl StructureSet {
                 .iter()
                 .map(|s| s.as_structure_view())
                 .collect::<Vec<_>>();
-            fit_items(
-                self.topology(),
-                &items,
-                reference.into(),
-                atoms.into(),
-                options,
-            )?
+            fit_items(self.topology(), &items, reference, atoms, options)?
         };
         self.transform_geometries(&transforms(&report))
             .map_err(AlignmentError::Transform)?;
         Ok(report)
-    }
-}
-
-impl StructureSet {
-    /// Direct RMSD from every geometry to `reference`, measured as stored.
-    ///
-    /// Never fits or changes the set. A set of any storage is measured by
-    /// [`geometry_rmsd`] over all its geometries, so a set read from a file
-    /// reads one geometry at a time; [`geometry_rmsd_with`] runs it under a
-    /// [`Run`]. Values are in [`CANONICAL_LENGTH_UNIT`], one per geometry in
-    /// set order: plot them against the order's values, or weigh them.
-    /// `options` selects the pair weights and the periodic policy.
-    ///
-    /// # Errors
-    ///
-    /// As [`geometry_rmsd`].
-    pub fn rmsd<'a>(
-        &self,
-        reference: impl Into<AlignmentReference<'a>>,
-        atoms: impl Into<FitAtoms<'a>>,
-        options: AlignmentOptions<'_>,
-    ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
-        geometry_rmsd(self, 0..self.len(), reference, atoms, options)
-    }
-
-    /// Fits every geometry on `fit` pairs and measures RMSD over `measurement`
-    /// pairs, without changing the set.
-    ///
-    /// For example, fit a protein backbone and measure ligand motion, or fit
-    /// the atoms a scan holds fixed and measure the ones it moves. `options`
-    /// holds the fit options and the measurement weights. A set of any
-    /// storage is measured by [`geometry_aligned_rmsd`] over all its
-    /// geometries. Values are in [`CANONICAL_LENGTH_UNIT`], one per geometry
-    /// in set order.
-    ///
-    /// # Errors
-    ///
-    /// As [`geometry_aligned_rmsd`].
-    pub fn aligned_rmsd<'a>(
-        &self,
-        reference: impl Into<AlignmentReference<'a>>,
-        fit: impl Into<FitAtoms<'a>>,
-        measurement: impl Into<FitAtoms<'a>>,
-        options: AlignedRmsdOptions<'_>,
-    ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
-        geometry_aligned_rmsd(self, 0..self.len(), reference, fit, measurement, options)
     }
 }

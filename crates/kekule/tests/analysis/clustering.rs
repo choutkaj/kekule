@@ -5,9 +5,12 @@ use std::f64::consts::E;
 use std::sync::Arc;
 
 use kekule::alignment::{
-    self, AlignmentError, AlignmentGeometry, AtomCorrespondence, FitAtoms, SymmetricSelection,
+    self, fitted_rmsd, AlignmentError, AlignmentGeometry, AtomCorrespondence, FitAtoms,
+    SymmetricSelection,
 };
-use kekule::clustering::{Clustering, ClusteringError, Cut, Dendrogram, DistanceMatrix, Linkage};
+use kekule::clustering::{
+    AllPairs, Clustering, ClusteringError, Cut, Dendrogram, DistanceMatrix, Linkage,
+};
 use kekule::diagnostics::{Countable, IndexOutOfRange};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
@@ -683,9 +686,7 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
 fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
     let (topology, set, weights) = two_shapes();
     let atoms = AtomSelection::all(Arc::clone(&topology));
-    let matrix = set
-        .pairwise_fitted_rmsd(&atoms, None, Default::default())
-        .unwrap();
+    let matrix = fitted_rmsd(AllPairs::new(&set), &atoms, Default::default()).unwrap();
     assert_eq!(matrix.member_count(), 4);
     let fit = |first: usize, second: usize| {
         alignment::fit(
@@ -705,15 +706,21 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
     }
     // With weights, the members are the weighted geometries in geometry order.
     let some = restricted(&weights, &[1, 3]);
-    let samples = set
-        .pairwise_fitted_rmsd(&atoms, Some(&some), Default::default())
-        .unwrap();
+    let samples = fitted_rmsd(
+        AllPairs::new(&set).indices((0..set.len()).filter(|&i| some[i].is_some())),
+        &atoms,
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(samples.member_count(), 2);
     assert_eq!(samples.get(0, 1), Some(fit(1, 3)));
 
-    let empty = StructureSet::new(Arc::clone(&topology))
-        .pairwise_fitted_rmsd(&atoms, None, Default::default())
-        .unwrap();
+    let empty = fitted_rmsd(
+        AllPairs::new(&StructureSet::new(Arc::clone(&topology))),
+        &atoms,
+        Default::default(),
+    )
+    .unwrap();
     assert!(empty.is_empty());
 
     let collinear = (0..4)
@@ -724,8 +731,8 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
         [(shape(false, false), 1.0), (collinear, 1.0)],
     );
     assert_eq!(
-        degenerate.pairwise_fitted_rmsd(&atoms, None, Default::default()),
-        Err(ClusteringError::PairFit {
+        fitted_rmsd(AllPairs::new(&degenerate), &atoms, Default::default()),
+        Err(ClusteringError::PairRmsd {
             first: 0,
             second: 1,
             source: Box::new(AlignmentError::DegenerateGeometry {
@@ -824,9 +831,12 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
     let (topology, shapes, weights) = two_shapes();
     let atoms = AtomSelection::all(Arc::clone(&topology));
     let distance = shape_distance(&shapes, &atoms);
-    let matrix = shapes
-        .pairwise_fitted_rmsd(&atoms, Some(&weights), Default::default())
-        .unwrap();
+    let matrix = fitted_rmsd(
+        AllPairs::new(&shapes).indices((0..shapes.len()).filter(|&i| weights[i].is_some())),
+        &atoms,
+        Default::default(),
+    )
+    .unwrap();
     let clusters = shapes
         .cluster_hierarchical(
             &matrix,
@@ -845,12 +855,8 @@ fn member_distances_do_not_depend_on_member_order() {
     let all = AtomSelection::all(Arc::clone(&topology));
     let symmetric = SymmetricSelection::new(&all).unwrap();
     for atoms in [FitAtoms::from(&all), FitAtoms::from(&symmetric)] {
-        let forward = set
-            .pairwise_fitted_rmsd(atoms, None, Default::default())
-            .unwrap();
-        let backward = reversed
-            .pairwise_fitted_rmsd(atoms, None, Default::default())
-            .unwrap();
+        let forward = fitted_rmsd(AllPairs::new(&set), atoms, Default::default()).unwrap();
+        let backward = fitted_rmsd(AllPairs::new(&reversed), atoms, Default::default()).unwrap();
         for first in 0..4 {
             for second in 0..4 {
                 let a = forward.get(first, second).unwrap().into_value();
@@ -876,7 +882,7 @@ fn member_distances_do_not_depend_on_member_order() {
     )
     .unwrap();
     assert_eq!(
-        set.pairwise_fitted_rmsd(&exchanged, None, Default::default()),
+        fitted_rmsd(AllPairs::new(&set), &exchanged, Default::default()),
         Err(ClusteringError::DirectedCorrespondence)
     );
     assert_eq!(
@@ -890,9 +896,9 @@ fn member_distances_do_not_depend_on_member_order() {
     );
     // The pairing is rejected before members are examined.
     assert_eq!(
-        StructureSet::new(Arc::clone(&topology)).pairwise_fitted_rmsd(
+        fitted_rmsd(
+            AllPairs::new(&StructureSet::new(Arc::clone(&topology))),
             &exchanged,
-            None,
             Default::default()
         ),
         Err(ClusteringError::DirectedCorrespondence)
@@ -995,13 +1001,12 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
 
     // Fitted RMSDs separate the two shapes into two medoid clusters.
     let (topology, shapes, weights) = two_shapes();
-    let matrix = shapes
-        .pairwise_fitted_rmsd(
-            &AtomSelection::all(Arc::clone(&topology)),
-            Some(&weights),
-            Default::default(),
-        )
-        .unwrap();
+    let matrix = fitted_rmsd(
+        AllPairs::new(&shapes).indices((0..shapes.len()).filter(|&i| weights[i].is_some())),
+        &AtomSelection::all(Arc::clone(&topology)),
+        Default::default(),
+    )
+    .unwrap();
     let clusters = shapes
         .cluster_k_medoids(&matrix, Some(&weights), 2)
         .unwrap();

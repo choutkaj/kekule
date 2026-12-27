@@ -4,6 +4,7 @@
 //! Real coordinates and annotations are repeated to isolate container costs;
 //! this measures API overhead, not physical trajectory sampling or scaling limits.
 
+use kekule::alignment::superpose;
 use kekule::structure::{Geometry, Order, StructureSet, TimeAxis};
 use kekule::{mmcif, topology::AtomSelection};
 use std::{error::Error, hint::black_box, time::Instant};
@@ -43,7 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     for _ in 0..20 {
         let mut aligned = trajectory.clone();
-        black_box(aligned.superpose(0, &atoms, Default::default())?);
+        black_box(superpose(&mut aligned, 0, &atoms, Default::default())?);
         black_box(aligned);
     }
     let superposition_ms = start.elapsed().as_secs_f64() * 1000.0 / 20.0;

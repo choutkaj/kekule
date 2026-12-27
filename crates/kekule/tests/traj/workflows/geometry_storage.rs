@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 
+use kekule::alignment::{aligned_rmsd, fitted_rmsd, rmsd, superpose, Geometries};
+use kekule::clustering::AllPairs;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey};
@@ -229,21 +231,18 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
         )
     };
     assert_eq!(groups(&set), groups(&loaded));
-    let rmsd = |set: &StructureSet| set.rmsd(0, &all, Default::default()).unwrap();
+    let rmsd =
+        |set: &StructureSet| rmsd(Geometries::new(set, 0), &all, Default::default()).unwrap();
     assert_eq!(rmsd(&set), rmsd(&loaded));
     assert_eq!(rmsd(&set).value().len(), set.len());
-    let aligned = |set: &StructureSet| set.aligned_rmsd(0, &all, &all, Default::default()).unwrap();
+    let aligned = |set: &StructureSet| {
+        aligned_rmsd(Geometries::new(set, 0), &all, &all, Default::default()).unwrap()
+    };
     assert_eq!(aligned(&set), aligned(&loaded));
-    let distances = set
-        .pairwise_fitted_rmsd(&all, None, Default::default())
-        .unwrap();
+    let distances = fitted_rmsd(AllPairs::new(&set), &all, Default::default()).unwrap();
     assert_eq!(
         debug(&distances),
-        debug(
-            &loaded
-                .pairwise_fitted_rmsd(&all, None, Default::default())
-                .unwrap()
-        )
+        debug(&fitted_rmsd(AllPairs::new(&loaded), &all, Default::default()).unwrap())
     );
     let radius = |set: &StructureSet| {
         let radius = Quantity::new(0.01, NANOMETER);
@@ -274,7 +273,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
     assert_eq!(set.select([0]).unwrap_err(), missing);
     assert_eq!(set.subset(&all).unwrap_err(), missing);
     assert_eq!(
-        set.superpose(0, &all, Default::default()).unwrap_err(),
+        superpose(&mut set, 0, &all, Default::default()).unwrap_err(),
         kekule::alignment::AlignmentError::Missing(SetRequirement::InMemory)
     );
     assert_eq!(

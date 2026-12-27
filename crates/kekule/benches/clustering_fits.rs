@@ -11,7 +11,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
-use kekule::clustering::{Clustering, Cut, Linkage};
+use kekule::alignment::fitted_rmsd_with;
+use kekule::clustering::{AllPairs, Clustering, Cut, Linkage};
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::parallel::{Run, ScopedThreads};
@@ -82,7 +83,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut matrix = None;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let distances = set.pairwise_fitted_rmsd_with(&atoms, None, Default::default(), run())?;
+        let distances = fitted_rmsd_with(AllPairs::new(&set), &atoms, Default::default(), run())?;
         matrix_ms = matrix_ms.min(start.elapsed().as_secs_f64() * 1e3);
         matrix = Some(distances);
     }
@@ -95,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut hierarchical_clusters = 0;
     for _ in 0..RUNS {
         let start = Instant::now();
-        let distances = set.pairwise_fitted_rmsd_with(&atoms, None, Default::default(), run())?;
+        let distances = fitted_rmsd_with(AllPairs::new(&set), &atoms, Default::default(), run())?;
         let clustering =
             set.cluster_hierarchical(&distances, None, Linkage::Average, Cut::Height(radius))?;
         hierarchical_ms = hierarchical_ms.min(start.elapsed().as_secs_f64() * 1e3);

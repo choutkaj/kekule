@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 
+use kekule::alignment::superpose;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Forces, GeometryIndex, GeometryView, Positions, StructureSet, Velocities};
 use kekule::traj::io::dcd::DcdWriteOptions;
@@ -488,7 +489,7 @@ fn replace_policy_atomically_replaces_an_existing_destination() {
 fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     use kekule::traj::io::{create_trajectory_writer, open_trajectory, trr::TRR_LAMBDA_PROPERTY};
     use kekule::traj::periodic::{self, MoleculeImager, TrajectoryUnwrapper};
-    use kekule::traj::{FrameSuperposer, TrajectoryReader, TrajectoryWriter};
+    use kekule::traj::{TrajectoryReader, TrajectoryWriter};
     use kekule::{
         math::{PeriodicCell, Vector3},
         structure::{Order, TimeAxis},
@@ -560,7 +561,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     let mut expected = loaded;
     periodic::make_molecules_whole(&mut expected).unwrap();
     periodic::unwrap_trajectory(&mut expected).unwrap();
-    expected.superpose(0, &atoms, Default::default()).unwrap();
+    superpose(&mut expected, 0, &atoms, Default::default()).unwrap();
     // The fixture's water is whole in the 2 nm cell and moves by less than
     // half a cell, so making it whole and unwrapping keep it; each of its
     // frames is the first translated, so every frame fitted onto the first
@@ -608,12 +609,17 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     imager.make_whole(0, &mut frame).unwrap();
     unwrapper.unwrap(0, &mut frame).unwrap();
     let reference = frame.as_structure_view().to_structure();
-    let fitter = FrameSuperposer::new(&reference, &atoms, Default::default());
     let streamed_output = directory.file("streamed.trr");
     let mut writer = create_trajectory_writer(&streamed_output, topology.clone(), options).unwrap();
     let mut index = 0;
     loop {
-        fitter.superpose(index, &mut frame).unwrap();
+        superpose(
+            &mut frame,
+            reference.as_structure_view(),
+            &atoms,
+            Default::default(),
+        )
+        .unwrap();
         writer.write_frame(frame.frame_view()).unwrap();
         index += 1;
         if !reader.read_next(&mut frame).unwrap() {

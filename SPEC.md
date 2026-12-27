@@ -852,10 +852,18 @@ clusters; `Dendrogram::clustering`, which has no distances, represents each by
 its heaviest member, the first of equal ones. See
 [clustering](crates/kekule/src/clustering.rs).
 
-Superposition and RMSD are methods of structure sets, against one of the set's
-geometries or an independent view, and act on every geometry. RMSD reads a set
-of any storage through one loop over `StructureSetRead`; superposition changes
-a set in memory.
+RMSD is one family of free functions over a scope: `rmsd` measures
+coordinates as stored, `fitted_rmsd` after fitting the same pairs, and
+`aligned_rmsd` over one pairing after fitting another, each with a `_with`
+form that takes a `Run`. The scope says what is measured: a `Pair` of views
+gives one value, `Geometries` of any `StructureSetRead` against one of its
+geometries or an independent view gives one value per listed geometry, and
+`clustering::AllPairs` gives a `DistanceMatrix` of every pair of listed
+geometries. Every scope reads geometries through `StructureSetRead`, so a set
+over a file is measured one geometry at a time. `superpose` fits a structure
+set in memory or a `FrameBuffer` in place through one kernel. `fit` and
+`fit_pruned` return a fit without moving anything. No other entry point
+measures RMSD or superposes.
 Geometric correspondence explicitly pairs selected atoms from two exact
 snapshots, one to one, without claiming chemical equivalence. Pairing by
 hierarchy labels reads one namespace, reports unpaired atoms, and counts

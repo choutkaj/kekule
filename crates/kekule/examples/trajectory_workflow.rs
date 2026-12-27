@@ -9,6 +9,7 @@
 
 use std::{error::Error, fs};
 
+use kekule::alignment::{rmsd, superpose, Geometries};
 use kekule::structure::{Order, OrderPlace};
 use kekule::traj::io::{read_structure_set, write_structure_set};
 use kekule::traj::periodic;
@@ -85,10 +86,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Fit all atoms; substitute a protein/backbone selection for a solvated system.
     let fit = AtomSelection::all(topology.clone());
-    trajectory.superpose(0, &fit, Default::default())?;
-    let rmsd = trajectory
-        .rmsd(0, &fit, Default::default())?
-        .value_in(ANGSTROM)?;
+    superpose(&mut trajectory, 0, &fit, Default::default())?;
+    let rmsd =
+        rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?.value_in(ANGSTROM)?;
 
     for (index, (frame, rmsd)) in trajectory.iter().zip(rmsd).enumerate() {
         let (time, step) = match frame.place() {

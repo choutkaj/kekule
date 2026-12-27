@@ -9,8 +9,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use kekule::alignment::RmsfAccumulator;
-use kekule::alignment::{self, AlignedRmsdOptions, AlignmentError, AlignmentOptions, Weighting};
-use kekule::clustering::{self, ClusteringError, Cut, Linkage};
+use kekule::alignment::{
+    aligned_rmsd, aligned_rmsd_with, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with,
+    AlignedRmsdOptions, AlignmentError, AlignmentOptions, Geometries, Weighting,
+};
+use kekule::clustering::{AllPairs, ClusteringError, Cut, Linkage};
 use kekule::diagnostics::Cancellation;
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::parallel::{Run, ScopedThreads};
@@ -269,44 +272,56 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
     )
     .unwrap();
 
-    let held = memory.rmsd(3, &fit, options).unwrap();
-    let held_aligned = memory.aligned_rmsd(3, &fit, &measured, aligned).unwrap();
-    let held_structure = memory.rmsd(&structure, &fit, options).unwrap();
+    let held = rmsd(Geometries::new(&memory, 3), &fit, options).unwrap();
+    let held_aligned = aligned_rmsd(Geometries::new(&memory, 3), &fit, &measured, aligned).unwrap();
+    let held_structure = rmsd(Geometries::new(&memory, &structure), &fit, options).unwrap();
     // A set read from a file measures every geometry as the set in memory.
     assert_eq!(
-        bits(file.rmsd(3, &fit, options).unwrap().value()),
+        bits(
+            rmsd(Geometries::new(&file, 3), &fit, options)
+                .unwrap()
+                .value()
+        ),
         bits(held.value())
     );
     assert_eq!(
         bits(
-            file.aligned_rmsd(3, &fit, &measured, aligned)
+            aligned_rmsd(Geometries::new(&file, 3), &fit, &measured, aligned)
                 .unwrap()
                 .value()
         ),
         bits(held_aligned.value())
     );
     assert!(matches!(
-        file.rmsd(10, &fit, options),
+        rmsd(Geometries::new(&file, 10), &fit, options),
         Err(AlignmentError::ReferenceOutOfRange { .. })
     ));
     let listed = [9, 0, 3, 3, 6];
     for reader in [&file as &dyn StructureSetRead, &memory] {
-        let read = alignment::geometry_rmsd(reader, 0..10, 3, &fit, options).unwrap();
+        let read = rmsd(Geometries::new(reader, 3).indices(0..10), &fit, options).unwrap();
         assert_eq!(bits(read.value()), bits(held.value()));
-        let read =
-            alignment::geometry_aligned_rmsd(reader, 0..10, 3, &fit, &measured, aligned).unwrap();
+        let read = aligned_rmsd(
+            Geometries::new(reader, 3).indices(0..10),
+            &fit,
+            &measured,
+            aligned,
+        )
+        .unwrap();
         assert_eq!(bits(read.value()), bits(held_aligned.value()));
-        let read = alignment::geometry_rmsd(reader, listed, &structure, &fit, options).unwrap();
+        let read = rmsd(
+            Geometries::new(reader, &structure).indices(listed),
+            &fit,
+            options,
+        )
+        .unwrap();
         assert_eq!(
             bits(read.value()),
             listed.map(|index| held_structure.value()[index].to_bits())
         );
         let cancelled = Cancellation::new(|| true);
         assert!(matches!(
-            alignment::geometry_rmsd_with(
-                reader,
-                listed,
-                3,
+            rmsd_with(
+                Geometries::new(reader, 3).indices(listed),
                 &fit,
                 options,
                 Run::new().with_cancellation(&cancelled)
@@ -315,10 +330,8 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
         ));
         // An endless list stops when cancelled, before or while it is listed.
         assert!(matches!(
-            alignment::geometry_aligned_rmsd_with(
-                reader,
-                0..,
-                3,
+            aligned_rmsd_with(
+                Geometries::new(reader, 3).indices(0..),
                 &fit,
                 &measured,
                 aligned,
@@ -331,32 +344,35 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
             polls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 3
         });
         assert!(matches!(
-            alignment::geometry_rmsd_with(
-                reader,
-                std::iter::repeat(0),
-                3,
+            rmsd_with(
+                Geometries::new(reader, 3).indices(std::iter::repeat(0)),
                 &fit,
                 options,
                 Run::new().with_cancellation(&later)
             ),
             Err(AlignmentError::Cancelled(_))
         ));
-        let none = alignment::geometry_rmsd(reader, [0_usize; 0], 3, &fit, options).unwrap();
+        let none = rmsd(
+            Geometries::new(reader, 3).indices([0_usize; 0]),
+            &fit,
+            options,
+        )
+        .unwrap();
         assert!(none.value().is_empty());
     }
     assert!(matches!(
-        alignment::geometry_rmsd(&file, [0], 10, &fit, options),
+        rmsd(Geometries::new(&file, 10).indices([0]), &fit, options),
         Err(AlignmentError::ReferenceOutOfRange { .. })
     ));
     assert!(matches!(
-        alignment::geometry_rmsd(&file, [0, 10], 3, &fit, options),
+        rmsd(Geometries::new(&file, 3).indices([0, 10]), &fit, options),
         Err(AlignmentError::Read(error))
             if error == StructureSetReadError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 10, 10))
     ));
 }
 
 #[test]
-fn pairwise_fitted_rmsd_over_a_reader_equals_the_set_in_memory() {
+fn all_pairs_fitted_rmsd_over_a_reader_equals_the_set_in_memory() {
     let (_scratch, file, memory) = file_and_memory("pairwise");
     let topology = file.shared_topology();
     let threads = ScopedThreads::new(NonZeroUsize::new(3).unwrap());
@@ -365,20 +381,12 @@ fn pairwise_fitted_rmsd_over_a_reader_equals_the_set_in_memory() {
         AtomSelection::all(Arc::clone(&topology)),
         selection(&topology, &[1, 2, 4, 5]),
     ] {
-        let held = memory
-            .pairwise_fitted_rmsd(&atoms, None, Default::default())
-            .unwrap();
+        let held = fitted_rmsd(AllPairs::new(&memory), &atoms, Default::default()).unwrap();
         assert_eq!(held.member_count(), 10);
         for run in [Run::default(), Run::default().with_executor(&threads)] {
             for reader in [&file as &dyn StructureSetRead, &memory] {
-                let read = clustering::pairwise_fitted_rmsd_with(
-                    reader,
-                    &atoms,
-                    None,
-                    Default::default(),
-                    run,
-                )
-                .unwrap();
+                let read = fitted_rmsd_with(AllPairs::new(reader), &atoms, Default::default(), run)
+                    .unwrap();
                 assert_eq!(read, held);
             }
         }
@@ -396,21 +404,28 @@ fn pairwise_fitted_rmsd_over_a_reader_equals_the_set_in_memory() {
 
         // With weights, the file fits and clusters its samples as the set in
         // memory does.
-        let held = memory
-            .pairwise_fitted_rmsd(&atoms, Some(&weights), Default::default())
-            .unwrap();
+        let held = fitted_rmsd(
+            AllPairs::new(&memory).indices((0..memory.len()).filter(|&i| weights[i].is_some())),
+            &atoms,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(held.member_count(), 6);
         for run in [Run::default(), Run::default().with_executor(&threads)] {
             assert_eq!(
-                file.pairwise_fitted_rmsd_with(&atoms, Some(&weights), Default::default(), run)
-                    .unwrap(),
+                fitted_rmsd_with(
+                    AllPairs::new(&file).indices((0..file.len()).filter(|&i| weights[i].is_some())),
+                    &atoms,
+                    Default::default(),
+                    run
+                )
+                .unwrap(),
                 held
             );
             assert_eq!(
-                clustering::pairwise_fitted_rmsd_with(
-                    &file,
+                fitted_rmsd_with(
+                    AllPairs::new(&file).indices((0..file.len()).filter(|&i| weights[i].is_some())),
                     &atoms,
-                    Some(&weights),
                     Default::default(),
                     run
                 )
@@ -433,7 +448,7 @@ fn pairwise_fitted_rmsd_over_a_reader_equals_the_set_in_memory() {
     let run = Run::default().with_cancellation(&cancelled);
     let atoms = AtomSelection::all(Arc::clone(&topology));
     assert!(matches!(
-        clustering::pairwise_fitted_rmsd_with(&file, &atoms, None, Default::default(), run),
+        fitted_rmsd_with(AllPairs::new(&file), &atoms, Default::default(), run),
         Err(ClusteringError::Cancelled(_))
     ));
 }
@@ -441,7 +456,7 @@ fn pairwise_fitted_rmsd_over_a_reader_equals_the_set_in_memory() {
 /// Several threads fit the processed geometries of one file at once, each on
 /// threads of its own, and all get the matrix of the set in memory.
 #[test]
-fn pairwise_fitted_rmsd_over_processed_geometries_runs_from_several_threads() {
+fn all_pairs_fitted_rmsd_over_processed_geometries_runs_from_several_threads() {
     let (_scratch, file, memory) = file_and_memory("processed-pairwise");
     let topology = file.shared_topology();
     let fit = selection(&topology, &[0, 1, 2, 3]);
@@ -451,21 +466,14 @@ fn pairwise_fitted_rmsd_over_processed_geometries_runs_from_several_threads() {
     let file = Processed::new(file, steps.clone()).unwrap();
     let memory = Processed::new(memory, steps).unwrap();
     let atoms = selection(&topology, &[1, 2, 4, 5]);
-    let held = clustering::pairwise_fitted_rmsd(&memory, &atoms, None, Default::default()).unwrap();
+    let held = fitted_rmsd(AllPairs::new(&memory), &atoms, Default::default()).unwrap();
     std::thread::scope(|scope| {
         let runs = (0..4)
             .map(|_| {
                 scope.spawn(|| {
                     let threads = ScopedThreads::new(NonZeroUsize::new(3).unwrap());
                     let run = Run::default().with_executor(&threads);
-                    clustering::pairwise_fitted_rmsd_with(
-                        &file,
-                        &atoms,
-                        None,
-                        Default::default(),
-                        run,
-                    )
-                    .unwrap()
+                    fitted_rmsd_with(AllPairs::new(&file), &atoms, Default::default(), run).unwrap()
                 })
             })
             .collect::<Vec<_>>();

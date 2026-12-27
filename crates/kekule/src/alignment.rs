@@ -14,20 +14,27 @@
 //!   the moving-to-reference transform and post-fit RMSD.
 //! - [`fit_pruned`] fits, leaves out the pairs beyond a cutoff, and fits
 //!   again until none is, as superposing two related proteins needs.
-//! - [`rmsd`] measures coordinates exactly as stored, without fitting.
-//! - [`aligned_rmsd`] fits on one set of pairs and measures another.
-//! - `superpose`, `rmsd`, and `aligned_rmsd` on a
-//!   [`StructureSet`](crate::structure::StructureSet::superpose) apply the same
-//!   kernels to every geometry against an [`AlignmentReference`]: a geometry of the set
-//!   or any external view. `rmsd` and `aligned_rmsd` measure a set of any
-//!   storage, such as a set read from a file; `superpose` changes a set in
-//!   memory.
-//! - [`geometry_rmsd`] and [`geometry_aligned_rmsd`] measure listed geometries of
-//!   any [`StructureSetRead`](crate::structure::StructureSetRead) one at a time,
-//!   through the loop the set methods use.
+//! - [`superpose`] fits a [`StructureSet`](crate::structure::StructureSet) or
+//!   a [`FrameBuffer`](crate::traj::FrameBuffer) onto a reference and moves it
+//!   in place.
 //!
-//! Each takes its options, [`AlignmentOptions`] or [`AlignedRmsdOptions`], as
-//! a parameter. The returned transform maps moving coordinates into reference
+//! RMSD is one family over a scope ([`RmsdScope`]):
+//!
+//! | Measure | Function |
+//! | --- | --- |
+//! | As stored, without fitting | [`rmsd`] |
+//! | After fitting the same pairs | [`fitted_rmsd`] |
+//! | Over one set of pairs after fitting another | [`aligned_rmsd`] |
+//!
+//! | Scope | Gives |
+//! | --- | --- |
+//! | [`Pair`]: two views | one value |
+//! | [`Geometries`]: listed geometries of any [`StructureSetRead`](crate::structure::StructureSetRead) against an [`AlignmentReference`] | one value per geometry |
+//! | [`AllPairs`](crate::clustering::AllPairs): every pair of listed geometries | a [`DistanceMatrix`](crate::clustering::DistanceMatrix) |
+//!
+//! Each has a `_with` form that runs under a [`Run`](crate::parallel::Run).
+//! Every function takes its options, [`AlignmentOptions`] or
+//! [`AlignedRmsdOptions`], as a parameter. The returned transform maps moving coordinates into reference
 //! coordinates:
 //!
 //! ```text
@@ -88,29 +95,32 @@ mod correspondence;
 mod pruning;
 mod rigid;
 mod rmsf;
+mod scope;
 mod symmetry;
 
 #[cfg(test)]
 mod tests;
 
-pub use collection::{
-    geometry_aligned_rmsd, geometry_aligned_rmsd_with, geometry_rmsd, geometry_rmsd_with,
-    AlignedRmsdOptions, AlignmentReference, SuperpositionReport,
-};
+pub use collection::{AlignedRmsdOptions, AlignmentReference, SuperpositionReport};
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,
     LabelScheme, SequenceCorrespondence,
 };
 pub use pruning::{fit_pruned, PrunedAlignment, PruningOptions};
-pub use rigid::{
-    aligned_rmsd, fit, rmsd, AlignmentError, AlignmentGeometry, AlignmentOptions, FitAtoms,
-    PeriodicPolicy, RigidAlignment, Weighting,
-};
 pub(crate) use rigid::{
     best_kabsch, best_measure, check_fit_count, check_measurement_count, Coordinates,
     NormalizedWeights, Pairs,
 };
+pub use rigid::{
+    fit, AlignmentError, AlignmentGeometry, AlignmentOptions, FitAtoms, PeriodicPolicy,
+    RigidAlignment, Weighting,
+};
 pub use rmsf::{RmsfAccumulator, RmsfResult};
+pub(crate) use scope::sealed;
+pub use scope::{
+    aligned_rmsd, aligned_rmsd_with, fitted_rmsd, fitted_rmsd_with, rmsd, rmsd_with, superpose,
+    Geometries, Pair, RmsdScope, Superpose,
+};
 pub use symmetry::{SymmetricSelection, SymmetryLimits};
 
 #[cfg(doc)]

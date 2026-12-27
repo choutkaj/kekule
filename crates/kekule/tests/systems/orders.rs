@@ -7,7 +7,7 @@ use kekule::diagnostics::LengthMismatch;
 use kekule::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
-use kekule::alignment::AlignmentOptions;
+use kekule::alignment::{self, aligned_rmsd, superpose, AlignmentOptions, Geometries};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue, PropertyValueRef};
@@ -440,27 +440,32 @@ fn ordered_sets_superpose_and_measure_rmsd_geometry_by_geometry() {
     let mut set = history();
     let topology = set.shared_topology();
     let atoms = AtomSelection::all(Arc::clone(&topology));
-    let rmsd = set.rmsd(0, &atoms, AlignmentOptions::default()).unwrap();
+    let rmsd = alignment::rmsd(
+        Geometries::new(&set, 0),
+        &atoms,
+        AlignmentOptions::default(),
+    )
+    .unwrap();
     assert_eq!(rmsd.value().len(), 4);
     assert_eq!(rmsd.value()[0], 0.0);
     assert!(rmsd.value()[3] > rmsd.value()[1]);
-    let report = set
-        .superpose(0, &atoms, AlignmentOptions::default())
-        .unwrap();
+    let report = superpose(&mut set, 0, &atoms, AlignmentOptions::default()).unwrap();
     assert_eq!(report.len(), 4);
     assert_eq!(report.reference_index(), Some(0));
     // Superposition keeps every step and value.
     assert_eq!(places(&set), steps(&[0, 5, 10, 15]));
     assert!(set.iter().all(|geometry| row_energy(geometry).is_some()));
-    let aligned = set
-        .aligned_rmsd(0, &atoms, &atoms, Default::default())
-        .unwrap();
-    for (direct, fitted) in set
-        .rmsd(0, &atoms, AlignmentOptions::default())
-        .unwrap()
-        .value()
-        .iter()
-        .zip(aligned.value())
+    let aligned =
+        aligned_rmsd(Geometries::new(&set, 0), &atoms, &atoms, Default::default()).unwrap();
+    for (direct, fitted) in alignment::rmsd(
+        Geometries::new(&set, 0),
+        &atoms,
+        AlignmentOptions::default(),
+    )
+    .unwrap()
+    .value()
+    .iter()
+    .zip(aligned.value())
     {
         assert!((direct - fitted).abs() < 1e-9);
     }

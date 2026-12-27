@@ -1,7 +1,9 @@
 //! Pairwise distance matrices and agglomerative hierarchical clustering.
 
 use crate::alignment::{
-    best_kabsch, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy,
+    best_kabsch, best_measure, check_fit_count, check_measurement_count, sealed,
+    AlignedRmsdOptions, AlignmentError, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights,
+    Pairs, PeriodicPolicy, RmsdScope,
 };
 use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
@@ -18,8 +20,8 @@ use super::{Clustering, ClusteringError};
 /// Members are numbered by member position, from zero. The condensed order
 /// lists the pairs `(i, j)` with `i < j` row by row:
 /// `(0, 1), (0, 2), ..., (0, n - 1), (1, 2), ...`, the order SciPy's
-/// `squareform` uses. Build one from fitted RMSDs with
-/// [`StructureSet::pairwise_fitted_rmsd`] or [`pairwise_fitted_rmsd`], or from
+/// `squareform` uses. Build one from RMSDs over [`AllPairs`] with
+/// [`fitted_rmsd`](crate::alignment::fitted_rmsd) or its siblings, or from
 /// any other distances with
 /// [`Self::from_condensed`]. It stores `n (n - 1) / 2` values, so memory
 /// grows quadratically with the member count.
@@ -342,40 +344,6 @@ impl Dendrogram {
 }
 
 impl Clustered {
-    fn pairwise_fitted_rmsd(
-        &self,
-        reader: &dyn StructureSetRead,
-        atoms: FitAtoms<'_>,
-        options: AlignmentOptions<'_>,
-        run: Run<'_>,
-    ) -> Result<DistanceMatrix, ClusteringError> {
-        let atoms = undirected(atoms)?;
-        let count = self.len();
-        let expected = condensed_len(count)?;
-        let Some(&first) = self.members.first() else {
-            Tracker::start(run, 0, 0)?;
-            return Ok(DistanceMatrix {
-                members: 0,
-                values: Vec::new(),
-            });
-        };
-        let fitted = FittedAtoms::new(reader, first, atoms)?;
-        let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
-        let tracker = Tracker::start(run, expected, atoms.pair_count())?;
-        let loaded = fitted.load(reader, &self.members, &tracker)?;
-        let fits = PairFits {
-            sets: &fitted.sets,
-            weights,
-            policy: options.periodic_policy(),
-        };
-        let coordinates = FittedAtoms::coordinates(&loaded);
-        let values = fits.all_pairs(&coordinates, &self.members, &tracker)?;
-        Ok(DistanceMatrix {
-            members: count,
-            values,
-        })
-    }
-
     fn cluster_hierarchical(
         &self,
         distances: &DistanceMatrix,
@@ -389,18 +357,71 @@ impl Clustered {
     }
 }
 
-/// The fits between members: the pair sets, which index the members'
-/// coordinates, their weights, and the periodic policy.
+/// What each pair of a pairwise matrix measures, over pair sets that index
+/// the members' loaded coordinates.
+#[derive(Clone, Copy)]
+enum PairKernel<'s, 'w> {
+    Direct {
+        sets: &'s [Pairs],
+        weights: NormalizedWeights<'w>,
+    },
+    Fitted {
+        sets: &'s [Pairs],
+        weights: NormalizedWeights<'w>,
+    },
+    Aligned {
+        fit_sets: &'s [Pairs],
+        fit_weights: NormalizedWeights<'w>,
+        measurement_sets: &'s [Pairs],
+        measurement_weights: NormalizedWeights<'w>,
+    },
+}
+
+/// The RMSDs between members: what each pair measures and the periodic
+/// policy.
 struct PairFits<'s, 'w> {
-    sets: &'s [Pairs],
-    weights: NormalizedWeights<'w>,
+    kernel: PairKernel<'s, 'w>,
     policy: PeriodicPolicy,
 }
 
 impl PairFits<'_, '_> {
-    /// The fitted RMSD of every unordered pair of `members`, in condensed
-    /// order, with failures naming the geometries `geometries` lists; the
-    /// one loop behind every pairwise matrix.
+    /// The RMSD of `moving` to `reference`.
+    fn value(
+        &self,
+        moving: Coordinates<'_>,
+        reference: Coordinates<'_>,
+    ) -> Result<f64, AlignmentError> {
+        match self.kernel {
+            PairKernel::Direct { sets, weights } => {
+                best_measure(moving, reference, sets, weights, self.policy, None)
+            }
+            PairKernel::Fitted { sets, weights } => {
+                Ok(best_kabsch(moving, reference, sets, weights, self.policy)?
+                    .rmsd()
+                    .into_value())
+            }
+            PairKernel::Aligned {
+                fit_sets,
+                fit_weights,
+                measurement_sets,
+                measurement_weights,
+            } => {
+                let fit = best_kabsch(moving, reference, fit_sets, fit_weights, self.policy)?;
+                best_measure(
+                    moving,
+                    reference,
+                    measurement_sets,
+                    measurement_weights,
+                    self.policy,
+                    Some(fit.transform()),
+                )
+            }
+        }
+    }
+
+    /// The RMSD of every unordered pair of `members`, in condensed order,
+    /// with failures naming the geometries `geometries` lists; the one loop
+    /// behind every pairwise matrix.
     fn all_pairs(
         &self,
         members: &[Coordinates<'_>],
@@ -422,22 +443,17 @@ impl PairFits<'_, '_> {
                     if failure.precedes(pair) {
                         return Err(Stop::Superseded);
                     }
-                    let fit = best_kabsch(
-                        members[moving],
-                        members[reference],
-                        self.sets,
-                        self.weights,
-                        self.policy,
-                    )
-                    .map_err(|source| {
-                        failure.record(pair);
-                        ClusteringError::PairFit {
-                            first: geometries[moving],
-                            second: geometries[reference],
-                            source: Box::new(source),
-                        }
-                    })?;
-                    values.push(fit.rmsd().into_value());
+                    let value =
+                        self.value(members[moving], members[reference])
+                            .map_err(|source| {
+                                failure.record(pair);
+                                ClusteringError::PairRmsd {
+                                    first: geometries[moving],
+                                    second: geometries[reference],
+                                    source: Box::new(source),
+                                }
+                            })?;
+                    values.push(value);
                     fits += 1;
                     if fits == tracker.fits_per_checkpoint() {
                         tracker.checkpoint(fits)?;
@@ -461,22 +477,51 @@ impl PairFits<'_, '_> {
     }
 }
 
-/// Fitted RMSD between every pair of members of `reader`, as
-/// [`StructureSet::pairwise_fitted_rmsd`] computes it for a set, with the
-/// same matrix and errors: the geometries with a log weight in
-/// `log_weights`, or every geometry without log weights. It fits any reader, such as a
-/// [`Processed`](crate::traj::Processed) one.
+/// Every unordered pair of listed geometries of a set, the scope of a
+/// pairwise RMSD matrix: [`rmsd`](crate::alignment::rmsd),
+/// [`fitted_rmsd`](crate::alignment::fitted_rmsd) or
+/// [`aligned_rmsd`](crate::alignment::aligned_rmsd) over it gives a
+/// [`DistanceMatrix`].
+///
+/// `reader` is a [`StructureSet`] or any other [`StructureSetRead`], such as
+/// a set read from a file or a [`Processed`](crate::traj::Processed) reader.
+/// Every geometry is a member unless [`Self::indices`] lists some; member
+/// `i` of the matrix is the `i`th listed geometry. To match
+/// [`StructureSet::cluster_hierarchical`] or
+/// [`StructureSet::cluster_k_medoids`] under log weights, list the
+/// geometries that have one, by increasing index.
+///
+/// The pairing is a selection or a
+/// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of the set's
+/// layout, so each distance is the same whichever member moves; an
+/// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is rejected.
+/// Each unordered pair is measured once, lower member moving, so the cost is
+/// `n (n - 1) / 2` measurements (times symmetry permutations). Each member is
+/// lent or read once and only its paired atoms are kept, so memory grows with
+/// the members times the paired atoms, and a set over a file works too.
+///
+/// Under a [`Run`] (the `_with` functions), members load in ranges on its
+/// executor, and the pairs split, in condensed order, into contiguous ranges
+/// whose distances join in order. Each distance is one measurement whatever
+/// thread makes it, and a failure reports the first failing pair in
+/// condensed order, so the matrix and any error do not depend on the
+/// executor. Progress counts pairs measured, of `n (n - 1) / 2`; cancellation
+/// is also polled before each member is loaded.
 ///
 /// ```
-/// use kekule::clustering::pairwise_fitted_rmsd;
+/// use std::num::NonZeroUsize;
+/// use std::sync::atomic::{AtomicU64, Ordering};
+/// use kekule::alignment::{fitted_rmsd, fitted_rmsd_with};
+/// use kekule::clustering::{AllPairs, Cut, Linkage};
 /// use kekule::math::Point3;
-/// use kekule::structure::{Positions, Geometry, StructureSet};
+/// use kekule::parallel::{Progress, Run, ScopedThreads};
+/// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::topology::AtomSelection;
 /// use kekule::units::{Quantity, ANGSTROM};
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
-/// for stretch in [1.0, 1.1, 1.2] {
+/// for stretch in [1.0, 1.0, 1.01, 1.3, 1.31] {
 ///     let points = [
 ///         Point3::new(0.0, 0.0, 0.0),
 ///         Point3::new(1.5 * stretch, 0.0, 0.0),
@@ -484,44 +529,198 @@ impl PairFits<'_, '_> {
 ///     ];
 ///     set.push(Geometry::new(Positions::new(Quantity::new(points, ANGSTROM))?), None)?;
 /// }
+/// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
+/// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
+/// let weighted = (0..set.len()).filter(|&index| log_weights[index].is_some());
+///
 /// let atoms = AtomSelection::all(topology);
-/// let matrix = pairwise_fitted_rmsd(&set, &atoms, None, Default::default())?;
-/// assert_eq!(matrix, set.pairwise_fitted_rmsd(&atoms, None, Default::default())?);
+/// let pairs = AllPairs::new(&set).indices(weighted);
+/// let matrix = fitted_rmsd(pairs.clone(), &atoms, Default::default())?;
+/// assert_eq!(matrix.member_count(), 4);
+/// let cut = Cut::Height(Quantity::new(0.1, ANGSTROM));
+/// let clustering =
+///     set.cluster_hierarchical(&matrix, Some(&log_weights), Linkage::Complete, cut)?;
+/// // By geometry: geometries 1 and 2, then 3 and 4.
+/// assert_eq!(clustering.cluster_of(2), Some(0));
+/// assert_eq!(clustering.cluster_of(3), Some(1));
+/// assert_eq!(clustering.cluster_of(0), None);
+///
+/// // The same matrix on two threads, counting the pairs fitted.
+/// let threads = ScopedThreads::new(NonZeroUsize::new(2).unwrap());
+/// let fitted = AtomicU64::new(0);
+/// let progress = |progress: Progress| {
+///     fitted.store(progress.completed(), Ordering::Relaxed);
+/// };
+/// let run = Run::default().with_executor(&threads).with_progress(&progress);
+/// assert_eq!(fitted_rmsd_with(pairs, &atoms, Default::default(), run)?, matrix);
+/// assert_eq!(fitted.into_inner(), 6);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// # Errors
-///
-/// As [`StructureSet::pairwise_fitted_rmsd`].
-pub fn pairwise_fitted_rmsd<'a>(
-    reader: &dyn StructureSetRead,
-    atoms: impl Into<FitAtoms<'a>>,
-    log_weights: Option<&[Option<f64>]>,
-    options: AlignmentOptions<'_>,
-) -> Result<DistanceMatrix, ClusteringError> {
-    pairwise_fitted_rmsd_with(reader, atoms, log_weights, options, Run::default())
+/// Over this scope the RMSD functions fail with
+/// - [`ClusteringError::DirectedCorrespondence`] when a pairing is an
+///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence);
+/// - [`ClusteringError::Alignment`] when a pairing does not belong to the
+///   set's layout, has too few pairs, or the explicit weights are invalid;
+/// - [`ClusteringError::PairRmsd`] naming both geometries when one pair's
+///   fit or measurement fails;
+/// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows;
+/// - [`ClusteringError::Read`] when a member cannot be read, the first
+///   failing member in order;
+/// - [`ClusteringError::Cancelled`] once a run's cancellation is requested.
+#[derive(Clone)]
+pub struct AllPairs<'a> {
+    reader: &'a dyn StructureSetRead,
+    indices: Option<Vec<usize>>,
 }
 
-/// [`pairwise_fitted_rmsd`] under a [`Run`], as
-/// [`StructureSet::pairwise_fitted_rmsd_with`] runs.
-///
-/// # Errors
-///
-/// As [`pairwise_fitted_rmsd`], and [`ClusteringError::Cancelled`] once
-/// `run`'s cancellation is requested.
-pub fn pairwise_fitted_rmsd_with<'a>(
-    reader: &dyn StructureSetRead,
-    atoms: impl Into<FitAtoms<'a>>,
-    log_weights: Option<&[Option<f64>]>,
-    options: AlignmentOptions<'_>,
-    run: Run<'_>,
-) -> Result<DistanceMatrix, ClusteringError> {
-    Clustered::new(reader.len(), log_weights)?.pairwise_fitted_rmsd(
-        reader,
-        atoms.into(),
-        options,
-        run,
-    )
+impl<'a> AllPairs<'a> {
+    /// Every pair of `reader`'s geometries.
+    pub fn new(reader: &'a dyn StructureSetRead) -> Self {
+        Self {
+            reader,
+            indices: None,
+        }
+    }
+
+    /// Pairs only the geometries `indices` lists; member `i` of the matrix
+    /// is the `i`th of them.
+    #[must_use]
+    pub fn indices(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
+        self.indices = Some(indices.into_iter().collect());
+        self
+    }
+
+    /// The pairwise matrix of what `measured` measures.
+    fn matrix(
+        self,
+        measured: PairMeasured<'_, '_>,
+        run: Run<'_>,
+    ) -> Result<DistanceMatrix, ClusteringError> {
+        let members = self
+            .indices
+            .unwrap_or_else(|| (0..self.reader.len()).collect());
+        let pairings = match measured {
+            PairMeasured::Direct(atoms, _) | PairMeasured::Fitted(atoms, _) => {
+                vec![undirected(atoms)?]
+            }
+            PairMeasured::Aligned(fit, measurement, _) => {
+                vec![undirected(fit)?, undirected(measurement)?]
+            }
+        };
+        let count = members.len();
+        let expected = condensed_len(count)?;
+        let Some(&first) = members.first() else {
+            Tracker::start(run, 0, 0)?;
+            return Ok(DistanceMatrix {
+                members: 0,
+                values: Vec::new(),
+            });
+        };
+        let fitted = FittedAtoms::new(self.reader, first, &pairings)?;
+        let pair_count = pairings.iter().map(|atoms| atoms.pair_count()).sum();
+        let (kernel, policy) = match measured {
+            PairMeasured::Direct(atoms, options) => {
+                check_measurement_count(atoms.pair_count())?;
+                let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
+                let sets = &fitted.sets[0];
+                (
+                    PairKernel::Direct { sets, weights },
+                    options.periodic_policy(),
+                )
+            }
+            PairMeasured::Fitted(atoms, options) => {
+                check_fit_count(atoms.pair_count())?;
+                let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
+                let sets = &fitted.sets[0];
+                (
+                    PairKernel::Fitted { sets, weights },
+                    options.periodic_policy(),
+                )
+            }
+            PairMeasured::Aligned(fit, measurement, options) => {
+                check_fit_count(fit.pair_count())?;
+                check_measurement_count(measurement.pair_count())?;
+                let kernel = PairKernel::Aligned {
+                    fit_sets: &fitted.sets[0],
+                    fit_weights: NormalizedWeights::new(
+                        options.fit().weighting(),
+                        fit.pair_count(),
+                    )?,
+                    measurement_sets: &fitted.sets[1],
+                    measurement_weights: NormalizedWeights::new(
+                        options.measurement_weighting(),
+                        measurement.pair_count(),
+                    )?,
+                };
+                (kernel, options.fit().periodic_policy())
+            }
+        };
+        let tracker = Tracker::start(run, expected, pair_count)?;
+        let loaded = fitted.load(self.reader, &members, &tracker)?;
+        let coordinates = FittedAtoms::coordinates(&loaded);
+        let fits = PairFits { kernel, policy };
+        let values = fits.all_pairs(&coordinates, &members, &tracker)?;
+        Ok(DistanceMatrix {
+            members: count,
+            values,
+        })
+    }
+}
+
+impl std::fmt::Debug for AllPairs<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AllPairs")
+            .field("len", &self.reader.len())
+            .field("indices", &self.indices)
+            .finish()
+    }
+}
+
+/// What each pair of an [`AllPairs`] matrix measures.
+#[derive(Clone, Copy)]
+enum PairMeasured<'a, 'w> {
+    Direct(FitAtoms<'a>, AlignmentOptions<'w>),
+    Fitted(FitAtoms<'a>, AlignmentOptions<'w>),
+    Aligned(FitAtoms<'a>, FitAtoms<'a>, AlignedRmsdOptions<'w>),
+}
+
+impl sealed::Sealed for AllPairs<'_> {}
+
+impl<'a> RmsdScope<'a> for AllPairs<'a> {
+    type Output = DistanceMatrix;
+    type Error = ClusteringError;
+
+    fn direct(
+        self,
+        atoms: FitAtoms<'a>,
+        options: AlignmentOptions<'_>,
+        run: Run<'_>,
+        _: sealed::Token,
+    ) -> Result<DistanceMatrix, ClusteringError> {
+        self.matrix(PairMeasured::Direct(atoms, options), run)
+    }
+
+    fn fitted(
+        self,
+        atoms: FitAtoms<'a>,
+        options: AlignmentOptions<'_>,
+        run: Run<'_>,
+        _: sealed::Token,
+    ) -> Result<DistanceMatrix, ClusteringError> {
+        self.matrix(PairMeasured::Fitted(atoms, options), run)
+    }
+
+    fn aligned(
+        self,
+        fit: FitAtoms<'a>,
+        measurement: FitAtoms<'a>,
+        options: AlignedRmsdOptions<'_>,
+        run: Run<'_>,
+        _: sealed::Token,
+    ) -> Result<DistanceMatrix, ClusteringError> {
+        self.matrix(PairMeasured::Aligned(fit, measurement, options), run)
+    }
 }
 
 /// The weighted medoid of every cluster of `assignments`, whose clusters
@@ -556,147 +755,9 @@ fn weighted_medoids(
 }
 
 impl StructureSet {
-    /// Fitted RMSD between every pair of members, after a
-    /// [`fit`](crate::alignment::fit) over `atoms` with the weights and
-    /// periodic policy of `options`: the geometries with a log weight in
-    /// `log_weights` by increasing index, or every geometry without log
-    /// weights.
-    ///
-    /// The matrix is indexed by member position: its member `i` is the
-    /// `i`th weighted geometry, or geometry `i`. It fits
-    /// [`Self::cluster_hierarchical`] and [`Self::cluster_k_medoids`] with
-    /// the same log weights.
-    ///
-    /// `atoms` is a selection or a
-    /// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of this
-    /// set's layout, so each distance is the same whichever member moves; an
-    /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is
-    /// rejected. Each unordered pair is fitted once, lower member moving, so
-    /// the cost is `n (n - 1) / 2` fits (times symmetry permutations). Each
-    /// member is lent or read once and only its fitted atoms are kept, so
-    /// memory grows with the members times the fitted atoms, and a set over
-    /// a file fits too.
-    ///
-    /// ```
-    /// use kekule::clustering::{Cut, Linkage};
-    /// use kekule::math::Point3;
-    /// use kekule::structure::{Geometry, Positions, StructureSet};
-    /// use kekule::topology::AtomSelection;
-    /// use kekule::units::{Quantity, ANGSTROM};
-    ///
-    /// let topology = kekule::smiles::to_topology("CCO")?;
-    /// let mut set = StructureSet::new(topology.clone());
-    /// for stretch in [1.0, 1.0, 1.01, 1.3, 1.31] {
-    ///     let points = [
-    ///         Point3::new(0.0, 0.0, 0.0),
-    ///         Point3::new(1.5 * stretch, 0.0, 0.0),
-    ///         Point3::new(2.0, 1.2, 0.0),
-    ///     ];
-    ///     set.push(Geometry::new(Positions::new(Quantity::new(points, ANGSTROM))?), None)?;
-    /// }
-    /// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
-    /// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
-    ///
-    /// let atoms = AtomSelection::all(topology);
-    /// let matrix = set.pairwise_fitted_rmsd(&atoms, Some(&log_weights), Default::default())?;
-    /// assert_eq!(matrix.member_count(), 4);
-    /// let cut = Cut::Height(Quantity::new(0.1, ANGSTROM));
-    /// let clustering =
-    ///     set.cluster_hierarchical(&matrix, Some(&log_weights), Linkage::Complete, cut)?;
-    /// // By geometry: geometries 1 and 2, then 3 and 4.
-    /// assert_eq!(clustering.cluster_of(2), Some(0));
-    /// assert_eq!(clustering.cluster_of(3), Some(1));
-    /// assert_eq!(clustering.cluster_of(0), None);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// - [`ClusteringError::LogWeights`] when `log_weights` do not fit the
-    ///   set.
-    /// - [`ClusteringError::DirectedCorrespondence`] when `atoms` is an
-    ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
-    /// - [`ClusteringError::Alignment`] when `atoms` does not belong to this
-    ///   set's layout, has fewer than three pairs, or the explicit weights of
-    ///   `options` are invalid.
-    /// - [`ClusteringError::PairFit`] naming both geometries when a fit
-    ///   fails.
-    /// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows.
-    /// - [`ClusteringError::Read`] when a member cannot be read; the first
-    ///   failing member in order is reported.
-    pub fn pairwise_fitted_rmsd<'a>(
-        &self,
-        atoms: impl Into<FitAtoms<'a>>,
-        log_weights: Option<&[Option<f64>]>,
-        options: AlignmentOptions<'_>,
-    ) -> Result<DistanceMatrix, ClusteringError> {
-        self.pairwise_fitted_rmsd_with(atoms, log_weights, options, Run::default())
-    }
-
-    /// [`Self::pairwise_fitted_rmsd`] under a [`Run`].
-    ///
-    /// Members load in ranges on `run`'s executor, and the pairs split, in
-    /// condensed order, into contiguous ranges whose distances join in
-    /// order. Each distance is one fit whatever thread makes it, and a
-    /// failed fit reports the first failing pair in condensed order, so the
-    /// matrix and any error are the ones [`Self::pairwise_fitted_rmsd`]
-    /// returns. Progress counts pairs fitted, of `n (n - 1) / 2`;
-    /// cancellation is also polled before each member is loaded.
-    ///
-    /// ```
-    /// use std::num::NonZeroUsize;
-    /// use std::sync::atomic::{AtomicU64, Ordering};
-    /// use kekule::math::Point3;
-    /// use kekule::parallel::{Progress, Run, ScopedThreads};
-    /// use kekule::structure::{Positions, Geometry, StructureSet};
-    /// use kekule::topology::AtomSelection;
-    /// use kekule::units::{Quantity, ANGSTROM};
-    ///
-    /// let topology = kekule::smiles::to_topology("CCO")?;
-    /// let mut set = StructureSet::new(topology.clone());
-    /// for stretch in [1.0, 1.1, 1.2, 1.3] {
-    ///     let points = [
-    ///         Point3::new(0.0, 0.0, 0.0),
-    ///         Point3::new(1.5 * stretch, 0.0, 0.0),
-    ///         Point3::new(2.0, 1.2, 0.0),
-    ///     ];
-    ///     set.push(Geometry::new(Positions::new(Quantity::new(points, ANGSTROM))?), None)?;
-    /// }
-    /// let atoms = AtomSelection::all(topology);
-    ///
-    /// let threads = ScopedThreads::new(NonZeroUsize::new(2).unwrap());
-    /// let fitted = AtomicU64::new(0);
-    /// let progress = |progress: Progress| {
-    ///     fitted.store(progress.completed(), Ordering::Relaxed);
-    /// };
-    /// let run = Run::default()
-    ///     .with_executor(&threads)
-    ///     .with_progress(&progress);
-    /// let matrix = set.pairwise_fitted_rmsd_with(&atoms, None, Default::default(), run)?;
-    /// assert_eq!(matrix, set.pairwise_fitted_rmsd(&atoms, None, Default::default())?);
-    /// assert_eq!(fitted.into_inner(), 6);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::pairwise_fitted_rmsd`], and [`ClusteringError::Cancelled`]
-    /// once `run`'s cancellation is requested.
-    pub fn pairwise_fitted_rmsd_with<'a>(
-        &self,
-        atoms: impl Into<FitAtoms<'a>>,
-        log_weights: Option<&[Option<f64>]>,
-        options: AlignmentOptions<'_>,
-        run: Run<'_>,
-    ) -> Result<DistanceMatrix, ClusteringError> {
-        pairwise_fitted_rmsd_with(self, atoms, log_weights, options, run)
-    }
-}
-
-impl StructureSet {
     /// Hierarchical clustering of the members, on `distances` indexed by
-    /// member position ([`Self::pairwise_fitted_rmsd`] with the same
-    /// weights), cut into flat clusters, each represented by its weighted
+    /// member position ([`AllPairs`] over the geometries with a log
+    /// weight), cut into flat clusters, each represented by its weighted
     /// medoid: the geometries with a log weight in `log_weights`, or every
     /// geometry, each weighing the same, without log weights.
     ///

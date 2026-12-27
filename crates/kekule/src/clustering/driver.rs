@@ -137,13 +137,14 @@ impl Clustered {
             Tracker::start(run, 0, 0)?;
             return Ok(self.clustering(&[], &[]));
         };
-        let fitted = FittedAtoms::new(reader, first, atoms)?;
+        let fitted = FittedAtoms::new(reader, first, &[atoms])?;
+        check_fit_count(atoms.pair_count())?;
         let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
         let policy = options.periodic_policy();
         let tracker = Tracker::start(run, self.len(), atoms.pair_count())?;
         let loaded = fitted.load(reader, &self.members, &tracker)?;
         let coordinates = FittedAtoms::coordinates(&loaded);
-        let sets = fitted.sets.as_slice();
+        let sets = fitted.sets[0].as_slice();
 
         // The nearest of `representatives`, numbered from `first_cluster`,
         // within `radius` of `member`; the earlier cluster on ties.
@@ -263,27 +264,30 @@ const MEMBERS_PER_WORK_ITEM: usize = 16;
 pub(super) struct FittedAtoms {
     /// The fitted atoms, sorted.
     fitted: Vec<usize>,
-    /// The candidate pair sets, indexing [`Self::fitted`].
-    pub(super) sets: Vec<Pairs>,
+    /// The candidate pair sets of each pairing, indexing [`Self::fitted`].
+    pub(super) sets: Vec<Vec<Pairs>>,
 }
 
 /// One member's fitted positions and whether it is periodic.
 pub(super) type Loaded = (Vec<Point3>, bool);
 
 impl FittedAtoms {
-    /// Checks `atoms` against `geometry` of `reader` and compacts its pair
-    /// sets onto the fitted atoms.
+    /// Checks each of `pairings` against `geometry` of `reader` and compacts
+    /// their pair sets onto the atoms any of them pairs.
     pub(super) fn new(
         reader: &dyn StructureSetRead,
         geometry: usize,
-        atoms: FitAtoms<'_>,
+        pairings: &[FitAtoms<'_>],
     ) -> Result<Self, ClusteringError> {
-        let sets = visit_geometry(reader, geometry, ClusteringError::Read, |first| {
-            Ok(atoms.pair_sets(first, first)?)
+        let pairings = visit_geometry(reader, geometry, ClusteringError::Read, |first| {
+            pairings
+                .iter()
+                .map(|atoms| Ok(atoms.pair_sets(first, first)?))
+                .collect::<Result<Vec<_>, ClusteringError>>()
         })?;
-        check_fit_count(atoms.pair_count())?;
-        let mut fitted = sets
+        let mut fitted = pairings
             .iter()
+            .flatten()
             .flatten()
             .flat_map(|(moving, reference)| [moving.index(), reference.index()])
             .collect::<Vec<_>>();
@@ -295,15 +299,19 @@ impl FittedAtoms {
                 .expect("every paired atom is fitted");
             TopologyAtomIndex::from_index(position)
         };
-        let sets = sets
+        let sets = pairings
             .iter()
-            .map(|pairs| {
-                pairs
-                    .iter()
-                    .map(|(moving, reference)| (compact(*moving), compact(*reference)))
-                    .collect()
+            .map(|sets| {
+                sets.iter()
+                    .map(|pairs| {
+                        pairs
+                            .iter()
+                            .map(|(moving, reference)| (compact(*moving), compact(*reference)))
+                            .collect()
+                    })
+                    .collect::<Vec<Pairs>>()
             })
-            .collect::<Vec<Pairs>>();
+            .collect();
         Ok(Self { fitted, sets })
     }
 
@@ -488,13 +496,13 @@ pub enum ClusteringError {
         /// The requested member count.
         members: usize,
     },
-    /// Fitting one pair of members failed.
-    PairFit {
-        /// The geometry index of the first member of the pair, the one fitted.
+    /// The RMSD of one pair of members failed.
+    PairRmsd {
+        /// The geometry index of the first member of the pair, the moving one.
         first: usize,
         /// The geometry index of the second member of the pair.
         second: usize,
-        /// The fit failure.
+        /// The fit or measurement failure.
         source: Box<AlignmentError>,
     },
     /// A dendrogram cut height is not finite and nonnegative.
@@ -569,8 +577,11 @@ impl fmt::Display for ClusteringError {
                 formatter,
                 "The pairwise distances of {members} members are too many to store."
             ),
-            Self::PairFit { first, second, .. } => {
-                write!(formatter, "Cannot fit geometries {first} and {second}.")
+            Self::PairRmsd { first, second, .. } => {
+                write!(
+                    formatter,
+                    "Cannot measure the RMSD of geometries {first} and {second}."
+                )
             }
             Self::InvalidHeight => {
                 formatter.write_str("The dendrogram cut height is negative or not finite.")
@@ -605,7 +616,7 @@ impl fmt::Display for ClusteringError {
 impl std::error::Error for ClusteringError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Alignment(error) | Self::PairFit { source: error, .. } => Some(error.as_ref()),
+            Self::Alignment(error) | Self::PairRmsd { source: error, .. } => Some(error.as_ref()),
             Self::Unit(error) => Some(error.as_ref()),
             Self::Cancelled(cancelled) => Some(cancelled),
             Self::LogWeights(error) => Some(error),

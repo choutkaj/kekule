@@ -37,7 +37,7 @@ impl Clustered {
 impl StructureSet {
     /// Partitions the members into `clusters` clusters around medoid
     /// members, on `distances` indexed by member position
-    /// ([`Self::pairwise_fitted_rmsd`] with the same log weights): the
+    /// ([`AllPairs`](super::AllPairs) over the geometries with a log weight): the
     /// geometries with a log weight in `log_weights`, or every geometry, each
     /// weighing the same, without log weights. Geometries without a log
     /// weight are in no cluster.

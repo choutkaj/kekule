@@ -44,8 +44,7 @@ use super::periodic::{MoleculeImager, PeriodicError};
 ///    cell, the two kinds are centered on different targets.
 /// 3. Fit ([`Self::with_fit`]): the geometry superposed onto a reference
 ///    through the fitted atoms, as
-///    [`FrameSuperposer`](super::FrameSuperposer) does with
-///    default options; positions and the cell move, so every atom keeps its
+///    [`superpose`](crate::alignment::superpose) does with default options; positions and the cell move, so every atom keeps its
 ///    place in the cell, and velocities and forces rotate.
 /// 4. Smooth ([`Self::with_smoothing`]): positions averaged over a window of
 ///    geometries centered on the geometry, fewer at the ends, each processed by
@@ -60,7 +59,7 @@ use super::periodic::{MoleculeImager, PeriodicError};
 ///
 /// Making whole and wrapping call the kernels of the in-memory periodic
 /// functions and [`MoleculeImager`], and fitting the kernel of
-/// [`FrameSuperposer`](super::FrameSuperposer), so each step gives
+/// [`superpose`](crate::alignment::superpose), so each step gives
 /// the same bits as the operation it names.
 ///
 /// Analyses read geometries without smoothing, which is for display: they read
@@ -784,12 +783,9 @@ fn check_atoms(
 
 /// The centroid of the `atoms` of `points`, from the origin.
 fn centroid(points: &[Point3], atoms: &AtomSelection) -> Vector3 {
-    let indices = atoms.indices();
-    let mut sum = Vector3::zero();
-    for index in indices {
-        sum += points[index.index()] - Point3::origin();
-    }
-    sum / indices.len() as f64
+    crate::math::centroid(atoms.indices().iter().map(|index| points[index.index()]))
+        .expect("processing steps check that centered selections are not empty")
+        - Point3::origin()
 }
 
 /// Adds `points` to `sum`, atom by atom.

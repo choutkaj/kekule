@@ -918,6 +918,24 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** RMSD and superposition are one family of free functions in
+  `alignment`. `rmsd`, `fitted_rmsd` (new: the post-fit RMSD over the fitted
+  pairs) and `aligned_rmsd`, each with a `_with` form taking a `Run`, take a
+  scope: `alignment::Pair` (two views, one value), `alignment::Geometries`
+  (listed geometries of any `StructureSetRead` against a reference, one value
+  each) or `clustering::AllPairs` (every pair of listed geometries, a
+  `DistanceMatrix`). Every measure works over every scope, so pairwise
+  direct and aligned matrices and per-geometry fitted RMSD are new.
+  `alignment::superpose` fits a `StructureSet` or a `FrameBuffer` in place.
+  Removed: `StructureSet::{rmsd, aligned_rmsd, superpose,
+  pairwise_fitted_rmsd, pairwise_fitted_rmsd_with}`,
+  `alignment::{geometry_rmsd, geometry_rmsd_with, geometry_aligned_rmsd,
+  geometry_aligned_rmsd_with}`, the two-view forms of `alignment::rmsd` and
+  `alignment::aligned_rmsd`, `clustering::{pairwise_fitted_rmsd,
+  pairwise_fitted_rmsd_with}` and `traj::FrameSuperposer`. A pairwise
+  matrix takes the geometries to pair instead of log weights: list the
+  weighted ones to match a clustering. `ClusteringError::PairFit` is
+  `ClusteringError::PairRmsd`.
 - **Breaking:** editors are the one construction and mutation route.
   `TopologyBuilder`, `StructureBuilder`, `HierarchyBuilder`,
   `StructureBuilderTopologyMut`, `Topology::{builder, into_builder}` and
