@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::algorithms::{
     default_ring_set, has_default_aromaticity, has_default_valence, is_metal, perceive_molecule,
 };
-use crate::math::{Point3, Vector3};
+use crate::math::{self, Point3, Vector3};
 use crate::molecule::{AtomId, BondOrder, Element, Molecule};
 use crate::structure::AsStructureView;
 use crate::topology::{InstanceAtomId, MoleculeDefinitionId, Topology, TopologyAtomIndex};
@@ -466,7 +466,7 @@ pub(super) fn ring_geometry(
     positions: &[Point3],
 ) -> Option<(Point3, Vector3)> {
     let points = atoms.iter().map(|atom| positions[atom.index()]);
-    let center = centroid(points.clone());
+    let center = math::centroid(points)?;
     let mut normal = Vector3::zero();
     let count = atoms.len();
     for (index, atom) in atoms.iter().enumerate() {
@@ -476,15 +476,6 @@ pub(super) fn ring_geometry(
     }
     let length = normal.norm();
     (length.is_normal()).then(|| (center, normal / length))
-}
-
-/// The centroid of nonempty points.
-pub(super) fn centroid(points: impl ExactSizeIterator<Item = Point3>) -> Point3 {
-    let count = points.len() as f64;
-    let sum = points.fold(Vector3::zero(), |sum, point| {
-        sum + Vector3::new(point.x, point.y, point.z)
-    });
-    Point3::new(sum.x / count, sum.y / count, sum.z / count)
 }
 
 /// A halogen-bond donor of [`InteractionFeatures`].

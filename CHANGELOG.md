@@ -24,6 +24,14 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `kekule::math` has public point kernels: `angle` and `dihedral` of points
+  (atan2 forms in radians, missing only where a vector they need has no
+  direction), `centroid`, `weighted_centroid`, `principal_axes`
+  (`PrincipalAxes`), `fit_plane` (`Plane`), `Matrix3::symmetric_eigen`
+  (`SymmetricEigen`) and `Vector3::normalized`. `structure::measure`, bond
+  order inference, stereo perception from coordinates, interactions and
+  structure validation use them instead of private copies; DSSP keeps its
+  single-precision kernels, which reproduce DSSP 4.6.1.
 - `perception::prepare` makes the private copy that charge models and force
   fields type from: perceived, every hydrogen explicit, and by a
   `PreparationPolicy` pentavalent nitrogen and phosphorus charge-separated,

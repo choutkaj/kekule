@@ -2,7 +2,7 @@
 //! with the vector kernels that geometry edits share.
 
 use crate::diagnostics::TopologyMismatch;
-use crate::math::{Point3, Vector3};
+use crate::math::{self, Point3, Vector3};
 use crate::topology::{AtomSelection, InstanceAtomId};
 use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
 
@@ -62,7 +62,7 @@ fn check_connectivity(
 }
 
 pub(in crate::structure) fn norm(vector: Vector3) -> Result<f64, CoordinateError> {
-    let value = vector.x.hypot(vector.y).hypot(vector.z);
+    let value = vector.norm();
     if !value.is_finite() {
         return Err(CoordinateError::NumericalFailure);
     }
@@ -70,17 +70,18 @@ pub(in crate::structure) fn norm(vector: Vector3) -> Result<f64, CoordinateError
 }
 
 pub(in crate::structure) fn normalized(vector: Vector3) -> Result<Vector3, CoordinateError> {
-    let length = norm(vector)?;
-    if length == 0.0 {
-        return Err(CoordinateError::DegenerateGeometry);
+    vector.normalized().ok_or_else(|| no_direction(&[vector]))
+}
+
+/// The error for a measurement that a vector without a direction leaves
+/// undefined: a numerical failure where a length overflowed, otherwise
+/// degenerate geometry.
+fn no_direction(vectors: &[Vector3]) -> CoordinateError {
+    if vectors.iter().all(|vector| vector.norm().is_finite()) {
+        CoordinateError::DegenerateGeometry
+    } else {
+        CoordinateError::NumericalFailure
     }
-    // Divide components directly: forming 1 / length first can overflow for
-    // finite subnormal vectors, even though the normalized vector is finite.
-    Ok(Vector3::new(
-        vector.x / length,
-        vector.y / length,
-        vector.z / length,
-    ))
 }
 
 /// Measures the stored Cartesian distance. Coincident atoms have distance zero.
@@ -100,8 +101,8 @@ pub fn distance(
     ))
 }
 
-/// Measures the angle A-B-C, with B as vertex, in [0, pi] radians.
-/// A zero-length arm is an error; a straight angle is valid.
+/// Measures the angle A-B-C, with B as vertex, in [0, pi] radians, by
+/// [`math::angle`]. A zero-length arm is an error; a straight angle is valid.
 ///
 /// `connectivity` selects whether bonds A-B and B-C are required.
 /// Connectivity validation precedes geometric calculation; cells are ignored.
@@ -124,15 +125,14 @@ pub(in crate::structure) fn angle_points(
     b: Point3,
     c: Point3,
 ) -> Result<f64, CoordinateError> {
-    let u = normalized(a - b)?;
-    let v = normalized(c - b)?;
-    Ok(norm(u.cross(v))?.atan2(u.dot(v)))
+    math::angle(a, b, c)
+        .map(Quantity::into_value)
+        .ok_or_else(|| no_direction(&[a - b, c - b]))
 }
 
-/// Measures the signed A-B-C-D dihedral in [-pi, pi] radians.
-/// With consecutive bond vectors u, v, w, the sign follows
-/// `atan2(((u x v) x (v x w)) . v_hat, (u x v) . (v x w))`.
-/// Zero-length bonds and collinear defining triples are errors.
+/// Measures the signed A-B-C-D dihedral in [-pi, pi] radians, by
+/// [`math::dihedral`]. Zero-length bonds and collinear defining triples are
+/// errors.
 ///
 /// `connectivity` selects whether bonds A-B, B-C, and C-D are required.
 /// Connectivity validation precedes geometric calculation; cells are ignored.
@@ -163,12 +163,9 @@ pub(in crate::structure) fn dihedral_points(
     c: Point3,
     d: Point3,
 ) -> Result<f64, CoordinateError> {
-    let u = normalized(b - a)?;
-    let v = normalized(c - b)?;
-    let w = normalized(d - c)?;
-    let n0 = normalized(u.cross(v))?;
-    let n1 = normalized(v.cross(w))?;
-    Ok(n0.cross(n1).dot(v).atan2(n0.dot(n1)))
+    math::dihedral(a, b, c, d)
+        .map(Quantity::into_value)
+        .ok_or_else(|| no_direction(&[b - a, c - b, d - c]))
 }
 
 /// Selects candidate atoms at Cartesian distance **<= cutoff** from any

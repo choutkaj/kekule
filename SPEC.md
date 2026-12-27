@@ -1343,6 +1343,13 @@ Every operation has exactly one home.
   `smiles::to_molecules`, `smiles::to_topology`, and `Molecule::perceive`.
 - **Reusable work** is prepared explicitly: substructure search, for example,
   runs only on prepared targets.
+- **Shared computations.** A computation Kekule performs that hosts also
+  need (geometry kernels, residue vocabularies, radius cascades) is public,
+  and Kekule uses the public copy itself. The point kernels of `math`
+  (angles, dihedrals, centroids, principal axes, plane fits, symmetric
+  eigen-decomposition) are the one copy; a module keeps its own arithmetic
+  only where it reproduces a reference program's precision, as DSSP's
+  single-precision geometry does.
 - **Reads** live once on their owner and are reached through `Deref` or a
   view, never through forwarding wrappers.
 - **Mutation** stays on editors, `*_mut` guards, and semantic owner APIs. A

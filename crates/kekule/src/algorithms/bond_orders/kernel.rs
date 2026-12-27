@@ -7,10 +7,11 @@ use super::search::{
     combine, lone_atom, marginals, solve, solve_for_total, Assignment, Choice, Group, OpenBond,
     StateLimit, COST_TOLERANCE,
 };
-use super::shape::{angle, distance, out_of_plane, pyramidality, torsion, Point, Shape};
+use super::shape::{angle, out_of_plane, pyramidality, torsion, Shape};
 use super::states::{
     deficit, largest_excess, states, takes_part, AtomContext, AtomState, LENGTH_ERROR,
 };
+use crate::math::Point3;
 
 /// One atom of the input.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,7 +19,7 @@ pub(crate) struct InputAtom {
     /// Atomic number.
     pub(crate) z: u8,
     /// Position in ångström.
-    pub(crate) position: Point,
+    pub(crate) position: Point3,
     /// Whether its charge, hydrogens and bonds are assigned. Other atoms
     /// keep `charge` and the orders of their bonds.
     pub(crate) assign: bool,
@@ -165,7 +166,11 @@ impl<'a> Problem<'a> {
         for (index, &([a, b], _)) in bonds.iter().enumerate() {
             neighbours[a].push((b, index));
             neighbours[b].push((a, index));
-            lengths.push(distance(atoms[a].position, atoms[b].position));
+            lengths.push(
+                (atoms[a].position - atoms[b].position)
+                    .norm_squared()
+                    .sqrt(),
+            );
         }
         let mut problem = Self {
             atoms,

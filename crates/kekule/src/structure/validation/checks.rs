@@ -2,7 +2,7 @@
 
 use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
-use crate::math::{bounding_box, Point3, PointGrid};
+use crate::math::{self, bounding_box, Point3, PointGrid};
 use crate::molecule::{BondOrder, Element, VanDerWaalsRadiusSource};
 use crate::structure::placement::{
     atom_domains, builder_charges, builder_valences, ideal_bond_length, implicit_hydrogen_count,
@@ -420,12 +420,12 @@ impl Scope<'_> {
                     }) {
                         continue;
                     }
-                    let u = self.positions[a] - center_point;
-                    let v = self.positions[b] - center_point;
-                    if u.norm() == 0.0 || v.norm() == 0.0 {
+                    let Some(measured) =
+                        math::angle(self.positions[a], center_point, self.positions[b])
+                    else {
                         continue;
-                    }
-                    let measured = u.cross(v).norm().atan2(u.dot(v));
+                    };
+                    let measured = measured.into_value();
                     let (ideal, off) = ideals
                         .iter()
                         .map(|ideal: &f64| {
