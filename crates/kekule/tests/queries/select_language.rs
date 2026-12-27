@@ -1308,6 +1308,17 @@ fn hydrogen_terms_distinguish_polar_hydrogens() {
     assert_eq!(count("polar_hydrogen"), 3);
     assert_eq!(count("heavy"), 3);
     assert_eq!(count("bonded to element O"), 2);
+    // The selection and the atom views agree on which hydrogens are polar.
+    let selected = parse("polar_hydrogen")
+        .evaluate(topology.clone(), SelectEvaluateOptions::default())
+        .unwrap();
+    let polar = topology
+        .atoms()
+        .filter(|atom| atom.is_polar_hydrogen())
+        .map(|atom| atom.index())
+        .collect::<Vec<_>>();
+    assert_eq!(polar.len(), 3);
+    assert_eq!(selected.indices(), polar.as_slice());
 }
 
 #[test]

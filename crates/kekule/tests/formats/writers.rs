@@ -869,6 +869,28 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
 }
 
 #[test]
+fn sdf_energies_travel_in_the_energy_field_with_their_unit() {
+    use kekule::properties::PropertyColumn;
+    use kekule::units::KILOCALORIE_PER_MOLE;
+    let energies = |unit| PropertyColumn::Real {
+        unit,
+        values: vec![Some(-12.5), Some(-11.0)],
+    };
+    for unit in [KILOJOULE_PER_MOLE, KILOCALORIE_PER_MOLE] {
+        let set = with_column(sdf::ENERGY_FIELD, energies(unit));
+        let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
+        assert!(report.is_empty());
+        assert!(text.contains(">  <kekule.energy>\n"), "{text}");
+        assert!(
+            text.contains(&format!(">  <kekule.energy.unit>\n{unit}\n")),
+            "{text}"
+        );
+        let read = sdf::structure_set(&interpret_records(&text)).unwrap();
+        assert_eq!(column_of(&read, sdf::ENERGY_FIELD), Some(energies(unit)));
+    }
+}
+
+#[test]
 fn sdf_carries_no_types_so_text_that_reads_as_a_number_comes_back_as_one() {
     use kekule::properties::PropertyColumn;
     let text = |values: [&str; 2]| {

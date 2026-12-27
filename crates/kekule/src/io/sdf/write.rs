@@ -56,6 +56,13 @@ pub const SDF_COORDINATE_FIELD: &str = "kekule.coordinate";
 /// unit displays itself: its symbol, such as `A` or `deg`, `1` for a
 /// dimensionless coordinate, or its scale and dimension.
 pub const SDF_COORDINATE_UNIT_FIELD: &str = "kekule.coordinate.unit";
+/// The data field, and structure-set column, that holds a geometry's
+/// energy by convention: a real of an energy unit, written as any real
+/// column is, beside a `kekule.energy.unit` field naming its unit, such as
+/// `kJ/mol` ([`CANONICAL_ENERGY_UNIT`](crate::units::CANONICAL_ENERGY_UNIT)).
+/// Kekule neither requires nor reserves it: it is the one name for hosts
+/// that exchange energies through SDF, so that their files agree.
+pub const SDF_ENERGY_FIELD: &str = "kekule.energy";
 
 /// An SDF record carries a geometry's step or coordinate place as data
 /// fields.

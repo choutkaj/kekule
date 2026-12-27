@@ -633,19 +633,8 @@ impl<'a> Evaluator<'a> {
                 }
             }
             Flag::PolarHydrogen => {
-                for index in 0..len {
-                    let (id, molecule) = self.atom(index);
-                    if self.element(index) != Some(Element::H) {
-                        continue;
-                    }
-                    let polar = molecule.neighbors(id.atom()).is_some_and(|mut neighbors| {
-                        neighbors.any(|neighbor| {
-                            molecule.atom(neighbor).is_some_and(|atom| {
-                                matches!(atom.element(), Element::N | Element::O | Element::S)
-                            })
-                        })
-                    });
-                    if polar {
+                for (index, atom) in self.topology.atoms().enumerate() {
+                    if atom.is_polar_hydrogen() {
                         bits.set(index);
                     }
                 }

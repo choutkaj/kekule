@@ -24,6 +24,13 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Added
 
+- `Element::display_radius` gives the van der Waals radius molecular
+  graphics draws an element with (Bondi–Mantina, else Bondi, else Alvarez),
+  which structure validation now uses; `AtomView::is_polar_hydrogen` tells a
+  hydrogen bonded to N, O, or S, which the selection language's
+  `polar_hydrogen` now uses; and `sdf::ENERGY_FIELD` (`kekule.energy`) names
+  the conventional field and column of a geometry's energy, written with its
+  `kekule.energy.unit` field like any real column.
 - `kekule::math` has public point kernels: `angle` and `dihedral` of points
   (atan2 forms in radians, missing only where a vector they need has no
   direction), `centroid`, `weighted_centroid`, `principal_axes`

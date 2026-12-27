@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::molecule::{Atom, Bond};
+use crate::molecule::{Atom, Bond, Element};
 use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 
 use super::{
@@ -123,6 +123,16 @@ impl<'a> AtomView<'a> {
     /// Explicit plus implicit hydrogens; see [`crate::molecule::Molecule::total_hydrogens`].
     pub fn total_hydrogens(self) -> Option<usize> {
         self.instance().molecule().total_hydrogens(self.id.atom())
+    }
+
+    /// Whether this is a polar hydrogen: a hydrogen bonded to nitrogen,
+    /// oxygen, or sulfur, as the selection language's `polar_hydrogen`
+    /// counts it.
+    pub fn is_polar_hydrogen(self) -> bool {
+        self.element() == Element::H
+            && self
+                .neighbors()
+                .any(|neighbor| matches!(neighbor.element(), Element::N | Element::O | Element::S))
     }
 
     /// Perceived aromaticity; `None` before perception.

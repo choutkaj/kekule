@@ -965,7 +965,10 @@ data field named by a property key, other than the place fields, is a column
 of integers, reals, or booleans when every value reads as one, and of text
 otherwise, so a field whose type differs between records never fails the
 read; a `<name>.unit` field naming a unit constant gives a real column its
-unit. Writing a set's geometry writes its cells back as those fields. Singular
+unit. Writing a set's geometry writes its cells back as those fields. A
+geometry's energy goes by convention in the real column and field
+`sdf::ENERGY_FIELD` (`kekule.energy`), its unit in `kekule.energy.unit`;
+Kekule reserves no name for it. Singular
 projections check cardinality; plural molecule projections keep every connected
 component in source order. In a conformation the coordinates are the
 configuration: annotations that contradict them yield to them with a warning.
@@ -1367,7 +1370,11 @@ Every operation has exactly one home.
   (angles, dihedrals, centroids, principal axes, plane fits, symmetric
   eigen-decomposition) are the one copy; a module keeps its own arithmetic
   only where it reproduces a reference program's precision, as DSSP's
-  single-precision geometry does.
+  single-precision geometry does. `Element::display_radius` is the one
+  radius cascade (Bondi–Mantina, then Bondi, then Alvarez) that structure
+  validation measures clashes with, and `AtomView::is_polar_hydrogen` the
+  one polar-hydrogen rule (a hydrogen bonded to N, O, or S) that the
+  selection language's `polar_hydrogen` applies.
 - **Reads** live once on their owner and are reached through `Deref` or a
   view, never through forwarding wrappers.
 - **Mutation** stays on editors, `*_mut` guards, and semantic owner APIs. A
