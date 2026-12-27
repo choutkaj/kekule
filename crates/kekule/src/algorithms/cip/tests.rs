@@ -18,10 +18,11 @@ use crate::{
     stereo as stereo_api,
     stereo::{
         cip::{
-            CipAssignment, CipAssignmentError, CipAssignmentFailure, CipAssignmentOptions,
-            CipAssignmentReport, CipSkipped, CipSkippedReason,
+            CipAssignment, CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport,
+            CipSkipped, CipSkippedReason,
         },
         coordinates::CoordinateStereoOptions,
+        StereoError,
     },
 };
 use std::num::NonZeroU16;
@@ -347,7 +348,7 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
     )
     .expect_err("the distinguishing atom is beyond depth 32");
     assert!(matches!(
-        error.failures.as_slice(),
+        error.cip_failures(),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(0)
                 && limit.resource() == crate::failure::Resource::DigraphDepth
@@ -389,7 +390,7 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
         )
         .expect_err("the first distinguishing shell must fit in its entirety");
         assert!(matches!(
-            error.failures.as_slice(),
+            error.cip_failures(),
             [CipAssignmentFailure::LimitExceeded { element, limit }]
                 if *element == StereoElementId::new(0)
                     && limit.resource() == crate::failure::Resource::DigraphNodes
@@ -420,7 +421,7 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
         )
         .expect_err("a truncated constitutional tie cannot be resolved");
         assert!(matches!(
-            error.failures.as_slice(),
+            error.cip_failures(),
             [CipAssignmentFailure::LimitExceeded { element, limit }]
                 if *element == StereoElementId::new(0)
                     && limit.resource() == crate::failure::Resource::DigraphDepth
@@ -1911,14 +1912,14 @@ fn cip_requires_known_implicit_hydrogen_counts() {
         if !unknown.is_empty() {
             assert_eq!(
                 stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()),
-                Err(CipAssignmentError {
-                    failures: unknown
+                Err(StereoError::CipAssignment(
+                    unknown
                         .iter()
                         .map(|&atom| CipAssignmentFailure::UnknownHydrogenCount(
                             UnknownHydrogenCount::new(AtomId::new(atom)),
                         ))
-                        .collect(),
-                }),
+                        .collect()
+                )),
                 "{source}"
             );
             assert!(molecule.perception().cip().is_none(), "{source}");
@@ -1944,7 +1945,7 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
     .expect_err("the constrained reassignment should fail");
 
     assert!(matches!(
-        error.failures.as_slice(),
+        error.cip_failures(),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(0)
                 && limit.resource() == crate::failure::Resource::DigraphNodes
@@ -2002,7 +2003,7 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
     let error = stereo_api::cip::assign_cip_descriptors(&mut molecule, options)
         .expect_err("the later center should exceed the resource limit");
     assert!(matches!(
-        error.failures.as_slice(),
+        error.cip_failures(),
         [CipAssignmentFailure::LimitExceeded { element, limit }]
             if *element == StereoElementId::new(1)
                 && limit.resource() == crate::failure::Resource::DigraphNodes
@@ -2054,7 +2055,7 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
         .expect_err("invalid stored stereo should reject CIP assignment");
 
     assert!(error
-        .failures
+        .cip_failures()
         .iter()
         .all(|issue| matches!(issue, CipAssignmentFailure::InvalidStereo { .. })));
     assert_eq!(installed_cip_descriptors(&mol), before);

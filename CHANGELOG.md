@@ -936,6 +936,15 @@ the main branch migrates by the table under "From the SampleSet API".
   `unwrap_trajectory`) refuses it before reading a geometry; load it with
   `StructureSet::from_reader` first. RMSF, contacts, RMSD, pairwise fits
   and clustering read a set over a file through `StructureSetRead`.
+- **Breaking:** Stereo perception, CIP, and coordinate stereo fail with one
+  `stereo::StereoError` in place of `StereoSearchError`,
+  `CoordinateStereoError`, `CipAssignmentError`, and `CipRankingError`. A
+  failed CIP assignment is `StereoError::CipAssignment`, its failures read
+  through `StereoError::cip_failures`; a coordinate-stereo search failure is
+  no longer nested (`StereoError::Perception` directly, not
+  `Perception(Perception(..))`), and `BondDihedralError::Ranking` carries a
+  `StereoError`. `StereoValidationError::violations` is an accessor, not a
+  public field.
 - **Breaking:** `kekule-uff` and `kekule-openff` are the `uff` and `openff`
   modules of `kekule-mm`, which has no features. `kekule_openff::Error` and
   `ErrorKind` are `kekule_mm::openff::OpenffError` and `OpenffErrorKind`,

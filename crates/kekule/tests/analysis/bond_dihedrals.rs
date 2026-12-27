@@ -7,8 +7,8 @@ use kekule::{
     molecule::{Atom, AtomId, BondId, BondOrder, Element, MoleculeEditor},
     smiles,
     stereo::{
-        cip::{assign_cip_descriptors, CipAssignmentOptions, CipRankingError},
-        StereoDescriptor, StereoElementKind,
+        cip::{assign_cip_descriptors, CipAssignmentOptions},
+        StereoDescriptor, StereoElementKind, StereoError,
     },
     structure::{
         measure::{self, BondDihedral, BondDihedralError, ConnectivityCheck},
@@ -328,13 +328,13 @@ fn only_possible_maxima_consume_further_ranking_budget() {
             CipAssignmentOptions::default()
                 .with_max_depth(1)
                 .with_max_nodes(7),
-            CipRankingError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 1)),
+            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 1)),
         ),
         (
             CipAssignmentOptions::default()
                 .with_max_depth(2)
                 .with_max_nodes(4),
-            CipRankingError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 4)),
+            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 4)),
         ),
     ] {
         assert!(matches!(
@@ -353,13 +353,13 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
             CipAssignmentOptions::default()
                 .with_max_depth(0)
                 .with_max_nodes(100_000),
-            CipRankingError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 0)),
+            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 0)),
         ),
         (
             CipAssignmentOptions::default()
                 .with_max_depth(64)
                 .with_max_nodes(1),
-            CipRankingError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 1)),
+            StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 1)),
         ),
     ] {
         assert!(
@@ -374,7 +374,7 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
             Default::default()
         ),
         Err(BondDihedralError::Ranking {
-            error: CipRankingError::UnknownHydrogenCount(_),
+            error: StereoError::UnknownHydrogenCount(_),
             ..
         })
     ));
@@ -404,7 +404,7 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
     .with_max_nodes(100_000)
             ),
             Err(BondDihedralError::Ranking {
-                error: CipRankingError::LimitExceeded(limit),
+                error: StereoError::LimitExceeded(limit),
                 ..
             }) if limit.resource() == Resource::DigraphDepth
         ));

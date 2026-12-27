@@ -4,6 +4,7 @@ mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
 mod edits;
 mod eligibility;
+mod error;
 mod geometry;
 mod nitrogen;
 mod perception;
@@ -13,6 +14,7 @@ mod symmetry;
 use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
+pub use error::StereoError;
 pub(crate) use geometry::{
     allene_orientation_at, axis_orientation_in, coordinates_are_planar, coordinates_contradict,
     double_bond_orientation_at, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
@@ -22,8 +24,7 @@ pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub(crate) use perception::stereo_cleanup_plan;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchError,
-    StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the
@@ -241,7 +242,7 @@ fn double_bond_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
 /// candidate set, this does not depend on the molecule's stereo elements.
 pub(crate) fn locally_eligible_double_bonds(
     mol: &Molecule,
-) -> Result<std::collections::BTreeSet<BondId>, StereoSearchError> {
+) -> Result<std::collections::BTreeSet<BondId>, StereoError> {
     let perceived = prepared(mol)?;
     Ok(double_bond_candidates(&perceived)
         .into_iter()
@@ -318,7 +319,7 @@ pub(crate) fn atom_axis_carriers<L: SlotLiveness>(
 pub(crate) fn stereogenic_axes(
     mol: &Molecule,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoSearchError> {
+) -> Result<Vec<StereoCandidate>, StereoError> {
     let axes = mol
         .bonds()
         .filter(|&(axis, _)| !has_axis_stereo(mol.graph(), axis))
@@ -365,7 +366,7 @@ pub(crate) fn stereogenic_axis_candidates(
     mol: &Molecule,
     axes: Vec<StereoCandidate>,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoSearchError> {
+) -> Result<Vec<StereoCandidate>, StereoError> {
     if axes.is_empty() {
         return Ok(axes);
     }

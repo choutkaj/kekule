@@ -30,14 +30,14 @@ fn compressed<T: Ord + Clone>(values: &[T]) -> Vec<usize> {
 }
 
 impl AnalysisGraph {
-    fn new(mol: &Molecule, options: StereoSearchOptions) -> Result<Self, StereoSearchError> {
+    fn new(mol: &Molecule, options: StereoSearchOptions) -> Result<Self, StereoError> {
         let size = mol.atom_count()
             + mol
                 .atom_ids()
                 .map(|id| usize::from(atom_hydrogen_count(mol, id)))
                 .sum::<usize>();
         if size > options.max_atoms() {
-            return Err(StereoSearchError::LimitExceeded(LimitExceeded::new(
+            return Err(StereoError::LimitExceeded(LimitExceeded::new(
                 Resource::Atoms,
                 options.max_atoms(),
                 size,
@@ -419,7 +419,7 @@ pub(super) fn filter(
     mol: &Molecule,
     candidates: Vec<StereoCandidate>,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoSearchError> {
+) -> Result<Vec<StereoCandidate>, StereoError> {
     let graph = AnalysisGraph::new(mol, options)?;
     let mut sites: Vec<_> = candidates
         .iter()
@@ -765,7 +765,7 @@ impl<'a> Search<'a> {
         })
     }
 
-    fn reverses(mut self, work: &mut usize, limit: usize) -> Result<bool, StereoSearchError> {
+    fn reverses(mut self, work: &mut usize, limit: usize) -> Result<bool, StereoError> {
         if !self.stereo_matches() {
             return Ok(false);
         }
@@ -788,7 +788,7 @@ impl<'a> Search<'a> {
                 }
                 *work += 1;
                 if *work > limit {
-                    return Err(StereoSearchError::LimitExceeded(LimitExceeded::new(
+                    return Err(StereoError::LimitExceeded(LimitExceeded::new(
                         Resource::SearchStates,
                         limit,
                         *work,

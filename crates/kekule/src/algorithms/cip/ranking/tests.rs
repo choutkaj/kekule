@@ -198,7 +198,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
         } else {
             assert!(matches!(
                 result,
-                Err(CipRankingError::LimitExceeded(limit))
+                Err(RankingError::LimitExceeded(limit))
                     if limit.resource() == Resource::DigraphDepth
             ));
         }

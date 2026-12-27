@@ -30,7 +30,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::algorithms::{StereoSearchError, StereoSearchOptions};
+pub use crate::algorithms::{StereoError, StereoSearchOptions};
 pub use crate::molecule::ids::{StereoElementId, StereoGroupId};
 pub use crate::molecule::stereo::{
     AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
@@ -48,9 +48,9 @@ pub use crate::molecule::stereo::{
 /// none.
 pub mod cip {
     pub use crate::algorithms::{
-        assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentError,
-        CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipRankingError,
-        CipSkipped, CipSkippedReason,
+        assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment,
+        CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipSkipped,
+        CipSkippedReason,
     };
     pub use crate::molecule::perception::CipPerception;
 }

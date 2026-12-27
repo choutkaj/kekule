@@ -210,7 +210,7 @@ fn an_unranked_element_leaves_the_others_their_descriptors() {
     assert!(molecule.perception().cip().is_none());
 
     let report = assign_rankable_cip_descriptors(&mut molecule, shallow).unwrap();
-    assert_eq!(report.unranked(), strict.failures);
+    assert_eq!(report.unranked(), strict.cip_failures());
     let [CipAssignmentFailure::LimitExceeded { element, .. }] = report.unranked() else {
         panic!("one limit: {report:?}");
     };
@@ -304,8 +304,8 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     // Without valence perception no hydrogen count is known.
     let mut molecule = smiles::to_molecules("F[C@H](Cl)C").unwrap().remove(0);
     let error = assign_rankable_cip_descriptors(&mut molecule, Default::default()).unwrap_err();
-    assert!(!error.failures.is_empty());
-    for failure in &error.failures {
+    assert!(!error.cip_failures().is_empty());
+    for failure in error.cip_failures() {
         assert!(matches!(
             failure,
             CipAssignmentFailure::UnknownHydrogenCount(_)

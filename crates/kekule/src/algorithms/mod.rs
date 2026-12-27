@@ -26,9 +26,8 @@ pub(crate) use bond_orders::{
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
 pub(crate) use cip::bond_reference_atoms;
 pub use cip::{
-    assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentError,
-    CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipRankingError, CipSkipped,
-    CipSkippedReason,
+    assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentFailure,
+    CipAssignmentOptions, CipAssignmentReport, CipSkipped, CipSkippedReason,
 };
 pub use conjugation::{perceive_conjugation, ConjugationError};
 pub use hybridization::{
@@ -70,8 +69,8 @@ pub(crate) use stereo::{
     AtomPositionSource,
 };
 pub use stereo::{
-    cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,
-    StereoSearchError, StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport, StereoError,
+    StereoSearchOptions,
 };
 pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,

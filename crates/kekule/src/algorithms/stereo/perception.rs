@@ -1,7 +1,6 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use std::borrow::Cow;
-use std::fmt;
 
 /// Bounds for exact graph-symmetry searches used by stereo perception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,10 +19,10 @@ impl StereoSearchOptions {
     ///
     /// # Errors
     ///
-    /// [`StereoSearchError::InvalidLimit`] when `max_atoms` is zero.
-    pub fn with_max_atoms(mut self, max_atoms: usize) -> Result<Self, StereoSearchError> {
+    /// [`StereoError::InvalidLimit`] when `max_atoms` is zero.
+    pub fn with_max_atoms(mut self, max_atoms: usize) -> Result<Self, StereoError> {
         if max_atoms == 0 {
-            return Err(StereoSearchError::InvalidLimit {
+            return Err(StereoError::InvalidLimit {
                 resource: Resource::Atoms,
                 limit: max_atoms,
             });
@@ -41,13 +40,10 @@ impl StereoSearchOptions {
     ///
     /// # Errors
     ///
-    /// [`StereoSearchError::InvalidLimit`] when `max_search_states` is zero.
-    pub fn with_max_search_states(
-        mut self,
-        max_search_states: usize,
-    ) -> Result<Self, StereoSearchError> {
+    /// [`StereoError::InvalidLimit`] when `max_search_states` is zero.
+    pub fn with_max_search_states(mut self, max_search_states: usize) -> Result<Self, StereoError> {
         if max_search_states == 0 {
-            return Err(StereoSearchError::InvalidLimit {
+            return Err(StereoError::InvalidLimit {
                 resource: Resource::SearchStates,
                 limit: max_search_states,
             });
@@ -73,58 +69,10 @@ impl Default for StereoSearchOptions {
     }
 }
 
-/// Why a bounded stereo symmetry search failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum StereoSearchError {
-    /// A configured bound is zero.
-    InvalidLimit {
-        /// The bounded resource.
-        resource: Resource,
-        /// The configured bound.
-        limit: usize,
-    },
-    /// Perceiving the analysed molecule failed; see the source.
-    Perception(crate::algorithms::PerceptionError),
-    /// Represented stereo is invalid; see the source.
-    InvalidStereo(StereoValidationError),
-    /// The search exceeded [`StereoSearchOptions::max_atoms`] or
-    /// [`StereoSearchOptions::max_search_states`].
-    LimitExceeded(LimitExceeded),
-}
-
-impl fmt::Display for StereoSearchError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidLimit { resource, limit } => write!(
-                f,
-                "The stereo search limit on {resource} is {limit}. Set a positive limit."
-            ),
-            Self::Perception(_) => {
-                f.write_str("Cannot perceive the molecule for the stereo search.")
-            }
-            Self::InvalidStereo(_) => f.write_str("The represented stereo is invalid."),
-            Self::LimitExceeded(limit) => {
-                write!(f, "The stereo search exceeded its {}.", limit.describe())
-            }
-        }
-    }
-}
-
-impl std::error::Error for StereoSearchError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Perception(error) => Some(error),
-            Self::InvalidStereo(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
 /// `mol` with the default profile's valence, rings and aromaticity: itself
 /// when they are installed at this Kekule's revisions, otherwise a perceived
 /// copy.
-pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearchError> {
+pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoError> {
     let perception = mol.perception();
     if crate::algorithms::has_default_valence(perception)
         && crate::algorithms::has_default_aromaticity(perception)
@@ -133,9 +81,7 @@ pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
         Ok(Cow::Borrowed(mol))
     } else {
         let mut perceived = mol.clone();
-        perceived
-            .perceive()
-            .map_err(StereoSearchError::Perception)?;
+        perceived.perceive().map_err(StereoError::Perception)?;
         Ok(Cow::Owned(perceived))
     }
 }
@@ -200,26 +146,26 @@ pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoSearch
 ///
 /// # Errors
 ///
-/// - [`StereoSearchError::LimitExceeded`] when the molecule has more than
+/// - [`StereoError::LimitExceeded`] when the molecule has more than
 ///   [`StereoSearchOptions::max_atoms`] atoms or the symmetry search exceeds
 ///   [`StereoSearchOptions::max_search_states`].
-/// - [`StereoSearchError::InvalidStereo`] when represented stereo fails
+/// - [`StereoError::InvalidStereo`] when represented stereo fails
 ///   stereo validation.
-/// - [`StereoSearchError::Perception`] when perceiving the temporary copy
+/// - [`StereoError::Perception`] when perceiving the temporary copy
 ///   fails.
 pub fn detect_stereo_candidates(
     mol: &Molecule,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoSearchError> {
+) -> Result<Vec<StereoCandidate>, StereoError> {
     if mol.atom_count() > options.max_atoms {
-        return Err(StereoSearchError::LimitExceeded(LimitExceeded::new(
+        return Err(StereoError::LimitExceeded(LimitExceeded::new(
             Resource::Atoms,
             options.max_atoms,
             mol.atom_count(),
         )));
     }
     crate::molecule::validate_represented_stereo(mol.graph())
-        .map_err(StereoSearchError::InvalidStereo)?;
+        .map_err(StereoError::InvalidStereo)?;
     let perceived = prepared(mol)?;
     let mol = perceived.as_ref();
     let mut candidates = tetrahedral_candidates(mol);
@@ -267,7 +213,7 @@ impl StereoCleanupReport {
 pub fn cleanup_stereo(
     editor: &mut MoleculeEditor,
     options: StereoSearchOptions,
-) -> Result<StereoCleanupReport, StereoSearchError> {
+) -> Result<StereoCleanupReport, StereoError> {
     let report = stereo_cleanup_plan(editor, options)?;
     if !report.removed_elements.is_empty() {
         let mut staged = editor.clone();
@@ -286,7 +232,7 @@ pub fn cleanup_stereo(
 pub(crate) fn stereo_cleanup_plan(
     editor: &MoleculeEditor,
     options: StereoSearchOptions,
-) -> Result<StereoCleanupReport, StereoSearchError> {
+) -> Result<StereoCleanupReport, StereoError> {
     let (snapshot, compaction) = editor.snapshot();
     let candidates = detect_stereo_candidates(&snapshot, options)?;
     let perceived = prepared(&snapshot)?;

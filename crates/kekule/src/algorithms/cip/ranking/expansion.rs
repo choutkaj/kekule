@@ -89,7 +89,7 @@ fn expand_carriers<N>(
             next_comparison = depth.saturating_mul(2).max(1);
         }
         if depth == context.options.max_depth {
-            return Err(CipRankingError::LimitExceeded(LimitExceeded::first_beyond(
+            return Err(RankingError::LimitExceeded(LimitExceeded::first_beyond(
                 Resource::DigraphDepth,
                 context.options.max_depth,
             )));
@@ -99,7 +99,7 @@ fn expand_carriers<N>(
             .iter()
             .all(|(_, _, expansion)| expansion.next_shell_fits(context.options.max_nodes))
         {
-            return Err(CipRankingError::LimitExceeded(LimitExceeded::first_beyond(
+            return Err(RankingError::LimitExceeded(LimitExceeded::first_beyond(
                 Resource::DigraphNodes,
                 context.options.max_nodes,
             )));
@@ -197,7 +197,7 @@ impl<N> LigandExpansion<N> {
         describe: &impl Fn(N) -> (NodePriority, Vec<N>),
     ) -> RankingResult<(LigandTree, Vec<N>)> {
         if self.nodes >= context.options.max_nodes {
-            return Err(CipRankingError::LimitExceeded(LimitExceeded::first_beyond(
+            return Err(RankingError::LimitExceeded(LimitExceeded::first_beyond(
                 Resource::DigraphNodes,
                 context.options.max_nodes,
             )));

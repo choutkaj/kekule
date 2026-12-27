@@ -1,3 +1,4 @@
+use crate::algorithms::StereoError;
 use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::{validate_represented_stereo, UnknownHydrogenCount};
 use std::cmp::Ordering;
@@ -7,8 +8,8 @@ use crate::molecule::*;
 
 use super::super::{atom_hydrogen_count, double_bond_endpoint_carriers};
 use super::{
-    CipAssignment, CipAssignmentError, CipAssignmentFailure, CipAssignmentOptions,
-    CipAssignmentReport, CipRankingError, CipResult, CipSkipped, CipSkippedReason, RankingResult,
+    CipAssignment, CipAssignmentFailure, CipAssignmentOptions, CipAssignmentReport, CipResult,
+    CipSkipped, CipSkippedReason, RankingError, RankingResult,
 };
 
 mod assignment;
@@ -31,12 +32,10 @@ use assignment::{
 pub(super) fn assign_cip_descriptors(
     mol: &mut Molecule,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, CipAssignmentError> {
+) -> Result<CipAssignmentReport, StereoError> {
     let report = rank_elements(mol, options)?;
     if !report.unranked.is_empty() {
-        return Err(CipAssignmentError {
-            failures: report.unranked,
-        });
+        return Err(StereoError::CipAssignment(report.unranked));
     }
     install(mol, &report);
     Ok(report)
@@ -45,7 +44,7 @@ pub(super) fn assign_cip_descriptors(
 pub(super) fn assign_rankable_cip_descriptors(
     mol: &mut Molecule,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, CipAssignmentError> {
+) -> Result<CipAssignmentReport, StereoError> {
     let mut report = rank_elements(mol, options)?;
     withdraw_dependent_results(mol, options, &mut report);
     install(mol, &report);
@@ -103,15 +102,15 @@ fn withdraw_dependent_results(
 fn rank_elements(
     mol: &Molecule,
     options: CipAssignmentOptions,
-) -> Result<CipAssignmentReport, CipAssignmentError> {
+) -> Result<CipAssignmentReport, StereoError> {
     if let Err(error) = validate_represented_stereo(mol.graph()) {
-        return Err(CipAssignmentError {
-            failures: error
+        return Err(StereoError::CipAssignment(
+            error
                 .violations
                 .into_iter()
                 .map(|violation| CipAssignmentFailure::InvalidStereo { violation })
                 .collect(),
-        });
+        ));
     }
     // Ligand expansion and mancude typing count implicit hydrogens: missing
     // valence perception is not zero H.
@@ -121,9 +120,7 @@ fn rank_elements(
         .map(|atom| CipAssignmentFailure::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)))
         .collect::<Vec<_>>();
     if !unknown_hydrogens.is_empty() {
-        return Err(CipAssignmentError {
-            failures: unknown_hydrogens,
-        });
+        return Err(StereoError::CipAssignment(unknown_hydrogens));
     }
 
     let mut report = CipAssignmentReport {
@@ -946,7 +943,7 @@ fn add_auxiliary_graph_node(
 ) -> RankingResult<usize> {
     *visited_nodes = visited_nodes.saturating_add(1);
     if *visited_nodes > context.options.max_nodes {
-        return Err(CipRankingError::LimitExceeded(LimitExceeded::new(
+        return Err(RankingError::LimitExceeded(LimitExceeded::new(
             Resource::DigraphNodes,
             context.options.max_nodes,
             *visited_nodes,
@@ -968,7 +965,7 @@ fn add_auxiliary_graph_node(
         &mut child_nodes,
     );
     if depth >= context.options.max_depth.saturating_add(1) && !child_nodes.is_empty() {
-        return Err(CipRankingError::LimitExceeded(LimitExceeded::new(
+        return Err(RankingError::LimitExceeded(LimitExceeded::new(
             Resource::DigraphDepth,
             context.options.max_depth,
             depth,
@@ -999,7 +996,7 @@ fn ligand_tree(
 ) -> RankingResult<LigandTree> {
     *visited_nodes = visited_nodes.saturating_add(1);
     if *visited_nodes > context.options.max_nodes {
-        return Err(CipRankingError::LimitExceeded(LimitExceeded::new(
+        return Err(RankingError::LimitExceeded(LimitExceeded::new(
             Resource::DigraphNodes,
             context.options.max_nodes,
             *visited_nodes,
@@ -1615,7 +1612,7 @@ fn auxiliary_carrier_signatures(
                         .find(|node| {
                             auxiliary_graph_node_matches_atom(traversal.graph, *node, atom)
                         })
-                        .ok_or(CipRankingError::UnresolvedPriority)?,
+                        .ok_or(RankingError::UnresolvedPriority)?,
                 ),
                 StereoCarrier::ImplicitHydrogen => AuxiliaryLigandNode::Hydrogen,
                 StereoCarrier::ImplicitLonePair => AuxiliaryLigandNode::LonePair,

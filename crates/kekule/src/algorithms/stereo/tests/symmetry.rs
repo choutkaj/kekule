@@ -150,7 +150,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
     ] {
         assert!(matches!(
             stereo_api::cleanup::cleanup_stereo(&mut editor, options),
-            Err(stereo_api::StereoSearchError::LimitExceeded(_))
+            Err(stereo_api::StereoError::LimitExceeded(_))
         ));
         assert_eq!(&editor.snapshot().0, &before);
     }

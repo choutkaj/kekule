@@ -1,6 +1,6 @@
 use std::{fmt, sync::Arc};
 
-use crate::algorithms::{bond_reference_atoms, CipAssignmentOptions, CipRankingError};
+use crate::algorithms::{bond_reference_atoms, CipAssignmentOptions, StereoError};
 use crate::diagnostics::{Capitalized, TopologyMismatch};
 use crate::structure::StructureView;
 use crate::topology::{InstanceAtomId, InstanceBondId, Topology};
@@ -23,7 +23,7 @@ pub enum BondDihedralError {
         /// The central bond.
         bond: InstanceBondId,
         /// The ranking failure.
-        error: CipRankingError,
+        error: StereoError,
     },
     /// Measuring the dihedral failed; see the source.
     Measurement(CoordinateError),
@@ -111,7 +111,10 @@ impl BondDihedral {
             .ok_or(BondDihedralError::InvalidBondId(bond))?
             .instance();
         let atoms = bond_reference_atoms(instance.molecule(), bond.bond(), options)
-            .map_err(|error| BondDihedralError::Ranking { bond, error })?
+            .map_err(|error| BondDihedralError::Ranking {
+                bond,
+                error: error.into(),
+            })?
             .map(|atoms| atoms.map(|atom| InstanceAtomId::new(bond.instance(), atom)));
         Ok(Self {
             topology: Arc::clone(topology),
