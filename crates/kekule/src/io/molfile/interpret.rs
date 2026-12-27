@@ -24,7 +24,7 @@ use crate::molecule::{
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::molecule::{PerceptionError, PerceptionErrorKind};
-use crate::structure::{Positions, Structure, StructureBuildError, StructureBuilder};
+use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
 use crate::topology::{Topology, TopologyAtomIndex};
 use crate::units::{Quantity, ANGSTROM};
 
@@ -900,7 +900,7 @@ impl MolfileInterpretation {
 fn publish_molfile_components(
     components: Vec<(Molecule, Positions, MolfileInterpretationReport)>,
     omitted: Vec<MolfileUnsupported>,
-) -> Result<MolfileInterpretation, StructureBuildError> {
+) -> Result<MolfileInterpretation, StructureError> {
     let mut builder = StructureBuilder::new();
     let mut reports = Vec::with_capacity(components.len());
     let mut lines = Vec::new();
@@ -912,7 +912,7 @@ fn publish_molfile_components(
         let atom_ids = molecule.atom_ids().collect::<Vec<_>>();
         let instance = builder.add_molecule(molecule, &positions)?;
         let sequence = i32::try_from(index + 1).map_err(|_| {
-            StructureBuildError::CapacityExceeded(CapacityExceeded::new(Countable::Residue))
+            StructureError::CapacityExceeded(CapacityExceeded::new(Countable::Residue))
         })?;
         let hierarchy = builder.topology_mut().hierarchy_mut();
         let residue = hierarchy.add_residue(

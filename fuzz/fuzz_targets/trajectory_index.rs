@@ -9,10 +9,7 @@ use std::sync::{Arc, OnceLock};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Geometry, OrderPlace};
 use kekule::topology::Topology;
-use kekule::traj::io::{
-    open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
-    TrajectoryOpenOptions,
-};
+use kekule::traj::io::{open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenOptions};
 use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 use libfuzzer_sys::fuzz_target;
 

@@ -6,7 +6,7 @@ use kekule::stereo::{
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, StereoGroupKind,
     TetrahedralOrientation,
 };
-use kekule::structure::{Positions, Structure, StructureEditError, StructureEditor};
+use kekule::structure::{Positions, Structure, StructureEditor, StructureError};
 use kekule::topology::{
     edit::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor},
     AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, Topology,
@@ -1684,7 +1684,7 @@ fn stereo_element_replacement_is_atomic_and_keeps_positions() {
         .unwrap_err();
     assert_eq!(
         error,
-        StructureEditError::Topology(TopologyEditError::StereoSourceMismatch(instance))
+        StructureError::Topology(TopologyEditError::StereoSourceMismatch(instance))
     );
     assert_eq!(
         error.to_string(),
@@ -2016,7 +2016,7 @@ fn instances_of_a_source_definition_reuse_it_and_shared_molecules_stay_shared() 
     let error = editor
         .add_instance(water_definition, &Positions::zeros(atoms + 1))
         .unwrap_err();
-    assert!(matches!(error, StructureEditError::Position(_)), "{error}");
+    assert!(matches!(error, StructureError::Positions(_)), "{error}");
     let added = editor
         .add_instance(water_definition, &positions(&vec![7.0; atoms]))
         .unwrap();

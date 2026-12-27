@@ -4,7 +4,7 @@ use crate::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use std::fmt;
 
 use crate::properties::{PropertyError, PropertyKey};
-use crate::structure::GeometryError;
+use crate::structure::StructureError;
 use crate::topology::TopologySubsetError;
 use crate::units::UnitError;
 
@@ -159,7 +159,7 @@ pub enum StructureSetError {
         key: PropertyKey,
     },
     /// A geometry's structural state is invalid; see the source.
-    Geometry(GeometryError),
+    Geometry(StructureError),
     /// Projecting the topology onto a selection failed; see the source.
     Subset(TopologySubsetError),
     /// A quantity could not be converted to the required unit; see the
@@ -261,8 +261,8 @@ impl From<SetRequirement> for StructureSetError {
     }
 }
 
-impl From<GeometryError> for StructureSetError {
-    fn from(error: GeometryError) -> Self {
+impl From<StructureError> for StructureSetError {
+    fn from(error: StructureError) -> Self {
         Self::Geometry(error)
     }
 }

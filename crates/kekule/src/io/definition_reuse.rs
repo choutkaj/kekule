@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 
 use crate::molecule::Molecule;
-use crate::structure::{StructureBuildError, StructureBuilder};
+use crate::structure::{StructureBuilder, StructureError};
 use crate::topology::MoleculeDefinitionId;
 
 /// Stages one definition per distinct molecule of a structure under
@@ -44,7 +44,7 @@ impl<L: Hash + Eq> DefinitionReuse<L> {
         builder: &mut StructureBuilder,
         molecule: Molecule,
         labels: Vec<L>,
-    ) -> Result<MoleculeDefinitionId, StructureBuildError> {
+    ) -> Result<MoleculeDefinitionId, StructureError> {
         debug_assert_eq!(labels.len(), molecule.atom_count());
         let key = self.fingerprint(&molecule, &labels);
         let candidates = self.staged.entry(key).or_default();

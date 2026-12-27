@@ -200,9 +200,7 @@ impl StructureEditor {
                 total,
             )));
         }
-        self.slots
-            .try_reserve_atoms(total)
-            .map_err(super::StructureEditError::from)?;
+        self.slots.try_reserve_atoms(total)?;
         let components = self.components.clone();
         let mut names = NameAllocator::new(components.as_deref());
         let mut report = AddHydrogensReport {
@@ -328,9 +326,7 @@ impl StructureEditor {
         let length = bond_length(parent_atom.element, atom.element, order)?;
         let center = self.point(parent);
         let (direction, replaced) = self.attachment_direction(parent, site, order)?;
-        self.slots
-            .try_reserve_atoms(1)
-            .map_err(super::StructureEditError::from)?;
+        self.slots.try_reserve_atoms(1)?;
         let attached = self.attach_first(parent, atom, order, &replaced, revision)?;
         self.place_row(attached.atom, center + direction * length);
         let components = self.components.clone();
@@ -525,9 +521,7 @@ impl StructureEditor {
         }
         let rotation = best.1;
 
-        self.slots
-            .try_reserve_atoms(kept.len())
-            .map_err(super::StructureEditError::from)?;
+        self.slots.try_reserve_atoms(kept.len())?;
         let first = self.attach_first(parent, attachment_atom, order, &replaced, revision)?;
         let mut atoms = Vec::with_capacity(kept.len());
         for (local, point) in &kept {
@@ -592,7 +586,7 @@ impl StructureEditor {
                 .collect::<Vec<_>>(),
             CANONICAL_LENGTH_UNIT,
         ))
-        .map_err(super::StructureEditError::from)?;
+        .map_err(super::StructureError::from)?;
         let added = self.add_molecule(fragment.molecule().clone(), &positions)?;
         let residue = self.new_residue()?;
         let names = fragment_names(fragment);

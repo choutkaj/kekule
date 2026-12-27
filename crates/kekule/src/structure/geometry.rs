@@ -2,16 +2,14 @@
 //! sets, and frame buffers, and its guard [`GeometryMut`].
 
 mod data;
-mod error;
 
 pub(crate) use data::{subset_rows, transform_cell, GeometryData};
-pub use error::GeometryError;
 
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
 use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
-use crate::structure::{GeometryProperties, GeometryPropertiesMut};
+use crate::structure::{GeometryProperties, GeometryPropertiesMut, StructureError};
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
 use crate::units::Quantity;
 
@@ -101,10 +99,10 @@ impl Geometry {
     ///
     /// # Errors
     ///
-    /// [`GeometryError::Array`] for another atom count, and
-    /// [`GeometryError::BondCountMismatch`] for bond rows of another
+    /// [`StructureError::Positions`] for another atom count, and
+    /// [`StructureError::BondCountMismatch`] for bond rows of another
     /// topology. A failed binding changes nothing.
-    pub fn bind(&mut self, topology: &Topology) -> Result<(), GeometryError> {
+    pub fn bind(&mut self, topology: &Topology) -> Result<(), StructureError> {
         GeometryData::bind(&mut self.data, topology)
     }
 
@@ -114,7 +112,7 @@ impl Geometry {
         &self,
         atoms: &[usize],
         bonds: &[usize],
-    ) -> Result<Self, GeometryError> {
+    ) -> Result<Self, StructureError> {
         Ok(Self::from_data(self.data.project(atoms, bonds)?))
     }
 
@@ -128,7 +126,7 @@ impl Geometry {
     /// once; the cell, velocities, and forces do not change under a
     /// translation. On failure some positions have moved, so the caller
     /// drops the geometry.
-    pub(crate) fn translate_in_place(&mut self, shift: Vector3) -> Result<(), GeometryError> {
+    pub(crate) fn translate_in_place(&mut self, shift: Vector3) -> Result<(), StructureError> {
         for (index, point) in self.positions_in_place().iter_mut().enumerate() {
             *point = *point + shift;
             if !point.is_finite() {
@@ -145,7 +143,7 @@ impl Geometry {
     pub(crate) fn transform_in_place(
         &mut self,
         transform: &RigidTransform,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         let cell = transform_cell(self.data.cell, *transform)?;
         let data = Arc::make_mut(&mut self.data);
         data.cell = cell;
@@ -244,7 +242,7 @@ impl Geometry {
     }
 
     /// Sets or clears velocities; they must have one vector per atom.
-    pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), GeometryError> {
+    pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), StructureError> {
         match &velocities {
             Some(values) => self.data.check_len(values.len())?,
             None if self.data.velocities.is_none() => return Ok(()),
@@ -255,7 +253,7 @@ impl Geometry {
     }
 
     /// Sets or clears forces; they must have one vector per atom.
-    pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), GeometryError> {
+    pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), StructureError> {
         match &forces {
             Some(values) => self.data.check_len(values.len())?,
             None if self.data.forces.is_none() => return Ok(()),
@@ -282,7 +280,7 @@ impl Geometry {
     pub fn set_positions<T: AsRef<[Point3]>>(
         &mut self,
         positions: Quantity<T>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         // Borrow the caller's slice once, so that the slice validated is the
         // slice copied, and no shared array is copied for a failing edit.
         let positions = Quantity::new(positions.value().as_ref(), positions.unit());
@@ -295,7 +293,7 @@ impl Geometry {
         &mut self,
         atom: TopologyAtomIndex,
         position: Quantity<Point3>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.edit(|data| Ok(data.positions.set(atom.index(), position)?))
     }
 
@@ -310,7 +308,7 @@ impl Geometry {
     /// Replaces every geometry annotation with rows of the same
     /// dimensions, for example ones copied from another geometry of the
     /// same topology. A geometry not yet in a set accepts no bond rows.
-    pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), GeometryError> {
+    pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), StructureError> {
         check_property_rows(
             self.data.positions.len(),
             &self.data.properties,
@@ -331,7 +329,7 @@ impl Geometry {
         &mut self,
         atom: TopologyAtomIndex,
         value: Option<f64>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.edit(|data| {
             let len = data.positions.len();
             data.occupancies.set(atom, len, value)
@@ -342,7 +340,7 @@ impl Geometry {
     pub fn set_occupancies(
         &mut self,
         values: Option<Vec<Option<f64>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.edit(|data| {
             let len = data.positions.len();
             data.occupancies.replace(len, values)
@@ -355,7 +353,7 @@ impl Geometry {
         &mut self,
         atom: TopologyAtomIndex,
         value: Option<Quantity<f64>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         let value = canonical_b_factor(value)?;
         self.edit(|data| {
             let len = data.positions.len();
@@ -367,7 +365,7 @@ impl Geometry {
     pub fn set_b_factors(
         &mut self,
         values: Option<Quantity<Vec<Option<f64>>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         let values = canonical_b_factors(values)?;
         self.edit(|data| {
             let len = data.positions.len();
@@ -381,7 +379,7 @@ impl Geometry {
     pub fn apply_rigid_transform(
         &mut self,
         transform: &RigidTransform,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.data = Arc::new(self.data.transformed(*transform)?);
         Ok(())
     }
@@ -425,8 +423,8 @@ impl Geometry {
     /// keeps the state shared.
     fn edit<R>(
         &mut self,
-        edit: impl FnOnce(&mut GeometryData) -> Result<R, GeometryError>,
-    ) -> Result<R, GeometryError> {
+        edit: impl FnOnce(&mut GeometryData) -> Result<R, StructureError>,
+    ) -> Result<R, StructureError> {
         if let Some(owned) = Arc::get_mut(&mut self.data) {
             return edit(owned);
         }
@@ -484,12 +482,12 @@ impl std::ops::Deref for GeometryMut<'_> {
 
 impl GeometryMut<'_> {
     /// Sets or clears velocities; see [`Geometry::set_velocities`].
-    pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), GeometryError> {
+    pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), StructureError> {
         self.geometry.set_velocities(velocities)
     }
 
     /// Sets or clears forces; see [`Geometry::set_forces`].
-    pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), GeometryError> {
+    pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), StructureError> {
         self.geometry.set_forces(forces)
     }
 
@@ -509,7 +507,7 @@ impl GeometryMut<'_> {
     pub fn apply_rigid_transform(
         &mut self,
         transform: &RigidTransform,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.apply_rigid_transform(transform)
     }
 
@@ -517,7 +515,7 @@ impl GeometryMut<'_> {
     pub fn set_positions<T: AsRef<[Point3]>>(
         &mut self,
         positions: Quantity<T>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_positions(positions)
     }
 
@@ -526,7 +524,7 @@ impl GeometryMut<'_> {
         &mut self,
         atom: TopologyAtomIndex,
         position: Quantity<Point3>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_position_at(atom, position)
     }
 
@@ -536,7 +534,7 @@ impl GeometryMut<'_> {
     }
 
     /// Replaces every geometry annotation; see [`Geometry::set_properties`].
-    pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), GeometryError> {
+    pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), StructureError> {
         self.geometry.set_properties(properties)
     }
 
@@ -551,7 +549,7 @@ impl GeometryMut<'_> {
         &mut self,
         atom: TopologyAtomIndex,
         value: Option<f64>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_occupancy(atom, value)
     }
 
@@ -559,7 +557,7 @@ impl GeometryMut<'_> {
     pub fn set_occupancies(
         &mut self,
         values: Option<Vec<Option<f64>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_occupancies(values)
     }
 
@@ -568,7 +566,7 @@ impl GeometryMut<'_> {
         &mut self,
         atom: TopologyAtomIndex,
         value: Option<Quantity<f64>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)
     }
 
@@ -576,7 +574,7 @@ impl GeometryMut<'_> {
     pub fn set_b_factors(
         &mut self,
         values: Option<Quantity<Vec<Option<f64>>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_b_factors(values)
     }
 }

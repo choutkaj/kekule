@@ -8,7 +8,7 @@ use crate::math::{PeriodicCell, RigidTransform};
 use crate::structure::geometry_validation::{is_bound, validate_binding};
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
-    DenseArrayError, Forces, GeometryError, GeometryProperties, Positions, Velocities,
+    DenseArrayError, Forces, GeometryProperties, Positions, StructureError, Velocities,
 };
 use crate::topology::{Topology, TopologySubset};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
@@ -64,7 +64,7 @@ impl GeometryData {
 
     /// Projects every row through a correspondence: `atoms[new]` and
     /// `bonds[new]` are source rows.
-    pub(crate) fn project(&self, atoms: &[usize], bonds: &[usize]) -> Result<Self, GeometryError> {
+    pub(crate) fn project(&self, atoms: &[usize], bonds: &[usize]) -> Result<Self, StructureError> {
         Ok(Self {
             positions: self.positions.select_indices(atoms)?,
             cell: self.cell,
@@ -77,7 +77,7 @@ impl GeometryData {
     }
 
     /// Positions and the cell move; velocities and forces rotate.
-    pub(crate) fn transformed(&self, transform: RigidTransform) -> Result<Self, GeometryError> {
+    pub(crate) fn transformed(&self, transform: RigidTransform) -> Result<Self, StructureError> {
         let rotate = |vector| transform.transform_vector(vector);
         Ok(Self {
             cell: transform_cell(self.cell, transform)?,
@@ -119,9 +119,9 @@ impl GeometryData {
     }
 
     /// Checks that a per-atom array has one row per atom.
-    pub(crate) fn check_len(&self, actual: usize) -> Result<(), GeometryError> {
+    pub(crate) fn check_len(&self, actual: usize) -> Result<(), StructureError> {
         if actual != self.positions.len() {
-            return Err(GeometryError::Array(Box::new(
+            return Err(StructureError::Positions(Box::new(
                 DenseArrayError::CountMismatch(LengthMismatch::new(
                     Countable::Row,
                     self.positions.len(),
@@ -135,7 +135,7 @@ impl GeometryData {
     /// Binds a possibly shared state to `topology`, allocating its bond
     /// rows. A bound state, such as one taken from another set of this
     /// topology, stays shared.
-    pub(crate) fn bind(data: &mut Arc<Self>, topology: &Topology) -> Result<(), GeometryError> {
+    pub(crate) fn bind(data: &mut Arc<Self>, topology: &Topology) -> Result<(), StructureError> {
         let atoms = data.positions.len();
         validate_binding(atoms, &data.properties, topology)?;
         if !is_bound(atoms, &data.properties, topology) {
@@ -146,10 +146,10 @@ impl GeometryData {
         Ok(())
     }
 
-    pub(crate) fn try_reserve_atoms(&mut self, additional: usize) -> Result<(), GeometryError> {
+    pub(crate) fn try_reserve_atoms(&mut self, additional: usize) -> Result<(), StructureError> {
         self.positions
             .try_reserve(additional)
-            .map_err(|_| GeometryError::CapacityExceeded(CapacityExceeded::new(Countable::Atom)))
+            .map_err(|_| StructureError::CapacityExceeded(CapacityExceeded::new(Countable::Atom)))
     }
 
     /// Appends atoms and bond rows for staged construction. Owner
@@ -288,7 +288,7 @@ pub(crate) fn subset_rows(subset: &TopologySubset) -> (Vec<usize>, Vec<usize>) {
 fn transform_positions(
     positions: &Positions,
     transform: RigidTransform,
-) -> Result<Positions, GeometryError> {
+) -> Result<Positions, StructureError> {
     let points = positions
         .values()
         .value()
@@ -306,7 +306,7 @@ fn transform_positions(
 pub(crate) fn transform_cell(
     cell: Option<PeriodicCell>,
     transform: RigidTransform,
-) -> Result<Option<PeriodicCell>, GeometryError> {
+) -> Result<Option<PeriodicCell>, StructureError> {
     cell.map(|cell| Ok(cell.transformed(transform)?))
         .transpose()
 }

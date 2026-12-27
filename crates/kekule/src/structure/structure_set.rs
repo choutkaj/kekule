@@ -7,7 +7,7 @@ use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
 use super::subset_rows;
-use super::{DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Structure};
+use super::{DenseArrayError, Geometry, GeometryData, Positions, Structure, StructureError};
 
 mod columns;
 mod context;
@@ -425,7 +425,7 @@ impl StructureSet {
                     }
                     StructureSetError::Column(error) => StructureSetReadError::Geometry {
                         geometry: index,
-                        source: GeometryError::Property(error),
+                        source: StructureError::Property(error),
                     },
                     _ => unreachable!("moving owner values fails on a column alone"),
                 },
@@ -674,7 +674,7 @@ impl StructureSet {
         for values in &positions {
             if values.len() != self.topology.atom_count() {
                 return Err(
-                    GeometryError::Array(Box::new(DenseArrayError::CountMismatch(
+                    StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
                         LengthMismatch::new(
                             Countable::Row,
                             self.topology.atom_count(),
@@ -727,7 +727,7 @@ impl StructureSet {
                     geometry.data().project(&atoms, &bonds)?,
                 ))
             })
-            .collect::<Result<Vec<_>, GeometryError>>()?;
+            .collect::<Result<Vec<_>, StructureError>>()?;
         Ok(Self {
             topology: subset.shared_topology(),
             properties: OwnerProperties::new(),
@@ -778,7 +778,7 @@ impl StructureSet {
     pub(crate) fn transform_geometries(
         &mut self,
         transforms: &[RigidTransform],
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         debug_assert_eq!(transforms.len(), self.len());
         let geometries = self
             .memory()
@@ -790,7 +790,7 @@ impl StructureSet {
                     geometry.data().transformed(*transform)?,
                 ))
             })
-            .collect::<Result<Vec<_>, GeometryError>>()?;
+            .collect::<Result<Vec<_>, StructureError>>()?;
         *self
             .memory_mut()
             .expect("transformed geometries are in memory") = geometries;

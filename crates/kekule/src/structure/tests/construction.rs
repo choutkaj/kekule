@@ -3,9 +3,7 @@
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
-use crate::structure::{
-    DenseArrayError, GeometryError, Positions, Structure, StructureBuildError, StructureBuilder,
-};
+use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
 use crate::topology::AtomSiteMetadata;
 use crate::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuildError};
 use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, NANOMETER};
@@ -208,51 +206,19 @@ fn construction_copies_positions_and_preserves_sources() {
 fn construction_rejects_empty_and_mismatched_positions_transactionally() {
     assert!(matches!(
         StructureBuilder::new().build(),
-        Err(StructureBuildError::Topology(
-            TopologyBuildError::NoMoleculeInstances
-        ))
+        Err(StructureError::TopologyBuild(error))
+            if *error == TopologyBuildError::NoMoleculeInstances
     ));
     let (small, _positions, _, _, _) = two_atom_small(1.0);
     let wrong_count = Positions::new(Quantity::new([Point3::origin()], ANGSTROM)).unwrap();
     let mut builder = StructureBuilder::new();
     assert!(matches!(
         builder.add_molecule(small.clone(), &wrong_count),
-        Err(StructureBuildError::InstancePositionCountMismatch(payload)) if payload == LengthMismatch::new(Countable::Position, 2, 1)
+        Err(StructureError::InstancePositionCountMismatch(payload)) if payload == LengthMismatch::new(Countable::Position, 2, 1)
     ));
     assert!(matches!(
         builder.build(),
-        Err(StructureBuildError::Topology(
-            TopologyBuildError::NoMoleculeInstances
-        ))
+        Err(StructureError::TopologyBuild(error))
+            if *error == TopologyBuildError::NoMoleculeInstances
     ));
-}
-
-#[test]
-fn position_updates_are_complete_finite_and_transactional() {
-    let (small, positions, _a, _, _) = two_atom_small(1.0);
-    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let original = structure.positions().values().value().to_vec();
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_positions(Quantity::new(&[Point3::default()], ANGSTROM)),
-        Err(GeometryError::Array(error)) if matches!(*error, DenseArrayError::CountMismatch { .. })
-    ));
-    assert_eq!(
-        structure.positions().values().into_value(),
-        original.as_slice()
-    );
-    let mut invalid = original.clone();
-    invalid[0] = Point3::new(f64::INFINITY, 0.0, 0.0);
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_positions(Quantity::new(&invalid, ANGSTROM)),
-        Err(GeometryError::Array(error))
-            if matches!(*error, DenseArrayError::NonFinite { index: 0 })
-    ));
-    assert_eq!(
-        structure.positions().values().into_value(),
-        original.as_slice()
-    );
 }

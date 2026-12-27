@@ -35,7 +35,7 @@ use std::sync::Arc;
 use kekule::diagnostics::{Cancelled, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Progress, Run};
-use kekule::structure::{DenseArrayError, GeometryError, Positions, Structure, StructureView};
+use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureView};
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
 use kekule::units::{
     Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_FORCE_CONSTANT_UNIT,
@@ -1133,7 +1133,7 @@ pub enum MinimizationError {
     /// not share the minimized one.
     TopologyMismatch(TopologyMismatch),
     /// The minimized structure could not be built; see the source.
-    Geometry(GeometryError),
+    Geometry(StructureError),
     /// The positions could not be updated; see the source.
     Position(Box<DenseArrayError>),
     /// An option could not be converted to the canonical unit; see the
@@ -1191,8 +1191,8 @@ impl From<EvaluationError> for MinimizationError {
     }
 }
 
-impl From<GeometryError> for MinimizationError {
-    fn from(error: GeometryError) -> Self {
+impl From<StructureError> for MinimizationError {
+    fn from(error: StructureError) -> Self {
         Self::Geometry(error)
     }
 }

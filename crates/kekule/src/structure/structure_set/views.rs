@@ -10,7 +10,7 @@ use crate::properties::PropertyTableMut;
 use crate::structure::geometry_validation::{is_bound, validate_binding};
 use crate::structure::view::sealed::Sealed;
 use crate::structure::{
-    AsStructureView, Forces, GeometryError, GeometryMut, Structure, StructureKind, StructureView,
+    AsStructureView, Forces, GeometryMut, Structure, StructureError, StructureKind, StructureView,
     Velocities,
 };
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
@@ -225,12 +225,12 @@ impl std::ops::Deref for SetGeometryMut<'_> {
 
 impl SetGeometryMut<'_> {
     /// Sets or clears velocities; see [`Geometry::set_velocities`].
-    pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), GeometryError> {
+    pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), StructureError> {
         self.geometry.set_velocities(velocities)
     }
 
     /// Sets or clears forces; see [`Geometry::set_forces`].
-    pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), GeometryError> {
+    pub fn set_forces(&mut self, forces: Option<Forces>) -> Result<(), StructureError> {
         self.geometry.set_forces(forces)
     }
 
@@ -250,7 +250,7 @@ impl SetGeometryMut<'_> {
     pub fn apply_rigid_transform(
         &mut self,
         transform: &RigidTransform,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.apply_rigid_transform(transform)
     }
 
@@ -258,7 +258,7 @@ impl SetGeometryMut<'_> {
     pub fn set_positions<T: AsRef<[Point3]>>(
         &mut self,
         positions: Quantity<T>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_positions(positions)
     }
 
@@ -267,7 +267,7 @@ impl SetGeometryMut<'_> {
         &mut self,
         atom: TopologyAtomIndex,
         position: Quantity<Point3>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_position_at(atom, position)
     }
 
@@ -293,7 +293,7 @@ impl SetGeometryMut<'_> {
         &mut self,
         atom: TopologyAtomIndex,
         value: Option<f64>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_occupancy(atom, value)
     }
 
@@ -301,7 +301,7 @@ impl SetGeometryMut<'_> {
     pub fn set_occupancies(
         &mut self,
         values: Option<Vec<Option<f64>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_occupancies(values)
     }
 
@@ -310,7 +310,7 @@ impl SetGeometryMut<'_> {
         &mut self,
         atom: TopologyAtomIndex,
         value: Option<Quantity<f64>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)
     }
 
@@ -318,18 +318,18 @@ impl SetGeometryMut<'_> {
     pub fn set_b_factors(
         &mut self,
         values: Option<Quantity<Vec<Option<f64>>>>,
-    ) -> Result<(), GeometryError> {
+    ) -> Result<(), StructureError> {
         self.geometry.set_b_factors(values)
     }
 }
 
 /// Fails unless `geometry` is bound to `topology`.
-pub(crate) fn check_bound(topology: &Topology, geometry: &Geometry) -> Result<(), GeometryError> {
+pub(crate) fn check_bound(topology: &Topology, geometry: &Geometry) -> Result<(), StructureError> {
     let atoms = geometry.atom_count();
     let properties = geometry.properties();
     validate_binding(atoms, properties, topology)?;
     if !is_bound(atoms, properties, topology) {
-        return Err(GeometryError::BondCountMismatch(LengthMismatch::new(
+        return Err(StructureError::BondCountMismatch(LengthMismatch::new(
             Countable::Row,
             topology.bond_count(),
             properties.bonds().len(),

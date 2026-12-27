@@ -1,18 +1,16 @@
-use std::fmt;
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3};
 use crate::molecule::Molecule;
 use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
-use crate::topology::TopologySubsetError;
 use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
 use crate::units::Quantity;
 
-use super::builder::{StructureBuildError, StructureBuilder};
+use super::builder::StructureBuilder;
 use super::geometry_validation::is_bound;
 use super::view::{StructureAtomView, StructureKind, StructureView};
-use super::{subset_rows, DenseArrayError, Geometry, GeometryError, GeometryMut, Positions};
+use super::{subset_rows, DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 
 /// One concrete structure of one topology.
 ///
@@ -91,8 +89,9 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Geometry`] when the geometry does not have a
-    /// position per atom of `topology`, or has bond rows of another topology.
+    /// [`StructureError::Positions`] when the geometry does not have a
+    /// position per atom of `topology`, and [`StructureError::BondCountMismatch`]
+    /// when it has bond rows of another topology.
     pub fn from_parts(
         topology: impl Into<Arc<Topology>>,
         mut geometry: Geometry,
@@ -143,7 +142,7 @@ impl Structure {
     pub fn from_molecule(
         molecule: Molecule,
         positions: &Positions,
-    ) -> Result<Self, StructureBuildError> {
+    ) -> Result<Self, StructureError> {
         let mut builder = StructureBuilder::new();
         builder.add_molecule(molecule, positions)?;
         builder.build()
@@ -264,15 +263,15 @@ impl Structure {
     /// # Errors
     ///
     /// Returns [`StructureError::InvalidAtomId`] when `atom` is not in the topology
-    /// and [`StructureError::Geometry`] when the unit is not a length or the
-    /// converted position is not finite.
+    /// and [`StructureError::Unit`] or [`StructureError::Positions`] when the unit
+    /// is not a length or the converted position is not finite.
     pub fn set_position(
         &mut self,
         atom: InstanceAtomId,
         position: Quantity<Point3>,
     ) -> Result<(), StructureError> {
         let index = atom_index(&self.topology, atom)?;
-        Ok(self.geometry.set_position_at(index, position)?)
+        self.geometry.set_position_at(index, position)
     }
 
     /// Applies a sparse coordinate batch atomically; repeated atoms use the
@@ -313,58 +312,4 @@ pub(super) fn atom_index(
     topology
         .atom_index(atom)
         .ok_or(StructureError::InvalidAtomId(atom))
-}
-
-/// Why a structure operation was rejected.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum StructureError {
-    /// The atom is not part of the structure's topology.
-    InvalidAtomId(InstanceAtomId),
-    /// Geometry state is invalid; see the source.
-    Geometry(GeometryError),
-    /// Subsetting the topology failed; see the source.
-    Subset(TopologySubsetError),
-}
-
-impl fmt::Display for StructureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidAtomId(atom) => write!(
-                formatter,
-                "{} is not in the structure's topology.",
-                crate::diagnostics::Capitalized(atom)
-            ),
-            Self::Geometry(error) => error.fmt(formatter),
-            Self::Subset(_) => formatter.write_str("Cannot subset the structure's topology."),
-        }
-    }
-}
-
-impl std::error::Error for StructureError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Geometry(error) => error.source(),
-            Self::Subset(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<GeometryError> for StructureError {
-    fn from(error: GeometryError) -> Self {
-        Self::Geometry(error)
-    }
-}
-
-impl From<DenseArrayError> for StructureError {
-    fn from(error: DenseArrayError) -> Self {
-        Self::Geometry(error.into())
-    }
-}
-
-impl From<TopologySubsetError> for StructureError {
-    fn from(error: TopologySubsetError) -> Self {
-        Self::Subset(error)
-    }
 }
