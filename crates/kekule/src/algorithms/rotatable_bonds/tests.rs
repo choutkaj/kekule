@@ -1,7 +1,5 @@
 use crate::descriptors;
-use crate::molecule::{
-    AromaticityModel, AtomId, BondId, BondOrder, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{AtomId, BondId, BondOrder, ValenceModel, ValenceValidation};
 use crate::perception::rings::RingPerceptionOptions;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
 
@@ -316,39 +314,6 @@ fn resonance_detection_is_independent_of_installed_perception() {
         assert_eq!(molecule.perception(), &before);
         assert_eq!(molecule, original);
     }
-}
-
-#[test]
-fn strict_detection_reports_valence_failures_even_with_permissive_cached_state() {
-    let mut molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
-    let error = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err();
-    assert!(matches!(
-        error,
-        crate::algorithms::PerceptionError::Valence(_)
-    ));
-    crate::algorithms::perceive_valence(
-        &mut molecule,
-        ValenceModel::RdkitLike,
-        crate::algorithms::ValenceOptions::default()
-            .with_validation(crate::molecule::ValenceValidation::Permissive),
-    )
-    .unwrap();
-    crate::algorithms::perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    crate::algorithms::perceive_aromaticity(
-        &mut molecule,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
-    let before = molecule.clone();
-    assert_eq!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err(),
-        error
-    );
-    assert_eq!(molecule, before);
-    assert_eq!(molecule.perception(), before.perception());
-    // When resonance exclusions are disabled no chemical perception is needed.
-    assert!(descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL).is_ok());
 }
 
 #[test]

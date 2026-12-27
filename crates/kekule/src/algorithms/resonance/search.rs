@@ -3,7 +3,6 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::valence_model::{explicit_valence, rdkit_outer_electrons};
-use crate::molecule::UnknownHydrogenCount;
 use std::collections::VecDeque;
 
 pub(super) struct Work {
@@ -15,15 +14,15 @@ impl Work {
         Self { left: limit, limit }
     }
 
-    pub(super) fn charge(&mut self, n: usize) -> Result<(), ResonanceError> {
-        self.left = self
-            .left
-            .checked_sub(n)
-            .ok_or(ResonanceError::LimitExceeded(LimitExceeded::new(
+    pub(super) fn charge(&mut self, n: usize) -> Result<(), PerceptionError> {
+        self.left = self.left.checked_sub(n).ok_or(PerceptionError::limit(
+            PerceptionStep::ResonanceStructures,
+            LimitExceeded::new(
                 Resource::Work,
                 self.limit,
                 (self.limit - self.left).saturating_add(n),
-            )))?;
+            ),
+        ))?;
         Ok(())
     }
 }
@@ -146,10 +145,13 @@ impl State {
         }
         mask
     }
-    fn set_order(&mut self, g: &Group, b: usize, order: u8) -> Result<(), ResonanceError> {
+    fn set_order(&mut self, g: &Group, b: usize, order: u8) -> Result<(), PerceptionError> {
         self.electrons -= i32::from(order) * 2;
         if self.electrons < 0 {
-            return Err(ResonanceError::InvalidElectronCount);
+            return Err(PerceptionError::new(
+                PerceptionStep::ResonanceStructures,
+                PerceptionErrorKind::InvalidElectronCount,
+            ));
         }
         self.orders[b] = order;
         self.bond_done[b] = true;
@@ -373,14 +375,18 @@ fn nonbonded(
     flags: ResonanceFlags,
     work: &mut Work,
     diversity: &mut BTreeSet<[i64; 5]>,
-) -> Result<(), ResonanceError> {
+) -> Result<(), PerceptionError> {
     let slots: Vec<_> = (0..g.atoms.len()).filter(|&a| s.needed(a) > 0).collect();
     let total: i32 = slots.iter().map(|&a| s.needed(a)).sum();
     if total < s.electrons {
         return Ok(());
     }
-    let missing = usize::try_from((total - s.electrons + 1) / 2)
-        .map_err(|_| ResonanceError::InvalidElectronCount)?;
+    let missing = usize::try_from((total - s.electrons + 1) / 2).map_err(|_| {
+        PerceptionError::new(
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::InvalidElectronCount,
+        )
+    })?;
     if missing > slots.len() {
         return Ok(());
     }
@@ -392,7 +398,10 @@ fn nonbonded(
             c.nb[a] = s.needed(a) - if selected.contains(&i) { 2 } else { 0 };
             c.electrons -= c.nb[a];
             if c.nb[a] < 0 || c.electrons < 0 {
-                return Err(ResonanceError::InvalidElectronCount);
+                return Err(PerceptionError::new(
+                    PerceptionStep::ResonanceStructures,
+                    PerceptionErrorKind::InvalidElectronCount,
+                ));
             }
         }
         store(g, c, map, stats, flags, diversity);
@@ -423,7 +432,7 @@ fn enumerate_group(
     g: &Group,
     options: ResonanceOptions,
     work: &mut Work,
-) -> Result<Vec<Candidate>, ResonanceError> {
+) -> Result<Vec<Candidate>, PerceptionError> {
     let flags = options.flags;
     let all = flags.contains(ResonanceFlags::KEKULE_ALL);
     let empty = State::new(g);
@@ -521,7 +530,7 @@ fn prepare(
     orders: &BTreeMap<BondId, BondOrder>,
     charge: i32,
     work: &mut Work,
-) -> Result<Group, ResonanceError> {
+) -> Result<Group, PerceptionError> {
     let index: BTreeMap<_, _> = group
         .atoms
         .iter()
@@ -533,8 +542,9 @@ fn prepare(
         let atom = mol.atom(id).expect("live group atom");
         let h = mol
             .implicit_hydrogens(id)
-            .ok_or(ResonanceError::UnknownHydrogenCount(
-                UnknownHydrogenCount::new(id),
+            .ok_or(PerceptionError::unknown_hydrogens(
+                PerceptionStep::ResonanceStructures,
+                id,
             ))?;
         let degree = mol
             .incident_bonds(id)
@@ -546,9 +556,18 @@ fn prepare(
             id,
             outer: i32::from(rdkit_outer_electrons(atom)),
             z: usize::from(atom.element.atomic_number()),
-            degree: i32::try_from(degree).map_err(|_| ResonanceError::InvalidElectronCount)?,
-            valence: i32::try_from(explicit_valence(mol.graph(), id) + h)
-                .map_err(|_| ResonanceError::InvalidElectronCount)?,
+            degree: i32::try_from(degree).map_err(|_| {
+                PerceptionError::new(
+                    PerceptionStep::ResonanceStructures,
+                    PerceptionErrorKind::InvalidElectronCount,
+                )
+            })?,
+            valence: i32::try_from(explicit_valence(mol.graph(), id) + h).map_err(|_| {
+                PerceptionError::new(
+                    PerceptionStep::ResonanceStructures,
+                    PerceptionErrorKind::InvalidElectronCount,
+                )
+            })?,
             charge: i32::from(atom.formal_charge),
             aromatic: mol
                 .perception()
@@ -565,7 +584,12 @@ fn prepare(
             BondOrder::Single => 1,
             BondOrder::Double => 2,
             BondOrder::Triple => 3,
-            _ => return Err(ResonanceError::UnsupportedBond(id)),
+            _ => {
+                return Err(PerceptionError::new(
+                    PerceptionStep::ResonanceStructures,
+                    PerceptionErrorKind::UnsupportedBond(id),
+                ))
+            }
         };
         let ends = [index[&b.a()], index[&b.b()]];
         atoms[ends[0]].adjacent.push((bonds.len(), ends[1]));
@@ -592,7 +616,10 @@ fn prepare(
             .map(|a| a.outer - a.valence - a.charge)
             .sum::<i32>();
     if electrons < 0 {
-        return Err(ResonanceError::InvalidElectronCount);
+        return Err(PerceptionError::new(
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::InvalidElectronCount,
+        ));
     }
     let mut distances = Vec::new();
     for &root in &group.atoms {
@@ -623,7 +650,7 @@ pub(super) fn enumerate(
     mol: &Molecule,
     groups: &[ResonanceGroup],
     options: ResonanceOptions,
-) -> Result<Vec<ResonanceContributor>, ResonanceError> {
+) -> Result<Vec<ResonanceContributor>, PerceptionError> {
     let mut work = Work {
         left: options.max_total_work,
         limit: options.max_total_work,
@@ -704,7 +731,12 @@ pub(super) fn enumerate(
             for (a, info) in infos[g].atoms.iter().enumerate() {
                 c.charges.insert(
                     info.id,
-                    i8::try_from(s.fc[a]).map_err(|_| ResonanceError::InvalidElectronCount)?,
+                    i8::try_from(s.fc[a]).map_err(|_| {
+                        PerceptionError::new(
+                            PerceptionStep::ResonanceStructures,
+                            PerceptionErrorKind::InvalidElectronCount,
+                        )
+                    })?,
                 );
             }
             for (b, info) in infos[g].bonds.iter().enumerate() {
@@ -714,7 +746,12 @@ pub(super) fn enumerate(
                         1 => BondOrder::Single,
                         2 => BondOrder::Double,
                         3 => BondOrder::Triple,
-                        _ => return Err(ResonanceError::UnsupportedBond(info.id)),
+                        _ => {
+                            return Err(PerceptionError::new(
+                                PerceptionStep::ResonanceStructures,
+                                PerceptionErrorKind::UnsupportedBond(info.id),
+                            ))
+                        }
                     },
                 );
             }
@@ -731,7 +768,7 @@ fn build_permutations(
     depths: &[Vec<usize>],
     len: usize,
     work: &mut Work,
-) -> Result<Vec<Permutation>, ResonanceError> {
+) -> Result<Vec<Permutation>, PerceptionError> {
     // Reserve work before allocating any permutations: three group-sized
     // vectors, two depth reductions, all depth scans, and an n log n sorting
     // allowance whose comparisons can scan both group-sized key vectors.
@@ -749,11 +786,10 @@ fn build_permutations(
             .checked_mul(levels as usize)?;
         len.checked_mul(building.checked_add(sorting)?)
     })()
-    .ok_or(ResonanceError::LimitExceeded(LimitExceeded::new(
-        Resource::Work,
-        work.limit,
-        usize::MAX,
-    )))?;
+    .ok_or(PerceptionError::limit(
+        PerceptionStep::ResonanceStructures,
+        LimitExceeded::new(Resource::Work, work.limit, usize::MAX),
+    ))?;
     work.charge(estimate)?;
 
     let mut permutations = Vec::new();
@@ -764,7 +800,10 @@ fn build_permutations(
         let mut widths = Vec::new();
         for (g, &size) in family_sizes.iter().enumerate() {
             if size == 0 {
-                return Err(ResonanceError::InvalidElectronCount);
+                return Err(PerceptionError::new(
+                    PerceptionStep::ResonanceStructures,
+                    PerceptionErrorKind::InvalidElectronCount,
+                ));
             }
             let i = rest % size;
             rest /= size;

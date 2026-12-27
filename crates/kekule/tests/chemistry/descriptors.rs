@@ -1,11 +1,18 @@
-//! Molecular formulas and masses.
+//! Molecular formulas, masses, and rotatable bonds.
 use kekule::descriptors::{
-    average_mass, molecular_formula, monoisotopic_mass, MolecularDescriptorError,
+    self, average_mass, molecular_formula, monoisotopic_mass, MolecularDescriptorError,
+    RotatableBondOptions,
 };
 use kekule::diagnostics::UnknownHydrogenCount;
 use kekule::molecule::{
     Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
 };
+use kekule::perception::aromaticity::{self as aromaticity_api, AromaticityModel};
+use kekule::perception::rings::{self as rings_api, RingPerceptionOptions};
+use kekule::perception::valence::{
+    self as valence_api, ValenceModel, ValenceOptions, ValenceValidation,
+};
+use kekule::perception::PerceptionErrorKind;
 use kekule::smiles;
 use kekule::units::Quantity;
 
@@ -129,4 +136,33 @@ fn average_and_monoisotopic_mass_use_pinned_tables() {
             .abs()
             < 1.0e-12
     );
+}
+
+#[test]
+fn strict_detection_reports_valence_failures_even_with_permissive_cached_state() {
+    let mut molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
+    let error = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err();
+    assert_eq!(error.kind(), PerceptionErrorKind::InvalidValence);
+    valence_api::perceive_valence(
+        &mut molecule,
+        ValenceModel::RdkitLike,
+        ValenceOptions::default().with_validation(ValenceValidation::Permissive),
+    )
+    .unwrap();
+    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
+    aromaticity_api::perceive_aromaticity(
+        &mut molecule,
+        AromaticityModel::RdkitLike,
+        Default::default(),
+    )
+    .unwrap();
+    let before = molecule.clone();
+    assert_eq!(
+        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err(),
+        error
+    );
+    assert_eq!(molecule, before);
+    assert_eq!(molecule.perception(), before.perception());
+    // When resonance exclusions are disabled no chemical perception is needed.
+    assert!(descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL).is_ok());
 }

@@ -78,7 +78,10 @@ pub(crate) use perception::{
     AromaticityModel, AromaticityPerception, Ring, RingBasisModel, RingBasisState, RingMembership,
     RingPerception, RingSet, ValenceModel, ValencePerception, ValenceValidation,
 };
-pub(crate) use perception::{CipPerception, Perception, PerceptionInstallError, PerceptionSection};
+pub(crate) use perception::{
+    CipPerception, Perception, PerceptionError, PerceptionErrorKind, PerceptionSection,
+    PerceptionStep,
+};
 pub use properties::{MoleculeProperties, MoleculePropertiesMut};
 use std::num::{NonZeroU16, NonZeroU32};
 pub(crate) use stereo::{

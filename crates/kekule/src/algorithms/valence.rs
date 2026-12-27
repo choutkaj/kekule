@@ -1,7 +1,6 @@
 use crate::molecule::valence_model::*;
 use crate::molecule::*;
 use std::collections::BTreeMap;
-use std::fmt;
 
 /// Options of [`perceive_valence`]: how invalid valence states are treated.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -30,29 +29,6 @@ impl ValenceOptions {
     }
 }
 
-/// Valence perception found atoms whose valence state is invalid.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ValenceError {
-    /// One violation per offending atom.
-    pub violations: Vec<ValenceViolation>,
-}
-
-impl fmt::Display for ValenceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.violations.as_slice() {
-            [] => formatter.write_str("The valence state is invalid."),
-            [issue] => write!(formatter, "{issue}"),
-            [issue, ..] => write!(
-                formatter,
-                "{issue} In all, {} atoms have an invalid valence state.",
-                self.violations.len()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for ValenceError {}
-
 /// Installs inferred-hydrogen assignments from localized bonds and represented
 /// atom state using the selected model's valence rules.
 ///
@@ -65,13 +41,15 @@ impl std::error::Error for ValenceError {}
 ///
 /// # Errors
 ///
-/// Only strict validation fails: [`ValenceError`] with one [`ValenceViolation`]
+/// Only strict validation fails: a [`PerceptionError`] of kind
+/// [`InvalidValence`](crate::perception::PerceptionErrorKind::InvalidValence),
+/// whose [`violations`](PerceptionError::violations) hold one [`ValenceViolation`]
 /// per atom whose valence or hydrogen state is invalid.
 pub fn perceive_valence(
     mol: &mut Molecule,
     model: ValenceModel,
     options: ValenceOptions,
-) -> Result<(), ValenceError> {
+) -> Result<(), PerceptionError> {
     let assignments = match model {
         ValenceModel::RdkitLike => rdkit_valence_assignments(mol, options)?,
     };
@@ -82,7 +60,7 @@ pub fn perceive_valence(
 pub(crate) fn rdkit_valence_assignments(
     mol: &Molecule,
     options: ValenceOptions,
-) -> Result<BTreeMap<AtomId, u8>, ValenceError> {
+) -> Result<BTreeMap<AtomId, u8>, PerceptionError> {
     let mut assignments = BTreeMap::new();
     let mut issues = Vec::new();
     for (atom_id, atom) in mol.atoms() {
@@ -103,7 +81,7 @@ pub(crate) fn rdkit_valence_assignments(
         assignments.insert(atom_id, implicit);
     }
     if !issues.is_empty() {
-        return Err(ValenceError { violations: issues });
+        return Err(PerceptionError::invalid_valence(issues));
     }
     Ok(assignments)
 }

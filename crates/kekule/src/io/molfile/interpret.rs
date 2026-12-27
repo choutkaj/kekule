@@ -10,18 +10,20 @@ use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use crate::algorithms::{
-    implied_charges, incomplete_metal_valence, is_metal_donor, ImpliedCharges, ValenceError,
+    implied_charges, incomplete_metal_valence, is_metal_donor, ImpliedCharges,
 };
 use crate::io::{
     canonicalize_molecule_for_publication, localize_source_aromatic_bonds, NormalizationError,
     NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::math::Point3;
+use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::{
     Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
     MoleculeEditor, SlotLiveness, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
+use crate::molecule::{PerceptionError, PerceptionErrorKind};
 use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
 use crate::topology::{Topology, TopologyAtomIndex};
 use crate::units::{Quantity, ANGSTROM};
@@ -517,7 +519,7 @@ pub(crate) enum MolfileFinding {
         location: SourceLocation,
         /// Why the valence is outside the model, with one violation per
         /// atom, naming the atoms of the published molecule.
-        error: crate::algorithms::ValenceError,
+        violations: Vec<ValenceViolation>,
     },
     /// Wedge geometry does not establish one configuration. A single mark may
     /// be ambiguous; no represented stereo is created from an invalid drawing.
@@ -658,11 +660,12 @@ impl MolfileFinding {
                 (Some(*location), bond_atoms(*axis).collect())
             }
             Self::CoordinateStereoValenceUnsupported {
-                location, error, ..
+                location,
+                violations,
+                ..
             } => (
                 Some(*location),
-                error
-                    .violations
+                violations
                     .iter()
                     .map(|violation| violation.atom())
                     .collect(),
@@ -727,11 +730,10 @@ impl fmt::Display for MolfileFinding {
             Self::CoordinateStereoValenceUnsupported {
                 atom,
                 location,
-                error,
+                violations,
             } => {
                 let subject = format!("The atom at {location}");
-                match error
-                    .violations
+                match violations
                     .iter()
                     .find(|violation| violation.atom() == *atom)
                 {
@@ -1093,21 +1095,18 @@ pub(crate) fn interpret_molfile_document(
             .with_source(error)
         })?;
         // Staged atoms are source atoms, so each violation has a source line.
-        let valence_issue = unsupported_valence.map(|error| {
-            let error = ValenceError {
-                violations: error
-                    .violations
-                    .into_iter()
-                    .map(|violation| {
-                        let atom = ids
-                            .atom(violation.atom())
-                            .expect("valence violations name source atoms");
-                        violation.with_atom(atom)
-                    })
-                    .collect(),
-            };
-            let first = error
-                .violations
+        let valence_issue = unsupported_valence.map(|error: PerceptionError| {
+            let violations: Vec<_> = error
+                .violations()
+                .iter()
+                .map(|violation| {
+                    let atom = ids
+                        .atom(violation.atom())
+                        .expect("valence violations name source atoms");
+                    violation.clone().with_atom(atom)
+                })
+                .collect();
+            let first = violations
                 .first()
                 .expect("a valence error has a violation")
                 .atom();
@@ -1119,7 +1118,7 @@ pub(crate) fn interpret_molfile_document(
             MolfileFinding::CoordinateStereoValenceUnsupported {
                 atom: first,
                 location: atom_lines[source.index()],
-                error,
+                violations,
             }
         });
         // Publication renumbers IDs densely and may prune canonicalized stereo.
@@ -1565,9 +1564,11 @@ pub(super) fn molfile_coordinate_double_bonds(
     let flat = molfile_coordinates_are_flat(&molfile_points(molecule.graph(), geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
-        Err(crate::algorithms::StereoError::Perception(
-            crate::algorithms::PerceptionError::Valence(_),
-        )) => Ok(None),
+        Err(crate::algorithms::StereoError::Perception(error))
+            if error.kind() == PerceptionErrorKind::InvalidValence =>
+        {
+            Ok(None)
+        }
         Err(_) if flat => Ok(None),
         Err(error) => Err(interpret_error(
             DiagnosticKind::Chemistry,
@@ -1586,7 +1587,7 @@ pub(super) fn molfile_coordinate_double_bonds(
 pub(super) fn molfile_coordinate_stereo(
     molecule: &Molecule,
     geometry: &dyn crate::algorithms::AtomPositionSource,
-) -> Result<Result<Vec<StereoElement>, ValenceError>, FormatError> {
+) -> Result<Result<Vec<StereoElement>, PerceptionError>, FormatError> {
     let points = molfile_points(molecule.graph(), geometry)?;
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
@@ -1598,9 +1599,11 @@ pub(super) fn molfile_coordinate_stereo(
         Default::default(),
     ) {
         Ok(inferred) => inferred,
-        Err(crate::algorithms::StereoError::Perception(
-            crate::algorithms::PerceptionError::Valence(error),
-        )) => return Ok(Err(error)),
+        Err(crate::algorithms::StereoError::Perception(error))
+            if error.kind() == PerceptionErrorKind::InvalidValence =>
+        {
+            return Ok(Err(error))
+        }
         Err(error) => {
             return Err(interpret_error(
                 DiagnosticKind::Chemistry,

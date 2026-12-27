@@ -85,7 +85,7 @@ Property-only edits do not invalidate chemistry.
 expose the valence model's raw assignments, and `PerceptionBuilder::with_valence`
 accepts them. An assignment is zero for every fixed atom: installing a detached
 perception that infers hydrogens on a fixed count fails with
-`PerceptionInstallError::InferredHydrogensOnFixedAtom`. Applications counting
+`PerceptionErrorKind::InferredHydrogensOnFixedAtom`. Applications counting
 chemical hydrogens use the molecule-level getters instead.
 
 ## Conversions

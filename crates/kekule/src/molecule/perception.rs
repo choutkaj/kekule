@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::failure::Capitalized;
 use crate::fixed_u32_id::ids_fit;
 
 use super::{AtomId, BondId, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};
+mod error;
+pub use error::{PerceptionError, PerceptionErrorKind, PerceptionStep};
+
 use super::{
     ConjugationModel, ConjugationPerception, ResonanceGroup, ResonanceModel, ResonancePerception,
 };
@@ -657,21 +659,23 @@ impl PerceptionBuilder {
     ///
     /// # Errors
     ///
-    /// [`PerceptionBuildError::DuplicateConjugationMember`] when an atom or bond
-    /// repeats, or [`PerceptionBuildError::ComponentCapacityExceeded`] when a
+    /// [`PerceptionErrorKind::DuplicateConjugationMember`] when an atom or bond
+    /// repeats, or [`PerceptionErrorKind::ComponentCapacityExceeded`] when a
     /// list exceeds ID capacity.
     pub fn with_conjugation(
         mut self,
         model: ConjugationModel,
         atoms: Vec<AtomId>,
         bonds: Vec<BondId>,
-    ) -> Result<Self, PerceptionBuildError> {
+    ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(atoms.len(), PerceptionComponent::Conjugation)?;
         check_perception_component_capacity(bonds.len(), PerceptionComponent::Conjugation)?;
         let atom_set: BTreeSet<_> = atoms.iter().copied().collect();
         let bond_set: BTreeSet<_> = bonds.iter().copied().collect();
         if atom_set.len() != atoms.len() || bond_set.len() != bonds.len() {
-            return Err(PerceptionBuildError::DuplicateConjugationMember);
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::DuplicateConjugationMember,
+            ));
         }
         self.state.conjugation = Some(ConjugationPerception {
             model,
@@ -687,13 +691,13 @@ impl PerceptionBuilder {
     ///
     /// # Errors
     ///
-    /// [`PerceptionBuildError::ComponentCapacityExceeded`] when the groups or a
+    /// [`PerceptionErrorKind::ComponentCapacityExceeded`] when the groups or a
     /// group's members exceed ID capacity.
     pub fn with_resonance(
         mut self,
         model: ResonanceModel,
         groups: Vec<ResonanceGroup>,
-    ) -> Result<Self, PerceptionBuildError> {
+    ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(groups.len(), PerceptionComponent::Conjugation)?;
         for group in &groups {
             check_perception_component_capacity(
@@ -717,7 +721,7 @@ impl PerceptionBuilder {
         model: ValenceModel,
         validation: ValenceValidation,
         assignments: Vec<(AtomId, u8)>,
-    ) -> Result<Self, PerceptionBuildError> {
+    ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(
             assignments.len(),
             PerceptionComponent::InferredHydrogens,
@@ -725,7 +729,9 @@ impl PerceptionBuilder {
         let mut inferred_hydrogens = BTreeMap::new();
         for (atom, count) in assignments {
             if inferred_hydrogens.insert(atom, count).is_some() {
-                return Err(PerceptionBuildError::DuplicateInferredHydrogen(atom));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::DuplicateInferredHydrogen(atom),
+                ));
             }
         }
         self.state.valence = Some(ValencePerception {
@@ -747,28 +753,32 @@ impl PerceptionBuilder {
     ///
     /// # Errors
     ///
-    /// [`PerceptionBuildError::DuplicateAromaticAtom`] or
-    /// [`PerceptionBuildError::DuplicateAromaticBond`] when a member repeats, or
-    /// [`PerceptionBuildError::ComponentCapacityExceeded`] when a list exceeds
+    /// [`PerceptionErrorKind::DuplicateAromaticAtom`] or
+    /// [`PerceptionErrorKind::DuplicateAromaticBond`] when a member repeats, or
+    /// [`PerceptionErrorKind::ComponentCapacityExceeded`] when a list exceeds
     /// ID capacity.
     pub fn with_aromaticity(
         mut self,
         model: AromaticityModel,
         atoms: Vec<AtomId>,
         bonds: Vec<BondId>,
-    ) -> Result<Self, PerceptionBuildError> {
+    ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(atoms.len(), PerceptionComponent::AromaticAtoms)?;
         check_perception_component_capacity(bonds.len(), PerceptionComponent::AromaticBonds)?;
         let mut atom_set = BTreeSet::new();
         for atom in atoms {
             if !atom_set.insert(atom) {
-                return Err(PerceptionBuildError::DuplicateAromaticAtom(atom));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::DuplicateAromaticAtom(atom),
+                ));
             }
         }
         let mut bond_set = BTreeSet::new();
         for bond in bonds {
             if !bond_set.insert(bond) {
-                return Err(PerceptionBuildError::DuplicateAromaticBond(bond));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::DuplicateAromaticBond(bond),
+                ));
             }
         }
         self.state.aromaticity = Some(AromaticityPerception {
@@ -787,13 +797,13 @@ impl PerceptionBuilder {
     ///
     /// # Errors
     ///
-    /// [`PerceptionBuildError::DuplicateCipDescriptor`] when an element repeats,
-    /// or [`PerceptionBuildError::ComponentCapacityExceeded`] when the list
+    /// [`PerceptionErrorKind::DuplicateCipDescriptor`] when an element repeats,
+    /// or [`PerceptionErrorKind::ComponentCapacityExceeded`] when the list
     /// exceeds ID capacity.
     pub fn with_cip_descriptors(
         mut self,
         assignments: Vec<(StereoElementId, StereoDescriptor)>,
-    ) -> Result<Self, PerceptionBuildError> {
+    ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(
             assignments.len(),
             PerceptionComponent::CipDescriptors,
@@ -801,7 +811,9 @@ impl PerceptionBuilder {
         let mut descriptors = BTreeMap::new();
         for (element, descriptor) in assignments {
             if descriptors.insert(element, descriptor).is_some() {
-                return Err(PerceptionBuildError::DuplicateCipDescriptor(element));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::DuplicateCipDescriptor(element),
+                ));
             }
         }
         self.state.cip = Some(CipPerception {
@@ -819,7 +831,7 @@ impl PerceptionBuilder {
 
 /// Capacity-bounded components accepted by [`PerceptionBuilder`].
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionComponent {
     /// Conjugated atoms, bonds, or connected groups.
     Conjugation,
@@ -860,56 +872,9 @@ impl fmt::Display for PerceptionComponent {
     }
 }
 
-/// Errors constructing a detached perception state.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerceptionBuildError {
-    /// An atom or bond was repeated in conjugation membership.
-    DuplicateConjugationMember,
-    /// A component contains more entries than fixed-width stable IDs can address.
-    ComponentCapacityExceeded(PerceptionComponent),
-    /// One atom has more than one inferred-hydrogen assignment.
-    DuplicateInferredHydrogen(AtomId),
-    /// One aromatic atom is listed more than once.
-    DuplicateAromaticAtom(AtomId),
-    /// One aromatic bond is listed more than once.
-    DuplicateAromaticBond(BondId),
-    /// One stereo element has more than one CIP descriptor assignment.
-    DuplicateCipDescriptor(StereoElementId),
-}
-
-impl fmt::Display for PerceptionBuildError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::DuplicateConjugationMember => {
-                formatter.write_str("A conjugation member is listed twice.")
-            }
-            Self::ComponentCapacityExceeded(component) => {
-                write!(formatter, "There are too many {component}.")
-            }
-            Self::DuplicateInferredHydrogen(atom) => write!(
-                formatter,
-                "The inferred hydrogens of {atom} are assigned twice."
-            ),
-            Self::DuplicateAromaticAtom(atom) => {
-                write!(formatter, "Aromatic {atom} is listed twice.")
-            }
-            Self::DuplicateAromaticBond(bond) => {
-                write!(formatter, "Aromatic {bond} is listed twice.")
-            }
-            Self::DuplicateCipDescriptor(element) => write!(
-                formatter,
-                "The CIP descriptor of {element} is assigned twice."
-            ),
-        }
-    }
-}
-
-impl std::error::Error for PerceptionBuildError {}
-
 /// Structural reasons an installed ring is not a simple graph cycle.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MalformedRingReason {
     /// Fewer than three atoms were supplied.
     TooFewAtoms,
@@ -943,7 +908,7 @@ impl fmt::Display for MalformedRingReason {
 
 /// Why installed conjugation or resonance groups are inconsistent.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DelocalizationViolation {
     /// Resonance delocalization is installed without aromaticity.
     ResonanceWithoutAromaticity,
@@ -1024,154 +989,44 @@ impl fmt::Display for DelocalizationViolation {
     }
 }
 
-/// Errors validating a detached perception state against one molecule.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerceptionInstallError {
-    /// Conjugation or its group partition is structurally inconsistent.
-    InvalidDelocalization(DelocalizationViolation),
-    /// One component exceeds the fixed-width stable-ID capacity.
-    ComponentCapacityExceeded(PerceptionComponent),
-    /// An atom reference is not live.
-    InvalidAtomId(AtomId),
-    /// Valence assigns inferred hydrogens to an atom whose implicit count is fixed.
-    InferredHydrogensOnFixedAtom(AtomId),
-    /// A bond reference is not live.
-    InvalidBondId(BondId),
-    /// A stereo-element reference is not live.
-    InvalidStereoElementId(StereoElementId),
-    /// A descriptor uses a different stereo geometry than its represented focus.
-    IncompatibleStereoDescriptor {
-        /// The stereo element being described.
-        element: StereoElementId,
-        /// The incompatible descriptor.
-        descriptor: StereoDescriptor,
-    },
-    /// Ring atom flags do not cover the molecule's exact stable atom slots.
-    RingAtomSlotCountMismatch {
-        /// Required molecule atom-slot count.
-        expected: usize,
-        /// Supplied flag count.
-        actual: usize,
-    },
-    /// Ring bond flags do not cover the molecule's exact stable bond slots.
-    RingBondSlotCountMismatch {
-        /// Required molecule bond-slot count.
-        expected: usize,
-        /// Supplied flag count.
-        actual: usize,
-    },
-    /// An installed ring is not a coherent simple graph cycle.
-    MalformedRing {
-        /// Zero-based ring position in the detached basis.
-        ring: usize,
-        /// Structural failure.
-        reason: MalformedRingReason,
-    },
-    /// A ring atom is absent from installed membership.
-    InconsistentRingAtomMembership(AtomId),
-    /// A ring bond is absent from installed membership.
-    InconsistentRingBondMembership(BondId),
-    /// Membership marks an atom not covered by the installed basis.
-    RingAtomMissingFromBasis(AtomId),
-    /// Membership marks a bond not covered by the installed basis.
-    RingBondMissingFromBasis(BondId),
-}
-
-impl fmt::Display for PerceptionInstallError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidDelocalization(issue) => write!(formatter, "{issue}"),
-            Self::ComponentCapacityExceeded(component) => {
-                write!(formatter, "There are too many {component}.")
-            }
-            Self::InvalidAtomId(atom) => {
-                write!(formatter, "Perception names a missing {atom}.")
-            }
-            Self::InferredHydrogensOnFixedAtom(atom) => write!(
-                formatter,
-                "Perception infers hydrogens on {atom}. Its implicit hydrogen count is fixed."
-            ),
-            Self::InvalidBondId(bond) => {
-                write!(formatter, "Perception names a missing {bond}.")
-            }
-            Self::InvalidStereoElementId(element) => {
-                write!(formatter, "Perception names a missing {element}.")
-            }
-            Self::IncompatibleStereoDescriptor {
-                element,
-                descriptor,
-            } => write!(
-                formatter,
-                "The CIP descriptor {descriptor} does not apply to {element}."
-            ),
-            Self::RingAtomSlotCountMismatch { expected, actual } => write!(
-                formatter,
-                "Ring perception has {actual} atom slots. The molecule has {expected}."
-            ),
-            Self::RingBondSlotCountMismatch { expected, actual } => write!(
-                formatter,
-                "Ring perception has {actual} bond slots. The molecule has {expected}."
-            ),
-            Self::MalformedRing { ring, reason } => {
-                write!(formatter, "Installed ring {ring} is malformed: {reason}.")
-            }
-            Self::InconsistentRingAtomMembership(atom) => write!(
-                formatter,
-                "{} is in an installed ring and not marked as a ring atom.",
-                Capitalized(atom)
-            ),
-            Self::InconsistentRingBondMembership(bond) => write!(
-                formatter,
-                "{} is in an installed ring and not marked as a ring bond.",
-                Capitalized(bond)
-            ),
-            Self::RingAtomMissingFromBasis(atom) => write!(
-                formatter,
-                "{} is marked as a ring atom and is in no installed ring.",
-                Capitalized(atom)
-            ),
-            Self::RingBondMissingFromBasis(bond) => write!(
-                formatter,
-                "{} is marked as a ring bond and is in no installed ring.",
-                Capitalized(bond)
-            ),
-        }
-    }
-}
-
-impl std::error::Error for PerceptionInstallError {}
-
 fn check_perception_component_capacity(
     length: usize,
     component: PerceptionComponent,
-) -> Result<(), PerceptionBuildError> {
+) -> Result<(), PerceptionError> {
     ids_fit(length)
         .then_some(())
-        .ok_or(PerceptionBuildError::ComponentCapacityExceeded(component))
+        .ok_or(PerceptionError::install(
+            PerceptionErrorKind::ComponentCapacityExceeded(component),
+        ))
 }
 
 fn check_install_component_capacity(
     length: usize,
     component: PerceptionComponent,
-) -> Result<(), PerceptionInstallError> {
+) -> Result<(), PerceptionError> {
     ids_fit(length)
         .then_some(())
-        .ok_or(PerceptionInstallError::ComponentCapacityExceeded(component))
+        .ok_or(PerceptionError::install(
+            PerceptionErrorKind::ComponentCapacityExceeded(component),
+        ))
 }
 
 pub(super) fn validate_perception(
     molecule: &Molecule,
     state: &Perception,
-) -> Result<(), PerceptionInstallError> {
+) -> Result<(), PerceptionError> {
     validate_delocalization(molecule, state)?;
     if let Some(valence) = &state.valence {
         for (&atom, &count) in &valence.inferred_hydrogens {
             let Some(payload) = molecule.atom(atom) else {
-                return Err(PerceptionInstallError::InvalidAtomId(atom));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::InvalidAtomId(atom),
+                ));
             };
             if count != 0 && !payload.hydrogens.is_inferred() {
-                return Err(PerceptionInstallError::InferredHydrogensOnFixedAtom(atom));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::InferredHydrogensOnFixedAtom(atom),
+                ));
             }
         }
     }
@@ -1183,12 +1038,16 @@ pub(super) fn validate_perception(
     if let Some(aromaticity) = &state.aromaticity {
         for atom in aromaticity.atoms.iter().copied() {
             if molecule.atom(atom).is_none() {
-                return Err(PerceptionInstallError::InvalidAtomId(atom));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::InvalidAtomId(atom),
+                ));
             }
         }
         for bond in aromaticity.bonds.iter().copied() {
             if molecule.bond(bond).is_none() {
-                return Err(PerceptionInstallError::InvalidBondId(bond));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::InvalidBondId(bond),
+                ));
             }
         }
     }
@@ -1197,7 +1056,9 @@ pub(super) fn validate_perception(
         for (&element, &descriptor) in &cip.cip_descriptors {
             let represented = molecule
                 .stereo_element(element)
-                .ok_or(PerceptionInstallError::InvalidStereoElementId(element))?;
+                .ok_or(PerceptionError::install(
+                    PerceptionErrorKind::InvalidStereoElementId(element),
+                ))?;
             let compatible = matches!(
                 (&represented.kind, descriptor),
                 (
@@ -1221,21 +1082,21 @@ pub(super) fn validate_perception(
                 )
             );
             if !compatible {
-                return Err(PerceptionInstallError::IncompatibleStereoDescriptor {
-                    element,
-                    descriptor,
-                });
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::IncompatibleStereoDescriptor {
+                        element,
+                        descriptor,
+                    },
+                ));
             }
         }
     }
     Ok(())
 }
 
-fn validate_delocalization(
-    mol: &Molecule,
-    state: &Perception,
-) -> Result<(), PerceptionInstallError> {
-    let bad = PerceptionInstallError::InvalidDelocalization;
+fn validate_delocalization(mol: &Molecule, state: &Perception) -> Result<(), PerceptionError> {
+    let bad =
+        |violation| PerceptionError::install(PerceptionErrorKind::InvalidDelocalization(violation));
     if let Some(conjugation) = &state.conjugation {
         let aromaticity = state
             .aromaticity
@@ -1243,13 +1104,14 @@ fn validate_delocalization(
             .ok_or(bad(DelocalizationViolation::ConjugationWithoutAromaticity))?;
         let mut endpoints = BTreeSet::new();
         for &atom in &conjugation.atoms {
-            mol.atom(atom)
-                .ok_or(PerceptionInstallError::InvalidAtomId(atom))?;
+            mol.atom(atom).ok_or(PerceptionError::install(
+                PerceptionErrorKind::InvalidAtomId(atom),
+            ))?;
         }
         for &id in &conjugation.bonds {
-            let bond = mol
-                .bond(id)
-                .ok_or(PerceptionInstallError::InvalidBondId(id))?;
+            let bond = mol.bond(id).ok_or(PerceptionError::install(
+                PerceptionErrorKind::InvalidBondId(id),
+            ))?;
             endpoints.extend([bond.a(), bond.b()]);
         }
         if endpoints != conjugation.atoms {
@@ -1276,9 +1138,9 @@ fn validate_delocalization(
         }
         let mut group_ends = BTreeSet::new();
         for &id in &group.bonds {
-            let bond = mol
-                .bond(id)
-                .ok_or(PerceptionInstallError::InvalidBondId(id))?;
+            let bond = mol.bond(id).ok_or(PerceptionError::install(
+                PerceptionErrorKind::InvalidBondId(id),
+            ))?;
             if !bonds.insert(id) {
                 return Err(bad(DelocalizationViolation::RepeatedGroupBond {
                     group: index,
@@ -1324,35 +1186,40 @@ fn validate_delocalization(
     Ok(())
 }
 
-fn validate_ring_state(
-    molecule: &Molecule,
-    state: &RingPerception,
-) -> Result<(), PerceptionInstallError> {
+fn validate_ring_state(molecule: &Molecule, state: &RingPerception) -> Result<(), PerceptionError> {
     let membership = &state.membership;
     let atom_slots = membership.atom_flags().len();
     let bond_slots = membership.bond_flags().len();
     check_install_component_capacity(atom_slots, PerceptionComponent::RingAtomSlots)?;
     check_install_component_capacity(bond_slots, PerceptionComponent::RingBondSlots)?;
     if atom_slots != molecule.atom_slot_count() {
-        return Err(PerceptionInstallError::RingAtomSlotCountMismatch {
-            expected: molecule.atom_slot_count(),
-            actual: atom_slots,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::RingAtomSlotCountMismatch {
+                expected: molecule.atom_slot_count(),
+                actual: atom_slots,
+            },
+        ));
     }
     if bond_slots != molecule.bond_slot_count() {
-        return Err(PerceptionInstallError::RingBondSlotCountMismatch {
-            expected: molecule.bond_slot_count(),
-            actual: bond_slots,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::RingBondSlotCountMismatch {
+                expected: molecule.bond_slot_count(),
+                actual: bond_slots,
+            },
+        ));
     }
     for (raw, in_ring) in (0..=u32::MAX).zip(membership.atom_flags()) {
         if *in_ring && molecule.atom(AtomId::new(raw)).is_none() {
-            return Err(PerceptionInstallError::InvalidAtomId(AtomId::new(raw)));
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::InvalidAtomId(AtomId::new(raw)),
+            ));
         }
     }
     for (raw, in_ring) in (0..=u32::MAX).zip(membership.bond_flags()) {
         if *in_ring && molecule.bond(BondId::new(raw)).is_none() {
-            return Err(PerceptionInstallError::InvalidBondId(BondId::new(raw)));
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::InvalidBondId(BondId::new(raw)),
+            ));
         }
     }
 
@@ -1368,25 +1235,33 @@ fn validate_ring_state(
         validate_installed_ring(molecule, ring_index, ring)?;
         for atom in ring.atoms.iter().copied() {
             if !membership.atom_in_ring(atom) {
-                return Err(PerceptionInstallError::InconsistentRingAtomMembership(atom));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::InconsistentRingAtomMembership(atom),
+                ));
             }
             covered_atoms.insert(atom);
         }
         for bond in ring.bonds.iter().copied() {
             if !membership.bond_in_ring(bond) {
-                return Err(PerceptionInstallError::InconsistentRingBondMembership(bond));
+                return Err(PerceptionError::install(
+                    PerceptionErrorKind::InconsistentRingBondMembership(bond),
+                ));
             }
             covered_bonds.insert(bond);
         }
     }
     for atom in membership.ring_atom_ids() {
         if !covered_atoms.contains(&atom) {
-            return Err(PerceptionInstallError::RingAtomMissingFromBasis(atom));
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::RingAtomMissingFromBasis(atom),
+            ));
         }
     }
     for bond in membership.ring_bond_ids() {
         if !covered_bonds.contains(&bond) {
-            return Err(PerceptionInstallError::RingBondMissingFromBasis(bond));
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::RingBondMissingFromBasis(bond),
+            ));
         }
     }
     Ok(())
@@ -1396,54 +1271,68 @@ fn validate_installed_ring(
     molecule: &Molecule,
     ring_index: usize,
     ring: &Ring,
-) -> Result<(), PerceptionInstallError> {
+) -> Result<(), PerceptionError> {
     check_install_component_capacity(ring.atoms.len(), PerceptionComponent::RingAtoms)?;
     check_install_component_capacity(ring.bonds.len(), PerceptionComponent::RingBonds)?;
     if ring.atoms.len() < 3 {
-        return Err(PerceptionInstallError::MalformedRing {
-            ring: ring_index,
-            reason: MalformedRingReason::TooFewAtoms,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::MalformedRing {
+                ring: ring_index,
+                reason: MalformedRingReason::TooFewAtoms,
+            },
+        ));
     }
     if ring.atoms.len() != ring.bonds.len() {
-        return Err(PerceptionInstallError::MalformedRing {
-            ring: ring_index,
-            reason: MalformedRingReason::AtomBondCountMismatch,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::MalformedRing {
+                ring: ring_index,
+                reason: MalformedRingReason::AtomBondCountMismatch,
+            },
+        ));
     }
     let atom_set = ring.atoms.iter().copied().collect::<BTreeSet<_>>();
     if atom_set.len() != ring.atoms.len() {
-        return Err(PerceptionInstallError::MalformedRing {
-            ring: ring_index,
-            reason: MalformedRingReason::DuplicateAtom,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::MalformedRing {
+                ring: ring_index,
+                reason: MalformedRingReason::DuplicateAtom,
+            },
+        ));
     }
     let bond_set = ring.bonds.iter().copied().collect::<BTreeSet<_>>();
     if bond_set.len() != ring.bonds.len() {
-        return Err(PerceptionInstallError::MalformedRing {
-            ring: ring_index,
-            reason: MalformedRingReason::DuplicateBond,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::MalformedRing {
+                ring: ring_index,
+                reason: MalformedRingReason::DuplicateBond,
+            },
+        ));
     }
 
     let mut degrees = BTreeMap::<AtomId, usize>::new();
     let mut adjacency = BTreeMap::<AtomId, Vec<AtomId>>::new();
     for atom in atom_set.iter().copied() {
         if molecule.atom(atom).is_none() {
-            return Err(PerceptionInstallError::InvalidAtomId(atom));
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::InvalidAtomId(atom),
+            ));
         }
         degrees.insert(atom, 0);
         adjacency.insert(atom, Vec::new());
     }
     for bond_id in bond_set {
         let Some(bond) = molecule.bond(bond_id) else {
-            return Err(PerceptionInstallError::InvalidBondId(bond_id));
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::InvalidBondId(bond_id),
+            ));
         };
         if !atom_set.contains(&bond.a) || !atom_set.contains(&bond.b) {
-            return Err(PerceptionInstallError::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::BondEndpointOutsideRing,
-            });
+            return Err(PerceptionError::install(
+                PerceptionErrorKind::MalformedRing {
+                    ring: ring_index,
+                    reason: MalformedRingReason::BondEndpointOutsideRing,
+                },
+            ));
         }
         *degrees
             .get_mut(&bond.a)
@@ -1461,10 +1350,12 @@ fn validate_installed_ring(
             .push(bond.a);
     }
     if degrees.values().any(|degree| *degree != 2) {
-        return Err(PerceptionInstallError::MalformedRing {
-            ring: ring_index,
-            reason: MalformedRingReason::NotSimpleCycle,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::MalformedRing {
+                ring: ring_index,
+                reason: MalformedRingReason::NotSimpleCycle,
+            },
+        ));
     }
     let start = ring.atoms[0];
     let mut seen = BTreeSet::from([start]);
@@ -1477,10 +1368,12 @@ fn validate_installed_ring(
         }
     }
     if seen.len() != atom_set.len() {
-        return Err(PerceptionInstallError::MalformedRing {
-            ring: ring_index,
-            reason: MalformedRingReason::Disconnected,
-        });
+        return Err(PerceptionError::install(
+            PerceptionErrorKind::MalformedRing {
+                ring: ring_index,
+                reason: MalformedRingReason::Disconnected,
+            },
+        ));
     }
     Ok(())
 }

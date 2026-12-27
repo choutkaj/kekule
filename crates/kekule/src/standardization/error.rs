@@ -1,7 +1,7 @@
 use std::fmt;
 
-use crate::algorithms::PerceptionError;
 use crate::molecule::MoleculePublicationError;
+use crate::molecule::PerceptionError;
 use crate::substructure::SubstructureMatchError;
 
 /// The molecules of a record could not be standardized.

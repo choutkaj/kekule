@@ -1,8 +1,9 @@
 //! The one error of stereo perception, CIP ranking and assignment, and
 //! coordinate stereo.
+use crate::molecule::PerceptionError;
 use std::fmt;
 
-use crate::algorithms::{CipAssignmentFailure, PerceptionError};
+use crate::algorithms::CipAssignmentFailure;
 use crate::failure::{LengthMismatch, LimitExceeded, Resource};
 use crate::molecule::{MoleculeError, StereoValidationError, UnknownHydrogenCount};
 

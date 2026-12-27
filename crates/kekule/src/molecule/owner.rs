@@ -96,7 +96,7 @@ impl Molecule {
     ///
     /// The detached state is checked against the graph and its stereo before
     /// mutation. Failure leaves the previous state exactly unchanged.
-    pub fn install_perception(&mut self, state: Perception) -> Result<(), PerceptionInstallError> {
+    pub fn install_perception(&mut self, state: Perception) -> Result<(), PerceptionError> {
         validate_perception(self, &state)?;
         self.perception = state;
         Ok(())

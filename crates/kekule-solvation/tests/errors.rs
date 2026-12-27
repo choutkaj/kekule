@@ -4,7 +4,8 @@ use std::error::Error;
 
 use kekule::diagnostics::ErrorChain;
 use kekule::molecule::{AtomId, Element};
-use kekule::perception::{aromaticity::AromaticityError, PerceptionError, PreparationError};
+use kekule::perception::conjugation::{perceive_conjugation, ConjugationModel};
+use kekule::perception::PreparationError;
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
 use kekule_solvation::{AlpbError, AlpbParameters, AlpbParametersError, GbsaError};
 
@@ -34,9 +35,9 @@ fn preparation_messages_name_what_failed() {
         assert_eq!(error.to_string(), expected);
         assert!(error.source().is_none());
     }
-    let cause = PreparationError::Perception(PerceptionError::Aromaticity(
-        AromaticityError::IncompatibleRingBasis,
-    ));
+    let mut benzene = kekule::smiles::to_molecules("c1ccccc1").unwrap().remove(0);
+    let unperceived = perceive_conjugation(&mut benzene, ConjugationModel::RdkitLike).unwrap_err();
+    let cause = PreparationError::Perception(unperceived);
     let error = AlpbError::Preparation {
         definition,
         source: Box::new(cause.clone()),

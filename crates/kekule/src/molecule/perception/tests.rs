@@ -5,8 +5,7 @@ use crate::molecule::{
     Molecule, Perception, RingBasisModel, StereoGroup, StereoGroupKind,
 };
 use crate::perception::{
-    aromaticity as aromaticity_api, rings as rings_api,
-    rings::{RingPerceptionError, RingPerceptionOptions},
+    aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
 };
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
@@ -527,9 +526,10 @@ fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
         .perceive()
         .expect_err("default ring cycle-size limit must fail");
 
+    assert_eq!(error.step(), perception_api::PerceptionStep::Rings);
     assert!(matches!(
-        error,
-        perception_api::PerceptionError::Rings(RingPerceptionError::LimitExceeded(limit))
+        error.kind(),
+        perception_api::PerceptionErrorKind::LimitExceeded(limit)
             if limit == LimitExceeded::new(Resource::RingSize, 4_096, ATOM_COUNT)
     ));
     assert_eq!(molecule, original);
@@ -653,7 +653,7 @@ fn perceive_rolls_back_failure_without_rewriting_canonical_representation() {
         .perceive()
         .expect_err("default perception should reject pentavalent carbon");
 
-    assert!(matches!(error, perception_api::PerceptionError::Valence(_)));
+    assert_eq!(error.step(), perception_api::PerceptionStep::Valence);
     assert_eq!(molecule, before);
 }
 

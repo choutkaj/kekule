@@ -926,6 +926,31 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureError::TopologyBuild` (boxed), and the wrapping variants
   `StructureError::Geometry`, `StructureEditError::{Geometry, Structure}` and
   `StructureBuildError::Structure` are gone. Messages are unchanged.
+- **Breaking:** perception fails with one error, `perception::PerceptionError`.
+  It replaces the aggregate `PerceptionError` enum, `ValenceError`,
+  `RingPerceptionError`, `AromaticityError`, `ConjugationError`,
+  `HybridizationError`, `ResonancePerceptionError`, `ResonanceError`,
+  `topology::TopologyPerceptionError`, `PerceptionBuildError` and
+  `PerceptionInstallError`. `step()` returns a `PerceptionStep` (valence,
+  rings, aromaticity, conjugation, resonance, hybridization, resonance
+  structures, install) and `kind()` a `PerceptionErrorKind`, both
+  `#[non_exhaustive]`; the kind carries a single atom, bond or limit, and
+  `violations()` and `uncovered_bonds()` return the lists that
+  `ValenceError::violations` and `RingPerceptionError::IncompleteRingCoverage`
+  held. Perception of a topology, structure or structure set names the failing
+  definition with `definition()` instead of the public `definition` and
+  `source` fields, and `is_cancelled()` tells a cancelled run. A missing
+  prerequisite is `PerceptionErrorKind::Missing(step)`. Messages keep their
+  facts and put the step, and the definition, in the first sentence: `Cannot
+  perceive valence in molecule definition 3. Atom 4 has valence 5, more than
+  the allowed 3.` replaces three chained sentences, and no message has more
+  than two sentences. Since resonance contributor errors
+  carry a `MoleculeError`, `PerceptionError`, `PreparationError`,
+  `GasteigerError`, `EeqGraphError`, and the solvation crate's `AlpbError` and
+  `GbsaError` are no longer `Eq`. `GasteigerError::Hybridization` holds a
+  `PerceptionError`. The `CoordinateStereoValenceUnsupported` findings of
+  component and molfile interpretation hold `violations` instead of a
+  `ValenceError`.
 - **Breaking:** `native::write` returns `(Vec<u8>, WriteReport)` and
   `native::write_to` returns `WriteReport`, as every other writer does. The
   report is always empty.

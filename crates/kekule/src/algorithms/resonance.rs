@@ -3,14 +3,12 @@
 //!
 //! The enumeration search follows RDKit 2026.03.3 (Paolo Tosco, 2015), distributed under
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
-use crate::failure::{Cancellation, Cancelled, Countable, IndexOutOfRange, LimitExceeded};
+use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
 use crate::molecule::{
-    AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeError,
-    MoleculePublicationError, ResonanceGroup, ResonanceModel, ResonancePerception,
-    UnknownHydrogenCount,
+    AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, PerceptionError, PerceptionErrorKind,
+    PerceptionStep, ResonanceGroup, ResonanceModel, ResonancePerception,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 mod delocalization;
 mod kekule;
@@ -132,109 +130,6 @@ impl Default for ResonanceOptions {
     }
 }
 
-/// Why resonance perception failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ResonancePerceptionError {
-    /// Aromaticity is not installed.
-    MissingAromaticity,
-    /// The implicit hydrogen count of an atom the search reads is unknown.
-    UnknownHydrogenCount(UnknownHydrogenCount),
-    /// The path search exceeded its work bound, which grows with the graph.
-    LimitExceeded(LimitExceeded),
-    /// The caller's [`Cancellation`] stopped the path search. Only
-    /// cancellable perception, such as
-    /// [`Molecule::perceive_with`](crate::molecule::Molecule::perceive_with),
-    /// reports it, as [`PerceptionError::Cancelled`](crate::perception::PerceptionError::Cancelled);
-    /// [`perceive_resonance`] never does.
-    Cancelled(Cancelled),
-}
-impl fmt::Display for ResonancePerceptionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingAromaticity => {
-                f.write_str("Aromaticity is not perceived. Perceive it before resonance.")
-            }
-            Self::UnknownHydrogenCount(error) => error.fmt(f),
-            Self::LimitExceeded(limit) => {
-                write!(f, "Resonance perception exceeded its {}.", limit.describe())
-            }
-            Self::Cancelled(_) => f.write_str("Resonance perception stopped."),
-        }
-    }
-}
-impl std::error::Error for ResonancePerceptionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Cancelled(cancelled) => Some(cancelled),
-            _ => None,
-        }
-    }
-}
-
-/// Why resonance enumeration failed.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum ResonanceError {
-    /// Conjugation is not installed.
-    MissingConjugation,
-    /// An atom's implicit hydrogen count is unknown.
-    UnknownHydrogenCount(UnknownHydrogenCount),
-    /// A resonance group contains a bond the search does not support.
-    UnsupportedBond(BondId),
-    /// The search reached an impossible electron count.
-    InvalidElectronCount,
-    /// [`ResonanceOptions::max_structures`] is one; RDKit-compatible
-    /// enumeration needs zero or at least two.
-    InvalidStructureLimit,
-    /// The enumeration exceeded [`ResonanceOptions::max_total_work`].
-    LimitExceeded(LimitExceeded),
-    /// No contributor has this index.
-    ContributorOutOfRange(IndexOutOfRange),
-    /// Editing the contributor molecule failed; see the source.
-    Molecule(MoleculeError),
-    /// Publishing the contributor molecule failed; see the source.
-    Publication(MoleculePublicationError),
-}
-impl fmt::Display for ResonanceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingConjugation => {
-                f.write_str("Conjugation is not perceived. Perceive it before resonance.")
-            }
-            Self::UnknownHydrogenCount(error) => error.fmt(f),
-            Self::UnsupportedBond(b) => {
-                write!(f, "Resonance enumeration does not support {b}.")
-            }
-            Self::InvalidElectronCount => {
-                f.write_str("Resonance enumeration reached an impossible electron count.")
-            }
-            Self::InvalidStructureLimit => {
-                f.write_str("The resonance structure limit is 1. Use 0 or at least 2.")
-            }
-            Self::LimitExceeded(limit) => {
-                write!(
-                    f,
-                    "Resonance enumeration exceeded its {}.",
-                    limit.describe()
-                )
-            }
-            Self::ContributorOutOfRange(error) => error.fmt(f),
-            Self::Molecule(_) => f.write_str("Cannot edit the resonance contributor."),
-            Self::Publication(_) => f.write_str("Cannot publish the resonance contributor."),
-        }
-    }
-}
-impl std::error::Error for ResonanceError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Molecule(error) => Some(error),
-            Self::Publication(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
 /// Installs resonance delocalization: which bonds resonance delocalizes, in
 /// connected groups.
 ///
@@ -251,11 +146,11 @@ impl std::error::Error for ResonanceError {
 ///
 /// # Errors
 ///
-/// - [`ResonancePerceptionError::MissingAromaticity`] when aromaticity is not
-///   installed.
-/// - [`ResonancePerceptionError::UnknownHydrogenCount`] for the first atom the
+/// A [`PerceptionError`] of step [`Resonance`](PerceptionStep::Resonance):
+/// - [`PerceptionErrorKind::Missing`] when aromaticity is not installed.
+/// - [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom the
 ///   search reads whose implicit hydrogen count is unknown.
-/// - [`ResonancePerceptionError::LimitExceeded`] when the path search exceeds
+/// - [`PerceptionErrorKind::LimitExceeded`] when the path search exceeds
 ///   its work bound.
 ///
 /// ```
@@ -273,7 +168,7 @@ impl std::error::Error for ResonanceError {
 pub fn perceive_resonance(
     mol: &mut Molecule,
     model: ResonanceModel,
-) -> Result<(), ResonancePerceptionError> {
+) -> Result<(), PerceptionError> {
     perceive_resonance_cancellable(mol, model, None)
 }
 
@@ -282,7 +177,7 @@ pub(crate) fn perceive_resonance_cancellable(
     mol: &mut Molecule,
     model: ResonanceModel,
     cancellation: Option<&Cancellation>,
-) -> Result<(), ResonancePerceptionError> {
+) -> Result<(), PerceptionError> {
     let groups = match model {
         ResonanceModel::ChargeMoves => delocalization::delocalized_groups(mol, cancellation)?,
     };
@@ -290,11 +185,14 @@ pub(crate) fn perceive_resonance_cancellable(
     Ok(())
 }
 
-fn conjugated_groups(mol: &Molecule) -> Result<Vec<ResonanceGroup>, ResonanceError> {
+fn conjugated_groups(mol: &Molecule) -> Result<Vec<ResonanceGroup>, PerceptionError> {
     let state = mol
         .perception()
         .conjugation()
-        .ok_or(ResonanceError::MissingConjugation)?;
+        .ok_or(PerceptionError::missing(
+            PerceptionStep::ResonanceStructures,
+            PerceptionStep::Conjugation,
+        ))?;
     let mut remaining: BTreeSet<_> = state.bonds().collect();
     let mut groups = Vec::new();
     while let Some(&root) = remaining.first() {
@@ -379,42 +277,51 @@ impl ResonanceStructures<'_> {
     ///
     /// # Errors
     ///
-    /// [`ResonanceError::ContributorOutOfRange`] for an index beyond
-    /// [`Self::contributors`], [`ResonanceError::InvalidElectronCount`] when
-    /// an implicit hydrogen count does not fit a fixed count, and
-    /// [`ResonanceError::Molecule`] or [`ResonanceError::Publication`] when
-    /// editing or publishing the contributor fails.
-    pub fn to_molecule(&self, index: usize) -> Result<Molecule, ResonanceError> {
-        let contributor =
-            self.contributors
-                .get(index)
-                .ok_or(ResonanceError::ContributorOutOfRange(IndexOutOfRange::new(
-                    Countable::ResonanceContributor,
-                    index,
-                    self.contributors.len(),
-                )))?;
+    /// A [`PerceptionError`] of step
+    /// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):
+    /// [`PerceptionErrorKind::ContributorOutOfRange`] for an index beyond
+    /// [`Self::contributors`], [`PerceptionErrorKind::InvalidElectronCount`]
+    /// when an implicit hydrogen count does not fit a fixed count, and
+    /// [`PerceptionErrorKind::ContributorEdit`] or
+    /// [`PerceptionErrorKind::ContributorPublication`] when editing or
+    /// publishing the contributor fails.
+    pub fn to_molecule(&self, index: usize) -> Result<Molecule, PerceptionError> {
+        let contributor = self.contributors.get(index).ok_or(PerceptionError::new(
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::ContributorOutOfRange(IndexOutOfRange::new(
+                Countable::ResonanceContributor,
+                index,
+                self.contributors.len(),
+            )),
+        ))?;
         let mut editor = self.source.to_editor();
         for (id, _) in self.source.atoms() {
             let h =
                 self.source
                     .implicit_hydrogens(id)
-                    .ok_or(ResonanceError::UnknownHydrogenCount(
-                        UnknownHydrogenCount::new(id),
+                    .ok_or(PerceptionError::unknown_hydrogens(
+                        PerceptionStep::ResonanceStructures,
+                        id,
                     ))?;
             let mut atom = editor
                 .require_atom_mut(id)
-                .map_err(ResonanceError::Molecule)?;
+                .map_err(PerceptionError::contributor_edit)?;
             atom.formal_charge = contributor.charges[&id];
-            atom.hydrogens = ImplicitHydrogens::Fixed(
-                u8::try_from(h).map_err(|_| ResonanceError::InvalidElectronCount)?,
-            );
+            atom.hydrogens = ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
+                PerceptionError::new(
+                    PerceptionStep::ResonanceStructures,
+                    PerceptionErrorKind::InvalidElectronCount,
+                )
+            })?);
         }
         for (&id, &order) in &contributor.orders {
             editor
                 .set_bond_order(id, order)
-                .map_err(ResonanceError::Molecule)?;
+                .map_err(PerceptionError::contributor_edit)?;
         }
-        editor.finish().map_err(ResonanceError::Publication)
+        editor
+            .finish()
+            .map_err(PerceptionError::contributor_publication)
     }
 }
 
@@ -429,15 +336,17 @@ impl ResonanceStructures<'_> {
 ///
 /// # Errors
 ///
-/// - [`ResonanceError::MissingConjugation`] when conjugation is not installed.
-/// - [`ResonanceError::InvalidStructureLimit`] when the structure limit is one
-///   and the molecule has a conjugated group.
-/// - [`ResonanceError::UnknownHydrogenCount`] for the first atom whose implicit
-///   hydrogen count is unknown.
-/// - [`ResonanceError::LimitExceeded`] when the search exceeds
+/// A [`PerceptionError`] of step
+/// [`ResonanceStructures`](PerceptionStep::ResonanceStructures):
+/// - [`PerceptionErrorKind::Missing`] when conjugation is not installed.
+/// - [`PerceptionErrorKind::InvalidStructureLimit`] when the structure limit
+///   is one and the molecule has a conjugated group.
+/// - [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
+///   implicit hydrogen count is unknown.
+/// - [`PerceptionErrorKind::LimitExceeded`] when the search exceeds
 ///   [`ResonanceOptions::max_total_work`].
-/// - [`ResonanceError::UnsupportedBond`] or
-///   [`ResonanceError::InvalidElectronCount`] when a group holds a bond or
+/// - [`PerceptionErrorKind::UnsupportedBond`] or
+///   [`PerceptionErrorKind::InvalidElectronCount`] when a group holds a bond or
 ///   electron count the search cannot represent.
 ///
 /// ```
@@ -453,17 +362,21 @@ impl ResonanceStructures<'_> {
 pub fn enumerate_resonance(
     mol: &Molecule,
     mut options: ResonanceOptions,
-) -> Result<ResonanceStructures<'_>, ResonanceError> {
+) -> Result<ResonanceStructures<'_>, PerceptionError> {
     options.flags = options.flags.effective();
     options.max_structures = options.max_structures.min(ResonanceOptions::MAX_STRUCTURES);
     let groups = conjugated_groups(mol)?;
     if options.max_structures == 1 && !groups.is_empty() {
-        return Err(ResonanceError::InvalidStructureLimit);
+        return Err(PerceptionError::new(
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::InvalidStructureLimit,
+        ));
     }
     for id in mol.atom_ids() {
         if mol.implicit_hydrogens(id).is_none() {
-            return Err(ResonanceError::UnknownHydrogenCount(
-                UnknownHydrogenCount::new(id),
+            return Err(PerceptionError::unknown_hydrogens(
+                PerceptionStep::ResonanceStructures,
+                id,
             ));
         }
     }

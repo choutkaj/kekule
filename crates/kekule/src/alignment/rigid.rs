@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
 use crate::structure::{SetRequirement, StructureError, StructureSetReadError, StructureView};
-use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex, TopologyPerceptionError};
+use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::{
@@ -523,7 +523,7 @@ pub enum AlignmentError {
     /// [`Resource::SearchStates`]: crate::diagnostics::Resource::SearchStates
     SymmetryLimitExceeded(LimitExceeded),
     /// Perceiving the inferred hydrogen counts a symmetry search needs failed.
-    Perception(TopologyPerceptionError),
+    Perception(crate::perception::PerceptionError),
     /// An atom's hydrogen count is unknown even after perception, so the
     /// symmetry search cannot compare it.
     UnknownHydrogenCount {

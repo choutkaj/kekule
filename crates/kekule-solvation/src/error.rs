@@ -168,7 +168,7 @@ impl std::error::Error for AlpbError {
 }
 
 /// A [`GbsaPotential`](crate::GbsaPotential) that cannot be prepared.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum GbsaError {
     /// A molecule definition cannot be prepared: atoms have implicit

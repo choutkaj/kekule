@@ -6,7 +6,7 @@ use super::error::TautomerError;
 use super::frame::{Frame, State};
 use crate::algorithms::{
     perceive_aromaticity_in_place, perceive_valence, stereo_is_stale, AddHydrogensOptions,
-    PerceptionError, ValenceOptions,
+    ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
@@ -137,15 +137,14 @@ pub(super) fn canonical_key(
     let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
     let perceive_hydrogens = |projected: &mut Molecule| {
         perceive_valence(projected, ValenceModel::RdkitLike, permissive)
-            .map_err(|error| TautomerError::Perception(Box::new(PerceptionError::Valence(error))))
+            .map_err(|error| TautomerError::Perception(Box::new(error)))
     };
     // Valence comes first: installing it drops aromaticity.
     perceive_hydrogens(&mut projected)?;
     // The default model, so that the text is what `smiles::write` gives for
     // the published tautomer.
-    perceive_aromaticity_in_place(&mut projected, AromaticityModel::RdkitLike).map_err(
-        |error| TautomerError::Perception(Box::new(PerceptionError::Aromaticity(error))),
-    )?;
+    perceive_aromaticity_in_place(&mut projected, AromaticityModel::RdkitLike)
+        .map_err(|error| TautomerError::Perception(Box::new(error)))?;
     let mut ends = Vec::new();
     if keeps_stereo || marked {
         let aromatic = projected

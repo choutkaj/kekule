@@ -4,9 +4,7 @@ use crate::math::{PeriodicCell, Point3};
 use crate::molecule::Molecule;
 use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
-use crate::topology::{
-    AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex, TopologyPerceptionError,
-};
+use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
 use crate::units::Quantity;
 
 use super::builder::StructureBuilder;
@@ -182,7 +180,7 @@ impl Structure {
     /// assert!(structure.topology().instances().all(|m| m.molecule().perception().rings().is_some()));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn perceive(&mut self) -> Result<(), TopologyPerceptionError> {
+    pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
         self.topology = Arc::new(self.topology.perceived()?);
         Ok(())
     }
@@ -191,14 +189,14 @@ impl Structure {
     /// [`Topology::perceived_with`].
     ///
     /// ```
-    /// use kekule::{diagnostics::Cancellation, parallel::Run, perception::PerceptionError};
+    /// use kekule::{diagnostics::Cancellation, parallel::Run};
     /// use kekule::{smiles, structure::{Structure, Positions}};
     ///
     /// let topology = smiles::to_topology("c1ccccc1")?;
     /// let mut structure = Structure::new(topology, Positions::zeros(6))?;
     /// let cancelled = Cancellation::new(|| true);
     /// let error = structure.perceive_with(Run::new().with_cancellation(&cancelled)).unwrap_err();
-    /// assert!(matches!(error.source, PerceptionError::Cancelled(_)));
+    /// assert!(error.is_cancelled());
     /// assert!(structure.topology().instances().all(|m| m.molecule().perception().rings().is_none()));
     /// let never = Cancellation::new(|| false);
     /// structure.perceive_with(Run::new().with_cancellation(&never))?;
@@ -209,7 +207,10 @@ impl Structure {
     /// # Errors
     ///
     /// As [`Topology::perceived_with`].
-    pub fn perceive_with(&mut self, run: Run<'_>) -> Result<(), TopologyPerceptionError> {
+    pub fn perceive_with(
+        &mut self,
+        run: Run<'_>,
+    ) -> Result<(), crate::perception::PerceptionError> {
         self.topology = Arc::new(self.topology.perceived_with(run)?);
         Ok(())
     }

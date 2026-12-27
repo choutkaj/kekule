@@ -12,10 +12,9 @@ use std::error::Error;
 use kekule::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, Molecule};
 use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::conjugation::ConjugationModel;
-use kekule::perception::hybridization::{
-    atom_hybridizations, Hybridization, HybridizationError, HybridizationModel,
-};
+use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
 use kekule::perception::PerceptionBuilder;
+use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 
 use Hybridization::{Sp, Sp2, Sp3, Sp3d, Sp3d2, Unspecified, S};
@@ -217,16 +216,16 @@ fn a_dative_bond_without_exactly_one_metal_fails() {
     for (text, message) in [
         (
             "NB",
-            "The dative bond 0 between atom 0 and atom 1 does not join exactly one metal.",
+            "Cannot assign hybridization. The dative bond 0 between atom 0 and atom 1 does not join exactly one metal.",
         ),
         (
             "C[Fe][Fe]",
-            "The dative bond 1 between atom 1 and atom 2 does not join exactly one metal.",
+            "Cannot assign hybridization. The dative bond 1 between atom 1 and atom 2 does not join exactly one metal.",
         ),
     ] {
         let molecule = with_bonds(text, BondOrder::Dative, |a, b| a.is_metal() == b.is_metal());
         let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
-        let HybridizationError::UndirectedDativeBond { bond, atoms } = error else {
+        let PerceptionErrorKind::UndirectedDativeBond { bond, atoms } = error.kind() else {
             panic!("{error:?}");
         };
         let (a, b) = molecule.bond(bond).unwrap().endpoints();
@@ -266,10 +265,14 @@ fn radicals_are_read_as_represented() {
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let molecule = smiles::to_molecules("CC").unwrap().remove(0);
     let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
-    assert_eq!(error, HybridizationError::MissingConjugation);
+    assert_eq!(error.step(), PerceptionStep::Hybridization);
+    assert_eq!(
+        error.kind(),
+        PerceptionErrorKind::Missing(PerceptionStep::Conjugation)
+    );
     assert_eq!(
         error.to_string(),
-        "Conjugation is not perceived. Perceive it before hybridization."
+        "Cannot assign hybridization without conjugation. Perceive conjugation first."
     );
     assert!(error.source().is_none());
 
@@ -283,11 +286,15 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
         .build();
     molecule.install_perception(perception).unwrap();
     let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
-    let HybridizationError::UnknownHydrogenCount(unknown) = &error else {
+    let PerceptionErrorKind::UnknownHydrogenCount(unknown) = error.kind() else {
         panic!("{error:?}");
     };
     assert_eq!(unknown.atom(), AtomId::new(1));
-    assert_eq!(error.to_string(), unknown.to_string());
+    assert_eq!(
+        error.to_string(),
+        "Cannot assign hybridization because the hydrogen count of atom 1 is unknown. \
+         Perceive valence first, with permissive validation if strict validation fails."
+    );
 
     // Fixed counts need no valence perception.
     let mut molecule = smiles::to_molecules("[CH3][CH3]").unwrap().remove(0);

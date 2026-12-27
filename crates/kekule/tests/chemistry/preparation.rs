@@ -1,9 +1,9 @@
 //! The shared preparation of private copies for atom typing and charging.
 
-use std::error::Error;
-
 use kekule::molecule::{BondOrder, RepeatedSeparation};
-use kekule::perception::{prepare, PerceptionError, PreparationError, PreparationPolicy};
+use kekule::perception::{
+    prepare, PerceptionErrorKind, PerceptionStep, PreparationError, PreparationPolicy,
+};
 use kekule::smiles;
 
 fn molecule(text: &str) -> kekule::molecule::Molecule {
@@ -88,12 +88,16 @@ fn by_default_a_nitrogen_is_charge_separated_once() {
 fn without_separation_strict_perception_rejects_pentavalent_nitrogen() {
     let policy = PreparationPolicy::default().with_pnictogen_separation(None);
     let error = prepare(&molecule("[H]C([H])([H])N(=O)=O"), policy).unwrap_err();
-    assert!(matches!(
-        error,
-        PreparationError::Perception(PerceptionError::Valence(_))
-    ));
-    assert_eq!(error.to_string(), "Cannot perceive valence.");
-    assert!(error.source().is_some());
+    let PreparationError::Perception(cause) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(cause.step(), PerceptionStep::Valence);
+    assert_eq!(cause.kind(), PerceptionErrorKind::InvalidValence);
+    assert_eq!(cause.violations().len(), 1);
+    assert_eq!(
+        error.to_string(),
+        "Cannot perceive valence. Atom 4 has valence 5, more than the allowed 3."
+    );
 }
 
 #[test]

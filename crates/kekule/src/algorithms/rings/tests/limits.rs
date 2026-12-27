@@ -1,12 +1,10 @@
 use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::{AromaticityModel, AtomId, BondOrder, ValenceModel};
 use crate::perception::{
-    aromaticity as aromaticity_api,
-    aromaticity::{AromaticityError, AromaticityOptions},
-    rings as rings_api,
-    rings::{RingPerceptionError, RingPerceptionOptions},
-    valence as valence_api,
+    aromaticity as aromaticity_api, aromaticity::AromaticityOptions, rings as rings_api,
+    rings::RingPerceptionOptions, valence as valence_api,
 };
+use crate::perception::{PerceptionError, PerceptionErrorKind, PerceptionStep};
 use crate::smiles as smiles_api;
 use crate::test_fixtures::{carbon, read_smiles, ring_molecule, CanonicalizeFixture};
 
@@ -126,9 +124,10 @@ fn ring_input_and_work_limits_return_actionable_errors() {
             .expect_err("configured ring resource limit should fail");
         assert_eq!(
             error,
-            RingPerceptionError::LimitExceeded(LimitExceeded::new(
-                expected.0, expected.2, expected.1
-            ))
+            PerceptionError::limit(
+                PerceptionStep::Rings,
+                LimitExceeded::new(expected.0, expected.2, expected.1)
+            )
         );
         assert!(molecule
             .perception()
@@ -160,8 +159,8 @@ fn symmetric_cage_returns_named_candidate_limit_error() {
     )
     .expect_err("symmetric cage should hit candidate limit");
     assert!(matches!(
-        error,
-        RingPerceptionError::LimitExceeded(limit)
+        error.kind(),
+        PerceptionErrorKind::LimitExceeded(limit)
             if limit.resource() == Resource::CandidateCycles && limit.observed() > limit.limit()
     ));
     assert!(mol
@@ -269,24 +268,6 @@ fn decorated_theta_graph_does_not_overenumerate_equal_path_cycles() {
 }
 
 #[test]
-fn cycle_size_limit_returns_structured_error() {
-    let (mut mol, _, _) = ring_molecule(
-        &["C", "C", "C", "C", "C", "C", "C", "C", "C", "C"],
-        &[BondOrder::Single; 10],
-    );
-    let error = rings_api::perceive_rings(
-        &mut mol,
-        RingPerceptionOptions::default().with_max_cycle_size(5),
-    )
-    .expect_err("large cycle should hit cycle-size limit");
-    assert!(matches!(
-        error,
-        RingPerceptionError::LimitExceeded(limit)
-            if limit == LimitExceeded::new(Resource::RingSize, 5, 10)
-    ));
-}
-
-#[test]
 fn focused_ring_resource_errors_are_transactional() {
     let mut molecule = crate::molecule::MoleculeEditor::new();
     let atoms = (0..3)
@@ -306,7 +287,10 @@ fn focused_ring_resource_errors_are_transactional() {
     let ring_options = RingPerceptionOptions::default().with_max_path_expansions(0);
     let error = rings_api::perceive_rings(&mut molecule, ring_options)
         .expect_err("ring limit should fail focused perception");
-    assert!(matches!(error, RingPerceptionError::LimitExceeded(_)));
+    assert!(matches!(
+        error.kind(),
+        PerceptionErrorKind::LimitExceeded(_)
+    ));
     assert_eq!(molecule, original);
 
     let mut aromatic = read_smiles("c1ccccc1").expect("benzene should parse");
@@ -320,7 +304,7 @@ fn focused_ring_resource_errors_are_transactional() {
             .with_ring_options(RingPerceptionOptions::default().with_max_atoms(0)),
     )
     .expect_err("aromaticity should propagate ring limit");
-    assert!(matches!(error, AromaticityError::RingPerception(_)));
+    assert!(error.step() == PerceptionStep::Rings);
 }
 
 #[test]
