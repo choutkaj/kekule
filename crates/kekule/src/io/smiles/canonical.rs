@@ -306,7 +306,7 @@ fn write_canonical_smiles_component(
     atom_style: CanonicalAtomStyle,
     stereo: &SmilesStereoWriteContext,
 ) -> Result<Emission, FormatError> {
-    let rings = crate::algorithms::compute_ring_membership(mol);
+    let rings = crate::algorithms::compute_ring_membership(mol.graph());
     let plan = plan_canonical_smiles_component(mol, root, ranking, atom_style, &rings)?;
     write_smiles_component(
         mol,

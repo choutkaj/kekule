@@ -1024,7 +1024,7 @@ fn holds_charge(graph: &MoleculeEditor, atom_id: AtomId, charge: i8) -> bool {
     graph.atom(atom_id).is_some_and(|atom| {
         let mut charged = atom.clone();
         charged.formal_charge = charge;
-        rdkit_valence_violation(graph, atom_id, &charged).is_none()
+        rdkit_valence_violation(graph.graph(), atom_id, &charged).is_none()
     })
 }
 
@@ -1619,10 +1619,11 @@ impl<'r> Resolver<'r, '_> {
                 .graph
                 .require_atom(site.atom)
                 .map_err(interpret_error)?;
-            let charges = match implied_charges(self.graph, site.atom, atom, may_charge) {
+            let charges = match implied_charges(self.graph.graph(), site.atom, atom, may_charge) {
                 None => continue,
                 Some(ImpliedCharges::Onium) if unstated_orders.is_some() => {
-                    let hydrogens = onium_hydrogens(self.graph, site.atom, atom).unwrap_or(0);
+                    let hydrogens =
+                        onium_hydrogens(self.graph.graph(), site.atom, atom).unwrap_or(0);
                     uncharged.push((site.name.clone(), hydrogens));
                     continue;
                 }
@@ -1649,7 +1650,7 @@ impl<'r> Resolver<'r, '_> {
                 if site.stated_charge.is_none()
                     && !block.is_some_and(|atoms| atoms.contains_key(&site.name))
                     && from_dictionary(site.atom).is_none()
-                    && is_acid_hydroxyl(self.graph, site.atom)
+                    && is_acid_hydroxyl(self.graph.graph(), site.atom)
                     && holds_charge(self.graph, site.atom, -1)
                 {
                     self.graph
@@ -1674,7 +1675,7 @@ impl<'r> Resolver<'r, '_> {
                 .graph
                 .require_atom(site.atom)
                 .map_err(interpret_error)?;
-            if is_metal_donor(self.graph, site.atom, atom) {
+            if is_metal_donor(self.graph.graph(), site.atom, atom) {
                 self.graph
                     .require_atom_mut(site.atom)
                     .map_err(interpret_error)?
@@ -1687,7 +1688,7 @@ impl<'r> Resolver<'r, '_> {
                 .graph
                 .require_atom(site.atom)
                 .map_err(interpret_error)?;
-            if let Some(valence) = incomplete_metal_valence(self.graph, site.atom, atom) {
+            if let Some(valence) = incomplete_metal_valence(self.graph.graph(), site.atom, atom) {
                 incomplete = true;
                 self.issues.push(raw::Finding::MetalValenceIncomplete {
                     residue: id.clone(),

@@ -33,9 +33,9 @@ pub(super) fn stated_inferred_hydrogens(
     atom_id: AtomId,
     atom: &Atom,
 ) -> Option<u8> {
-    onium_hydrogens(molecule, atom_id, atom).or_else(|| {
-        let hydrogens = rdkit_inferred_hydrogen_count(molecule, atom_id, atom);
-        (hydrogens != rdkit_reader_hydrogens(molecule, atom_id, atom)).then_some(hydrogens)
+    onium_hydrogens(molecule.graph(), atom_id, atom).or_else(|| {
+        let hydrogens = rdkit_inferred_hydrogen_count(molecule.graph(), atom_id, atom);
+        (hydrogens != rdkit_reader_hydrogens(molecule.graph(), atom_id, atom)).then_some(hydrogens)
     })
 }
 
@@ -286,7 +286,7 @@ fn check_dative_acceptors(
         let hydrogens = match acceptor.atom.hydrogens {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
-                rdkit_inferred_hydrogen_count(acceptor.molecule, acceptor.id, acceptor.atom)
+                rdkit_inferred_hydrogen_count(acceptor.molecule.graph(), acceptor.id, acceptor.atom)
             }
         };
         if hydrogens > 0 {
@@ -442,7 +442,9 @@ fn project_stereo_groups(
                 };
                 let atom = candidates
                     .into_iter()
-                    .find(|atom| molfile_stereo_group_members_at_atom(molecule, *atom) == [*member])
+                    .find(|atom| {
+                        molfile_stereo_group_members_at_atom(molecule.graph(), *atom) == [*member]
+                    })
                     .ok_or_else(|| {
                         MOLFILE_WRITE
                             .unsupported("A stereo group member has no atom of its own to list.")

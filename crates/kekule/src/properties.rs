@@ -460,7 +460,9 @@ impl PropertyColumn {
 }
 
 /// Row addressing shared by [`PropertyTableMut`] and the draft tables beside
-/// it. The items are nominally public so the sealed [`TableRow`] can name them.
+/// it. [`RowKey`](rows::RowKey) is the sealing supertrait of [`TableRow`]. Its
+/// items are `pub` only so that it can be a supertrait: no public path reaches
+/// them, so callers can neither name nor implement them.
 pub(crate) mod rows {
     use super::{PropertyError, TableRow};
 
@@ -473,6 +475,10 @@ pub(crate) mod rows {
         fn slot(self, rows: LiveRows<'_>) -> Result<usize, <Self as TableRow>::Error>
         where
             Self: TableRow;
+
+        /// The row of an identifier in its owner's table; `None` for an
+        /// editing handle, whose row depends on its draft.
+        fn row(self) -> Option<usize>;
     }
 
     /// The row-liveness policy of a table: every row of a published owner,
@@ -544,6 +550,8 @@ pub(crate) use rows::{HandleSlots, LiveRows, RowLiveness};
 
 /// The row key of a [`PropertyTableMut`]: a [`PropertyRow`] identifier, or an
 /// editing handle of a topology or structure draft (`EditAtomId`, ...).
+///
+/// The trait is sealed: Kekule's identifiers and editing handles implement it.
 pub trait TableRow: rows::RowKey {
     /// What a write or a read of one row fails with: [`PropertyError`] for
     /// identifiers, the editor's error for editing handles.
@@ -553,10 +561,14 @@ pub trait TableRow: rows::RowKey {
 /// Typed row address of one property table.
 ///
 /// Each table is indexed by the identifier of the domain it annotates, so a
-/// molecule atom table cannot be read with a topology index by accident.
-pub trait PropertyRow: TableRow<Error = PropertyError> + rows::RowKey<Storage = Self> {
-    /// Zero-based row in the owning table.
-    fn row(self) -> usize;
+/// molecule atom table cannot be read with a topology index by accident. The
+/// trait is sealed: Kekule's identifiers implement it, and their own `index`
+/// is the row.
+pub trait PropertyRow: TableRow<Error = PropertyError> + rows::RowKey<Storage = Self> {}
+
+/// The row of a [`PropertyRow`] identifier.
+pub(crate) fn property_row<R: PropertyRow>(row: R) -> usize {
+    rows::RowKey::row(row).expect("a property row identifier has a row")
 }
 
 /// Makes identifiers with an `index` address the rows of property tables. The
@@ -572,15 +584,15 @@ macro_rules! property_rows {
             ) -> Result<usize, $crate::properties::PropertyError> {
                 Ok(self.index())
             }
+
+            fn row(self) -> Option<usize> {
+                Some(self.index())
+            }
         }
         impl $crate::properties::TableRow for $row {
             type Error = $crate::properties::PropertyError;
         }
-        impl $crate::properties::PropertyRow for $row {
-            fn row(self) -> usize {
-                self.index()
-            }
-        }
+        impl $crate::properties::PropertyRow for $row {}
     )*};
 }
 pub(crate) use property_rows;
@@ -695,7 +707,7 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// [`PropertyError::InvalidIndex`] when `row` is outside the table.
     pub fn row_has_data(&self, row: R) -> Result<bool, PropertyError> {
-        self.raw.row_has_data(row.row())
+        self.raw.row_has_data(property_row(row))
     }
 
     /// Reads a cell, copying string storage. See [`Self::value_ref`] to borrow.
@@ -704,7 +716,7 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// As [`Self::value_ref`].
     pub fn value(&self, key: &PropertyKey, row: R) -> Result<Option<PropertyValue>, PropertyError> {
-        self.raw.value(key, row.row())
+        self.raw.value(key, property_row(row))
     }
 
     /// Borrows one cell without allocating.
@@ -720,7 +732,7 @@ impl<R: PropertyRow> PropertyTable<R> {
         key: &PropertyKey,
         row: R,
     ) -> Result<Option<PropertyValueRef<'_>>, PropertyError> {
-        self.raw.value_ref(key, row.row())
+        self.raw.value_ref(key, property_row(row))
     }
 }
 

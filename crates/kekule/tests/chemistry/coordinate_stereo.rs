@@ -122,7 +122,6 @@ fn asserted(
 
 fn kinds_of(editor: &MoleculeEditor) -> Vec<StereoElementKind> {
     let mut kinds = editor
-        .graph()
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
         .collect::<Vec<_>>();
@@ -132,7 +131,6 @@ fn kinds_of(editor: &MoleculeEditor) -> Vec<StereoElementKind> {
 
 fn groups_of(editor: &MoleculeEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
     editor
-        .graph()
         .stereo_groups()
         .map(|(_, group)| {
             let mut centers = group
@@ -180,7 +178,7 @@ fn a_relative_group_the_coordinates_show_as_another_diastereomer_is_reported_and
     // unasserted.
     let stored = [flipped(&truth[0]), truth[1].clone()];
     let (mut editor, ids) = asserted(&stored, 2, StereoGroupKind::And);
-    let group = editor.graph().stereo_groups().next().unwrap().0;
+    let group = editor.stereo_groups().next().unwrap().0;
 
     let statement = state_coordinate_stereo(&mut editor, &positions, Default::default()).unwrap();
 

@@ -1,7 +1,7 @@
 //! Connected molecular graphs and their represented and perceived chemistry.
 //!
 //! [`Molecule`] is the foundational chemical object: one published, non-empty,
-//! connected, geometry-independent molecular entity. Its [`Graph`] stores
+//! connected, geometry-independent molecular entity. Its graph stores
 //! authoritative represented chemistry: [`Atom`]s (element, isotope, formal
 //! charge, [`AtomRadical`], [`ImplicitHydrogens`], atom map) and [`Bond`]s
 //! with a localized [`BondOrder`], addressed by molecule-local [`AtomId`] and
@@ -11,7 +11,7 @@
 //! [`Molecule::perceive`].
 //!
 //! A published molecule's structure never changes in place. Construction and
-//! structural mutation happen on a [`MoleculeEditor`], whose [`DraftGraph`] may
+//! structural mutation happen on a [`MoleculeEditor`], whose draft may
 //! be empty, disconnected, or hold deleted slots; publication checks the
 //! non-empty, connected invariant transactionally and renumbers IDs densely.
 //! [`AtomMut`] and [`BondMut`] are the editor's checked mutable views, and
@@ -54,6 +54,7 @@ pub(crate) mod ids;
 mod owner;
 pub(crate) mod perception;
 mod properties;
+mod reads;
 pub(crate) mod stereo;
 pub(crate) mod valence_model;
 
@@ -67,8 +68,7 @@ pub use element::{Element, ElementError};
 pub use element_reference::VanDerWaalsRadiusSource;
 pub(crate) use error::UnknownHydrogenCount;
 pub use error::{MoleculeError, MoleculePublicationError};
-pub use graph::{Dense, DraftGraph, Graph, SlotLiveness, Sparse};
-pub(crate) use graph::{SlotCompaction, Slots};
+pub(crate) use graph::{DraftGraph, Graph, SlotCompaction, SlotLiveness, Slots};
 pub use ids::{AtomId, BondId};
 pub(crate) use ids::{StereoElementId, StereoGroupId};
 pub use owner::Molecule;

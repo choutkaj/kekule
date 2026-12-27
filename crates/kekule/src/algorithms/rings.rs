@@ -446,7 +446,7 @@ pub(crate) fn perceive_rings_cancellable(
     cancellation: Option<&Cancellation>,
 ) -> Result<(), RingPerceptionError> {
     if options.scope == RingPerceptionScope::Membership {
-        let membership = compute_ring_membership(mol);
+        let membership = compute_ring_membership(mol.graph());
         mol.install_ring_membership(membership);
         return Ok(());
     }
@@ -456,7 +456,7 @@ pub(crate) fn perceive_rings_cancellable(
         mol.bond_slot_count(),
         cancellation.cloned(),
     )?;
-    let membership = compute_ring_membership(mol);
+    let membership = compute_ring_membership(mol.graph());
     let (mut rings, mut extras) = figueras_sssr_candidates(mol, &membership, &mut tracker)?;
     if !uncovered_ring_bonds(mol, &membership, &rings).is_empty() {
         // RDKit can exceptionally omit a cyclic bond even after reaching its
@@ -495,7 +495,7 @@ struct ActiveRingGraph {
 
 impl ActiveRingGraph {
     fn new(mol: &Molecule) -> Self {
-        Self::with_ring_bonds(mol, &compute_ring_membership(mol))
+        Self::with_ring_bonds(mol, &compute_ring_membership(mol.graph()))
     }
 
     fn with_ring_bonds(mol: &Molecule, membership: &RingMembership) -> Self {

@@ -547,7 +547,7 @@ fn prepare(
             outer: i32::from(rdkit_outer_electrons(atom)),
             z: usize::from(atom.element.atomic_number()),
             degree: i32::try_from(degree).map_err(|_| ResonanceError::InvalidElectronCount)?,
-            valence: i32::try_from(explicit_valence(mol, id) + h)
+            valence: i32::try_from(explicit_valence(mol.graph(), id) + h)
                 .map_err(|_| ResonanceError::InvalidElectronCount)?,
             charge: i32::from(atom.formal_charge),
             aromatic: mol

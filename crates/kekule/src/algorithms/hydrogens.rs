@@ -476,7 +476,7 @@ pub(crate) fn remove_hydrogens_keeping(
             });
             continue;
         }
-        match removable_hydrogen(molecule, molecule.properties(), hydrogen, atom)? {
+        match removable_hydrogen(molecule.graph(), molecule.properties(), hydrogen, atom)? {
             Ok((parent, bond)) => candidates.push((hydrogen, parent, bond)),
             Err(reason) => report.retained.push(RetainedHydrogen { hydrogen, reason }),
         }
@@ -489,7 +489,7 @@ pub(crate) fn remove_hydrogens_keeping(
     let mut removable = BTreeSet::new();
     for (hydrogen, parent, _) in &candidates {
         let stereo_is_collapsible = stereo_hydrogen_is_collapsible(
-            molecule,
+            molecule.graph(),
             molecule.perception(),
             *hydrogen,
             *parent,
@@ -526,7 +526,7 @@ pub(crate) fn remove_hydrogens_keeping(
         expected_totals.insert(*parent, implicit + hydrogens.len());
     }
 
-    let mut fixed_count_parents = stereo_hydrogen_parents(molecule, &removable);
+    let mut fixed_count_parents = stereo_hydrogen_parents(molecule.graph(), &removable);
     fixed_count_parents.extend(by_parent.keys().copied().filter(|parent| {
         molecule.atom(*parent).is_some_and(|atom| {
             atom.element.symbol() == "N"
@@ -538,7 +538,7 @@ pub(crate) fn remove_hydrogens_keeping(
                     == Some(true)
         })
     }));
-    let stereo_bindings = stereo_hydrogen_bindings(molecule, &removable);
+    let stereo_bindings = stereo_hydrogen_bindings(molecule.graph(), &removable);
     let mut editor = molecule.to_editor();
     for (parent, hydrogens) in &by_parent {
         for hydrogen in hydrogens {
@@ -999,7 +999,8 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
         let atom = editor.require_atom(*parent)?;
         let keeps_inference = atom.hydrogens.is_inferred()
             && !fixed_count_parents.contains(parent)
-            && usize::from(rdkit_inferred_hydrogen_count(editor, *parent, atom)) == *expected;
+            && usize::from(rdkit_inferred_hydrogen_count(editor.graph(), *parent, atom))
+                == *expected;
         let hydrogens = if keeps_inference {
             ImplicitHydrogens::Inferred
         } else {

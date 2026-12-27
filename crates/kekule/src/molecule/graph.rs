@@ -11,10 +11,10 @@ use super::{
 use sealed::Value;
 
 mod sealed {
-    pub trait Sealed {}
+    pub(crate) trait Sealed {}
 
     /// What one graph slot stores.
-    pub trait Value: Clone + PartialEq + std::fmt::Debug {}
+    pub(crate) trait Value: Clone + PartialEq + std::fmt::Debug {}
 
     impl<T: Clone + PartialEq + std::fmt::Debug> Value for T {}
 }
@@ -27,21 +27,19 @@ mod sealed {
 /// slots of deleted atoms, bonds, and stereo so draft IDs stay stable until
 /// publication renumbers them. Reads skip deleted slots under either policy.
 /// The trait is sealed.
-pub trait SlotLiveness: sealed::Sealed + 'static {
-    #[doc(hidden)]
+pub(crate) trait SlotLiveness: sealed::Sealed + 'static {
     type Slot<T: Value>: Value;
-    #[doc(hidden)]
     fn value<T: Value>(slot: &Self::Slot<T>) -> Option<&T>;
 }
 
 /// Every slot is live: the graph of a published [`Molecule`](super::Molecule).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dense {}
+pub(crate) enum Dense {}
 
 /// Deleted slots remain until publication: the graph of a
 /// [`MoleculeEditor`](super::MoleculeEditor) draft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sparse {}
+pub(crate) enum Sparse {}
 
 impl sealed::Sealed for Dense {}
 impl sealed::Sealed for Sparse {}
@@ -252,7 +250,7 @@ impl<T: Value, L: SlotLiveness> ExactSizeIterator for LiveSlots<'_, T, L> {}
 /// deleted slots publication removes by renumbering every identifier space
 /// densely (see [`SlotLiveness`]). Both answer the same reads. Counts are
 /// constant time and iteration is exact-size, in ascending ID order.
-pub struct Graph<L: SlotLiveness = Dense> {
+pub(crate) struct Graph<L: SlotLiveness = Dense> {
     pub(crate) atoms: Slots<Atom, L>,
     pub(crate) bonds: Slots<Bond, L>,
     pub(crate) adjacency: Vec<Vec<BondId>>,
@@ -262,7 +260,7 @@ pub struct Graph<L: SlotLiveness = Dense> {
 
 /// The graph of a [`MoleculeEditor`](super::MoleculeEditor) draft, which may
 /// hold deleted slots and be empty or disconnected.
-pub type DraftGraph = Graph<Sparse>;
+pub(crate) type DraftGraph = Graph<Sparse>;
 
 impl<L: SlotLiveness> Clone for Graph<L> {
     fn clone(&self) -> Self {
@@ -314,12 +312,12 @@ impl<L: SlotLiveness> PartialEq for Graph<L> {
 
 impl<L: SlotLiveness> Graph<L> {
     /// Number of atoms.
-    pub fn atom_count(&self) -> usize {
+    pub(crate) fn atom_count(&self) -> usize {
         self.atoms.len()
     }
 
     /// Number of bonds.
-    pub fn bond_count(&self) -> usize {
+    pub(crate) fn bond_count(&self) -> usize {
         self.bonds.len()
     }
 
@@ -335,19 +333,19 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// The sum of the asserted formal charges; it needs no perception.
-    pub fn formal_charge(&self) -> i64 {
+    pub(crate) fn formal_charge(&self) -> i64 {
         self.atoms()
             .map(|(_, atom)| i64::from(atom.formal_charge))
             .sum()
     }
 
     /// One atom, or `None` when `id` names no atom of this graph.
-    pub fn atom(&self, id: AtomId) -> Option<&Atom> {
+    pub(crate) fn atom(&self, id: AtomId) -> Option<&Atom> {
         self.atoms.get(id.index())
     }
 
     /// Atoms with their IDs.
-    pub fn atoms(
+    pub(crate) fn atoms(
         &self,
     ) -> impl ExactSizeIterator<Item = (AtomId, &Atom)> + DoubleEndedIterator + '_ {
         self.atoms
@@ -356,17 +354,19 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// Atom IDs.
-    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = AtomId> + DoubleEndedIterator + '_ {
+    pub(crate) fn atom_ids(
+        &self,
+    ) -> impl ExactSizeIterator<Item = AtomId> + DoubleEndedIterator + '_ {
         self.atoms().map(|(id, _)| id)
     }
 
     /// One bond, or `None` when `id` names no bond of this graph.
-    pub fn bond(&self, id: BondId) -> Option<&Bond> {
+    pub(crate) fn bond(&self, id: BondId) -> Option<&Bond> {
         self.bonds.get(id.index())
     }
 
     /// Bonds with their IDs.
-    pub fn bonds(
+    pub(crate) fn bonds(
         &self,
     ) -> impl ExactSizeIterator<Item = (BondId, &Bond)> + DoubleEndedIterator + '_ {
         self.bonds
@@ -375,13 +375,18 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// Bond IDs.
-    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
+    pub(crate) fn bond_ids(
+        &self,
+    ) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
         self.bonds().map(|(id, _)| id)
     }
 
     /// Neighbours of one atom in adjacency order, or `None` when `id` names no
     /// atom of this graph.
-    pub fn neighbors(&self, id: AtomId) -> Option<impl ExactSizeIterator<Item = AtomId> + '_> {
+    pub(crate) fn neighbors(
+        &self,
+        id: AtomId,
+    ) -> Option<impl ExactSizeIterator<Item = AtomId> + '_> {
         Some(
             self.incident_bonds(id)?
                 .map(move |(_, bond)| bond.other_atom(id)),
@@ -390,7 +395,7 @@ impl<L: SlotLiveness> Graph<L> {
 
     /// Bonds incident to one atom in adjacency order, or `None` when `id`
     /// names no atom of this graph.
-    pub fn incident_bonds(
+    pub(crate) fn incident_bonds(
         &self,
         id: AtomId,
     ) -> Option<impl ExactSizeIterator<Item = (BondId, &Bond)> + '_> {
@@ -405,7 +410,7 @@ impl<L: SlotLiveness> Graph<L> {
 
     /// The bond joining two atoms, or `None` when they are not bonded or
     /// either names no atom of this graph.
-    pub fn bond_between(&self, a: AtomId, b: AtomId) -> Option<BondId> {
+    pub(crate) fn bond_between(&self, a: AtomId, b: AtomId) -> Option<BondId> {
         self.atom(b)?;
         self.incident_bonds(a)?
             .find(|(_, bond)| bond.connects(a, b))
@@ -413,12 +418,12 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// One stereo element, or `None` when `id` names no element of this graph.
-    pub fn stereo_element(&self, id: StereoElementId) -> Option<&StereoElement> {
+    pub(crate) fn stereo_element(&self, id: StereoElementId) -> Option<&StereoElement> {
         self.stereo_elements.get(id.index())
     }
 
     /// Represented stereo elements with their IDs.
-    pub fn stereo_elements(
+    pub(crate) fn stereo_elements(
         &self,
     ) -> impl ExactSizeIterator<Item = (StereoElementId, &StereoElement)> + DoubleEndedIterator + '_
     {
@@ -428,19 +433,19 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// Represented stereo element IDs.
-    pub fn stereo_element_ids(
+    pub(crate) fn stereo_element_ids(
         &self,
     ) -> impl ExactSizeIterator<Item = StereoElementId> + DoubleEndedIterator + '_ {
         self.stereo_elements().map(|(id, _)| id)
     }
 
     /// One stereo group, or `None` when `id` names no group of this graph.
-    pub fn stereo_group(&self, id: StereoGroupId) -> Option<&StereoGroup> {
+    pub(crate) fn stereo_group(&self, id: StereoGroupId) -> Option<&StereoGroup> {
         self.stereo_groups.get(id.index())
     }
 
     /// Enhanced stereo groups with their IDs.
-    pub fn stereo_groups(
+    pub(crate) fn stereo_groups(
         &self,
     ) -> impl ExactSizeIterator<Item = (StereoGroupId, &StereoGroup)> + DoubleEndedIterator + '_
     {

@@ -110,7 +110,7 @@ pub(super) fn delocalized_groups<'a>(
     }
     let rings = match mol.perception().rings() {
         Some(rings) => Cow::Borrowed(rings.membership()),
-        None => Cow::Owned(compute_ring_membership(mol)),
+        None => Cow::Owned(compute_ring_membership(mol.graph())),
     };
     let slots = mol.graph.atom_slot_count() + mol.graph.bond_slot_count();
     let limit = MIN_WORK.max(slots.saturating_mul(WORK_PER_SLOT));
@@ -155,7 +155,7 @@ impl Search<'_> {
         let state = AtomState {
             number: atom.element.atomic_number(),
             charge: atom.formal_charge,
-            valence: explicit_valence(self.mol, id) + hydrogens,
+            valence: explicit_valence(self.mol.graph(), id) + hydrogens,
             radical: atom.radical.is_some(),
         };
         self.atoms[index] = Some(state);

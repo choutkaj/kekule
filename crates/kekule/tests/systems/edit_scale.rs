@@ -828,7 +828,7 @@ fn split_fragments_equal_hand_built_molecules() {
             .set_value(tag.clone(), atom, Some(PropertyValue::Int(index as i64)))
             .unwrap();
     }
-    let centers = editor.graph().stereo_element_ids().collect::<Vec<_>>();
+    let centers = editor.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(centers.len(), 2);
     editor
         .add_stereo_group(StereoGroup {

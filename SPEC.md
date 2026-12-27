@@ -15,7 +15,7 @@ cross-module rule.
 
 | Owner | Authoritative responsibility | Must not own |
 | --- | --- | --- |
-| `Molecule` | One nonempty connected `Graph`, derived `Perception`, `MoleculeProperties` | Coordinates, hierarchy, system classification |
+| `Molecule` | One nonempty connected graph, derived `Perception`, `MoleculeProperties` | Coordinates, hierarchy, system classification |
 | `Topology` | Reusable definitions and their complete molecule instances, qualified identities, dense atom and bond order, one `Hierarchy`, classification, `TopologyProperties`, layout identity | Geometry or bonds between separate instances |
 | `Hierarchy` | Chains, residues, and atom sites over live instance atoms, with source labels and author identifiers | Atoms, bonds, or molecule boundaries |
 | `Geometry` | The one owned coordinate payload, shared and copied on write: one arrangement of a topology's atoms in dense atom order, with positions, optional cell, occupancies, B factors, velocities, forces, and `GeometryProperties` | A topology; a place in an order; a weight; owner values while a set in memory holds it |
@@ -81,11 +81,13 @@ See the [crate overview](crates/kekule/src/lib.rs),
 
 ## Represented and derived chemistry
 
-`Graph` is authoritative atom, bond, connectivity, and represented stereo state.
-Local `AtomId` and `BondId` identify entities within one molecule. A published
-graph is dense in every ID space and never changes structure in place. Only a
-`MoleculeEditor` edits structure, on a `DraftGraph`: the same graph whose
-deleted entities leave empty slots. Publication renumbers survivors in draft
+A molecule's graph is authoritative atom, bond, connectivity, and represented
+stereo state. Its storage is private: `Molecule` and `MoleculeEditor` answer the
+same graph reads (`atoms`, `bonds`, `neighbors`, `bond_between`, stereo) as
+their own methods. Local `AtomId` and `BondId` identify entities within one
+molecule. A published graph is dense in every ID space and never changes
+structure in place. Only a `MoleculeEditor` edits structure, on a draft of the
+same graph whose deleted entities leave empty slots. Publication renumbers survivors in draft
 order and reports the correspondence; a draft without deletions keeps its IDs.
 Whole-molecule transformations, such as hydrogen addition and removal, edit a
 draft and republish. Atom
@@ -101,7 +103,7 @@ cumulenes, and atropisomeric axes on a single bond, each with a specified or
 unknown configuration. A cumulene with an odd number of double bonds is
 cis/trans, stored on its middle bond with the chain's ends as focus atoms;
 an allene or longer even cumulene is an axis, stored at its middle atom.
-`Graph::cumulated_chain` is the one reading of such a chain, for Kekule and
+`Molecule::cumulated_chain` is the one reading of such a chain, for Kekule and
 its callers: the ordered atoms and bonds, the ends, and the middle atom or
 bond. A chain that closes into a ring has no ends, so there is none.
 The [stereo support](docs/stereo-support.md) contract lists what each format
@@ -1354,7 +1356,9 @@ Every operation has exactly one home.
   only where it reproduces a reference program's precision, as DSSP's
   single-precision geometry does.
 - **Reads** live once on their owner and are reached through `Deref` or a
-  view, never through forwarding wrappers.
+  view, never through forwarding wrappers. Storage types are never a `Deref`
+  target: `Molecule` and `MoleculeEditor` share one set of graph reads,
+  implemented once, as their own methods.
 - **Mutation** stays on editors, `*_mut` guards, and semantic owner APIs. A
   guard over a value that must stay bound to its topology, such as a set's
   geometry, has no `DerefMut`; whole values are replaced through the owner.

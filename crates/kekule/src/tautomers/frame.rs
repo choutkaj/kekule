@@ -283,7 +283,7 @@ impl Frame {
         atoms.iter().any(|&atom| {
             let id = AtomId::new(atom as u32);
             let site = projected.atom(id).expect("live atom");
-            rdkit_valence_violation(&projected, id, site).is_some()
+            rdkit_valence_violation(projected.graph(), id, site).is_some()
         })
     }
 

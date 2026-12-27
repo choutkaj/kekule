@@ -458,7 +458,7 @@ impl<'a> Publisher<'a> {
                 let valence = explicit_valence(editor.graph(), id);
                 let changed = input.hydrogens[atom] != state.hydrogens[atom]
                     || input.charges[atom] != charge
-                    || explicit_valence(self.input, id) != valence;
+                    || explicit_valence(self.input.graph(), id) != valence;
                 if changed {
                     // A count the input declares no longer applies.
                     let current = editor.graph().atom(id).expect("an input atom").clone();

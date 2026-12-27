@@ -884,6 +884,13 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** the molecular graph storage is private.
+  `molecule::{Graph, DraftGraph, SlotLiveness, Dense, Sparse}` are no longer
+  public, `Molecule` and `MoleculeEditor` lose their `Deref` to them, and
+  `graph()` is crate-private. Both owners answer the same reads as their own
+  methods (`atom_count`, `atoms`, `bond`, `neighbors`, `bond_between`,
+  `stereo_elements`, `stereo_groups`, `cumulated_chain`, ...). The property
+  row traits are sealed: `PropertyRow::row` is gone; use the ID's `index()`.
 - **Breaking:** `StructureSet` has no storage type parameter. A set keeps its
   geometries in memory or reads them from an indexed trajectory file behind a
   private storage, so `structure::{GeometryStorage, InMemory}` are gone and no

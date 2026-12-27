@@ -82,7 +82,8 @@ impl<'a> TargetData<'a> {
                             hydrogens: nongraph_hydrogens
                                 + molecule.explicit_hydrogens(local).expect("valid atom"),
                             valence: crate::molecule::valence_model::explicit_valence(
-                                molecule, local,
+                                molecule.graph(),
+                                local,
                             ) + nongraph_hydrogens,
                             ring_count: rings.len(),
                             ring_size: rings.iter().map(|r| r.atoms.len()).min().unwrap_or(0),

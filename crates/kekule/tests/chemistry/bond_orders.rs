@@ -703,7 +703,7 @@ fn molecule_assignment_fails_without_changing_the_draft() {
         error.to_string(),
         "Bond order assignment exceeds its search limit. Raise the limit."
     );
-    assert_eq!(editor.graph(), before.graph());
+    assert_eq!(editor, before);
 
     // The same limit fails interpretation.
     let error = xyz::parse_str(&case("coronene").with_hydrogens(), Default::default())

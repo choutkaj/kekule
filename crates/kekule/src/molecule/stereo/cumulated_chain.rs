@@ -1,12 +1,12 @@
 use super::super::*;
 
 /// A maximal chain of cumulated double bonds, from
-/// [`Graph::cumulated_chain`]: double bonds joined at atoms that have two
+/// [`Molecule::cumulated_chain`]: double bonds joined at atoms that have two
 /// bonds, both double. A double bond with no cumulated neighbor is a chain
 /// of one bond.
 ///
 /// The chain is a fact of the graph. Whether stereo is stored there, or
-/// could be, is another question: [`Graph::stereo_elements`] and
+/// could be, is another question: [`Molecule::stereo_elements`] and
 /// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates)
 /// answer it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl<L: SlotLiveness> Graph<L> {
     /// assert_eq!(chain.center(), CumulatedChainCenter::Atom(atoms[2]));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn cumulated_chain(&self, bond: BondId) -> Option<CumulatedChain> {
+    pub(crate) fn cumulated_chain(&self, bond: BondId) -> Option<CumulatedChain> {
         let focus = self.bond(bond)?;
         if focus.order != BondOrder::Double {
             return None;

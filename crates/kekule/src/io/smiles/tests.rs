@@ -842,7 +842,7 @@ fn smiles_document_preserves_spans_and_dot_boundaries_before_interpretation() {
         assert_eq!(component.molecule().atom_count(), 1);
         assert_eq!(component.molecule().bond_count(), 0);
         assert_eq!(
-            component.molecule().connected_components().len(),
+            component.molecule().graph().connected_components().len(),
             1,
             "each interpreted component is connected"
         );

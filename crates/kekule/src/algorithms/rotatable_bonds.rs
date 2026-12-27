@@ -191,7 +191,7 @@ pub fn rotatable_bonds(
     {
         Some(membership) => membership,
         None => {
-            computed_membership = compute_ring_membership(molecule);
+            computed_membership = compute_ring_membership(molecule.graph());
             &computed_membership
         }
     };

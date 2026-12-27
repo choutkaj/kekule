@@ -8,9 +8,11 @@ fn dot_smiles_interprets_as_connected_molecules() {
     let interpretation = interpret_smiles_document(&document, SmilesInterpretOptions::default())
         .expect("interpret salt");
     assert_eq!(interpretation.components().len(), 2);
-    assert!(interpretation
-        .molecules()
-        .all(|molecule| molecule.connected_components().len() == 1));
+    assert!(interpretation.molecules().all(|molecule| molecule
+        .graph()
+        .connected_components()
+        .len()
+        == 1));
     assert_eq!(interpretation.components()[0].source_span(), 0..10);
     assert_eq!(interpretation.components()[1].source_span(), 11..16);
 }

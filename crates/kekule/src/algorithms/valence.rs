@@ -86,16 +86,20 @@ pub(crate) fn rdkit_valence_assignments(
     let mut assignments = BTreeMap::new();
     let mut issues = Vec::new();
     for (atom_id, atom) in mol.atoms() {
-        let implicit =
-            match rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, options.strict()) {
-                Ok(implicit) => implicit,
-                Err(issue) => {
-                    if options.strict() {
-                        issues.push(issue);
-                    }
-                    0
+        let implicit = match rdkit_atom_inferred_hydrogen_count(
+            mol.graph(),
+            atom_id,
+            atom,
+            options.strict(),
+        ) {
+            Ok(implicit) => implicit,
+            Err(issue) => {
+                if options.strict() {
+                    issues.push(issue);
                 }
-            };
+                0
+            }
+        };
         assignments.insert(atom_id, implicit);
     }
     if !issues.is_empty() {

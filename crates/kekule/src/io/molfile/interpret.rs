@@ -1031,7 +1031,7 @@ pub(crate) fn interpret_molfile_document(
         // A drawn configuration the coordinates do not specify was never
         // asserted, so nothing reports its removal. Classifying the double
         // bonds perceives the graph, which a drawing without E/Z skips.
-        let double_bonds = if crate::io::has_specified_double_bond_stereo(&editor) {
+        let double_bonds = if crate::io::has_specified_double_bond_stereo(editor.graph()) {
             molfile_coordinate_double_bonds(&editor.snapshot_keeping_ids(), &raw.geometry)?
         } else {
             None
@@ -1054,7 +1054,7 @@ pub(crate) fn interpret_molfile_document(
             )?);
         // Coordinates specify the configurations of a conformation, so only a
         // drawing's wedges and parities depend on the chiral flag.
-        let drawing = molfile_coordinates_are_flat(&molfile_points(&editor, &raw.geometry)?);
+        let drawing = molfile_coordinates_are_flat(&molfile_points(editor.graph(), &raw.geometry)?);
         let (inferred, unsupported_valence) =
             match molfile_coordinate_stereo(&editor.snapshot_keeping_ids(), &raw.geometry)? {
                 Ok(inferred) => (inferred, None),
@@ -1310,7 +1310,8 @@ fn install_v3000_atom_cfg(
         // that order, except hydrogen (explicit or omitted) is numbered last.
         // A parity at an atom without tetrahedral carriers, as at an
         // inverting or protonated amine nitrogen, marks no stereocenter.
-        let Some(carriers) = crate::io::source_tetrahedral_carriers(molecule, center) else {
+        let Some(carriers) = crate::io::source_tetrahedral_carriers(molecule.graph(), center)
+        else {
             continue;
         };
         let mut orientation = match parity {
@@ -1446,7 +1447,7 @@ fn install_molfile_stereo_groups(
                     "A V3000 stereo group lists an atom twice.",
                 ));
             }
-            let candidates = molfile_stereo_group_members_at_atom(molecule, atom);
+            let candidates = molfile_stereo_group_members_at_atom(molecule.graph(), atom);
             let [member] = candidates.as_slice() else {
                 return Err(error(
                     DiagnosticKind::Chemistry,
@@ -1505,8 +1506,11 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
         // No installed perception or unmarked coordinate inference is involved.
         if !atom.hydrogens.is_inferred()
             || molecule.incident_bonds(center).map(Iterator::count) != Some(3)
-            || crate::molecule::valence_model::rdkit_inferred_hydrogen_count(molecule, center, atom)
-                != 1
+            || crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
+                molecule.graph(),
+                center,
+                atom,
+            ) != 1
         {
             continue;
         }
@@ -1558,7 +1562,7 @@ pub(super) fn molfile_coordinate_double_bonds(
     molecule: &Molecule,
     geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Option<BTreeSet<BondId>>, FormatError> {
-    let flat = molfile_coordinates_are_flat(&molfile_points(molecule, geometry)?);
+    let flat = molfile_coordinates_are_flat(&molfile_points(molecule.graph(), geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
         Err(crate::algorithms::StereoSearchError::Perception(
@@ -1583,7 +1587,7 @@ pub(super) fn molfile_coordinate_stereo(
     molecule: &Molecule,
     geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Result<Vec<StereoElement>, ValenceError>, FormatError> {
-    let points = molfile_points(molecule, geometry)?;
+    let points = molfile_points(molecule.graph(), geometry)?;
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
     }

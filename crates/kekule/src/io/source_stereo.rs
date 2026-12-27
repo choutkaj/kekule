@@ -55,10 +55,11 @@ pub(crate) fn normalize_source_stereo(
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
-    crate::molecule::validate_represented_stereo(molecule).map_err(source_validation_error)?;
-    validate_source_stereo_marks(molecule, source_marks)?;
+    crate::molecule::validate_represented_stereo(molecule.graph())
+        .map_err(source_validation_error)?;
+    validate_source_stereo_marks(molecule.graph(), source_marks)?;
 
-    let ring_membership = compute_ring_membership(molecule);
+    let ring_membership = compute_ring_membership(molecule.graph());
     let mut warnings = Vec::new();
     let mut issues = Vec::new();
     let mut used_marks = Vec::<BondId>::new();
@@ -66,14 +67,14 @@ pub(crate) fn normalize_source_stereo(
     // A wedge from an allene's end marks the allene, not an axis to the
     // end's other substituent.
     let allene_elements = assemble_allene_wedges(
-        molecule,
+        molecule.graph(),
         geometry,
         source_marks,
         &mut warnings,
         &mut used_marks,
     );
     let axis_elements = assemble_atropisomeric_axes(
-        molecule,
+        molecule.graph(),
         geometry,
         &ring_membership,
         source_marks,
@@ -82,7 +83,7 @@ pub(crate) fn normalize_source_stereo(
         &mut several_axes,
     );
     let mut planned_elements = assemble_tetrahedral_wedges(
-        molecule,
+        molecule.graph(),
         geometry,
         source_marks,
         &mut warnings,
@@ -91,24 +92,24 @@ pub(crate) fn normalize_source_stereo(
     planned_elements.extend(allene_elements);
     planned_elements.extend(axis_elements);
     planned_elements.extend(assemble_unknown_double_bonds(
-        molecule,
+        molecule.graph(),
         source_marks,
         &mut used_marks,
     ));
     planned_elements.extend(assemble_molfile_double_bonds(
-        molecule,
+        molecule.graph(),
         geometry,
         source_marks,
         &mut used_marks,
     ));
     planned_elements.extend(assemble_directional_double_bonds(
-        molecule,
+        molecule.graph(),
         source_marks,
         &mut issues,
         &mut used_marks,
     ));
     report_unassembled_source_marks(
-        molecule,
+        molecule.graph(),
         source_marks,
         &used_marks,
         &several_axes,
@@ -132,7 +133,8 @@ pub(crate) fn normalize_source_stereo(
             }
         }
     }
-    crate::molecule::validate_represented_stereo(molecule).map_err(source_validation_error)?;
+    crate::molecule::validate_represented_stereo(molecule.graph())
+        .map_err(source_validation_error)?;
 
     Ok(NormalizationReport {
         created_stereo_elements,
@@ -293,7 +295,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
                 .is_some_and(|decoded| decoded.kind == target.kind)
     };
     if geometry.is_some() {
-        let marks = molfile_double_bond_geometry_marks(&staged, &[]);
+        let marks = molfile_double_bond_geometry_marks(staged.graph(), &[]);
         decode(&mut staged, &marks).map_err(|error| {
             MOLFILE_WRITE
                 .unsupported("The stereo cannot be read back from the written coordinates.")
@@ -304,7 +306,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
             .filter(|(_, element)| keeps(element))
         {
             if let StereoElementKind::DoubleBond(stereo) = &element.kind {
-                if !has_double_bond_stereo(molecule, stereo.bond) {
+                if !has_double_bond_stereo(molecule.graph(), stereo.bond) {
                     // Drawing a nondegenerate alkene specifies E/Z in Molfile.
                     // Preserve an unasserted input as explicitly unknown instead.
                     projected.insert(
@@ -334,7 +336,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
                 stereo.bond
             )));
         }
-        let candidates = molfile_projection_candidates(molecule, target)?;
+        let candidates = molfile_projection_candidates(molecule.graph(), target)?;
         // Prefer a mark that also reads right as a drawing; else, when the
         // projection cannot carry the configuration, one that points the
         // way its atom lies in z; else any mark the coordinates confirm.
@@ -409,7 +411,10 @@ pub(crate) fn project_molfile_stereo_bond_marks(
             kind: projection.kind,
         })
         .collect::<Vec<_>>();
-    source_marks.extend(molfile_double_bond_geometry_marks(&staged, &source_marks));
+    source_marks.extend(molfile_double_bond_geometry_marks(
+        staged.graph(),
+        &source_marks,
+    ));
     let report = decode(&mut staged, &source_marks).map_err(|error| {
         MOLFILE_WRITE
             .unsupported("The Molfile stereo marks do not reproduce the stereo.")

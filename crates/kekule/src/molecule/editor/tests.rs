@@ -74,6 +74,7 @@ fn builder_accepts_connected_graph() {
         builder
             .finish()
             .expect("connected molecule")
+            .graph()
             .connected_components()
             .len(),
         1
@@ -249,7 +250,7 @@ fn editor_can_pass_through_temporarily_disconnected_state() {
         .add_bond(a, c, BondOrder::Single)
         .expect("reconnect through another edge");
     let molecule = editor.finish().expect("connected final graph");
-    assert_eq!(molecule.connected_components().len(), 1);
+    assert_eq!(molecule.graph().connected_components().len(), 1);
 }
 
 #[test]
