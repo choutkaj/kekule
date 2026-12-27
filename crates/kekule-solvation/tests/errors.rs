@@ -2,20 +2,25 @@
 
 use std::error::Error;
 
+use kekule::charges::{assign, FormalCharges};
 use kekule::diagnostics::ErrorChain;
 use kekule::molecule::{AtomId, Element};
-use kekule::perception::conjugation::{perceive_conjugation, ConjugationModel};
 use kekule::perception::PreparationError;
 use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
-use kekule_solvation::{AlpbError, AlpbParameters, AlpbParametersError, GbsaError};
+use kekule_solvation::{AlpbParameters, GbsaPotential, SolvationError, SolvationErrorKind};
+
+/// The failure of a GBSA potential of a SMILES string's molecules.
+fn gbsa_failure(smiles: &str) -> SolvationError {
+    let topology = kekule::smiles::to_topology(smiles).unwrap();
+    GbsaPotential::new(&assign(&FormalCharges, topology).unwrap()).unwrap_err()
+}
 
 #[test]
 fn preparation_messages_name_what_failed() {
     let instance = MoleculeInstanceId::new(1);
-    let definition = MoleculeDefinitionId::new(0);
-    for (error, expected) in [
+    for (kind, expected) in [
         (
-            AlpbError::ChargeModel {
+            SolvationErrorKind::ChargeModel {
                 instance,
                 charges: "kekule.gasteiger".into(),
                 parameters: "openff-gnn-am1bcc-1.0.0".into(),
@@ -24,7 +29,7 @@ fn preparation_messages_name_what_failed() {
              are for \"openff-gnn-am1bcc-1.0.0\".",
         ),
         (
-            AlpbError::MissingParameter {
+            SolvationErrorKind::MissingParameter {
                 atom: InstanceAtomId::new(instance, AtomId::new(4)),
                 atom_type: "Si".into(),
             },
@@ -32,27 +37,28 @@ fn preparation_messages_name_what_failed() {
              \"Si\".",
         ),
     ] {
+        let error = SolvationError::from(kind);
         assert_eq!(error.to_string(), expected);
         assert!(error.source().is_none());
     }
-    let mut benzene = kekule::smiles::to_molecules("c1ccccc1").unwrap().remove(0);
-    let unperceived = perceive_conjugation(&mut benzene, ConjugationModel::RdkitLike).unwrap_err();
-    let cause = PreparationError::Perception(unperceived);
-    let error = AlpbError::Preparation {
-        definition,
-        source: Box::new(cause.clone()),
-    };
-    assert_eq!(error.to_string(), "Cannot prepare definition 0.");
+    // C0 and C1 of definition 1 have implicit hydrogens.
+    let error = gbsa_failure("[Cl-].CC");
+    assert_eq!(
+        error.kind(),
+        &SolvationErrorKind::Preparation {
+            definition: MoleculeDefinitionId::new(1)
+        }
+    );
+    let cause = error.preparation_error().unwrap();
+    assert_eq!(
+        cause,
+        &PreparationError::ImplicitHydrogens([AtomId::new(0), AtomId::new(1)].into())
+    );
+    assert_eq!(error.to_string(), "Cannot prepare definition 1.");
     assert_eq!(error.source().unwrap().to_string(), cause.to_string());
-    let error = AlpbError::Preparation {
-        definition,
-        source: Box::new(PreparationError::ImplicitHydrogens(
-            [AtomId::new(3), AtomId::new(4)].into(),
-        )),
-    };
     assert_eq!(
         ErrorChain::new(&error).to_string(),
-        "Cannot prepare definition 0. Atoms 3 and 4 have implicit hydrogens. Add them as \
+        "Cannot prepare definition 1. Atoms 0 and 1 have implicit hydrogens. Add them as \
          explicit atoms."
     );
 }
@@ -65,28 +71,28 @@ fn parameter_messages_name_the_place_or_key() {
         "Cannot read the ALPB parameters at line 2, column 15."
     );
     assert!(error.source().is_some());
-    for (error, expected) in [
+    for (kind, expected) in [
         (
-            AlpbParametersError::UnsupportedFormat { found: "x".into() },
+            SolvationErrorKind::UnsupportedFormat { found: "x".into() },
             "The file has the format \"x\", not \"alpb-ff/parameters\".",
         ),
         (
-            AlpbParametersError::UnsupportedVersion {
+            SolvationErrorKind::UnsupportedVersion {
                 found: 4,
                 supported: 5,
             },
             "The ALPB parameters have version 4. Only version 5 is supported.",
         ),
         (
-            AlpbParametersError::EmptyText { key: "name".into() },
+            SolvationErrorKind::EmptyText { key: "name".into() },
             "\"name\" is empty in the ALPB parameters.",
         ),
         (
-            AlpbParametersError::InvalidAtomType { key: "CL".into() },
+            SolvationErrorKind::InvalidAtomType { key: "CL".into() },
             "\"CL\" is not an ALPB atom type.",
         ),
         (
-            AlpbParametersError::OutOfRange {
+            SolvationErrorKind::OutOfRange {
                 key: "types.N.born_radius_nm".into(),
                 value: 2.5,
                 minimum: 0.01,
@@ -95,6 +101,7 @@ fn parameter_messages_name_the_place_or_key() {
             "\"types.N.born_radius_nm\" is 2.5. It must be between 0.01 and 1.",
         ),
     ] {
+        let error = SolvationError::from(kind);
         assert_eq!(error.to_string(), expected);
         assert!(error.source().is_none());
     }
@@ -102,19 +109,16 @@ fn parameter_messages_name_the_place_or_key() {
 
 #[test]
 fn gbsa_messages_name_the_atom() {
-    let definition = MoleculeDefinitionId::new(0);
-    let error = GbsaError::Preparation {
-        definition,
-        source: Box::new(PreparationError::ImplicitHydrogens([AtomId::new(3)].into())),
-    };
+    // C0 of definition 0 has implicit hydrogens.
+    let error = gbsa_failure("C");
     assert_eq!(
         ErrorChain::new(&error).to_string(),
-        "Cannot prepare definition 0. Atom 3 has implicit hydrogens. Add them as explicit atoms."
+        "Cannot prepare definition 0. Atom 0 has implicit hydrogens. Add them as explicit atoms."
     );
-    let error = GbsaError::MissingRadius {
+    let error = SolvationError::from(SolvationErrorKind::MissingRadius {
         atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(4)),
         element: Element::from_symbol("Pm").unwrap(),
-    };
+    });
     assert_eq!(
         error.to_string(),
         "The GBSA model has no radius for atom 4 of instance 1, which has the element \"Pm\"."

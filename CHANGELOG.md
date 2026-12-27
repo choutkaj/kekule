@@ -918,6 +918,18 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `kekule-solvation` fails with one error, `SolvationError`,
+  which replaces `AlpbParametersError`, `AlpbError` and `GbsaError`.
+  `kind()` returns a `#[non_exhaustive]` `SolvationErrorKind` whose variants
+  are theirs with the same payloads, except that `AlpbParametersError::Invalid`
+  is `InvalidParameters { line, column }` and `Preparation` keeps only its
+  `definition`: the reader's failure and the `PreparationError` are the
+  source, and `preparation_error()` returns the latter. `SolvationError` is
+  not `PartialEq`; compare `kind()`. Messages are unchanged.
+- **Breaking:** `kekule_mm::openff::ParameterizedTopology::to_mm_system`
+  fails with `OpenffError` of the new kind `OpenffErrorKind::Conversion`
+  instead of `OpenffConversionError`, which is gone. The detail is the old
+  message, and a unit or system error stays the source.
 - **Breaking:** perception fails with one error, `perception::PerceptionError`.
   It replaces the aggregate `PerceptionError` enum, `ValenceError`,
   `RingPerceptionError`, `AromaticityError`, `ConjugationError`,

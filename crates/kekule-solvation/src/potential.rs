@@ -16,7 +16,7 @@ use kekule_potentials::{
 };
 
 use crate::model::{Gradients, Model, Scratch, TERMS};
-use crate::{parameters, typing, AlpbError, AlpbParameters};
+use crate::{parameters, typing, AlpbParameters, SolvationError, SolvationErrorKind};
 
 /// The components in the order of the model's terms.
 static KEYS: [ComponentKey; TERMS] = [
@@ -96,21 +96,21 @@ impl AlpbPotential {
     ///
     /// # Errors
     ///
-    /// - [`AlpbError::ChargeModel`] if the charges of an instance come from
+    /// - [`SolvationErrorKind::ChargeModel`] if the charges of an instance come from
     ///   another model than the one `parameters` are for, unless `options`
     ///   accept any. The check compares [`AlpbParameters::charge_model`] with
     ///   what the origin of the charges states, not the model's weights. A
     ///   lone atom is accepted from every model, since its charge is its
     ///   formal charge.
-    /// - [`AlpbError::Preparation`] if a definition cannot be prepared, as
+    /// - [`SolvationErrorKind::Preparation`] if a definition cannot be prepared, as
     ///   when it has implicit hydrogens.
-    /// - [`AlpbError::MissingParameter`] if `parameters` do not cover an atom,
+    /// - [`SolvationErrorKind::MissingParameter`] if `parameters` do not cover an atom,
     ///   such as one of an element they were not fitted for.
     pub fn new(
         charges: &PartialCharges,
         parameters: &AlpbParameters,
         options: AlpbOptions,
-    ) -> Result<Self, AlpbError> {
+    ) -> Result<Self, SolvationError> {
         if !options.any_charge_model {
             check_charge_model(charges, parameters)?;
         }
@@ -126,12 +126,12 @@ impl AlpbPotential {
             .iter()
             .zip(topology.atom_ids())
             .map(|(atom_type, &atom)| {
-                parameters
-                    .resolve(atom_type)
-                    .ok_or_else(|| AlpbError::MissingParameter {
+                parameters.resolve(atom_type).ok_or_else(|| {
+                    SolvationError::from(SolvationErrorKind::MissingParameter {
                         atom,
                         atom_type: atom_type.as_ref().into(),
                     })
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let model = Model::new(
@@ -264,29 +264,27 @@ impl Potential for AlpbPotential {
 fn check_charge_model(
     charges: &PartialCharges,
     parameters: &AlpbParameters,
-) -> Result<(), AlpbError> {
+) -> Result<(), SolvationError> {
     for instance in charges.topology().instances() {
         if instance.molecule().atom_count() <= 1 {
             continue;
         }
         let model = parameters::charge_model(&charges.origins()[instance.id().index()]);
         if model != parameters.charge_model() {
-            return Err(AlpbError::ChargeModel {
+            return Err(SolvationErrorKind::ChargeModel {
                 instance: instance.id(),
                 charges: model.into(),
                 parameters: parameters.charge_model().into(),
-            });
+            }
+            .into());
         }
     }
     Ok(())
 }
 
 /// The type of every atom of a definition, by atom ID.
-fn atom_types(definition: &MoleculeDefinition) -> Result<Vec<Arc<str>>, AlpbError> {
-    let preparation = |error| AlpbError::Preparation {
-        definition: definition.id(),
-        source: Box::new(error),
-    };
+fn atom_types(definition: &MoleculeDefinition) -> Result<Vec<Arc<str>>, SolvationError> {
+    let preparation = |error| SolvationError::preparation(definition.id(), error);
     let mut molecule =
         prepare(definition.molecule(), PreparationPolicy::default()).map_err(preparation)?;
     let options = AromaticityOptions::for_molecule(&molecule);

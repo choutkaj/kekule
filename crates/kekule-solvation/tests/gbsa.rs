@@ -15,7 +15,7 @@ use kekule::topology::{
 use kekule::units::{Quantity, ANGSTROM, NANOMETER};
 use kekule_nagl::NaglModel;
 use kekule_potentials::{EvaluationError, Potential, SingularGeometry, TermKey, Workspace};
-use kekule_solvation::{GbsaError, GbsaPotential};
+use kekule_solvation::{GbsaPotential, SolvationError, SolvationErrorKind};
 use serde_json::Value;
 
 /// Relative to the value, or absolute below 1: OpenMM's Coulomb constant and
@@ -36,7 +36,7 @@ fn largest() -> &'static Golden {
 }
 
 /// The potential of a SMILES string's molecules, with their formal charges.
-fn formal(smiles: &str) -> Result<GbsaPotential, GbsaError> {
+fn formal(smiles: &str) -> Result<GbsaPotential, SolvationError> {
     let topology = kekule::smiles::to_topology(smiles).unwrap();
     GbsaPotential::new(&assign(&FormalCharges, topology).unwrap())
 }
@@ -163,19 +163,23 @@ fn a_lone_ion_has_the_born_energy() {
 
 #[test]
 fn definitions_the_model_cannot_take_are_named() {
+    let error = formal("[Cl-].CO").unwrap_err();
     assert_eq!(
-        formal("[Cl-].CO").unwrap_err(),
-        GbsaError::Preparation {
+        error.kind(),
+        &SolvationErrorKind::Preparation {
             definition: MoleculeDefinitionId::new(1),
-            source: Box::new(kekule::perception::PreparationError::ImplicitHydrogens(
-                [AtomId::new(0), AtomId::new(1)].into()
-            )),
         }
+    );
+    assert_eq!(
+        error.preparation_error(),
+        Some(&kekule::perception::PreparationError::ImplicitHydrogens(
+            [AtomId::new(0), AtomId::new(1)].into()
+        ))
     );
     let promethium = kekule::molecule::Element::from_symbol("Pm").unwrap();
     assert_eq!(
-        formal("[Cl-].[Pm+3]").unwrap_err(),
-        GbsaError::MissingRadius {
+        formal("[Cl-].[Pm+3]").unwrap_err().kind(),
+        &SolvationErrorKind::MissingRadius {
             atom: atom(1, 0),
             element: promethium,
         }

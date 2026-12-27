@@ -98,7 +98,7 @@ mod parameters;
 mod potential;
 mod typing;
 
-pub use error::{AlpbError, AlpbParametersError, GbsaError};
+pub use error::{SolvationError, SolvationErrorKind};
 pub use gbsa::GbsaPotential;
 pub use parameters::AlpbParameters;
 pub use potential::{AlpbOptions, AlpbPotential};

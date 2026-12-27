@@ -1,6 +1,8 @@
 //! Parameter files: the shipped set, and what a file may hold.
 
-use kekule_solvation::{AlpbParameters, AlpbParametersError};
+use std::error::Error;
+
+use kekule_solvation::{AlpbParameters, SolvationError, SolvationErrorKind};
 use serde_json::{json, Value};
 
 fn entry(born_radius: f64) -> Value {
@@ -18,13 +20,13 @@ fn file() -> Value {
     serde_json::from_str(include_str!("fixtures/parameters.json")).unwrap()
 }
 
-fn read(file: &Value) -> Result<AlpbParameters, AlpbParametersError> {
+fn read(file: &Value) -> Result<AlpbParameters, SolvationError> {
     AlpbParameters::from_json(&file.to_string())
 }
 
-/// The failure of the test file with `value` at a JSON pointer.
+/// The kind of failure of the test file with `value` at a JSON pointer.
 #[track_caller]
-fn failure(pointer: &str, value: Value) -> AlpbParametersError {
+fn failure(pointer: &str, value: Value) -> SolvationErrorKind {
     let mut file = file();
     let (parent, key) = pointer.rsplit_once('/').unwrap();
     let parent = file.pointer_mut(parent).unwrap();
@@ -32,7 +34,7 @@ fn failure(pointer: &str, value: Value) -> AlpbParametersError {
         Value::Array(items) => items[key.parse::<usize>().unwrap()] = value,
         parent => parent[key] = value,
     }
-    read(&file).unwrap_err()
+    read(&file).unwrap_err().kind().clone()
 }
 
 #[test]
@@ -75,12 +77,12 @@ fn a_file_gives_its_texts_and_no_license() {
 fn another_format_or_version_is_named_before_its_content() {
     let other = AlpbParameters::from_json(r#"{"format": "other", "version": 9}"#).unwrap_err();
     assert!(
-        matches!(&other, AlpbParametersError::UnsupportedFormat { found } if &**found == "other")
+        matches!(other.kind(), SolvationErrorKind::UnsupportedFormat { found } if &**found == "other")
     );
     let newer = r#"{"format": "alpb-ff/parameters", "version": 6, "new": 1}"#;
     assert!(matches!(
-        AlpbParameters::from_json(newer),
-        Err(AlpbParametersError::UnsupportedVersion {
+        AlpbParameters::from_json(newer).map_err(|error| error.kind().clone()),
+        Err(SolvationErrorKind::UnsupportedVersion {
             found: 6,
             supported: 5
         })
@@ -91,8 +93,8 @@ fn another_format_or_version_is_named_before_its_content() {
 fn malformed_files_are_rejected_with_their_place() {
     for text in ["", "[]", "{\"format\": \"alpb-ff/parameters\"}"] {
         assert!(matches!(
-            AlpbParameters::from_json(text),
-            Err(AlpbParametersError::Invalid { .. })
+            AlpbParameters::from_json(text).map_err(|error| error.kind().clone()),
+            Err(SolvationErrorKind::InvalidParameters { .. })
         ));
     }
     for (pointer, value) in [
@@ -106,15 +108,19 @@ fn malformed_files_are_rejected_with_their_place() {
         ("/types/N/descreening", Value::Null),
     ] {
         assert!(
-            matches!(failure(pointer, value), AlpbParametersError::Invalid { .. }),
+            matches!(
+                failure(pointer, value),
+                SolvationErrorKind::InvalidParameters { .. }
+            ),
             "{pointer}"
         );
     }
     let repeated = file().to_string().replace("\"H\":", "\"N\":");
     let error = AlpbParameters::from_json(&repeated).unwrap_err();
-    let AlpbParametersError::Invalid { source, .. } = error else {
+    let SolvationErrorKind::InvalidParameters { .. } = error.kind() else {
         panic!("{error:?}");
     };
+    let source = error.source().unwrap();
     assert!(source.to_string().contains("repeated type"), "{source}");
 }
 
@@ -140,7 +146,7 @@ fn values_out_of_range_are_rejected_by_key() {
         ("/types/N/sasa_radius_nm", 1.1, "types.N.sasa_radius_nm"),
     ] {
         match failure(pointer, json!(value)) {
-            AlpbParametersError::OutOfRange {
+            SolvationErrorKind::OutOfRange {
                 key: found,
                 value: found_value,
                 minimum,
@@ -155,7 +161,7 @@ fn values_out_of_range_are_rejected_by_key() {
     for pointer in ["/name", "/charge_model"] {
         assert!(matches!(
             failure(pointer, json!(" ")),
-            AlpbParametersError::EmptyText { .. }
+            SolvationErrorKind::EmptyText { .. }
         ));
     }
 }
@@ -167,8 +173,8 @@ fn spheres_stay_larger_than_the_switch() {
     file["globals"]["probe_radius_nm"] = json!(0.0);
     file["types"]["N"]["sasa_radius_nm"] = json!(0.0305);
     assert!(matches!(
-        read(&file),
-        Err(AlpbParametersError::OutOfRange { .. })
+        read(&file).map_err(|error| error.kind().clone()),
+        Err(SolvationErrorKind::OutOfRange { .. })
     ));
     file["types"]["N"]["sasa_radius_nm"] = json!(0.032);
     assert!(read(&file).is_ok());
@@ -179,7 +185,7 @@ fn types_are_element_symbols_with_qualifiers() {
     for key in ["", "n", "Xx", "N.", "N..plus", "N.pl us", ".plus", "CL"] {
         let error = failure(&format!("/types/{key}"), entry(0.15));
         assert!(
-            matches!(&error, AlpbParametersError::InvalidAtomType { key: found } if &**found == key),
+            matches!(&error, SolvationErrorKind::InvalidAtomType { key: found } if &**found == key),
             "{key}: {error:?}"
         );
     }

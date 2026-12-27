@@ -36,6 +36,11 @@ pub enum OpenffErrorKind {
     /// A bounded combinatorial search exceeded its limit; see
     /// [`OpenffError::limit_exceeded`].
     ResourceLimit,
+    /// A parameterization cannot be lowered to a molecular-mechanics system
+    /// by [`crate::openff::ParameterizedTopology::to_mm_system`]: a
+    /// nonperiodic method has no molecular-mechanics form, a torsion divisor
+    /// is zero, or a parameter is invalid.
+    Conversion,
     /// An underlying Kekule perception, matching, or editing operation failed;
     /// see [`std::error::Error::source`].
     Chemistry,
@@ -52,6 +57,9 @@ impl fmt::Display for OpenffErrorKind {
             Self::Unparameterized => "the force field leaves the molecule unparameterized",
             Self::Charges => "charges cannot be assigned",
             Self::ResourceLimit => "a bounded search exceeded its limit",
+            Self::Conversion => {
+                "the parameterization cannot be lowered to a molecular-mechanics system"
+            }
             Self::Chemistry => "a Kekule chemistry operation failed",
         })
     }

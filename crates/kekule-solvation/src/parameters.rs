@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use kekule::charges::ChargeOrigin;
 
-use crate::AlpbParametersError;
+use crate::SolvationError;
 
 mod file;
 
@@ -140,9 +140,9 @@ impl AlpbParameters {
     ///
     /// # Errors
     ///
-    /// [`AlpbParametersError`] if the text is not such a file, or a value is
+    /// [`SolvationError`] if the text is not such a file, or a value is
     /// out of range.
-    pub fn from_json(text: &str) -> Result<Self, AlpbParametersError> {
+    pub fn from_json(text: &str) -> Result<Self, SolvationError> {
         file::parse(text).map(|set| Self(Arc::new(set)))
     }
 

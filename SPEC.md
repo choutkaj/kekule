@@ -1713,7 +1713,9 @@ origin, and the result's charges convert to checked
 what one does; parameterization fails on it unless the caller asks for a
 partial result, which returns the same list and never invents a parameter.
 Checkpoint conversion and the provenance of shipped data live in
-`tools/openff`. See the [OpenFF contract](crates/kekule-mm/OPENFF.md).
+`tools/openff`. Every failure, lowering to an `MmSystem` included, is one
+`OpenffError` with a stable kind. See the
+[OpenFF contract](crates/kekule-mm/OPENFF.md).
 
 `kekule_mm::uff` owns UFF atom typing and typed `UffParameters` results; its
 preparation separates a nitrogen's charges once. Coordinates are read only to
@@ -1741,8 +1743,10 @@ weights or digests, and reads no provider's detail. A set for a new charge
 model is a data file, not new code: the crate ships sets for Ash NAGL
 and EEQ-graph charges and reads others. Fitting happens in the `alpb-ff` repository. The
 crate depends on `kekule` and `kekule-potentials`, and on charge-model crates
-only for tests. Its CC BY-SA parameter data stays in this crate. See the
-[model](crates/kekule-solvation/MODEL.md).
+only for tests. Its CC BY-SA parameter data stays in this crate. Reading a
+parameter set and preparing either potential fail with one `SolvationError`,
+whose `kind()` carries the typed payload and whose source is the cause. See
+the [model](crates/kekule-solvation/MODEL.md).
 
 `GbsaPotential` in the same crate is OBC2 GBSA with published constants, for
 the elements and charge models that no ALPB set covers. It is approximate and

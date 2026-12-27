@@ -56,7 +56,6 @@ mod parameters;
 pub use assignment::ChargeMethod;
 pub use charges::{DeclaredChargeModel, LibraryCharges};
 pub use error::{OpenffError, OpenffErrorKind};
-pub use mm::OpenffConversionError;
 pub use offxml::ForceField;
 pub use parameters::{
     AngleParameter, BondParameter, ConstraintParameter, ElectrostaticsMethod, MoleculeLabels,
