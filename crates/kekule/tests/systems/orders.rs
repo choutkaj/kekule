@@ -12,8 +12,8 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 use kekule::structure::{
-    AsStructureView, Geometry, GeometryError, GeometryView, Order, OrderPlace, Positions,
-    Structure, StructureKind, StructureSet, StructureSetError,
+    AsStructureView, Geometry, GeometryView, Order, OrderPlace, Positions, Structure,
+    StructureError, StructureKind, StructureSet, StructureSetError,
 };
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::{
@@ -204,7 +204,7 @@ fn geometries_must_lie_on_the_order_and_fit_its_topology() {
             Geometry::new(Positions::zeros(2)),
             Some(OrderPlace::Step(0))
         ),
-        Err(StructureSetError::Geometry(GeometryError::Array(_)))
+        Err(StructureSetError::Geometry(StructureError::Positions(_)))
     ));
     assert!(steps.is_empty() && scan.is_empty());
     // An order has one value per geometry.

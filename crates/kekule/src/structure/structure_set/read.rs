@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
-use crate::structure::{GeometryError, GeometryIndex};
+use crate::structure::{GeometryIndex, StructureError};
 use crate::topology::Topology;
 
 use super::{Geometry, GeometryView, Order};
@@ -189,7 +189,7 @@ pub enum StructureSetReadError {
         /// The geometry index.
         geometry: usize,
         /// The failure.
-        source: GeometryError,
+        source: StructureError,
     },
     /// The reader cannot provide the geometry, for its own reason; see the
     /// source. Made with [`Self::reader`].

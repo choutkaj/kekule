@@ -20,7 +20,7 @@ use crate::molecule::{
     AtomId, BondOrder, Element, Molecule, StereoCarrier, StereoElement, StereoElementKind,
 };
 use crate::parallel::Run;
-use crate::structure::{Structure, StructureEditError, StructureEditor, StructureError};
+use crate::structure::{Structure, StructureEditor, StructureError};
 use crate::topology::edit::{EditAtomId, EditCorrespondence};
 use crate::topology::{
     AtomSelection, ChainId, InstanceAtomId, InstanceBondId, SelectionError, Topology,
@@ -376,7 +376,7 @@ impl Assembly {
         links: &ChainLinks,
         placed: &[PlacedCopy],
         editor: &mut StructureEditor,
-    ) -> Result<Vec<AssemblyCut>, StructureEditError> {
+    ) -> Result<Vec<AssemblyCut>, StructureError> {
         let mut cut = Vec::new();
         for copy in placed {
             let operation = &self.generators[copy.generator].operations[copy.operation];
@@ -609,7 +609,7 @@ fn bond_disulfides(
     links: &ChainLinks,
     placed: &[PlacedCopy],
     editor: &mut StructureEditor,
-) -> Result<Vec<[EditAtomId; 2]>, StructureEditError> {
+) -> Result<Vec<[EditAtomId; 2]>, StructureError> {
     let sulfur = Element::from_symbol("S").expect("sulfur");
     let mut sulfurs = Vec::<(usize, EditAtomId, Point3)>::new();
     for (index, copy) in placed.iter().enumerate() {
@@ -1055,7 +1055,7 @@ pub enum AssemblyError {
         /// The assembly.
         assembly: String,
         /// The edit failure.
-        source: StructureEditError,
+        source: StructureError,
     },
 }
 

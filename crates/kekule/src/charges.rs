@@ -48,7 +48,7 @@ mod model;
 mod partial;
 
 pub use eeq_graph::EeqGraph;
-pub use error::{ChargeError, EeqGraphError, GasteigerError};
+pub use error::{ChargeError, ChargeModelError};
 pub use formal::FormalCharges;
 pub use gasteiger::{gasteiger_charges, Gasteiger, GasteigerCharges, GasteigerOptions};
 pub use model::{

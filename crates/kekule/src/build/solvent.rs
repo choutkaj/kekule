@@ -6,7 +6,7 @@ pub use boxes::{add_periodic_box, BoxShape, BoxSizing};
 use crate::diagnostics::{
     CapacityExceeded, Countable, LengthMismatch, LimitExceeded, Resource, TopologyMismatch,
 };
-use crate::structure::{DenseArrayError, Structure, StructureBuildError};
+use crate::structure::{DenseArrayError, Structure, StructureError};
 use crate::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
@@ -412,7 +412,7 @@ pub enum SystemBuildError {
     /// Position data was rejected; see the source.
     Position(Box<DenseArrayError>),
     /// Building the solvated structure failed; see the source.
-    Build(Box<StructureBuildError>),
+    Build(Box<StructureError>),
     /// Adding solvent molecules, chains or residues failed; see the source.
     Hierarchy(HierarchyError),
 }
@@ -483,8 +483,8 @@ impl From<DenseArrayError> for SystemBuildError {
         Self::Position(Box::new(error))
     }
 }
-impl From<StructureBuildError> for SystemBuildError {
-    fn from(error: StructureBuildError) -> Self {
+impl From<StructureError> for SystemBuildError {
+    fn from(error: StructureError) -> Self {
         Self::Build(Box::new(error))
     }
 }

@@ -1,7 +1,7 @@
 use std::{fmt, io};
 
 use crate::diagnostics::GeometryField;
-use crate::structure::GeometryError;
+use crate::structure::StructureError;
 
 use super::reason::{Part, Reason};
 use super::TrajectoryFormat;
@@ -85,7 +85,7 @@ pub enum TrajectoryIoErrorKind {
     /// No frame has the requested index; [`TrajectoryIoError::frame`] is it.
     FrameIndexOutOfRange,
     /// A decoded or supplied frame is invalid for its topology; the
-    /// [`GeometryError`] is the source.
+    /// [`StructureError`] is the source.
     InvalidGeometry,
     /// The caller's [`crate::diagnostics::Cancellation`] stopped the
     /// operation; [`crate::diagnostics::Cancelled`] is the source.
@@ -152,7 +152,7 @@ impl fmt::Display for TrajectoryIoErrorKind {
 /// [`kind`](Self::kind) classifies it; the accessors give the operation,
 /// format, source label, frame, byte offset and counts when known, and
 /// [`source`](std::error::Error::source) the underlying [`std::io::Error`],
-/// [`GeometryError`] or [`StructureSetError`](crate::structure::StructureSetError).
+/// [`StructureError`] or [`StructureSetError`](crate::structure::StructureSetError).
 /// `Display` gives the context
 /// and never repeats the source.
 ///
@@ -533,8 +533,8 @@ impl std::error::Error for TrajectoryIoError {
     }
 }
 
-impl From<GeometryError> for TrajectoryIoError {
-    fn from(error: GeometryError) -> Self {
+impl From<StructureError> for TrajectoryIoError {
+    fn from(error: StructureError) -> Self {
         Self::new(TrajectoryIoErrorKind::InvalidGeometry).with_source(error)
     }
 }
@@ -552,6 +552,6 @@ impl From<crate::structure::StructureSetError> for TrajectoryIoError {
 
 impl From<crate::structure::DenseArrayError> for TrajectoryIoError {
     fn from(error: crate::structure::DenseArrayError) -> Self {
-        GeometryError::from(error).into()
+        StructureError::from(error).into()
     }
 }

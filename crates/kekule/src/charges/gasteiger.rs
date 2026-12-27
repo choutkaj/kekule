@@ -5,8 +5,8 @@
 // BSD 3-Clause; see LICENSE-RDKit in the crate root.
 
 use super::{
-    ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, ChargeSystem,
-    ComputedCharges, DefinitionCharges, GasteigerError,
+    ChargeDetail, ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin,
+    ChargeSystem, ComputedCharges, DefinitionCharges,
 };
 use crate::molecule::{AtomId, ConjugationPerception, Molecule};
 use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
@@ -202,7 +202,7 @@ impl GasteigerCharges {
 ///
 /// - RDKit gives an atom without a row the zero parameters of its row
 ///   `X *`, which make the charges of every bonded atom infinite or NaN.
-///   Here such an atom fails with [`GasteigerError::Unparameterized`], which
+///   Here such an atom fails with [`ChargeModelError::Unparameterized`], which
 ///   names every one, unless it has no bonds and no implicit hydrogens, as a
 ///   sodium cation, when it keeps its initial charge as in RDKit. A hydrogen
 ///   whose hybridization is not that of one bond, as a bridging hydrogen,
@@ -237,16 +237,16 @@ impl GasteigerCharges {
 ///
 /// # Errors
 ///
-/// - [`GasteigerError::Hybridization`] when conjugation or an implicit
+/// - [`ChargeModelError::Perception`] when conjugation or an implicit
 ///   hydrogen count is not perceived, or for a dative bond without exactly
 ///   one metal endpoint.
-/// - [`GasteigerError::Unparameterized`] for atoms without a row, as above.
+/// - [`ChargeModelError::Unparameterized`] for atoms without a row, as above.
 pub fn gasteiger_charges(
     molecule: &Molecule,
     options: GasteigerOptions,
-) -> Result<GasteigerCharges, GasteigerError> {
+) -> Result<GasteigerCharges, ChargeModelError> {
     let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike)
-        .map_err(GasteigerError::Hybridization)?;
+        .map_err(ChargeModelError::from)?;
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -278,7 +278,8 @@ pub fn gasteiger_charges(
         }));
     }
     if !unparameterized.is_empty() {
-        return Err(GasteigerError::Unparameterized {
+        return Err(ChargeModelError::Unparameterized {
+            model: Gasteiger::NAME,
             atoms: unparameterized.into_boxed_slice(),
         });
     }
@@ -435,7 +436,7 @@ fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> 
 /// # Errors
 ///
 /// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// definition, with a [`GasteigerError`] as the source: perception failed,
+/// definition, with a [`ChargeModelError`] as the source: perception failed,
 /// atoms have implicit hydrogens, or an error of [`gasteiger_charges`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Gasteiger {
@@ -455,16 +456,15 @@ impl Gasteiger {
         self.options
     }
 
-    fn definition(&self, molecule: &Molecule) -> Result<Vec<f64>, GasteigerError> {
+    fn definition(&self, molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
         let mut copy = molecule.clone();
-        copy.perceive()
-            .map_err(|error| GasteigerError::Perception(Box::new(error)))?;
+        copy.perceive().map_err(ChargeModelError::from)?;
         let implicit: Vec<_> = copy
             .atom_ids()
             .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
             .collect();
         if !implicit.is_empty() {
-            return Err(GasteigerError::ImplicitHydrogens {
+            return Err(ChargeModelError::ImplicitHydrogens {
                 atoms: implicit.into_boxed_slice(),
             });
         }
@@ -480,7 +480,7 @@ impl ChargeModel for Gasteiger {
     fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
         ComputedCharges::per_definition(system.topology(), |definition| {
             let charges = self.definition(definition.molecule())?;
-            Ok::<_, GasteigerError>(DefinitionCharges::new(
+            Ok::<_, ChargeModelError>(DefinitionCharges::new(
                 Quantity::new(charges, CANONICAL_CHARGE_UNIT),
                 ChargeOrigin::new(Self::NAME).with_detail(self.options),
             ))

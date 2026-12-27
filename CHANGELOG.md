@@ -930,6 +930,24 @@ the main branch migrates by the table under "From the SampleSet API".
   fails with `OpenffError` of the new kind `OpenffErrorKind::Conversion`
   instead of `OpenffConversionError`, which is gone. The detail is the old
   message, and a unit or system error stays the source.
+- **Breaking:** the Gasteiger and EEQ-graph models fail with one
+  `charges::ChargeModelError`, which replaces `GasteigerError` and
+  `EeqGraphError` as the source of `ChargeError::Model` and as the error of
+  `gasteiger_charges`. `Unparameterized` names its `model`, and its message
+  says `Atom 0 has no parameters in the charge model "kekule.gasteiger".`
+  (was `Atom 0 has no Gasteiger parameters.`). `GasteigerError::Hybridization`
+  and `GasteigerError::Perception` are one `Perception(Box<PerceptionError>)`,
+  which displays the perception failure: its step tells hybridization from
+  perceiving the model's private copy, which displayed `Cannot perceive the
+  molecule.`. `Preparation` is boxed.
+- **Breaking:** structures and geometries fail with one error,
+  `structure::StructureError`, which absorbs `StructureBuildError`,
+  `StructureEditError` and `GeometryError`. Its variants are the union of
+  theirs, flattened: `GeometryError::Array` and `StructureEditError::Position`
+  are `StructureError::Positions`, `StructureBuildError::Topology` is
+  `StructureError::TopologyBuild` (boxed), and the wrapping variants
+  `StructureError::Geometry`, `StructureEditError::{Geometry, Structure}` and
+  `StructureBuildError::Structure` are gone. Messages are unchanged.
 - **Breaking:** perception fails with one error, `perception::PerceptionError`.
   It replaces the aggregate `PerceptionError` enum, `ValenceError`,
   `RingPerceptionError`, `AromaticityError`, `ConjugationError`,

@@ -114,20 +114,21 @@ impl From<UnitError> for ChargeError {
     }
 }
 
-/// Why Gasteiger charges cannot be computed.
+/// Why a built-in charge model cannot charge a molecule.
+///
+/// It is the source of [`ChargeError::Model`] when the
+/// [`Gasteiger`](super::Gasteiger) or [`EeqGraph`](super::EeqGraph) model
+/// fails, and [`gasteiger_charges`](super::gasteiger_charges) returns it.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub enum GasteigerError {
-    /// Hybridization cannot be assigned, as when the molecule's conjugation
-    /// or implicit hydrogen counts are not perceived.
-    /// [`Molecule::perceive`](crate::molecule::Molecule::perceive) perceives
-    /// them. The error's step is
-    /// [`Hybridization`](crate::perception::PerceptionStep::Hybridization).
-    Hybridization(PerceptionError),
-    /// Atoms with bonds or implicit hydrogens have no row in the Gasteiger
-    /// parameter table for their element and hybridization, such as the
-    /// five-coordinate phosphorus of phosphorus pentafluoride or any metal.
+pub enum ChargeModelError {
+    /// Atoms have no row in the model's parameter table. Gasteiger rows are
+    /// per element and hybridization, so the five-coordinate phosphorus of
+    /// phosphorus pentafluoride or any metal has none; EEQ-graph rows cover
+    /// hydrogen to lawrencium.
     Unparameterized {
+        /// The model.
+        model: ChargeModelName,
         /// The atoms, in ID order.
         atoms: Box<[AtomId]>,
     },
@@ -140,32 +141,62 @@ pub enum GasteigerError {
         /// The atoms, in ID order.
         atoms: Box<[AtomId]>,
     },
-    /// The [`Gasteiger`](super::Gasteiger) model cannot perceive its private
-    /// copy of a molecule; see the source.
+    /// Perception failed: [`gasteiger_charges`](super::gasteiger_charges)
+    /// cannot assign hybridization, as when the molecule's conjugation or
+    /// implicit hydrogen counts are not perceived, or the
+    /// [`Gasteiger`](super::Gasteiger) model cannot perceive its private copy
+    /// of a molecule. The error's step says which. It displays its cause and
+    /// returns the cause's source.
     Perception(Box<PerceptionError>),
+    /// The molecule cannot be prepared, as when atoms have implicit
+    /// hydrogens: the [`EeqGraph`](super::EeqGraph) model charges every
+    /// hydrogen as an atom of the topology. The error displays its cause and
+    /// returns the cause's source.
+    Preparation(Box<PreparationError>),
+    /// The molecule's energy has no minimum. Only a crowded graph can fail
+    /// so, such as that of a large metal oxide cluster, whose shortest paths
+    /// are unlike distances in space.
+    NoMinimum,
 }
 
-impl fmt::Display for GasteigerError {
+impl fmt::Display for ChargeModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Hybridization(error) => error.fmt(f),
-            Self::Unparameterized { atoms } => {
+            Self::Unparameterized { model, atoms } => {
                 let verb = if atoms.len() == 1 { "has" } else { "have" };
-                write!(f, "{} {verb} no Gasteiger parameters.", AtomList(atoms))
+                write!(
+                    f,
+                    "{} {verb} no parameters in the charge model {model}.",
+                    AtomList(atoms)
+                )
             }
             Self::ImplicitHydrogens { atoms } => write_implicit_hydrogens(f, atoms),
-            Self::Perception(_) => f.write_str("Cannot perceive the molecule."),
+            Self::Perception(error) => error.fmt(f),
+            Self::Preparation(error) => error.fmt(f),
+            Self::NoMinimum => f.write_str("The molecule has no equilibrium charges."),
         }
     }
 }
 
-impl std::error::Error for GasteigerError {
+impl std::error::Error for ChargeModelError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Hybridization(error) => error.source(),
-            Self::Perception(error) => Some(&**error),
-            Self::Unparameterized { .. } | Self::ImplicitHydrogens { .. } => None,
+            Self::Perception(error) => error.source(),
+            Self::Preparation(error) => error.source(),
+            Self::Unparameterized { .. } | Self::ImplicitHydrogens { .. } | Self::NoMinimum => None,
         }
+    }
+}
+
+impl From<PerceptionError> for ChargeModelError {
+    fn from(error: PerceptionError) -> Self {
+        Self::Perception(Box::new(error))
+    }
+}
+
+impl From<PreparationError> for ChargeModelError {
+    fn from(error: PreparationError) -> Self {
+        Self::Preparation(Box::new(error))
     }
 }
 
@@ -188,49 +219,6 @@ impl fmt::Display for AtomList<'_> {
             [] => f.write_str("No atoms"),
             [one] => write!(f, "Atom {one}"),
             [rest @ .., last] => write!(f, "Atoms {} and {last}", rest.join(", ")),
-        }
-    }
-}
-
-/// Why EEQ-graph charges cannot be computed.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum EeqGraphError {
-    /// The parameter table, hydrogen to lawrencium, lacks the atoms'
-    /// elements.
-    Unparameterized {
-        /// The atoms, in ID order.
-        atoms: Box<[AtomId]>,
-    },
-    /// The molecule cannot be prepared, as when atoms have implicit
-    /// hydrogens: the [`EeqGraph`](super::EeqGraph) model charges every
-    /// hydrogen as an atom of the topology. The error displays its cause and
-    /// returns the cause's source.
-    Preparation(PreparationError),
-    /// The molecule's energy has no minimum. Only a crowded graph can fail
-    /// so, such as that of a large metal oxide cluster, whose shortest paths
-    /// are unlike distances in space.
-    NoMinimum,
-}
-
-impl fmt::Display for EeqGraphError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unparameterized { atoms } => {
-                let verb = if atoms.len() == 1 { "has" } else { "have" };
-                write!(f, "{} {verb} no EEQ parameters.", AtomList(atoms))
-            }
-            Self::Preparation(error) => error.fmt(f),
-            Self::NoMinimum => f.write_str("The molecule has no equilibrium charges."),
-        }
-    }
-}
-
-impl std::error::Error for EeqGraphError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Preparation(error) => error.source(),
-            Self::Unparameterized { .. } | Self::NoMinimum => None,
         }
     }
 }

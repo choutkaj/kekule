@@ -895,7 +895,7 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
 #[test]
 fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
-    use kekule::structure::{Geometry, GeometryError, StructureSetError};
+    use kekule::structure::{Geometry, StructureError, StructureSetError};
     use kekule::topology::Topology;
     use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 
@@ -920,7 +920,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     let mut geometry = Geometry::new(positions.clone()).with_cell(cell);
     assert_eq!(
         FrameView::new(&topology, &geometry, None, Some(5)).unwrap_err(),
-        StructureSetError::Geometry(GeometryError::BondCountMismatch(LengthMismatch::new(
+        StructureSetError::Geometry(StructureError::BondCountMismatch(LengthMismatch::new(
             Countable::Row,
             2 * waters,
             0
@@ -966,7 +966,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
 
 #[test]
 fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
-    use kekule::structure::{Geometry, GeometryError, StructureSetError};
+    use kekule::structure::{Geometry, StructureError, StructureSetError};
     use kekule::units::{Quantity, NANOMETER};
 
     let ethanol = kekule::smiles::to_topology("CCO").unwrap();
@@ -981,7 +981,7 @@ fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     // Another atom count fails and leaves the geometry as it was.
     assert!(matches!(
         geometry.bind(&water).unwrap_err(),
-        GeometryError::Array(_)
+        StructureError::Positions(_)
     ));
     assert_eq!(geometry, before);
     assert!(geometry.shares_storage_with(&before));
@@ -996,7 +996,7 @@ fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     assert_eq!(ring.atom_count(), ethanol.atom_count());
     assert!(matches!(
         geometry.bind(&ring).unwrap_err(),
-        GeometryError::BondCountMismatch { .. }
+        StructureError::BondCountMismatch { .. }
     ));
     assert_eq!(geometry, bound);
     assert!(geometry.shares_storage_with(&bound));
@@ -1013,7 +1013,7 @@ fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     assert_eq!(copy.positions(), before.positions());
     assert_eq!(
         FrameView::new(&ethanol, &before, None, None).unwrap_err(),
-        StructureSetError::Geometry(GeometryError::BondCountMismatch(LengthMismatch::new(
+        StructureSetError::Geometry(StructureError::BondCountMismatch(LengthMismatch::new(
             Countable::Row,
             ethanol.bond_count(),
             0

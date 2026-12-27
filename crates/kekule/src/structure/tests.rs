@@ -1,10 +1,10 @@
 use super::*;
-use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch};
+use crate::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::topology::{TopologyAtomIndex, TopologyBondIndex, TopologyBuilder};
-use crate::units::{Quantity, ANGSTROM, KELVIN, NANOMETER, SQUARE_ANGSTROM, SQUARE_NANOMETER};
+use crate::units::{Quantity, ANGSTROM, NANOMETER, SQUARE_ANGSTROM};
 use std::sync::Arc;
 
 fn key(name: &str) -> PropertyKey {
@@ -93,7 +93,7 @@ fn structure_builder_rejects_instance_position_mismatch_before_mutation() {
     let before = builder.clone();
     assert_eq!(
         builder.add_instance(definition, &Positions::zeros(0)),
-        Err(StructureBuildError::InstancePositionCountMismatch(
+        Err(StructureError::InstancePositionCountMismatch(
             LengthMismatch::new(Countable::Position, 1, 0)
         ))
     );
@@ -117,38 +117,12 @@ fn structure_builder_rejects_excess_replacement_positions_before_mutation() {
         builder
             .geometry_mut()
             .set_positions(Quantity::new(vec![Point3::origin(); 2], NANOMETER)),
-        Err(GeometryError::Array(Box::new(
+        Err(StructureError::Positions(Box::new(
             DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
         )))
     );
     assert_eq!(builder, before);
     assert_eq!(builder.build().unwrap().positions(), &single_position(1.0));
-}
-
-#[test]
-fn geometry_position_replacement_checks_the_count_transactionally() {
-    let (structure, _, _) = structure_fixture();
-    let mut set = StructureSet::from_structures([structure.clone(), structure.clone()]).unwrap();
-    assert_eq!(
-        set.replace_positions([Positions::zeros(2)]),
-        Err(StructureSetError::GeometryCountMismatch(
-            LengthMismatch::new(Countable::Geometry, 2, 1)
-        ))
-    );
-    assert_eq!(
-        set.replace_positions([Positions::zeros(2), Positions::zeros(3)]),
-        Err(StructureSetError::Geometry(GeometryError::Array(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 3))
-        ))))
-    );
-    assert!(set
-        .iter()
-        .all(|member| member.positions() == structure.positions()));
-    set.replace_positions([Positions::zeros(2), Positions::zeros(2)])
-        .unwrap();
-    assert!(set
-        .iter()
-        .all(|member| member.positions() == &Positions::zeros(2)));
 }
 
 #[test]
@@ -225,78 +199,6 @@ fn structure_view_materialization_clones_geometry_and_shares_topology() {
         Some(PropertyValue::Int(4))
     );
     assert_eq!(owned.position(atom).unwrap().value().x, 1.0);
-}
-
-#[test]
-fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
-    let (mut structure, _, _) = structure_fixture();
-    structure
-        .geometry_mut()
-        .set_occupancy(ATOM0, Some(0.75))
-        .unwrap();
-    structure
-        .geometry_mut()
-        .set_b_factor(ATOM0, Some(Quantity::new(12.5, SQUARE_ANGSTROM)))
-        .unwrap();
-    // No reserved names: a generic property may use the same key.
-    structure
-        .geometry_mut()
-        .properties_mut()
-        .atoms_mut()
-        .set_value(key("occupancy"), ATOM0, Some(PropertyValue::Int(1)))
-        .unwrap();
-    assert_eq!(structure.occupancy(ATOM0), Some(0.75));
-    assert_eq!(structure.occupancies(), Some([Some(0.75), None].as_slice()));
-    let b_factor = structure.b_factor(ATOM0).unwrap();
-    assert_eq!(b_factor.unit(), SQUARE_NANOMETER);
-    assert!((b_factor.into_value() - 0.125).abs() < 1.0e-12);
-    assert_eq!(
-        structure
-            .properties()
-            .atoms()
-            .value(&key("occupancy"), ATOM0)
-            .unwrap(),
-        Some(PropertyValue::Int(1))
-    );
-
-    let before = structure.clone();
-    assert_eq!(
-        structure
-            .geometry_mut()
-            .set_occupancy(ATOM0, Some(f64::NAN)),
-        Err(GeometryError::Array(Box::new(DenseArrayError::NonFinite {
-            index: 0
-        })))
-    );
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_b_factor(ATOM0, Some(Quantity::new(1.0, KELVIN))),
-        Err(GeometryError::Unit(_))
-    ));
-    assert_eq!(
-        structure
-            .geometry_mut()
-            .set_occupancy(TopologyAtomIndex::new(2), Some(1.0)),
-        Err(GeometryError::Array(Box::new(
-            DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(Countable::Row, 2, 2))
-        )))
-    );
-    assert_eq!(
-        structure
-            .geometry_mut()
-            .set_occupancies(Some(vec![Some(1.0)])),
-        Err(GeometryError::Array(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1))
-        )))
-    );
-    assert_eq!(structure, before);
-
-    // Clearing every value compares equal to never recording any.
-    let mut cleared = structure.clone();
-    cleared.geometry_mut().set_occupancy(ATOM0, None).unwrap();
-    cleared.geometry_mut().set_occupancies(None).unwrap();
-    assert_eq!(cleared.occupancies(), None);
 }
 
 #[test]

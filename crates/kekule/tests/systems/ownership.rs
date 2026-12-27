@@ -11,8 +11,7 @@ use kekule::properties::{
 };
 use kekule::smiles;
 use kekule::structure::{
-    DenseArrayError, Geometry, GeometryError, Positions, Structure, StructureError,
-    StructureSetError,
+    DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
 };
 use kekule::topology::TopologyAtomIndex;
 use kekule::units::{
@@ -72,7 +71,7 @@ fn bulk_positions_copy_the_exact_slice_that_was_validated() {
             },
             CANONICAL_LENGTH_UNIT
         )),
-        Err(GeometryError::Array(error))
+        Err(StructureError::Positions(error))
             if matches!(*error, DenseArrayError::NonFinite { index: 0 })
     ));
     assert_eq!(calls.get(), 1);
@@ -199,9 +198,9 @@ fn structural_error_chains_retain_the_underlying_unit_failure() {
     let position_error =
         Positions::new(Quantity::new([Point3::origin()], DIMENSIONLESS)).unwrap_err();
     assert!(position_error.source().unwrap().is::<UnitError>());
-    let error = StructureSetError::from(GeometryError::from(position_error.clone()));
+    let error = StructureSetError::from(StructureError::from(position_error.clone()));
     let geometry = error.source().unwrap();
-    assert!(geometry.is::<GeometryError>());
+    assert!(geometry.is::<StructureError>());
     // Geometry state wraps its array error transparently: it displays the
     // array error and continues with the array error's own source.
     assert_eq!(geometry.to_string(), position_error.to_string());

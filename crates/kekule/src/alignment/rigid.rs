@@ -7,7 +7,7 @@ use crate::diagnostics::{
 use std::fmt;
 
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
-use crate::structure::{GeometryError, SetRequirement, StructureSetReadError, StructureView};
+use crate::structure::{SetRequirement, StructureError, StructureSetReadError, StructureView};
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
@@ -579,7 +579,7 @@ pub enum AlignmentError {
         source: Box<AlignmentError>,
     },
     /// A fitted transform could not be applied to one item's state.
-    Transform(GeometryError),
+    Transform(StructureError),
     /// A geometry cannot be read; see the source.
     Read(StructureSetReadError),
     /// The structure set lacks what the operation needs: superposing a set

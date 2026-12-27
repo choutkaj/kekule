@@ -5,8 +5,8 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::properties::OwnerProperties;
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
-    DenseArrayError, Forces, Geometry, GeometryError, GeometryMut, GeometryProperties,
-    GeometryPropertiesMut, OrderPlace, Positions, StructureSetError, StructureView, Velocities,
+    DenseArrayError, Forces, Geometry, GeometryMut, GeometryProperties, GeometryPropertiesMut,
+    OrderPlace, Positions, StructureError, StructureSetError, StructureView, Velocities,
 };
 use crate::topology::Topology;
 use crate::traj::TrajectoryIoErrorKind;
@@ -257,13 +257,13 @@ impl FrameBuffer {
     ///
     /// # Errors
     ///
-    /// Returns [`GeometryError::Array`] when the count differs from the atom
+    /// Returns [`StructureError::Positions`] when the count differs from the atom
     /// count, a value is not finite, or the unit is not a velocity; the
     /// buffer is then unchanged.
     pub fn set_velocities<T>(
         &mut self,
         velocities: Option<Quantity<T>>,
-    ) -> Result<(), GeometryError>
+    ) -> Result<(), StructureError>
     where
         T: AsRef<[Vector3]>,
     {
@@ -278,10 +278,10 @@ impl FrameBuffer {
     ///
     /// # Errors
     ///
-    /// Returns [`GeometryError::Array`] when the count differs from the atom
+    /// Returns [`StructureError::Positions`] when the count differs from the atom
     /// count, a value is not finite, or the unit is not a force; the buffer is
     /// then unchanged.
-    pub fn set_forces<T>(&mut self, forces: Option<Quantity<T>>) -> Result<(), GeometryError>
+    pub fn set_forces<T>(&mut self, forces: Option<Quantity<T>>) -> Result<(), StructureError>
     where
         T: AsRef<[Vector3]>,
     {
@@ -324,21 +324,21 @@ impl FrameBuffer {
     /// # Errors
     ///
     /// Returns [`StructureSetError::Geometry`] with
-    /// [`GeometryError::Array`] when positions, velocities, forces or atom
+    /// [`StructureError::Positions`] when positions, velocities, forces or atom
     /// annotations have the wrong count, a non-finite value or a unit of the
-    /// wrong dimension, or with [`GeometryError::BondCountMismatch`] when
+    /// wrong dimension, or with [`StructureError::BondCountMismatch`] when
     /// bond annotations have the wrong row count, and
     /// [`StructureSetError::NonFiniteTime`] or [`StructureSetError::Unit`]
     /// for an invalid time. On error the buffer is unchanged.
     pub fn replace_from_data(&mut self, data: FrameData<'_>) -> Result<(), StructureSetError> {
         self.positions()
             .validate_all(&data.positions)
-            .map_err(GeometryError::from)?;
+            .map_err(StructureError::from)?;
         let time = canonical_time(data.time)?;
         if let Some(source) = data.annotations {
             if source.atoms().len() != self.atom_count() {
                 return Err(
-                    GeometryError::Array(Box::new(DenseArrayError::CountMismatch(
+                    StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
                         LengthMismatch::new(
                             Countable::Row,
                             self.atom_count(),
@@ -349,7 +349,7 @@ impl FrameBuffer {
                 );
             }
             if source.bonds().len() != self.properties().bonds().len() {
-                return Err(GeometryError::BondCountMismatch(LengthMismatch::new(
+                return Err(StructureError::BondCountMismatch(LengthMismatch::new(
                     Countable::Row,
                     self.properties().bonds().len(),
                     source.bonds().len(),
@@ -438,7 +438,7 @@ impl FrameBuffer {
     fn stage_velocities<T: AsRef<[Vector3]>>(
         &mut self,
         values: Quantity<T>,
-    ) -> Result<Velocities, GeometryError> {
+    ) -> Result<Velocities, StructureError> {
         let atoms = self.atom_count();
         let mut storage = self
             .spare_velocities
@@ -456,7 +456,7 @@ impl FrameBuffer {
     fn stage_forces<T: AsRef<[Vector3]>>(
         &mut self,
         values: Quantity<T>,
-    ) -> Result<Forces, GeometryError> {
+    ) -> Result<Forces, StructureError> {
         let atoms = self.atom_count();
         let mut storage = self
             .spare_forces

@@ -10,9 +10,9 @@ use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vecto
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
-    DenseArrayError, Forces, Geometry, GeometryError, GeometryView, Order, OrderPlace, Positions,
-    SetRequirement, Structure, StructureError, StructureKind, StructureSet, StructureSetError,
-    StructureSetRead, StructureSetReadError, TimeAxis, Velocities,
+    DenseArrayError, Forces, Geometry, GeometryView, Order, OrderPlace, Positions, SetRequirement,
+    Structure, StructureError, StructureKind, StructureSet, StructureSetError, StructureSetRead,
+    StructureSetReadError, TimeAxis, Velocities,
 };
 use kekule::topology::{
     InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
@@ -128,7 +128,7 @@ fn any_geometry_may_carry_site_fields_and_dynamics() {
     geometry.set_velocities(Some(velocities(1.0))).unwrap();
     assert_eq!(
         geometry.set_forces(Some(Forces::zeros(2))),
-        Err(GeometryError::Array(Box::new(
+        Err(StructureError::Positions(Box::new(
             DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
         )))
     );
@@ -343,7 +343,7 @@ fn every_error_reads_as_a_sentence() {
             "The description covers 2 geometries, but the structure set has 1.",
         ),
         (
-            E::Geometry(GeometryError::CapacityExceeded(CapacityExceeded::new(
+            E::Geometry(StructureError::CapacityExceeded(CapacityExceeded::new(
                 Countable::Atom,
             ))),
             "A geometry is invalid.",
@@ -360,7 +360,7 @@ fn every_error_reads_as_a_sentence() {
     // Wrapped causes are the error's source.
     use std::error::Error;
     assert!(
-        E::Geometry(GeometryError::CapacityExceeded(CapacityExceeded::new(
+        E::Geometry(StructureError::CapacityExceeded(CapacityExceeded::new(
             Countable::Atom
         )))
         .source()
@@ -403,7 +403,7 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
         .unwrap();
 
     let replacement = Geometry::new(Positions::zeros(1));
-    let expected = StructureSetError::Geometry(GeometryError::Array(Box::new(
+    let expected = StructureSetError::Geometry(StructureError::Positions(Box::new(
         DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1)),
     )));
     assert_eq!(set.replace(0, replacement.clone()), Err(expected.clone()));
@@ -1135,7 +1135,7 @@ fn constructors_refuse_mismatched_geometries_and_layouts() {
                 Geometry::new(Positions::zeros(2))
             ],
         ),
-        Err(StructureSetError::Geometry(GeometryError::Array(error)))
+        Err(StructureSetError::Geometry(StructureError::Positions(error)))
             if *error == DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
     ));
     let (structure, _, _) = carbon_monoxide();
@@ -1205,8 +1205,8 @@ fn structures_reject_rows_of_other_dimensions() {
     let one_row = Positions::new(Quantity::new([Point3::new(1.0, 0.0, 0.0)], NANOMETER)).unwrap();
     assert_eq!(
         Structure::new(structure.shared_topology(), one_row).unwrap_err(),
-        StructureError::Geometry(GeometryError::Array(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1))
+        StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
+            LengthMismatch::new(Countable::Row, 2, 1)
         )))
     );
     // A geometry bound to a topology with one bond cannot bind to one with no
@@ -1222,7 +1222,7 @@ fn structures_reject_rows_of_other_dimensions() {
     assert_eq!(bound.properties().bonds().len(), 1);
     assert_eq!(
         StructureSet::from_geometries(two_atoms, [bound]).unwrap_err(),
-        StructureSetError::Geometry(GeometryError::BondCountMismatch(LengthMismatch::new(
+        StructureSetError::Geometry(StructureError::BondCountMismatch(LengthMismatch::new(
             Countable::Row,
             0,
             1

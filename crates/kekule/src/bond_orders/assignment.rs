@@ -15,7 +15,7 @@ use crate::molecule::{
     Atom, AtomId, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, MoleculeEditor,
     MoleculeError, SlotLiveness,
 };
-use crate::structure::{Positions, StructureEditError, StructureEditor};
+use crate::structure::{Positions, StructureEditor, StructureError};
 use crate::topology::edit::{EditAtomId, EditBondId};
 use crate::units::{Quantity, ANGSTROM, DEGREE};
 
@@ -493,7 +493,7 @@ pub enum BondOrderError {
     Molecule(MoleculeError),
     /// The structure draft rejected an assigned order, charge or hydrogen
     /// count; see the source.
-    Structure(StructureEditError),
+    Structure(StructureError),
 }
 
 impl fmt::Display for BondOrderError {

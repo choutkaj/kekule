@@ -70,7 +70,7 @@ pub enum SolvationErrorKind {
     },
     /// A molecule definition cannot be prepared: it cannot be perceived, or
     /// atoms have implicit hydrogens, which the models need as atoms with
-    /// coordinates. [`SolvationError::preparation`] returns why, which is
+    /// coordinates. [`SolvationError::preparation_error`] returns why, which is
     /// also the source.
     Preparation {
         /// The definition that failed.

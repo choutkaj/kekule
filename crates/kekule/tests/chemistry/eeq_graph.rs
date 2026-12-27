@@ -5,7 +5,7 @@
 
 use std::error::Error;
 
-use kekule::charges::{self, ChargeError, EeqGraph, EeqGraphError, PartialCharges};
+use kekule::charges::{self, ChargeError, ChargeModelError, EeqGraph, PartialCharges};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::perception::PreparationError;
 use kekule::smiles;
@@ -26,7 +26,7 @@ fn assert_close(actual: &[f64], expected: &[f64]) {
     }
 }
 
-fn source(error: &ChargeError) -> &EeqGraphError {
+fn source(error: &ChargeError) -> &ChargeModelError {
     error.source().unwrap().downcast_ref().unwrap()
 }
 
@@ -62,7 +62,10 @@ fn every_element_to_lawrencium_is_charged_and_no_other() {
         matches!(&error, ChargeError::Model { definition: Some(id), .. } if id.index() == 0),
         "{error:?}"
     );
-    assert_eq!(source(&error).to_string(), "Atom 1 has no EEQ parameters.");
+    assert_eq!(
+        source(&error).to_string(),
+        "Atom 1 has no parameters in the charge model \"kekule.eeq_graph\"."
+    );
 }
 
 #[test]
@@ -125,7 +128,8 @@ fn hydrogens_must_be_atoms() {
     let error = assign("CO").unwrap_err();
     assert!(matches!(
         source(&error),
-        EeqGraphError::Preparation(PreparationError::ImplicitHydrogens(atoms)) if atoms.len() == 2
+        ChargeModelError::Preparation(error)
+            if matches!(&**error, PreparationError::ImplicitHydrogens(atoms) if atoms.len() == 2)
     ));
     assert_eq!(
         source(&error).to_string(),
@@ -156,7 +160,7 @@ fn a_cluster_without_equilibrium_charges_fails() {
     }
     let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
     let error = charges::assign(&EeqGraph, topology).unwrap_err();
-    assert_eq!(source(&error), &EeqGraphError::NoMinimum);
+    assert_eq!(source(&error), &ChargeModelError::NoMinimum);
     assert_eq!(
         source(&error).to_string(),
         "The molecule has no equilibrium charges."

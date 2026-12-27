@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::diagnostics::{Cancelled, LimitExceeded, TopologyMismatch};
 use crate::math::PeriodicCellError;
-use crate::structure::{StructureEditError, StructureError};
+use crate::structure::StructureError;
 use crate::topology::SelectionError;
 use crate::units::UnitError;
 
@@ -78,7 +78,7 @@ pub enum CrystalError {
     /// A copy could not be taken from the structure; see the source.
     Structure(Box<StructureError>),
     /// The copies could not be published as one structure; see the source.
-    Edit(Box<StructureEditError>),
+    Edit(Box<StructureError>),
     /// The run's cancellation was requested.
     Cancelled(Cancelled),
 }
