@@ -23,7 +23,7 @@ use crate::molecule::Element;
 
 use super::atom_line::AtomLine;
 use super::frame::{
-    read_frame, AtomLineFault, FrameError, FrameLine, FrameLines, FrameSink, LineRole,
+    read_frame, AtomLineFault, FrameError, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
 use super::interpret::{interpret_xyz, interpret_xyz_structure_set};
 use super::{
@@ -530,50 +530,35 @@ impl FrameSink for DocumentFrame<'_> {
 
     fn reject(&mut self, error: FrameError) -> FormatError {
         let at = |line: usize| self.first_line + line;
-        match error {
-            FrameError::CountLine => xyz_parse_error(
-                DiagnosticKind::Syntax,
-                self.first_line,
-                "The atom count line does not hold one whole number.",
-            ),
-            FrameError::ZeroAtoms => xyz_parse_error(
+        let (kind, line, fault) = match error {
+            FrameError::CountLine => (DiagnosticKind::Syntax, self.first_line, XyzFault::CountLine),
+            FrameError::ZeroAtoms => (
                 DiagnosticKind::InvalidValue,
                 self.first_line,
-                "The frame has zero atoms.",
+                XyzFault::ZeroAtoms,
             ),
-            FrameError::NoComment => xyz_parse_error(
+            FrameError::NoComment => (DiagnosticKind::Syntax, self.first_line, XyzFault::NoComment),
+            FrameError::EndsBeforeAtom { declared, read } => (
                 DiagnosticKind::Syntax,
                 self.first_line,
-                "The frame ends before its comment line.",
+                XyzFault::EndsBeforeAtom { declared, read },
             ),
-            FrameError::EndsBeforeAtom { declared, read } => xyz_parse_error(
-                DiagnosticKind::Syntax,
-                self.first_line,
-                format!(
-                    "The frame declares {} but ends after {read}.",
-                    crate::diagnostics::counted(declared, "atom", "atoms")
-                ),
-            ),
-            FrameError::AtomLine { line, error, .. } => match error {
-                AtomLineFault::MissingField => xyz_parse_error(
-                    DiagnosticKind::Syntax,
-                    at(line),
-                    "The atom line lacks an element or one of three coordinates.",
-                ),
-                AtomLineFault::NotNumber(value) | AtomLineFault::NotFinite(value) => {
-                    xyz_parse_error(
-                        DiagnosticKind::InvalidValue,
-                        at(line),
-                        format!("The coordinate {value:?} is not a finite number."),
-                    )
-                }
-            },
-            FrameError::ContentAfterBlank { line } => xyz_parse_error(
+            FrameError::AtomLine { line, error, .. } => {
+                let kind = match error {
+                    AtomLineFault::MissingField => DiagnosticKind::Syntax,
+                    AtomLineFault::NotNumber(_) | AtomLineFault::NotFinite(_) => {
+                        DiagnosticKind::InvalidValue
+                    }
+                };
+                (kind, at(line), error.into())
+            }
+            FrameError::ContentAfterBlank { line } => (
                 DiagnosticKind::Syntax,
                 at(line),
-                "Content follows a blank line after the last frame.",
+                XyzFault::ContentAfterBlank,
             ),
-        }
+        };
+        xyz_parse_error(kind, line, fault.to_string())
     }
 
     fn count(&mut self, count: usize) -> Result<(), FormatError> {

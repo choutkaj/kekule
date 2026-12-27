@@ -918,6 +918,15 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `native::write` returns `(Vec<u8>, WriteReport)` and
+  `native::write_to` returns `WriteReport`, as every other writer does. The
+  report is always empty.
+- The XYZ structure reader and trajectory codec word the faults of their
+  shared frame grammar once. Messages change: both give the same text for
+  each fault, coordinate faults quote the value and
+  say whether it is not a number or not finite, and the trajectory codec
+  counts atom lines from 1 (`Atom line 1 ...` for the first atom line, which
+  was `Atom line 0`).
 - **Breaking:** hydrogen addition and removal report in one vocabulary at
   both levels. `AddHydrogensReport`, `AddedHydrogen`, `RemoveHydrogensReport`,
   `RemovedHydrogen`, `RetainedHydrogen` and `HydrogenCountAdjustment` take the

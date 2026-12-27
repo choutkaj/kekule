@@ -38,9 +38,11 @@ fn key(name: &str) -> PropertyKey {
 /// Encodes `source`, decodes it, and checks that the decoded object encodes
 /// to the same bytes: the encoding is canonical and loses nothing it stores.
 fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
-    let bytes = native::write(source, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(source, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
-    let again = match &decoded {
+    let (again, report) = match &decoded {
         NativeObject::Molecule(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
@@ -59,6 +61,8 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         _ => unreachable!("every kind is listed"),
     }
     .unwrap();
+    // The native format holds everything, so its writer never omits.
+    assert!(report.is_empty());
     assert!(
         again == bytes,
         "re-encoding a decoded object changed its bytes"
@@ -215,7 +219,9 @@ fn annotated_methane() -> (Molecule, Vec<u8>) {
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
-    let bytes = native::write(&molecule, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&molecule, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     (molecule, bytes)
 }
 
@@ -283,7 +289,9 @@ fn equal_units_encode_to_equal_bytes() {
             .owner_mut()
             .insert(key("reach"), PropertyValue::real(1.5, unit).unwrap())
             .unwrap();
-        native::write(&molecule, NativeWriteOptions::default()).unwrap()
+        native::write(&molecule, NativeWriteOptions::default())
+            .unwrap()
+            .0
     };
     let named = write(NANOMETER);
     for symbol in [None, Some("nanometre")] {
@@ -306,7 +314,8 @@ fn chain_copies(atoms: usize, copies: u32) -> Vec<u8> {
         &topology,
         NativeWriteOptions::default().with_perception(false),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     // The topology chunk's block length, then its definition count, classes,
     // and explicit flags, then the instance count and the instances.
     let tag = offset(&bytes, b"TOPO");
@@ -632,8 +641,14 @@ fn interpreted_structures_keep_their_provenance() {
             NativeSource::sourced_structure(&structure, &provenance),
             NativeWriteOptions::default(),
         )
-        .unwrap();
-        assert!(apart == native::write(&interpretation, NativeWriteOptions::default()).unwrap());
+        .unwrap()
+        .0;
+        assert!(
+            apart
+                == native::write(&interpretation, NativeWriteOptions::default())
+                    .unwrap()
+                    .0
+        );
         // A reader that wants the structure alone drops the provenance.
         let structure = native::read(apart.as_slice(), NativeReadOptions::default())
             .unwrap()
@@ -709,7 +724,9 @@ fn interpreted_conformations_keep_one_provenance_per_geometry() {
     }
     assert!(rows.iter().all(|row| row[4] == "."));
 
-    let bytes = native::write(&interpretation, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&interpretation, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let set = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_structure_set()
@@ -724,8 +741,12 @@ fn provenance_is_stored_only_when_given() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let plain = native::write(interpretation.structure(), NativeWriteOptions::default()).unwrap();
-    let interpreted = native::write(&interpretation, NativeWriteOptions::default()).unwrap();
+    let plain = native::write(interpretation.structure(), NativeWriteOptions::default())
+        .unwrap()
+        .0;
+    let interpreted = native::write(&interpretation, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     // Both are structures of format version 1: the provenance is a chunk after
     // the structure's.
     assert_eq!(NATIVE_FORMAT_VERSION, 1);
@@ -926,7 +947,9 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
         ))
         .unwrap();
     let conformations = document.interpret_structure_set(selections).unwrap();
-    let bytes = native::write(&conformations, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&conformations, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert_eq!(bytes[12], 4);
     let interpretation = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
@@ -950,7 +973,8 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
         NativeSource::sourced_structure_set(&set, &provenance),
         NativeWriteOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert!(apart == bytes);
     let error = native::write(
         NativeSource::sourced_structure_set(&set, &provenance[..1]),
@@ -971,6 +995,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     let error = native::read(
         native::write(&set, NativeWriteOptions::default())
             .unwrap()
+            .0
             .as_slice(),
         NativeReadOptions::default(),
     )
@@ -1015,6 +1040,7 @@ fn structure_set_descriptions_store_the_number_of_geometries() {
     let full = native::read(
         native::write(&set, NativeWriteOptions::default())
             .unwrap()
+            .0
             .as_slice(),
         NativeReadOptions::default(),
     )
@@ -1027,7 +1053,9 @@ fn structure_set_descriptions_store_the_number_of_geometries() {
 
     // The count is bounded like stored geometries, and the order is checked
     // against it.
-    let bytes = native::write(&description, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&description, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let limited = NativeReadOptions::default().with_max_items(2).unwrap();
     let error = native::read(bytes.as_slice(), limited).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
@@ -1053,7 +1081,9 @@ fn stored_column_periods_are_checked() {
     set.set_period(key("p"), Some(period(-180.0, 180.0)))
         .unwrap();
     set.set_period(key("q"), Some(period(0.0, 360.0))).unwrap();
-    let bytes = native::write(&set, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&set, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert_eq!(
         read(&bytes)
             .unwrap()
@@ -1130,7 +1160,7 @@ fn structure_sets_of_every_order_are_one_kind() {
     }))
     .unwrap();
     for set in [&site, &timed, &scan] {
-        let bytes = native::write(set, NativeWriteOptions::default()).unwrap();
+        let bytes = native::write(set, NativeWriteOptions::default()).unwrap().0;
         assert_header(&bytes, 4);
         assert_same_structure_set(&round_trip(set).into_structure_set().unwrap(), set);
     }
@@ -1188,7 +1218,7 @@ fn water_geometries() -> Vec<Geometry> {
 /// decoded set.
 fn round_trip_set(set: &StructureSet) -> StructureSet {
     assert_header(
-        &native::write(set, NativeWriteOptions::default()).unwrap(),
+        &native::write(set, NativeWriteOptions::default()).unwrap().0,
         4,
     );
     let decoded = round_trip(set).into_structure_set().unwrap();
@@ -1330,7 +1360,9 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
     assert!(decoded.is_empty());
 
     // The geometry count is bounded; every truncation fails cleanly.
-    let bytes = native::write(&scan, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&scan, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
     assert_eq!(decoded.kind(), NativeKind::StructureSet);
     let limited = NativeReadOptions::default().with_max_items(3).unwrap();
@@ -1391,7 +1423,9 @@ fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
     let at_origin = Structure::new(water_topology(), positions(0.25))
         .unwrap()
         .with_cell(cell());
-    let bytes = native::write(&at_origin, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&at_origin, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     for origin in [Point3::new(-1.5, 0.25, 3.0), Point3::new(0.0, 0.0, -1e-300)] {
         let placed = cell()
             .with_origin(Quantity::new(origin, NANOMETER))
@@ -1400,7 +1434,9 @@ fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
         let decoded = round_trip(&moved).into_structure().unwrap();
         assert_same_structure(&decoded, &moved);
         assert_eq!(decoded.cell().unwrap().origin().into_value(), origin);
-        let written = native::write(&moved, NativeWriteOptions::default()).unwrap();
+        let written = native::write(&moved, NativeWriteOptions::default())
+            .unwrap()
+            .0;
         assert_eq!(written.len(), bytes.len() + 24, "{origin:?}");
     }
     // A cell placed at the coordinate origin writes no origin.
@@ -1411,7 +1447,8 @@ fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
         &at_origin.clone().with_cell(zero),
         NativeWriteOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert!(written == bytes);
 }
 
@@ -1467,7 +1504,8 @@ fn perception_is_optional_on_both_sides() {
         &molecule,
         NativeWriteOptions::default().with_perception(false),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     let decoded = native::read(without.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_molecule()
@@ -1478,7 +1516,9 @@ fn perception_is_optional_on_both_sides() {
     assert_eq!(perception.valence(), molecule.perception().valence());
     assert!(perception.rings().is_none() && perception.aromaticity().is_none());
 
-    let with = native::write(&molecule, NativeWriteOptions::default()).unwrap();
+    let with = native::write(&molecule, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert!(with.len() > without.len());
     let discarded = native::read(
         with.as_slice(),
@@ -1519,7 +1559,9 @@ fn objects_follow_each_other_in_one_stream() {
 
 #[test]
 fn readers_reject_foreign_magic_and_newer_versions() {
-    let bytes = native::write(&perceived("C"), NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&perceived("C"), NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let error = native::read(&b"not a native file"[..], NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.format(), Format::Native);
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
@@ -1579,7 +1621,9 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
         )
         .unwrap();
     let topology = Topology::from_molecule(molecule).unwrap();
-    let bytes = native::write(&topology, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&topology, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     for len in 0..bytes.len() {
         let error = native::read(&bytes[..len], NativeReadOptions::default()).unwrap_err();
         assert_eq!(error.format(), Format::Native);
@@ -1599,7 +1643,9 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
 #[test]
 fn limits_bound_declared_counts_before_allocation() {
     let topology = Topology::from_molecules(smiles::to_molecules("CCO.O.O").unwrap()).unwrap();
-    let bytes = native::write(&topology, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&topology, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let cases = [
         (
             NativeReadOptions::default().with_max_atoms(4).unwrap(),
@@ -1712,7 +1758,9 @@ fn million_atom_structure_round_trips_within_a_second() {
     let structure = million_atom_structure();
     assert!(structure.atom_count() >= 999_000);
     let start = std::time::Instant::now();
-    let bytes = native::write(&structure, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&structure, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let encoded = start.elapsed();
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
@@ -1747,7 +1795,9 @@ fn empty_hierarchy_nodes_count_against_items_not_atoms() {
         editor.add_residue(chain, "UNK", None, None, None).unwrap();
     }
     let topology = editor.finish().unwrap();
-    let bytes = native::write(&topology, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&topology, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     // One atom, three empty chains and residues: the atom limit does not
     // bound hierarchy nodes.
     let options = NativeReadOptions::default().with_max_atoms(1).unwrap();
@@ -1772,14 +1822,17 @@ fn an_empty_sourced_structure_set_reads_back_sourced() {
         NativeSource::sourced_structure_set(&set, &[]),
         NativeWriteOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
     assert!(
         matches!(&decoded, NativeObject::SourcedStructureSet(sourced)
             if sourced.provenance().is_empty() && sourced.structure_set().is_empty()),
         "{decoded:?}"
     );
-    let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
+    let plain = native::write(&set, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert!(matches!(
         native::read(plain.as_slice(), NativeReadOptions::default()).unwrap(),
         NativeObject::StructureSet(_)

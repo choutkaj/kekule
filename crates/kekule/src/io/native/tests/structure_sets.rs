@@ -66,7 +66,9 @@ fn stored_order_values_and_positions_are_finite() {
         values: times.to_vec(),
     });
     for (set, case) in [(timed, "time"), (scan, "coordinate")] {
-        let bytes = native::write(&set, NativeWriteOptions::default()).unwrap();
+        let bytes = native::write(&set, NativeWriteOptions::default())
+            .unwrap()
+            .0;
         let value = find(&bytes, &times[1].to_le_bytes());
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert_invalid(
@@ -96,10 +98,13 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         NativeSource::sourced_structure_set(&set, &provenances),
         NativeWriteOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert_eq!(bytes[8..12], 1u32.to_le_bytes(), "format version 1");
     assert_eq!(bytes[12], 4);
-    let plain = native::write(&set, NativeWriteOptions::default()).unwrap();
+    let plain = native::write(&set, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert_eq!(plain[12], 4);
 
     // An empty column table follows the two steps, the provenance flag ends
@@ -175,13 +180,18 @@ fn sweep(bytes: &[u8]) {
 #[test]
 fn every_truncation_and_corruption_of_a_structure_set_fails_cleanly() {
     let set = geometries(Order::Step(STEPS.to_vec()));
-    sweep(&native::write(&set, NativeWriteOptions::default()).unwrap());
+    sweep(
+        &native::write(&set, NativeWriteOptions::default())
+            .unwrap()
+            .0,
+    );
     sweep(
         &native::write(
             &StructureSetDescription::of(&set),
             NativeWriteOptions::default(),
         )
-        .unwrap(),
+        .unwrap()
+        .0,
     );
 }
 
@@ -211,7 +221,9 @@ fn with_owner_values(
 fn a_set_geometry_with_values_of_its_own_fails_to_read() {
     use crate::properties::PropertyValue;
     let set = with_owner_values(PropertyValue::Int(4), PropertyValue::Int(5));
-    let bytes = native::write(&set, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&set, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     assert_invalid(
         &bytes,
         "A geometry of the structure set has values of its own. The set's columns hold them.",

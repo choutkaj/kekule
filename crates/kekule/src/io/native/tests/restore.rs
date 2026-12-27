@@ -533,7 +533,9 @@ fn reads_report_restore_violations_with_their_kind() {
         editor.add_atom(atom("O")).unwrap();
         editor.into_unchecked()
     };
-    let bytes = native::write(&disconnected, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&disconnected, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     let error = read(&bytes).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Chemistry, "{error}");
     let text = chain_text(&error);
@@ -546,7 +548,9 @@ fn reads_report_restore_violations_with_their_kind() {
     let topology =
         Topology::from_molecules(vec![read_smiles("C").unwrap(), read_smiles("O").unwrap()])
             .unwrap();
-    let bytes = native::write(&topology, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&topology, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     // The definition count, two classes, the explicit flags, the instance
     // count, then the instances' definitions.
     let instances = find(&bytes, b"TOPO") + 8 + 4 + 2 + 1 + 4;
@@ -567,7 +571,9 @@ fn stored_stereo_is_canonicalized_and_drops_stored_cip() {
     perceive(&mut molecule).unwrap();
     crate::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
     assert!(molecule.perception().cip().is_some());
-    let bytes = native::write(&molecule, NativeWriteOptions::default()).unwrap();
+    let bytes = native::write(&molecule, NativeWriteOptions::default())
+        .unwrap()
+        .0;
     // The tetrahedral entry: its kind, its length, the center, then four
     // carriers of a tag and an atom each. Swapping the first two carriers
     // keeps the chirality only together with the opposite orientation, which

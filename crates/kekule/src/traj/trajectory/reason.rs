@@ -4,6 +4,7 @@
 use std::fmt;
 
 use crate::diagnostics::Capitalized;
+use crate::io::xyz::frame::XyzFaultAt;
 use crate::molecule::Element;
 
 use super::TrajectoryFormat;
@@ -629,24 +630,14 @@ pub(crate) enum Reason {
     LambdaNotZero,
     LambdaPolicyKey,
     LambdaPropertyValue,
-    AtomCountLine,
-    ZeroAtoms,
-    NoCommentLine,
-    EndsBeforeAtomLine(usize),
-    AtomLineFields(usize),
-    ExtraColumns(usize),
-    ContentAfterBlankLine,
-    UnknownElement {
-        line: usize,
-        symbol: Box<str>,
-    },
+    /// An XYZ frame fault, in the wording `kekule::xyz` shares, at the atom
+    /// line it names (counted from 1), if any.
+    Xyz(Box<XyzFaultAt>),
     ElementMismatch {
         atom: usize,
         found: Element,
         expected: Element,
     },
-    CoordinateNotNumber(usize),
-    CoordinateNotFiniteOnLine(usize),
     LineBufferGrowth(Box<Reason>),
     NoLineBreak,
     NotFiniteInOutputUnit,
@@ -1169,32 +1160,7 @@ impl fmt::Display for Reason {
             Self::LambdaPropertyValue => {
                 "The lambda property is not one finite, dimensionless number."
             }
-            Self::AtomCountLine => "The atom-count line is not one nonnegative whole number.",
-            Self::ZeroAtoms => "The frame has zero atoms.",
-            Self::NoCommentLine => "The frame has no comment line.",
-            Self::EndsBeforeAtomLine(line) => {
-                return write!(formatter, "The frame ends before atom line {line}.")
-            }
-            Self::AtomLineFields(line) => {
-                return write!(
-                    formatter,
-                    "Atom line {line} lacks an element or one of three coordinates."
-                )
-            }
-            Self::ExtraColumns(line) => {
-                return write!(
-                    formatter,
-                    "Atom line {line} has columns after its coordinates."
-                )
-            }
-            Self::ContentAfterBlankLine => "Content follows a blank line after the last frame.",
-            Self::UnknownElement { line, symbol } => {
-                return write!(
-                    formatter,
-                    "Atom line {line} names {symbol:?}. It is neither an element symbol nor an \
-                     atomic number."
-                )
-            }
+            Self::Xyz(fault) => return fmt::Display::fmt(fault, formatter),
             Self::ElementMismatch {
                 atom,
                 found,
@@ -1205,18 +1171,6 @@ impl fmt::Display for Reason {
                     "Atom {atom} is {}. The topology has {} there.",
                     found.symbol(),
                     expected.symbol()
-                )
-            }
-            Self::CoordinateNotNumber(line) => {
-                return write!(
-                    formatter,
-                    "Atom line {line} has a coordinate that is not a number."
-                )
-            }
-            Self::CoordinateNotFiniteOnLine(line) => {
-                return write!(
-                    formatter,
-                    "Atom line {line} has a coordinate that is not finite."
                 )
             }
             Self::LineBufferGrowth(reason) => {

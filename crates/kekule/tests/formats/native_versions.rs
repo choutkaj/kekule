@@ -227,6 +227,7 @@ fn write<'a>(source: impl Into<NativeSource<'a>>, perception: bool) -> Vec<u8> {
         NativeWriteOptions::default().with_perception(perception),
     )
     .unwrap()
+    .0
 }
 
 /// Encodes a decoded object again with the current writer.

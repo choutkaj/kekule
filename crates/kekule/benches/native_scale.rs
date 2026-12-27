@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let structure = merged_copies(&path, copies)?;
     let built = start.elapsed();
     let topology = structure.topology();
-    let bytes = native::write(&structure, NativeWriteOptions::default())?;
+    let bytes = native::write(&structure, NativeWriteOptions::default())?.0;
     println!(
         "informational only; target={}-{}; {copies} copies built in {:.1} s: atoms={}; \
          sites={}; residues={}; chains={}; definitions={}; instances={}; bytes={}; \
@@ -295,14 +295,14 @@ fn round(
 ) -> Result<(), Box<dyn Error>> {
     let write = NativeWriteOptions::default();
     let read = NativeReadOptions::default();
-    let bytes = rows[0].measure(mode, || Ok(native::write(structure.topology(), write)?))?;
+    let bytes = rows[0].measure(mode, || Ok(native::write(structure.topology(), write)?.0))?;
     let decoded = rows[1].measure(mode, || Ok(native::read(bytes.as_slice(), read)?))?;
     drop(black_box(decoded));
     drop(bytes);
-    let bytes = rows[2].measure(mode, || Ok(native::write(structure, write)?))?;
+    let bytes = rows[2].measure(mode, || Ok(native::write(structure, write)?.0))?;
     let decoded = rows[3].measure(mode, || Ok(native::read(bytes.as_slice(), read)?))?;
     let decoded = check(decoded, structure)?;
-    let again = rows[4].measure(mode, || Ok(native::write(&decoded, write)?))?;
+    let again = rows[4].measure(mode, || Ok(native::write(&decoded, write)?.0))?;
     if again != bytes {
         return Err("writing the read structure changed its bytes".into());
     }

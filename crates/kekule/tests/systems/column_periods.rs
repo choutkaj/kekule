@@ -303,7 +303,7 @@ fn the_native_format_keeps_the_periods() {
     )
     .unwrap();
     set.set_period(key("cv.psi"), Some(radians)).unwrap();
-    let bytes = native::write(&set, Default::default()).unwrap();
+    let bytes = native::write(&set, Default::default()).unwrap().0;
     let read = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_structure_set()
@@ -316,7 +316,7 @@ fn the_native_format_keeps_the_periods() {
     );
 
     let description = StructureSetDescription::of(&set);
-    let bytes = native::write(&description, Default::default()).unwrap();
+    let bytes = native::write(&description, Default::default()).unwrap().0;
     let read = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_structure_set_description()
@@ -325,13 +325,13 @@ fn the_native_format_keeps_the_periods() {
 
     // The writer leaves the field out without periods, so a set without
     // them writes the bytes it wrote before periods existed.
-    let periodic = native::write(&set, Default::default()).unwrap();
+    let periodic = native::write(&set, Default::default()).unwrap().0;
     set.set_period(key("cv.phi"), None).unwrap();
     set.set_period(key("cv.psi"), None).unwrap();
-    let plain = native::write(&set, Default::default()).unwrap();
+    let plain = native::write(&set, Default::default()).unwrap().0;
     let mut never = set_with_dihedral();
     never.set_period(key("cv.phi"), None).unwrap();
-    assert_eq!(plain, native::write(&never, Default::default()).unwrap());
+    assert_eq!(plain, native::write(&never, Default::default()).unwrap().0);
     assert!(plain.len() < periodic.len());
     let read = native::read(plain.as_slice(), NativeReadOptions::default())
         .unwrap()

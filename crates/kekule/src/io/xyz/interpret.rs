@@ -19,6 +19,7 @@ use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIn
 use crate::units::{Quantity, Unit, ANGSTROM};
 
 use super::atom_line::element_of_token;
+use super::frame::XyzFault;
 use super::{XyzAtom, XyzDocument, XyzFrame};
 use crate::algorithms::is_metal;
 use crate::io::macromolecular::connectivity::{
@@ -838,7 +839,7 @@ fn resolve_element(atom: &XyzAtom) -> Result<Element, FormatError> {
     element.ok_or_else(|| {
         interpret_error(
             DiagnosticKind::InvalidValue,
-            format!("The token {token:?} is neither an element symbol nor an atomic number."),
+            XyzFault::UnknownElement(token.to_owned()).to_string(),
         )
         .at(atom.location())
     })
@@ -865,10 +866,11 @@ impl Frame {
             .expect("validated length unit converts to angstrom");
         // Parsing rejects a count of zero; a host-built frame may be empty.
         if frame.atoms().is_empty() {
-            return Err(
-                interpret_error(DiagnosticKind::InvalidValue, "The frame has zero atoms.")
-                    .at(frame.location()),
-            );
+            return Err(interpret_error(
+                DiagnosticKind::InvalidValue,
+                XyzFault::ZeroAtoms.to_string(),
+            )
+            .at(frame.location()));
         }
         let mut elements = Vec::with_capacity(frame.atoms().len());
         let mut points = Vec::with_capacity(frame.atoms().len());
@@ -893,7 +895,7 @@ impl Frame {
                     _ => {
                         return Err(interpret_error(
                             DiagnosticKind::Unsupported,
-                            "The atom line has columns after its coordinates.",
+                            XyzFault::ExtraColumns.to_string(),
                         )
                         .at(atom.location()))
                     }

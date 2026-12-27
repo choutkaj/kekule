@@ -1187,7 +1187,7 @@ fn xyz_trajectories_read_the_atom_lines_the_structure_parser_reads() {
     );
     assert!(error
         .to_string()
-        .contains("Atom line 0 has columns after its coordinates."));
+        .contains("Atom line 1 has columns after its coordinates."));
     let report = XyzReadOptions::default().with_extra_columns(UnsupportedContent::Report);
     assert_frames(
         &frame_xs(extended, &report).unwrap(),

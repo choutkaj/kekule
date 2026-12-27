@@ -364,7 +364,7 @@ impl NativeObject {
     /// let topology = kekule::smiles::to_topology("O")?;
     /// let description = StructureSetDescription::new(topology, 3)
     ///     .with_order(Some(Order::Step(vec![0, 10, 20])))?;
-    /// let bytes = native::write(&description, Default::default())?;
+    /// let bytes = native::write(&description, Default::default())?.0;
     /// let read = native::read(bytes.as_slice(), NativeReadOptions::default())?;
     /// let read = read.into_structure_set_description()?;
     /// assert_eq!(read.geometry_count(), 3);
