@@ -2,7 +2,7 @@ use kekule::{
     molecule::*,
     perception::{
         self, aromaticity::AromaticityModel, conjugation::*, resonance::*, valence::ValenceModel,
-        Perception,
+        Perception, PerceptionErrorKind, PerceptionStep,
     },
     smiles,
 };
@@ -81,8 +81,12 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
     assert_eq!(m, original);
     let before = m.perception().clone();
     assert!(matches!(
-        enumerate_resonance(&m, ResonanceOptions::default().with_max_total_work(0)),
-        Err(ResonanceError::LimitExceeded(_))
+        enumerate_resonance(&m, ResonanceOptions::default().with_max_total_work(0))
+            .map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::LimitExceeded(_)
+        ))
     ));
     assert_eq!(m.perception(), &before);
     perception::aromaticity::perceive_aromaticity(
@@ -107,16 +111,27 @@ fn missing_prerequisites_do_not_install_empty_state() {
     let mut m = smiles::to_molecules("CC").unwrap().remove(0);
     let before = m.perception().clone();
     assert_eq!(
-        perceive_conjugation(&mut m, ConjugationModel::RdkitLike),
-        Err(ConjugationError::MissingAromaticity)
+        perceive_conjugation(&mut m, ConjugationModel::RdkitLike)
+            .map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::Conjugation,
+            PerceptionErrorKind::Missing(PerceptionStep::Aromaticity)
+        ))
     );
     assert_eq!(
-        perceive_resonance(&mut m, ResonanceModel::ChargeMoves),
-        Err(ResonancePerceptionError::MissingAromaticity)
+        perceive_resonance(&mut m, ResonanceModel::ChargeMoves)
+            .map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::Resonance,
+            PerceptionErrorKind::Missing(PerceptionStep::Aromaticity)
+        ))
     );
     assert!(matches!(
-        enumerate_resonance(&m, Default::default()),
-        Err(ResonanceError::MissingConjugation)
+        enumerate_resonance(&m, Default::default()).map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::Missing(PerceptionStep::Conjugation)
+        ))
     ));
     assert_eq!(m.perception(), &before);
 }
@@ -559,8 +574,12 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
         assert_eq!(forms.limit_reached(), reached);
     }
     assert!(matches!(
-        enumerate_resonance(&m, ResonanceOptions::default().with_max_structures(1)),
-        Err(ResonanceError::InvalidStructureLimit)
+        enumerate_resonance(&m, ResonanceOptions::default().with_max_structures(1))
+            .map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::InvalidStructureLimit
+        ))
     ));
     let mut m = smiles::to_molecules("CC").unwrap().remove(0);
     m.install_perception(
@@ -572,8 +591,12 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     .unwrap();
     let before = m.perception().clone();
     assert!(matches!(
-        perceive_conjugation(&mut m, ConjugationModel::RdkitLike),
-        Err(ConjugationError::UnknownHydrogenCount(_))
+        perceive_conjugation(&mut m, ConjugationModel::RdkitLike)
+            .map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::Conjugation,
+            PerceptionErrorKind::UnknownHydrogenCount(_)
+        ))
     ));
     assert_eq!(m.perception(), &before);
     // Neutral molecules need no hydrogen counts; a charge's path does.
@@ -589,8 +612,12 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     .unwrap();
     let before = m.perception().clone();
     assert!(matches!(
-        perceive_resonance(&mut m, ResonanceModel::ChargeMoves),
-        Err(ResonancePerceptionError::UnknownHydrogenCount(_))
+        perceive_resonance(&mut m, ResonanceModel::ChargeMoves)
+            .map_err(|error| (error.step(), error.kind())),
+        Err((
+            PerceptionStep::Resonance,
+            PerceptionErrorKind::UnknownHydrogenCount(_)
+        ))
     ));
     assert_eq!(m.perception(), &before);
 }

@@ -218,6 +218,15 @@ Detached perception is checked against graph references and dimensions before
 installation, and installation never repairs or rewrites represented chemistry.
 Default perception does not add atoms, materialize stereo, or assign CIP.
 
+Every perception step, resonance enumeration, hybridization, and building or
+installing a detached `Perception` fail with one `perception::PerceptionError`.
+Its `step()` names the step, and its `kind()`, a `PerceptionErrorKind`, says
+what went wrong; a kind that names one atom, bond or limit carries it, and
+list data read through accessors (`violations()`, `uncovered_bonds()`).
+Perception over a topology, structure or structure set also names the failing
+molecule definition (`definition()`). The message's first sentence names the
+step and the definition: `Cannot perceive valence in molecule definition 3.`
+
 Bond orders, formal charges and hydrogen counts are represented chemistry, so
 a source that states none of them (XYZ, or an mmCIF or PDB residue without a
 template) gives single bonds and says so. `bond_orders` reads them from

@@ -3,6 +3,7 @@ use crate::molecule::{
     AromaticityModel, AtomId, BondId, BondOrder, ValenceModel, ValenceValidation,
 };
 use crate::perception::rings::RingPerceptionOptions;
+use crate::perception::PerceptionErrorKind;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
 
 use crate::descriptors::RotatableBondOptions;
@@ -322,10 +323,7 @@ fn resonance_detection_is_independent_of_installed_perception() {
 fn strict_detection_reports_valence_failures_even_with_permissive_cached_state() {
     let mut molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
     let error = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err();
-    assert!(matches!(
-        error,
-        crate::algorithms::PerceptionError::Valence(_)
-    ));
+    assert_eq!(error.kind(), PerceptionErrorKind::InvalidValence);
     crate::algorithms::perceive_valence(
         &mut molecule,
         ValenceModel::RdkitLike,

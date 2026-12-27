@@ -1,9 +1,8 @@
 use kekule::diagnostics::Resource;
-use kekule::perception::aromaticity::{
-    perceive_aromaticity, AromaticityError, AromaticityModel, AromaticityOptions,
-};
+use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
 use kekule::perception::rings::RingPerceptionOptions;
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
+use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::{
@@ -190,9 +189,10 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
             let options = AromaticityOptions::default().with_max_total_work(max_total_work);
             match perceive_aromaticity(&mut actual, AromaticityModel::RdkitLike, options) {
                 Err(error) => {
+                    assert_eq!(error.step(), PerceptionStep::Aromaticity);
                     assert!(matches!(
-                        error,
-                        AromaticityError::LimitExceeded(limit)
+                        error.kind(),
+                        PerceptionErrorKind::LimitExceeded(limit)
                             if limit.resource() == Resource::Work
                                 && limit.limit() == max_total_work
                                 && limit.observed() > max_total_work
@@ -246,8 +246,8 @@ fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
                 AromaticityModel::RdkitLike,
                 options
     .with_max_total_work(0)
-            ),
-            Err(AromaticityError::LimitExceeded(limit))
+            ).map_err(|error| (error.step(), error.kind())),
+            Err((PerceptionStep::Aromaticity, PerceptionErrorKind::LimitExceeded(limit)))
                 if limit.resource() == Resource::Work && limit.limit() == 0
         ));
     assert_eq!(actual.perception(), &before);

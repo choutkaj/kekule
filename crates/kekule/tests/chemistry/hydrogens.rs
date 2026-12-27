@@ -4,7 +4,7 @@ use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 use kekule::{
     molecule::{AtomId, BondOrder, ImplicitHydrogens, Molecule},
-    perception::{Perception, PerceptionInstallError},
+    perception::{Perception, PerceptionErrorKind, PerceptionStep},
 };
 use kekule::{smiles, stereo};
 use std::sync::Arc;
@@ -238,8 +238,9 @@ fn installed_perception_cannot_infer_hydrogens_on_a_fixed_count() {
         (vec![(AtomId::new(0), 0), (AtomId::new(1), 3)], Ok(())),
         (
             vec![(AtomId::new(0), 1), (AtomId::new(1), 3)],
-            Err(PerceptionInstallError::InferredHydrogensOnFixedAtom(
-                AtomId::new(0),
+            Err((
+                PerceptionStep::Install,
+                PerceptionErrorKind::InferredHydrogensOnFixedAtom(AtomId::new(0)),
             )),
         ),
     ] {
@@ -254,7 +255,12 @@ fn installed_perception_cannot_infer_hydrogens_on_a_fixed_count() {
             .unwrap()
             .build();
         let installed = molecule.install_perception(perception);
-        assert_eq!(installed, expected);
+        assert_eq!(
+            installed
+                .clone()
+                .map_err(|error| (error.step(), error.kind())),
+            expected
+        );
         if installed.is_ok() {
             assert_eq!(molecule.implicit_hydrogens(AtomId::new(0)), Some(3));
             assert_eq!(molecule.implicit_hydrogens(AtomId::new(1)), Some(3));

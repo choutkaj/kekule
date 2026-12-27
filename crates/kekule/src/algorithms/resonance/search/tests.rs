@@ -8,8 +8,8 @@ fn permutation_materialization_and_sorting_require_budget() {
         limit: 10_000,
     };
     assert!(matches!(
-        build_permutations(&[2; 20], &vec![vec![2]; 20], 1_000_000, &mut work),
-        Err(ResonanceError::LimitExceeded(limit))
+        build_permutations(&[2; 20], &vec![vec![2]; 20], 1_000_000, &mut work).map_err(|error| error.kind()),
+        Err(PerceptionErrorKind::LimitExceeded(limit))
             if limit.resource() == Resource::Work && limit.limit() == 10_000
     ));
     // Construction alone fits, but construction plus sorting does not.
@@ -18,8 +18,8 @@ fn permutation_materialization_and_sorting_require_budget() {
         limit: 60,
     };
     assert!(matches!(
-        build_permutations(&[2, 2], &[vec![1, 1], vec![1, 1]], 4, &mut work),
-        Err(ResonanceError::LimitExceeded(limit))
+        build_permutations(&[2, 2], &[vec![1, 1], vec![1, 1]], 4, &mut work).map_err(|error| error.kind()),
+        Err(PerceptionErrorKind::LimitExceeded(limit))
             if limit.resource() == Resource::Work && limit.limit() == 60
     ));
 }
@@ -41,7 +41,7 @@ fn budgeted_permutations_preserve_reference_priority_order() {
     );
     assert!(work.left < work.limit);
     assert!(matches!(
-        build_permutations(&[2], &[vec![2]], usize::MAX, &mut work),
-        Err(ResonanceError::LimitExceeded(_))
+        build_permutations(&[2], &[vec![2]], usize::MAX, &mut work).map_err(|error| error.kind()),
+        Err(PerceptionErrorKind::LimitExceeded(_))
     ));
 }

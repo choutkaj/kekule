@@ -39,8 +39,8 @@
 /// and explicit RDKit-like contributor enumeration.
 pub mod resonance {
     pub use crate::algorithms::{
-        enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceError,
-        ResonanceFlags, ResonanceOptions, ResonancePerceptionError, ResonanceStructures,
+        enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
+        ResonanceOptions, ResonanceStructures,
     };
     pub use crate::molecule::delocalization::{
         ResonanceGroup, ResonanceModel, ResonancePerception,
@@ -48,7 +48,7 @@ pub mod resonance {
 }
 /// Bond conjugation, including aromatic bonds, without contributor enumeration.
 pub mod conjugation {
-    pub use crate::algorithms::{perceive_conjugation, ConjugationError};
+    pub use crate::algorithms::perceive_conjugation;
     pub use crate::molecule::delocalization::{ConjugationModel, ConjugationPerception};
 }
 /// RDKit-like atom hybridization, read from installed conjugation and
@@ -58,14 +58,13 @@ pub mod conjugation {
 /// edit leaves an earlier result stale rather than invalidating it.
 pub mod hybridization {
     pub use crate::algorithms::{
-        atom_hybridizations, AtomHybridizations, Hybridization, HybridizationError,
-        HybridizationModel,
+        atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
     };
 }
-pub use crate::algorithms::{prepare, PerceptionError, PreparationError, PreparationPolicy};
+pub use crate::algorithms::{prepare, PreparationError, PreparationPolicy};
 pub use crate::molecule::perception::{
-    DelocalizationViolation, Perception, PerceptionBuildError, PerceptionBuilder,
-    PerceptionComponent, PerceptionInstallError, PerceptionWarning,
+    DelocalizationViolation, Perception, PerceptionBuilder, PerceptionComponent, PerceptionError,
+    PerceptionErrorKind, PerceptionStep, PerceptionWarning,
 };
 
 /// Expert valence perception for canonical represented chemistry.
@@ -76,9 +75,7 @@ pub use crate::molecule::perception::{
 /// bonds are localized during format interpretation before this layer is
 /// reached.
 pub mod valence {
-    pub use crate::algorithms::{
-        open_valences, perceive_valence, OpenValence, ValenceError, ValenceOptions,
-    };
+    pub use crate::algorithms::{open_valences, perceive_valence, OpenValence, ValenceOptions};
     pub use crate::molecule::perception::{ValenceModel, ValencePerception, ValenceValidation};
     pub use crate::molecule::valence_model::ValenceViolation;
 }
@@ -88,9 +85,7 @@ pub mod valence {
 /// Ring perception installs derived state and never changes represented
 /// bond orders.
 pub mod rings {
-    pub use crate::algorithms::{
-        perceive_rings, RingPerceptionError, RingPerceptionOptions, RingPerceptionScope,
-    };
+    pub use crate::algorithms::{perceive_rings, RingPerceptionOptions, RingPerceptionScope};
     pub use crate::molecule::perception::{
         MalformedRingReason, Ring, RingBasisModel, RingBasisState, RingMembership, RingPerception,
         RingSet,
@@ -102,6 +97,6 @@ pub mod rings {
 /// Aromatic membership is derived state; Kekule does not store an aromatic
 /// bond order in represented graph chemistry.
 pub mod aromaticity {
-    pub use crate::algorithms::{perceive_aromaticity, AromaticityError, AromaticityOptions};
+    pub use crate::algorithms::{perceive_aromaticity, AromaticityOptions};
     pub use crate::molecule::perception::{AromaticityModel, AromaticityPerception};
 }

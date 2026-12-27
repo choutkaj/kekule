@@ -144,7 +144,7 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
             );
         } else {
             assert_eq!(
-                result.unwrap_err().violations,
+                result.unwrap_err().violations(),
                 [ValenceViolation::ValenceOccupancyExceeded {
                     atom,
                     explicit_valence: 4,
@@ -179,7 +179,7 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
         )
         .expect_err("RDKit rejects the occupancy even when represented valence is zero");
         assert_eq!(
-            error.violations,
+            error.violations(),
             [ValenceViolation::ValenceOccupancyExceeded {
                 atom,
                 explicit_valence: 0,
@@ -237,7 +237,7 @@ fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
         )
         .unwrap_err();
         assert_eq!(
-            error.violations,
+            error.violations(),
             [ValenceViolation::InvalidFormalCharge {
                 atom,
                 formal_charge: charge

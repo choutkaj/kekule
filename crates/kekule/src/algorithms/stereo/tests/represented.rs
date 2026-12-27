@@ -2,9 +2,9 @@
 
 use crate::molecule::{
     AtomId, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
-    ImplicitHydrogens, MoleculeError, Perception, PerceptionInstallError, StereoCarrier,
-    StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation,
-    TetrahedralStereo,
+    ImplicitHydrogens, MoleculeError, Perception, PerceptionError, PerceptionErrorKind,
+    StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, mark_all_fresh, oxygen,
@@ -388,10 +388,10 @@ fn perception_installation_rejects_a_descriptor_for_the_wrong_stereo_geometry() 
         let error = molecule.install_perception(incompatible).unwrap_err();
         assert_eq!(
             error,
-            PerceptionInstallError::IncompatibleStereoDescriptor {
+            PerceptionError::install(PerceptionErrorKind::IncompatibleStereoDescriptor {
                 element,
                 descriptor: rejected
-            }
+            })
         );
         assert!(error.to_string().contains("does not apply to"));
         assert_eq!(molecule, before);

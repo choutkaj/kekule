@@ -9,7 +9,7 @@ use kekule::charges::{
     self, gasteiger_charges, ChargeError, Gasteiger, GasteigerError, GasteigerOptions,
 };
 use kekule::molecule::{AtomId, Molecule};
-use kekule::perception::hybridization::HybridizationError;
+use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::Topology;
 
@@ -182,14 +182,15 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
 fn unperceived_molecules_fail_on_hybridization() {
     let molecule = smiles::to_molecules("CCO").unwrap().remove(0);
     let error = gasteiger_charges(&molecule, GasteigerOptions::default()).unwrap_err();
+    let GasteigerError::Hybridization(cause) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(cause.step(), PerceptionStep::Hybridization);
     assert_eq!(
-        error,
-        GasteigerError::Hybridization(HybridizationError::MissingConjugation)
+        cause.kind(),
+        PerceptionErrorKind::Missing(PerceptionStep::Conjugation)
     );
-    assert_eq!(
-        error.to_string(),
-        HybridizationError::MissingConjugation.to_string()
-    );
+    assert_eq!(error.to_string(), cause.to_string());
 }
 
 #[test]

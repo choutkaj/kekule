@@ -5,31 +5,8 @@ use super::aromaticity::count_rdkit_like_atom_pi_electrons;
 use crate::molecule::valence_model::{
     explicit_valence, rdkit_default_valence, rdkit_outer_electrons,
 };
-use crate::molecule::UnknownHydrogenCount;
 use crate::molecule::*;
 use std::collections::BTreeSet;
-use std::fmt;
-
-/// Missing prerequisites for standalone conjugation perception.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ConjugationError {
-    /// The molecule has no installed aromaticity perception.
-    MissingAromaticity,
-    /// An atom's implicit hydrogen count is not yet perceived.
-    UnknownHydrogenCount(UnknownHydrogenCount),
-}
-impl fmt::Display for ConjugationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingAromaticity => {
-                f.write_str("Aromaticity is not perceived. Perceive it before conjugation.")
-            }
-            Self::UnknownHydrogenCount(error) => error.fmt(f),
-        }
-    }
-}
-impl std::error::Error for ConjugationError {}
 
 /// Installs RDKit-like conjugation without altering represented chemistry or CIP.
 ///
@@ -40,24 +17,29 @@ impl std::error::Error for ConjugationError {}
 ///
 /// # Errors
 ///
-/// [`ConjugationError::MissingAromaticity`] when aromaticity is not installed,
-/// and [`ConjugationError::UnknownHydrogenCount`] for the first atom whose
+/// A [`PerceptionError`] of step [`Conjugation`](PerceptionStep::Conjugation):
+/// [`PerceptionErrorKind::Missing`] when aromaticity is not installed, and
+/// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
     mol: &mut Molecule,
     model: ConjugationModel,
-) -> Result<(), ConjugationError> {
+) -> Result<(), PerceptionError> {
     let aromaticity = mol
         .perception()
         .aromaticity()
-        .ok_or(ConjugationError::MissingAromaticity)?;
+        .ok_or(PerceptionError::missing(
+            PerceptionStep::Conjugation,
+            PerceptionStep::Aromaticity,
+        ))?;
     let mut bonds: BTreeSet<_> = aromaticity.bonds().collect();
     let mut profiles = vec![(false, 0); mol.graph.atom_slot_count()];
     for (id, atom) in mol.atoms() {
         let h = mol
             .implicit_hydrogens(id)
-            .ok_or(ConjugationError::UnknownHydrogenCount(
-                UnknownHydrogenCount::new(id),
+            .ok_or(PerceptionError::unknown_hydrogens(
+                PerceptionStep::Conjugation,
+                id,
             ))?;
         let degree = mol.incident_bonds(id).expect("live atom").count() + h;
         let total_valence = explicit_valence(mol.graph(), id) + h;

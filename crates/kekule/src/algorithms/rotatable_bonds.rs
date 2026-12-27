@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::algorithms::PerceptionError;
+use crate::molecule::PerceptionError;
 use crate::molecule::{AtomId, Bond, BondId, BondOrder, Element, ImplicitHydrogens, Molecule};
 
 use super::rings::compute_ring_membership;

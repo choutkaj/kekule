@@ -10,14 +10,15 @@
 //! is perceived on the result. The choice of the atoms that need a double
 //! bond follows RDKit 2026.03.3 `Kekulize.cpp`, Copyright (C) 2001-2021 Greg
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
+use crate::molecule::PerceptionError;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use super::error::TautomerError;
 use crate::algorithms::{
     canonical_kekule_ranks, perceive_aromatic_perimeters_in_place, perceive_rings,
-    perceive_valence, remove_hydrogens_keeping, PerceptionError, RemoveHydrogensReport,
-    RingPerceptionOptions, RingPerceptionScope, ValenceOptions,
+    perceive_valence, remove_hydrogens_keeping, RemoveHydrogensReport, RingPerceptionOptions,
+    RingPerceptionScope, ValenceOptions,
 };
 use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
@@ -91,8 +92,7 @@ impl Frame {
         };
         let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
         let perceive = |heavy: &mut Molecule| {
-            perceive_valence(heavy, ValenceModel::RdkitLike, permissive)
-                .map_err(|error| perception(PerceptionError::Valence(error)))
+            perceive_valence(heavy, ValenceModel::RdkitLike, permissive).map_err(perception)
         };
         if unresolved(&heavy) {
             perceive(&mut heavy)?;
@@ -113,8 +113,7 @@ impl Frame {
         heavy.clear_perception();
         let options =
             RingPerceptionOptions::for_molecule(&heavy).with_scope(RingPerceptionScope::Basis);
-        perceive_rings(&mut heavy, options)
-            .map_err(|error| perception(PerceptionError::Rings(error)))?;
+        perceive_rings(&mut heavy, options).map_err(perception)?;
 
         let frame = Self::of_heavy(heavy)?;
         let mut state = State {
@@ -564,8 +563,7 @@ impl State {
             return Ok(());
         }
         let mut projected = frame.project(self);
-        perceive_aromatic_perimeters_in_place(&mut projected)
-            .map_err(|error| perception(PerceptionError::Aromaticity(error)))?;
+        perceive_aromatic_perimeters_in_place(&mut projected).map_err(perception)?;
         let aromaticity = projected
             .perception()
             .aromaticity()

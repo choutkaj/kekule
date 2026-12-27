@@ -18,7 +18,7 @@ mod valence;
 pub(crate) use aromaticity::{
     perceive_aromatic_perimeters_in_place, perceive_aromaticity_in_place,
 };
-pub use aromaticity::{perceive_aromaticity, AromaticityError, AromaticityOptions};
+pub use aromaticity::{perceive_aromaticity, AromaticityOptions};
 pub(crate) use bond_orders::{
     assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
     GeometryBond, GeometrySettings,
@@ -29,9 +29,9 @@ pub use cip::{
     assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentFailure,
     CipAssignmentOptions, CipAssignmentReport, CipSkipped, CipSkippedReason,
 };
-pub use conjugation::{perceive_conjugation, ConjugationError};
+pub use conjugation::perceive_conjugation;
 pub use hybridization::{
-    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationError, HybridizationModel,
+    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
 };
 pub(crate) use hydrogens::{
     assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
@@ -44,7 +44,6 @@ pub use hydrogens::{
     RetainedHydrogen, RetainedHydrogenReason,
 };
 pub use open_valence::{open_valences, OpenValence};
-pub use perception::PerceptionError;
 pub(crate) use perception::{
     default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
     perceive_molecule_with,
@@ -53,11 +52,11 @@ pub use preparation::{prepare, PreparationError, PreparationPolicy};
 pub(crate) use publication::canonicalize_represented_chemistry;
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{
-    enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceError, ResonanceFlags,
-    ResonanceOptions, ResonancePerceptionError, ResonanceStructures,
+    enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
+    ResonanceOptions, ResonanceStructures,
 };
 pub(crate) use rings::{compute_ring_membership, ordered_atom_pair, perceive_rings_cancellable};
-pub use rings::{perceive_rings, RingPerceptionError, RingPerceptionOptions, RingPerceptionScope};
+pub use rings::{perceive_rings, RingPerceptionOptions, RingPerceptionScope};
 pub use rotatable_bonds::{rotatable_bonds, RotatableBondOptions, RotatableBondSet};
 pub(crate) use stereo::{
     allene_orientation_at, atom_axis_carriers, atom_hydrogen_count,
@@ -76,4 +75,4 @@ pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,
     onium_hydrogens, ImpliedCharges, MetalBondReading,
 };
-pub use valence::{perceive_valence, ValenceError, ValenceOptions};
+pub use valence::{perceive_valence, ValenceOptions};

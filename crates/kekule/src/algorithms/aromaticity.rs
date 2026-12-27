@@ -1,6 +1,5 @@
 use crate::failure::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::ops::ControlFlow;
 
 use super::*;
@@ -16,18 +15,6 @@ use crate::molecule::*;
 const MAX_FUSED_AROMATIC_COMBINATION_RINGS: usize = 6;
 const MAX_FUSED_AROMATIC_RING_SIZE: usize = 24;
 const LARGE_FUSED_RING_SYSTEM_SEARCH_LIMIT: usize = 300;
-
-/// Aromaticity perception could not assign aromatic atoms and bonds.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AromaticityError {
-    /// Ring perception failed; see the source.
-    RingPerception(RingPerceptionError),
-    /// MDL requires an identified SSSR-like ring set, not fallback cycles.
-    IncompatibleRingBasis,
-    /// Aromaticity work was exhausted; no partial assignment is installed.
-    LimitExceeded(LimitExceeded),
-}
 
 /// Independent bounds for ring perception and aromaticity assignment.
 ///
@@ -118,15 +105,18 @@ impl AromaticityWork {
         }
     }
 
-    fn charge(&mut self, amount: usize) -> Result<(), AromaticityError> {
-        self.remaining =
-            self.remaining
-                .checked_sub(amount)
-                .ok_or(AromaticityError::LimitExceeded(LimitExceeded::new(
+    fn charge(&mut self, amount: usize) -> Result<(), PerceptionError> {
+        self.remaining = self
+            .remaining
+            .checked_sub(amount)
+            .ok_or(PerceptionError::limit(
+                PerceptionStep::Aromaticity,
+                LimitExceeded::new(
                     Resource::Work,
                     self.limit,
                     (self.limit - self.remaining).saturating_add(amount),
-                )))?;
+                ),
+            ))?;
         Ok(())
     }
 }
@@ -137,33 +127,6 @@ enum AromaticElectronDonorType {
     One,
     Two,
     None,
-}
-
-impl fmt::Display for AromaticityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::IncompatibleRingBasis => f.write_str(
-                "The installed rings are not an SSSR ring set. MDL aromaticity needs one.",
-            ),
-            Self::RingPerception(_) => f.write_str("Cannot perceive rings for aromaticity."),
-            Self::LimitExceeded(limit) => {
-                write!(
-                    f,
-                    "Aromaticity perception exceeded its {}.",
-                    limit.describe()
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for AromaticityError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::RingPerception(error) => Some(error),
-            _ => None,
-        }
-    }
 }
 
 /// Perceives aromatic atom and bond membership without changing localized bonds.
@@ -182,17 +145,18 @@ impl std::error::Error for AromaticityError {
 ///
 /// # Errors
 ///
-/// - [`AromaticityError::RingPerception`] when perceiving missing rings
-///   fails.
-/// - [`AromaticityError::IncompatibleRingBasis`] when the MDL model meets an
-///   installed ring basis that is not SSSR-like.
-/// - [`AromaticityError::LimitExceeded`] when the assignment exceeds
+/// A [`PerceptionError`]:
+/// - of step [`Rings`](PerceptionStep::Rings) when perceiving missing rings
+///   fails;
+/// - [`PerceptionErrorKind::IncompatibleRingBasis`] when the MDL model meets
+///   an installed ring basis that is not SSSR-like;
+/// - [`PerceptionErrorKind::LimitExceeded`] when the assignment exceeds
 ///   [`AromaticityOptions::max_total_work`].
 pub fn perceive_aromaticity(
     mol: &mut Molecule,
     model: AromaticityModel,
     options: AromaticityOptions,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     let previous = mol.perception().clone();
     if let Err(error) = perceive_aromaticity_with_options_in_place(mol, model, options) {
         mol.install_perception(previous)
@@ -208,7 +172,7 @@ pub fn perceive_aromaticity(
 /// projections that follow an RDKit algorithm; rings must be installed.
 pub(crate) fn perceive_aromatic_perimeters_in_place(
     mol: &mut Molecule,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     let options = AromaticityOptions::for_molecule(mol);
     let mut work = AromaticityWork::new(options.max_total_work);
     let ring_set = mol
@@ -229,7 +193,7 @@ pub(crate) fn perceive_aromatic_perimeters_in_place(
 pub(crate) fn perceive_aromaticity_in_place(
     mol: &mut Molecule,
     model: AromaticityModel,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     let options = AromaticityOptions::for_molecule(mol);
     perceive_aromaticity_with_options_in_place(mol, model, options)
 }
@@ -238,7 +202,7 @@ fn perceive_aromaticity_with_options_in_place(
     mol: &mut Molecule,
     model: AromaticityModel,
     options: AromaticityOptions,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     perceive_localized_aromaticity(mol, model, options)
 }
 
@@ -246,7 +210,7 @@ fn perceive_localized_aromaticity(
     mol: &mut Molecule,
     model: AromaticityModel,
     options: AromaticityOptions,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     let mut work = AromaticityWork::new(options.max_total_work);
     work.charge(mol.graph.atom_slot_count())?;
     work.charge(mol.graph.bond_slot_count())?;
@@ -257,7 +221,7 @@ fn perceive_localized_aromaticity(
         .is_some_and(|basis| basis.revision() == basis.model().revision())
     {
         let ring_options = options.ring_options.with_scope(RingPerceptionScope::Basis);
-        perceive_rings(mol, ring_options).map_err(AromaticityError::RingPerception)?;
+        perceive_rings(mol, ring_options)?;
     }
     if model.is_mdl()
         && !mol
@@ -266,7 +230,10 @@ fn perceive_localized_aromaticity(
             .and_then(RingPerception::basis)
             .is_some_and(RingBasisState::is_sssr_like)
     {
-        return Err(AromaticityError::IncompatibleRingBasis);
+        return Err(PerceptionError::new(
+            PerceptionStep::Aromaticity,
+            PerceptionErrorKind::IncompatibleRingBasis,
+        ));
     }
     // Charge the complete stored ring family before cloning it, including
     // expert-installed families that bypass ring enumeration limits.
@@ -296,7 +263,7 @@ fn assign_localized_aromaticity(
     model: AromaticityModel,
     whole: bool,
     work: &mut AromaticityWork,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     mol.begin_aromaticity(model);
 
     let mut donors = vec![AromaticElectronDonorType::None; mol.graph.atom_slot_count()];
@@ -438,7 +405,7 @@ fn rdkit_fused_ring_neighbors(
     rings: &[Ring],
     candidates: &[usize],
     work: &mut AromaticityWork,
-) -> Result<Vec<Vec<usize>>, AromaticityError> {
+) -> Result<Vec<Vec<usize>>, PerceptionError> {
     // Only rings sharing a bond can fuse. Avoid comparing every pair in a
     // molecule containing many independent ring systems.
     let mut rings_by_bond = BTreeMap::<BondId, Vec<usize>>::new();
@@ -507,7 +474,7 @@ fn apply_rdkit_huckel_to_fused_component(
     donors: &[AromaticElectronDonorType],
     (model, whole): (AromaticityModel, bool),
     work: &mut AromaticityWork,
-) -> Result<(), AromaticityError> {
+) -> Result<(), PerceptionError> {
     let min_ring_size = if model.is_mdl() { 6 } else { 0 };
     let component_bonds = component
         .iter()
@@ -599,8 +566,8 @@ fn visit_connected_ring_subsets(
     indexes: &[usize],
     subset_size: usize,
     work: &mut AromaticityWork,
-    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, AromaticityError>,
-) -> Result<ControlFlow<()>, AromaticityError> {
+    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, PerceptionError>,
+) -> Result<ControlFlow<()>, PerceptionError> {
     let mut excluded = BTreeSet::new();
     let mut current = Vec::with_capacity(subset_size);
     for &root in indexes {
@@ -636,8 +603,8 @@ fn extend_connected_ring_subset(
     current: &mut Vec<usize>,
     excluded: &mut BTreeSet<usize>,
     work: &mut AromaticityWork,
-    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, AromaticityError>,
-) -> Result<ControlFlow<()>, AromaticityError> {
+    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, PerceptionError>,
+) -> Result<ControlFlow<()>, PerceptionError> {
     work.charge(1)?;
     if current.len() == subset_size {
         return visit(current, work);

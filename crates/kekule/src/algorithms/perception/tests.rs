@@ -11,7 +11,7 @@ use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api,
     rings::RingPerceptionOptions,
     valence as valence_api,
-    valence::{ValenceError, ValenceOptions, ValenceViolation},
+    valence::{ValenceOptions, ValenceViolation},
 };
 use crate::test_fixtures::{
     assert_all_stale, carbon, chain_text, charged_atom, element_atom, mark_all_fresh, oxygen,
@@ -259,10 +259,13 @@ fn failed_default_valence_perception_is_transactional() {
         .perceive()
         .expect_err("pentavalent carbon should fail valence");
 
+    assert_eq!(
+        error.kind(),
+        perception_api::PerceptionErrorKind::InvalidValence
+    );
     assert!(matches!(
-        error,
-        perception_api::PerceptionError::Valence(ValenceError { violations: issues })
-            if matches!(issues.as_slice(), [ValenceViolation::ValenceExceeded { atom, .. }] if *atom == carbon)
+        error.violations(),
+        [ValenceViolation::ValenceExceeded { atom, .. }] if *atom == carbon
     ));
     assert_eq!(molecule, before);
 }
@@ -365,7 +368,7 @@ fn valence_reports_excess_common_valence() {
         valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default())
             .expect_err("pentavalent carbon should fail strict perception");
 
-    assert_eq!(error.violations.len(), 1);
+    assert_eq!(error.violations().len(), 1);
 
     valence_api::perceive_valence(
         &mut mol,
@@ -422,7 +425,7 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
             .expect_err("pentavalent carbon should fail strict perception");
 
     assert!(matches!(
-        error.violations.as_slice(),
+        error.violations(),
         [ValenceViolation::ValenceExceeded { atom, .. }] if *atom == carbon
     ));
     assert_eq!(mol.perception(), &previous);
@@ -488,8 +491,8 @@ fn valence_counts_high_degree_atoms_without_narrowing_or_panicking() {
             .expect_err("high-degree carbon should fail strict perception");
 
     assert_eq!(
-        error.violations,
-        vec![ValenceViolation::ValenceExceeded {
+        error.violations(),
+        [ValenceViolation::ValenceExceeded {
             atom: carbon,
             explicit_valence: 300,
             max_allowed: 4,
@@ -555,7 +558,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
         .expect_err("excess hypervalent anion valence should fail");
         assert!(
             matches!(
-                rejected_error.violations.as_slice(),
+                rejected_error.violations(),
                 [ValenceViolation::ValenceOccupancyExceeded { atom, .. }] if *atom == rejected_center
             ),
             "{symbol}{charge:+} valence {rejected}"
