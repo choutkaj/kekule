@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex};
 
+use kekule::alignment::superpose;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
@@ -25,8 +26,8 @@ use kekule::traj::io::{
 };
 use kekule::traj::periodic::{self, MoleculeImager};
 use kekule::traj::{
-    FitReference, FrameBuffer, FrameSuperposer, FrameView, Processed, ProcessingError,
-    ProcessingStep, ProcessingStepError, ProcessingSteps, TrajectoryFormat,
+    FitReference, FrameBuffer, FrameView, Processed, ProcessingError, ProcessingStep,
+    ProcessingStepError, ProcessingSteps, TrajectoryFormat,
 };
 use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 
@@ -277,7 +278,7 @@ fn shifted(set: &StructureSet, shift: Vector3) -> StructureSet {
 /// `set` superposed onto its frame 0 through `atoms`.
 fn fitted(set: &StructureSet, atoms: &AtomSelection) -> StructureSet {
     let mut fitted = set.clone();
-    fitted.superpose(0, atoms, Default::default()).unwrap();
+    superpose(&mut fitted, 0, atoms, Default::default()).unwrap();
     fitted
 }
 
@@ -401,12 +402,17 @@ fn each_step_alone_equals_the_in_memory_functions_and_the_streaming_adapters() {
         assert!((*read - *stored).norm() < TOLERANCE, "fit: atom {atom}");
     }
     let reference = set.get(0).unwrap();
-    let superposer = FrameSuperposer::new(&reference, &all, Default::default());
     for (index, frame) in set.iter().enumerate() {
         buffer
             .copy_from(FrameView::from_geometry(frame).unwrap())
             .unwrap();
-        superposer.superpose(index, &mut buffer).unwrap();
+        superpose(
+            &mut buffer,
+            reference.as_structure_view(),
+            &all,
+            Default::default(),
+        )
+        .unwrap();
         assert_geometry(&read_with_row(&processed, index), &buffer, "streamed fit");
     }
     let positions = set.get(3).unwrap().positions().clone();
@@ -421,9 +427,7 @@ fn each_step_alone_equals_the_in_memory_functions_and_the_streaming_adapters() {
         set.get(3).unwrap().positions().clone(),
     )
     .unwrap();
-    expected
-        .superpose(&structure, &first, Default::default())
-        .unwrap();
+    superpose(&mut expected, &structure, &first, Default::default()).unwrap();
     assert_reads(&processed, &expected, "fit onto positions");
     // Each geometry moved rigidly, and geometry 3, fitted onto its own
     // positions, stayed.

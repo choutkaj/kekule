@@ -6,8 +6,8 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kekule::alignment::{self, AlignmentError, AlignmentGeometry};
-use kekule::clustering::{Clustering, ClusteringError};
+use kekule::alignment::{self, fitted_rmsd, fitted_rmsd_with, AlignmentError, AlignmentGeometry};
+use kekule::clustering::{AllPairs, Clustering, ClusteringError};
 use kekule::diagnostics::Cancellation;
 use kekule::math::Point3;
 use kekule::parallel::{Executor, Progress, Run, ScopedThreads};
@@ -59,6 +59,12 @@ fn conformers(
         .collect();
     let set = StructureSet::from_geometries(topology, geometries).unwrap();
     (set, log_weights)
+}
+
+/// Every pair of the geometries with a log weight, the members a weighted
+/// clustering compares.
+fn weighted<'a>(set: &'a StructureSet, log_weights: &[Option<f64>]) -> AllPairs<'a> {
+    AllPairs::new(set).indices((0..set.len()).filter(|&geometry| log_weights[geometry].is_some()))
 }
 
 /// The geometries with a log weight, by descending weight; ties keep index
@@ -273,18 +279,15 @@ impl Reports {
 fn pairwise_rmsd_is_the_serial_matrix_on_every_executor() {
     let (set, weights) = conformer_set(5, 1, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let serial = set
-        .pairwise_fitted_rmsd(&atoms, Some(&weights), Default::default())
-        .unwrap();
+    let serial = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
     for executor in executors() {
         let reports = Reports::default();
         let progress = |progress| reports.record(progress);
         let run = Run::default()
             .with_executor(executor.as_ref())
             .with_progress(&progress);
-        let matrix = set
-            .pairwise_fitted_rmsd_with(&atoms, Some(&weights), Default::default(), run)
-            .unwrap();
+        let matrix =
+            fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run).unwrap();
         assert_eq!(matrix, serial);
         assert_eq!(reports.checked(15).last(), Some(&15));
     }
@@ -292,8 +295,7 @@ fn pairwise_rmsd_is_the_serial_matrix_on_every_executor() {
     let recording = Recording::new(4);
     let run = Run::default().with_executor(&recording);
     assert_eq!(
-        set.pairwise_fitted_rmsd_with(&atoms, Some(&weights), Default::default(), run)
-            .unwrap(),
+        fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run).unwrap(),
         serial
     );
     assert_eq!(
@@ -378,10 +380,10 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
 fn failed_fits_report_the_serial_error_on_every_executor() {
     let (set, weights) = conformer_set(9, 0, &[4, 7]);
     let atoms = AtomSelection::all(set.shared_topology());
-    let matrix = set.pairwise_fitted_rmsd(&atoms, Some(&weights), Default::default());
+    let matrix = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default());
     assert_eq!(
         matrix,
-        Err(ClusteringError::PairFit {
+        Err(ClusteringError::PairRmsd {
             first: 0,
             second: 4,
             source: Box::new(AlignmentError::DegenerateGeometry {
@@ -394,7 +396,7 @@ fn failed_fits_report_the_serial_error_on_every_executor() {
     for executor in executors() {
         let run = Run::default().with_executor(executor.as_ref());
         assert_eq!(
-            set.pairwise_fitted_rmsd_with(&atoms, Some(&weights), Default::default(), run),
+            fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run),
             matrix
         );
         assert_eq!(
@@ -420,9 +422,9 @@ fn cancelled_runs_return_no_result() {
     let run = Run::default()
         .with_cancellation(&requested)
         .with_progress(&progress);
-    assert!(cancelled(set.pairwise_fitted_rmsd_with(
+    assert!(cancelled(fitted_rmsd_with(
+        weighted(&set, &weights),
         &atoms,
-        Some(&weights),
         Default::default(),
         run
     )));
@@ -434,14 +436,12 @@ fn cancelled_runs_return_no_result() {
         Default::default(),
         run
     )));
-    assert!(cancelled(
-        StructureSet::new(set.shared_topology()).pairwise_fitted_rmsd_with(
-            &atoms,
-            None,
-            Default::default(),
-            run
-        )
-    ));
+    assert!(cancelled(fitted_rmsd_with(
+        AllPairs::new(&StructureSet::new(set.shared_topology())),
+        &atoms,
+        Default::default(),
+        run
+    )));
 
     // Requested partway, from the progress callback.
     for executor in executors() {
@@ -458,9 +458,9 @@ fn cancelled_runs_return_no_result() {
             .with_executor(executor.as_ref())
             .with_cancellation(&cancellation)
             .with_progress(&progress);
-        assert!(cancelled(set.pairwise_fitted_rmsd_with(
+        assert!(cancelled(fitted_rmsd_with(
+            weighted(&set, &weights),
             &atoms,
-            Some(&weights),
             Default::default(),
             run
         )));
@@ -507,7 +507,7 @@ fn an_executor_that_skips_work_items_panics() {
     let (set, weights) = conformer_set(5, 1, &[]);
     let atoms = AtomSelection::all(set.shared_topology());
     let run = Run::default().with_executor(&Skipping);
-    let _ = set.pairwise_fitted_rmsd_with(&atoms, Some(&weights), Default::default(), run);
+    let _ = fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run);
 }
 
 /// 1,000 geometries of the first 352 alpha carbons of RCSB 1AKE, each atom
@@ -556,9 +556,7 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
 
     let (set, weights, atoms) = adenylate_kinase_geometries();
     let available = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let serial = set
-        .pairwise_fitted_rmsd(&atoms, Some(&weights), Default::default())
-        .unwrap();
+    let serial = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
     let radius = Quantity::new(1.0, ANGSTROM);
     let leaders = set
         .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
@@ -571,9 +569,8 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
         let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
         let run = Run::default().with_executor(&executor);
         let start = Instant::now();
-        let matrix = set
-            .pairwise_fitted_rmsd_with(&atoms, Some(&weights), Default::default(), run)
-            .unwrap();
+        let matrix =
+            fitted_rmsd_with(weighted(&set, &weights), &atoms, Default::default(), run).unwrap();
         let pairs = start.elapsed();
         assert_eq!(matrix, serial, "{threads} threads");
         let start = Instant::now();

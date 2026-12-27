@@ -64,6 +64,7 @@
 //!     io::{read_structure_set, write_structure_set},
 //!     periodic,
 //! };
+//! use kekule::alignment::{rmsd, superpose, Geometries};
 //! use kekule::{mmcif, topology::AtomSelection, units::ANGSTROM};
 //!
 //! let document = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?;
@@ -77,9 +78,9 @@
 //! // Fit all atoms onto frame 0, or a protein or backbone selection for a
 //! // solvated system. Superposition changes the set in place.
 //! let fit = AtomSelection::all(topology.clone());
-//! trajectory.superpose(0, &fit, Default::default())?;
-//! let rmsd = trajectory.rmsd(0, &fit, Default::default())?.value_in(ANGSTROM)?;
-//! for (index, value) in rmsd.iter().enumerate() {
+//! superpose(&mut trajectory, 0, &fit, Default::default())?;
+//! let fitted = rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?;
+//! for (index, value) in fitted.value_in(ANGSTROM)?.iter().enumerate() {
 //!     println!("Frame {index}: fitted RMSD = {value:.3} A");
 //! }
 //!
@@ -109,14 +110,16 @@
 //! Interpreted structure files keep their source atom-row order, so a trajectory
 //! written in a structure file's atom order lines up with that file's topology.
 //!
-//! In-memory superposition, direct RMSD, and fit-then-measure RMSD are methods
-//! of structure sets (see [`crate::alignment`]). They mutate in place and
-//! transactionally; clone first to keep the original. Direct RMSD never
-//! performs an implicit fit. An independently loaded reference pairs its
+//! Superposition and RMSD of structure sets and frames are the
+//! [`crate::alignment`] family: [`superpose`](crate::alignment::superpose)
+//! moves a set or a [`FrameBuffer`] in place and transactionally (clone first
+//! to keep the original), and [`rmsd`](crate::alignment::rmsd) never performs
+//! an implicit fit. An independently loaded reference pairs its
 //! atoms with a [`crate::alignment::AtomCorrespondence`]; correspondence does
 //! not assert chemical equality.
 //!
-//! [`FrameSuperposer`] superposes streamed frames. Weighted RMSF
+//! [`superpose`](crate::alignment::superpose) of a [`FrameBuffer`]
+//! superposes streamed frames. Weighted RMSF
 //! ([`crate::alignment::RmsfAccumulator`]) and contact occupancy
 //! ([`crate::interactions::ContactOccupancyAccumulator`]) observe streamed
 //! frames through `buffer.as_structure_view()` with explicit weights: one for
@@ -145,8 +148,9 @@
 //!
 //! Molecular reconstruction, imaging around anchors or onto a reference
 //! frame, and temporal unwrapping live in [`periodic`] and are explicit
-//! preprocessing steps, independent of alignment. [`FrameSuperposer`],
-//! [`periodic::MoleculeImager`], and [`periodic::TrajectoryUnwrapper`] apply
+//! preprocessing steps, independent of alignment. Superposing a
+//! [`FrameBuffer`], [`periodic::MoleculeImager`], and
+//! [`periodic::TrajectoryUnwrapper`] apply
 //! the in-memory operations to streamed frames.
 //!
 //! # Structure sets of files
@@ -157,7 +161,7 @@
 //! decodes each geometry when it is read through
 //! [`crate::structure::StructureSetRead`]. [`Processed`] runs
 //! [`ProcessingSteps`] on the geometries of any reader as they are read, with
-//! the kernels of [`periodic`] and [`FrameSuperposer`].
+//! the kernels of [`periodic`] and of superposition.
 //! [`crate::structure::StructureSet::from_reader`] loads chosen geometries of any
 //! reader, by range, stride, or explicit indices, into memory.
 mod processed;
@@ -170,7 +174,6 @@ pub mod periodic;
 pub use processed::{
     FitReference, Processed, ProcessingError, ProcessingStep, ProcessingStepError, ProcessingSteps,
 };
-pub use superposer::FrameSuperposer;
 pub use trajectory::{
     FrameBuffer, FrameData, FrameView, MemoryTrajectoryWriter, SeekableTrajectoryReader,
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,

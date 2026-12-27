@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use kekule::alignment::RmsfAccumulator;
+use kekule::alignment::{superpose, RmsfAccumulator};
 use kekule::math::Point3;
 use kekule::smiles;
 use kekule::structure::Positions;
@@ -49,7 +49,7 @@ fn selections_buffers_and_accumulators_survive_set_perception() {
 
     // In-memory analysis accepts the selection made before perception.
     let perceived = set.shared_topology();
-    set.superpose(0, &selection, Default::default()).unwrap();
+    superpose(&mut set, 0, &selection, Default::default()).unwrap();
     assert!(Arc::ptr_eq(&perceived, &set.shared_topology()));
     for (index, frame) in set.iter().enumerate() {
         rmsf.observe(index, &frame, 1.0).unwrap();

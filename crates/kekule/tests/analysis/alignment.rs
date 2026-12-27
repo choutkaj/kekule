@@ -7,8 +7,9 @@ use kekule::diagnostics::LengthMismatch;
 use std::sync::Arc;
 
 use kekule::alignment::{
-    self, rmsd, AlignedRmsdOptions, AlignmentError, AlignmentGeometry, AlignmentOptions,
-    AlignmentReference, AtomCorrespondence, PeriodicPolicy, SymmetricSelection, Weighting,
+    self, aligned_rmsd, rmsd, superpose, AlignedRmsdOptions, AlignmentError, AlignmentGeometry,
+    AlignmentOptions, AlignmentReference, AtomCorrespondence, Geometries, Pair, PeriodicPolicy,
+    SymmetricSelection, Weighting,
 };
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
@@ -126,26 +127,24 @@ fn direct_rmsd_does_not_fit_and_explicit_weights_follow_pair_order() {
             .unwrap();
     let all = AtomSelection::all(Arc::clone(&topology));
 
-    let uniform = trajectory.rmsd(0, &all, Default::default()).unwrap();
+    let uniform = rmsd(Geometries::new(&trajectory, 0), &all, Default::default()).unwrap();
     assert_eq!(uniform.unit(), CANONICAL_LENGTH_UNIT);
     assert_close(uniform.value()[0], 0.0, 1.0e-14);
     assert_close(uniform.value()[1], 5.0_f64.sqrt(), 1.0e-14);
 
-    let weighted = trajectory
-        .rmsd(
-            0,
-            &all,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(&[3.0, 1.0])),
-        )
-        .unwrap();
+    let weighted = rmsd(
+        Geometries::new(&trajectory, 0),
+        &all,
+        AlignmentOptions::default().with_weighting(Weighting::Explicit(&[3.0, 1.0])),
+    )
+    .unwrap();
     assert_close(weighted.value()[1], 3.0_f64.sqrt(), 1.0e-14);
-    let scaled = trajectory
-        .rmsd(
-            0,
-            &all,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(&[30.0, 10.0])),
-        )
-        .unwrap();
+    let scaled = rmsd(
+        Geometries::new(&trajectory, 0),
+        &all,
+        AlignmentOptions::default().with_weighting(Weighting::Explicit(&[30.0, 10.0])),
+    )
+    .unwrap();
     assert_eq!(scaled, weighted);
 }
 
@@ -161,17 +160,20 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
     let fit = selection(&topology, &[0, 1, 2]);
     let measured = selection(&topology, &[3]);
 
-    let fused = trajectory
-        .aligned_rmsd(0, &fit, &measured, Default::default())
-        .unwrap();
+    let fused = aligned_rmsd(
+        Geometries::new(&trajectory, 0),
+        &fit,
+        &measured,
+        Default::default(),
+    )
+    .unwrap();
     assert_close(fused.value()[0], 0.0, 1.0e-12);
     assert_close(fused.value()[1], 2.0, 2.0e-12);
     // The single-view form computes each collection value exactly.
     let first = trajectory.get(0).unwrap();
     for (frame, fused) in trajectory.iter().zip(fused.value()) {
-        let single = alignment::aligned_rmsd(
-            frame.as_structure_view(),
-            first.as_structure_view(),
+        let single = aligned_rmsd(
+            Pair::new(&frame, &first),
             &fit,
             &measured,
             AlignedRmsdOptions::default(),
@@ -181,7 +183,7 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
     }
 
     let mut split = trajectory.clone();
-    let report = split.superpose(0, &fit, Default::default()).unwrap();
+    let report = superpose(&mut split, 0, &fit, Default::default()).unwrap();
     assert_eq!(report.reference_index(), Some(0));
     assert_eq!(report.len(), 2);
     assert_close(
@@ -189,7 +191,7 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
         0.0,
         1.0e-12,
     );
-    let split = split.rmsd(0, &measured, Default::default()).unwrap();
+    let split = rmsd(Geometries::new(&split, 0), &measured, Default::default()).unwrap();
     for (split, fused) in split.value().iter().zip(fused.value()) {
         assert_close(*split, *fused, 2.0e-12);
     }
@@ -267,13 +269,13 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
     trajectory.set_order(Some(Order::Time(axis))).unwrap();
     let expected_properties = trajectory.get(1).unwrap().properties().clone();
 
-    let report = trajectory
-        .superpose(
-            0,
-            &AtomSelection::all(Arc::clone(&topology)),
-            Default::default(),
-        )
-        .unwrap();
+    let report = superpose(
+        &mut trajectory,
+        0,
+        &AtomSelection::all(Arc::clone(&topology)),
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(report.alignments().len(), 2);
     let aligned = trajectory.get(1).unwrap();
     for (actual, expected) in aligned
@@ -329,7 +331,7 @@ fn superposition_failure_leaves_the_complete_collection_unchanged() {
     let all = AtomSelection::all(Arc::clone(&topology));
 
     assert_eq!(
-        trajectory.superpose(3, &all, Default::default()),
+        superpose(&mut trajectory, 3, &all, Default::default()),
         Err(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
             Countable::Structure,
             3,
@@ -338,7 +340,7 @@ fn superposition_failure_leaves_the_complete_collection_unchanged() {
     );
     // The last item fails after earlier items fitted; nothing is published.
     assert_eq!(
-        trajectory.superpose(0, &all, Default::default()),
+        superpose(&mut trajectory, 0, &all, Default::default()),
         Err(AlignmentError::Item {
             index: 2,
             source: Box::new(AlignmentError::DegenerateGeometry {
@@ -347,7 +349,12 @@ fn superposition_failure_leaves_the_complete_collection_unchanged() {
         })
     );
     assert_eq!(
-        trajectory.superpose(0, &selection(&topology, &[0, 1]), Default::default()),
+        superpose(
+            &mut trajectory,
+            0,
+            &selection(&topology, &[0, 1]),
+            Default::default()
+        ),
         Err(AlignmentError::InsufficientSelectedAtoms {
             selected: 2,
             minimum: 3,
@@ -371,7 +378,7 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
     let all = AtomSelection::all(Arc::clone(&topology));
 
     assert_eq!(
-        trajectory.rmsd(1, &all, Default::default()),
+        rmsd(Geometries::new(&trajectory, 1), &all, Default::default()),
         Err(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
             Countable::Structure,
             1,
@@ -380,12 +387,16 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
     );
     // Collection-wide failures are reported once, not per item.
     assert_eq!(
-        trajectory.rmsd(0, &selection(&topology, &[]), Default::default()),
+        rmsd(
+            Geometries::new(&trajectory, 0),
+            &selection(&topology, &[]),
+            Default::default()
+        ),
         Err(AlignmentError::EmptySelection)
     );
     assert_eq!(
-        trajectory.rmsd(
-            0,
+        rmsd(
+            Geometries::new(&trajectory, 0),
             &AtomSelection::all(Arc::clone(&chain(4))),
             Default::default()
         ),
@@ -394,8 +405,8 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
         ))
     );
     let with_weights = |weights: &[f64]| {
-        trajectory.rmsd(
-            0,
+        rmsd(
+            Geometries::new(&trajectory, 0),
             &all,
             AlignmentOptions::default().with_weighting(Weighting::Explicit(weights)),
         )
@@ -417,10 +428,10 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
         Err(AlignmentError::NonPositiveWeight { selection_index: 2 })
     );
     assert_eq!(
-        trajectory.rmsd(
-            0,
+        rmsd(
+            Geometries::new(&trajectory, 0),
             &all,
-            AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic),
+            AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic)
         ),
         Err(AlignmentError::Item {
             index: 0,
@@ -431,8 +442,7 @@ fn rmsd_reports_reference_selection_weight_and_periodic_failures() {
         })
     );
     assert_eq!(
-        trajectory
-            .rmsd(0, &all, Default::default())
+        rmsd(Geometries::new(&trajectory, 0), &all, Default::default())
             .unwrap()
             .value(),
         &[0.0]
@@ -450,7 +460,12 @@ fn aligned_rmsd_reports_the_failing_item_without_mutating_input() {
     let before = payloads(&trajectory);
     let all = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(
-        trajectory.aligned_rmsd(0, &all, &all, Default::default()),
+        aligned_rmsd(
+            Geometries::new(&trajectory, 0),
+            &all,
+            &all,
+            Default::default()
+        ),
         Err(AlignmentError::Item {
             index: 1,
             source: Box::new(AlignmentError::DegenerateGeometry {
@@ -489,24 +504,27 @@ fn split_and_fused_workflows_keep_collection_and_item_properties() {
     let all = AtomSelection::all(Arc::clone(&topology));
     let reject = AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic);
 
-    assert!(trajectory.rmsd(0, &all, reject).unwrap().value()[1] > 0.4);
-    let fused = trajectory
-        .aligned_rmsd(
-            0,
-            &all,
-            &all,
-            AlignedRmsdOptions::default().with_fit(reject),
-        )
-        .unwrap();
+    assert!(
+        rmsd(Geometries::new(&trajectory, 0), &all, reject)
+            .unwrap()
+            .value()[1]
+            > 0.4
+    );
+    let fused = aligned_rmsd(
+        Geometries::new(&trajectory, 0),
+        &all,
+        &all,
+        AlignedRmsdOptions::default().with_fit(reject),
+    )
+    .unwrap();
     assert!(fused.value()[1] < 1.0e-12);
 
-    trajectory.superpose(0, &all, Default::default()).unwrap();
+    superpose(&mut trajectory, 0, &all, Default::default()).unwrap();
     assert!(Arc::ptr_eq(&topology, &trajectory.shared_topology()));
     assert_eq!(trajectory.properties(), &owner_properties);
     assert_eq!(trajectory.get(1).unwrap().properties(), &item_properties);
     assert!(
-        trajectory
-            .rmsd(0, &all, Default::default())
+        rmsd(Geometries::new(&trajectory, 0), &all, Default::default())
             .unwrap()
             .value()[1]
             < 1.0e-12
@@ -528,28 +546,38 @@ fn superposition_uses_stored_periodic_coordinates_and_explicit_weights() {
     let original =
         StructureSet::from_geometries(Arc::clone(&topology), [reference, moving]).unwrap();
     let all = AtomSelection::all(Arc::clone(&topology));
-    assert!(original.rmsd(0, &all, Default::default()).unwrap().value()[1] > 0.3);
+    assert!(
+        rmsd(Geometries::new(&original, 0), &all, Default::default())
+            .unwrap()
+            .value()[1]
+            > 0.3
+    );
 
     let mut weighted = original.clone();
-    weighted
-        .superpose(
-            0,
-            &all,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(&[1.0, 2.0, 3.0])),
-        )
-        .unwrap();
-    assert!(weighted.rmsd(0, &all, Default::default()).unwrap().value()[1] < 1.0e-12);
+    superpose(
+        &mut weighted,
+        0,
+        &all,
+        AlignmentOptions::default().with_weighting(Weighting::Explicit(&[1.0, 2.0, 3.0])),
+    )
+    .unwrap();
+    assert!(
+        rmsd(Geometries::new(&weighted, 0), &all, Default::default())
+            .unwrap()
+            .value()[1]
+            < 1.0e-12
+    );
 
     let mut rejected = original.clone();
-    assert!(rejected
-        .superpose(
-            0,
-            &all,
-            AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic),
-        )
-        .is_err());
+    assert!(superpose(
+        &mut rejected,
+        0,
+        &all,
+        AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic)
+    )
+    .is_err());
     assert_eq!(payloads(&rejected), payloads(&original));
-    rejected.superpose(0, &all, Default::default()).unwrap();
+    superpose(&mut rejected, 0, &all, Default::default()).unwrap();
     for (actual, expected) in rejected.iter().zip(weighted.iter()) {
         for (a, b) in actual
             .positions()
@@ -593,21 +621,25 @@ fn sets_share_the_collection_contract() {
     .unwrap();
     let all = AtomSelection::all(Arc::clone(&topology));
     assert!(
-        ensemble
-            .rmsd(&structure, &all, Default::default())
-            .unwrap()
-            .value()[0]
+        rmsd(
+            Geometries::new(&ensemble, &structure),
+            &all,
+            Default::default()
+        )
+        .unwrap()
+        .value()[0]
             > 1.0
     );
-    let report = ensemble
-        .superpose(&structure, &all, Default::default())
-        .unwrap();
+    let report = superpose(&mut ensemble, &structure, &all, Default::default()).unwrap();
     assert_eq!(report.reference_index(), None);
     assert!(
-        ensemble
-            .rmsd(&structure, &all, Default::default())
-            .unwrap()
-            .value()[0]
+        rmsd(
+            Geometries::new(&ensemble, &structure),
+            &all,
+            Default::default()
+        )
+        .unwrap()
+        .value()[0]
             < 1.0e-12
     );
 
@@ -644,10 +676,10 @@ fn a_degenerate_geometry_fails_the_superposition_and_changes_no_geometry() {
     .unwrap();
     let all = AtomSelection::all(Arc::clone(&topology));
     let before = payloads(&set);
-    assert!(set.superpose(0, &all, Default::default()).is_err());
+    assert!(superpose(&mut set, 0, &all, Default::default()).is_err());
     assert_eq!(payloads(&set), before);
     set.remove(2).unwrap();
-    assert!(set.superpose(0, &all, Default::default()).is_ok());
+    assert!(superpose(&mut set, 0, &all, Default::default()).is_ok());
 }
 
 fn moved(point: Point3) -> Point3 {
@@ -763,13 +795,13 @@ fn correspondence_superposition_keeps_identity_and_transforms_every_vector_field
     let reference_before = reference.clone();
     let weights = [8.0, 1.0, 4.0, 2.0];
     let mut aligned = trajectory.clone();
-    let report = aligned
-        .superpose(
-            &reference,
-            &fit,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(&weights)),
-        )
-        .unwrap();
+    let report = superpose(
+        &mut aligned,
+        &reference,
+        &fit,
+        AlignmentOptions::default().with_weighting(Weighting::Explicit(&weights)),
+    )
+    .unwrap();
     assert_eq!(report.reference_index(), None);
     assert!(Arc::ptr_eq(
         &trajectory.shared_topology(),
@@ -808,18 +840,23 @@ fn correspondence_superposition_keeps_identity_and_transforms_every_vector_field
 #[test]
 fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order() {
     let (trajectory, reference, fit, measurement) = correspondence_fixture();
-    let fused = trajectory
-        .aligned_rmsd(&reference, &fit, &measurement, Default::default())
-        .unwrap();
+    let fused = aligned_rmsd(
+        Geometries::new(&trajectory, &reference),
+        &fit,
+        &measurement,
+        Default::default(),
+    )
+    .unwrap();
     assert!(fused.value()[0].abs() < 1.0e-12);
     assert!((fused.value()[1] - 1.0).abs() < 1.0e-12);
     let mut loaded = trajectory.clone();
-    loaded
-        .superpose(&reference, &fit, Default::default())
-        .unwrap();
-    let split = loaded
-        .rmsd(&reference, &measurement, Default::default())
-        .unwrap();
+    superpose(&mut loaded, &reference, &fit, Default::default()).unwrap();
+    let split = rmsd(
+        Geometries::new(&loaded, &reference),
+        &measurement,
+        Default::default(),
+    )
+    .unwrap();
     for (a, b) in fused.value().iter().zip(split.value()) {
         assert!((a - b).abs() < 1.0e-12);
     }
@@ -835,28 +872,28 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
         ],
     )
     .unwrap();
-    let weighted = trajectory
-        .aligned_rmsd(
-            &reference,
-            &fit,
-            &measured,
-            AlignedRmsdOptions::default()
-                .with_measurement_weighting(Weighting::Explicit(&[3.0, 1.0])),
-        )
-        .unwrap();
+    let weighted = aligned_rmsd(
+        Geometries::new(&trajectory, &reference),
+        &fit,
+        &measured,
+        AlignedRmsdOptions::default().with_measurement_weighting(Weighting::Explicit(&[3.0, 1.0])),
+    )
+    .unwrap();
     assert!((weighted.value()[1] - 0.75_f64.sqrt()).abs() < 1.0e-12);
-    let single = alignment::aligned_rmsd(
-        trajectory.get(1).unwrap().as_structure_view(),
-        reference.as_structure_view(),
+    let single = aligned_rmsd(
+        Pair::new(&trajectory.get(1).unwrap(), &reference),
         &fit,
         &measured,
         AlignedRmsdOptions::default().with_measurement_weighting(Weighting::Explicit(&[3.0, 1.0])),
     )
     .unwrap();
     assert_eq!(single.into_value(), weighted.value()[1]);
-    let direct = trajectory
-        .rmsd(&reference, &measured, Default::default())
-        .unwrap();
+    let direct = rmsd(
+        Geometries::new(&trajectory, &reference),
+        &measured,
+        Default::default(),
+    )
+    .unwrap();
     for (frame, actual) in trajectory.iter().zip(direct.value()) {
         let expected = measured
             .index_pairs()
@@ -886,25 +923,34 @@ fn correspondence_failures_preserve_whole_collections() {
         .unwrap();
     let before = payloads(&trajectory);
     assert!(matches!(
-        trajectory.superpose(&reference, &fit, Default::default()),
+        superpose(&mut trajectory, &reference, &fit, Default::default()),
         Err(AlignmentError::Item { index: 2, source })
             if matches!(*source, AlignmentError::DegenerateGeometry { .. })
     ));
     assert_eq!(payloads(&trajectory), before);
     assert!(matches!(
-        trajectory.aligned_rmsd(&reference, &fit, &measurement, Default::default()),
+        aligned_rmsd(
+            Geometries::new(&trajectory, &reference),
+            &fit,
+            &measurement,
+            Default::default()
+        ),
         Err(AlignmentError::Item { index: 2, .. })
     ));
     let wrong = chain_structure(reference.positions().values().value());
     assert_eq!(
-        trajectory.rmsd(&wrong, &measurement, Default::default()),
+        rmsd(
+            Geometries::new(&trajectory, &wrong),
+            &measurement,
+            Default::default()
+        ),
         Err(AlignmentError::TopologyMismatch(
             TopologyMismatch::Reference
         ))
     );
     let mut empty = StructureSet::new(wrong.shared_topology());
     assert_eq!(
-        empty.superpose(&reference, &fit, Default::default()),
+        superpose(&mut empty, &reference, &fit, Default::default()),
         Err(AlignmentError::TopologyMismatch(TopologyMismatch::Moving))
     );
 }
@@ -919,34 +965,37 @@ fn correspondence_measurement_validates_weights_empty_pairs_and_periodic_policy(
     )
     .unwrap();
     assert_eq!(
-        trajectory.rmsd(&reference, &empty, Default::default()),
+        rmsd(
+            Geometries::new(&trajectory, &reference),
+            &empty,
+            Default::default()
+        ),
         Err(AlignmentError::EmptySelection)
     );
     assert!(matches!(
-        trajectory.rmsd(
-            &reference,
+        rmsd(
+            Geometries::new(&trajectory, &reference),
             &measurement,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(&[])),
+            AlignmentOptions::default().with_weighting(Weighting::Explicit(&[]))
         ),
         Err(AlignmentError::WeightCountMismatch { .. })
     ));
     let reject = AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic);
     assert!(matches!(
-        trajectory.rmsd(&reference, &measurement, reject),
+        rmsd(Geometries::new(&trajectory, &reference), &measurement, reject),
         Err(AlignmentError::Item { index: 0, source })
             if matches!(*source, AlignmentError::PeriodicCoordinates { moving: true, reference: false })
     ));
     assert!(matches!(
-            trajectory.aligned_rmsd(
-                &reference,
-                &fit,
-                &measurement,
-                AlignedRmsdOptions::default()
-    .with_fit(reject),
-            ),
-            Err(AlignmentError::Item { index: 0, source })
-                if matches!(*source, AlignmentError::PeriodicCoordinates { .. })
-        ));
+        aligned_rmsd(
+            Geometries::new(&trajectory, &reference),
+            &fit,
+            &measurement,
+            AlignedRmsdOptions::default().with_fit(reject),
+        ),
+        Err(AlignmentError::Item { index: 0, source })
+            if matches!(*source, AlignmentError::PeriodicCoordinates { .. })
+    ));
 }
 
 /// Acetate (C0, C1, O2, O3) with its oxygens mirrored across the xz plane
@@ -990,17 +1039,10 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
 
     // Each oxygen is 0.25 nm from its label, so the plain RMSD over four
     // atoms is sqrt(2 * 0.25^2 / 4); exchanging the oxygens removes it.
-    let plain = rmsd(
-        swapped.as_structure_view(),
-        reference.as_structure_view(),
-        &all,
-        Default::default(),
-    )
-    .unwrap();
+    let plain = rmsd(Pair::new(&swapped, &reference), &all, Default::default()).unwrap();
     assert_eq!(plain, Quantity::new(0.03125_f64.sqrt(), NANOMETER));
     let corrected = rmsd(
-        swapped.as_structure_view(),
-        reference.as_structure_view(),
+        Pair::new(&swapped, &reference),
         &symmetric,
         Default::default(),
     )
@@ -1023,8 +1065,7 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
     .unwrap();
     assert_eq!(
         rmsd(
-            swapped.as_structure_view(),
-            reference.as_structure_view(),
+            Pair::new(&swapped, &reference),
             &foreign,
             Default::default()
         ),
@@ -1049,25 +1090,36 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
 
     // The best fit exchanges the oxygens; a measurement that may not
     // exchange them then sees each 0.25 nm from its label.
-    let plain_oxygens = ensemble
-        .aligned_rmsd(0, &symmetric, &oxygens, Default::default())
-        .unwrap();
+    let plain_oxygens = aligned_rmsd(
+        Geometries::new(&ensemble, 0),
+        &symmetric,
+        &oxygens,
+        Default::default(),
+    )
+    .unwrap();
     assert_close(plain_oxygens.value()[0], 0.0, 1.0e-12);
     assert_close(plain_oxygens.value()[1], 0.25, 1.0e-12);
-    let corrected = ensemble
-        .aligned_rmsd(0, &symmetric, &symmetric_oxygens, Default::default())
-        .unwrap();
+    let corrected = aligned_rmsd(
+        Geometries::new(&ensemble, 0),
+        &symmetric,
+        &symmetric_oxygens,
+        Default::default(),
+    )
+    .unwrap();
     assert_close(corrected.value()[0], 0.0, 1.0e-12);
     assert_close(corrected.value()[1], 0.0, 1.0e-12);
 
-    ensemble
-        .superpose(0, &symmetric, Default::default())
-        .unwrap();
+    superpose(&mut ensemble, 0, &symmetric, Default::default()).unwrap();
     let superposed = nanometers(ensemble.get(1).unwrap().positions());
     for (actual, expected) in superposed.iter().zip(acetate_points(true)) {
         assert_vector_close(*actual - expected, Vector3::new(0.0, 0.0, 0.0), 1.0e-12);
     }
-    let direct = ensemble.rmsd(0, &symmetric, Default::default()).unwrap();
+    let direct = rmsd(
+        Geometries::new(&ensemble, 0),
+        &symmetric,
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(direct.value()[0], 0.0);
     assert_close(direct.value()[1], 0.0, 1.0e-12);
 
@@ -1077,9 +1129,7 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
         [frame(&reference), frame(&moved_swapped)],
     )
     .unwrap();
-    let report = trajectory
-        .superpose(0, &symmetric, Default::default())
-        .unwrap();
+    let report = superpose(&mut trajectory, 0, &symmetric, Default::default()).unwrap();
     assert_close(
         report.alignment(1).unwrap().rmsd().into_value(),
         0.0,
@@ -1091,7 +1141,11 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
     let foreign = SymmetricSelection::new(&AtomSelection::all(Arc::clone(&foreign))).unwrap();
     let structure = acetate_structure(&topology, &reference);
     assert_eq!(
-        StructureSet::new(Arc::clone(&topology)).rmsd(&structure, &foreign, Default::default()),
+        rmsd(
+            Geometries::new(&StructureSet::new(Arc::clone(&topology)), &structure),
+            &foreign,
+            Default::default()
+        ),
         Err(AlignmentError::TopologyMismatch(
             TopologyMismatch::Selection
         ))

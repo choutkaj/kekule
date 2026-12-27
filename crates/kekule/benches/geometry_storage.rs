@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use kekule::alignment::superpose;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif;
 use kekule::structure::{Geometry, StructureSetRead};
@@ -24,8 +25,8 @@ use kekule::traj::io::{
 };
 use kekule::traj::periodic::MoleculeImager;
 use kekule::traj::{
-    FitReference, FrameBuffer, FrameSuperposer, Processed, ProcessingSteps,
-    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
+    FitReference, FrameBuffer, Processed, ProcessingSteps, SeekableTrajectoryReader,
+    TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
 };
 use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 
@@ -134,13 +135,13 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     imager.make_whole(0, &mut buffer)?;
     let reference = buffer.clone();
     let reference = reference.frame_view();
-    let superposer = FrameSuperposer::new(&reference, &atoms, Default::default());
+    let reference = reference.as_structure_view();
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {
             reader.read_frame(index, &mut buffer)?;
             imager.make_whole(index, &mut buffer)?;
-            superposer.superpose(index, &mut buffer)?;
+            superpose(&mut buffer, reference, &atoms, Default::default())?;
             black_box(buffer.positions().len());
         }
     }

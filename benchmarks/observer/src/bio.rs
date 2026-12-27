@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use kekule::alignment::{aligned_rmsd, Geometries};
 use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
 use kekule::macromolecular::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
@@ -337,11 +338,15 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
     let count = alpha.len();
     let selection = AtomSelection::from_atoms(Arc::clone(&topology), alpha)
         .map_err(|e| Failure::new("selection", e))?;
-    let rmsd = structures
-        .aligned_rmsd(0usize, &selection, &selection, Default::default())
-        .map_err(|e| Failure::new("superposition", e))?
-        .value_in(ANGSTROM)
-        .map_err(|e| Failure::new("units", e))?;
+    let rmsd = aligned_rmsd(
+        Geometries::new(&structures, 0usize),
+        &selection,
+        &selection,
+        Default::default(),
+    )
+    .map_err(|e| Failure::new("superposition", e))?
+    .value_in(ANGSTROM)
+    .map_err(|e| Failure::new("units", e))?;
     let mut facts = vec![json!(["alpha", "count", count])];
     for (provenance, value) in interpretation.provenance().iter().zip(rmsd) {
         // compare.py matches facts by their full keys and keys the RMSD

@@ -52,6 +52,7 @@
 //! Reading a file, then reconstructing, unwrapping and imaging:
 //!
 //! ```no_run
+//! use kekule::alignment::superpose;
 //! use kekule::{mmcif, topology::AtomSelection};
 //! use kekule::traj::{io::read_structure_set, periodic};
 //!
@@ -67,7 +68,7 @@
 //! // A separate per-frame view with molecules centered around selected anchors.
 //! let anchors = AtomSelection::all(topology.clone()); // Or select the solute's atoms.
 //! periodic::image_molecules(&mut trajectory, &anchors)?;
-//! trajectory.superpose(0, &anchors, Default::default())?;
+//! superpose(&mut trajectory, 0, &anchors, Default::default())?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

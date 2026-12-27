@@ -1,13 +1,15 @@
 use kekule::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
-use kekule::alignment::{AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting};
+use kekule::alignment::{
+    superpose, AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting,
+};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Forces, OrderPlace, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::AtomSelection;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError, TrajectoryUnwrapper};
-use kekule::traj::{FrameBuffer, FrameSuperposer, FrameView};
+use kekule::traj::{FrameBuffer, FrameView};
 use kekule::units::{Quantity, NANOMETER, PICOSECOND};
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
@@ -294,14 +296,12 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
 }
 
 #[test]
-fn superposition_streams_the_same_transforms_and_metadata_and_reports_source_indices() {
+fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffers() {
     let set = whole(&source());
     let topology = set.shared_topology();
     let selection = AtomSelection::all(Arc::clone(&topology));
     let mut expected = set.clone();
-    let reports = expected
-        .superpose(0, &selection, Default::default())
-        .unwrap();
+    let reports = superpose(&mut expected, 0, &selection, Default::default()).unwrap();
     // Every whole frame is frame 0 translated along x, so each superposes
     // exactly onto it, with zero RMSD.
     assert_positions(&expected, |_| {
@@ -315,13 +315,13 @@ fn superposition_streams_the_same_transforms_and_metadata_and_reports_source_ind
         assert_cell(&expected, index, [X, Y, Z]);
     }
     let reference = set.get(0).unwrap();
-    let superposer = FrameSuperposer::new(&reference, &selection, Default::default());
+    let reference = reference.as_structure_view();
     let mut buffer = FrameBuffer::new(topology.clone());
     for (index, frame) in set.iter().enumerate() {
         buffer
             .copy_from(FrameView::from_geometry(frame).unwrap())
             .unwrap();
-        let report = superposer.superpose(index, &mut buffer).unwrap();
+        let report = superpose(&mut buffer, reference, &selection, Default::default()).unwrap();
         assert_eq!(&report, reports.alignment(index).unwrap());
         assert_eq!(*buffer, support::detached(expected.get(index).unwrap()));
     }
@@ -331,8 +331,8 @@ fn superposition_streams_the_same_transforms_and_metadata_and_reports_source_ind
         .unwrap();
     let before = format!("{buffer:?}");
     assert!(matches!(
-        superposer.superpose(42, &mut buffer),
-        Err(AlignmentError::Item { index: 42, .. })
+        superpose(&mut buffer, reference, &selection, Default::default()),
+        Err(AlignmentError::DegenerateGeometry { .. })
     ));
     assert_eq!(format!("{buffer:?}"), before);
 }
@@ -367,7 +367,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
     .unwrap();
     let options = AlignmentOptions::default().with_weighting(Weighting::Explicit(&[4.0, 1.0, 2.0]));
     let mut loaded = set.clone();
-    loaded.superpose(&reference, &fit, options).unwrap();
+    superpose(&mut loaded, &reference, &fit, options).unwrap();
     // Every whole frame is frame 0 translated, and the paired reference
     // atoms are frame 0 turned rigidly, so every frame lands on them.
     assert_positions(&loaded, |_| {
@@ -377,7 +377,6 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
     for index in 0..loaded.len() {
         assert_cell(&loaded, index, [Y, -X, Z]);
     }
-    let superposer = FrameSuperposer::new(&reference, &fit, options);
     let mut buffer = FrameBuffer::new(set.shared_topology());
     let mut index = 0;
     for frame in set.iter() {
@@ -386,7 +385,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
             .unwrap();
         let source = (*buffer).clone();
         let (time, step) = (buffer.time(), buffer.step());
-        superposer.superpose(index, &mut buffer).unwrap();
+        superpose(&mut buffer, reference.as_structure_view(), &fit, options).unwrap();
         assert_eq!(*buffer, support::detached(loaded.get(index).unwrap()));
         assert_eq!(buffer.properties(), source.properties());
         assert_eq!((buffer.time(), buffer.step()), (time, step));
@@ -404,9 +403,8 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
     let mut collapsed = FrameBuffer::new(moving);
     let before = format!("{collapsed:?}");
     assert!(matches!(
-        superposer.superpose(7, &mut collapsed),
-        Err(AlignmentError::Item { index: 7, source })
-            if matches!(*source, AlignmentError::DegenerateGeometry { .. })
+        superpose(&mut collapsed, reference.as_structure_view(), &fit, options),
+        Err(AlignmentError::DegenerateGeometry { .. })
     ));
     assert_eq!(format!("{collapsed:?}"), before);
 }

@@ -11,6 +11,7 @@ mod dssp;
 mod interactions;
 mod measurements;
 mod pruning;
+mod rmsd_scopes;
 mod sequence_correspondence;
 mod streaming_accumulators;
 mod streaming_bond_dihedrals;

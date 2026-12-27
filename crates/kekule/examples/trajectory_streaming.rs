@@ -7,13 +7,14 @@
 
 use std::{error::Error, fs};
 
+use kekule::alignment::superpose;
 use kekule::traj::{
     io::{
         create_trajectory_writer, open_trajectory,
         trr::{TrrScalarPrecision, TrrWriteOptions},
         TrajectoryWriteOptions,
     },
-    FrameSuperposer, TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
+    TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
 };
 use kekule::{mmcif, topology::AtomSelection};
 
@@ -39,13 +40,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Retain one complete reference before the reusable input buffer advances.
     let reference = buffer.frame_view().to_structure();
     let atoms = AtomSelection::all(topology.clone());
-    let superposer = FrameSuperposer::new(&reference, &atoms, Default::default());
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float64));
     let mut writer = create_trajectory_writer(output, topology.clone(), options)?;
     let mut index = 0;
     loop {
-        superposer.superpose(index, &mut buffer)?;
+        superpose(
+            &mut buffer,
+            reference.as_structure_view(),
+            &atoms,
+            Default::default(),
+        )?;
         writer.write_frame(buffer.frame_view())?;
         index += 1;
         if !reader.read_next(&mut buffer)? {

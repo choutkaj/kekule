@@ -18,14 +18,15 @@
 //! the method.
 //!
 //! [`StructureSet::cluster_hierarchical`] cuts the [`Dendrogram`] of a
-//! [`DistanceMatrix`], such as [`StructureSet::pairwise_fitted_rmsd`], at a
+//! [`DistanceMatrix`], such as [`fitted_rmsd`](crate::alignment::fitted_rmsd)
+//! over [`AllPairs`] of the same members, at a
 //! height or into a number of clusters, and represents each cluster by its
 //! weighted medoid. Complete linkage cut at height `h` bounds every
 //! cluster's diameter by `h`. [`Dendrogram::clustering`] cuts a kept
 //! dendrogram again without the distances, each cluster represented by its
 //! heaviest member.
 //!
-//! [`StructureSet::pairwise_fitted_rmsd_with`] and
+//! The `_with` RMSD functions over [`AllPairs`] and
 //! [`StructureSet::cluster_by_radius_with`] take a
 //! [`Run`](crate::parallel::Run): fits run on its executor in contiguous
 //! ranges whose results combine in a fixed order, so every executor and
@@ -93,10 +94,7 @@ mod run;
 
 pub use clusters::Clustering;
 pub use driver::ClusteringError;
-pub use hierarchical::{
-    pairwise_fitted_rmsd, pairwise_fitted_rmsd_with, Cut, Dendrogram, DendrogramMerge,
-    DistanceMatrix, Linkage,
-};
+pub use hierarchical::{AllPairs, Cut, Dendrogram, DendrogramMerge, DistanceMatrix, Linkage};
 
 #[cfg(doc)]
 use crate::structure::StructureSet;
