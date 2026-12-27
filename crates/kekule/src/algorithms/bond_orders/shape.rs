@@ -2,63 +2,32 @@
 //! at an atom with two neighbours, how far an atom with three stands out of
 //! their plane, and the torsions about a bond.
 
-pub(super) type Point = [f64; 3];
-
-fn sub(a: Point, b: Point) -> Point {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: Point, b: Point) -> Point {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn unit(a: Point) -> Option<Point> {
-    let length = dot(a, a).sqrt();
-    (length > 1.0e-6).then(|| [a[0] / length, a[1] / length, a[2] / length])
-}
-
-pub(super) fn distance(a: Point, b: Point) -> f64 {
-    let d = sub(a, b);
-    dot(d, d).sqrt()
-}
+use crate::math::{self, Point3};
 
 /// The angle at `center` between `a` and `b`, in degrees; `None` when a
 /// neighbour coincides with the centre.
-pub(super) fn angle(center: Point, a: Point, b: Point) -> Option<f64> {
-    let (u, v) = (unit(sub(a, center))?, unit(sub(b, center))?);
-    Some(dot(u, v).clamp(-1.0, 1.0).acos().to_degrees())
+pub(super) fn angle(center: Point3, a: Point3, b: Point3) -> Option<f64> {
+    math::angle(a, center, b).map(|angle| angle.into_value().to_degrees())
 }
 
 /// How far `center` stands out of the plane of its three neighbours: the
 /// triple product of the unit vectors to them over its value at a
 /// tetrahedral atom, so 0 for a planar atom and 1 for a tetrahedral one.
-pub(super) fn pyramidality(center: Point, neighbours: [Point; 3]) -> Option<f64> {
+pub(super) fn pyramidality(center: Point3, neighbours: [Point3; 3]) -> Option<f64> {
     const TETRAHEDRAL: f64 = 0.769_800_358_919_501;
     let [a, b, c] = neighbours;
     let (a, b, c) = (
-        unit(sub(a, center))?,
-        unit(sub(b, center))?,
-        unit(sub(c, center))?,
+        (a - center).normalized()?,
+        (b - center).normalized()?,
+        (c - center).normalized()?,
     );
-    Some(dot(a, cross(b, c)).abs() / TETRAHEDRAL)
+    Some(a.dot(b.cross(c)).abs() / TETRAHEDRAL)
 }
 
 /// The torsion `a`–`b`–`c`–`d` in degrees, in −180 to 180; `None` for a
 /// collinear triple.
-pub(super) fn torsion(a: Point, b: Point, c: Point, d: Point) -> Option<f64> {
-    let (b1, b2, b3) = (sub(b, a), sub(c, b), sub(d, c));
-    let (n1, n2) = (unit(cross(b1, b2))?, unit(cross(b2, b3))?);
-    let axis = unit(b2)?;
-    let (x, y) = (dot(n1, n2), dot(cross(n1, n2), axis));
-    Some(y.atan2(x).to_degrees())
+pub(super) fn torsion(a: Point3, b: Point3, c: Point3, d: Point3) -> Option<f64> {
+    math::dihedral(a, b, c, d).map(|angle| angle.into_value().to_degrees())
 }
 
 /// How far a torsion is from planar: from 0° or 180°, in degrees.

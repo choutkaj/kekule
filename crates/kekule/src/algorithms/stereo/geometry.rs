@@ -95,7 +95,7 @@ pub(crate) fn tetrahedral_orientation_at<L: SlotLiveness>(
                 continue;
             }
             points[index] = coordinates.position_value(*atom)?;
-            directions.push(normalized_direction(points[index] - center_point)?);
+            directions.push((points[index] - center_point).normalized()?);
         }
     }
     match directions[..] {
@@ -337,9 +337,12 @@ pub(crate) fn axis_orientation_in(
 pub(crate) fn tetrahedral_orientation_from_points(
     points: [Point3; 5],
 ) -> Option<TetrahedralOrientation> {
-    let a = normalized_direction(points[1] - points[4])?;
-    let b = normalized_direction(points[2] - points[4])?;
-    let c = normalized_direction(points[3] - points[4])?;
+    // Test angular degeneracy of unit directions instead of comparing a
+    // dimensional volume with a fixed threshold, so the orientation does not
+    // depend on coordinate scale.
+    let a = (points[1] - points[4]).normalized()?;
+    let b = (points[2] - points[4]).normalized()?;
+    let c = (points[3] - points[4]).normalized()?;
     let volume = a.cross(b).dot(c);
     if volume.abs() <= COORDINATE_EPSILON {
         return None;
@@ -375,9 +378,9 @@ pub(crate) fn double_bond_orientation_from_points(
 /// when a substituent lies within [`STEREO_ANGLE_TOLERANCE_DEGREES`] of that
 /// line.
 fn dihedral_cosine_and_sine(points: [Point3; 4]) -> Option<(f64, f64)> {
-    let axis = normalized_direction(points[1] - points[0])?;
-    let left = axis.cross(normalized_direction(points[2] - points[0])?);
-    let right = axis.cross(normalized_direction(points[3] - points[1])?);
+    let axis = (points[1] - points[0]).normalized()?;
+    let left = axis.cross((points[2] - points[0]).normalized()?);
+    let right = axis.cross((points[3] - points[1]).normalized()?);
     let minimum = STEREO_ANGLE_TOLERANCE_DEGREES.to_radians().sin();
     let (left_norm, right_norm) = (left.norm(), right.norm());
     if left_norm < minimum || right_norm < minimum {
@@ -432,10 +435,3 @@ const COORDINATE_EPSILON: f64 = 1.0e-8;
 /// these degeneracies, as noise around a flat or twisted geometry is, give
 /// no configuration, and an asserted one stands.
 pub(crate) const STEREO_ANGLE_TOLERANCE_DEGREES: f64 = 5.0;
-
-// Test angular degeneracy instead of comparing a dimensional volume with a
-// fixed threshold. The orientation must not depend on coordinate scale.
-fn normalized_direction(vector: Vector3) -> Option<Vector3> {
-    let norm = vector.norm();
-    (norm.is_finite() && norm > 0.0).then(|| vector / norm)
-}

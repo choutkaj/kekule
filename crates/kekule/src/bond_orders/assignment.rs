@@ -9,6 +9,7 @@ use crate::algorithms::{
     GeometryBond, GeometrySettings,
 };
 use crate::failure::{Countable, LengthMismatch, LimitExceeded, Resource};
+use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{
     Atom, AtomId, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, MoleculeEditor,
@@ -789,7 +790,7 @@ pub(crate) fn assign_sites(
                 let hydrogen_penalty = hydrogen_penalty(hydrogens, atom.element);
                 GeometryAtom {
                     z: atom.element.atomic_number(),
-                    position: atom.position,
+                    position: Point3::new(atom.position[0], atom.position[1], atom.position[2]),
                     assign: atom.in_scope,
                     // An atom out of scope is no part of the total charge.
                     charge: if atom.in_scope { atom.charge } else { 0 },

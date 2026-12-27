@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::algorithms::is_metal;
-use crate::math::{Point3, PointGrid, Vector3};
+use crate::math::{self, Point3, PointGrid, Vector3};
 use crate::molecule::{AtomId, Element};
 use crate::structure::{AsStructureView, StructureView};
 use crate::topology::{
@@ -14,7 +14,7 @@ use crate::topology::{
 };
 
 use super::criteria::Canonical;
-use super::features::{centroid, ring_geometry, InteractionFeatures};
+use super::features::{ring_geometry, InteractionFeatures};
 use super::{
     Interaction, InteractionAngle, InteractionCriteria, InteractionEnd, InteractionError,
     InteractionKind, InteractionRole, Interactions,
@@ -344,7 +344,8 @@ impl<'a> Side<'a> {
                         let charged = &atoms[..group.charged as usize];
                         plain(
                             index,
-                            centroid(charged.iter().map(|&atom| self.position(atom))),
+                            math::centroid(charged.iter().map(|&atom| self.position(atom)))
+                                .expect("a charged group has atoms"),
                         )
                     })
                     .filter(|candidate| inside(&candidate.point))
@@ -356,7 +357,10 @@ impl<'a> Side<'a> {
                 .filter(|&index| self.includes(role, index))
                 .filter_map(|index| {
                     let atoms = features.span(&features.rings[index as usize]);
-                    if !inside(&centroid(atoms.iter().map(|&atom| self.position(atom)))) {
+                    if !inside(
+                        &math::centroid(atoms.iter().map(|&atom| self.position(atom)))
+                            .expect("a ring has atoms"),
+                    ) {
                         return None;
                     }
                     ring_geometry(atoms, self.positions).map(|(point, normal)| Candidate {
@@ -402,12 +406,10 @@ impl<'a> Side<'a> {
     }
 }
 
-/// The angle at `vertex` between `a` and `b`, or `None` when either arm has
-/// no length.
+/// The angle at `vertex` between `a` and `b` in radians, or `None` when
+/// either arm has no length.
 fn angle(a: Point3, vertex: Point3, b: Point3) -> Option<f64> {
-    let (u, v) = (a - vertex, b - vertex);
-    let lengths = u.norm() * v.norm();
-    (lengths > 0.0 && lengths.is_finite()).then(|| (u.dot(v) / lengths).clamp(-1.0, 1.0).acos())
+    math::angle(a, vertex, b).map(|angle| angle.into_value())
 }
 
 /// The distance of `vector` from the axis along unit `normal`.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::{ANGSTROM, NANOMETER};
+use crate::units::{Quantity, ANGSTROM, DEGREE, NANOMETER};
 
 #[test]
 fn point_and_vector_arithmetic_preserves_meaning() {

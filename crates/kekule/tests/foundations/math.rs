@@ -1,8 +1,10 @@
+use std::f64::consts::{FRAC_PI_2, PI};
+
 use kekule::math::{
-    Lattice, Matrix3, PeriodicCell, PeriodicCellError, Point3, RigidTransform, RigidTransformError,
-    Vector3,
+    angle, centroid, dihedral, fit_plane, principal_axes, weighted_centroid, Lattice, Matrix3,
+    PeriodicCell, PeriodicCellError, Point3, RigidTransform, RigidTransformError, Vector3,
 };
-use kekule::units::{Quantity, KELVIN, NANOMETER};
+use kekule::units::{Quantity, CANONICAL_ANGLE_UNIT, KELVIN, NANOMETER};
 
 #[test]
 fn vector_norm_preserves_representable_extreme_magnitudes() {
@@ -204,4 +206,149 @@ fn an_overflowing_translation_is_refused() {
     )
     .unwrap();
     assert_eq!(turned.inverse(), Err(RigidTransformError::NonFinite));
+}
+
+fn radians(value: Option<Quantity<f64>>) -> f64 {
+    let value = value.expect("the angle is defined");
+    assert_eq!(value.unit(), CANONICAL_ANGLE_UNIT);
+    value.into_value()
+}
+
+#[test]
+fn angles_are_atan2_values_missing_only_without_a_direction() {
+    let vertex = Point3::new(1.0, 1.0, 1.0);
+    let x = vertex + Vector3::new(2.0, 0.0, 0.0);
+    let y = vertex + Vector3::new(0.0, 3.0, 0.0);
+    assert_eq!(radians(angle(x, vertex, y)), FRAC_PI_2);
+    assert_eq!(radians(angle(x, vertex, x)), 0.0);
+    assert_eq!(
+        radians(angle(x, vertex, vertex - Vector3::new(1.0, 0.0, 0.0))),
+        PI
+    );
+    // atan2 keeps a tiny angle that acos of a rounded cosine loses.
+    let tiny = 1e-9;
+    let near = vertex + Vector3::new(1.0, tiny, 0.0);
+    assert!((radians(angle(x, vertex, near)) / tiny - 1.0).abs() < 1e-6);
+    assert_eq!(angle(vertex, vertex, x), None);
+    assert_eq!(angle(x, vertex, Point3::new(f64::NAN, 0.0, 0.0)), None);
+}
+
+#[test]
+fn dihedrals_follow_the_iupac_sign_and_need_noncollinear_triples() {
+    let [a, b, c] = [
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::origin(),
+        Point3::new(1.0, 0.0, 0.0),
+    ];
+    assert_eq!(radians(dihedral(a, b, c, Point3::new(1.0, 1.0, 0.0))), 0.0);
+    assert_eq!(radians(dihedral(a, b, c, Point3::new(1.0, -1.0, 0.0))), PI);
+    // Looking along b->c, d a quarter turn clockwise of a is positive.
+    assert_eq!(
+        radians(dihedral(a, b, c, Point3::new(1.0, 0.0, 1.0))),
+        FRAC_PI_2
+    );
+    assert_eq!(
+        radians(dihedral(a, b, c, Point3::new(1.0, 0.0, -1.0))),
+        -FRAC_PI_2
+    );
+    assert_eq!(dihedral(a, b, b, c), None);
+    assert_eq!(dihedral(Point3::new(-1.0, 0.0, 0.0), b, c, a), None);
+    assert_eq!(dihedral(a, b, c, Point3::new(2.0, 0.0, 0.0)), None);
+    // Nearly collinear points still have a dihedral.
+    let bent = Point3::new(-1.0, 1e-9, 0.0);
+    assert!(radians(dihedral(bent, b, c, Point3::new(1.0, 0.0, 1.0))).is_finite());
+}
+
+#[test]
+fn normalized_vectors_have_unit_length_or_none() {
+    let unit = Vector3::new(3.0, 4.0, 0.0).normalized().unwrap();
+    assert_eq!(unit, Vector3::new(0.6, 0.8, 0.0));
+    let subnormal = Vector3::new(f64::from_bits(1), 0.0, 0.0);
+    assert_eq!(subnormal.normalized(), Some(Vector3::new(1.0, 0.0, 0.0)));
+    assert_eq!(Vector3::zero().normalized(), None);
+    assert_eq!(Vector3::new(f64::INFINITY, 0.0, 0.0).normalized(), None);
+}
+
+#[test]
+fn centroids_average_points_and_weights() {
+    let points = [
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(2.0, 0.0, 0.0),
+        Point3::new(1.0, 3.0, -3.0),
+    ];
+    assert_eq!(centroid(points), Some(Point3::new(1.0, 1.0, -1.0)));
+    assert_eq!(centroid([]), None);
+    let weighted = points.into_iter().zip([1.0, 1.0, 0.0]);
+    assert_eq!(
+        weighted_centroid(weighted),
+        Some(Point3::new(1.0, 0.0, 0.0))
+    );
+    assert_eq!(weighted_centroid([(points[0], 0.0)]), None);
+    assert_eq!(weighted_centroid([(points[0], f64::INFINITY)]), None);
+}
+
+#[test]
+fn symmetric_eigen_orders_values_and_returns_orthonormal_vectors() {
+    let matrix = Matrix3::from_columns(
+        Vector3::new(4.0, 1.0, 0.5),
+        Vector3::new(1.0, 3.0, 0.25),
+        Vector3::new(0.5, 0.25, 1.0),
+    );
+    let eigen = matrix.symmetric_eigen().unwrap();
+    let values = eigen.values();
+    assert!(values[0] >= values[1] && values[1] >= values[2]);
+    assert!((values.iter().sum::<f64>() - 8.0).abs() < 1e-12);
+    let vectors = eigen.vectors();
+    for (value, vector) in values.into_iter().zip(vectors) {
+        assert!((vector.norm() - 1.0).abs() < 1e-12);
+        let residual = matrix.transform_vector(vector) - vector * value;
+        assert!(residual.norm() < 1e-12, "{residual:?}");
+    }
+    assert!(vectors[0].dot(vectors[1]).abs() < 1e-12);
+    assert_eq!(
+        Matrix3::identity().symmetric_eigen().unwrap().values(),
+        [1.0; 3]
+    );
+    let infinite = Matrix3::from_columns(
+        Vector3::new(f64::INFINITY, 0.0, 0.0),
+        Vector3::zero(),
+        Vector3::zero(),
+    );
+    assert_eq!(infinite.symmetric_eigen(), None);
+}
+
+#[test]
+fn principal_axes_follow_the_spread_and_planes_need_two_directions() {
+    // A line in the xy plane, spread a little in z by an even function of
+    // the position along it, so the spread does not tilt the line.
+    let points = (-4..=4)
+        .map(|i: i32| {
+            let t = f64::from(i);
+            let z = if i % 2 == 0 { 0.1 } else { -0.1 };
+            Point3::new(t, 2.0 * t, z)
+        })
+        .collect::<Vec<_>>();
+    let axes = principal_axes(&points).unwrap();
+    let [major, second, normal] = axes.axes();
+    let along = Vector3::new(1.0, 2.0, 0.0).normalized().unwrap();
+    assert!((major.dot(along).abs() - 1.0).abs() < 1e-12);
+    assert!((second.z.abs() - 1.0).abs() < 1e-12);
+    assert!((major.cross(second).dot(normal) - 1.0).abs() < 1e-12);
+    let variances = axes.variances();
+    assert!(variances[0] > variances[1] && variances[1] > variances[2]);
+    assert!(variances[2] < 1e-12);
+    assert_eq!(axes.centroid(), centroid(points.iter().copied()).unwrap());
+
+    let plane = fit_plane(&points).unwrap();
+    let across = Vector3::new(-2.0, 1.0, 0.0).normalized().unwrap();
+    assert!((plane.normal().dot(across).abs() - 1.0).abs() < 1e-12);
+    assert!(plane.signed_distance(points[3]).abs() < 1e-12);
+
+    let line = (0..4)
+        .map(|i| Point3::new(f64::from(i), 0.5 * f64::from(i), 0.0))
+        .collect::<Vec<_>>();
+    assert!(principal_axes(&line).is_some());
+    assert_eq!(fit_plane(&line), None);
+    assert_eq!(fit_plane(&points[..2]), None);
+    assert_eq!(principal_axes(&[]), None);
 }
