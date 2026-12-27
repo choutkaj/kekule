@@ -6,9 +6,9 @@
 //!
 //! The structure is 66 merged copies of an externally supplied mmCIF entry,
 //! each perceived and appended as separate chains and molecules; the merged
-//! structure is not perceived again. SeekDelta's request K56 used
-//! PDB 9UOH (KRas G12C with GDP, Mg2+ and an inhibitor, 1,526 atoms), which
-//! makes 100,716 atoms:
+//! structure is not perceived again. PDB 9UOH (KRas G12C with GDP, Mg2+
+//! and an inhibitor, 1,526 atoms) makes 100,716 atoms, the size of an
+//! interactive editing session on a large system:
 //!
 //! ```sh
 //! curl -sSfLO https://files.rcsb.org/download/9UOH.cif

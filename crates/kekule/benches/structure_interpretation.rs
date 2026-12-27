@@ -1,8 +1,9 @@
 //! Informational cost of reading a large mmCIF entry: parsing, interpretation
 //! into a structure, and default perception of that structure.
 //!
-//! The entry is externally supplied. SeekDelta's request K24 used PDB 6SPB
-//! (90,351 atoms) and 7K00 (149,338 atoms, 7,640 molecules):
+//! The entry is externally supplied, such as PDB 6SPB (90,351 atoms) or
+//! 7K00 (149,338 atoms, 7,640 molecules), which stress the readers with many
+//! atoms and many molecules:
 //!
 //! ```sh
 //! curl -sSfLO https://files.rcsb.org/download/6SPB.cif

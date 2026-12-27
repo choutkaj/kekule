@@ -7,8 +7,9 @@
 //!
 //! The structure is merged copies of an externally supplied mmCIF entry, as
 //! a host merges them: each copy after the first takes fresh chain
-//! identifiers, on its chains and its atom sites. SeekDelta's project files
-//! hold 93 copies of PDB 8QH3 (10,796 atoms), which make 1,004,028 atoms:
+//! identifiers, on its chains and its atom sites. A project of a desktop
+//! application might hold 93 copies of PDB 8QH3 (10,796 atoms), which make
+//! 1,004,028 atoms:
 //!
 //! ```sh
 //! curl -sSfLO https://files.rcsb.org/download/8QH3.cif

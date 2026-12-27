@@ -61,8 +61,8 @@ const VALENCES: &[(u8, i8, &[u8])] = &[
 /// The formal charges a builder gives atoms of `element`, ascending, or
 /// `None` for an element outside the builder's table: H 0; B −1, 0; C, N,
 /// and O −1, 0, +1; S and Se −1, 0, +1, +2; F, Cl, Br, and I −1, 0; Si 0;
-/// P 0, +1. A host steps an
-/// atom's charge through these and names them when it refuses another.
+/// P 0, +1. These are the charges the builder's settling,
+/// [`builder_hydrogen_count`], and structure validation accept.
 ///
 /// ```
 /// use kekule::{molecule::Element, structure::placement::builder_charges};

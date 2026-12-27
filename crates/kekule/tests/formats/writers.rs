@@ -2052,8 +2052,8 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
     // Three bonds in each glycine and in the glycol, the peptide bond, and
     // the ester link.
     assert_eq!(source.topology().bond_count(), 11);
-    // Three copies, 20 Å apart, as SeekDelta merges copies of one structure
-    // or a crystal's symmetry mates: chains A and B, three times.
+    // Three copies, 20 Å apart, as a host merges copies of one structure or
+    // a crystal's symmetry mates: chains A and B, three times.
     let mut editor = source.to_editor();
     for copy in 1..3 {
         let appended = editor.append_structure(&source).unwrap();
