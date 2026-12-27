@@ -38,15 +38,15 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
     }
     let mut molecule = editor.finish().unwrap().into_editor();
     assert_eq!(
-        molfile_stereo_group_members_at_atom(&molecule, atoms[2]),
+        molfile_stereo_group_members_at_atom(molecule.graph(), atoms[2]),
         axes
     );
     assert_eq!(
-        molfile_stereo_group_members_at_atom(&molecule, atoms[1]),
+        molfile_stereo_group_members_at_atom(molecule.graph(), atoms[1]),
         [axes[0]]
     );
     assert_eq!(
-        molfile_stereo_group_members_at_atom(&molecule, atoms[3]),
+        molfile_stereo_group_members_at_atom(molecule.graph(), atoms[3]),
         [axes[1]]
     );
     let atom_map = atoms.iter().copied().map(|atom| (atom, atom)).collect();

@@ -120,7 +120,7 @@ pub(super) fn canonical_key(
     };
     for index in 0..frame.atom_count() {
         let id = AtomId::new(index as u32);
-        let valence = explicit_valence(&projected, id);
+        let valence = explicit_valence(projected.graph(), id);
         let atom = projected.graph.projected_atom_mut(id).expect("live atom");
         if let Some(radical) = atom.radical {
             atom.radical = AtomRadical::new(radical.electron_count(), None);

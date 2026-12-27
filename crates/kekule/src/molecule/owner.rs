@@ -1,7 +1,6 @@
 //! The published [`Molecule`] and its non-structural state: perception and
 //! properties.
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Deref;
 
 use crate::molecule::{MoleculeProperties, MoleculePropertiesMut};
 use crate::properties::LiveRows;
@@ -12,8 +11,10 @@ use super::*;
 ///
 /// A molecule owns three kinds of state with different semantics:
 ///
-/// - [`Graph`] is authoritative represented chemistry: atoms, bonds,
-///   connectivity, and represented stereochemistry.
+/// - The graph is authoritative represented chemistry: atoms, bonds,
+///   connectivity, and represented stereochemistry, read through
+///   [`Molecule::atoms`], [`Molecule::bonds`], [`Molecule::neighbors`], and
+///   their siblings.
 /// - [`Perception`] is reconstructible derived chemistry such as valence, rings,
 ///   aromaticity, and installed CIP descriptors.
 /// - [`MoleculeProperties`] contains extensible geometry-independent annotations scoped
@@ -43,19 +44,9 @@ impl PartialEq for Molecule {
     }
 }
 
-impl Deref for Molecule {
-    type Target = Graph;
-
-    /// Graph reads (`atom`, `atoms`, `neighbors`, `bond_between`, stereo, ...)
-    /// are available on a molecule directly.
-    fn deref(&self) -> &Graph {
-        &self.graph
-    }
-}
-
 impl Molecule {
-    /// The authoritative represented chemistry, also reachable through `Deref`.
-    pub fn graph(&self) -> &Graph {
+    /// The authoritative represented chemistry.
+    pub(crate) fn graph(&self) -> &Graph {
         &self.graph
     }
 

@@ -38,7 +38,7 @@ pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 /// | Task | Operations |
 /// | --- | --- |
 /// | Start | [`Self::new`], [`Molecule::to_editor`], [`Molecule::into_editor`] |
-/// | Inspect | [`DraftGraph`] reads through `Deref` ([`Graph::atoms`], [`Graph::bonds`], [`Graph::neighbors`]), [`Self::connected_components`] |
+/// | Inspect | [`Self::atoms`], [`Self::bonds`], [`Self::neighbors`] and the other graph reads it shares with [`Molecule`], [`Self::connected_components`] |
 /// | Change graph | [`Self::add_atom`], [`Self::add_bond`], [`Self::replace_atom`], [`Self::replace_bond`], [`Self::delete_atoms`], [`Self::retain_atoms`] |
 /// | Combine fragments | [`Self::append_molecule`] with returned ID mappings |
 /// | Annotate | [`Self::properties_mut`] (rows are draft atom and bond slots) |
@@ -72,7 +72,7 @@ pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoleculeEditor {
-    graph: DraftGraph,
+    pub(super) graph: DraftGraph,
     perception: Perception,
     properties: MoleculeProperties,
     /// Stereo elements that structural edits removed, in removal order.
@@ -82,14 +82,6 @@ pub struct MoleculeEditor {
     /// The graph before the first chemistry edit since stored stereo was last
     /// checked, when it held stereo: what the check compares against.
     baseline: Option<Box<DraftGraph>>,
-}
-
-impl Deref for MoleculeEditor {
-    type Target = DraftGraph;
-
-    fn deref(&self) -> &DraftGraph {
-        &self.graph
-    }
 }
 
 impl Default for MoleculeEditor {
@@ -285,8 +277,8 @@ impl MoleculeEditor {
         Self::default()
     }
 
-    /// The draft graph, also reachable through `Deref`.
-    pub fn graph(&self) -> &DraftGraph {
+    /// The draft graph.
+    pub(crate) fn graph(&self) -> &DraftGraph {
         &self.graph
     }
 

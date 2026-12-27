@@ -71,7 +71,7 @@ pub(super) fn cip_mancude_atoms(mol: &Molecule) -> Vec<Option<MancudeAtom>> {
         .rings()
         .map(|rings| rings.membership())
         .cloned()
-        .unwrap_or_else(|| compute_ring_membership(mol));
+        .unwrap_or_else(|| compute_ring_membership(mol.graph()));
     let mut types = seed_types(mol, &ring_membership);
     relax_types(mol, &ring_membership, &mut types);
     let parts = parts(mol, &types, &ring_membership);

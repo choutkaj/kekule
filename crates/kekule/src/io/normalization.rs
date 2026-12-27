@@ -309,7 +309,7 @@ pub(crate) fn localize_source_aromatic_bonds(
     molecule: &mut MoleculeEditor,
     aromatic_bonds: &BTreeSet<BondId>,
 ) -> Result<(), NormalizationError> {
-    for component in source_aromatic_bond_components(molecule, aromatic_bonds) {
+    for component in source_aromatic_bond_components(molecule.graph(), aromatic_bonds) {
         if !try_localize_aromatic_component_with_limit(
             molecule,
             &component,

@@ -19,7 +19,7 @@ fn aromatic_localization_limit_is_structured_and_transactional() {
                 .unwrap()
         })
         .collect::<BTreeSet<_>>();
-    let component = source_aromatic_bond_components(&molecule, &aromatic_bonds)
+    let component = source_aromatic_bond_components(molecule.graph(), &aromatic_bonds)
         .into_iter()
         .next()
         .expect("imported aromatic component");

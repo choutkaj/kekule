@@ -351,10 +351,10 @@ fn mdl_aromaticity_is_explicit_and_does_not_rewrite_chemistry() {
         ("C1=CC=C2C=CC=C2C=C1", 10),
     ] {
         let mut m = molecule(source);
-        let graph = m.graph().clone();
+        let before = m.clone();
         aromaticity::perceive_aromaticity(&mut m, AromaticityModel::Mdl, Default::default())
             .unwrap();
-        assert_eq!(m.graph(), &graph);
+        assert_eq!(m, before);
         assert_eq!(
             m.perception()
                 .aromaticity()

@@ -44,7 +44,7 @@ pub(super) fn write_source_order_emission(
     };
     let mol = mol.as_ref();
     validate_smiles_writeable(mol, mode)?;
-    let rings = compute_ring_membership(mol);
+    let rings = compute_ring_membership(mol.graph());
     let order_neighbors = |neighbors: &mut [(BondId, SmilesBondOrder, AtomId)]| {
         neighbors.sort_by_key(|(bond, order, atom)| {
             let order = match order {
@@ -1016,22 +1016,23 @@ fn allene_chiralities(
                 "SMILES cannot state the allene stereo at {center}."
             ))
         };
-        let mut ends =
-            mol.allene_stereo_ends(stereo)
-                .ok_or_else(unwritable)?
-                .map(|(end, inner)| {
-                    let carrier = if end == stereo.left {
-                        stereo.left_carrier
-                    } else {
-                        stereo.right_carrier
-                    };
-                    let mut listed = neighbors.get(&end).cloned().unwrap_or_default();
-                    listed.retain(|neighbor| *neighbor != StereoCarrier::Atom(inner));
-                    if listed.len() > 2 {
-                        listed.retain(|neighbor| *neighbor != StereoCarrier::ImplicitHydrogen);
-                    }
-                    (position.get(&end).copied(), carrier, listed)
-                });
+        let mut ends = mol
+            .graph()
+            .allene_stereo_ends(stereo)
+            .ok_or_else(unwritable)?
+            .map(|(end, inner)| {
+                let carrier = if end == stereo.left {
+                    stereo.left_carrier
+                } else {
+                    stereo.right_carrier
+                };
+                let mut listed = neighbors.get(&end).cloned().unwrap_or_default();
+                listed.retain(|neighbor| *neighbor != StereoCarrier::Atom(inner));
+                if listed.len() > 2 {
+                    listed.retain(|neighbor| *neighbor != StereoCarrier::ImplicitHydrogen);
+                }
+                (position.get(&end).copied(), carrier, listed)
+            });
         ends.sort_by_key(|(position, _, _)| *position);
         if ends.iter().any(|(position, carrier, listed)| {
             position.is_none() || listed.len() != 2 || !listed.contains(carrier)
@@ -1627,7 +1628,7 @@ pub(super) fn validate_smiles_bracket_radical(
         .saturating_add(inferred_hydrogens);
     let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
         atom,
-        crate::molecule::valence_model::explicit_valence(mol, atom_id),
+        crate::molecule::valence_model::explicit_valence(mol.graph(), atom_id),
         mol.incident_bonds(atom_id)
             .expect("the writer visits live atoms")
             .count(),

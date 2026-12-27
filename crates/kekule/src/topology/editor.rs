@@ -6,7 +6,7 @@ macro_rules! with_group_graph {
     ($group:expr, |$graph:ident| $body:expr) => {
         match $group {
             GroupGraph::Published(molecule) => {
-                let $graph: &crate::molecule::Graph = molecule;
+                let $graph: &crate::molecule::Graph = molecule.graph();
                 $body
             }
             GroupGraph::Draft(editor) => {

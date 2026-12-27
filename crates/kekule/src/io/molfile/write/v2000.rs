@@ -159,7 +159,7 @@ fn v2000_valence_code(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> Result<u8
         },
         ImplicitHydrogens::Fixed(explicit) => explicit,
     };
-    let valence = explicit_valence(mol, atom_id) + usize::from(fixed_hydrogens);
+    let valence = explicit_valence(mol.graph(), atom_id) + usize::from(fixed_hydrogens);
     match valence {
         0 => Ok(15),
         1..=14 => Ok(u8::try_from(valence).expect("range checked")),

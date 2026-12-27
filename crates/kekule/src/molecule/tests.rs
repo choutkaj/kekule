@@ -610,7 +610,7 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
             .collect::<Vec<_>>()
     };
     let elements_before = elements(&mol);
-    let next_before = mol.next_stereo_element_id();
+    let next_before = mol.graph().next_stereo_element_id();
     assert_eq!(
         mol.add_stereo_element(pre_grouped),
         Err(MoleculeError::InvalidStereoReference(
@@ -619,7 +619,7 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
             }
         ))
     );
-    assert_eq!(mol.next_stereo_element_id(), next_before);
+    assert_eq!(mol.graph().next_stereo_element_id(), next_before);
     assert_eq!(elements(&mol), elements_before);
     assert_eq!(mol.perception(), &perception);
 
@@ -948,7 +948,7 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
     // The multiple bond is one spatial ligand; a sulfoxide's fourth carrier
     // is its lone pair, and all three explicit neighbors remain represented.
     let sulfoxide = read_smiles("C[S@](=O)CC").unwrap();
-    crate::molecule::validate_represented_stereo(&sulfoxide).unwrap();
+    crate::molecule::validate_represented_stereo(sulfoxide.graph()).unwrap();
     sulfoxide.into_editor().finish().unwrap();
 }
 

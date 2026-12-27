@@ -160,7 +160,10 @@ pub(crate) fn edit<R>(molecule: &mut Molecule, edit: impl FnOnce(&mut MoleculeEd
 /// Runs `f` on a draft that has deleted nothing, through an unchecked
 /// published copy whose IDs equal the draft's, keeping what `f` installs.
 pub(crate) fn on_draft<R>(editor: &mut MoleculeEditor, f: impl FnOnce(&mut Molecule) -> R) -> R {
-    assert!(!editor.has_deleted(), "draft IDs must survive publication");
+    assert!(
+        !editor.graph().has_deleted(),
+        "draft IDs must survive publication"
+    );
     let mut molecule = std::mem::take(editor).into_unchecked();
     let result = f(&mut molecule);
     *editor = molecule.into_editor();

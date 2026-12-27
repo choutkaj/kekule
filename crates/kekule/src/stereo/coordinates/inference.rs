@@ -173,7 +173,7 @@ pub fn infer_coordinate_stereo(
             LengthMismatch::new(Countable::Position, mol.atom_count(), positions.len()),
         ));
     }
-    crate::molecule::validate_represented_stereo(mol)?;
+    crate::molecule::validate_represented_stereo(mol.graph())?;
     let perceived = perceived_for_stereo(mol).map_err(CoordinateStereoError::Perception)?;
     let mol = perceived.as_ref();
     let candidates = detect_stereo_candidates(mol, options.perception)
@@ -336,7 +336,7 @@ fn infer_coordinate_allenes(
         else {
             continue;
         };
-        if has_allene_stereo(mol, *center) {
+        if has_allene_stereo(mol.graph(), *center) {
             continue;
         }
         let (Some(left_carrier), Some(right_carrier)) = (
@@ -353,7 +353,7 @@ fn infer_coordinate_allenes(
             right_carrier: StereoCarrier::Atom(right_carrier),
             orientation: None,
         };
-        stereo.orientation = allene_orientation_at(mol, coordinates, &stereo);
+        stereo.orientation = allene_orientation_at(mol.graph(), coordinates, &stereo);
         if stereo.orientation.is_some() {
             assigned.push(StereoElement::new(StereoElementKind::Allene(stereo)));
         }
@@ -371,10 +371,11 @@ fn infer_coordinate_tetrahedral(
         let StereoCandidate::Tetrahedral { center, carriers } = candidate else {
             continue;
         };
-        if has_tetrahedral_stereo(mol, center) {
+        if has_tetrahedral_stereo(mol.graph(), center) {
             continue;
         }
-        let Some(orientation) = tetrahedral_orientation_at(mol, coordinates, center, &carriers)
+        let Some(orientation) =
+            tetrahedral_orientation_at(mol.graph(), coordinates, center, &carriers)
         else {
             continue;
         };
@@ -408,7 +409,7 @@ fn infer_coordinate_double_bonds(
         else {
             continue;
         };
-        if has_double_bond_stereo(mol, bond) {
+        if has_double_bond_stereo(mol.graph(), bond) {
             continue;
         }
         let Some(left_carrier) = first_atom_carrier(&left_carriers) else {
@@ -425,7 +426,7 @@ fn infer_coordinate_double_bonds(
             right_carrier: StereoCarrier::Atom(right_carrier),
             orientation: None,
         };
-        stereo.orientation = double_bond_orientation_at(mol, coordinates, &stereo);
+        stereo.orientation = double_bond_orientation_at(mol.graph(), coordinates, &stereo);
         if stereo.orientation.is_some() {
             assigned.push(StereoElement::new(StereoElementKind::DoubleBond(stereo)));
         }

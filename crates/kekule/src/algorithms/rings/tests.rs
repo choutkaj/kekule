@@ -258,8 +258,11 @@ fn short_ring_queries_use_the_default_ring_bond_policy() {
         let molecule = editor.finish().unwrap();
         let expected = !matches!(order, BondOrder::Zero | BondOrder::Dative);
         for bond in [BondId::new(0), BondId::new(1), closure] {
-            assert_eq!(bond_in_ring_smaller_than(&molecule, bond, 4), expected);
-            assert!(!bond_in_ring_smaller_than(&molecule, bond, 3));
+            assert_eq!(
+                bond_in_ring_smaller_than(molecule.graph(), bond, 4),
+                expected
+            );
+            assert!(!bond_in_ring_smaller_than(molecule.graph(), bond, 3));
         }
     }
 }

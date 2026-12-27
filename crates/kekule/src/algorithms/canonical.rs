@@ -226,7 +226,7 @@ struct RingTopologySignature {
 }
 
 fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[u32]) -> bool {
-    let membership = compute_ring_membership(mol);
+    let membership = compute_ring_membership(mol.graph());
     let ring_atoms = atoms
         .iter()
         .copied()
@@ -280,7 +280,7 @@ fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[u32]) 
 }
 
 fn ring_topology_signatures(mol: &Molecule, atoms: &[AtomId]) -> Vec<RingTopologySignature> {
-    let membership = compute_ring_membership(mol);
+    let membership = compute_ring_membership(mol.graph());
     let mut signatures = vec![RingTopologySignature::default(); mol.graph.atom_slot_count()];
     for &root in atoms {
         if membership.atom_in_ring(root) {

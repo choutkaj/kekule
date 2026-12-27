@@ -96,7 +96,8 @@ fn cumulene_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
     let mut even = Vec::new();
     for (bond_id, bond) in mol.bonds() {
         if bond.order != BondOrder::Double
-            || !(mol.is_cumulated_interior(bond.a()) || mol.is_cumulated_interior(bond.b()))
+            || !(mol.graph().is_cumulated_interior(bond.a())
+                || mol.graph().is_cumulated_interior(bond.b()))
         {
             continue;
         }
@@ -164,7 +165,7 @@ pub(crate) fn cumulene_candidate(
     };
     for &bond in bonds {
         if aromaticity.is_some_and(|aromaticity| aromaticity.bond_is_aromatic(bond))
-            || super::rings::bond_in_ring_smaller_than(mol, bond, smallest_ring)
+            || super::rings::bond_in_ring_smaller_than(mol.graph(), bond, smallest_ring)
         {
             return None;
         }
@@ -204,7 +205,7 @@ pub(crate) fn cumulene_candidate(
 fn double_bond_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for (bond_id, bond) in mol.bonds() {
-        if !double_bond_geometry_is_supported(mol, bond_id, bond)
+        if !double_bond_geometry_is_supported(mol.graph(), bond_id, bond)
             || mol
                 .perception()
                 .aromaticity()
@@ -320,7 +321,7 @@ pub(crate) fn stereogenic_axes(
 ) -> Result<Vec<StereoCandidate>, StereoSearchError> {
     let axes = mol
         .bonds()
-        .filter(|&(axis, _)| !has_axis_stereo(mol, axis))
+        .filter(|&(axis, _)| !has_axis_stereo(mol.graph(), axis))
         .filter_map(|(axis, _)| axis_candidate(mol, axis))
         .collect();
     stereogenic_axis_candidates(mol, axes, options)
@@ -336,13 +337,13 @@ pub(crate) fn axis_candidate(mol: &Molecule, axis: BondId) -> Option<StereoCandi
         return None;
     }
     let (left, right) = bond.endpoints();
-    if !atom_is_atropisomeric_sp2_endpoint(mol, left, atom_hydrogen_count(mol, left))
-        || !atom_is_atropisomeric_sp2_endpoint(mol, right, atom_hydrogen_count(mol, right))
+    if !atom_is_atropisomeric_sp2_endpoint(mol.graph(), left, atom_hydrogen_count(mol, left))
+        || !atom_is_atropisomeric_sp2_endpoint(mol.graph(), right, atom_hydrogen_count(mol, right))
     {
         return None;
     }
-    let left_carriers = atom_axis_carriers(mol, left, axis)?;
-    let right_carriers = atom_axis_carriers(mol, right, axis)?;
+    let left_carriers = atom_axis_carriers(mol.graph(), left, axis)?;
+    let right_carriers = atom_axis_carriers(mol.graph(), right, axis)?;
     if left_carriers.len() != 2 || right_carriers.len() != 2 {
         return None;
     }

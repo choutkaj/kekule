@@ -352,7 +352,7 @@ fn bonds_smiles_cannot_state_do_not_stop_enumeration() {
     editor = {
         let mut amide = parse("CC(=O)NC").to_editor();
         let zinc = amide
-            .add_atom(editor.graph().atoms().next().unwrap().1.clone())
+            .add_atom(editor.atoms().next().unwrap().1.clone())
             .unwrap();
         amide
             .add_bond(atom(2), zinc, kekule::molecule::BondOrder::Dative)

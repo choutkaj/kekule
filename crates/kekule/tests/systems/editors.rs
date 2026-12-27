@@ -635,10 +635,7 @@ fn merge_property_conflicts_roll_back_and_stereo_survives_unrelated_append() {
         .into_editor();
     editor.add_molecule((molecule("O")).clone()).unwrap();
     let topology = editor.finish().unwrap();
-    assert_eq!(
-        topology.definitions().next().unwrap().molecule().graph(),
-        stereo.graph()
-    );
+    assert_eq!(topology.definitions().next().unwrap().molecule(), &stereo);
 }
 
 #[test]

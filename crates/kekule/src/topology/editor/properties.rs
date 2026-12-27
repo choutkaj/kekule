@@ -12,6 +12,10 @@ macro_rules! handle_rows {
                 rows.handle_slot(self.position())
                     .ok_or(TopologyEditError::$invalid(self))
             }
+
+            fn row(self) -> Option<usize> {
+                None
+            }
         }
         impl TableRow for $handle {
             type Error = TopologyEditError;

@@ -164,7 +164,7 @@ impl Topology {
                     }
                     let definitions =
                         super::components::build_component_definitions::<TopologySubsetError, _>(
-                            source_molecule,
+                            source_molecule.graph(),
                             source_molecule.properties(),
                             &flags,
                             Some((

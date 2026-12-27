@@ -688,9 +688,9 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
 #[test]
 fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
     let molecule = crate::smiles::to_molecules("C[CH2]O").unwrap().remove(0);
-    assert_eq!(super::explicit_valence(&molecule, AtomId::new(0)), 1);
-    assert_eq!(super::explicit_valence(&molecule, AtomId::new(1)), 2);
-    assert_eq!(super::explicit_valence(&molecule, AtomId::new(2)), 1);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(0)), 1);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(1)), 2);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(2)), 1);
     assert!(molecule.perception().valence().is_none());
     let mut editor = MoleculeEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
@@ -701,6 +701,6 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
         .unwrap();
     editor.add_bond(left, right, BondOrder::Dative).unwrap();
     let molecule = editor.finish().unwrap();
-    assert_eq!(super::explicit_valence(&molecule, AtomId::new(0)), 0);
-    assert_eq!(super::explicit_valence(&molecule, AtomId::new(1)), 0);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(0)), 0);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(1)), 0);
 }
