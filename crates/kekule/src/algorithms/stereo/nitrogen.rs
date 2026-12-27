@@ -122,7 +122,7 @@ fn degree(mol: &Molecule, atom: AtomId) -> usize {
 
 fn conjugation_donor(mol: &Molecule, id: AtomId) -> bool {
     let atom = mol.atom(id).expect("live atom");
-    let valence = crate::molecule::valence_model::explicit_valence(mol, id)
+    let valence = crate::molecule::valence_model::explicit_valence(mol.graph(), id)
         + usize::from(atom_hydrogen_count(mol, id));
     if atom.formal_charge == 0
         && rdkit_default_valence(atom).is_some_and(|minimum| valence > usize::from(minimum))

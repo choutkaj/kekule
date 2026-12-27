@@ -23,7 +23,7 @@ pub(crate) fn coordinates_contradict(
         StereoElementKind::Tetrahedral(stereo) => stereo
             .orientation
             .zip(tetrahedral_orientation_at(
-                mol,
+                mol.graph(),
                 coordinates,
                 stereo.center,
                 &stereo.carriers,
@@ -31,7 +31,7 @@ pub(crate) fn coordinates_contradict(
             .is_some_and(|(asserted, observed)| asserted != observed),
         StereoElementKind::DoubleBond(stereo) => stereo
             .orientation
-            .zip(double_bond_orientation_at(mol, coordinates, stereo))
+            .zip(double_bond_orientation_at(mol.graph(), coordinates, stereo))
             .is_some_and(|(asserted, observed)| asserted != observed),
         StereoElementKind::Axis(stereo) => stereo
             .orientation
@@ -39,7 +39,7 @@ pub(crate) fn coordinates_contradict(
             .is_some_and(|(asserted, observed)| asserted != observed),
         StereoElementKind::Allene(stereo) => stereo
             .orientation
-            .zip(allene_orientation_at(mol, coordinates, stereo))
+            .zip(allene_orientation_at(mol.graph(), coordinates, stereo))
             .is_some_and(|(asserted, observed)| asserted != observed),
     }
 }

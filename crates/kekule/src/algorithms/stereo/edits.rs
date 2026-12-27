@@ -278,7 +278,7 @@ fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
                 .perception()
                 .aromaticity()
                 .is_some_and(|aromaticity| aromaticity.bond_is_aromatic(stereo.bond));
-            if aromatic || !double_bond_geometry_is_supported(mol, stereo.bond, bond) {
+            if aromatic || !double_bond_geometry_is_supported(mol.graph(), stereo.bond, bond) {
                 return false;
             }
             [
@@ -325,7 +325,7 @@ fn foci_within_valence(mol: &Molecule, element: &StereoElement) -> bool {
         let Some(allowed) = crate::molecule::valence_model::allowed_valences(value) else {
             return true;
         };
-        let valence = crate::molecule::valence_model::explicit_valence(mol, atom)
+        let valence = crate::molecule::valence_model::explicit_valence(mol.graph(), atom)
             + implicit_hydrogens(mol, atom).unwrap_or(0);
         value.radical.is_some()
             || allowed
@@ -433,7 +433,11 @@ fn implicit_hydrogens(mol: &Molecule, atom: AtomId) -> Option<usize> {
         Some(match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => usize::from(count),
             ImplicitHydrogens::Inferred => usize::from(
-                crate::molecule::valence_model::rdkit_inferred_hydrogen_count(mol, atom, value),
+                crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
+                    mol.graph(),
+                    atom,
+                    value,
+                ),
             ),
         })
     })

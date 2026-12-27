@@ -230,7 +230,8 @@ fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_ass
     let mut molecule = read_smiles("CC(F)(Cl)Br").expect("smiles should parse");
     perceive(&mut molecule).expect("molecule should perceive");
 
-    crate::molecule::validate_represented_stereo(&molecule).expect("stored stereo should be valid");
+    crate::molecule::validate_represented_stereo(molecule.graph())
+        .expect("stored stereo should be valid");
     let candidates =
         stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
 

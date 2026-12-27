@@ -104,7 +104,7 @@ fn rank_elements(
     mol: &Molecule,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, CipAssignmentError> {
-    if let Err(error) = validate_represented_stereo(mol) {
+    if let Err(error) = validate_represented_stereo(mol.graph()) {
         return Err(CipAssignmentError {
             failures: error
                 .violations

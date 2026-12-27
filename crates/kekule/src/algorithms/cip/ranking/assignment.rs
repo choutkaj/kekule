@@ -233,6 +233,7 @@ pub(super) fn allene_end_carriers(
     stereo: &AlleneStereo,
 ) -> CipResult<[Vec<StereoCarrier>; 2]> {
     let [(left, left_inner), (right, right_inner)] = mol
+        .graph()
         .allene_stereo_ends(stereo)
         .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
     let carriers = |end, inner| {
