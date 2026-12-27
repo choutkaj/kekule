@@ -42,12 +42,14 @@ fn changed_bond_orders_prune_stereo_through_all_molecular_mutators() {
         let result = editor.try_finish().unwrap();
         assert_eq!(result.bond(bond).unwrap().order(), BondOrder::Single);
         assert_eq!(result.stereo_elements().count(), 0);
-        let text =
-            kekule::smiles::write(&result, kekule::smiles::SmilesWriteOptions::isomeric()).unwrap();
+        let text = kekule::smiles::write(&result, kekule::smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap();
         let reparsed = molecule(&text);
         assert_eq!(reparsed.stereo_elements().count(), 0);
         assert_eq!(
             kekule::smiles::write(&result, kekule::smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
                 .unwrap(),
             "FCCF"
         );
@@ -242,6 +244,7 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
             &ungrouped.finish().unwrap(),
             kekule::smiles::SmilesWriteOptions::isomeric(),
         )
+        .map(|(text, _)| text)
         .unwrap();
         assert_eq!(molecule(&text).stereo_elements().count(), 1);
     }
@@ -267,6 +270,7 @@ fn ring_bond_deletion_prunes_invalid_carriers_and_preserves_unrelated_stereo_gro
         &ungrouped.finish().unwrap(),
         kekule::smiles::SmilesWriteOptions::isomeric(),
     )
+    .map(|(text, _)| text)
     .unwrap();
     assert_eq!(source.stereo_elements().count(), 2);
 }
@@ -319,7 +323,9 @@ fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
 fn canonical(molecule: &Molecule) -> String {
     let mut molecule = molecule.clone();
     molecule.perceive().unwrap();
-    kekule::smiles::write(&molecule, kekule::smiles::SmilesWriteOptions::canonical()).unwrap()
+    kekule::smiles::write(&molecule, kekule::smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 /// The stored elements of `molecule` by focus, as `C1` for a center and

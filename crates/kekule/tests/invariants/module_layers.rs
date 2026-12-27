@@ -49,6 +49,7 @@ const LAYERS: &[&[&str]] = &[
     &[
         "build",
         "components",
+        "formats",
         "macromolecular",
         "mmcif",
         "molfile",

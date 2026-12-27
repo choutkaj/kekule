@@ -162,13 +162,17 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
         4
     );
     let mut inferred = parse("C");
-    let before = smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    let before = smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric())
+        .map(|(text, _)| text)
+        .unwrap();
     assert_eq!(
         inferred.add_hydrogens(Default::default()),
         Err(HydrogenTransformError::MissingValencePerception)
     );
     assert_eq!(
-        smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric()).unwrap(),
+        smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap(),
         before
     );
 }
@@ -197,7 +201,9 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
             smiles::SmilesWriteOptions::isomeric(),
             smiles::SmilesWriteOptions::canonical(),
         ] {
-            let text = smiles::write(&molecule, options).unwrap();
+            let text = smiles::write(&molecule, options)
+                .map(|(text, _)| text)
+                .unwrap();
             let mut restored = parse(&text);
             restored.perceive().unwrap();
             assert_eq!(

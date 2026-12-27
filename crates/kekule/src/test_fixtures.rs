@@ -123,6 +123,7 @@ pub(crate) fn perceive(molecule: &mut Molecule) -> Result<(), Box<dyn std::error
 
 pub(crate) fn canonical_smiles_round_trip(molecule: &Molecule) -> (String, Molecule) {
     let written = smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("canonical SMILES should write: {error}"));
     let mut reparsed = read_smiles(&written)
         .unwrap_or_else(|error| panic!("canonical output should parse: {written}: {error}"));

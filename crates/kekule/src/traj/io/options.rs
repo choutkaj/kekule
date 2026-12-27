@@ -1,4 +1,6 @@
+use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::traj::TrajectoryFormat;
 
@@ -8,8 +10,8 @@ use super::{dcd, trr, xtc, xyz, TrajectoryFormatHint, TrajectoryIoLimits};
 ///
 /// The codec readers, such as [`xyz::XyzReader`], take these options too, or
 /// their format's options alone through [`From`], and use their format's
-/// options, the limits, and the source label; they ignore the format hint
-/// and [`Self::growing`].
+/// options, the limits, and the source label; they ignore the format hint,
+/// [`Self::growing`], and [`Self::frame_index`].
 #[derive(Debug, Clone)]
 pub struct TrajectoryOpenOptions {
     pub(super) format_hint: TrajectoryFormatHint,
@@ -20,6 +22,17 @@ pub struct TrajectoryOpenOptions {
     pub(super) trr: trr::TrrReadOptions,
     pub(super) xtc: xtc::XtcReadOptions,
     pub(super) growing: bool,
+    pub(super) frame_index: Option<CachedFrameIndex>,
+}
+
+/// The bytes of a frame index the host cached, shown by their length.
+#[derive(Clone)]
+pub(super) struct CachedFrameIndex(pub(super) Arc<[u8]>);
+
+impl fmt::Debug for CachedFrameIndex {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "CachedFrameIndex({} bytes)", self.0.len())
+    }
 }
 
 impl Default for TrajectoryOpenOptions {
@@ -33,6 +46,7 @@ impl Default for TrajectoryOpenOptions {
             trr: trr::TrrReadOptions::default(),
             xtc: xtc::XtcReadOptions::default(),
             growing: false,
+            frame_index: None,
         }
     }
 }
@@ -116,6 +130,29 @@ impl TrajectoryOpenOptions {
     pub const fn with_growing(mut self, growing: bool) -> Self {
         self.growing = growing;
         self
+    }
+
+    /// Sets [`Self::frame_index`] to the bytes of
+    /// [`TrajectoryFrameIndex::to_bytes`](super::TrajectoryFrameIndex::to_bytes).
+    #[must_use]
+    pub fn with_frame_index(mut self, index: impl Into<Arc<[u8]>>) -> Self {
+        self.frame_index = Some(CachedFrameIndex(index.into()));
+        self
+    }
+
+    /// The bytes of a frame index the host cached, from which
+    /// [`open_indexed_trajectory`](super::open_indexed_trajectory) opens the
+    /// file without scanning the frames it indexes. Unset by default: the
+    /// file is scanned.
+    ///
+    /// A frame index is a cache: bytes of another version, damaged bytes,
+    /// an index of another file or of bytes that changed since, and an
+    /// index that disagrees with these options, such as a DCD index built
+    /// under another time policy, are ignored, and the file is scanned.
+    /// Sequential readers and
+    /// [`read_structure_set`](super::read_structure_set) ignore it.
+    pub fn frame_index(&self) -> Option<&[u8]> {
+        self.frame_index.as_ref().map(|index| &*index.0)
     }
 
     /// Whether the file may still be growing: a writer, such as a running

@@ -160,7 +160,9 @@ fn open_valences_name_fixed_atoms_short_of_their_valence() {
 }
 
 fn canonical(molecule: &Molecule) -> String {
-    kekule::smiles::write(molecule, kekule::smiles::SmilesWriteOptions::canonical()).unwrap()
+    kekule::smiles::write(molecule, kekule::smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 /// The molecule of `text` with explicit hydrogen `hydrogen` deleted by a

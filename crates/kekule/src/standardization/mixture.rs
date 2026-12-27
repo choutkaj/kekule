@@ -365,7 +365,9 @@ impl Part {
         let mut plain = self.molecule.clone();
         remove_hydrogens_keeping(&mut plain, &BTreeSet::new()).ok()?;
         perceive(&mut plain, self.source).ok()?;
-        smiles::write(&plain, SmilesWriteOptions::canonical()).ok()
+        smiles::write(&plain, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .ok()
     }
 
     /// The canonical rank of every atom, by index. A hydrogen atom that

@@ -23,7 +23,8 @@ use kekule::traj::frames::{
 };
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
-    open_indexed_structure_set, write_structure_set, TrajectoryOpenOptions, TrajectoryWriteOptions,
+    open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
+    TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::TrajectoryFormat;
 use kekule::units::{
@@ -936,7 +937,9 @@ fn a_set_read_from_a_file_joins_the_table_and_keeps_it_on_refresh() {
     write_structure_set(&path, &frames(&[0, 1_000, 2_000]), options).unwrap();
     let topology = linear_carbon_topology(12);
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, topology, growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, topology, growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     let report = set.join_frames(&bias_table(4)).unwrap();
     assert_eq!(report.matched(), 2);
     assert_eq!(
@@ -979,7 +982,9 @@ fn bias_weights_over_a_growing_file_leave_new_frames_out() {
     .unwrap();
     let topology = linear_carbon_topology(12);
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut set = open_indexed_structure_set(&path, Arc::clone(&topology), growing).unwrap();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     set.join_frames(&bias_table(12)).unwrap();
     let weights = Weights::from_bias(&set).unwrap().into_weights();
     assert_eq!(weights.samples().collect::<Vec<_>>(), [1, 2]);
@@ -1238,7 +1243,9 @@ fn a_set_joined_from_a_table_reports_its_columns_periods() {
     );
     write_structure_set(&path, &frames(&[0, 1_000]), options).unwrap();
     let growing = TrajectoryOpenOptions::default().with_growing(true);
-    let mut file = open_indexed_structure_set(&path, linear_carbon_topology(12), growing).unwrap();
+    let mut file = open_indexed_trajectory(&path, linear_carbon_topology(12), growing)
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     file.join_frames(&table).unwrap();
     assert_eq!(file.period(&key("cv.phi")), Some(degrees()));
     let loaded = StructureSet::from_reader(&file, [1]).unwrap();

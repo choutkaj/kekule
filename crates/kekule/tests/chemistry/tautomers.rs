@@ -18,7 +18,9 @@ fn parse(source: &str) -> Molecule {
 fn canonical(molecule: &Molecule) -> String {
     let mut molecule = molecule.clone();
     molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical()).unwrap()
+    smiles::write(&molecule, SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }
 
 fn atom(index: u32) -> AtomId {

@@ -655,5 +655,7 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Molecule) -> String {
     }
     let mut molecule = editor.finish().unwrap();
     molecule.perceive().unwrap();
-    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).unwrap()
+    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
 }

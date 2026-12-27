@@ -93,11 +93,15 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
     let topology = builder.build().unwrap();
 
     assert_eq!(
-        smiles::write(&water, SmilesWriteOptions::default()).unwrap(),
+        smiles::write(&water, SmilesWriteOptions::default())
+            .map(|(text, _)| text)
+            .unwrap(),
         "O"
     );
     assert_eq!(
-        smiles::write(&topology, SmilesWriteOptions::default()).unwrap(),
+        smiles::write(&topology, SmilesWriteOptions::default())
+            .map(|(text, _)| text)
+            .unwrap(),
         "O.O.[Na+]"
     );
 
@@ -107,14 +111,18 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
             &chiral,
             SmilesWriteOptions::default().with_mode(SmilesWriteMode::Isomeric)
         )
+        .map(|(text, _)| text)
         .unwrap(),
-        smiles::write(&chiral, smiles::SmilesWriteOptions::isomeric()).unwrap()
+        smiles::write(&chiral, smiles::SmilesWriteOptions::isomeric())
+            .map(|(text, _)| text)
+            .unwrap()
     );
     assert_eq!(
         smiles::write(
             &molecule("OCC"),
             SmilesWriteOptions::default().with_mode(SmilesWriteMode::Canonical)
         )
+        .map(|(text, _)| text)
         .unwrap(),
         "CCO"
     );
@@ -124,12 +132,13 @@ fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_orde
 fn smiles_write_to_emits_each_record_as_one_line() {
     let mut output = Vec::new();
     for source in ["OCC", "[Na+].[Cl-]"] {
-        smiles::write_to(
+        let report = smiles::write_to(
             &mut output,
             &smiles::to_topology(source).unwrap(),
             SmilesWriteOptions::canonical(),
         )
         .unwrap();
+        assert!(report.is_empty());
     }
     assert_eq!(String::from_utf8(output).unwrap(), "CCO\n[Cl-].[Na+]\n");
 }
@@ -190,8 +199,11 @@ fn molfile_3d_wedges_read_right_as_a_drawing() {
         let (y, z) = (y * ax.cos() - z * ax.sin(), y * ax.sin() + z * ax.cos());
         [x * ay.cos() + z * ay.sin(), y, -x * ay.sin() + z * ay.cos()]
     };
-    let canonical =
-        |topology: &Topology| smiles::write(topology, SmilesWriteOptions::canonical()).unwrap();
+    let canonical = |topology: &Topology| {
+        smiles::write(topology, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
+    };
     let read = |text: &str| {
         molfile::parse_str(text, Default::default())
             .unwrap()
@@ -518,8 +530,11 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
         [-1.0, -0.5, 1.5],
     ];
     let raised_drawing = structure("C[C@H](N)O", &layout);
-    let canonical =
-        |topology: &Topology| smiles::write(topology, SmilesWriteOptions::canonical()).unwrap();
+    let canonical = |topology: &Topology| {
+        smiles::write(topology, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
+    };
     assert_eq!(canonical(raised_drawing.topology()), "C[C@H](N)O");
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let text = molfile::write(
@@ -2417,7 +2432,9 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
     }
 
     let named = smiles::SmilesSource::molecule(&ethanol).with_name("ethanol 1");
-    let line = smiles::write(named, SmilesWriteOptions::default()).unwrap();
+    let line = smiles::write(named, SmilesWriteOptions::default())
+        .map(|(text, _)| text)
+        .unwrap();
     assert_eq!(line, "CCO ethanol 1");
     let document = smiles::parse_str(&line, Default::default()).unwrap();
     assert_eq!(document.name(), Some("ethanol 1"));
@@ -2427,6 +2444,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
             smiles::SmilesSource::topology(&topology).with_name("solution"),
             SmilesWriteOptions::default()
         )
+        .map(|(text, _)| text)
         .unwrap(),
         "CCO.O solution"
     );
@@ -2437,6 +2455,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
                     smiles::SmilesSource::molecule(&ethanol).with_name(name),
                     SmilesWriteOptions::default()
                 )
+                .map(|(text, _)| text)
                 .unwrap_err()
             ),
             (
@@ -3776,7 +3795,9 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             SmilesWriteOptions::isomeric(),
             SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write(&original, options).unwrap();
+            let written = smiles::write(&original, options)
+                .map(|(text, _)| text)
+                .unwrap();
             let mut restored = smiles::to_molecules(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"))
                 .pop()

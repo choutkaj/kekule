@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kekule::clustering::Clustering;
 use kekule::diagnostics::{DiagnosticKind, Format, Resource};
-use kekule::macromolecular::{AltLocPolicy, StructureInterpretOptions};
+use kekule::macromolecular::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::MmcifWriteOptions;
 use kekule::molecule::{AtomId, Molecule};
@@ -642,11 +642,14 @@ fn interpreted_structures_keep_their_provenance() {
 fn interpreted_conformations_keep_one_provenance_per_geometry() {
     let text = std::fs::read_to_string(fixture("mmcif/1AKE.cif")).unwrap();
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
-    let selections = ["A", "B"].map(|label| {
-        StructureInterpretOptions::default()
-            .with_altloc_policy(AltLocPolicy::SelectLabel(label.into()))
-    });
-    let interpretation = document.interpret_conformations(&selections).unwrap();
+    let selections = StructureSetInterpretOptions::default()
+        .with_conformations(Some(
+            ["A", "B"]
+                .map(|label| AltLocPolicy::SelectLabel(label.into()))
+                .to_vec(),
+        ))
+        .unwrap();
+    let interpretation = document.interpret_structure_set(selections).unwrap();
     assert_eq!(interpretation.reports().len(), 2);
     assert!(interpretation
         .reports()
@@ -1097,11 +1100,14 @@ fn clusterings_keep_their_clusters_and_representatives() {
 fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     let text = std::fs::read_to_string(fixture("mmcif/1AKE.cif")).unwrap();
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
-    let selections = ["A", "B"].map(|label| {
-        StructureInterpretOptions::default()
-            .with_altloc_policy(AltLocPolicy::SelectLabel(label.into()))
-    });
-    let conformations = document.interpret_conformations(&selections).unwrap();
+    let selections = StructureSetInterpretOptions::default()
+        .with_conformations(Some(
+            ["A", "B"]
+                .map(|label| AltLocPolicy::SelectLabel(label.into()))
+                .to_vec(),
+        ))
+        .unwrap();
+    let conformations = document.interpret_structure_set(selections).unwrap();
     let bytes = native::write(&conformations, NativeWriteOptions::default()).unwrap();
     assert_eq!(bytes[12], 4);
     let interpretation = native::read(bytes.as_slice(), NativeReadOptions::default())

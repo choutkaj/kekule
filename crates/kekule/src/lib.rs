@@ -39,7 +39,7 @@
 //! | Standard forms | [`tautomers`], [`standardization`] |
 //! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`build`], [`charges`] |
 //! | Analysis | [`alignment`], [`clustering`], [`statistics`], [`dssp`], [`interactions`] |
-//! | Formats | [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
+//! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`traj::io`], [`traj::periodic`]) |
 //!
 //! [`prelude`] re-exports the most used items.
@@ -134,6 +134,7 @@ pub mod diagnostics;
 mod draft;
 pub mod dssp;
 mod failure;
+pub mod formats;
 pub mod hydrogens;
 pub mod interactions;
 mod io;

@@ -742,8 +742,11 @@ fn achiral_cages_read_from_3d_write_the_smiles_of_the_plain_molecule() {
         let read = from_coordinates(&molecule, &cage_points());
         assert_eq!(read.stereo_elements().count(), 0, "{source}");
         assert_eq!(
-            kekule::smiles::write(&read, kekule::smiles::SmilesWriteOptions::canonical()).unwrap(),
+            kekule::smiles::write(&read, kekule::smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap(),
             kekule::smiles::write(&molecule, kekule::smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
                 .unwrap()
         );
     }
@@ -780,7 +783,9 @@ fn strained_centers_read_from_3d_with_and_without_hydrogens() {
         heavy.remove_hydrogens().unwrap();
         heavy.perceive().unwrap();
         forms.entry((name, variant)).or_default().push(
-            kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical()).unwrap(),
+            kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap(),
         );
     }
     assert_eq!(forms.len(), 60);
@@ -1069,7 +1074,9 @@ fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
         let mut heavy = molecule.clone();
         heavy.remove_hydrogens().unwrap();
         heavy.perceive().unwrap();
-        kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical()).unwrap()
+        kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .unwrap()
     };
     let mut forms: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     for line in CAGE_FAMILIES.lines() {

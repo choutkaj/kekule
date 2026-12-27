@@ -295,6 +295,7 @@ fn add_and_remove_hydrogens_round_trip_methane_semantics() {
     perceive(&mut molecule).expect("re-perceive collapsed methane");
     assert_eq!(
         smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
             .expect("canonical"),
         "C"
     );

@@ -22,7 +22,10 @@ use kekule::structure::{
 use kekule::topology::{Topology, TopologyBuilder};
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
-use kekule::traj::io::{open_indexed_structure_set, write_structure_set, TrajectoryWriteOptions};
+use kekule::traj::io::{
+    open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
+    TrajectoryWriteOptions,
+};
 use kekule::traj::TrajectoryFormat;
 use kekule::units::{
     Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND,
@@ -232,8 +235,9 @@ fn a_read_on_another_thread_frees_only_its_own_arrays() {
         TrajectoryFormat::Xtc,
     ] {
         let file = File::write(&topology, format);
-        let set =
-            open_indexed_structure_set(&file.0, Arc::clone(&topology), Default::default()).unwrap();
+        let set = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+            .map(IndexedFileTrajectoryReader::into_structure_set)
+            .unwrap();
         // One thread at a time, so both reads take the pool's one reader.
         std::thread::scope(|scope| {
             scope.spawn(|| drop(set.read(0).unwrap()));
@@ -311,8 +315,9 @@ fn a_failed_read_keeps_no_array_for_the_next() {
         TrajectoryFormat::Xtc,
     ] {
         let file = File::write(&topology, format);
-        let set =
-            open_indexed_structure_set(&file.0, Arc::clone(&topology), Default::default()).unwrap();
+        let set = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+            .map(IndexedFileTrajectoryReader::into_structure_set)
+            .unwrap();
         spoil_frame_2(
             &file.0,
             format,
@@ -393,8 +398,9 @@ fn a_dcd_with_fixed_atoms_frees_only_its_own_arrays() {
     ));
     std::fs::write(&path, fixed_atom_dcd()).unwrap();
     let file = File(path);
-    let set =
-        open_indexed_structure_set(&file.0, Arc::clone(&topology), Default::default()).unwrap();
+    let set = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
     assert_eq!(set.len(), 3);
     // Frame 1 first, then frame 0, then frame 2: each on a thread of its own.
     on_thread(|| drop(set.read(1).unwrap()));

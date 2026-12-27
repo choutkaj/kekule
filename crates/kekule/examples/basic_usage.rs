@@ -28,11 +28,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Write canonical connectivity and a stereo-preserving SMILES form.
     println!(
         "canonical SMILES: {}",
-        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())?
+        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)?
     );
     println!(
         "isomeric SMILES: {}",
-        smiles::write(&molecule, smiles::SmilesWriteOptions::isomeric())?
+        smiles::write(&molecule, smiles::SmilesWriteOptions::isomeric()).map(|(text, _)| text)?
     );
     Ok(())
 }

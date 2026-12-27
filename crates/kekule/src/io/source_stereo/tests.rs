@@ -1423,12 +1423,14 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         let mut molecule = interpreted.molecules().next().unwrap().clone();
         molecule.perceive().unwrap();
         let cx = crate::smiles::write(&molecule, crate::smiles::SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
             .unwrap();
         let mut restored = crate::smiles::to_molecules(&cx).unwrap().pop().unwrap();
         restored.perceive().unwrap();
         assert_eq!(restored.stereo_groups().next().unwrap().1.kind, expected);
         assert_eq!(
             crate::smiles::write(&restored, crate::smiles::SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
                 .unwrap(),
             cx
         );

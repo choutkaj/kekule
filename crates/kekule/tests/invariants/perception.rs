@@ -47,7 +47,9 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
     for sample in molecules() {
         let mut fail = |message: String| failures.push((sample.label.clone(), message));
         let mut original = sample.perceived();
-        let canonical = smiles::write(&original, SmilesWriteOptions::canonical()).ok();
+        let canonical = smiles::write(&original, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .ok();
         let labels = cip_labels(&mut original);
         // Addition keeps every existing atom ID, so the foci are unchanged.
         let mut explicit = original.clone();
@@ -92,7 +94,9 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
                 Err(error) => fail(format!("{stage}: CIP failed: {error}")),
             }
         }
-        let collapsed_canonical = smiles::write(&collapsed, SmilesWriteOptions::canonical()).ok();
+        let collapsed_canonical = smiles::write(&collapsed, SmilesWriteOptions::canonical())
+            .map(|(text, _)| text)
+            .ok();
         if collapsed_canonical != canonical {
             fail(format!(
                 "collapsed canonical {collapsed_canonical:?} != {canonical:?}"

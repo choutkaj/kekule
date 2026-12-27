@@ -87,6 +87,7 @@ fn long_chain_ring_and_smiles_traversals_are_stack_safe() {
     assert!(ring_set.is_empty());
 
     let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::default())
+        .map(|(text, _)| text)
         .expect("long chain should write");
     assert_eq!(written.matches('C').count(), 20_000);
 }

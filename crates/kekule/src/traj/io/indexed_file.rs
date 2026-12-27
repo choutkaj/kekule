@@ -15,10 +15,7 @@ use crate::traj::{
     SeekableTrajectoryReader, TrajectoryIoError, TrajectoryIoOperation, TrajectoryReader,
 };
 
-use super::{
-    open_indexed_trajectory, open_indexed_trajectory_from_index, IndexedFileTrajectoryReader,
-    TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryOpenOptions,
-};
+use super::{IndexedFileTrajectoryReader, TrajectoryFileFingerprint, TrajectoryFrameIndex};
 
 /// The storage of a [`StructureSet`] read from an indexed trajectory file: the
 /// open file, its frame index, and a pool of readers.
@@ -61,8 +58,7 @@ use super::{
 ///
 /// The order is a time order of the index's times and steps, as
 /// [`read_structure_set`](super::read_structure_set) gives them. Open a set
-/// with [`open_indexed_structure_set`] or
-/// [`open_indexed_structure_set_from_index`], or from an open reader with
+/// from an [indexed reader](super::open_indexed_trajectory) with
 /// [`IndexedFileTrajectoryReader::into_structure_set`]. Follow a growing file
 /// with [`StructureSet::refresh`], and load geometries into memory with
 /// [`StructureSet::from_reader`].
@@ -77,10 +73,11 @@ use super::{
 ///
 /// ```no_run
 /// use kekule::structure::StructureSetRead;
-/// use kekule::traj::io::open_indexed_structure_set;
+/// use kekule::traj::io::open_indexed_trajectory;
 ///
 /// let topology = kekule::smiles::to_topology("CC")?;
-/// let set = open_indexed_structure_set("Kinase/data/run.xtc", topology, Default::default())?;
+/// let set = open_indexed_trajectory("Kinase/data/run.xtc", topology, Default::default())?
+///     .into_structure_set();
 /// let copy = set.clone();
 /// set.storage().release();
 /// std::fs::rename("Kinase", "Kinase 2")?;
@@ -171,7 +168,7 @@ impl IndexedFile {
     /// The frame index of the geometries: one frame per geometry, sharing the
     /// set's offsets. A host keeps it with [`TrajectoryFrameIndex::to_bytes`]
     /// and opens the file again from it without scanning
-    /// ([`open_indexed_structure_set_from_index`]).
+    /// ([`TrajectoryOpenOptions::with_frame_index`](super::TrajectoryOpenOptions::with_frame_index)).
     ///
     /// While a host keeps the index, each [`StructureSet::refresh`] that adds
     /// frames copies the offsets, so the host's index stays as it was.
@@ -226,63 +223,12 @@ impl geometry_storage::Storage for IndexedFile {
 
 impl GeometryStorage for IndexedFile {}
 
-/// Opens a trajectory file as a [`StructureSet`] over its frames, indexing
-/// them through [`open_indexed_trajectory`], which verifies every frame.
-///
-/// The set's order is a time order of the frames' times and steps; weigh
-/// its frames with [`Weights`](crate::statistics::Weights).
-/// `options` set the codec and its limits. To follow or cancel the scan,
-/// open the reader with
-/// [`open_indexed_trajectory_with`](super::open_indexed_trajectory_with) and
-/// take [`IndexedFileTrajectoryReader::into_structure_set`].
-///
-/// ```no_run
-/// use kekule::structure::StructureSetRead;
-/// use kekule::traj::io::open_indexed_structure_set;
-///
-/// let topology = kekule::smiles::to_topology("CC")?;
-/// let set = open_indexed_structure_set("run.xtc", topology, Default::default())?;
-/// // Keep the index to open the file again without scanning it.
-/// let index = set.storage().frame_index().to_bytes();
-/// let geometry = set.read(set.len() - 1)?;
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// The errors of [`open_indexed_trajectory`].
-pub fn open_indexed_structure_set(
-    path: impl AsRef<Path>,
-    topology: impl Into<Arc<Topology>>,
-    options: TrajectoryOpenOptions,
-) -> Result<StructureSet<IndexedFile>, TrajectoryIoError> {
-    Ok(open_indexed_trajectory(path, topology, options)?.into_structure_set())
-}
-
-/// Opens a trajectory file as a [`StructureSet`] over its frames from a frame
-/// index the host cached, through [`open_indexed_trajectory_from_index`],
-/// without scanning the frames it covers; as
-/// [`open_indexed_structure_set`] does otherwise. Frames appended to the file
-/// after the index are indexed too, and a cache that does not fit the file
-/// is ignored: the file is scanned.
-///
-/// # Errors
-///
-/// The errors of [`open_indexed_trajectory_from_index`].
-pub fn open_indexed_structure_set_from_index(
-    path: impl AsRef<Path>,
-    topology: impl Into<Arc<Topology>>,
-    index: &[u8],
-    options: TrajectoryOpenOptions,
-) -> Result<StructureSet<IndexedFile>, TrajectoryIoError> {
-    Ok(open_indexed_trajectory_from_index(path, topology, index, options)?.into_structure_set())
-}
-
 impl IndexedFileTrajectoryReader {
-    /// A [`StructureSet`] over the reader's indexed frames, as
-    /// [`open_indexed_structure_set`] opens it, without opening or scanning the
-    /// file again: for a host that opened the reader itself, such as to show
-    /// the scan's progress or to follow a file still being written.
+    /// A [`StructureSet`] over the reader's indexed frames, without opening
+    /// or scanning the file again.
+    ///
+    /// The set's order is a time order of the frames' times and steps; weigh
+    /// its frames with [`Weights`](crate::statistics::Weights).
     ///
     /// The set reads the file object the reader opened. The reader's
     /// sequential position does not matter, since the set reads by index.
@@ -333,12 +279,12 @@ impl StructureSet<IndexedFile> {
     ///
     /// ```no_run
     /// use kekule::structure::StructureSetRead;
-    /// use kekule::traj::io::{open_indexed_structure_set, TrajectoryOpenOptions};
+    /// use kekule::traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
     ///
     /// let topology = kekule::smiles::to_topology("CC")?;
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions::default().with_growing(true);
-    /// let mut set = open_indexed_structure_set("run.xtc", topology, options)?;
+    /// let mut set = open_indexed_trajectory("run.xtc", topology, options)?.into_structure_set();
     /// loop {
     ///     let added = set.refresh()?;
     ///     for index in set.len() - added..set.len() {
