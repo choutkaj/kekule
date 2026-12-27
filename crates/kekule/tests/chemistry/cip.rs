@@ -320,11 +320,11 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
         .remove(0)
         .into_editor();
     let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomId::new(index)));
-    let center = TetrahedralStereo {
-        center: AtomId::new(1),
+    let center = TetrahedralStereo::new(
+        AtomId::new(1),
         carriers,
-        orientation: Some(TetrahedralOrientation::Clockwise),
-    };
+        Some(TetrahedralOrientation::Clockwise),
+    );
     editor
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(center)))
         .unwrap();

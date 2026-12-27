@@ -55,6 +55,11 @@ the main branch migrates by the table under "From the SampleSet API".
   kinds. `dssp::DsspBackboneAtom` is replaced by `BackboneRole` in
   `DsspSkipReason::MissingBackboneAtoms` and
   `DsspError::AmbiguousBackboneAtom`.
+- `StereoDescriptor::opposite` gives the descriptor of an element inverted
+  alone, `StereoDescriptor::grouped_name` the label of a member of an
+  enhanced stereo group (`RS`, `R*`, `MP`), and `StereoElement::inverted`
+  and `StereoElementKind::inverted` the other configuration of the same
+  focus and carriers.
 - `perception::prepare` makes the private copy that charge models and force
   fields type from: perceived, every hydrogen explicit, and by a
   `PreparationPolicy` pentavalent nitrogen and phosphorus charge-separated,
@@ -945,6 +950,11 @@ the main branch migrates by the table under "From the SampleSet API".
   `Perception(Perception(..))`), and `BondDihedralError::Ranking` carries a
   `StereoError`. `StereoValidationError::violations` is an accessor, not a
   public field.
+- **Breaking:** `StereoElement`, `TetrahedralStereo`, `DoubleBondStereo`,
+  `AxisStereo`, `AlleneStereo`, and `StereoGroup` are `#[non_exhaustive]`.
+  Build them with their new `new` constructors (`DoubleBondStereo::new` and
+  `AlleneStereo::new` take the ends and their carriers as pairs); fields stay
+  readable, and patterns need `..`.
 - **Breaking:** `kekule-uff` and `kekule-openff` are the `uff` and `openff`
   modules of `kekule-mm`, which has no features. `kekule_openff::Error` and
   `ErrorKind` are `kekule_mm::openff::OpenffError` and `OpenffErrorKind`,

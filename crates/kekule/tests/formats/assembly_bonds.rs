@@ -235,14 +235,14 @@ fn stereo_across_generators_is_reported_lost() {
         .molecule()
         .bond_between(sulfur_a.atom(), sulfur_b.atom())
         .unwrap();
-    let helicity = StereoElement::new(StereoElementKind::Axis(AxisStereo {
+    let helicity = StereoElement::new(StereoElementKind::Axis(AxisStereo::new(
         axis,
-        carriers: [
+        [
             StereoCarrier::Atom(carbon_a.atom()),
             StereoCarrier::Atom(carbon_b.atom()),
         ],
-        orientation: Some(AxisOrientation::Clockwise),
-    }));
+        Some(AxisOrientation::Clockwise),
+    )));
     let mut draft = topology.instance(instance).unwrap().molecule().to_editor();
     draft.add_stereo_element(helicity).unwrap();
     let mut editor = structure.to_editor();

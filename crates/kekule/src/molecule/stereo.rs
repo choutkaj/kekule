@@ -18,6 +18,7 @@ pub use violation::{StereoValidationError, StereoViolation};
 /// identify equivalent enhanced-group representatives under joint inversion;
 /// canonical SMILES normalizes that equivalence for supported encodings.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StereoElement {
     /// The focus, carriers, and orientation of the assertion.
     pub kind: StereoElementKind,
@@ -61,6 +62,17 @@ impl StereoElement {
     /// Whether `bond` is this element's double-bond or axis focus.
     pub fn references_bond(&self, bond: BondId) -> bool {
         self.kind.references_bond(bond)
+    }
+
+    /// The element with its configuration inverted and its group kept: the
+    /// other handedness of a center, axis, or allene, cis for trans about a
+    /// double bond. An explicitly unknown configuration stays unknown.
+    #[must_use]
+    pub fn inverted(&self) -> Self {
+        Self {
+            kind: self.kind.inverted(),
+            group: self.group,
+        }
     }
 
     /// Rewrites every atom and bond reference into another ID space.
@@ -147,6 +159,28 @@ impl StereoElementKind {
         }
     }
 
+    /// The assertion with the same focus and carriers and the other
+    /// orientation; an explicitly unknown configuration stays unknown.
+    #[must_use]
+    pub fn inverted(&self) -> Self {
+        let mut inverted = self.clone();
+        match &mut inverted {
+            Self::Tetrahedral(stereo) => {
+                stereo.orientation = stereo.orientation.map(TetrahedralOrientation::inverted);
+            }
+            Self::DoubleBond(stereo) => {
+                stereo.orientation = stereo.orientation.map(DoubleBondOrientation::inverted);
+            }
+            Self::Axis(stereo) => {
+                stereo.orientation = stereo.orientation.map(AxisOrientation::inverted);
+            }
+            Self::Allene(stereo) => {
+                stereo.orientation = stereo.orientation.map(AxisOrientation::inverted);
+            }
+        }
+        inverted
+    }
+
     fn references_atom(&self, atom: AtomId) -> bool {
         match self {
             Self::Tetrahedral(stereo) => {
@@ -187,6 +221,7 @@ impl StereoElementKind {
 
 /// Tetrahedral configuration around one center atom.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TetrahedralStereo {
     /// The stereocenter.
     pub center: AtomId,
@@ -195,6 +230,22 @@ pub struct TetrahedralStereo {
     pub carriers: [StereoCarrier; 4],
     /// `None` represents an explicit assertion of unknown configuration.
     pub orientation: Option<TetrahedralOrientation>,
+}
+
+impl TetrahedralStereo {
+    /// The configuration of `carriers` around `center`; checked insertion
+    /// validates it.
+    pub const fn new(
+        center: AtomId,
+        carriers: [StereoCarrier; 4],
+        orientation: Option<TetrahedralOrientation>,
+    ) -> Self {
+        Self {
+            center,
+            carriers,
+            orientation,
+        }
+    }
 }
 
 /// Cis/trans configuration about one double bond, stated for one reference
@@ -209,6 +260,7 @@ pub struct TetrahedralStereo {
 /// Checked insertion requires a [`BondOrder::Double`] focus bond and stores
 /// the ends in ascending ID order, exchanging the carriers with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DoubleBondStereo {
     /// The double bond, or the middle bond of the cumulated chain.
     pub bond: BondId,
@@ -226,9 +278,30 @@ pub struct DoubleBondStereo {
     pub orientation: Option<DoubleBondOrientation>,
 }
 
+impl DoubleBondStereo {
+    /// The configuration about `bond` of `left_carrier` at end `left` and
+    /// `right_carrier` at end `right`; checked insertion validates it.
+    pub const fn new(
+        bond: BondId,
+        [left, right]: [AtomId; 2],
+        [left_carrier, right_carrier]: [StereoCarrier; 2],
+        orientation: Option<DoubleBondOrientation>,
+    ) -> Self {
+        Self {
+            bond,
+            left,
+            right,
+            left_carrier,
+            right_carrier,
+            orientation,
+        }
+    }
+}
+
 /// Axial configuration about one bond, stated for one reference atom at each
 /// axis endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AxisStereo {
     /// The bond whose endpoints define the axis.
     pub axis: BondId,
@@ -237,6 +310,22 @@ pub struct AxisStereo {
     pub carriers: [StereoCarrier; 2],
     /// `None` represents an explicit assertion of unknown configuration.
     pub orientation: Option<AxisOrientation>,
+}
+
+impl AxisStereo {
+    /// The configuration of `carriers` about `axis`; checked insertion
+    /// validates it.
+    pub const fn new(
+        axis: BondId,
+        carriers: [StereoCarrier; 2],
+        orientation: Option<AxisOrientation>,
+    ) -> Self {
+        Self {
+            axis,
+            carriers,
+            orientation,
+        }
+    }
 }
 
 /// Axial configuration of an allene-like cumulene, stated for one reference
@@ -253,6 +342,7 @@ pub struct AxisStereo {
 /// carriers with them, and prefers an atom reference to an implicit
 /// hydrogen, inverting the orientation with each exchanged reference.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AlleneStereo {
     /// The middle atom of the cumulated chain.
     pub center: AtomId,
@@ -270,6 +360,27 @@ pub struct AlleneStereo {
     /// [`AxisOrientation`] with `left` and `right` as the axis ends; `None`
     /// represents an explicit assertion of unknown configuration.
     pub orientation: Option<AxisOrientation>,
+}
+
+impl AlleneStereo {
+    /// The configuration about the chain centered at `center` of
+    /// `left_carrier` at end `left` and `right_carrier` at end `right`;
+    /// checked insertion validates it.
+    pub const fn new(
+        center: AtomId,
+        [left, right]: [AtomId; 2],
+        [left_carrier, right_carrier]: [StereoCarrier; 2],
+        orientation: Option<AxisOrientation>,
+    ) -> Self {
+        Self {
+            center,
+            left,
+            right,
+            left_carrier,
+            right_carrier,
+            orientation,
+        }
+    }
 }
 
 /// One reference around a stereo focus.
@@ -463,17 +574,101 @@ named_enum! {
     }
 }
 
+impl StereoDescriptor {
+    /// The descriptor of the element with its configuration inverted and
+    /// every other element kept: `S` for `R`, `s` for `r`, `Z` for `E`,
+    /// `seqCis` for `seqTrans`, `P` for `M`, `p` for `m`. This is not the
+    /// mirror image, which keeps `r`, `s`, `E`, and `Z`.
+    ///
+    /// ```
+    /// use kekule::stereo::StereoDescriptor;
+    /// assert_eq!(StereoDescriptor::R.opposite(), StereoDescriptor::S);
+    /// assert_eq!(StereoDescriptor::LowerR.opposite(), StereoDescriptor::LowerS);
+    /// assert_eq!(StereoDescriptor::E.opposite(), StereoDescriptor::Z);
+    /// ```
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::R => Self::S,
+            Self::S => Self::R,
+            Self::LowerR => Self::LowerS,
+            Self::LowerS => Self::LowerR,
+            Self::SeqTrans => Self::SeqCis,
+            Self::SeqCis => Self::SeqTrans,
+            Self::E => Self::Z,
+            Self::Z => Self::E,
+            Self::M => Self::P,
+            Self::P => Self::M,
+            Self::LowerM => Self::LowerP,
+            Self::LowerP => Self::LowerM,
+        }
+    }
+
+    /// The descriptor as a label writes it for an element of a group of
+    /// `group` kind, or of none.
+    ///
+    /// An ungrouped element, or one of an [absolute](StereoGroupKind::Absolute)
+    /// group, has its own configuration and reads as [`Self::name`]. A
+    /// member of another group has a configuration only relative to the
+    /// group's other members. A center or axis of an
+    /// [AND](StereoGroupKind::And) or [racemic](StereoGroupKind::Racemic)
+    /// group, a mixture of both configurations, reads with the drawn
+    /// configuration first: `RS`, `SR`, `MP`, `PM`. Every other member of a
+    /// non-absolute group reads with a star: `R*`, `s*`, `E*`, `seqCis*`.
+    ///
+    /// ```
+    /// use kekule::stereo::{StereoDescriptor, StereoGroupKind};
+    /// assert_eq!(StereoDescriptor::R.grouped_name(None), "R");
+    /// assert_eq!(StereoDescriptor::R.grouped_name(Some(StereoGroupKind::And)), "RS");
+    /// assert_eq!(StereoDescriptor::S.grouped_name(Some(StereoGroupKind::Or)), "S*");
+    /// assert_eq!(StereoDescriptor::E.grouped_name(Some(StereoGroupKind::And)), "E*");
+    /// ```
+    pub const fn grouped_name(self, group: Option<StereoGroupKind>) -> &'static str {
+        let mixture = match group {
+            None | Some(StereoGroupKind::Absolute) => return self.name(),
+            Some(StereoGroupKind::And | StereoGroupKind::Racemic) => true,
+            Some(StereoGroupKind::Or | StereoGroupKind::Relative) => false,
+        };
+        match (self, mixture) {
+            (Self::R, true) => "RS",
+            (Self::S, true) => "SR",
+            (Self::M, true) => "MP",
+            (Self::P, true) => "PM",
+            (Self::R, false) => "R*",
+            (Self::S, false) => "S*",
+            (Self::M, false) => "M*",
+            (Self::P, false) => "P*",
+            (Self::LowerR, _) => "r*",
+            (Self::LowerS, _) => "s*",
+            (Self::SeqTrans, _) => "seqTrans*",
+            (Self::SeqCis, _) => "seqCis*",
+            (Self::E, _) => "E*",
+            (Self::Z, _) => "Z*",
+            (Self::LowerM, _) => "m*",
+            (Self::LowerP, _) => "p*",
+        }
+    }
+}
+
 /// An enhanced stereo group: stereo elements whose specified configurations
 /// are related as `kind` states.
 ///
 /// A valid group has at least one member and no repeated member, and each
 /// element belongs to at most one group.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StereoGroup {
     /// How the members' configurations are related.
     pub kind: StereoGroupKind,
     /// The member stereo elements; order carries no chemical meaning.
     pub members: Vec<StereoElementId>,
+}
+
+impl StereoGroup {
+    /// A group of `kind` relating `members`; checked insertion validates it.
+    pub const fn new(kind: StereoGroupKind, members: Vec<StereoElementId>) -> Self {
+        Self { kind, members }
+    }
 }
 
 /// Relationship between the specified configurations of group members.

@@ -1154,11 +1154,13 @@ fn coded_molecule() -> Molecule {
     ];
     for (&(axis, [left, right]), orientation) in axes.iter().zip(orientations) {
         editor
-            .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
-                axis,
-                carriers: [StereoCarrier::Atom(left), StereoCarrier::Atom(right)],
-                orientation,
-            })))
+            .add_stereo_element(StereoElement::new(StereoElementKind::Axis(
+                AxisStereo::new(
+                    axis,
+                    [StereoCarrier::Atom(left), StereoCarrier::Atom(right)],
+                    orientation,
+                ),
+            )))
             .unwrap();
     }
     // One tetrahedral center and one double bond lose their orientation.
@@ -1199,7 +1201,7 @@ fn coded_molecule() -> Molecule {
         (StereoGroupKind::Or, vec![axial[1]]),
     ] {
         editor
-            .add_stereo_group(StereoGroup { kind, members })
+            .add_stereo_group(StereoGroup::new(kind, members))
             .unwrap();
     }
     // Zero, quadruple, and dative bonds, charges, and radicals.

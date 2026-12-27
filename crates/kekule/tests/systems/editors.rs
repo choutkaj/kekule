@@ -1634,10 +1634,7 @@ fn grouped_stereo_molecule() -> Molecule {
     let ids = editor.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(ids.len(), 3);
     editor
-        .add_stereo_group(StereoGroup {
-            kind: StereoGroupKind::And,
-            members: ids[..2].to_vec(),
-        })
+        .add_stereo_group(StereoGroup::new(StereoGroupKind::And, ids[..2].to_vec()))
         .unwrap();
     editor.finish().unwrap()
 }
