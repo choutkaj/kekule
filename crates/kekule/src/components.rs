@@ -38,6 +38,6 @@ pub use crate::ccd::{
     COMPONENT_DICTIONARY_FILE_EXTENSION, COMPONENT_DICTIONARY_VERSION,
 };
 pub use crate::io::{
-    ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
-    ComponentInterpretation, ComponentInterpretationReport,
+    ComponentCoordinatePreference, ComponentInterpretOptions, ComponentInterpretation,
+    ComponentInterpretationReport,
 };

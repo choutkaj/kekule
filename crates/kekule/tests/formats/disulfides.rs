@@ -1,6 +1,5 @@
 use kekule::macromolecular::{
-    BondEvidence, ConnectivityOptions, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation,
+    BondEvidence, ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
 use kekule::structure::Structure;
@@ -165,8 +164,32 @@ fn inferred(result: &StructureInterpretation) -> usize {
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::DisulfideInferred { .. }))
+        .filter(|issue| {
+            issue.message().contains(
+                " have no stated disulfide. Their SG atoms are within bonding distance, so they \
+                 are bonded.",
+            )
+        })
         .count()
+}
+
+/// The component and force field of each residue read with a force-field
+/// template, as its issue names them.
+fn force_field_templates(result: &StructureInterpretation) -> Vec<(String, String)> {
+    result
+        .report()
+        .issues()
+        .iter()
+        .filter_map(|issue| {
+            let message = issue.message();
+            let (residue, force_field) =
+                message.split_once(" fits no dictionary template. It is read with the ")?;
+            let force_field = force_field.strip_suffix(" template of that name.")?;
+            let (_, component) = residue.rsplit_once(" (component \"")?;
+            let component = component.strip_suffix("\")")?;
+            Some((component.to_owned(), force_field.to_owned()))
+        })
+        .collect()
 }
 
 fn connection(id: Option<&str>, kind: &str) -> BondEvidence {
@@ -220,20 +243,9 @@ fn bonds_within_a_cysteine_leave_its_sg_free_to_pair() {
 fn cyx_residues_read_with_the_amber_template() {
     for records in [vec![], vec![ssbond("CYX")]] {
         let result = read_pdb(&cystine_pdb("CYX", true, 0.0, &records), Default::default());
-        let templates = result
-            .report()
-            .issues()
-            .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::ForceFieldTemplate {
-                    component_id,
-                    force_field,
-                    ..
-                } => Some((component_id.as_str(), force_field.as_str())),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(templates, [("CYX", "AMBER"), ("CYX", "AMBER")]);
+        let templates = force_field_templates(&result);
+        let amber = ("CYX".to_owned(), "AMBER".to_owned());
+        assert_eq!(templates, [amber.clone(), amber]);
         assert_eq!(disulfides(&result).len(), 1);
         assert_eq!(inferred(&result), usize::from(records.is_empty()));
         assert_neutral_with_explicit_hydrogens(&result);
@@ -255,13 +267,7 @@ fn force_field_templates_take_hydrogens_they_do_not_name() {
     let text = cystine_pdb("CYX", true, 0.0, &[]).replace(" H   CYX", " H1  CYX");
     assert_eq!(text.matches(" H1  CYX").count(), 2);
     let result = read_pdb(&text, Default::default());
-    let templates = result
-        .report()
-        .issues()
-        .iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::ForceFieldTemplate { .. }))
-        .count();
-    assert_eq!(templates, 2);
+    assert_eq!(force_field_templates(&result).len(), 2);
     assert_eq!(disulfides(&result).len(), 1);
     assert_neutral_with_explicit_hydrogens(&result);
 }
@@ -295,9 +301,12 @@ fn cysteines_without_a_disulfide_or_their_hg_stay_neutral() {
             .report()
             .issues()
             .iter()
-            .filter_map(|issue| match issue {
-                StructureInterpretIssue::HydrogensMissing { atoms, .. } => Some(atoms.clone()),
-                _ => None,
+            .filter_map(|issue| {
+                // `<residue> (component "CYS") lacks hydrogens on atom "SG".
+                // It takes hydrogens by valence.`
+                let (_, atoms) = issue.message().split_once(") lacks hydrogens on ")?;
+                let (atoms, _) = atoms.split_once(". ")?;
+                Some(atoms.split('"').skip(1).step_by(2).collect::<Vec<_>>())
             })
             .collect::<Vec<_>>();
         assert_eq!(missing, [["SG"], ["SG"]]);

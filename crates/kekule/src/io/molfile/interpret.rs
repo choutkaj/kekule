@@ -2,8 +2,8 @@
 //! from bond marks, atom parities, and 3D coordinates, and one structure with
 //! one molecule instance per connected component, with source-line reports.
 use crate::diagnostics::{
-    counted, CapacityExceeded, Countable, DiagnosticKind, Format, FormatError, SourceLocation,
-    UnsupportedContent,
+    counted, CapacityExceeded, Countable, DiagnosticKind, Format, FormatError, Issue, Severity,
+    SourceLocation, UnsupportedContent,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -23,7 +23,7 @@ use crate::molecule::{
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::structure::{Positions, Structure, StructureBuildError, StructureBuilder};
-use crate::topology::Topology;
+use crate::topology::{Topology, TopologyAtomIndex};
 use crate::units::{Quantity, ANGSTROM};
 
 use super::document::{
@@ -230,23 +230,23 @@ enum ImplicitCharge {
 impl ImplicitCharge {
     /// The issue reporting it on the published `atom`, with `published`
     /// mapping staged atoms of the same component.
-    fn issue(self, atom: AtomId, published: &BTreeMap<AtomId, AtomId>) -> MolfileInterpretIssue {
+    fn issue(self, atom: AtomId, published: &BTreeMap<AtomId, AtomId>) -> MolfileFinding {
         match self {
-            Self::Charged(charge, location) => MolfileInterpretIssue::ChargeFromBonds {
+            Self::Charged(charge, location) => MolfileFinding::ChargeFromBonds {
                 atom,
                 location,
                 charge,
             },
             Self::Separated(acceptor, location, acceptor_location) => {
-                MolfileInterpretIssue::ChargesSeparated {
+                MolfileFinding::ChargesSeparated {
                     atom,
                     acceptor: published[&acceptor],
                     location,
                     acceptor_location,
                 }
             }
-            Self::MetalDonor(location) => MolfileInterpretIssue::MetalDonor { atom, location },
-            Self::Metal(valence, location) => MolfileInterpretIssue::MetalValenceIncomplete {
+            Self::MetalDonor(location) => MolfileFinding::MetalDonor { atom, location },
+            Self::Metal(valence, location) => MolfileFinding::MetalValenceIncomplete {
                 atom,
                 location,
                 valence,
@@ -465,7 +465,7 @@ pub struct MolfileInterpretationReport {
     atom_mappings: Vec<MolfileAtomMapping>,
     bond_mappings: Vec<MolfileBondMapping>,
     created_stereo_elements: Vec<StereoElementId>,
-    issues: Vec<MolfileInterpretIssue>,
+    issues: Vec<Issue>,
 }
 
 impl MolfileInterpretationReport {
@@ -484,16 +484,18 @@ impl MolfileInterpretationReport {
         &self.created_stereo_elements
     }
 
-    /// Nonfatal diagnostics for the molecule.
-    pub fn issues(&self) -> &[MolfileInterpretIssue] {
+    /// What interpretation left out, guessed, or decided that changes the
+    /// meaning of the molecule. Atoms are named by their dense index in the
+    /// interpretation's structure, which is their source order.
+    pub fn issues(&self) -> &[Issue] {
         &self.issues
     }
 }
 
-/// Nonfatal source-representation diagnostic produced during interpretation.
+/// What interpretation found in a record, in its own words until it is an
+/// [`Issue`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MolfileInterpretIssue {
+pub(crate) enum MolfileFinding {
     /// Incompatible wedge marks cannot specify an axis configuration. The
     /// source document retains the marks; the interpreted graph omits that
     /// assertion and preserves its connectivity and unrelated stereo.
@@ -604,26 +606,6 @@ pub enum MolfileInterpretIssue {
         /// Its valence: bond orders and radical electrons.
         valence: u8,
     },
-    /// A wedge, hash, or wavy bond marks no stereocenter or atropisomeric
-    /// axis, as one drawn from a methyl, a methylene, a trigonal atom, or an
-    /// amine nitrogen does. The mark is dropped, as RDKit drops it; the
-    /// source document keeps it.
-    StrayWedge {
-        /// The marked bond.
-        bond: BondId,
-        /// The source line of the bond.
-        location: SourceLocation,
-    },
-    /// A V3000 atom `CFG` parity marks no stereocenter, as one at a
-    /// phosphate phosphorus, an amine nitrogen, a norbornane bridgehead, or
-    /// an atom with two equivalent ligands does. The parity is dropped; the
-    /// source document keeps it.
-    StrayParity {
-        /// The atom with the parity.
-        atom: AtomId,
-        /// The source line of the atom.
-        location: SourceLocation,
-    },
     /// A wedge, hash, or wavy bond marks stereo at an atom that kekule
     /// cannot represent, such as an octahedral metal center or a phosphine
     /// bound to a metal by a coordination bond. The mark is dropped, so the
@@ -652,10 +634,81 @@ pub enum MolfileInterpretIssue {
     },
 }
 
+impl MolfileFinding {
+    /// The issue of the finding in `molecule`, whose atoms `source` maps to
+    /// their source index.
+    fn to_issue(&self, molecule: &Molecule, source: &BTreeMap<AtomId, usize>) -> Issue {
+        let severity = match self {
+            Self::ChargeFromBonds { .. }
+            | Self::ChargesSeparated { .. }
+            | Self::MetalDonor { .. }
+            | Self::AtomParityContradictsCoordinates { .. }
+            | Self::AbsoluteStereoWithoutChiralFlag { .. } => Severity::Note,
+            _ => Severity::Warning,
+        };
+        let bond_atoms = |bond: BondId| {
+            molecule
+                .bond(bond)
+                .map(|bond| [bond.a(), bond.b()])
+                .into_iter()
+                .flatten()
+        };
+        let (location, atoms): (_, Vec<AtomId>) = match self {
+            Self::ConflictingAtropisomericWedgeMarks { axis, location, .. } => {
+                (Some(*location), bond_atoms(*axis).collect())
+            }
+            Self::CoordinateStereoValenceUnsupported {
+                location, error, ..
+            } => (
+                Some(*location),
+                error
+                    .violations
+                    .iter()
+                    .map(|violation| violation.atom())
+                    .collect(),
+            ),
+            Self::AmbiguousTetrahedralWedgeMarks {
+                center, location, ..
+            }
+            | Self::AmbiguousAlleneWedgeMarks {
+                center, location, ..
+            }
+            | Self::AtomParityContradictsCoordinates { center, location } => {
+                (Some(*location), vec![*center])
+            }
+            Self::ChargeFromBonds { atom, location, .. }
+            | Self::MetalDonor { atom, location }
+            | Self::MetalValenceIncomplete { atom, location, .. } => (Some(*location), vec![*atom]),
+            Self::ChargesSeparated {
+                atom,
+                acceptor,
+                location,
+                ..
+            } => (Some(*location), vec![*atom, *acceptor]),
+            Self::UnrepresentableStereo {
+                atom,
+                bond,
+                location,
+                ..
+            } => (
+                Some(*location),
+                std::iter::once(*atom).chain(bond_atoms(*bond)).collect(),
+            ),
+            Self::AbsoluteStereoWithoutChiralFlag { .. } => (None, Vec::new()),
+        };
+        Issue::new(severity, self.to_string())
+            .at(location)
+            .with_atoms(atoms.iter().filter_map(|atom| {
+                let index = u32::try_from(*source.get(atom)?).ok()?;
+                Some(TopologyAtomIndex::new(index))
+            }))
+    }
+}
+
 /// Writes the issue as one or two sentences, such as `The stereo mark on the
 /// bond at line 14 is not read. The marked atom has more than four
 /// neighbors.` Atoms and bonds are named by their source lines.
-impl fmt::Display for MolfileInterpretIssue {
+impl fmt::Display for MolfileFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ConflictingAtropisomericWedgeMarks {
@@ -750,15 +803,6 @@ impl fmt::Display for MolfileInterpretIssue {
                 formatter,
                 "The metal atom at {location} has valence {valence}, invalid for its element \
                  and charge. It takes no hydrides."
-            ),
-            Self::StrayWedge { location, .. } => write!(
-                formatter,
-                "The stereo mark on the bond at {location} marks no stereocenter or axis. It \
-                 is not read."
-            ),
-            Self::StrayParity { location, .. } => write!(
-                formatter,
-                "The parity of the atom at {location} marks no stereocenter. It is not read."
             ),
             Self::UnrepresentableStereo {
                 reason, location, ..
@@ -971,7 +1015,6 @@ pub(crate) fn interpret_molfile_document(
             .copied();
         let mut editor = raw.editor;
         let mut contradicted_parities = Vec::new();
-        let mut stray_parities = Vec::new();
         let mut publication_report = canonicalize_molecule_for_publication(
             &mut editor,
             Some(&raw.geometry),
@@ -1008,7 +1051,6 @@ pub(crate) fn interpret_molfile_document(
                 &atom_cfg,
                 &raw.geometry,
                 &mut contradicted_parities,
-                &mut stray_parities,
             )?);
         // Coordinates specify the configurations of a conformation, so only a
         // drawing's wedges and parities depend on the chiral flag.
@@ -1037,43 +1079,11 @@ pub(crate) fn interpret_molfile_document(
         }
         install_molfile_stereo_groups(&mut editor, &raw.atom_map, document.stereo_groups())?;
         // A wedge or parity at an atom that is no stereocenter asserts
-        // nothing. A drawn double bond is no assertion, so its removal is not
-        // reported.
-        for element in crate::io::remove_nonstereogenic_source_stereo(
+        // nothing, so its removal is not reported.
+        crate::io::remove_nonstereogenic_source_stereo(
             &mut editor,
             &mut publication_report.created_stereo_elements,
-        ) {
-            let marked = match &element.kind {
-                StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
-                StereoElementKind::Allene(stereo) => vec![stereo.left, stereo.right],
-                _ => continue,
-            };
-            let wedges = raw
-                .source_stereo
-                .iter()
-                .filter(|mark| {
-                    marked.contains(&mark.from)
-                        && matches!(
-                            mark.kind,
-                            crate::io::SourceStereoBondMarkKind::WedgeUp
-                                | crate::io::SourceStereoBondMarkKind::WedgeDown
-                                | crate::io::SourceStereoBondMarkKind::WedgeEither
-                        )
-                })
-                .map(|mark| NormalizationWarning::StrayWedge { bond: mark.bond })
-                .collect::<Vec<_>>();
-            if let (true, StereoElementKind::Tetrahedral(stereo)) =
-                (wedges.is_empty(), &element.kind)
-            {
-                stray_parities.extend(
-                    atom_cfg
-                        .iter()
-                        .filter(|(source, _, _)| raw.atom_map.get(source) == Some(&stereo.center))
-                        .map(|(_, _, location)| (stereo.center, *location)),
-                );
-            }
-            publication_report.warnings.extend(wedges);
-        }
+        );
         let (molecule, ids) = editor.finish_with_correspondence().map_err(|error| {
             interpret_error(
                 DiagnosticKind::Chemistry,
@@ -1106,7 +1116,7 @@ pub(crate) fn interpret_molfile_document(
                 .iter()
                 .find_map(|(source, staged)| (ids.atom(*staged) == Some(first)).then_some(*source))
                 .expect("published atoms map to source atoms");
-            MolfileInterpretIssue::CoordinateStereoValenceUnsupported {
+            MolfileFinding::CoordinateStereoValenceUnsupported {
                 atom: first,
                 location: atom_lines[source.index()],
                 error,
@@ -1139,87 +1149,76 @@ pub(crate) fn interpret_molfile_document(
         let mut warnings = publication_report
             .warnings
             .into_iter()
-            .map(|warning| match warning {
-                NormalizationWarning::ConflictingAtropisomericWedgeMarks { axis, mark_count } => {
-                    let axis = ids.bond(axis).expect("warned bonds survive publication");
-                    let old = raw
-                        .bond_map
-                        .iter()
-                        .find_map(|(old, new)| (*new == axis).then_some(*old))
-                        .expect("published bonds map to source bonds");
-                    MolfileInterpretIssue::ConflictingAtropisomericWedgeMarks {
+            .filter_map(|warning| {
+                Some(match warning {
+                    NormalizationWarning::ConflictingAtropisomericWedgeMarks {
                         axis,
-                        location: bond_lines[old.index()],
                         mark_count,
+                    } => {
+                        let axis = ids.bond(axis).expect("warned bonds survive publication");
+                        let old = raw
+                            .bond_map
+                            .iter()
+                            .find_map(|(old, new)| (*new == axis).then_some(*old))
+                            .expect("published bonds map to source bonds");
+                        MolfileFinding::ConflictingAtropisomericWedgeMarks {
+                            axis,
+                            location: bond_lines[old.index()],
+                            mark_count,
+                        }
                     }
-                }
-                NormalizationWarning::AmbiguousAlleneWedgeMarks { center, mark_count } => {
-                    let center = ids.atom(center).expect("warned atoms survive publication");
-                    let old = raw
-                        .atom_map
-                        .iter()
-                        .find_map(|(old, new)| (*new == center).then_some(*old))
-                        .expect("published atoms map to source atoms");
-                    MolfileInterpretIssue::AmbiguousAlleneWedgeMarks {
-                        center,
-                        location: atom_lines[old.index()],
-                        mark_count,
+                    NormalizationWarning::AmbiguousAlleneWedgeMarks { center, mark_count } => {
+                        let center = ids.atom(center).expect("warned atoms survive publication");
+                        let old = raw
+                            .atom_map
+                            .iter()
+                            .find_map(|(old, new)| (*new == center).then_some(*old))
+                            .expect("published atoms map to source atoms");
+                        MolfileFinding::AmbiguousAlleneWedgeMarks {
+                            center,
+                            location: atom_lines[old.index()],
+                            mark_count,
+                        }
                     }
-                }
-                NormalizationWarning::AmbiguousTetrahedralWedgeMarks { center, mark_count } => {
-                    let center = ids.atom(center).expect("warned atoms survive publication");
-                    let old = raw
-                        .atom_map
-                        .iter()
-                        .find_map(|(old, new)| (*new == center).then_some(*old))
-                        .expect("published atoms map to source atoms");
-                    MolfileInterpretIssue::AmbiguousTetrahedralWedgeMarks {
-                        center,
-                        location: atom_lines[old.index()],
-                        mark_count,
+                    NormalizationWarning::AmbiguousTetrahedralWedgeMarks { center, mark_count } => {
+                        let center = ids.atom(center).expect("warned atoms survive publication");
+                        let old = raw
+                            .atom_map
+                            .iter()
+                            .find_map(|(old, new)| (*new == center).then_some(*old))
+                            .expect("published atoms map to source atoms");
+                        MolfileFinding::AmbiguousTetrahedralWedgeMarks {
+                            center,
+                            location: atom_lines[old.index()],
+                            mark_count,
+                        }
                     }
-                }
-                NormalizationWarning::StrayWedge { bond } => {
-                    let bond = ids.bond(bond).expect("warned bonds survive publication");
-                    let old = raw
-                        .bond_map
-                        .iter()
-                        .find_map(|(old, new)| (*new == bond).then_some(*old))
-                        .expect("published bonds map to source bonds");
-                    MolfileInterpretIssue::StrayWedge {
-                        bond,
-                        location: bond_lines[old.index()],
+                    // A mark at no stereocenter asserts nothing.
+                    NormalizationWarning::StrayWedge { .. } => return None,
+                    NormalizationWarning::UnrepresentableWedgeStereo { atom, bond, reason } => {
+                        let bond = ids.bond(bond).expect("warned bonds survive publication");
+                        let old = raw
+                            .bond_map
+                            .iter()
+                            .find_map(|(old, new)| (*new == bond).then_some(*old))
+                            .expect("published bonds map to source bonds");
+                        MolfileFinding::UnrepresentableStereo {
+                            atom: ids.atom(atom).expect("warned atoms survive publication"),
+                            bond,
+                            reason,
+                            location: bond_lines[old.index()],
+                        }
                     }
-                }
-                NormalizationWarning::UnrepresentableWedgeStereo { atom, bond, reason } => {
-                    let bond = ids.bond(bond).expect("warned bonds survive publication");
-                    let old = raw
-                        .bond_map
-                        .iter()
-                        .find_map(|(old, new)| (*new == bond).then_some(*old))
-                        .expect("published bonds map to source bonds");
-                    MolfileInterpretIssue::UnrepresentableStereo {
-                        atom: ids.atom(atom).expect("warned atoms survive publication"),
-                        bond,
-                        reason,
-                        location: bond_lines[old.index()],
+                    NormalizationWarning::UnpairedDirectionalBondMark { .. } => {
+                        unreachable!("Molfile records have no directional bond marks")
                     }
-                }
-                NormalizationWarning::UnpairedDirectionalBondMark { .. } => {
-                    unreachable!("Molfile records have no directional bond marks")
-                }
+                })
             })
             .collect::<Vec<_>>();
         warnings.extend(valence_issue);
         warnings.extend(contradicted_parities.into_iter().map(|(center, location)| {
-            MolfileInterpretIssue::AtomParityContradictsCoordinates {
+            MolfileFinding::AtomParityContradictsCoordinates {
                 center: ids.atom(center).expect("warned atoms survive publication"),
-                location,
-            }
-        }));
-        warnings.extend(stray_parities.into_iter().map(|(atom, location)| {
-            MolfileInterpretIssue::StrayParity {
-                atom: ids.atom(atom).expect("warned atoms survive publication"),
                 location,
             }
         }));
@@ -1241,7 +1240,7 @@ pub(crate) fn interpret_molfile_document(
                 .map(|(id, _)| id)
                 .collect::<Vec<_>>();
             if !elements.is_empty() {
-                warnings.push(MolfileInterpretIssue::AbsoluteStereoWithoutChiralFlag { elements });
+                warnings.push(MolfileFinding::AbsoluteStereoWithoutChiralFlag { elements });
             }
         }
         let atom_mappings = raw
@@ -1260,6 +1259,14 @@ pub(crate) fn interpret_molfile_document(
                 location: bond_lines[old.index()],
             })
             .collect();
+        // Dense atom order is source order, so a source atom's index is its
+        // dense index.
+        let source = (raw.atom_map.iter())
+            .map(|(old, new)| (*new, old.index()))
+            .collect::<BTreeMap<_, _>>();
+        let issues = (warnings.iter())
+            .map(|finding| finding.to_issue(&molecule, &source))
+            .collect();
         components.push((
             molecule,
             positions,
@@ -1267,7 +1274,7 @@ pub(crate) fn interpret_molfile_document(
                 atom_mappings,
                 bond_mappings,
                 created_stereo_elements: publication_report.created_stereo_elements,
-                issues: warnings,
+                issues,
             },
         ));
     }
@@ -1284,15 +1291,14 @@ pub(crate) fn interpret_molfile_document(
 /// Installs V3000 atom parities. A specified parity that contradicts the
 /// atom's 3D coordinates is skipped and recorded in `contradicted`, leaving the
 /// center to coordinate inference; flat drawings never contradict a parity. A
-/// parity at an atom without tetrahedral carriers is skipped and recorded in
-/// `stray`.
+/// parity at an atom without tetrahedral carriers marks no stereocenter and
+/// is skipped.
 fn install_v3000_atom_cfg(
     molecule: &mut MoleculeEditor,
     atom_map: &BTreeMap<AtomId, AtomId>,
     declarations: &[(AtomId, MolfileAtomParity, SourceLocation)],
     geometry: &dyn crate::algorithms::AtomPositionSource,
     contradicted: &mut Vec<(AtomId, SourceLocation)>,
-    stray: &mut Vec<(AtomId, SourceLocation)>,
 ) -> Result<Vec<StereoElementId>, FormatError> {
     let mut created = Vec::new();
     for (source, parity, location) in declarations {
@@ -1305,7 +1311,6 @@ fn install_v3000_atom_cfg(
         // A parity at an atom without tetrahedral carriers, as at an
         // inverting or protonated amine nitrogen, marks no stereocenter.
         let Some(carriers) = crate::io::source_tetrahedral_carriers(molecule, center) else {
-            stray.push((center, *location));
             continue;
         };
         let mut orientation = match parity {

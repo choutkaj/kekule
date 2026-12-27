@@ -1,10 +1,9 @@
 //! Biological assemblies that mmCIF and PDB entries state, and the structures
 //! built from them.
 
-use kekule::diagnostics::Cancellation;
+use kekule::diagnostics::{Cancellation, Issue, Severity};
 use kekule::macromolecular::{
-    Assembly, AssemblyError, AssemblyOmissionReason, StructureInterpretIssue,
-    StructureInterpretOptions, StructureInterpretation,
+    Assembly, AssemblyError, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::math::Point3;
 use kekule::parallel::Run;
@@ -46,12 +45,17 @@ fn chain_labels(structure: &kekule::structure::Structure) -> Vec<(String, Option
         .collect()
 }
 
-fn assembly_issues(interpretation: &StructureInterpretation) -> Vec<&StructureInterpretIssue> {
+/// The issues of assemblies that are not read.
+fn assembly_issues(interpretation: &StructureInterpretation) -> Vec<&Issue> {
     interpretation
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::AssemblyOmitted { .. }))
+        .filter(|issue| {
+            let message = issue.message();
+            (message.starts_with("Assembly ") || message.starts_with("An assembly "))
+                && message.contains(" is not read. ")
+        })
         .collect()
 }
 
@@ -404,53 +408,27 @@ fn unreadable_assemblies_are_reported_not_listed() {
             .collect::<Vec<_>>(),
         ["1"]
     );
-    let reasons = assembly_issues(&interpretation)
-        .into_iter()
-        .map(|issue| match issue {
-            StructureInterpretIssue::AssemblyOmitted {
-                assembly, reason, ..
-            } => (assembly.clone().unwrap(), reason.clone()),
-            _ => unreachable!(),
-        })
-        .collect::<Vec<_>>();
-    let operator = |id: &str| id.to_owned();
-    assert_eq!(
-        reasons,
-        [
-            (
-                "2".to_owned(),
-                AssemblyOmissionReason::UnknownOperator {
-                    operator: operator("2")
-                }
-            ),
-            (
-                "3".to_owned(),
-                AssemblyOmissionReason::NotRotation {
-                    operator: operator("M")
-                }
-            ),
-            (
-                "4".to_owned(),
-                AssemblyOmissionReason::NotRotation {
-                    operator: operator("S")
-                }
-            ),
-            (
-                "5".to_owned(),
-                AssemblyOmissionReason::Expression {
-                    expression: "(1".to_owned()
-                }
-            ),
-            ("6".to_owned(), AssemblyOmissionReason::NoGenerators),
-            (
-                "7".to_owned(),
-                AssemblyOmissionReason::UnreadableOperator {
-                    operator: operator("U")
-                }
-            ),
-        ]
-    );
-    let message = assembly_issues(&interpretation)[0].to_string();
+    // Each issue names the assembly, the line of its first record, and why
+    // it is not read.
+    let issues = assembly_issues(&interpretation);
+    let reasons = [
+        ("2", "Operator \"2\" is not stated."),
+        ("3", "Operator \"M\" is not a rotation."),
+        ("4", "Operator \"S\" is not a rotation."),
+        ("5", "Operator expression \"(1\" cannot be read."),
+        ("6", "Its chains or operators are not stated."),
+        ("7", "Operator \"U\" has missing or unreadable numbers."),
+    ];
+    assert_eq!(issues.len(), reasons.len(), "{issues:#?}");
+    for (issue, (assembly, reason)) in issues.iter().zip(reasons) {
+        let line = issue.location().expect("the assembly's line").line();
+        assert_eq!(
+            issue.message(),
+            format!("Assembly {assembly:?} at line {line} is not read. {reason}")
+        );
+        assert_eq!(issue.severity(), Severity::Warning);
+    }
+    let message = issues[0].to_string();
     assert!(
         message.starts_with("Assembly \"2\" at line ")
             && message.ends_with(" is not read. Operator \"2\" is not stated."),

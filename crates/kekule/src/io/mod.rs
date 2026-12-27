@@ -25,23 +25,22 @@ pub(crate) mod write_policy;
 pub(crate) mod xyz;
 
 pub use component_interpretation::{
-    ComponentCoordinatePreference, ComponentInterpretIssue, ComponentInterpretOptions,
-    ComponentInterpretation, ComponentInterpretationReport,
+    ComponentCoordinatePreference, ComponentInterpretOptions, ComponentInterpretation,
+    ComponentInterpretationReport,
 };
 pub use detect::{detect_structure_format, StructureFormat};
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence,
-    AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOmissionReason, AssemblyOperation,
-    AssemblyReport, AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence,
-    BondProvenance, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
-    ConnectivityOptions, CoordinationProvenance, CrystalIssue, EntityKind, EntityMetadataPolicy,
-    EntityMonomer, EntityPolymerType, InstanceProvenance, ModelSelection, NumberField,
-    PolymerEntity, PolymerEntityInstance, ResidueAlternativeReason, SequencePosition,
-    SequenceSource, SourceResidueId, SourceResiduePosition, SourcedStructure,
-    SourcedStructureError, SourcedStructureSet, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
-    StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink, UnknownElementPolicy,
+    AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOperation, AssemblyReport,
+    AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence, BondProvenance,
+    ConflictingSelector, ConnectivityOptions, CoordinationProvenance, EntityKind,
+    EntityMetadataPolicy, EntityMonomer, EntityPolymerType, InstanceProvenance, ModelSelection,
+    PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, SourceResidueId,
+    SourceResiduePosition, SourcedStructure, SourcedStructureError, SourcedStructureSet,
+    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
+    StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink,
+    UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{
@@ -52,10 +51,10 @@ pub(crate) use molfile::{
     parse_molfile_document, parse_molfile_reader, write_molfile, write_molfile_to,
 };
 pub use molfile::{
-    MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretIssue,
-    MolfileInterpretOptions, MolfileInterpretation, MolfileInterpretationReport,
-    MolfileParseOptions, MolfileSource, MolfileUnsupported, MolfileUnsupportedContent,
-    MolfileVersion, MolfileWriteOptions, MolfileWriteVersion,
+    MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretOptions,
+    MolfileInterpretation, MolfileInterpretationReport, MolfileParseOptions, MolfileSource,
+    MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion, MolfileWriteOptions,
+    MolfileWriteVersion,
 };
 pub(crate) use native::{inspect_native, read_native, write_native, write_native_to};
 pub use native::{
@@ -103,7 +102,7 @@ pub(crate) use source_stereo::{
 pub(crate) use xyz::{parse_xyz_reader, parse_xyz_str};
 pub use xyz::{
     XyzAtom, XyzDocument, XyzFrame, XyzFrameSelection, XyzFrames, XyzInferredBond,
-    XyzInterpretIssue, XyzInterpretOptions, XyzInterpretation, XyzInterpretationReport,
-    XyzParseOptions, XyzSource, XyzStructureSetInterpretOptions, XyzStructureSetInterpretation,
-    XyzWriteOptions, DEFAULT_XYZ_MAX_ATOM_CONTACTS,
+    XyzInterpretOptions, XyzInterpretation, XyzInterpretationReport, XyzParseOptions, XyzSource,
+    XyzStructureSetInterpretOptions, XyzStructureSetInterpretation, XyzWriteOptions,
+    DEFAULT_XYZ_MAX_ATOM_CONTACTS,
 };

@@ -15,8 +15,7 @@ use kekule::components::{
 };
 use kekule::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule::macromolecular::{
-    ConnectivityOptions, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation,
+    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::mmcif::{self, MmcifDocument, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
@@ -25,7 +24,7 @@ use kekule::topology::AtomSiteView;
 use kekule::units::ANGSTROM;
 
 use crate::dictionary_contract as contract;
-use crate::support::fixture;
+use crate::support::{fixture, issue_containing};
 
 pub(crate) fn document(name: &str) -> MmcifDocument {
     let text = std::fs::read_to_string(fixture("components").join(name)).unwrap();
@@ -514,15 +513,12 @@ fn a_dictionary_template_applies_only_to_atoms_it_names() {
     let without = read_pdb(&text, ConnectivityOptions::default());
     let with = read_pdb(&text, with_dictionary());
     assert_eq!(chemistry(&with), chemistry(&without));
-    let issues = with
-        .report()
-        .issues()
-        .iter()
+    let issues = (with.report().issues().iter())
         .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::DictionaryAtomsUnmatched { .. }
-            )
+            issue
+                .message()
+                .starts_with("The Chemical Component Dictionary entry of component ")
+                && issue.message().contains(" does not name ")
         })
         .map(ToString::to_string)
         .collect::<Vec<_>>();
@@ -563,16 +559,14 @@ fn a_dictionary_template_never_replaces_the_hydrogens_of_a_model() {
     let with = read_pdb(&text, with_dictionary());
     assert!(with.topology().same_layout(without.topology()));
     assert_eq!(chemistry(&with), chemistry(&without));
-    let mismatch = with
-        .report()
-        .issues()
-        .iter()
-        .find_map(|issue| match issue {
-            StructureInterpretIssue::DictionaryHydrogensUnmatched { atoms, .. } => Some(atoms),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(mismatch, &["O"]);
+    let mismatch = issue_containing(with.report().issues(), "has no room for the hydrogens");
+    assert_eq!(
+        mismatch.message(),
+        "The Chemical Component Dictionary entry of component \"ACN\" has no room for the \
+         hydrogens of atom \"O\" of author residue \"1\" of chain \"A\" in model \"1\". The \
+         residue is read without it."
+    );
+    assert_eq!(mismatch.residues().len(), 1);
 
     // Writers with the dictionary state what it does not give back.
     let options = PdbWriteOptions::default().with_dictionary(Some(dictionary()));
@@ -721,21 +715,55 @@ fn bound_to_serine(component: &Component, target: &str) -> String {
     )
 }
 
+/// The atoms that take another charge than their template's, with that
+/// charge, and the bonds that lose an order, by atom name.
 pub(crate) type NamedExcess = (Vec<(String, i8)>, Vec<[String; 2]>);
 
+/// What each issue of links exceeding a residue's template names, read
+/// back from its message: `Bonds to other residues give … more bonds than
+/// its template allows.`, then `Atom "B" (-1) takes that charge.` or
+/// `Atoms … take those charges.`, then one `The multiple bond from "C" to
+/// "O" loses one order.` per bond.
 pub(crate) fn excess(result: &StructureInterpretation) -> Vec<NamedExcess> {
-    result
-        .report()
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::LinksExceedTemplate {
-                charged_atoms,
-                opened_bonds,
-                ..
-            } => Some((charged_atoms.clone(), opened_bonds.clone())),
-            _ => None,
-        })
+    let excess = |message: &str| {
+        let rest = message.strip_prefix("Bonds to other residues give ")?;
+        let (_, mut rest) = rest.split_once(" more bonds than its template allows.")?;
+        let mut charged = Vec::new();
+        for (start, end) in [
+            (" Atom ", " takes that charge."),
+            (" Atoms ", " take those charges."),
+        ] {
+            if let Some(list) = rest.strip_prefix(start) {
+                let (list, after) = list.split_once(end).expect("a charged-atom sentence");
+                // `"B" (-1)`, `"A" (+1) and "B" (-1)` or `"A" (+1), "B" (0), and …`.
+                let parts = list.split('"').collect::<Vec<_>>();
+                for pair in parts[1..].chunks(2) {
+                    let charge = pair[1]
+                        .split_once('(')
+                        .unwrap()
+                        .1
+                        .split_once(')')
+                        .unwrap()
+                        .0;
+                    charged.push((pair[0].to_owned(), charge.parse::<i8>().unwrap()));
+                }
+                rest = after;
+            }
+        }
+        let mut opened = Vec::new();
+        while let Some(bond) = rest.strip_prefix(" The multiple bond from \"") {
+            let (carbon, bond) = bond.split_once("\" to \"").expect("an opened bond");
+            let (end, after) = bond
+                .split_once("\" loses one order.")
+                .expect("an opened bond");
+            opened.push([carbon.to_owned(), end.to_owned()]);
+            rest = after;
+        }
+        assert_eq!(rest, "", "{message}");
+        Some((charged, opened))
+    };
+    (result.report().issues().iter())
+        .filter_map(|issue| excess(issue.message()))
         .collect()
 }
 

@@ -9,10 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use kekule::macromolecular::{
-    ModelSelection, SourceResiduePosition, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation,
-};
+use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::topology::{InstanceAtomId, ResidueView, Topology};
 use kekule::{mmcif, pdb};
 
@@ -208,22 +205,27 @@ fn read(entry: &Entry, text: &str) -> Result<StructureInterpretation, String> {
 /// states a charge that differs from the derived one. The source's charge
 /// holds there, so they have no pH 7 expectation.
 fn stated_charges(result: &StructureInterpretation) -> BTreeSet<(String, i32)> {
+    let topology = result.topology();
     result
         .report()
         .issues()
         .iter()
-        .filter_map(|issue| match issue {
-            StructureInterpretIssue::StatedChargeKept { residue, .. }
-            | StructureInterpretIssue::StatedChargeRejected { residue, .. }
-            | StructureInterpretIssue::StatedChargeResonance { residue, .. } => {
-                match residue.position() {
-                    SourceResiduePosition::Label(sequence) => {
-                        Some((residue.asym_id().to_owned(), *sequence))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
+        .filter(|issue| {
+            // `Atom "OD2" of <residue> (component "ASP") states charge +1. ...`,
+            // kept or rejected, or `The stated charges of <residue> ... give
+            // another resonance form than the template. ...`.
+            let message = issue.message();
+            (message.starts_with("Atom ") && message.contains(") states charge "))
+                || (message.starts_with("The stated charge")
+                    && message.contains(" give another resonance form than the template."))
+        })
+        .flat_map(|issue| issue.residues())
+        .filter_map(|&id| {
+            let residue = topology.residue(id)?;
+            Some((
+                residue.chain().label_id().to_owned(),
+                residue.label_seq_id()?,
+            ))
         })
         .collect()
 }

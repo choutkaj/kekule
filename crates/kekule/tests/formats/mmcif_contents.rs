@@ -2,10 +2,12 @@
 //! round trips of it.
 
 use crate::support::{
-    deterministic_text_mutations, error_detail, geometry_atoms, positions,
-    singleton_loops_as_scalars,
+    deterministic_text_mutations, error_detail, geometry_atoms, has_issue, issue_containing,
+    positions, singleton_loops_as_scalars,
 };
-use kekule::diagnostics::{FormatErrorDetail, GeometryField, UnrepresentablePolicy, WriteOmission};
+use kekule::diagnostics::{
+    FormatErrorDetail, GeometryField, Issue, Severity, UnrepresentablePolicy, WriteOmission,
+};
 use kekule::macromolecular::{
     self, AltLocPolicy, EntityKind, ModelSelection, StructureInterpretOptions,
 };
@@ -308,6 +310,23 @@ fn scalar_struct_conn_preserves_resolved_connection_and_coordinates() {
         looped.structure().positions(),
         scalar.structure().positions()
     );
+}
+
+/// Whether an issue reads `head`, ` at line ` and a number, then `tail`, and
+/// is located at that line.
+fn has_connection_issue(issues: &[Issue], head: &str, tail: &str) -> bool {
+    issues.iter().any(|issue| {
+        let Some(rest) = issue.message().strip_prefix(head) else {
+            return false;
+        };
+        let Some(rest) = rest.strip_prefix(" at line ") else {
+            return false;
+        };
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        rest[digits..] == *tail
+            && rest[..digits].parse::<usize>().ok()
+                == issue.location().map(|location| location.line())
+    })
 }
 
 fn connection_input(atom_sites: &str, tags: &str, values: &str) -> String {
@@ -1513,10 +1532,14 @@ fn alternate_location_policy_is_explicit_and_reported() {
     let document = parse(&input);
     let result = document.interpret(Default::default()).unwrap();
     assert!((result.structure().positions().values().value()[0].x - 0.5).abs() < 1.0e-15);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        macromolecular::StructureInterpretIssue::AlternateLocationOmitted { alt_id: Some(id), .. } if id == "A"
-    )));
+    // The row of label A, the less occupied, is left out.
+    let omitted = issue_containing(result.report().issues(), " of other alternate locations ");
+    assert_eq!(
+        omitted.message(),
+        "1 atom site of other alternate locations in 1 residue are not read."
+    );
+    assert_eq!(omitted.severity(), Severity::Note);
+    assert_eq!(omitted.residues().len(), 1);
     assert!(document
         .interpret(
             StructureInterpretOptions::default()
@@ -1659,17 +1682,11 @@ _struct_conn.ptnr2_label_atom_id"#,
     );
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.report().applied_connections(), 0);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        macromolecular::StructureInterpretIssue::ConnectionUnresolved {
-            connection_id: Some(id),
-            connection_type,
-            partner: 1,
-            source_line: Some(_),
-            reason:
-                macromolecular::ConnectionResolutionReason::ConflictingLabelAndAuthorSelectors,
-        } if id == "conflict" && connection_type == "covale"
-    )));
+    assert!(has_connection_issue(
+        result.report().issues(),
+        "Partner 1 of connection \"conflict\" of type \"covale\"",
+        " is not found. The label and author selectors name different atoms.",
+    ));
 }
 
 #[test]
@@ -1686,21 +1703,15 @@ _struct_conn.ptnr2_label_atom_id"#,
     );
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.report().applied_connections(), 0);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        macromolecular::StructureInterpretIssue::ConnectionAmbiguous {
-            connection_id: Some(id),
-            connection_type,
-            partner: 1,
-            source_line: Some(_),
-            candidates: 2,
-            reason: macromolecular::ConnectionResolutionReason::MultipleMatchingAtoms,
-        } if id == "ambiguous" && connection_type == "covale"
-    )));
+    assert!(has_connection_issue(
+        result.report().issues(),
+        "Partner 1 of connection \"ambiguous\" of type \"covale\"",
+        " matches 2 atoms, not one.",
+    ));
 }
 
 #[test]
-fn listed_hydrogen_bonds_and_salt_bridges_are_reported_once_per_type() {
+fn listed_hydrogen_bonds_and_salt_bridges_are_not_read_as_bonds() {
     let input = connection_input(
         CONNECTION_ATOMS,
         r#"_struct_conn.ptnr1_label_asym_id
@@ -1717,19 +1728,10 @@ hydrog3 hydrog A 2 N L . O1"#,
     );
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.report().applied_connections(), 1);
-    let ignored = result
-        .report()
-        .issues()
-        .iter()
-        .filter_map(|issue| match issue {
-            macromolecular::StructureInterpretIssue::ConnectionsIgnored {
-                connection_type,
-                count,
-            } => Some((connection_type.as_str(), *count)),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(ignored, [("hydrog", 3), ("saltbr", 1)]);
+    // Nor are they reported: they are not bonds.
+    let issues = result.report().issues();
+    assert!(!has_issue(issues, "\"hydrog\""), "{issues:?}");
+    assert!(!has_issue(issues, "\"saltbr\""), "{issues:?}");
 }
 
 #[test]
@@ -1746,15 +1748,11 @@ _struct_conn.ptnr2_label_atom_id"#,
     );
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.report().applied_connections(), 0);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        macromolecular::StructureInterpretIssue::ConnectionUnresolved {
-            connection_id: Some(id),
-            partner: 1,
-            reason: macromolecular::ConnectionResolutionReason::NoMatchingAtom,
-            ..
-        } if id == "missing"
-    )));
+    assert!(has_connection_issue(
+        result.report().issues(),
+        "Partner 1 of connection \"missing\" of type \"covale\"",
+        " is not found. No atom matches the partner selector.",
+    ));
 }
 
 #[test]
@@ -1780,18 +1778,14 @@ _struct_conn.ptnr2_label_atom_id"#,
     );
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.report().applied_connections(), 0);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        macromolecular::StructureInterpretIssue::ConnectionUnresolved {
-            connection_id: Some(id),
-            partner: 1,
-            reason:
-                macromolecular::ConnectionResolutionReason::AlternateLocationOmitted {
-                    alternate_location
-                },
-            ..
-        } if id == "omitted-alt" && alternate_location == "B"
-    )));
+    // The issue of the rows left out reports the record's partner, which
+    // is one of them: the record has no issue of its own.
+    let issues = result.report().issues();
+    assert!(!has_issue(issues, "\"omitted-alt\""), "{issues:?}");
+    assert_eq!(
+        issue_containing(issues, " of other alternate locations ").message(),
+        "1 atom site of other alternate locations in 1 residue are not read."
+    );
 }
 
 #[test]
@@ -1951,18 +1945,16 @@ symmetry-link disulf A N 1 1_555 A N 1 15_545
     let input = format!("{MIXED}\n{connection}");
     let result = (parse(&input)).interpret(Default::default()).unwrap();
     assert_eq!(result.report().applied_connections(), 0);
-    assert!(result.report().issues().iter().any(|issue| matches!(
-        issue,
-        macromolecular::StructureInterpretIssue::ConnectionUnresolved {
-            connection_id: Some(id),
-            connection_type,
-            partner: 2,
-            source_line: Some(_),
-            reason: macromolecular::ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry
-            },
-        } if id == "symmetry-link" && connection_type == "disulf" && symmetry == "15_545"
-    )));
+    let issues = result.report().issues();
+    assert!(has_connection_issue(
+        issues,
+        "Partner 2 of connection \"symmetry-link\" of type \"disulf\"",
+        " is not found. The partner is symmetry mate \"15_545\", which cannot be placed.",
+    ));
+    assert_eq!(
+        issue_containing(issues, "\"symmetry-link\"").severity(),
+        Severity::Note
+    );
 }
 
 #[test]

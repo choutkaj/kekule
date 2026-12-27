@@ -14,8 +14,8 @@ pub use document::{
     MolfileVersion,
 };
 pub use interpret::{
-    MolfileAtomMapping, MolfileBondMapping, MolfileInterpretIssue, MolfileInterpretOptions,
-    MolfileInterpretation, MolfileInterpretationReport,
+    MolfileAtomMapping, MolfileBondMapping, MolfileInterpretOptions, MolfileInterpretation,
+    MolfileInterpretationReport,
 };
 pub(crate) use write::{write_molfile, write_molfile_to};
 pub use write::{MolfileSource, MolfileWriteOptions, MolfileWriteVersion};

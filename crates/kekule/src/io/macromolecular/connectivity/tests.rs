@@ -36,9 +36,10 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
 }
 
 use crate::ccd::ComponentLibrary;
+use crate::io::macromolecular::Finding;
 use crate::macromolecular::{
     BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
-    StructureInterpretIssue, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretOptions, StructureInterpretation,
 };
 
 /// A minimal block whose `rows` are `type name component asym seq x y z`.
@@ -70,21 +71,30 @@ fn interpret(text: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-/// Report issues other than the entity kinds these minimal blocks omit.
-fn issues(result: &StructureInterpretation) -> Vec<StructureInterpretIssue> {
+/// The messages of report issues other than the entity kinds these minimal
+/// blocks omit.
+fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
         .issues()
         .iter()
-        .filter(|issue| !matches!(issue, StructureInterpretIssue::EntityTypeInferred { .. }))
-        .cloned()
+        .map(|issue| issue.message().to_owned())
+        .filter(|message| !message.contains("has no entity type"))
+        .collect()
+}
+
+/// The messages of `findings`.
+fn said(findings: impl IntoIterator<Item = Finding>) -> Vec<String> {
+    findings
+        .into_iter()
+        .map(|finding| finding.to_string())
         .collect()
 }
 
 /// The report of residues that took their pH 7 state, as
 /// `(component, residues)`.
-fn assumed(components: &[(&str, usize)]) -> StructureInterpretIssue {
-    StructureInterpretIssue::ProtonationAssumed {
+fn assumed(components: &[(&str, usize)]) -> Finding {
+    Finding::ProtonationAssumed {
         components: components
             .iter()
             .map(|&(component, residues)| (component.to_owned(), residues))
@@ -93,16 +103,16 @@ fn assumed(components: &[(&str, usize)]) -> StructureInterpretIssue {
 }
 
 /// The report of a residue whose carboxyl terminus lacks `OXT`.
-fn open_link(sequence: i32, atom: &str) -> StructureInterpretIssue {
-    StructureInterpretIssue::PolymerLinkMissing {
+fn open_link(sequence: i32, atom: &str) -> Finding {
+    Finding::PolymerLinkMissing {
         residue: residue("A", sequence),
         component_id: "GLY".to_owned(),
         atom_name: atom.to_owned(),
     }
 }
 
-fn open_carboxyl(sequence: i32, component: &str) -> StructureInterpretIssue {
-    StructureInterpretIssue::TerminalAtomMissing {
+fn open_carboxyl(sequence: i32, component: &str) -> Finding {
+    Finding::TerminalAtomMissing {
         residue: residue("A", sequence),
         component_id: component.to_owned(),
         atom_name: "OXT".to_owned(),
@@ -315,15 +325,15 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     );
     assert_eq!(
         issues(&zinc),
-        [
-            StructureInterpretIssue::HydrogenReplacedByCoordination {
+        said([
+            Finding::HydrogenReplacedByCoordination {
                 residue: residue("A", 1),
                 component_id: "CYS".to_owned(),
                 atoms: vec!["SG".to_owned()],
             },
             open_carboxyl(1, "CYS"),
             assumed(&[("CYS", 1)]),
-        ]
+        ])
     );
     let [record] = zinc.provenance().coordination() else {
         panic!("one coordination record");
@@ -416,7 +426,7 @@ fn model_hydrogens_set_heteroatom_charges_and_select_tautomers() {
         charges(&heavy),
         [("N".to_owned(), 1), ("OXT".to_owned(), -1)]
     );
-    assert_eq!(issues(&heavy), [assumed(&[("HIS", 1)])]);
+    assert_eq!(issues(&heavy), said([assumed(&[("HIS", 1)])]));
     assert_eq!(order_between(&heavy, "ND1", "CE1"), BondOrder::Double);
     assert_eq!(order_between(&heavy, "CE1", "NE2"), BondOrder::Single);
 
@@ -458,12 +468,12 @@ fn model_hydrogens_set_heteroatom_charges_and_select_tautomers() {
         );
         assert_eq!(
             issues(&zwitterion),
-            [StructureInterpretIssue::ProtonationFromHydrogens {
+            said([Finding::ProtonationFromHydrogens {
                 residue: residue("A", 1),
                 component_id: "ASP".to_owned(),
                 variant: None,
                 charged_atoms: vec![("N".to_owned(), 1), ("OXT".to_owned(), -1)],
-            }],
+            }]),
             "{extra}"
         );
     }
@@ -494,26 +504,26 @@ fn model_hydrogens_set_heteroatom_charges_and_select_tautomers() {
     assert_eq!(charges(&cytosine), [("N3".to_owned(), 1)]);
     assert_eq!(
         issues(&cytosine),
-        [
-            StructureInterpretIssue::HydrogenAttachedByDistance {
+        said([
+            Finding::HydrogenAttachedByDistance {
                 residue: residue("A", 1),
                 atom_name: "H3".to_owned(),
                 heavy_atom_name: "N3".to_owned(),
             },
-            StructureInterpretIssue::ProtonationFromHydrogens {
+            Finding::ProtonationFromHydrogens {
                 residue: residue("A", 1),
                 component_id: "DC".to_owned(),
                 variant: None,
                 charged_atoms: vec![("N3".to_owned(), 1)],
             },
-            StructureInterpretIssue::AtomsMissing {
+            Finding::AtomsMissing {
                 residue: residue("A", 1),
                 component_id: "DC".to_owned(),
                 atoms: ["O5'", "C5'", "C4'", "O4'", "C3'", "O3'", "C2'", "C1'"]
                     .map(str::to_owned)
                     .to_vec(),
             },
-        ]
+        ])
     );
 
     // A histidine without ring hydrogens lacks them: it is the neutral
@@ -522,19 +532,19 @@ fn model_hydrogens_set_heteroatom_charges_and_select_tautomers() {
     assert_eq!(charges(&bare_ring), []);
     assert_eq!(
         issues(&bare_ring),
-        [
-            StructureInterpretIssue::ProtonationFromHydrogens {
+        said([
+            Finding::ProtonationFromHydrogens {
                 residue: residue("A", 1),
                 component_id: "HIS".to_owned(),
                 variant: Some("NE2-protonated".to_owned()),
                 charged_atoms: Vec::new(),
             },
-            StructureInterpretIssue::HydrogensMissing {
+            Finding::HydrogensMissing {
                 residue: residue("A", 1),
                 component_id: "HIS".to_owned(),
                 atoms: vec!["NE2".to_owned()],
             },
-        ]
+        ])
     );
 
     // Missing ring hydrogens select a neutral tautomer, whose ring bonds
@@ -557,12 +567,12 @@ fn model_hydrogens_set_heteroatom_charges_and_select_tautomers() {
         assert_eq!(charges(&tautomer), [], "{variant}");
         assert_eq!(
             issues(&tautomer),
-            [StructureInterpretIssue::ProtonationFromHydrogens {
+            said([Finding::ProtonationFromHydrogens {
                 residue: residue("A", 1),
                 component_id: "HIS".to_owned(),
                 variant: Some(variant.to_owned()),
                 charged_atoms: Vec::new(),
-            }]
+            }])
         );
         assert_eq!(order_between(&tautomer, "ND1", "CE1"), nd1_ce1, "{variant}");
         assert_eq!(order_between(&tautomer, "CE1", "NE2"), ce1_ne2, "{variant}");
@@ -612,22 +622,22 @@ fn residues_without_template_charges_take_the_charges_their_bonds_imply() {
     );
     let charged = issues(&result)
         .into_iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::ChargesFromBonds { .. }))
+        .filter(|issue| issue.contains("has no template charges"))
         .collect::<Vec<_>>();
     assert_eq!(
         charged,
-        [
-            StructureInterpretIssue::ChargesFromBonds {
+        said([
+            Finding::ChargesFromBonds {
                 residue: residue("A", 1),
                 component_id: "XNM".to_owned(),
                 charged_atoms: vec![("N".to_owned(), 1)],
             },
-            StructureInterpretIssue::ChargesFromBonds {
+            Finding::ChargesFromBonds {
                 residue: residue("A", 2),
                 component_id: "XBM".to_owned(),
                 charged_atoms: vec![("B".to_owned(), -1)],
             },
-        ]
+        ])
     );
 }
 
@@ -645,12 +655,12 @@ fn residues_without_templates_infer_bonds_unless_disabled() {
     );
     assert_eq!(
         issues(&inferred),
-        [StructureInterpretIssue::ResidueBondsInferred {
+        said([Finding::ResidueBondsInferred {
             residue: residue("A", 1),
             component_id: "XYZ".to_owned(),
             bonds: 2,
             neutral_centres: Vec::new(),
-        }]
+        }])
     );
 
     let strict = StructureInterpretOptions::default()
@@ -721,7 +731,7 @@ fn polymer_links_require_bonding_distance() {
     // Residue 2 ends the chain without OXT.
     assert_eq!(
         issues(&linked),
-        [open_carboxyl(2, "GLY"), assumed(&[("GLY", 2)])]
+        said([open_carboxyl(2, "GLY"), assumed(&[("GLY", 2)])])
     );
 
     // Residue 2 moved 3 A away: adjacent in sequence, but not bonded.
@@ -746,8 +756,8 @@ fn polymer_links_require_bonding_distance() {
     assert_eq!(broken.topology().bond_count(), 6);
     assert_eq!(
         issues(&broken),
-        [
-            StructureInterpretIssue::ChainBreak {
+        said([
+            Finding::ChainBreak {
                 residue: residue("A", 1),
                 next: residue("A", 2),
             },
@@ -755,7 +765,7 @@ fn polymer_links_require_bonding_distance() {
             open_link(2, "N"),
             open_carboxyl(2, "GLY"),
             assumed(&[("GLY", 2)]),
-        ]
+        ])
     );
     // Neighbours in one asym without a sequence: the break is a gap, and
     // the N after it an amide.
@@ -776,7 +786,7 @@ fn polymer_links_require_bonding_distance() {
 
 #[test]
 fn untemplated_polymer_residues_link_by_their_neighbours_linkage_or_atom_names() {
-    let inferred = |sequence, component: &str| StructureInterpretIssue::ResidueBondsInferred {
+    let inferred = |sequence, component: &str| Finding::ResidueBondsInferred {
         residue: residue("A", sequence),
         component_id: component.to_owned(),
         bonds: 3,
@@ -812,7 +822,7 @@ fn untemplated_polymer_residues_link_by_their_neighbours_linkage_or_atom_names()
             .collect::<Vec<_>>();
         assert_eq!(polymer_links, [("C".to_owned(), "N".to_owned())]);
         assert_eq!(linked.topology().instance_count(), 1);
-        assert_eq!(issues(&linked), expected);
+        assert_eq!(issues(&linked), said(expected));
     }
 }
 
@@ -846,18 +856,18 @@ fn template_mismatches_fail_and_split_residues_are_reported() {
     assert_eq!(split.topology().instance_count(), 2);
     assert_eq!(
         issues(&split),
-        [
+        said([
             open_carboxyl(1, "GLY"),
-            StructureInterpretIssue::AtomsMissing {
+            Finding::AtomsMissing {
                 residue: residue("A", 1),
                 component_id: "GLY".to_owned(),
                 atoms: vec!["CA".to_owned()],
             },
             assumed(&[("GLY", 1)]),
-            StructureInterpretIssue::ResidueFragmented {
+            Finding::ResidueFragmented {
                 residue: residue("A", 1),
                 fragments: 2,
             },
-        ]
+        ])
     );
 }

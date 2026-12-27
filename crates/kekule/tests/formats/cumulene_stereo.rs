@@ -1,14 +1,16 @@
 //! Allene and cumulene stereo in SMILES, Molfile and native files.
 
+use kekule::diagnostics::Severity;
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::Molecule;
 use kekule::stereo::{AlleneStereo, StereoElementKind, StereoGroupKind};
 use kekule::structure::Structure;
+use kekule::topology::TopologyAtomIndex;
 use kekule::{molfile, native, smiles as smiles_api};
 
 use crate::support::{
-    cip_descriptors as descriptors, perceived_smiles as molecule, positions as test_positions,
-    read_smiles_with_report,
+    cip_descriptors as descriptors, issue_messages, perceived_smiles as molecule,
+    positions as test_positions, read_smiles_with_report,
 };
 
 fn canonical(molecule: &Molecule) -> String {
@@ -133,7 +135,15 @@ fn smiles_round_trips_keep_the_axis() {
     // reported.
     let (molecule, report) = read_smiles_with_report("C1=[C@]=CCCC1").unwrap();
     assert_eq!(molecule.stereo_elements().count(), 0);
-    assert_eq!(report.omitted_allene_stereo(), [AtomId::new(1)]);
+    assert_eq!(
+        issue_messages(report.issues()),
+        [
+            "The chirality mark on allene atom 2 is not read. The allene cannot have a \
+          configuration."
+        ]
+    );
+    assert_eq!(report.issues()[0].severity(), Severity::Note);
+    assert_eq!(report.issues()[0].atoms(), [TopologyAtomIndex::new(1)]);
 }
 
 #[test]

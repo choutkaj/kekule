@@ -659,3 +659,34 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Molecule) -> String {
         .map(|(text, _)| text)
         .unwrap()
 }
+
+/// The messages of `issues`, in order.
+pub(crate) fn issue_messages(issues: &[kekule::diagnostics::Issue]) -> Vec<String> {
+    issues
+        .iter()
+        .map(|issue| issue.message().to_owned())
+        .collect()
+}
+
+/// The one issue whose message contains `needle`; panics, listing every
+/// message, when none or several do.
+pub(crate) fn issue_containing<'a>(
+    issues: &'a [kekule::diagnostics::Issue],
+    needle: &str,
+) -> &'a kekule::diagnostics::Issue {
+    let mut found = issues
+        .iter()
+        .filter(|issue| issue.message().contains(needle));
+    match (found.next(), found.next()) {
+        (Some(issue), None) => issue,
+        _ => panic!(
+            "expected one issue containing {needle:?}, found in {:#?}",
+            issue_messages(issues)
+        ),
+    }
+}
+
+/// Whether any issue's message contains `needle`.
+pub(crate) fn has_issue(issues: &[kekule::diagnostics::Issue], needle: &str) -> bool {
+    issues.iter().any(|issue| issue.message().contains(needle))
+}

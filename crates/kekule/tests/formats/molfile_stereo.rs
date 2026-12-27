@@ -1,12 +1,12 @@
 //! Molfile stereo marks and the chiral flag at interpretation.
 
-use kekule::diagnostics::{DiagnosticKind, SourceLocation};
+use kekule::diagnostics::{DiagnosticKind, Severity, SourceLocation};
 use kekule::molecule::{AtomId, ImplicitHydrogens, Molecule};
 use kekule::molfile::{
-    self, MolfileInterpretIssue, MolfileInterpretation, MolfileInterpretationReport,
-    UnrepresentableStereoReason,
+    self, MolfileInterpretation, MolfileInterpretationReport, UnrepresentableStereoReason,
 };
 use kekule::stereo::{self, StereoCarrier, StereoDescriptor, StereoElementKind};
+use kekule::topology::TopologyAtomIndex;
 
 /// A V2000 record of `atoms` (symbol, x, y) and `bonds` (from, to, order,
 /// stereo code), one-based, with the counts-line chiral flag `chiral`.
@@ -62,10 +62,15 @@ fn an_unset_chiral_flag_keeps_wedged_stereo_and_reports_it() {
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
     assert_eq!(elements.len(), 1);
+    let [issue] = report.issues() else {
+        panic!("{:?}", report.issues());
+    };
     assert_eq!(
-        report.issues(),
-        [MolfileInterpretIssue::AbsoluteStereoWithoutChiralFlag { elements }]
+        issue.message(),
+        "The chiral flag is unset, but 1 drawn configuration is read as absolute."
     );
+    assert_eq!(issue.severity(), Severity::Note);
+    assert_eq!((issue.location(), issue.atoms()), (None, &[][..]));
 
     let interpretation = interpret(&wedged_center(true));
     assert!(interpretation.reports()[0].issues().is_empty());
@@ -78,7 +83,7 @@ fn an_unset_chiral_flag_keeps_wedged_stereo_and_reports_it() {
 }
 
 #[test]
-fn wedges_at_atoms_without_stereo_are_dropped_and_reported() {
+fn wedges_at_atoms_without_stereo_are_dropped() {
     let cases = [
         // Ethanol, wedged from the methylene carbon to oxygen.
         (
@@ -111,20 +116,8 @@ fn wedges_at_atoms_without_stereo_are_dropped_and_reported() {
         let interpretation = interpret(&text);
         let molecule = interpretation.molecules().next().unwrap();
         assert_eq!(molecule.stereo_elements().count(), 0, "{text}");
-        let marked = bonds
-            .iter()
-            .position(|bond| bond.3 != 0)
-            .expect("one marked bond");
-        let report = &interpretation.reports()[0];
-        let mapping = report.bond_mappings()[marked];
-        assert_eq!(
-            report.issues(),
-            [MolfileInterpretIssue::StrayWedge {
-                bond: mapping.bond(),
-                location: mapping.location(),
-            }],
-            "{text}"
-        );
+        assert!(bonds.iter().any(|bond| bond.3 != 0), "{text}");
+        assert_eq!(interpretation.reports()[0].issues(), [], "{text}");
     }
 }
 
@@ -234,6 +227,33 @@ fn axis_wedges_on_aromatic_bonds_do_not_depend_on_the_kekule_structure() {
 }
 
 #[test]
+fn conflicting_axis_wedges_are_dropped_and_reported() {
+    // Wedges to both ring neighbors of the axis's first atom state opposite
+    // configurations.
+    let text = biphenyl(2, 1).replace("  1  6  4  0", "  1  6  4  1");
+    let interpretation = interpret(&text);
+    let molecule = interpretation.molecules().next().unwrap();
+    assert_eq!(molecule.stereo_elements().count(), 0, "{text}");
+    let report = &interpretation.reports()[0];
+    // Sixteen atoms, then the axis bond is the seventeenth bond.
+    let axis = report.bond_mappings()[16];
+    assert_eq!(axis.location(), SourceLocation::at_line(37));
+    let [issue] = report.issues() else {
+        panic!("{:?}\n{text}", report.issues());
+    };
+    assert_eq!(
+        issue.message(),
+        "The axis bond at line 37 has 2 conflicting wedge marks. Its configuration is not read."
+    );
+    assert_eq!(issue.severity(), Severity::Warning);
+    assert_eq!(issue.location(), Some(axis.location()));
+    assert_eq!(
+        issue.atoms(),
+        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(8)]
+    );
+}
+
+#[test]
 fn wedges_marking_stereo_kekule_cannot_represent_are_reported() {
     let ring = hexagon((1.4, 0.0), 180.0);
     let mut borane = vec![("B", 0.0, 0.0)];
@@ -308,16 +328,22 @@ fn wedges_marking_stereo_kekule_cannot_represent_are_reported() {
             .expect("one marked bond");
         let report = &interpretation.reports()[0];
         let mapping = report.bond_mappings()[marked];
+        let line = 5 + atoms.len() + marked;
+        assert_eq!(mapping.location(), SourceLocation::at_line(line), "{text}");
+        let [issue] = report.issues() else {
+            panic!("{:?}\n{text}", report.issues());
+        };
         assert_eq!(
-            report.issues(),
-            [MolfileInterpretIssue::UnrepresentableStereo {
-                atom: report.atom_mappings()[0].atom(),
-                bond: mapping.bond(),
-                reason,
-                location: mapping.location(),
-            }],
+            issue.message(),
+            format!("The stereo mark on the bond at line {line} is not read. {reason}"),
             "{text}"
         );
+        assert_eq!(issue.severity(), Severity::Warning, "{text}");
+        assert_eq!(issue.location(), Some(mapping.location()), "{text}");
+        // The marked atom is the first; the bond's other end is the second
+        // atom of its record.
+        let other = TopologyAtomIndex::new(u32::try_from(bonds[marked].1 - 1).unwrap());
+        assert_eq!(issue.atoms(), [TopologyAtomIndex::new(0), other], "{text}");
     }
 }
 
@@ -398,8 +424,8 @@ fn wedge_drawing(points: &[[f64; 2]], scale: f64, mirror: f64, v3000: bool) -> S
 
 #[test]
 fn bond_stereo_needs_enough_source_context() {
-    // A wedge at a methyl is dropped with a report; a crossed double bond
-    // without carriers fails.
+    // A wedge at a methyl is dropped; a crossed double bond without
+    // carriers fails.
     let input = |order_code: u8, stereo_code: u8| {
         format!(
             "stereo\nkekule\n\n  2  1  0  0  0  0            999 V2000\n   -1.2500    0.0000    0.0000 C   0  0  0  0  0  0\n    1.2500    0.0000    0.0000 C   0  0  0  0  0  0\n  1  2  {order_code}  {stereo_code}  0  0  0\nM  END\n"
@@ -407,12 +433,11 @@ fn bond_stereo_needs_enough_source_context() {
     };
     for stereo_code in [1, 4, 6] {
         let interpretation = interpret(&input(1, stereo_code));
-        assert!(
-            matches!(
-                interpretation.reports()[0].issues(),
-                [MolfileInterpretIssue::StrayWedge { location, .. }]
-                    if *location == SourceLocation::at_line(7)
-            ),
+        let molecule = interpretation.molecules().next().unwrap();
+        assert_eq!(molecule.stereo_elements().count(), 0);
+        assert_eq!(
+            interpretation.reports()[0].issues(),
+            [],
             "stereo code {stereo_code}"
         );
     }
@@ -573,12 +598,22 @@ fn redundant_wedges_preserve_consistent_and_unknown_configurations() {
 
     let conflicting = source.replace("  1  3  1  0", "  1  3  1  6");
     let (molecule, report) = read_with_report(&conflicting);
-    assert_eq!(report.issues().len(), 1);
+    let [issue] = report.issues() else {
+        panic!("{:?}", report.issues());
+    };
+    assert_eq!(
+        issue.message(),
+        "The 2 wedge marks at the atom at line 5 do not set one configuration. Its \
+         configuration is not read."
+    );
+    assert_eq!(issue.severity(), Severity::Warning);
+    assert_eq!(issue.location(), Some(SourceLocation::at_line(5)));
+    assert_eq!(issue.atoms(), [TopologyAtomIndex::new(0)]);
     assert!(molecule.stereo_elements().next().is_none());
 }
 
 #[test]
-fn a_wedge_at_a_protonated_amine_is_dropped_and_reported() {
+fn a_wedge_at_a_protonated_amine_is_dropped() {
     // Methylethylpropylammonium: its hydrogen exchanges, so the nitrogen
     // keeps no configuration.
     let atoms = [
@@ -602,19 +637,11 @@ fn a_wedge_at_a_protonated_amine_is_dropped_and_reported() {
     let interpretation = interpret(&text);
     let molecule = interpretation.molecules().next().unwrap();
     assert_eq!(molecule.stereo_elements().count(), 0);
-    let report = &interpretation.reports()[0];
-    let mapping = report.bond_mappings()[0];
-    assert_eq!(
-        report.issues(),
-        [MolfileInterpretIssue::StrayWedge {
-            bond: mapping.bond(),
-            location: mapping.location(),
-        }]
-    );
+    assert_eq!(interpretation.reports()[0].issues(), []);
 }
 
 #[test]
-fn a_wedge_at_a_center_with_two_equivalent_ligands_is_dropped_and_reported() {
+fn a_wedge_at_a_center_with_two_equivalent_ligands_is_dropped() {
     // Dimethyl(ethyl)phosphine oxide: its methyls are one ligand.
     let atoms = [
         ("P", 0.0, 0.0),
@@ -641,15 +668,7 @@ fn a_wedge_at_a_center_with_two_equivalent_ligands_is_dropped_and_reported() {
             .count(),
         0
     );
-    let report = &interpretation.reports()[0];
-    let mapping = report.bond_mappings()[0];
-    assert_eq!(
-        report.issues(),
-        [MolfileInterpretIssue::StrayWedge {
-            bond: mapping.bond(),
-            location: mapping.location(),
-        }]
-    );
+    assert_eq!(interpretation.reports()[0].issues(), []);
 }
 
 /// N-methyl-N-ethyl-2-phenylethylamine as RDKit writes it from 3D, with an
@@ -695,42 +714,19 @@ M  END
 }
 
 #[test]
-fn a_parity_at_an_amine_nitrogen_is_dropped_and_reported() {
+fn a_parity_at_an_amine_nitrogen_is_dropped() {
     // A protonated amine exchanges its hydrogen and a neutral one inverts,
     // so neither the parity nor the hash marks a stereocenter.
     for protonated in [true, false] {
         let interpretation = interpret(&amine_with_parity(protonated));
         let molecule = interpretation.molecules().next().unwrap();
         assert_eq!(molecule.stereo_elements().count(), 0, "{protonated}");
-        let report = &interpretation.reports()[0];
-        let nitrogen = report.atom_mappings()[2];
-        let hash = report.bond_mappings()[2];
-        let issues = report.issues();
-        assert!(
-            issues.contains(&MolfileInterpretIssue::StrayParity {
-                atom: nitrogen.atom(),
-                location: nitrogen.location(),
-            }),
-            "{issues:?}"
-        );
-        assert!(
-            issues.contains(&MolfileInterpretIssue::StrayWedge {
-                bond: hash.bond(),
-                location: hash.location(),
-            }),
-            "{issues:?}"
-        );
-        assert!(issues
-            .iter()
-            .find(|issue| matches!(issue, MolfileInterpretIssue::StrayParity { .. }))
-            .unwrap()
-            .to_string()
-            .contains("marks no stereocenter"));
+        assert_eq!(interpretation.reports()[0].issues(), [], "{protonated}");
     }
 }
 
 #[test]
-fn a_parity_at_a_phosphate_is_dropped_and_reported() {
+fn a_parity_at_a_phosphate_is_dropped() {
     // Ethyl methyl phosphate drawn flat, with a parity at its phosphorus.
     let text = "phosphate\nkekule\n\n  0  0  0     0  0            999 V3000
 M  V30 BEGIN CTAB
@@ -765,13 +761,5 @@ M  END
             .count(),
         0
     );
-    let report = &interpretation.reports()[0];
-    let phosphorus = report.atom_mappings()[2];
-    assert_eq!(
-        report.issues(),
-        [MolfileInterpretIssue::StrayParity {
-            atom: phosphorus.atom(),
-            location: phosphorus.location(),
-        }]
-    );
+    assert_eq!(interpretation.reports()[0].issues(), []);
 }

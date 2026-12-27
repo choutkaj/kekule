@@ -22,8 +22,7 @@ use super::connectivity::{
     COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
 use super::types::{
-    AtomProvenance, BondEvidence, BondProvenance, InstanceProvenance, StructureInterpretIssue,
-    StructureInterpretationReport,
+    AtomProvenance, BondEvidence, BondProvenance, InstanceProvenance, StructureInterpretationReport,
 };
 use crate::ccd::structure_element_symbol;
 
@@ -299,7 +298,7 @@ impl BuiltMolecule {
             &coordination,
             &provenance.coordinate_model_id,
             evidence,
-            &mut report.issues,
+            &mut report.findings,
             cancellation,
         )?;
         poll(cancellation)?;
@@ -310,15 +309,7 @@ impl BuiltMolecule {
             .map(|atom| (atom.atom, atom.element, atom.point, atom.source_line))
             .collect::<Vec<_>>();
         let candidates = count_bond_candidates(editor.graph(), &sites, cancellation)?;
-        if candidates > 0 {
-            report.connectivity_candidates += candidates;
-            report
-                .issues
-                .push(StructureInterpretIssue::ConnectivityCandidatesInferred {
-                    atom_count: editor.graph().atom_count(),
-                    candidate_count: candidates,
-                });
-        }
+        report.connectivity_candidates += candidates;
         Ok(())
     }
 

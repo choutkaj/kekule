@@ -8,8 +8,8 @@ use crate::bond_orders::{
     SiteBond,
 };
 use crate::diagnostics::{
-    counted, DiagnosticKind, Format, FormatError, FormatErrorDetail, LimitExceeded, Resource,
-    SourceLocation, UnsupportedContent,
+    counted, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, LimitExceeded,
+    Resource, Severity, SourceLocation, UnsupportedContent,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
@@ -123,7 +123,7 @@ macro_rules! common_options {
         /// XYZ per-atom properties, which Kekule does not interpret.
         /// [`UnsupportedContent::Reject`] by default;
         /// [`UnsupportedContent::Report`] omits them with one
-        /// [`XyzInterpretIssue::ExtraColumnsOmitted`] per atom line.
+        /// issue naming the atom lines.
         pub const fn extra_columns(&self) -> UnsupportedContent {
             self.common.extra_columns
         }
@@ -186,8 +186,8 @@ impl XyzInterpretOptions {
     /// every bond single or dative and every atom neutral. The frame is
     /// assigned as a whole, so
     /// [`BondOrderOptions::total_charge`] is the charge of all its atoms. The
-    /// report then has [`XyzInterpretIssue::BondOrdersAndChargesPerceived`]
-    /// in place of [`XyzInterpretIssue::BondOrdersAndChargesUnknown`], and
+    /// report then says so in place of saying that the file states no bond
+    /// orders or charges, and
     /// [`XyzInterpretationReport::bond_orders`] the assignment.
     pub const fn bond_orders(&self) -> Option<BondOrderOptions> {
         self.bond_orders
@@ -275,10 +275,10 @@ impl XyzInferredBond {
     }
 }
 
-/// A non-fatal finding of XYZ interpretation.
+/// What interpretation found in a frame, in its own words until it is an
+/// [`Issue`].
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum XyzInterpretIssue {
+pub(crate) enum XyzFinding {
     /// An XYZ file states no bond orders and no charges. Every inferred bond
     /// is single, or dative to a metal, and every atom is neutral, so the
     /// structure misrepresents any multiple bond, ion, or radical. Every
@@ -345,12 +345,12 @@ pub enum XyzInterpretIssue {
         /// Its largest valence at a charge of −1, 0, or +1.
         maximum: usize,
     },
-    /// The atom line's columns after the coordinates were omitted, as
+    /// The columns after the coordinates of atom lines were omitted, as
     /// [`XyzInterpretOptions::extra_columns`] allows.
     ExtraColumnsOmitted {
-        /// The atom.
-        atom: TopologyAtomIndex,
-        /// The atom line.
+        /// The atoms.
+        atoms: Vec<TopologyAtomIndex>,
+        /// The first atom line.
         location: SourceLocation,
     },
 }
@@ -358,7 +358,7 @@ pub enum XyzInterpretIssue {
 /// Writes the issue as one or two sentences, such as `Atoms 2 and 5 are 1.85
 /// Å apart, near bonding distance. They are not bonded.` Atoms are numbered
 /// from 1 in file order.
-impl fmt::Display for XyzInterpretIssue {
+impl fmt::Display for XyzFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BondOrdersAndChargesUnknown => formatter.write_str(
@@ -423,12 +423,44 @@ impl fmt::Display for XyzInterpretIssue {
                 AtomNumber(*atom),
                 counted(*bonds, "single bond", "single bonds")
             ),
-            Self::ExtraColumnsOmitted { atom, location } => write!(
-                formatter,
-                "The columns after the coordinates of atom {} at {location} are not read.",
-                AtomNumber(*atom)
-            ),
+            Self::ExtraColumnsOmitted { atoms, location } => match atoms.as_slice() {
+                [atom] => write!(
+                    formatter,
+                    "The columns after the coordinates of atom {} at {location} are not read.",
+                    AtomNumber(*atom)
+                ),
+                atoms => write!(
+                    formatter,
+                    "The columns after the coordinates of {} from {location} are not read.",
+                    counted(atoms.len(), "atom", "atoms")
+                ),
+            },
         }
+    }
+}
+
+impl XyzFinding {
+    /// The issue of the finding.
+    fn to_issue(&self) -> Issue {
+        let severity = match self {
+            Self::BondOrdersAndChargesUnknown | Self::BondOrdersAndChargesPerceived => {
+                Severity::Note
+            }
+            _ => Severity::Warning,
+        };
+        let (location, atoms) = match self {
+            Self::BondOrderPerception(BondOrderIssue::AtomUnresolved { atom, .. })
+            | Self::FallbackCovalentRadius { atom, .. }
+            | Self::ValenceExceeded { atom, .. } => (None, vec![*atom]),
+            Self::CloseContact { atoms, .. } | Self::LongContactNotBonded { atoms, .. } => {
+                (None, atoms.to_vec())
+            }
+            Self::ExtraColumnsOmitted { atoms, location } => (Some(*location), atoms.clone()),
+            _ => (None, Vec::new()),
+        };
+        Issue::new(severity, self.to_string())
+            .at(location)
+            .with_atoms(atoms)
     }
 }
 
@@ -467,15 +499,14 @@ impl fmt::Display for Distance<'_> {
 /// bond only within the sum plus [`Self::metal_carbon_bond_tolerance`].
 /// That leaves the carbon of a carboxylate that chelates the metal
 /// unbonded, but also a long metal–carbon bond, such as Li–C in
-/// methyllithium's tetramer at 2.28 Å. Each such contact is reported as
-/// [`XyzInterpretIssue::LongContactNotBonded`].
+/// methyllithium's tetramer at 2.28 Å. Each such contact is an issue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct XyzInterpretationReport {
     frame: usize,
     comment: String,
     bonds: Vec<XyzInferredBond>,
     bond_orders: Option<BondOrderAssignment<TopologyAtomIndex, [TopologyAtomIndex; 2]>>,
-    issues: Vec<XyzInterpretIssue>,
+    issues: Vec<Issue>,
 }
 
 impl XyzInterpretationReport {
@@ -506,12 +537,11 @@ impl XyzInterpretationReport {
         self.bond_orders.as_ref()
     }
 
-    /// [`XyzInterpretIssue::BondOrdersAndChargesUnknown`], or
-    /// [`XyzInterpretIssue::BondOrdersAndChargesPerceived`] with what
-    /// perception reports, then fallback radii, close contacts, long
-    /// contacts left unbonded, exceeded valences, and omitted columns, in
-    /// that order.
-    pub fn issues(&self) -> &[XyzInterpretIssue] {
+    /// That the file states no bond orders or charges, or that they were
+    /// perceived with what perception reports, then fallback radii, close
+    /// contacts, long contacts left unbonded, exceeded valences, and
+    /// omitted columns, in that order.
+    pub fn issues(&self) -> &[Issue] {
         &self.issues
     }
 
@@ -844,11 +874,12 @@ impl Frame {
         let mut points = Vec::with_capacity(frame.atoms().len());
         let mut fallback = Vec::new();
         let mut omitted = Vec::new();
+        let mut omitted_from = None;
         for (row, atom) in frame.atoms().iter().enumerate() {
             let element = resolve_element(atom)?;
             let atom_index = dense_index(row);
             if covalent_bonding_radius(element).1 {
-                fallback.push(XyzInterpretIssue::FallbackCovalentRadius {
+                fallback.push(XyzFinding::FallbackCovalentRadius {
                     atom: atom_index,
                     element,
                 });
@@ -856,10 +887,8 @@ impl Frame {
             if atom.extra().is_some() {
                 match common.extra_columns {
                     UnsupportedContent::Report => {
-                        omitted.push(XyzInterpretIssue::ExtraColumnsOmitted {
-                            atom: atom_index,
-                            location: atom.location(),
-                        });
+                        omitted_from.get_or_insert(atom.location());
+                        omitted.push(atom_index);
                     }
                     _ => {
                         return Err(interpret_error(
@@ -917,20 +946,20 @@ impl Frame {
         let mut issues = Vec::new();
         let perceived = match bond_orders {
             None => {
-                issues.push(XyzInterpretIssue::BondOrdersAndChargesUnknown);
+                issues.push(XyzFinding::BondOrdersAndChargesUnknown);
                 None
             }
             Some(options) => {
                 let assignment =
                     perceive_bond_orders(&elements, &angstrom, &mut bonds, &mut states, options)
                         .map_err(|error| error.at(frame.location()))?;
-                issues.push(XyzInterpretIssue::BondOrdersAndChargesPerceived);
+                issues.push(XyzFinding::BondOrdersAndChargesPerceived);
                 issues.extend(
                     assignment
                         .issues()
                         .iter()
                         .cloned()
-                        .map(XyzInterpretIssue::BondOrderPerception),
+                        .map(XyzFinding::BondOrderPerception),
                 );
                 // The reading without disputed bonds is listed whatever
                 // its penalty, and is no ambiguity beyond the margin.
@@ -940,14 +969,19 @@ impl Frame {
                     .filter(|alternative| alternative.penalty() <= options.ambiguity_margin())
                     .count();
                 if alternatives > 0 {
-                    issues.push(XyzInterpretIssue::BondOrdersAmbiguous { alternatives });
+                    issues.push(XyzFinding::BondOrdersAmbiguous { alternatives });
                 }
                 Some(assignment)
             }
         };
         issues.extend(fallback);
         issues.extend(contacts);
-        issues.extend(omitted);
+        issues.extend(
+            omitted_from.map(|location| XyzFinding::ExtraColumnsOmitted {
+                atoms: omitted,
+                location,
+            }),
+        );
         Ok(Self {
             elements,
             points,
@@ -957,7 +991,7 @@ impl Frame {
                 comment: frame.comment().to_owned(),
                 bonds,
                 bond_orders: perceived,
-                issues,
+                issues: issues.iter().map(XyzFinding::to_issue).collect(),
             },
         })
     }
@@ -1190,7 +1224,7 @@ fn infer_contacts(
     elements: &[Element],
     points: &[Point3],
     max_contacts: usize,
-) -> Result<(Vec<XyzInferredBond>, Vec<XyzInterpretIssue>), (LimitExceeded, usize)> {
+) -> Result<(Vec<XyzInferredBond>, Vec<XyzFinding>), (LimitExceeded, usize)> {
     let radius = |atom: usize| covalent_bonding_radius(elements[atom]).0;
     let largest_radius = elements
         .iter()
@@ -1302,7 +1336,7 @@ impl ContactSet {
 fn resolve_contacts(
     elements: &[Element],
     contacts: ContactSet,
-) -> (Vec<XyzInferredBond>, Vec<XyzInterpretIssue>) {
+) -> (Vec<XyzInferredBond>, Vec<XyzFinding>) {
     let ContactSet {
         mut bonds,
         long,
@@ -1338,20 +1372,22 @@ fn resolve_contacts(
     unbonded.sort_by_key(|&(atoms, _)| atoms);
     let mut issues = close
         .into_iter()
-        .map(|(atoms, distance)| XyzInterpretIssue::CloseContact {
+        .map(|(atoms, distance)| XyzFinding::CloseContact {
             atoms,
             distance: Quantity::new(distance, ANGSTROM),
         })
         .collect::<Vec<_>>();
-    issues.extend(unbonded.into_iter().map(|(atoms, distance)| {
-        XyzInterpretIssue::LongContactNotBonded {
-            atoms,
-            distance: Quantity::new(distance, ANGSTROM),
-        }
-    }));
+    issues.extend(
+        unbonded
+            .into_iter()
+            .map(|(atoms, distance)| XyzFinding::LongContactNotBonded {
+                atoms,
+                distance: Quantity::new(distance, ANGSTROM),
+            }),
+    );
     issues.extend(elements.iter().enumerate().filter_map(|(atom, &element)| {
         let maximum = maximum[atom]?;
-        (single_bonds[atom] > maximum).then(|| XyzInterpretIssue::ValenceExceeded {
+        (single_bonds[atom] > maximum).then(|| XyzFinding::ValenceExceeded {
             atom: dense_index(atom),
             element,
             bonds: single_bonds[atom],

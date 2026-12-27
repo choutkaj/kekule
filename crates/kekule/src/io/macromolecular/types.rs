@@ -6,14 +6,14 @@ use std::sync::Arc;
 
 use super::altloc::{AltLocDecision, AltLocPolicy, ResidueAlternativeReason, SourceResidueId};
 use super::assemblies::Assembly;
-use super::crystal::{CrystalIssue, SymmetryLink};
+use super::crystal::{CrystalFinding, SymmetryLink};
 use super::sequences::PolymerEntity;
 use super::EntityKind;
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::crystal::Crystal;
 use crate::diagnostics::{
     counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
-    FormatError, FormatErrorDetail, Signed, SourceLocation,
+    FormatError, FormatErrorDetail, Issue, Signed,
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
@@ -139,13 +139,11 @@ impl ConnectivityOptions {
     /// Perceive the bond orders, formal charges and hydrogen counts of a
     /// residue from its coordinates ([`bond_orders`](crate::bond_orders))
     /// when no template, bond table or record states its bond orders: a
-    /// residue reported as
-    /// [`StructureInterpretIssue::ResidueBondsInferred`] or
-    /// [`StructureInterpretIssue::ResidueBondOrdersUnstated`]. Bonds to
+    /// residue whose bonds the report says are inferred or have no stated
+    /// orders. Bonds to
     /// other residues and to metals keep their order, and so does a bond of
     /// the residue whose order a record gives; charges the source states
-    /// are kept, and each such residue is reported as
-    /// [`StructureInterpretIssue::ResidueBondOrdersPerceived`]. Off by
+    /// are kept, and the report names each such residue. Off by
     /// default, so those residues keep single bonds.
     pub const fn perceive_bond_orders(&self) -> bool {
         self.perceive_bond_orders
@@ -237,8 +235,7 @@ pub enum UnknownElementPolicy {
     /// Fail interpretation.
     #[default]
     Reject,
-    /// Leave each such atom out and report it with
-    /// [`StructureInterpretIssue::UnknownElementOmitted`]. Its bonds are
+    /// Leave each such atom out and report it. Its bonds are
     /// reported as unresolved connections.
     Omit,
 }
@@ -364,7 +361,7 @@ impl Default for StructureInterpretOptions {
 /// selectors from ambiguous selectors. Neither case creates a topology bond.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StructureInterpretIssue {
+pub(crate) enum Finding {
     /// A structural instance has no declared entity type, so its kind was
     /// inferred from its residues under [`EntityMetadataPolicy::InferMissing`].
     EntityTypeInferred {
@@ -413,26 +410,6 @@ pub enum StructureInterpretIssue {
         /// The 1-based source lines of the affected records.
         source_lines: Vec<usize>,
     },
-    /// Numbers of one kind read as hexadecimal from this record on, as VMD
-    /// writes numbers beyond the decimal range of their columns. See
-    /// [`PdbDocument::hexadecimal_numbers`](crate::io::PdbDocument::hexadecimal_numbers).
-    HexadecimalNumbers {
-        /// The numbers.
-        field: NumberField,
-        /// The 1-based source line of the first hexadecimal number.
-        source_line: usize,
-    },
-    /// Numbers of one kind go back within a coordinate model: atom serial
-    /// numbers decrease, or residue numbers fall back after 9,999, as
-    /// writers that wrap numbers too wide for their columns write them.
-    /// `CONECT` records naming a repeated serial number match several atoms.
-    NumbersRestart {
-        /// The numbers.
-        field: NumberField,
-        /// The 1-based source line of the first record whose number goes
-        /// back.
-        source_line: usize,
-    },
     /// A residue without hydrogens has single bonds between a metal and a
     /// non-metal whose source states no type, such as PDB `CONECT` records,
     /// and no template decides them. Without hydrogens the file cannot tell
@@ -444,15 +421,6 @@ pub enum StructureInterpretIssue {
         residue: SourceResidueId,
         /// The number of such bonds.
         bonds: usize,
-    },
-    /// Connection records of a non-covalent type, such as the hydrogen bonds
-    /// a file lists, were not interpreted as bonds. Each such type is
-    /// reported once.
-    ConnectionsIgnored {
-        /// The source connection type, such as `hydrog`.
-        connection_type: String,
-        /// The number of records of this type.
-        count: usize,
     },
     /// One declared connection partner matched no selected-model atom.
     ConnectionUnresolved {
@@ -570,21 +538,6 @@ pub enum StructureInterpretIssue {
         alternative: String,
         /// Why it was rejected.
         reason: String,
-    },
-    /// Equal heuristic scores, resolved by lexical alternative identifier.
-    AlternateLocationOccupancyTie {
-        /// The residues selected together.
-        residues: Vec<SourceResidueId>,
-        /// The tied alternatives.
-        alternatives: Vec<String>,
-    },
-    /// Atom pairs within covalent bonding distance that no evidence bonds,
-    /// such as close contacts between residues. They are counted, not bonded.
-    ConnectivityCandidatesInferred {
-        /// The number of atoms in the molecule searched.
-        atom_count: usize,
-        /// The number of unbonded close pairs found.
-        candidate_count: usize,
     },
     /// A residue whose atoms fit no dictionary template, or whose name none
     /// defines, was read with a force-field template of that name, which
@@ -1079,18 +1032,10 @@ pub enum StructureInterpretIssue {
         /// The number of molecules its atoms lie in.
         fragments: usize,
     },
-    /// The source states unit-cell parameters (mmCIF `_cell`, PDB `CRYST1`)
-    /// that are not the structure's periodic cell, so the structure has none.
-    CellOmitted {
-        /// Why the cell was omitted.
-        reason: CellOmissionReason,
-        /// The source location of the cell parameters.
-        location: SourceLocation,
-    },
     /// What reading the source's crystal symmetry found: its space group,
     /// symmetry operations and fractionalization, and links to symmetry
     /// mates.
-    Crystal(CrystalIssue),
+    Crystal(CrystalFinding),
     /// The source states a biological assembly that cannot be read, so the
     /// provenance does not list it.
     AssemblyOmitted {
@@ -1103,7 +1048,7 @@ pub enum StructureInterpretIssue {
     },
 }
 
-impl fmt::Display for StructureInterpretIssue {
+impl fmt::Display for Finding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EntityTypeInferred { asym_id, kind } => write!(
@@ -1175,11 +1120,6 @@ impl fmt::Display for StructureInterpretIssue {
                     FirstLine(lines),
                 ),
             },
-            Self::HexadecimalNumbers { field, source_line } => write!(
-                formatter,
-                "{} from line {source_line} are hexadecimal.",
-                Capitalized(field)
-            ),
             Self::MetalBondsUnstated { residue, bonds } => write!(
                 formatter,
                 "{} has {} whose source does not say if covalent or dative. {} read as \
@@ -1188,26 +1128,6 @@ impl fmt::Display for StructureInterpretIssue {
                 counted(*bonds, "metal bond", "metal bonds"),
                 if *bonds == 1 { "It is" } else { "They are" }
             ),
-            Self::NumbersRestart { field, source_line } => write!(
-                formatter,
-                "{} restart at line {source_line}.",
-                Capitalized(field)
-            ),
-            Self::ConnectionsIgnored {
-                connection_type,
-                count,
-            } => {
-                let (records, verb) = if *count == 1 {
-                    ("connection record", "is not read as a bond")
-                } else {
-                    ("connection records", "are not read as bonds")
-                };
-                write!(
-                    formatter,
-                    "{} {records} of type {connection_type:?} {verb}.",
-                    Count(*count)
-                )
-            }
             Self::ConnectionUnresolved {
                 connection_id,
                 connection_type,
@@ -1351,28 +1271,6 @@ impl fmt::Display for StructureInterpretIssue {
             } => write!(
                 formatter,
                 "The alternate-location combination {alternative:?} of {residue} is not read. {reason}"
-            ),
-            Self::AlternateLocationOccupancyTie {
-                residues,
-                alternatives,
-            } => write!(
-                formatter,
-                "Alternate locations {} of {} have equal occupancy. The first by label is kept.",
-                listed(&Quoted::all(alternatives)),
-                listed(residues)
-            ),
-            Self::ConnectivityCandidatesInferred {
-                atom_count,
-                candidate_count,
-            } => write!(
-                formatter,
-                "A molecule of {} has {} within bonding distance.",
-                counted(*atom_count, "atom", "atoms"),
-                counted(
-                    *candidate_count,
-                    "unbonded atom pair",
-                    "unbonded atom pairs"
-                )
             ),
             Self::ForceFieldTemplate {
                 residue,
@@ -1903,12 +1801,6 @@ impl fmt::Display for StructureInterpretIssue {
                 "The atoms of {residue} lie in {}.",
                 counted(*fragments, "molecule", "molecules")
             ),
-            Self::CellOmitted { reason, location } => {
-                write!(
-                    formatter,
-                    "The unit cell at {location} is not the structure's periodic cell. {reason}"
-                )
-            }
             Self::Crystal(issue) => issue.fmt(formatter),
             Self::AssemblyOmitted {
                 assembly,
@@ -2025,75 +1917,23 @@ impl fmt::Display for Charged<'_> {
     }
 }
 
-/// A kind of number that PDB coordinate records state in fixed columns.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NumberField {
-    /// Atom serial numbers, columns 7-11.
-    AtomSerial,
-    /// Residue sequence numbers, columns 23-26.
-    ResidueNumber,
-}
-
-/// Writes the numbers as a plural noun phrase, such as `atom serial
-/// numbers`.
-impl fmt::Display for NumberField {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::AtomSerial => "atom serial numbers",
-            Self::ResidueNumber => "residue numbers",
-        })
-    }
-}
-
 /// Why stated unit-cell parameters are not a structure's periodic cell.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CellOmissionReason {
+pub(crate) enum CellOmissionReason {
     /// Some of the six lengths and angles are missing or unknown.
     Incomplete,
     /// The coordinates are the asymmetric unit of this space group, whose
     /// translates alone are not the crystal.
-    SpaceGroup {
-        /// The space-group symbol as stated.
-        name: String,
-    },
-    /// The coordinates are the asymmetric unit under the symmetry
-    /// operations the source lists, without a space-group name or beside
-    /// the name `P 1`.
-    SymmetryOperations {
-        /// The number of operations listed.
-        operations: usize,
-    },
+    SpaceGroup(String),
     /// PDB's 1 Å cube, recorded for structures without a crystal lattice
     /// such as NMR and EM models.
     Placeholder,
 }
 
-/// Writes the reason as a sentence, such as `Some cell lengths and angles
-/// are missing.`
-impl fmt::Display for CellOmissionReason {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Incomplete => formatter.write_str("Some cell lengths and angles are missing."),
-            Self::SpaceGroup { name } => write!(
-                formatter,
-                "The coordinates are the asymmetric unit of space group {name:?}."
-            ),
-            Self::SymmetryOperations { operations } => write!(
-                formatter,
-                "The coordinates are the asymmetric unit under the {operations} listed symmetry \
-                 operations."
-            ),
-            Self::Placeholder => formatter.write_str("The cell is the 1 Å placeholder cube."),
-        }
-    }
-}
-
 /// Why a stated biological assembly is not listed.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AssemblyOmissionReason {
+pub(crate) enum AssemblyOmissionReason {
     /// The assembly has no identifier.
     Unidentified,
     /// It states no chains, or chains without operators.
@@ -2419,11 +2259,11 @@ impl fmt::Display for ConflictingSelector {
 /// Why a connection record's partner could not be resolved uniquely.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConnectionResolutionReason {
+pub(crate) enum ConnectionResolutionReason {
     /// The record names a symmetry mate that cannot be placed: its symmetry
     /// field is no copy, the source's crystal is not read, or the crystal's
     /// space group has no such operation. A mate that can be placed is
-    /// reported as [`CrystalIssue::SymmetryLink`].
+    /// reported as [`CrystalFinding::SymmetryLink`].
     UnsupportedSymmetry {
         /// The symmetry copy, as `2_655`, or the field as stated when it is
         /// no copy.
@@ -2729,7 +2569,7 @@ impl StructureProvenance {
     /// [`symmetry_mates`](crate::crystal::symmetry_mates) finds the
     /// structure's neighbours in it. `None` when the source states no cell
     /// or space group, or states ones that cannot be read; the report's
-    /// [`StructureInterpretIssue::Crystal`] issues say which.
+    /// issues say which.
     ///
     /// The space group's operations are those the source lists, in its
     /// order, when it lists them (`_space_group_symop.operation_xyz`,
@@ -2850,8 +2690,7 @@ impl StructureProvenance {
 
     /// The biological assemblies the source states, in source order: mmCIF
     /// `_pdbx_struct_assembly`, PDB `REMARK 350` biomolecules. Assemblies
-    /// that cannot be read are left out with
-    /// [`StructureInterpretIssue::AssemblyOmitted`].
+    /// that cannot be read are left out, with an issue each.
     /// [`Assembly::to_structure`] builds one.
     pub fn assemblies(&self) -> &[Assembly] {
         &self.assemblies
@@ -2866,15 +2705,18 @@ impl StructureProvenance {
 /// change it. What the source states is the [`StructureProvenance`].
 ///
 /// Applied connection counts include only uniquely resolved local covalent and
-/// metal-coordination records. [`Self::issues`] retains source-aware unresolved and ambiguous
-/// partner diagnostics.
+/// metal-coordination records. Unresolved and ambiguous connection partners
+/// are [issues](Self::issues).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretationReport {
     pub(crate) applied_connections: usize,
     pub(crate) connectivity_candidates: usize,
     pub(crate) bonds: Vec<BondProvenance>,
     pub(crate) alternate_locations: Vec<AltLocDecision>,
-    pub(crate) issues: Vec<StructureInterpretIssue>,
+    /// What reading found, in the wording of the source, until the
+    /// structure exists and [`Self::finish`] makes them issues.
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) issues: Vec<Issue>,
 }
 
 impl StructureInterpretationReport {
@@ -2884,8 +2726,16 @@ impl StructureInterpretationReport {
             connectivity_candidates: 0,
             bonds: Vec::new(),
             alternate_locations: Vec::new(),
+            findings: Vec::new(),
             issues: Vec::new(),
         }
+    }
+
+    /// Turns the findings into issues that name the residues and atoms of
+    /// `structure`, whose atoms `provenance` traces to the source.
+    pub(crate) fn finish(&mut self, structure: &Structure, provenance: &StructureProvenance) {
+        let findings = std::mem::take(&mut self.findings);
+        self.issues = super::issues::issues(findings, structure, provenance);
     }
 
     /// Returns the number of uniquely resolved covalent and
@@ -2894,8 +2744,9 @@ impl StructureInterpretationReport {
         self.applied_connections
     }
 
-    /// The number of close atom pairs no evidence bonds, summed over molecules;
-    /// see [`StructureInterpretIssue::ConnectivityCandidatesInferred`].
+    /// The number of close atom pairs within covalent bonding distance that
+    /// no evidence bonds, such as contacts between residues, summed over
+    /// molecules. They are counted, not bonded.
     pub const fn connectivity_candidates(&self) -> usize {
         self.connectivity_candidates
     }
@@ -2912,11 +2763,12 @@ impl StructureInterpretationReport {
         &self.alternate_locations
     }
 
-    /// Returns source-aware non-fatal interpretation issues.
+    /// What the reading left out, guessed, or decided that changes the
+    /// meaning of the structure, in source order of discovery.
     ///
     /// Unresolved and ambiguous connection partners are reported here and
     /// never create molecule merges or topology bonds.
-    pub fn issues(&self) -> &[StructureInterpretIssue] {
+    pub fn issues(&self) -> &[Issue] {
         &self.issues
     }
 }

@@ -15,8 +15,8 @@ use super::atom_site::{
     read_entity_types, require_atoms, required, row_error, AtomRow,
 };
 use super::connections::{
-    AuthorConnectionSelector, ConnectionPartnerSelector, ConnectionRecord, DeclaredBond,
-    DeclaredOrder, LabelConnectionSelector, PartnerSpec,
+    AuthorConnectionSelector, ConnectionPartnerSelector, DeclaredBond, DeclaredOrder,
+    LabelConnectionSelector, PartnerSpec,
 };
 use super::connectivity::{load_templates, ConnectivityCatalog};
 use super::crystal::{asymmetric_unit_operations, block_crystal, stated_copy, CopyNames};
@@ -24,9 +24,8 @@ use super::sequences::read_polymer_entities;
 use super::structure_set::{interpret_models, no_coordinate_models};
 use super::types::{
     structure_set_error, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
-    ConnectivityOptions, StructureInterpretIssue, StructureInterpretOptions,
-    StructureInterpretation, StructureInterpretationReport, StructureSetInterpretOptions,
-    StructureSetInterpretation,
+    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
 };
 use super::{interpret_source, stated_cell, AltLocResidue, SourceContent, UnknownElementPolicy};
 
@@ -205,8 +204,8 @@ fn mmcif_source(
     poll(cancellation)?;
     let catalog = ConnectivityCatalog::from_block(block, connectivity, templates)?;
     poll(cancellation)?;
-    let (cell, space_group) = read_cell(block, crystal.crystal.as_ref(), &mut report.issues)?;
-    report.issues.append(&mut crystal_issues);
+    let (cell, space_group) = read_cell(block, crystal.crystal.as_ref())?;
+    report.findings.append(&mut crystal_issues);
     let crystal = crystal.crystal;
     Ok(SourceContent {
         name: block.name().to_owned(),
@@ -219,20 +218,19 @@ fn mmcif_source(
         cell,
         space_group,
         crystal,
-        assemblies: read_mmcif_assemblies(block, &mut report.issues)?,
-        issues: report.issues,
+        assemblies: read_mmcif_assemblies(block, &mut report.findings)?,
+        issues: report.findings,
         polymer_entities,
     })
 }
 
 /// The periodic cell of the block's coordinates: `_cell` when it is a whole
 /// unit cell under [`stated_cell`]'s rule and `crystal`, the block's, has
-/// no operation but the identity. Stated parameters that are not the cell
-/// are reported, not dropped, with the space group that made them so.
+/// no operation but the identity, with the space group that makes stated
+/// parameters no cell.
 fn read_cell(
     block: &MmcifBlock,
     crystal: Option<&Crystal>,
-    issues: &mut Vec<StructureInterpretIssue>,
 ) -> Result<(Option<PeriodicCell>, Option<String>), FormatError> {
     let Some(table) = block.category("_cell")? else {
         return Ok((None, None));
@@ -269,9 +267,9 @@ fn read_cell(
         );
     }
     // A `_cell` that states no lengths or angles omits nothing.
-    let Some(mut location) = stated else {
+    if stated.is_none() {
         return Ok((None, None));
-    };
+    }
     let mut space_groups = Vec::new();
     for tag in [
         "_symmetry.space_group_name_H-M",
@@ -292,25 +290,15 @@ fn read_cell(
     match stated_cell(parameters, &names) {
         Ok(Ok(cell)) => match asymmetric_unit_operations(crystal) {
             None => Ok((Some(cell), None)),
-            Some(operations) => {
-                issues.push(StructureInterpretIssue::CellOmitted {
-                    reason: CellOmissionReason::SymmetryOperations { operations },
-                    location,
-                });
-                Ok((None, None))
-            }
+            // The coordinates are the asymmetric unit under the listed
+            // operations, whose cell translates alone are not the crystal.
+            Some(_) => Ok((None, None)),
         },
         Ok(Err(reason)) => {
-            let mut space_group = None;
-            if let CellOmissionReason::SpaceGroup { name } = &reason {
-                space_group = Some(name.clone());
-                location = space_groups
-                    .iter()
-                    .find(|(candidate, _)| candidate == name)
-                    .expect("the omitting space group is stated")
-                    .1;
-            }
-            issues.push(StructureInterpretIssue::CellOmitted { reason, location });
+            let space_group = match reason {
+                CellOmissionReason::SpaceGroup(name) => Some(name),
+                _ => None,
+            };
             Ok((None, space_group))
         }
         Err(error) => Err(row_error(
@@ -341,22 +329,16 @@ pub(super) fn polymer_asym_order(
 fn read_struct_conn(
     block: &MmcifBlock,
     copies: &CopyNames,
-) -> Result<Vec<ConnectionRecord>, FormatError> {
+) -> Result<Vec<DeclaredBond>, FormatError> {
     let Some(table) = block.category("_struct_conn")? else {
         return Ok(Vec::new());
     };
     let table = &table;
     let mut records = Vec::new();
-    // Non-covalent rows, such as listed hydrogen bonds, counted per type in
-    // order of first appearance.
-    let mut ignored: Vec<(String, usize)> = Vec::new();
     for row in 0..table.row_count() {
         let kind = required(table, row, "_struct_conn.conn_type_id")?.to_owned();
+        // Non-covalent rows, such as listed hydrogen bonds, are no bonds.
         if !is_covalent_connection(&kind) {
-            match ignored.iter_mut().find(|(known, _)| *known == kind) {
-                Some((_, count)) => *count += 1,
-                None => ignored.push((kind, 1)),
-            }
             continue;
         }
         // Metal coordination: between residues it is recorded rather than
@@ -372,7 +354,7 @@ fn read_struct_conn(
             connection_partner(table, row, 1, copies)?,
             connection_partner(table, row, 2, copies)?,
         ];
-        records.push(ConnectionRecord::Bond(Box::new(DeclaredBond {
+        records.push(DeclaredBond {
             connection_id: optional(table, row, "_struct_conn.id").map(str::to_owned),
             connection_type: kind,
             line: table.row_line(row),
@@ -380,16 +362,8 @@ fn read_struct_conn(
             partners,
             connectivity_only: false,
             model: None,
-        })));
+        });
     }
-    records.extend(
-        ignored
-            .into_iter()
-            .map(|(connection_type, count)| ConnectionRecord::Ignored {
-                connection_type,
-                count,
-            }),
-    );
     Ok(records)
 }
 

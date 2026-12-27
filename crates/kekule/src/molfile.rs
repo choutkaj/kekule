@@ -19,8 +19,8 @@
 
 pub use crate::io::molfile::entry_points::{parse_reader, parse_str, write, write_to};
 pub use crate::io::{
-    MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretIssue,
-    MolfileInterpretOptions, MolfileInterpretation, MolfileInterpretationReport,
-    MolfileParseOptions, MolfileSource, MolfileUnsupported, MolfileUnsupportedContent,
-    MolfileVersion, MolfileWriteOptions, MolfileWriteVersion, UnrepresentableStereoReason,
+    MolfileAtomMapping, MolfileBondMapping, MolfileDocument, MolfileInterpretOptions,
+    MolfileInterpretation, MolfileInterpretationReport, MolfileParseOptions, MolfileSource,
+    MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion, MolfileWriteOptions,
+    MolfileWriteVersion, UnrepresentableStereoReason,
 };

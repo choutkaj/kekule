@@ -1,5 +1,3 @@
-use kekule::diagnostics::SourceLocation;
-use kekule::macromolecular::{CellOmissionReason, StructureInterpretIssue};
 use kekule::mmcif;
 
 const MINIMAL_MMCIF: &str = r#"
@@ -29,8 +27,9 @@ C C2 GLY A 1 1 1.0 0.0 0.0
 "#;
 
 /// The cell of an interpreted structure as its diagonal in angstroms, when the
-/// cell is orthorhombic, and the report's cell omissions.
-fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<StructureInterpretIssue>) {
+/// cell is orthorhombic, and the messages of the report's issues about the
+/// unit cell.
+fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<String>) {
     let interpreted = mmcif::parse_str(text, Default::default())
         .unwrap()
         .interpret(Default::default())
@@ -39,8 +38,8 @@ fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<StructureInterpretIss
         .report()
         .issues()
         .iter()
-        .filter(|issue| matches!(issue, StructureInterpretIssue::CellOmitted { .. }))
-        .cloned()
+        .map(|issue| issue.message().to_owned())
+        .filter(|message| message.contains("unit cell"))
         .collect();
     let cell = interpreted.structure().cell().map(|cell| {
         assert!(cell.is_orthorhombic());
@@ -64,60 +63,40 @@ fn mmcif_cell_is_the_structure_cell_only_for_a_whole_unit_cell() {
              _cell.angle_alpha 90\n_cell.angle_beta 90\n_cell.angle_gamma 90.0\n"
         )
     };
-    // Omissions locate the space group, or else the first stated parameter.
-    let omitted = |reason, line| {
-        vec![StructureInterpretIssue::CellOmitted {
-            reason,
-            location: SourceLocation::at_line(line),
-        }]
-    };
-    let space_group = |name: &str| CellOmissionReason::SpaceGroup {
-        name: name.to_owned(),
-    };
-    for (header, expected, omissions) in [
+    // A cell left out is not reported: the structure has no cell, and the
+    // provenance states the space group, other than P 1, that left it out.
+    for (header, expected, stated) in [
         // No space group declared: the coordinates are taken as a unit cell.
-        (cell("20 30 40.0(2)"), Some([20.0, 30.0, 40.0]), vec![]),
+        (cell("20 30 40.0(2)"), Some([20.0, 30.0, 40.0]), None),
         (
             cell("20 30 40") + "_symmetry.space_group_name_H-M 'P 1'\n",
             Some([20.0, 30.0, 40.0]),
-            vec![],
+            None,
         ),
         // An asymmetric unit's translates are not its crystal.
         (
             cell("20 30 40") + "_symmetry.space_group_name_H-M 'P 21 21 21'\n",
             None,
-            omitted(space_group("P 21 21 21"), 9),
+            Some("P 21 21 21"),
         ),
         (
             cell("20 30 40") + "_space_group.name_H-M_alt 'P 21 21 21'\n",
             None,
-            omitted(space_group("P 21 21 21"), 9),
+            Some("P 21 21 21"),
         ),
         // PDB's placeholder for structures without a crystal lattice.
         (
             cell("1.000 1.000 1.000") + "_symmetry.space_group_name_H-M 'P 1'\n",
             None,
-            omitted(CellOmissionReason::Placeholder, 3),
-        ),
-        (
-            cell("20 30 ?"),
             None,
-            omitted(CellOmissionReason::Incomplete, 3),
         ),
+        (cell("20 30 ?"), None, None),
         // A `_cell` stating no lengths or angles omits nothing.
-        ("_cell.entry_id demo\n".to_owned(), None, vec![]),
+        ("_cell.entry_id demo\n".to_owned(), None, None),
     ] {
         let text = MINIMAL_MMCIF.replacen("data_demo\n", &format!("data_demo\n{header}"), 1);
-        let (actual, actual_omissions) = orthorhombic_cell(&text);
-        assert_eq!(actual_omissions, omissions, "{header}");
-        // The provenance states the space group that left the cell out.
-        let stated = omissions.iter().find_map(|issue| match issue {
-            StructureInterpretIssue::CellOmitted {
-                reason: CellOmissionReason::SpaceGroup { name },
-                ..
-            } => Some(name.as_str()),
-            _ => None,
-        });
+        let (actual, omissions) = orthorhombic_cell(&text);
+        assert_eq!(omissions, Vec::<String>::new(), "{header}");
         let interpreted = mmcif::parse_str(&text, Default::default())
             .unwrap()
             .interpret(Default::default())
@@ -467,8 +446,6 @@ fn without_component_bonds(text: &str) -> String {
 
 #[test]
 fn mmcif_connectivity_matches_an_independent_reference() {
-    use kekule::macromolecular::{SourceResidueId, SourceResiduePosition, StructureInterpretIssue};
-
     // Atom, bond, and molecule counts from Biotite 1.2.0
     // (`pdbx.get_structure(include_bonds=True, altloc="occupancy")`), which
     // resolves residue bonds from `_chem_comp_bond` or its own copy of the
@@ -545,34 +522,29 @@ fn mmcif_connectivity_matches_an_independent_reference() {
 
             // The bundled templates do not cover AP5, so without the file's
             // table its bonds are inferred: as many as the dictionary has.
+            // Each message up to its onium centres, which are not compared.
             let inferred = interpreted
                 .report()
                 .issues()
                 .iter()
-                .filter_map(|issue| match issue {
-                    StructureInterpretIssue::ResidueBondsInferred {
-                        residue,
-                        component_id,
-                        bonds,
-                        ..
-                    } => Some((residue.clone(), component_id.clone(), *bonds)),
-                    _ => None,
+                .map(|issue| issue.message())
+                .filter(|message| message.contains(") has no template or bond table."))
+                .map(|message| {
+                    message
+                        .split_once(" Its onium centres")
+                        .map_or(message, |(head, _)| head)
                 })
                 .collect::<Vec<_>>();
-            let ap5 = |asym: &str| {
-                (
-                    SourceResidueId::from_parts(
-                        "1",
-                        asym,
-                        SourceResiduePosition::Author("215".to_owned()),
-                        None,
-                    ),
-                    "AP5".to_owned(),
-                    62,
+            // The copies are label chains C and D, author chains A and B.
+            let ap5 = |chain: &str| {
+                format!(
+                    "Author residue \"215\" of chain {chain:?} in model \"1\" (component \"AP5\") \
+                     has no template or bond table. Its bonds come from atom distances: 62 single \
+                     bonds."
                 )
             };
             let expected = if stripped && name == "1AKE" {
-                vec![ap5("C"), ap5("D")]
+                vec![ap5("A"), ap5("B")]
             } else {
                 Vec::new()
             };
@@ -889,6 +861,24 @@ fn tagged_glycines(shift: f64) -> String {
     text
 }
 
+/// Whether a message says a polymer linking atom has no bond to a neighbour
+/// the model lacks or places too far away.
+fn is_polymer_link_missing(message: &str) -> bool {
+    message.contains(
+        ") has no bond to its neighbour in the chain, which the model lacks or places too far \
+         away.",
+    )
+}
+
+/// Whether a message says a polymer linking atom has no bond to a neighbour
+/// the sequence lists but the model lacks.
+fn is_neighbour_unmodelled(message: &str) -> bool {
+    message.contains(
+        ") has no bond to its neighbour in the chain, which the sequence lists but the model \
+         lacks.",
+    )
+}
+
 fn polymer_link_messages(text: &str) -> Vec<String> {
     mmcif::parse_str(text, Default::default())
         .unwrap()
@@ -897,14 +887,8 @@ fn polymer_link_messages(text: &str) -> Vec<String> {
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::PolymerLinkMissing { .. }
-                    | StructureInterpretIssue::PolymerNeighbourUnmodelled { .. }
-            )
-        })
         .map(ToString::to_string)
+        .filter(|message| is_polymer_link_missing(message) || is_neighbour_unmodelled(message))
         .collect()
 }
 
@@ -936,13 +920,8 @@ fn a_pdb_residue_that_seqres_places_is_named_by_its_number() {
         .report()
         .issues()
         .iter()
-        .filter(|issue| {
-            matches!(
-                issue,
-                StructureInterpretIssue::PolymerNeighbourUnmodelled { .. }
-            )
-        })
         .map(ToString::to_string)
+        .filter(|message| is_neighbour_unmodelled(message))
         .collect::<Vec<_>>();
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(

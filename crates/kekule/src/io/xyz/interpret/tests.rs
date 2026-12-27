@@ -13,7 +13,7 @@ impl Lcg {
     }
 }
 
-type Contacts = (Vec<XyzInferredBond>, Vec<XyzInterpretIssue>);
+type Contacts = (Vec<XyzInferredBond>, Vec<XyzFinding>);
 
 /// Every atom pair measured: each atom meets the later atoms within
 /// bonding distance in atom-line order.
@@ -97,4 +97,52 @@ fn contacts_match_every_pair() {
             assert_eq!(found, expected, "seed {seed}, limit {limit}");
         }
     }
+}
+
+/// Findings number atoms from one, as their issues' messages read.
+#[test]
+fn findings_number_atoms_from_one() {
+    use crate::units::{Quantity, ANGSTROM};
+    let atom = TopologyAtomIndex::new;
+    let atoms = [atom(1), atom(4)];
+    let findings = [
+        XyzFinding::FallbackCovalentRadius {
+            atom: atom(0),
+            element: Element::from_symbol("Og").unwrap(),
+        },
+        XyzFinding::CloseContact {
+            atoms,
+            distance: Quantity::new(0.314, ANGSTROM),
+        },
+        XyzFinding::LongContactNotBonded {
+            atoms,
+            distance: Quantity::new(1.8512, ANGSTROM),
+        },
+        XyzFinding::ValenceExceeded {
+            atom: atom(2),
+            element: Element::C,
+            bonds: 6,
+            maximum: 5,
+        },
+        XyzFinding::ExtraColumnsOmitted {
+            atoms: vec![atom(2)],
+            location: SourceLocation::at_line(5),
+        },
+        XyzFinding::ExtraColumnsOmitted {
+            atoms: vec![atom(2), atom(3)],
+            location: SourceLocation::at_line(5),
+        },
+    ];
+    assert_eq!(
+        findings.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        [
+            "Atom 1 (Og) has no tabulated covalent radius. Its bonds use the fallback radius.",
+            "Atoms 2 and 5 are only 0.31 Å apart. They are not bonded.",
+            "Atoms 2 and 5 are 1.85 Å apart, near bonding distance. They are not bonded.",
+            "Atom 3 (C) has 6 single bonds, more than its largest valence of 5. Its distances \
+             do not give its connectivity.",
+            "The columns after the coordinates of atom 3 at line 5 are not read.",
+            "The columns after the coordinates of 2 atoms from line 5 are not read.",
+        ]
+    );
 }
