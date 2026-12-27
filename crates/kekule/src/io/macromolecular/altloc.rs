@@ -513,8 +513,16 @@ pub enum AltLocSelectionReason {
         id: String,
     },
     /// The residue as a whole is an alternative that was not kept: none of
-    /// it is read. An issue of the report says why.
-    ResidueOmitted,
+    /// it is read, because kept atoms of another alternate location lie at
+    /// its place. An issue of the report says so too.
+    ResidueOmitted {
+        /// The residue of the kept atoms at its place.
+        kept: SourceResidueId,
+        /// That residue's component.
+        kept_component_id: String,
+        /// The alternate-location label of the kept atoms.
+        kept_label: String,
+    },
 }
 
 /// Why a residue all of whose atoms carry one alternate-location label was
@@ -537,6 +545,7 @@ pub(crate) enum ResidueAlternativeReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AltLocDecision {
     pub(crate) residue: SourceResidueId,
+    pub(crate) component_id: String,
     pub(crate) available_labels: Vec<String>,
     pub(crate) selected_labels: Vec<String>,
     pub(crate) reason: AltLocSelectionReason,
@@ -549,6 +558,13 @@ impl AltLocDecision {
     /// The residue.
     pub fn residue(&self) -> &SourceResidueId {
         &self.residue
+    }
+
+    /// The residue's component: that of its selected rows, or of its rows
+    /// for a residue left out as a whole. A residue with alternative
+    /// components names the selected one.
+    pub fn component_id(&self) -> &str {
+        &self.component_id
     }
 
     /// Every label the residue has, in lexical order.

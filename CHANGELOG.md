@@ -937,6 +937,12 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureEditorTopologyMut`) lets publication infer a class again.
 - **Breaking:** `TopologyBuilder::set_atom_order` is removed with no
   replacement; format interpretation still keeps file atom-row order.
+- **Breaking:** `AltLocSelectionReason::ResidueOmitted` names the residue
+  kept at the omitted residue's place, as `ResidueOmitted { kept,
+  kept_component_id, kept_label }`, and `AltLocDecision::component_id` gives
+  the component of every decision's residue (the selected one where a
+  residue has alternative components), so a host locates an omitted
+  alternative without reading the file again with the residues kept.
 - **Breaking:** the molecular graph storage is private.
   `molecule::{Graph, DraftGraph, SlotLiveness, Dense, Sparse}` are no longer
   public, `Molecule` and `MoleculeEditor` lose their `Deref` to them, and

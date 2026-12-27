@@ -437,11 +437,21 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
                 alternative: residue.labels.first().cloned().unwrap_or_default(),
                 reason: reason.clone(),
             });
+            let ResidueAlternativeReason::PlaceTaken {
+                residue: kept,
+                component_id: kept_component_id,
+                alternative: kept_label,
+            } = reason.clone();
             report.alternate_locations.push(AltLocDecision {
                 residue: residue.id.clone(),
+                component_id: residue.rows[0].comp_id.clone(),
                 available_labels: residue.labels.iter().cloned().collect(),
                 selected_labels: Vec::new(),
-                reason: AltLocSelectionReason::ResidueOmitted,
+                reason: AltLocSelectionReason::ResidueOmitted {
+                    kept,
+                    kept_component_id,
+                    kept_label,
+                },
                 missing_atoms: Vec::new(),
                 selected_source_lines: Vec::new(),
                 omitted_source_lines: residue.rows.iter().map(|row| row.line).collect(),
@@ -511,8 +521,16 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
             } else {
                 AltLocSelectionReason::HighestOccupancy
             };
+            let component_id = retained
+                .iter()
+                .find(|row| row.alt_id.is_some())
+                .or(retained.first())
+                .unwrap_or(&residue.rows[0])
+                .comp_id
+                .clone();
             report.alternate_locations.push(AltLocDecision {
                 residue: residue.id.clone(),
+                component_id,
                 available_labels: residue.labels.iter().cloned().collect(),
                 selected_labels: labels.into_iter().collect(),
                 reason,

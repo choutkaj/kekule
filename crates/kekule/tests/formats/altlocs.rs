@@ -366,8 +366,16 @@ fn mmcif_altloc_microheterogeneity_selects_one_component() {
         .iter()
         .flat_map(|instance| instance.atoms())
         .all(|atom| atom.component_id() == "ALA"));
+    // The decision names the selected component.
+    let component = |result: &StructureInterpretation| {
+        result.report().alternate_locations()[0]
+            .component_id()
+            .to_owned()
+    };
+    assert_eq!(component(&result), "ALA");
     let gly = selected(&source, AltLocPolicy::SelectLabel("A".into())).unwrap();
     assert_eq!(gly.structure().atom_count(), 1);
+    assert_eq!(component(&gly), "GLY");
 }
 
 #[test]

@@ -1027,7 +1027,9 @@ alternative takes the one that lacks the fewest heavy atoms, never atoms of
 another, and the report names what it lacks. A ligand, ion or water whose atoms
 all carry one label is an alternative as a whole: it is left out and reported
 where kept atoms of another label lie at its place, unless the selection keeps
-such residues. An atom of element `X`, which the
+such residues. Its decision states, as typed fields rather than message text,
+its component and the residue, component, and label kept at its place, so a
+host needs no second reading to locate it. An atom of element `X`, which the
 wwPDB gives atoms nobody identified, fails; `UnknownElementPolicy::Omit`
 leaves it out and reports it.
 

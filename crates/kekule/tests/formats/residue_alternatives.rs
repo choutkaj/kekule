@@ -36,11 +36,39 @@ fn components(result: &StructureInterpretation) -> Vec<String> {
 }
 
 /// Each residue left out as another's alternative: its component and label,
-/// then the component and label kept at its place, as its issue names them:
+/// then the component and label kept at its place, as its decision states
+/// them. Its issue names the same, as
 /// `<residue> (component "SO4") has only alternate location "B" and is not
 /// read. Alternate location "A" of <residue> (component "BZB") is kept at its
 /// place.`
 fn left_out(result: &StructureInterpretation) -> Vec<[String; 4]> {
+    let decided = result
+        .report()
+        .alternate_locations()
+        .iter()
+        .filter_map(|decision| match decision.reason() {
+            AltLocSelectionReason::ResidueOmitted {
+                kept_component_id,
+                kept_label,
+                ..
+            } => {
+                assert_eq!(decision.available_labels().len(), 1);
+                Some([
+                    decision.component_id().to_owned(),
+                    decision.available_labels()[0].clone(),
+                    kept_component_id.clone(),
+                    kept_label.clone(),
+                ])
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(decided, left_out_issues(result));
+    decided
+}
+
+/// [`left_out`] as the issues' messages name it.
+fn left_out_issues(result: &StructureInterpretation) -> Vec<[String; 4]> {
     let quoted = |text: &str, after: &str| -> String {
         let (_, rest) = text.split_once(after).unwrap();
         rest.split_once('"').unwrap().0.to_owned()
@@ -78,8 +106,21 @@ fn a_sulfate_at_the_place_of_a_more_occupied_inhibitor_is_left_out() {
     let decisions = result.report().alternate_locations();
     let sulfate = decisions
         .iter()
-        .find(|decision| decision.reason() == &AltLocSelectionReason::ResidueOmitted)
+        .find(|decision| decision.component_id() == "SO4")
         .unwrap();
+    let inhibitor = decisions
+        .iter()
+        .find(|decision| decision.component_id() == "BZB")
+        .unwrap();
+    assert_eq!(
+        sulfate.reason(),
+        &AltLocSelectionReason::ResidueOmitted {
+            kept: inhibitor.residue().clone(),
+            kept_component_id: "BZB".to_owned(),
+            kept_label: "A".to_owned(),
+        }
+    );
+    assert_eq!(inhibitor.selected_labels(), ["A"]);
     assert_eq!(sulfate.available_labels(), ["B"]);
     assert!(sulfate.selected_labels().is_empty());
     assert_eq!(sulfate.omitted_source_lines().len(), 5);
