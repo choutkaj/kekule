@@ -30,7 +30,10 @@
 //!   ([`Element::is_metal`]), which coordinates closer than van der Waals
 //!   radii allow, the least distance is
 //!   [`ValidationOptions::metal_clash_fraction`] of the sum of their covalent
-//!   radii ([`Element::covalent_radius`]).
+//!   radii ([`Element::covalent_radius`]). With
+//!   [`ValidationOptions::hydrogen_bond_allowance`] set, a hydrogen-bond
+//!   donor and acceptor may come that much closer, as in MolProbity's Probe
+//!   (Word et al., *J. Mol. Biol.* 285, 1711 (1999)).
 //! - **Angle**: two bonds at an atom more than
 //!   [`ValidationOptions::angle_tolerance`] from the nearest ideal angle of
 //!   the atom's shape ([`atom_domains`]). Coordination bonds (zero-order and

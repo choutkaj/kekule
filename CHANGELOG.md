@@ -689,6 +689,13 @@ the main branch migrates by the table under "From the SampleSet API".
   to be complete, such as the output of a preparation: it reports a chain
   end left open at a break. Implicit hydrogens still count toward a
   valence. It is off by default.
+  `ValidationOptions::with_hydrogen_bond_allowance` lets a hydrogen-bond
+  donor (a hydrogen on nitrogen, oxygen, or sulfur, or that atom) and an
+  acceptor (an oxygen, or a nitrogen without hydrogens, with a lone pair
+  that takes a site of its shape) come that much closer before they clash,
+  as MolProbity's Probe allows 0.6 Å (Word et al. 1999), so a water's
+  1.55 Å hydrogen bond to a carboxylate is not a clash. It is off by
+  default; `ValidationOption::HydrogenBondAllowance` names an invalid one.
 - `structure::placement::atom_domains` perceives a topology atom's
   `AtomDomains` without a draft, reading only the atom and its neighbors;
   `AtomDomains::domain_count` gives the domain count.

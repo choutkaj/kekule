@@ -489,3 +489,223 @@ fn options_and_selections_are_checked() {
         "The atom selection has a different topology layout."
     );
 }
+
+/// Water, its hydrogen at 1.55 Å from an acetate oxygen, as a hydrogen bond
+/// of a water to a carboxylate in a neutron structure: water's oxygen at
+/// the origin, the bonding hydrogen on +x, acetate's carboxyl in the xy
+/// plane.
+fn water_on_acetate(water: &str, at: f64) -> Structure {
+    let bond = 1.25;
+    let (cos, sin) = (0.5, 3.0_f64.sqrt() / 2.0);
+    let oxygen = [at, 0.0, 0.0];
+    let carbon = [at + bond * cos, bond * sin, 0.0];
+    let mut points = match water {
+        "[H]O[H]" => {
+            let angle = 104.5_f64.to_radians();
+            vec![
+                [0.96 * angle.cos(), 0.96 * angle.sin(), 0.0],
+                [0.0, 0.0, 0.0],
+                [0.96, 0.0, 0.0],
+            ]
+        }
+        // Methane's hydrogens, the first on +x.
+        "[H]C([H])([H])[H]" => {
+            let (axial, radial) = (1.09 / 3.0, 1.09 * 8.0_f64.sqrt() / 3.0);
+            let tilt = 120.0_f64.to_radians();
+            let mut points = vec![[1.09, 0.0, 0.0], [0.0, 0.0, 0.0]];
+            points.extend((0..3).map(|k| {
+                let turn = tilt * f64::from(k);
+                [-axial, radial * turn.cos(), radial * turn.sin()]
+            }));
+            points
+        }
+        // Formaldehyde, its oxygen at the origin.
+        "O=C" => vec![[0.0, 0.0, 0.0], [-1.22, 0.0, 0.0]],
+        // A water whose hydrogens are implicit.
+        _ => vec![[0.0, 0.0, 0.0]],
+    };
+    points.extend([
+        [carbon[0] + 1.52, carbon[1], 0.0],
+        carbon,
+        [carbon[0] - bond * cos, carbon[1] + bond * sin, 0.0],
+        oxygen,
+    ]);
+    structure(&format!("{water}.CC(=O)[O-]"), &points)
+}
+
+fn with_allowance(angstroms: f64) -> ValidationOptions {
+    ValidationOptions::default()
+        .with_hydrogen_bond_allowance(Some(Quantity::new(angstroms, ANGSTROM)))
+        .unwrap()
+}
+
+fn clashes(structure: &Structure, options: &ValidationOptions) -> Vec<(Vec<usize>, f64, f64)> {
+    validate(structure.as_structure_view(), None, options)
+        .unwrap()
+        .issues()
+        .iter()
+        .map(|issue| match issue {
+            ValidationIssue::Clash {
+                atoms,
+                distance,
+                minimum,
+            } => (indices(atoms), angstrom(distance), angstrom(minimum)),
+            other => panic!("only clashes: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_hydrogen_bond_clashes_only_without_an_allowance() {
+    // Water's hydrogen 1.55 Å from a carboxylate oxygen: closer than 60 % of
+    // the sum of their radii, 1.10 Å and 1.52 Å.
+    let water = water_on_acetate("[H]O[H]", 2.51);
+    let found = clashes(&water, &ValidationOptions::default());
+    let [(atoms, distance, minimum)] = found.as_slice() else {
+        panic!("one clash: {found:?}");
+    };
+    assert_eq!(atoms, &[2, 6]);
+    assert!((distance - 1.55).abs() < 1e-9, "{distance}");
+    assert!((minimum - 0.6 * 2.62).abs() < 1e-9, "{minimum}");
+    // Probe's 0.6 Å lets it pass; a smaller allowance does not.
+    assert_eq!(clashes(&water, &with_allowance(0.6)), []);
+    let found = clashes(&water, &with_allowance(0.01));
+    let [(atoms, _, minimum)] = found.as_slice() else {
+        panic!("one clash: {found:?}");
+    };
+    assert_eq!(atoms, &[2, 6]);
+    assert!((minimum - (0.6 * 2.62 - 0.01)).abs() < 1e-9, "{minimum}");
+    // The allowance is no licence to overlap: 0.9 Å is still a clash, held
+    // to the reduced least distance.
+    let squeezed = water_on_acetate("[H]O[H]", 1.86);
+    let found = clashes(&squeezed, &with_allowance(0.6));
+    assert_eq!(
+        found
+            .iter()
+            .map(|clash| clash.0.clone())
+            .collect::<Vec<_>>(),
+        [vec![2, 6]],
+        "{found:?}"
+    );
+    assert!((found[0].2 - (0.6 * 2.62 - 0.6)).abs() < 1e-9);
+
+    // A methane's hydrogen at the same distance donates nothing.
+    let methane = water_on_acetate("[H]C([H])([H])[H]", 2.64);
+    let found = clashes(&methane, &with_allowance(0.6));
+    let [(atoms, distance, minimum)] = found.as_slice() else {
+        panic!("one clash: {found:?}");
+    };
+    assert_eq!(atoms, &[0, 8]);
+    assert!((distance - 1.55).abs() < 1e-9, "{distance}");
+    assert!((minimum - 0.6 * 2.62).abs() < 1e-9, "{minimum}");
+}
+
+#[test]
+fn heavy_atom_donors_take_the_allowance_and_acceptor_pairs_do_not() {
+    // A water whose hydrogens are implicit, 1.70 Å from the carboxylate
+    // oxygen: within 60 % of twice oxygen's 1.52 Å.
+    let water = water_on_acetate("O", 1.70);
+    let found = clashes(&water, &ValidationOptions::default());
+    assert_eq!(
+        found
+            .iter()
+            .map(|clash| clash.0.clone())
+            .collect::<Vec<_>>(),
+        [vec![0, 4]]
+    );
+    assert_eq!(clashes(&water, &with_allowance(0.6)), []);
+    // Formaldehyde's oxygen accepts but does not donate.
+    let carbonyl = water_on_acetate("O=C", 1.70);
+    let found = clashes(&carbonyl, &with_allowance(0.6));
+    assert_eq!(
+        found
+            .iter()
+            .map(|clash| clash.0.clone())
+            .collect::<Vec<_>>(),
+        [vec![0, 5]],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
+    // 1ZNF carries every hydrogen. At 90 % of the van der Waals radii 127
+    // pairs clash, its hydrogen bonds among them. The allowance spares 31,
+    // each a polar hydrogen, nitrogen, or oxygen against a nitrogen or
+    // oxygen, and keeps the other 96.
+    let zinc_finger = fixture("pdb/1ZNF-model1.pdb");
+    let strict = ValidationOptions::default()
+        .with_clash_fraction(0.9)
+        .unwrap();
+    let pairs = |options: &ValidationOptions| {
+        validate(zinc_finger.as_structure_view(), None, options)
+            .unwrap()
+            .issues_of(ValidationIssueKind::Clash)
+            .iter()
+            .map(|issue| indices(issue.atoms()))
+            .collect::<Vec<_>>()
+    };
+    let all = pairs(&strict);
+    let kept = pairs(
+        &strict
+            .clone()
+            .with_hydrogen_bond_allowance(Some(Quantity::new(0.6, ANGSTROM)))
+            .unwrap(),
+    );
+    assert!(kept.iter().all(|pair| all.contains(pair)));
+    let spared = all
+        .iter()
+        .filter(|pair| !kept.contains(pair))
+        .collect::<Vec<_>>();
+    assert_eq!((all.len(), spared.len()), (127, 31));
+    let topology = zinc_finger.topology();
+    let element = |atom: usize| {
+        topology
+            .atom_at(TopologyAtomIndex::new(atom as u32))
+            .unwrap()
+            .element()
+    };
+    let polar = |atom: usize| {
+        let atom = topology
+            .atom_at(TopologyAtomIndex::new(atom as u32))
+            .unwrap();
+        match atom.element() {
+            Element::H => atom
+                .neighbors()
+                .any(|neighbor| matches!(neighbor.element(), Element::N | Element::O | Element::S)),
+            other => matches!(other, Element::N | Element::O | Element::S),
+        }
+    };
+    for pair in &spared {
+        let [a, b] = [pair[0], pair[1]];
+        let accepts = |atom: usize| matches!(element(atom), Element::N | Element::O);
+        assert!(
+            (polar(a) && accepts(b)) || (polar(b) && accepts(a)),
+            "{pair:?}"
+        );
+    }
+}
+
+#[test]
+fn the_hydrogen_bond_allowance_is_checked() {
+    assert_eq!(
+        ValidationOptions::default()
+            .with_hydrogen_bond_allowance(Some(Quantity::new(-0.1, ANGSTROM)))
+            .unwrap_err(),
+        ValidationError::InvalidOption(ValidationOption::HydrogenBondAllowance)
+    );
+    assert_eq!(
+        ValidationOptions::default()
+            .with_hydrogen_bond_allowance(Some(Quantity::new(0.6, DEGREE)))
+            .unwrap_err()
+            .to_string(),
+        "The hydrogen-bond allowance is not a length of zero or more."
+    );
+    assert!(ValidationOptions::default()
+        .with_hydrogen_bond_allowance(Some(Quantity::new(f64::INFINITY, ANGSTROM)))
+        .is_err());
+    let options = with_allowance(0.6)
+        .with_hydrogen_bond_allowance(None)
+        .unwrap();
+    assert_eq!(options, ValidationOptions::default());
+}

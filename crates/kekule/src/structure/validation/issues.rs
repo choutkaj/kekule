@@ -61,13 +61,16 @@ pub enum ValidationIssue {
         ideal: Quantity<f64>,
     },
     /// Two atoms, neither bonded nor bonded to a common atom, lie closer
-    /// than the least distance their radii allow.
+    /// than the least distance their radii allow, less
+    /// [`ValidationOptions::hydrogen_bond_allowance`](super::ValidationOptions::hydrogen_bond_allowance)
+    /// for a hydrogen-bond donor and acceptor.
     Clash {
         /// The atoms, the lower index first.
         atoms: [TopologyAtomIndex; 2],
         /// Their distance.
         distance: Quantity<f64>,
-        /// The least distance their radii allow.
+        /// The least distance their radii allow, less any hydrogen-bond
+        /// allowance.
         minimum: Quantity<f64>,
     },
     /// The angle between two bonds at an atom differs from the nearest ideal

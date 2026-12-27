@@ -213,6 +213,13 @@ impl Scope<'_> {
         })
     }
 
+    /// Whether a hydrogen bond may join atoms `a` and `b`: one donates and
+    /// the other accepts.
+    fn hydrogen_bondable(&self, a: usize, b: usize) -> bool {
+        let (a, b) = (self.atom(a), self.atom(b));
+        (donates(a) && accepts(b)) || (donates(b) && accepts(a))
+    }
+
     /// Valences and charges outside the builder's table; a polymer's atoms
     /// count only above every valence, unless the options report its open
     /// valences.
@@ -323,6 +330,18 @@ impl Scope<'_> {
                 if distance >= least || self.related(target, other) {
                     return;
                 }
+                // A donor and an acceptor may overlap further: their roles
+                // are read only for pairs that would clash.
+                let least = match self.options.hydrogen_bond_allowance_nanometers() {
+                    Some(allowance) if self.hydrogen_bondable(target, other) => {
+                        let least = (least - allowance).max(0.0);
+                        if distance >= least {
+                            return;
+                        }
+                        least
+                    }
+                    _ => least,
+                };
                 let (low, high) = (target.min(other), target.max(other));
                 issues.push(ValidationIssue::Clash {
                     atoms: [index(low), index(high)],
@@ -426,6 +445,45 @@ impl Scope<'_> {
                 }
             }
         }
+    }
+}
+
+/// Whether `element` donates hydrogen bonds through its hydrogens:
+/// nitrogen, oxygen, or sulfur.
+fn donor_element(element: Element) -> bool {
+    matches!(element, Element::N | Element::O | Element::S)
+}
+
+/// Whether `atom` carries a hydrogen: a hydrogen atom bonded to it, or an
+/// implicit one.
+fn bears_hydrogen(atom: AtomView<'_>) -> bool {
+    atom.neighbors()
+        .any(|neighbor| neighbor.element() == Element::H)
+        || implicit_hydrogen_count(atom) > 0
+}
+
+/// Whether `atom` is a hydrogen-bond donor: a hydrogen bonded to nitrogen,
+/// oxygen, or sulfur, or such an atom bearing a hydrogen.
+fn donates(atom: AtomView<'_>) -> bool {
+    let element = atom.element();
+    if element == Element::H {
+        atom.neighbors()
+            .any(|neighbor| donor_element(neighbor.element()))
+    } else {
+        donor_element(element) && bears_hydrogen(atom)
+    }
+}
+
+/// Whether `atom` is a hydrogen-bond acceptor: an oxygen, or a nitrogen
+/// without hydrogens, of no positive charge with a lone pair that takes a
+/// site of its shape. A conjugated nitrogen's lone pair, as an amide's,
+/// takes none.
+fn accepts(atom: AtomView<'_>) -> bool {
+    let lone_pair = || atom.formal_charge() <= 0 && atom_domains(atom).lone_pairs() > 0;
+    match atom.element() {
+        Element::O => lone_pair(),
+        Element::N => !bears_hydrogen(atom) && lone_pair(),
+        _ => false,
     }
 }
 
