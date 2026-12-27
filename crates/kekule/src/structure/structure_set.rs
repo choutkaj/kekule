@@ -170,7 +170,9 @@ impl StructureSet {
         &mut self.properties
     }
 
-    /// Number of geometries.
+    /// Number of geometries, in memory or in the file a set reads them from.
+    /// [`Self::get`] and [`Self::iter`] lend only geometries in memory; code
+    /// that accepts any set reads them through [`StructureSetRead`].
     pub fn len(&self) -> usize {
         self.storage.geometry_count()
     }
@@ -506,6 +508,9 @@ impl StructureSet {
 
     /// One topology-bound geometry by stable index, or `None` when there is
     /// none at `index` or the set reads its geometries from a file.
+    ///
+    /// Code that accepts any set, in memory or over a file, reads through
+    /// [`StructureSetRead`] ([`StructureSetRead::read`]) instead.
     pub fn get(&self, index: usize) -> Option<GeometryView<'_>> {
         self.memory()
             .ok()?
@@ -527,6 +532,9 @@ impl StructureSet {
 
     /// Topology-bound geometries in set order: every geometry of a set in
     /// memory, and none of a set that reads its geometries from a file.
+    ///
+    /// Code that accepts any set, in memory or over a file, reads through
+    /// [`StructureSetRead`] ([`StructureSetRead::read`]) instead.
     pub fn iter(&self) -> GeometryIter<'_> {
         GeometryIter::new(self)
     }

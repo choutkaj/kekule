@@ -190,6 +190,99 @@ fn a_set_over_a_file_lends_no_geometry_and_edits_none_in_place() {
     assert_eq!(set.into_geometries().unwrap_err(), missing);
 }
 
+/// Every analysis of a set over a file reads its geometries and agrees with
+/// the set loaded into memory, and every in-place operation refuses it: none
+/// answers as if the set were empty.
+#[test]
+fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
+    // The water fixture is bent, so every fit is defined.
+    let [(path, topology), ..] = fixtures();
+    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .unwrap();
+    let loaded = StructureSet::from_reader(&set, 0..set.len()).unwrap();
+    assert!(set.len() >= 2 && !set.is_in_memory());
+    let all = AtomSelection::all(Arc::clone(&topology));
+    let debug = |value: &dyn std::fmt::Debug| format!("{value:?}");
+    assert_eq!(
+        debug(&set.rmsf(&all, None).unwrap()),
+        debug(&loaded.rmsf(&all, None).unwrap())
+    );
+    let [first, second, ..] = topology.atom_ids() else {
+        panic!("the fixture has atoms");
+    };
+    let cutoff = Quantity::new(0.5, NANOMETER);
+    let contacts = |set: &StructureSet| {
+        debug(
+            &set.contact_occupancy([(*first, *second)], cutoff, None)
+                .unwrap(),
+        )
+    };
+    assert_eq!(contacts(&set), contacts(&loaded));
+    let groups = |set: &StructureSet| {
+        let mut head = AtomSelection::empty(Arc::clone(&topology));
+        head.insert(*first).unwrap();
+        let groups = [head.complement(), head];
+        debug(
+            &set.group_contact_occupancy(groups, [(0, 1)], cutoff, None)
+                .unwrap(),
+        )
+    };
+    assert_eq!(groups(&set), groups(&loaded));
+    let rmsd = |set: &StructureSet| set.rmsd(0, &all, Default::default()).unwrap();
+    assert_eq!(rmsd(&set), rmsd(&loaded));
+    assert_eq!(rmsd(&set).value().len(), set.len());
+    let aligned = |set: &StructureSet| set.aligned_rmsd(0, &all, &all, Default::default()).unwrap();
+    assert_eq!(aligned(&set), aligned(&loaded));
+    let distances = set
+        .pairwise_fitted_rmsd(&all, None, Default::default())
+        .unwrap();
+    assert_eq!(
+        debug(&distances),
+        debug(
+            &loaded
+                .pairwise_fitted_rmsd(&all, None, Default::default())
+                .unwrap()
+        )
+    );
+    let radius = |set: &StructureSet| {
+        let radius = Quantity::new(0.01, NANOMETER);
+        debug(
+            &set.cluster_by_radius(radius, &all, None, Default::default())
+                .unwrap(),
+        )
+    };
+    assert_eq!(radius(&set), radius(&loaded));
+    let hierarchical = |set: &StructureSet| {
+        let cut = kekule::clustering::Cut::Count(2);
+        let linkage = kekule::clustering::Linkage::Average;
+        debug(
+            &set.cluster_hierarchical(&distances, None, linkage, cut)
+                .unwrap(),
+        )
+    };
+    assert_eq!(hierarchical(&set), hierarchical(&loaded));
+    let medoids = |set: &StructureSet| debug(&set.cluster_k_medoids(&distances, None, 2).unwrap());
+    assert_eq!(medoids(&set), medoids(&loaded));
+    assert_eq!(set.columns().len(), loaded.columns().len());
+    assert_eq!(
+        set.column_values(&ColumnRef::Time).ok(),
+        loaded.column_values(&ColumnRef::Time).ok()
+    );
+
+    let missing = StructureSetError::Missing(SetRequirement::InMemory);
+    assert_eq!(set.select([0]).unwrap_err(), missing);
+    assert_eq!(set.subset(&all).unwrap_err(), missing);
+    assert_eq!(
+        set.superpose(0, &all, Default::default()).unwrap_err(),
+        kekule::alignment::AlignmentError::Missing(SetRequirement::InMemory)
+    );
+    assert_eq!(
+        kekule::traj::periodic::make_molecules_whole(&mut set).unwrap_err(),
+        kekule::traj::periodic::PeriodicError::Publication(missing)
+    );
+}
+
 #[test]
 fn writers_refuse_a_set_over_a_file_before_writing() {
     let [(path, topology), ..] = fixtures();
