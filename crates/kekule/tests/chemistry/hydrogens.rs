@@ -369,3 +369,73 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
         );
     }
 }
+
+/// Reads `input` without perceiving it.
+fn unperceived(input: &str) -> Molecule {
+    smiles::parse_str(input, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap()
+        .into_molecule()
+        .unwrap()
+}
+
+#[test]
+fn remove_and_add_hydrogens_round_trip_graph_methane() {
+    let mut molecule = unperceived("[H]C([H])([H])[H]");
+    molecule.perceive().unwrap();
+    let carbon = carbon(&molecule);
+
+    let removed = molecule.remove_hydrogens().expect("collapse graph methane");
+    assert_eq!(removed.removed().len(), 4);
+    let carbon = removed
+        .correspondence()
+        .atom(carbon)
+        .expect("carbon survives");
+    assert_eq!(carbon, AtomId::new(0));
+    assert_eq!(
+        molecule.atom(carbon).expect("carbon").hydrogens(),
+        ImplicitHydrogens::Inferred
+    );
+
+    molecule.perceive().expect("collapsed methane perceives");
+    let added = molecule
+        .add_hydrogens(Default::default())
+        .expect("methane materializes");
+    assert_eq!(added.added().len(), 4);
+    assert_eq!(added.hydrogens_of(carbon).len(), 4);
+    assert_eq!(added.hydrogens_of(AtomId::new(1)).len(), 0);
+    assert_eq!(molecule.atom_count(), 5);
+    assert_eq!(molecule.bond_count(), 4);
+    assert_eq!(
+        molecule.atom(carbon).expect("carbon").hydrogens(),
+        ImplicitHydrogens::Inferred
+    );
+}
+
+#[test]
+fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
+    let mut fixed = unperceived("[H][CH2]C");
+    assert!(fixed.perception().valence().is_none());
+    let report = fixed.remove_hydrogens().unwrap();
+    assert_eq!(report.removed().len(), 1);
+    let parent = report
+        .correspondence()
+        .atom(report.removed()[0].parent())
+        .unwrap();
+    assert_eq!(
+        fixed.atom(parent).unwrap().hydrogens(),
+        ImplicitHydrogens::Fixed(3)
+    );
+    let mut unknown = unperceived("[H]C");
+    let before = unknown.clone();
+    assert_eq!(
+        unknown.remove_hydrogens(),
+        Err(HydrogenTransformError::MissingValencePerception)
+    );
+    assert_eq!(unknown, before);
+    let mut unchanged = unperceived("[H][H]");
+    let before = unchanged.clone();
+    assert!(unchanged.remove_hydrogens().unwrap().removed().is_empty());
+    assert_eq!(unchanged, before);
+}

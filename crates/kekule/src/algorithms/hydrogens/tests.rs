@@ -302,39 +302,6 @@ fn add_and_remove_hydrogens_round_trip_methane_semantics() {
 }
 
 #[test]
-fn remove_and_add_hydrogens_round_trip_graph_methane() {
-    let mut molecule = perceived_smiles("[H]C([H])([H])[H]");
-    let carbon = molecule
-        .atoms()
-        .find_map(|(id, atom)| (atom.element.symbol() == "C").then_some(id))
-        .expect("carbon");
-
-    let removed = molecule.remove_hydrogens().expect("collapse graph methane");
-    assert_eq!(removed.removed.len(), 4);
-    let carbon = removed
-        .correspondence
-        .atom(carbon)
-        .expect("carbon survives");
-    assert_eq!(carbon, AtomId::new(0));
-    assert_eq!(
-        molecule.atom(carbon).expect("carbon").hydrogens,
-        ImplicitHydrogens::Inferred
-    );
-
-    perceive(&mut molecule).expect("collapsed methane perceives");
-    let added = molecule
-        .add_hydrogens(Default::default())
-        .expect("methane materializes");
-    assert_eq!(added.added.len(), 4);
-    assert_eq!(molecule.atom_count(), 5);
-    assert_eq!(molecule.bond_count(), 4);
-    assert_eq!(
-        molecule.atom(carbon).expect("carbon").hydrogens,
-        ImplicitHydrogens::Inferred
-    );
-}
-
-#[test]
 fn remove_hydrogens_preserves_aromatic_bracket_hydrogen_counts() {
     let mut molecule = perceived_smiles("c1cc[nH]c1");
     let nitrogen = molecule
@@ -613,7 +580,7 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
     assert_eq!(report.adjustments[0].implicit_hydrogens, 1);
     assert_eq!(report.adjustments[0].hydrogens, ImplicitHydrogens::Inferred);
     // Atoms after the removed hydrogen are renumbered densely.
-    let ids = &report.correspondence;
+    let ids = report.correspondence();
     assert_eq!(ids.atom(hydrogen), None);
     assert_eq!(ids.atom(fluorine), Some(hydrogen));
     match &molecule
@@ -704,7 +671,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
             vec![(reference, RetainedHydrogenReason::UnsupportedStereoRole)],
             "sibling_is_explicit: {sibling_is_explicit}"
         );
-        let ids = &report.correspondence;
+        let ids = report.correspondence();
         let StereoElementKind::DoubleBond(stereo) = &molecule
             .stereo_element(ids.stereo_element(id).unwrap())
             .unwrap()
@@ -735,31 +702,4 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
             2
         );
     }
-}
-
-#[test]
-fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
-    let mut fixed = crate::test_fixtures::read_smiles("[H][CH2]C").unwrap();
-    assert!(fixed.perception().valence().is_none());
-    let report = fixed.remove_hydrogens().unwrap();
-    assert_eq!(report.removed.len(), 1);
-    let parent = report
-        .correspondence
-        .atom(report.removed[0].parent)
-        .unwrap();
-    assert_eq!(
-        fixed.atom(parent).unwrap().hydrogens,
-        ImplicitHydrogens::Fixed(3)
-    );
-    let mut unknown = crate::test_fixtures::read_smiles("[H]C").unwrap();
-    let before = unknown.clone();
-    assert_eq!(
-        unknown.remove_hydrogens(),
-        Err(HydrogenTransformError::MissingValencePerception)
-    );
-    assert_eq!(unknown, before);
-    let mut unchanged = crate::test_fixtures::read_smiles("[H][H]").unwrap();
-    let before = unchanged.clone();
-    assert!(unchanged.remove_hydrogens().unwrap().removed.is_empty());
-    assert_eq!(unchanged, before);
 }

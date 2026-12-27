@@ -157,28 +157,25 @@ fn completed_hydrogens_agree_with_valence_and_collapse_back() {
         let total = expected.values().sum::<usize>();
 
         let removed = editor.remove_hydrogens(heavy.clone()).unwrap();
-        assert_eq!(removed.removed_count(), total, "{name}");
-        assert!(removed
-            .atoms()
-            .iter()
-            .all(|atom| atom.retained().is_empty()));
+        assert_eq!(removed.removed().len(), total, "{name}");
+        assert!(removed.retained().is_empty());
         let stripped = signature(&editor.clone().finish().unwrap());
 
         let placed = editor
             .add_hydrogens(heavy.clone(), AddHydrogensOptions::default())
             .unwrap();
-        assert_eq!(placed.added_count(), total, "{name}");
-        for entry in placed.atoms() {
-            let atom = entry.atom();
-            assert_eq!(entry.hydrogens().len(), expected[&atom], "{name}");
+        assert_eq!(placed.added().len(), total, "{name}");
+        for (&atom, &count) in &expected {
+            let hydrogens = placed.hydrogens_of(atom).collect::<Vec<_>>();
+            assert_eq!(hydrogens.len(), count, "{name}");
             let shape = editor.atom_domains(atom).unwrap().shape().unwrap();
-            for &hydrogen in entry.hydrogens() {
+            for &hydrogen in &hydrogens {
                 let length = ideal(element_of(&editor, atom), element("H"), BondOrder::Single);
                 assert!((distance(&editor, atom, hydrogen) - length).abs() < 1e-9);
                 // Every angle at the atom involving a new hydrogen is near an
                 // ideal angle of its shape; between two new hydrogens or
                 // around a single neighbor it is exact.
-                let exact = neighbors(&editor, atom).len() - entry.hydrogens().len() <= 1;
+                let exact = neighbors(&editor, atom).len() - hydrogens.len() <= 1;
                 for other in neighbors(&editor, atom) {
                     if other == hydrogen {
                         continue;
@@ -196,9 +193,9 @@ fn completed_hydrogens_agree_with_valence_and_collapse_back() {
         }
         // No new hydrogen clashes with an atom beyond its parent.
         let new = placed
-            .atoms()
+            .added()
             .iter()
-            .flat_map(|entry| entry.hydrogens().iter().map(|h| (*h, entry.atom())))
+            .map(|added| (added.hydrogen(), added.parent()))
             .collect::<Vec<_>>();
         for (hydrogen, parent) in &new {
             for (other, _) in editor.topology().atoms() {
@@ -233,7 +230,7 @@ fn completed(symbol: &str, charge: i8) -> (StructureEditor, EditAtomId, Vec<Edit
     let report = editor
         .add_hydrogens([atom], AddHydrogensOptions::default())
         .unwrap();
-    let hydrogens = report.atoms()[0].hydrogens().to_vec();
+    let hydrogens = report.hydrogens_of(atom).collect();
     (editor, atom, hydrogens)
 }
 
@@ -250,15 +247,22 @@ fn selections_with_hydrogens_and_no_changes_are_safe() {
     let none = editor
         .add_hydrogens([carbon], AddHydrogensOptions::default())
         .unwrap();
-    assert_eq!(none.added_count(), 0);
-    assert_eq!(editor.remove_hydrogens([]).unwrap().removed_count(), 0);
+    assert!(none.added().is_empty());
+    assert!(editor.remove_hydrogens([]).unwrap().removed().is_empty());
     assert!(editor.properties().owner().get(&energy).is_some());
     // Selecting every atom reports the hydrogens under their parent only.
     let all = editor.topology().atom_ids().collect::<Vec<_>>();
     let report = editor.remove_hydrogens(all).unwrap();
-    assert_eq!(report.atoms().len(), 1);
-    assert_eq!(report.atoms()[0].atom(), carbon);
-    assert_eq!(report.atoms()[0].removed(), hydrogens.as_slice());
+    assert_eq!(report.adjustments().len(), 1);
+    assert_eq!(report.adjustments()[0].parent(), carbon);
+    assert_eq!(
+        report
+            .removed()
+            .iter()
+            .map(|removed| (removed.hydrogen(), removed.parent()))
+            .collect::<Vec<_>>(),
+        hydrogens.iter().map(|&h| (h, carbon)).collect::<Vec<_>>()
+    );
     assert!(editor.properties().owner().get(&energy).is_none());
 }
 
@@ -332,7 +336,7 @@ fn carbenes_and_nitrenes_are_bent() {
         let report = editor
             .add_hydrogens([atom], AddHydrogensOptions::default())
             .unwrap();
-        let hydrogens = report.atoms()[0].hydrogens().to_vec();
+        let hydrogens = report.hydrogens_of(atom).collect::<Vec<_>>();
         assert_eq!(hydrogens.len(), count, "{symbol} {radical:?}");
         assert_eq!(
             editor.atom_domains(atom).unwrap().shape(),
@@ -428,26 +432,25 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
     let report = editor
         .add_hydrogens([a, b], AddHydrogensOptions::default())
         .unwrap();
-    assert_eq!(report.added_count(), 4);
+    assert_eq!(report.added().len(), 4);
     assert!(
         (distance(&editor, a, b) - ideal(element("C"), element("C"), BondOrder::Double)).abs()
             < 1e-9
     );
-    for entry in report.atoms() {
-        let atom = entry.atom();
+    for atom in [a, b] {
         assert_eq!(
             editor.atom_domains(atom).unwrap().shape(),
             Some(AtomShape::TrigonalPlanar)
         );
-        for hydrogen in entry.hydrogens() {
+        for hydrogen in report.hydrogens_of(atom) {
             let other = if atom == a { b } else { a };
-            assert!((angle(&editor, *hydrogen, atom, other) - 120.0).abs() < 1e-6);
+            assert!((angle(&editor, hydrogen, atom, other) - 120.0).abs() < 1e-6);
         }
     }
     let hydrogens = report
-        .atoms()
+        .added()
         .iter()
-        .flat_map(|entry| entry.hydrogens().iter().copied())
+        .map(|added| added.hydrogen())
         .collect::<Vec<_>>();
     let normal = (point(&editor, b) - point(&editor, a))
         .cross(point(&editor, hydrogens[0]) - point(&editor, a));
@@ -475,9 +478,10 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
     let report = editor
         .add_hydrogens([a, b], AddHydrogensOptions::default())
         .unwrap();
-    for entry in report.atoms() {
-        let other = if entry.atom() == a { b } else { a };
-        assert!((angle(&editor, entry.hydrogens()[0], entry.atom(), other) - 180.0).abs() < 1e-6);
+    for atom in [a, b] {
+        let other = if atom == a { b } else { a };
+        let hydrogen = report.hydrogens_of(atom).next().unwrap();
+        assert!((angle(&editor, hydrogen, atom, other) - 180.0).abs() < 1e-6);
     }
 }
 
@@ -512,7 +516,7 @@ fn hypervalent_atoms_take_bipyramidal_and_octahedral_sites() {
     let report = editor
         .add_hydrogens([sulfur], AddHydrogensOptions::default())
         .unwrap();
-    let hydrogen = report.atoms()[0].hydrogens()[0];
+    let hydrogen = report.hydrogens_of(sulfur).next().unwrap();
     let direction = point(&editor, hydrogen) - point(&editor, sulfur);
     assert!((direction / direction.norm() - (-z)).norm() < 1e-9);
 
@@ -529,7 +533,7 @@ fn hypervalent_atoms_take_bipyramidal_and_octahedral_sites() {
     let report = editor
         .add_hydrogens([phosphorus], AddHydrogensOptions::default())
         .unwrap();
-    let hydrogen = report.atoms()[0].hydrogens()[0];
+    let hydrogen = report.hydrogens_of(phosphorus).next().unwrap();
     let direction = point(&editor, hydrogen) - point(&editor, phosphorus);
     let expected = Vector3::new(cos, -sin, 0.0);
     assert!((direction / direction.norm() - expected).norm() < 1e-9);
@@ -581,7 +585,7 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
     let report = editor
         .add_hydrogens(ids.clone(), AddHydrogensOptions::default())
         .unwrap();
-    let alpha_hydrogen = report.atoms()[1].hydrogens()[0];
+    let alpha_hydrogen = report.hydrogens_of(ids[1]).next().unwrap();
     let stereo_before = editor.clone().finish().unwrap();
     // Replace the alpha hydrogen by fluorine; stereo follows it.
     let attached = editor
@@ -660,7 +664,7 @@ fn fixed_counts_are_materialized_and_restored() {
             AddHydrogensOptions::default().with_scope(AddHydrogensScope::FixedOnly),
         )
         .unwrap();
-    assert_eq!(none.added_count(), 5);
+    assert_eq!(none.added().len(), 5);
     for id in &ids {
         assert_eq!(
             editor.topology().atom(*id).unwrap().hydrogens(),
@@ -668,7 +672,7 @@ fn fixed_counts_are_materialized_and_restored() {
         );
     }
     // A hydrogen carrying a structure annotation is kept.
-    let annotated = none.atoms()[0].hydrogens()[0];
+    let annotated = none.hydrogens_of(ids[0]).next().unwrap();
     editor
         .properties_mut()
         .atoms_mut()
@@ -679,17 +683,22 @@ fn fixed_counts_are_materialized_and_restored() {
         )
         .unwrap();
     let removed = editor.remove_hydrogens(ids.clone()).unwrap();
-    assert_eq!(removed.removed_count(), 4);
+    assert_eq!(removed.removed().len(), 4);
+    assert_eq!(removed.retained().len(), 1);
+    assert_eq!(removed.retained()[0].hydrogen(), annotated);
     assert_eq!(
-        removed.atoms()[0].retained(),
-        &[(annotated, RetainedHydrogenReason::AtomProperties)]
+        removed.retained()[0].reason(),
+        RetainedHydrogenReason::AtomProperties
     );
-    assert_eq!(removed.atoms()[0].implicit_hydrogens(), 2);
-    assert_eq!(removed.atoms()[1].implicit_hydrogens(), 2);
+    let adjustments = removed.adjustments();
     assert_eq!(
-        removed.atoms()[1].declaration(),
-        ImplicitHydrogens::Fixed(2)
+        adjustments.iter().map(|a| a.parent()).collect::<Vec<_>>(),
+        ids
     );
+    assert_eq!(adjustments[0].implicit_hydrogens(), 2);
+    assert_eq!(adjustments[0].explicit_hydrogens(), 1);
+    assert_eq!(adjustments[1].implicit_hydrogens(), 2);
+    assert_eq!(adjustments[1].hydrogens(), ImplicitHydrogens::Fixed(2));
 }
 
 /// Every atom name is unique within its residue.
@@ -759,11 +768,11 @@ fn new_atoms_are_named_uniquely_in_their_residues() {
     let report = editor
         .add_hydrogens(ligand.clone(), AddHydrogensOptions::default())
         .unwrap();
-    assert!(report.added_count() > 0);
+    assert!(!report.added().is_empty());
     let names = report
-        .atoms()
+        .added()
         .iter()
-        .flat_map(|entry| entry.hydrogens().iter().copied())
+        .map(|added| added.hydrogen())
         .map(|hydrogen| {
             let site = editor
                 .topology()
@@ -837,7 +846,7 @@ fn placing_on_a_ligand_scales_with_the_ligand() {
             .add_hydrogens(ligand.clone(), AddHydrogensOptions::default())
             .unwrap();
         editor.remove_hydrogens(ligand).unwrap();
-        (start.elapsed(), report.added_count())
+        (start.elapsed(), report.added().len())
     };
     // Work on the ligand does not grow with the structure it sits in.
     // The best of several runs, so load from other processes does not count.
@@ -1619,7 +1628,7 @@ fn a_hydrogen_added_to_a_flat_center_stands_where_its_stereo_puts_it() {
         let report = editor
             .add_hydrogens([center], AddHydrogensOptions::default())
             .unwrap();
-        let hydrogen = report.atoms()[0].hydrogens()[0];
+        let hydrogen = report.hydrogens_of(center).next().unwrap();
         let height = point(&editor, hydrogen).z - point(&editor, center).z;
         assert!(height * side > 1.0, "wedge {wedge}: {height:.2} Å");
         let structure = editor.finish().unwrap();

@@ -5,9 +5,13 @@
 //!
 //! - [`StructureEditor::add_hydrogens`] makes the implicit hydrogens of chosen
 //!   atoms explicit at ideal positions, and [`StructureEditor::remove_hydrogens`]
-//!   collapses their explicit hydrogens back into implicit counts, each
-//!   reporting per atom what changed ([`PlacedHydrogensReport`],
-//!   [`RemovedHydrogensReport`]).
+//!   collapses their explicit hydrogens back into implicit counts. They
+//!   report what changed in the vocabulary of
+//!   [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens)
+//!   and [`Molecule::remove_hydrogens`](crate::molecule::Molecule::remove_hydrogens),
+//!   naming atoms by their handles
+//!   ([`AddHydrogensReport`](crate::hydrogens::AddHydrogensReport),
+//!   [`RemoveHydrogensReport`](crate::hydrogens::RemoveHydrogensReport)).
 //! - After an edit, [`StructureEditor::settle_atoms`] gives each changed atom
 //!   its builder hydrogen count ([`builder_hydrogen_count`]) at ideal
 //!   positions and its shape's angles between its neighbors, and
@@ -132,7 +136,7 @@
 //! let mut editor = Structure::new(topology, positions)?.into_editor();
 //! let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
 //! let report = editor.add_hydrogens(atoms, AddHydrogensOptions::default())?;
-//! assert_eq!(report.added_count(), 6);
+//! assert_eq!(report.added().len(), 6);
 //! assert_eq!(editor.finish()?.atom_count(), 9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -146,7 +150,6 @@ mod reports;
 mod sites;
 mod valences;
 
-pub use crate::topology::editor::RemovedHydrogens;
 pub use domains::{atom_domains, ideal_bond_length, AtomDomains, AtomShape};
 pub(crate) use domains::{
     implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainInput,
@@ -158,9 +161,8 @@ pub(crate) use fusion::{
 };
 pub(crate) use names::{fragment_names, name_prefix, residue_names, NameAllocator, ResidueNames};
 pub use reports::{
-    AttachedAtom, AttachedFragment, AttachmentSite, FusedFragment, PlacedFragment, PlacedHydrogens,
-    PlacedHydrogensReport, PlacementError, RemovedHydrogensReport, SettledAtom, SettledAtomsReport,
-    SettledBond, SettledBondsReport,
+    AttachedAtom, AttachedFragment, AttachmentSite, FusedFragment, PlacedFragment, PlacementError,
+    SettledAtom, SettledAtomsReport, SettledBond, SettledBondsReport,
 };
 pub(crate) use sites::{
     clearance, clearest_sites, fit_shape, free_sites, perpendicular, smallest_angle, unit,

@@ -918,6 +918,22 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** hydrogen addition and removal report in one vocabulary at
+  both levels. `AddHydrogensReport`, `AddedHydrogen`, `RemoveHydrogensReport`,
+  `RemovedHydrogen`, `RetainedHydrogen` and `HydrogenCountAdjustment` take the
+  level's atom ID as a type parameter, `AtomId` by default.
+  `StructureEditor::add_hydrogens` returns `AddHydrogensReport<EditAtomId>` and
+  `StructureEditor::remove_hydrogens` returns
+  `RemoveHydrogensReport<EditAtomId>`. `AddHydrogensReport::hydrogens_of(parent)`
+  lists one parent's new hydrogens.
+  - Removed: `structure::placement::{PlacedHydrogens, PlacedHydrogensReport,
+    RemovedHydrogensReport}`, `topology::editor::RemovedHydrogens` and its
+    `structure::placement` re-export, and the `added_count` and
+    `removed_count` methods (use `added().len()` and `removed().len()`).
+  - The editor's reports are flat: one entry per hydrogen rather than per
+    atom asked for, so an atom that gained or lost nothing has no entry. A
+    removal's `adjustments` hold the resulting declaration and implicit count
+    of each atom that lost a hydrogen.
 - **Breaking:** RMSD and superposition are one family of free functions in
   `alignment`. `rmsd`, `fitted_rmsd` (new: the post-fit RMSD over the fitted
   pairs) and `aligned_rmsd`, each with a `_with` form taking a `Run`, take a

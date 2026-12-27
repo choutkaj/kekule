@@ -382,7 +382,7 @@ fn with_hydrogens(
     let added = editor
         .add_hydrogens(atoms, AddHydrogensOptions::default())
         .unwrap();
-    assert!(added.added_count() > 0);
+    assert!(!added.added().is_empty());
     let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
     let followed =
         source
