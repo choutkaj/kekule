@@ -6,7 +6,7 @@ use crate::units::ScaleValue;
 
 /// A Cartesian point.
 ///
-/// The coordinates are bare numbers; a [`Quantity<Point3>`](Quantity) carries
+/// The coordinates are bare numbers; a [`Quantity<Point3>`](crate::units::Quantity) carries
 /// their length unit.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point3 {
@@ -45,7 +45,7 @@ impl ScaleValue for Point3 {
 
 /// A Cartesian vector, such as the displacement between two [`Point3`]s.
 ///
-/// The components are bare numbers; a [`Quantity<Vector3>`](Quantity) carries
+/// The components are bare numbers; a [`Quantity<Vector3>`](crate::units::Quantity) carries
 /// their unit.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vector3 {

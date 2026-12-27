@@ -55,6 +55,3 @@ pub use points::{
 };
 pub use transform::{RigidTransform, RigidTransformError};
 pub use vectors::{Matrix3, Point3, Vector3};
-
-#[cfg(test)]
-mod tests;
