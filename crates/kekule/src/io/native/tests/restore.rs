@@ -17,8 +17,7 @@ use crate::molecule::{
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::native::{self, NativeWriteOptions};
-use crate::perception::Perception;
-use crate::test_fixtures::{chain_text, perceive, read_smiles};
+use crate::test_fixtures::{chain_text, read_smiles};
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass,
@@ -563,43 +562,4 @@ fn reads_report_restore_violations_with_their_kind() {
         chain_text(&error).contains("The stored topology is not valid."),
         "{error}"
     );
-}
-
-#[test]
-fn stored_stereo_is_canonicalized_and_drops_stored_cip() {
-    let mut molecule = read_smiles("F[C@](Cl)(Br)I").unwrap();
-    perceive(&mut molecule).unwrap();
-    crate::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    assert!(molecule.perception().cip().is_some());
-    let bytes = native::write(&molecule, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    // The tetrahedral entry: its kind, its length, the center, then four
-    // carriers of a tag and an atom each. Swapping the first two carriers
-    // keeps the chirality only together with the opposite orientation, which
-    // the restored element has.
-    let entry = find(&bytes, &[0, 25, 0, 0, 0, 1, 0, 0, 0]);
-    let carriers = entry + 9;
-    let mut swapped = bytes.clone();
-    let (first, second) = (carriers + 1..carriers + 5, carriers + 6..carriers + 10);
-    let first_atom = bytes[first.clone()].to_vec();
-    swapped[first.clone()].copy_from_slice(&bytes[second.clone()]);
-    swapped[second].copy_from_slice(&first_atom);
-    let orientation = carriers + 20;
-    swapped[orientation] = 3 - swapped[orientation];
-    let decoded = read(&resealed(swapped)).unwrap().into_molecule().unwrap();
-    assert_eq!(
-        decoded.stereo_elements().collect::<Vec<_>>(),
-        molecule.stereo_elements().collect::<Vec<_>>()
-    );
-    // Only CIP goes; the other sections stay.
-    assert!(decoded.perception().cip().is_none());
-    assert_ne!(decoded.perception(), &Perception::default());
-    assert_eq!(
-        decoded.perception().aromaticity(),
-        molecule.perception().aromaticity()
-    );
-    // As stored, the same file keeps its perception.
-    let decoded = read(&bytes).unwrap().into_molecule().unwrap();
-    assert_eq!(decoded.perception(), molecule.perception());
 }

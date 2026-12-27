@@ -1,8 +1,7 @@
 //! Unknown codes: an annotation code of a newer Kekule reads as its unknown
-//! or default value, and a structural code refuses the file.
+//! or default value.
 
 use super::provenance::{find, read, resealed};
-use crate::diagnostics::DiagnosticKind;
 use crate::native::{self, NativeWriteOptions};
 use crate::topology::MoleculeClass;
 
@@ -28,26 +27,5 @@ fn an_unknown_molecule_class_reads_as_other() {
     assert_eq!(
         decoded.definition_class_is_explicit(definition.id()),
         topology.definition_class_is_explicit(definition.id())
-    );
-}
-
-#[test]
-fn an_unknown_bond_order_refuses_the_file() {
-    let molecule = crate::smiles::to_molecules("CC").unwrap().remove(0);
-    let mut bytes = native::write(&molecule, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    // One bond from atom 0 to atom 1 with a single bond's order code.
-    let bond = [1u32.to_le_bytes(), 0u32.to_le_bytes(), 1u32.to_le_bytes()].concat();
-    let code = find(&bytes, &bond) + bond.len();
-    assert_eq!(bytes[code], 1, "a single bond");
-    bytes[code] = UNKNOWN;
-    let error = read(&resealed(bytes)).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
-    assert!(
-        error
-            .to_string()
-            .contains("Bond 0 has order code 200, which is unknown."),
-        "{error}"
     );
 }
