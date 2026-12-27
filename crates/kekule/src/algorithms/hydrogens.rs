@@ -122,7 +122,8 @@ impl<A: Copy> AddedHydrogen<A> {
 /// editor level ([`EditAtomId`](crate::topology::edit::EditAtomId)).
 ///
 /// Addition deletes nothing: existing atom IDs are unchanged, and the added
-/// hydrogens are listed in the order they were created, parent by parent.
+/// hydrogens are listed in the order they were created, parent by parent, so
+/// each parent's hydrogens are adjacent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddHydrogensReport<A = AtomId> {
     pub(crate) added: Vec<AddedHydrogen<A>>,
@@ -135,10 +136,19 @@ impl<A: Copy + PartialEq> AddHydrogensReport<A> {
     }
 
     /// The hydrogens added to `parent`, in the order they were created.
-    pub fn hydrogens_of(&self, parent: A) -> impl Iterator<Item = A> + '_ {
-        self.added
+    pub fn hydrogens_of(&self, parent: A) -> impl ExactSizeIterator<Item = A> + '_ {
+        // Each parent's hydrogens are added together, so they are one run.
+        let start = self
+            .added
             .iter()
-            .filter(move |added| added.parent == parent)
+            .position(|added| added.parent == parent)
+            .unwrap_or(self.added.len());
+        let count = self.added[start..]
+            .iter()
+            .take_while(|added| added.parent == parent)
+            .count();
+        self.added[start..start + count]
+            .iter()
             .map(|added| added.hydrogen)
     }
 }

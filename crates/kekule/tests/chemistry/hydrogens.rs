@@ -403,6 +403,8 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
         .add_hydrogens(Default::default())
         .expect("methane materializes");
     assert_eq!(added.added().len(), 4);
+    assert_eq!(added.hydrogens_of(carbon).len(), 4);
+    assert_eq!(added.hydrogens_of(AtomId::new(1)).len(), 0);
     assert_eq!(molecule.atom_count(), 5);
     assert_eq!(molecule.bond_count(), 4);
     assert_eq!(
