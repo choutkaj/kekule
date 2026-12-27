@@ -645,7 +645,7 @@ fn water_frames() -> StructureSet {
 fn ensemble_of_frames(frames: &StructureSet, atoms: Option<&AtomSelection>) -> StructureSet {
     let mut ensemble = StructureSet::from_reader(frames, [3, 1, 3]).unwrap();
     ensemble.set_order(None).unwrap();
-    ensemble.clear_velocities_and_forces();
+    ensemble.clear_velocities_and_forces().unwrap();
     if let Some(atoms) = atoms {
         ensemble = ensemble.subset(atoms).unwrap();
     }

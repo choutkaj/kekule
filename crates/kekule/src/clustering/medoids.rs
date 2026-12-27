@@ -1,6 +1,6 @@
 //! Weighted k-medoids clustering by Partitioning Around Medoids.
 
-use crate::structure::{GeometryStorage, StructureSet};
+use crate::structure::StructureSet;
 
 use super::driver::Clustered;
 use super::hierarchical::ObjectiveDistances;
@@ -34,7 +34,7 @@ impl Clustered {
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S> {
+impl StructureSet {
     /// Partitions the members into `clusters` clusters around medoid
     /// members, on `distances` indexed by member position
     /// ([`Self::pairwise_fitted_rmsd`] with the same log weights): the

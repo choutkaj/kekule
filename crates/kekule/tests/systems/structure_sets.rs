@@ -394,6 +394,7 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     )
     .unwrap()
     .into_geometries()
+    .unwrap()
     .remove(0);
     bound_elsewhere
         .properties_mut()
@@ -1054,7 +1055,7 @@ fn clearing_velocities_and_forces_keeps_geometries_without_them_shared() {
         .unwrap()
         .set_forces(Some(Forces::zeros(2)))
         .unwrap();
-    set.clear_velocities_and_forces();
+    set.clear_velocities_and_forces().unwrap();
     for geometry in &set {
         assert!(geometry.velocities().is_none() && geometry.forces().is_none());
     }

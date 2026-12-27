@@ -101,7 +101,7 @@ const PLACE_FIELDS: [&str; 3] = [
 /// SDF carries no types: a text cell that reads as a number or a boolean
 /// reads back as one, and a text cell `NaN`, `N/A`, or `NA` among numbers
 /// reads back as a missing cell. A geometry of a
-/// TRR file (`StructureSet<IndexedFile>`) holds its lambda as a codec
+/// TRR file (a set over an `IndexedFile`) holds its lambda as a codec
 /// value, not a column, so it counts as an own property, which the
 /// `properties` policy refuses or omits. Add other values a record should
 /// carry as data fields.

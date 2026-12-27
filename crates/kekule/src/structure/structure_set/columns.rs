@@ -9,7 +9,7 @@ use crate::properties::{
 };
 use crate::units::{Quantity, CANONICAL_TIME_UNIT, DIMENSIONLESS};
 
-use super::{GeometryStorage, Order, Periods, SetRequirement, StructureSet, StructureSetError};
+use super::{Order, Periods, SetRequirement, StructureSet, StructureSetError};
 
 impl From<PropertyError> for StructureSetError {
     fn from(error: PropertyError) -> Self {
@@ -275,7 +275,7 @@ impl SetColumnsMut<'_> {
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S> {
+impl StructureSet {
     /// The set's columns: per-geometry scalars, one row per geometry, each
     /// cell possibly missing.
     ///

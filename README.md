@@ -50,7 +50,7 @@ Structure    = Topology + positions, cell, occupancies, B-factors, properties
 StructureSet = Topology + Geometries (positions, cell, occupancies, B-factors, velocities, forces, atom and bond properties)
                + optional Order (times and steps, steps, or coordinate values)
                + columns (a row per geometry)
-StructureSet<IndexedFile> = the same, with each geometry read from a trajectory file
+StructureSet over a file = the same, with each geometry read from a trajectory file
 Log weights  = an optional natural-log weight per geometry, a plain slice
 Clustering   = an optional cluster per geometry + a representative geometry per cluster
 ```

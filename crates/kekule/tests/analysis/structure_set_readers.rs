@@ -21,7 +21,7 @@ use kekule::structure::{
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
-    open_indexed_trajectory, write_structure_set, IndexedFile, IndexedFileTrajectoryReader,
+    open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
     TrajectoryWriteOptions,
 };
 use kekule::traj::{FitReference, Processed, ProcessingSteps, TrajectoryFormat, TrajectoryIoError};
@@ -85,7 +85,7 @@ impl Drop for Scratch {
 
 /// [`trajectory`] written to a TRR file, read back as a set, and the same
 /// set loaded into memory.
-fn file_and_memory(scratch: &str) -> (Scratch, StructureSet<IndexedFile>, StructureSet) {
+fn file_and_memory(scratch: &str) -> (Scratch, StructureSet, StructureSet) {
     let directory = std::env::temp_dir().join(format!(
         "kekule-geometry-readers-{scratch}-{}",
         std::process::id()
@@ -143,11 +143,7 @@ const CUTOFF: f64 = 0.45;
 
 /// Checks that every reduction of `read`, a set read from a file, equals
 /// the same reduction of `held`, a set in memory, with `log_weights`.
-fn statistics_match(
-    read: &StructureSet<IndexedFile>,
-    held: &StructureSet,
-    log_weights: Option<&[Option<f64>]>,
-) {
+fn statistics_match(read: &StructureSet, held: &StructureSet, log_weights: Option<&[Option<f64>]>) {
     let topology = read.shared_topology();
     let cutoff = Quantity::new(CUTOFF, NANOMETER);
     for atoms in [
@@ -482,7 +478,12 @@ fn pairwise_fitted_rmsd_over_processed_geometries_runs_from_several_threads() {
 #[test]
 fn a_reduction_over_a_cut_file_names_the_geometry_it_cannot_read() {
     let (scratch, file, _memory) = file_and_memory("cut");
-    let starts = file.storage().frame_index().frame_offsets().to_vec();
+    let starts = file
+        .indexed_file()
+        .unwrap()
+        .frame_index()
+        .frame_offsets()
+        .to_vec();
     std::fs::OpenOptions::new()
         .write(true)
         .open(scratch.0.join("run.trr"))

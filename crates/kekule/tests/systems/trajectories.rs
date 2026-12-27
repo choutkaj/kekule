@@ -247,7 +247,7 @@ fn consuming_extraction_moves_complete_frames() {
             )
         })
         .collect();
-    let frames = set.into_geometries();
+    let frames = set.into_geometries().unwrap();
     assert_eq!(frames, expected);
     for (frame, (positions, velocities, forces)) in frames.iter().zip(pointers) {
         assert_eq!(frame.positions().values().value().as_ptr(), positions);
@@ -261,8 +261,11 @@ fn consuming_extraction_moves_complete_frames() {
     set.set_order(order).unwrap();
     assert_eq!(set.get(3).unwrap().place(), timed(1.5, 30));
     let pointer = set.get(0).unwrap().positions().values().value().as_ptr();
-    let frames = set.into_geometries();
+    let frames = set.into_geometries().unwrap();
     assert_eq!(frames, expected);
     assert_eq!(frames[0].positions().values().value().as_ptr(), pointer);
-    assert!(StructureSet::new(topology).into_geometries().is_empty());
+    assert!(StructureSet::new(topology)
+        .into_geometries()
+        .unwrap()
+        .is_empty());
 }

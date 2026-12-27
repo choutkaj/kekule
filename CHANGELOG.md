@@ -876,6 +876,20 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `StructureSet` has no storage type parameter. A set keeps its
+  geometries in memory or reads them from an indexed trajectory file behind a
+  private storage, so `structure::{GeometryStorage, InMemory}` are gone and no
+  signature names a storage. `StructureSet::indexed_file()` returns the
+  `traj::io::IndexedFile` of a set over a file (`path`, `release`, `reopen`,
+  `frame_index`, `fingerprint`), replacing `storage()`, and `refresh` is a
+  method of every set (a set in memory gains nothing). `is_in_memory` tells
+  them apart. `get`, `get_mut`, and `iter` lend none of a file's geometries;
+  `push`, `replace`, `remove`, `set_order`, `set_place`,
+  `replace_positions`, `select`,
+  `subset`, and the now fallible `clear_velocities_and_forces` and
+  `into_geometries` fail on a set over a file with
+  `StructureSetError::Missing(SetRequirement::InMemory)`, and `superpose`
+  with the new `AlignmentError::Missing`.
 - **Breaking:** `kekule-uff` and `kekule-openff` are the `uff` and `openff`
   modules of `kekule-mm`, which has no features. `kekule_openff::Error` and
   `ErrorKind` are `kekule_mm::openff::OpenffError` and `OpenffErrorKind`,

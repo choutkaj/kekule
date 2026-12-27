@@ -28,8 +28,7 @@ pub use order::{Order, OrderPlace, TimeAxis};
 pub(crate) use periods::Periods;
 pub(crate) use read::visit_geometry;
 pub use read::{StructureSetRead, StructureSetReadError};
-pub(crate) use storage::sealed;
-pub use storage::{GeometryStorage, InMemory};
+pub(crate) use storage::{FileGeometries, Storage};
 pub(crate) use views::check_bound;
 pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 
@@ -55,13 +54,19 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// ask for what they need and fail with [`StructureSetError::Missing`]
 /// naming it ([`SetRequirement`]).
 ///
-/// The storage is the type parameter ([`GeometryStorage`]). A set in memory,
-/// the default [`InMemory`], lends its geometries by reference, and reading
-/// them cannot fail. A set over an indexed trajectory file,
-/// `StructureSet<`[`IndexedFile`](crate::traj::io::IndexedFile)`>`, holds no
-/// geometry in memory: it is read through [`StructureSetRead`], which returns owned
-/// geometries and can fail. Both share the topology, the set properties, the
-/// order, the columns, and the operations on them. A geometry read from a
+/// A set keeps its geometries in memory, or reads them from a file. A set in
+/// memory lends its geometries by reference, and reading them cannot fail. A
+/// set over an indexed trajectory file
+/// ([`IndexedFileTrajectoryReader::into_structure_set`](crate::traj::io::IndexedFileTrajectoryReader::into_structure_set))
+/// holds no geometry in memory: it is read through [`StructureSetRead`], which
+/// returns owned geometries and can fail, and its file is reached through
+/// [`Self::indexed_file`]. Both share the topology, the set properties, the
+/// order, the columns, and the operations on them. Operations that lend or
+/// edit geometries in place need them in memory: [`Self::get`],
+/// [`Self::get_mut`], and [`Self::iter`] lend none of a set read from a file,
+/// and its edits fail with [`StructureSetError::Missing`]
+/// ([`SetRequirement::InMemory`]); [`Self::from_reader`] loads its geometries
+/// into memory. A geometry read from a
 /// file keeps its codec's per-frame values, such as a TRR frame's lambda, as
 /// its own owner values; they are not columns until
 /// [`Self::from_reader`] moves them there.
@@ -104,19 +109,23 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// }
 /// ```
 #[derive(Debug, Clone)]
-pub struct StructureSet<S = InMemory> {
+pub struct StructureSet {
     topology: Arc<Topology>,
     properties: OwnerProperties,
-    storage: S,
+    storage: Storage,
     order: Option<Order>,
     columns: PropertyTable<GeometryIndex>,
     periods: Periods,
 }
 
-impl<S: GeometryStorage> StructureSet<S> {
+impl StructureSet {
     /// A set of `storage`'s geometries, whose order, already checked against
     /// them, is given.
-    pub(crate) fn from_storage(topology: Arc<Topology>, storage: S, order: Option<Order>) -> Self {
+    pub(crate) fn from_storage(
+        topology: Arc<Topology>,
+        storage: Storage,
+        order: Option<Order>,
+    ) -> Self {
         let columns = PropertyTable::new(storage.geometry_count());
         Self {
             topology,
@@ -139,8 +148,14 @@ impl<S: GeometryStorage> StructureSet<S> {
         Arc::clone(&self.topology)
     }
 
+    /// Whether the set holds its geometries in memory, rather than reading
+    /// them from a file.
+    pub fn is_in_memory(&self) -> bool {
+        matches!(self.storage, Storage::Memory(_))
+    }
+
     /// Where the geometries are kept.
-    pub fn storage(&self) -> &S {
+    pub(crate) const fn storage(&self) -> &Storage {
         &self.storage
     }
 
@@ -226,13 +241,28 @@ impl<S: GeometryStorage> StructureSet<S> {
     }
 
     /// The storage, for changing what it holds.
-    pub(crate) fn storage_mut(&mut self) -> &mut S {
+    pub(crate) fn storage_mut(&mut self) -> &mut Storage {
         &mut self.storage
     }
 
-    /// The shared topology handle, with the set's lifetime.
-    pub(crate) fn topology_handle(&self) -> &Arc<Topology> {
-        &self.topology
+    /// The geometries held in memory.
+    ///
+    /// # Errors
+    ///
+    /// `Missing(InMemory)` for a set that reads its geometries from a file.
+    fn memory(&self) -> Result<&Vec<Geometry>, StructureSetError> {
+        match &self.storage {
+            Storage::Memory(geometries) => Ok(geometries),
+            Storage::File(_) => Err(SetRequirement::InMemory.into()),
+        }
+    }
+
+    /// The geometries held in memory, mutably; see [`Self::memory`].
+    fn memory_mut(&mut self) -> Result<&mut Vec<Geometry>, StructureSetError> {
+        match &mut self.storage {
+            Storage::Memory(geometries) => Ok(geometries),
+            Storage::File(_) => Err(SetRequirement::InMemory.into()),
+        }
     }
 
     /// Takes `columns`, one row per geometry, which keep the periodic columns
@@ -257,12 +287,10 @@ impl<S: GeometryStorage> StructureSet<S> {
         self.order = order;
         self.columns.resize_missing(self.len());
     }
-}
 
-impl StructureSet {
-    /// An empty, unordered set of one shared topology.
+    /// An empty, unordered set of one shared topology, in memory.
     pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
-        Self::from_storage(topology.into(), InMemory::default(), None)
+        Self::from_storage(topology.into(), Storage::Memory(Vec::new()), None)
     }
 
     /// Reads the geometries `indices` of `reader` into a set in memory, in the
@@ -306,7 +334,7 @@ impl StructureSet {
     /// let mut samples = StructureSet::from_reader(&frames, (2..10).step_by(3))?;
     /// assert_eq!(samples.len(), 3);
     /// samples.set_order(None)?;
-    /// samples.clear_velocities_and_forces();
+    /// samples.clear_velocities_and_forces()?;
     /// assert!(samples.order().is_none());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -401,7 +429,7 @@ impl StructureSet {
         }
         let mut set = Self::from_storage(
             Arc::clone(reader.topology()),
-            InMemory::new(geometries),
+            Storage::Memory(geometries),
             reader.order().map(|order| order.select(&indices)),
         );
         if let Some(properties) = reader.properties() {
@@ -476,10 +504,11 @@ impl StructureSet {
         Ok(set)
     }
 
-    /// One topology-bound geometry by stable index.
+    /// One topology-bound geometry by stable index, or `None` when there is
+    /// none at `index` or the set reads its geometries from a file.
     pub fn get(&self, index: usize) -> Option<GeometryView<'_>> {
-        self.storage
-            .geometries
+        self.memory()
+            .ok()?
             .get(index)
             .map(|geometry| GeometryView::of_set(self, index, geometry))
     }
@@ -487,15 +516,17 @@ impl StructureSet {
     /// A dimension-preserving editor for one geometry. It edits everything
     /// but owner values, which are the geometry's row of the
     /// [`columns`](Self::columns_mut). Whole-geometry replacement goes
-    /// through [`Self::replace`].
+    /// through [`Self::replace`]. `None` when there is no geometry at
+    /// `index` or the set reads its geometries from a file.
     pub fn get_mut(&mut self, index: usize) -> Option<SetGeometryMut<'_>> {
-        self.storage
-            .geometries
+        self.memory_mut()
+            .ok()?
             .get_mut(index)
             .map(SetGeometryMut::new)
     }
 
-    /// Topology-bound geometries in set order.
+    /// Topology-bound geometries in set order: every geometry of a set in
+    /// memory, and none of a set that reads its geometries from a file.
     pub fn iter(&self) -> GeometryIter<'_> {
         GeometryIter::new(self)
     }
@@ -507,10 +538,12 @@ impl StructureSet {
     /// [`StructureSetError::OrderLengthMismatch`] when the order has another
     /// number of values than the set has geometries, and
     /// [`StructureSetError::NonFiniteOrderValue`] for a coordinate that is not
-    /// finite.
+    /// finite, and `Missing(InMemory)` for a set that reads its geometries
+    /// from a file, whose order is the file's.
     pub fn set_order(&mut self, order: Option<Order>) -> Result<(), StructureSetError> {
+        self.memory()?;
         if let Some(order) = &order {
-            order.validate(self.storage.geometries.len())?;
+            order.validate(self.len())?;
         }
         self.order = order;
         Ok(())
@@ -524,6 +557,7 @@ impl StructureSet {
         place: Option<OrderPlace>,
     ) -> Result<(), StructureSetError> {
         self.check_index(index)?;
+        self.memory()?;
         match &mut self.order {
             Some(order) => {
                 let stored = order.check(place, index)?;
@@ -571,7 +605,7 @@ impl StructureSet {
         place: Option<OrderPlace>,
         row: Option<RowView<'_>>,
     ) -> Result<usize, StructureSetError> {
-        let index = self.storage.geometries.len();
+        let index = self.memory()?.len();
         let stored = self.check_place(place, index)?;
         self.bind(&mut geometry)?;
         self.append_with_row(geometry, stored, row)?;
@@ -590,11 +624,12 @@ impl StructureSet {
         mut geometry: Geometry,
     ) -> Result<Geometry, StructureSetError> {
         self.check_index(index)?;
+        self.memory()?;
         self.bind(&mut geometry)?;
         let row = self.row_properties(index);
         let owner = geometry.take_owner_values();
         move_owner_values(&mut self.columns, &self.periods, index, &owner)?;
-        let previous = std::mem::replace(&mut self.storage.geometries[index], geometry);
+        let previous = std::mem::replace(&mut self.memory_mut()?[index], geometry);
         Ok(previous.with_owner_values(row))
     }
 
@@ -604,7 +639,7 @@ impl StructureSet {
     pub fn remove(&mut self, index: usize) -> Result<Geometry, StructureSetError> {
         self.check_index(index)?;
         let row = self.row_properties(index);
-        let geometry = self.storage.geometries.remove(index);
+        let geometry = self.memory_mut()?.remove(index);
         if let Some(order) = &mut self.order {
             order.remove(index);
         }
@@ -618,14 +653,11 @@ impl StructureSet {
         &mut self,
         positions: impl IntoIterator<Item = Positions>,
     ) -> Result<(), StructureSetError> {
+        let count = self.memory()?.len();
         let positions = positions.into_iter().collect::<Vec<_>>();
-        if positions.len() != self.storage.geometries.len() {
+        if positions.len() != count {
             return Err(StructureSetError::GeometryCountMismatch(
-                LengthMismatch::new(
-                    Countable::Geometry,
-                    self.storage.geometries.len(),
-                    positions.len(),
-                ),
+                LengthMismatch::new(Countable::Geometry, count, positions.len()),
             ));
         }
         for values in &positions {
@@ -642,7 +674,7 @@ impl StructureSet {
                 );
             }
         }
-        for (geometry, positions) in self.storage.geometries.iter_mut().zip(positions) {
+        for (geometry, positions) in self.memory_mut()?.iter_mut().zip(positions) {
             GeometryData::replace_positions(geometry.data_mut(), positions);
         }
         Ok(())
@@ -663,6 +695,7 @@ impl StructureSet {
             .into_iter()
             .map(|index| self.check_index(index).map(|()| index))
             .collect::<Result<Vec<_>, _>>()?;
+        self.memory()?;
         Ok(self.copy(
             &indices,
             self.order.as_ref().map(|order| order.select(&indices)),
@@ -676,8 +709,7 @@ impl StructureSet {
         let subset = Topology::subset(self.topology.clone(), selection)?;
         let (atoms, bonds) = subset_rows(&subset);
         let geometries = self
-            .storage
-            .geometries
+            .memory()?
             .iter()
             .map(|geometry| {
                 Ok(Geometry::from_data(
@@ -688,7 +720,7 @@ impl StructureSet {
         Ok(Self {
             topology: subset.shared_topology(),
             properties: OwnerProperties::new(),
-            storage: InMemory::new(geometries),
+            storage: Storage::Memory(geometries),
             order: self.order.clone(),
             columns: self.columns.clone(),
             periods: self.periods.clone(),
@@ -697,36 +729,49 @@ impl StructureSet {
 
     /// Removes the velocities and forces of every geometry. A geometry without
     /// them stays shared.
-    pub fn clear_velocities_and_forces(&mut self) {
-        for geometry in &mut self.storage.geometries {
+    ///
+    /// # Errors
+    ///
+    /// `Missing(InMemory)` for a set that reads its geometries from a file.
+    pub fn clear_velocities_and_forces(&mut self) -> Result<(), StructureSetError> {
+        for geometry in self.memory_mut()? {
             geometry.take_velocities();
             geometry.take_forces();
         }
+        Ok(())
     }
 
     /// Consumes the set, returning its geometries in order and dropping the
     /// topology, the order, and the set properties.
     /// Each geometry carries its row's cells as owner values.
-    pub fn into_geometries(self) -> Vec<Geometry> {
+    ///
+    /// # Errors
+    ///
+    /// `Missing(InMemory)` for a set that reads its geometries from a file;
+    /// load them with [`Self::from_reader`] first.
+    pub fn into_geometries(self) -> Result<Vec<Geometry>, StructureSetError> {
+        let Storage::Memory(geometries) = self.storage else {
+            return Err(SetRequirement::InMemory.into());
+        };
         let columns = self.columns;
-        self.storage
-            .geometries
+        Ok(geometries
             .into_iter()
             .enumerate()
             .map(|(index, geometry)| geometry.with_row(RowView::new(&columns, index)))
-            .collect()
+            .collect())
     }
 
     /// Applies one rigid transform per geometry transactionally: positions
-    /// and cells move; velocities and forces rotate.
+    /// and cells move; velocities and forces rotate. The geometries are in
+    /// memory.
     pub(crate) fn transform_geometries(
         &mut self,
         transforms: &[RigidTransform],
     ) -> Result<(), GeometryError> {
-        debug_assert_eq!(transforms.len(), self.storage.geometries.len());
+        debug_assert_eq!(transforms.len(), self.len());
         let geometries = self
-            .storage
-            .geometries
+            .memory()
+            .expect("transformed geometries are in memory")
             .iter()
             .zip(transforms)
             .map(|(geometry, transform)| {
@@ -735,7 +780,9 @@ impl StructureSet {
                 ))
             })
             .collect::<Result<Vec<_>, GeometryError>>()?;
-        self.storage.geometries = geometries;
+        *self
+            .memory_mut()
+            .expect("transformed geometries are in memory") = geometries;
         Ok(())
     }
 
@@ -745,12 +792,13 @@ impl StructureSet {
         Self {
             topology: self.shared_topology(),
             properties: self.properties.clone(),
-            storage: InMemory::new(
+            storage: Storage::Memory({
+                let geometries = self.memory().expect("a copied set is in memory");
                 indices
                     .iter()
-                    .map(|index| self.storage.geometries[*index].clone())
-                    .collect(),
-            ),
+                    .map(|index| geometries[*index].clone())
+                    .collect()
+            }),
             order,
             columns: self
                 .columns
@@ -789,7 +837,7 @@ impl StructureSet {
         place: Option<order::Stored>,
         row: Option<RowView<'_>>,
     ) -> Result<(), StructureSetError> {
-        let index = self.storage.geometries.len();
+        let index = self.memory()?.len();
         let mut owner = geometry.take_owner_values();
         for (key, value) in row.into_iter().flat_map(RowView::iter) {
             owner
@@ -801,7 +849,7 @@ impl StructureSet {
             self.columns.remove_row(index);
             return Err(error);
         }
-        self.storage.geometries.push(geometry);
+        self.memory_mut()?.push(geometry);
         if let (Some(order), Some(place)) = (&mut self.order, place) {
             order.push(place);
         }
@@ -820,11 +868,11 @@ impl StructureSet {
     }
 
     fn check_index(&self, index: usize) -> Result<(), StructureSetError> {
-        if index >= self.storage.geometries.len() {
+        if index >= self.len() {
             return Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
                 Countable::Geometry,
                 index,
-                self.storage.geometries.len(),
+                self.len(),
             )));
         }
         Ok(())
@@ -850,7 +898,7 @@ impl StructureSetRead for StructureSet {
     }
 
     fn len(&self) -> usize {
-        self.storage.geometries.len()
+        self.storage.geometry_count()
     }
 
     fn order(&self) -> Option<&Order> {
@@ -874,12 +922,15 @@ impl StructureSetRead for StructureSet {
     }
 
     fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
-        self.storage
-            .geometries
-            .get(index)
-            .cloned()
-            .ok_or(StructureSetReadError::IndexOutOfRange(
-                IndexOutOfRange::new(Countable::Geometry, index, self.storage.geometries.len()),
-            ))
+        let len = self.storage.geometry_count();
+        if index >= len {
+            return Err(StructureSetReadError::IndexOutOfRange(
+                IndexOutOfRange::new(Countable::Geometry, index, len),
+            ));
+        }
+        match &self.storage {
+            Storage::Memory(geometries) => Ok(geometries[index].clone()),
+            Storage::File(file) => file.read(index),
+        }
     }
 }

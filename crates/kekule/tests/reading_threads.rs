@@ -321,7 +321,7 @@ fn a_failed_read_keeps_no_array_for_the_next() {
         spoil_frame_2(
             &file.0,
             format,
-            set.storage().frame_index().frame_offsets()[2],
+            set.indexed_file().unwrap().frame_index().frame_offsets()[2],
         );
         on_thread(|| assert!(set.read(2).is_err(), "{format}"));
         let before = CROSS_THREAD_FREES.load(Ordering::Relaxed);

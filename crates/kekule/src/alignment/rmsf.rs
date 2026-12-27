@@ -5,8 +5,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
 use crate::structure::{
-    AsStructureView, GeometryStorage, MergeMismatch, ObservationError, StructureSet,
-    StructureSetRead,
+    AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
@@ -455,10 +454,7 @@ impl RmsfResult {
     }
 }
 
-impl<S: GeometryStorage> StructureSet<S>
-where
-    Self: StructureSetRead,
-{
+impl StructureSet {
     /// Per-atom RMSF about each atom's mean stored position, as defined by
     /// [`RmsfAccumulator`]. With `log_weights`, one optional natural-log
     /// weight per geometry, each geometry that has one is observed with its

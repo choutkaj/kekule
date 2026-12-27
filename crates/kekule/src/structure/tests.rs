@@ -156,6 +156,7 @@ fn structures_reject_rows_of_other_dimensions() {
     let bound = StructureSet::from_structures([structure])
         .unwrap()
         .into_geometries()
+        .unwrap()
         .pop()
         .unwrap();
     assert_eq!(bound.properties().bonds().len(), 1);

@@ -423,6 +423,7 @@ fn subsets_keep_places_and_drop_values_of_the_whole_structure() {
         .collect::<Vec<_>>();
     let detached = set
         .into_geometries()
+        .unwrap()
         .into_iter()
         .map(|geometry| {
             (
