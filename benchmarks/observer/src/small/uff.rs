@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::ErrorChain;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, Topology, TopologyBuilder};
+use kekule::topology::{InstanceAtomId, Topology};
 use kekule::units::{Quantity, NANOMETER};
 use kekule_mm::MmPotential;
 use kekule_potentials::ComponentKey;
@@ -21,7 +21,6 @@ const KCAL: f64 = 4.184;
 const ANGSTROMS_PER_NM: f64 = 10.0;
 
 pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
-    let mut builder = TopologyBuilder::new();
     let mut coordinates = Vec::with_capacity(components.len());
     for component in components {
         let positions = component
@@ -30,15 +29,12 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
             .ok_or_else(|| Failure::new("request", "UFF needs coordinates"))?;
         // Positions are stored in nm.
         coordinates.push(positions.values().into_value());
-        let definition = builder
-            .add_molecule_definition(component.molecule.clone())
-            .map_err(|e| Failure::new("topology", e))?;
-        builder
-            .add_instance(definition)
-            .map_err(|e| Failure::new("topology", e))?;
     }
+    let molecules = components
+        .iter()
+        .map(|component| component.molecule.clone());
     let topology: Arc<Topology> =
-        Arc::new(builder.build().map_err(|e| Failure::new("topology", e))?);
+        Arc::new(Topology::from_molecules(molecules).map_err(|e| Failure::new("topology", e))?);
     // Instances were added in component order.
     let source = |atom: InstanceAtomId| components[atom.instance().index()].atom(atom.atom());
     let points = topology

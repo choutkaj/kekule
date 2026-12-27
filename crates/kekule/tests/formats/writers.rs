@@ -18,7 +18,7 @@ use kekule::structure::{
     Forces, Geometry, Order, Positions, Structure, StructureSet, StructureView, TimeAxis,
     Velocities,
 };
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::traj::FrameView;
 use kekule::units::{
     Quantity, ANGSTROM, KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
@@ -84,13 +84,10 @@ impl Write for BoundedChunkWriter {
 fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_order() {
     let water = molecule("O");
     let sodium = molecule("[Na+]");
-    let mut builder = TopologyBuilder::new();
-    let water_definition = builder.add_molecule_definition(water.clone()).unwrap();
-    let sodium_definition = builder.add_molecule_definition(sodium.clone()).unwrap();
-    builder.add_instance(water_definition).unwrap();
-    builder.add_instance(water_definition).unwrap();
-    builder.add_instance(sodium_definition).unwrap();
-    let topology = builder.build().unwrap();
+    let shared = Arc::new(water.clone());
+    let topology =
+        Topology::from_molecules([Arc::clone(&shared), shared, Arc::new(sodium.clone())]).unwrap();
+    assert_eq!(topology.definition_count(), 2);
 
     assert_eq!(
         smiles::write(&water, SmilesWriteOptions::default())
@@ -1908,31 +1905,30 @@ fn mmcif_structure_is_one_block_with_coordinate_model_one_and_automatic_classifi
 #[test]
 fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() {
     use kekule::molecule::{Atom, Element, MoleculeEditor};
-    use kekule::topology::{AtomSiteMetadata, InstanceAtomId};
+    use kekule::topology::edit::TopologyEditor;
+    use kekule::topology::AtomSiteMetadata;
 
-    let water = molecule("O");
+    let water = Arc::new(molecule("O"));
     let oxygen = water.atom_ids().next().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(water.clone()).unwrap();
+    let mut editor = TopologyEditor::new();
     let waters = (0..3)
-        .map(|_| builder.add_instance(definition).unwrap())
+        .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
         .collect::<Vec<_>>();
     let sodium = Atom::new(Element::from_symbol("Na").unwrap()).with_formal_charge(1);
     let mut ion = MoleculeEditor::new();
     ion.add_atom(sodium).unwrap();
-    builder.add_molecule(ion.finish().unwrap().clone()).unwrap();
-    let hierarchy = builder.hierarchy_mut();
-    let chain = hierarchy.add_chain("W", Some("solvent".into())).unwrap();
+    editor.add_molecule(ion.finish().unwrap()).unwrap();
+    let chain = editor.add_chain("W", Some("solvent".into())).unwrap();
     // Repeated local AtomIds resolve through their instances; hierarchy order
     // intentionally differs from topology dense order.
     for index in [2, 0, 1] {
-        let residue = hierarchy
+        let residue = editor
             .add_residue(chain, "HOH", None, Some((index + 1).to_string()), None)
             .unwrap();
-        hierarchy
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(waters[index], oxygen),
+                waters[index].atoms()[&oxygen],
                 AtomSiteMetadata::default().with_label_atom_id(Some("O".to_owned())),
             )
             .unwrap();
@@ -1944,7 +1940,7 @@ fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() 
         ANGSTROM,
     ))
     .unwrap();
-    let mut structure = Structure::new(builder.build().unwrap(), positions).unwrap();
+    let mut structure = Structure::new(editor.finish().unwrap(), positions).unwrap();
     for index in 0..3 {
         let row = structure
             .topology()
@@ -2170,32 +2166,30 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
 
 #[test]
 fn mmcif_export_still_rejects_a_partially_assigned_molecule() {
-    use kekule::topology::{AtomSiteMetadata, InstanceAtomId};
+    use kekule::topology::edit::TopologyEditor;
+    use kekule::topology::AtomSiteMetadata;
 
     let molecule = molecule("CO");
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(molecule.clone()).unwrap();
-    let hierarchy = builder.hierarchy_mut();
-    let chain = hierarchy.add_chain("A", None).unwrap();
-    let residue = hierarchy
-        .add_residue(chain, "UNL", None, None, None)
-        .unwrap();
+    let mut editor = TopologyEditor::new();
+    let instance = editor.add_molecule(molecule).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
     // Put only the second atom in hierarchy so testing the first atom alone
     // cannot incorrectly choose the hierarchy-free output path.
-    hierarchy
+    editor
         .add_atom_site(
             residue,
-            InstanceAtomId::new(instance, atoms[1]),
+            instance.atoms()[&atoms[1]],
             AtomSiteMetadata::default(),
         )
         .unwrap();
-    let structure = Structure::new(builder.build().unwrap(), Positions::zeros(2)).unwrap();
+    let (topology, ids) = editor.finish_with_correspondence().unwrap();
+    let (first, _) = ids.atom(instance.atoms()[&atoms[0]]).unwrap();
+    let structure = Structure::new(topology, Positions::zeros(2)).unwrap();
     assert_eq!(
         mmcif_issue(mmcif::write([&structure], MmcifWriteOptions::default()).map(|(text, _)| text)),
-        Some(MmcifWriteErrorKind::MissingAtomSite(InstanceAtomId::new(
-            instance, atoms[0]
-        )))
+        Some(MmcifWriteErrorKind::MissingAtomSite(first))
     );
 }
 

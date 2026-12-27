@@ -15,7 +15,8 @@ use kekule::structure::{
     StructureSetRead, StructureSetReadError, TimeAxis, Velocities,
 };
 use kekule::topology::{
-    InstanceAtomId, InstanceBondId, Topology, TopologyAtomIndex, TopologyBondIndex, TopologyBuilder,
+    InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+    TopologyBondIndex,
 };
 use kekule::units::{
     Quantity, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND, SQUARE_ANGSTROM,
@@ -38,9 +39,8 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(editor.finish().unwrap()).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
+    let instance = MoleculeInstanceId::new(0);
     let positions = Positions::new(Quantity::new(
         [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
         NANOMETER,

@@ -23,7 +23,7 @@ use std::time::Instant;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::StructureSetRead;
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::traj::io::xtc::XtcWriter;
 use kekule::traj::io::{
     open_indexed_trajectory, IndexedFileTrajectoryReader, TrajectoryWriteOptions,
@@ -205,10 +205,7 @@ fn topology(atoms: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
         }
         previous = Some(atom);
     }
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.finish()?)?;
-    builder.add_instance(definition)?;
-    Ok(Arc::new(builder.build()?))
+    Ok(Arc::new(Topology::from_molecule(molecule.finish()?)?))
 }
 
 /// `frames` frames of the atoms on a grid, each moved by a fixed

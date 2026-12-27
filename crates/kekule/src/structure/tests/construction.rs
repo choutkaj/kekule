@@ -3,7 +3,9 @@
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
-use crate::structure::{DenseArrayError, GeometryError, Positions, Structure, StructureBuildError};
+use crate::structure::{
+    DenseArrayError, GeometryError, Positions, Structure, StructureBuildError, StructureBuilder,
+};
 use crate::topology::AtomSiteMetadata;
 use crate::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuildError};
 use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, NANOMETER};
@@ -53,7 +55,7 @@ fn one_atom_macro() -> (Molecule, Positions, AtomId) {
 #[test]
 fn structure_uses_compact_local_ids_and_dense_round_trips() {
     let (small, positions, a, b, _) = two_atom_small(1.5);
-    let mut builder = Structure::builder();
+    let mut builder = StructureBuilder::new();
     let instance = builder.add_molecule(small.clone(), &positions).unwrap();
     let structure = builder.build().unwrap();
     let qa = InstanceAtomId::new(instance, a);
@@ -127,7 +129,7 @@ fn topology_allocation_is_shared_only_by_structure_clones() {
 fn mixed_instances_and_hierarchy_use_qualified_ids() {
     let (small, small_positions, _, _, _) = two_atom_small(1.0);
     let (macromolecule, macro_positions, atom) = one_atom_macro();
-    let mut builder = Structure::builder();
+    let mut builder = StructureBuilder::new();
     let small_id = builder
         .add_molecule(small.clone(), &small_positions)
         .unwrap();
@@ -173,7 +175,7 @@ fn mixed_instances_and_hierarchy_use_qualified_ids() {
 #[test]
 fn repeated_molecules_get_distinct_instance_ids() {
     let (small, positions, atom, _, _) = two_atom_small(1.0);
-    let mut builder = Structure::builder();
+    let mut builder = StructureBuilder::new();
     let first = builder.add_molecule(small.clone(), &positions).unwrap();
     let second = builder.add_molecule(small.clone(), &positions).unwrap();
     let structure = builder.build().unwrap();
@@ -205,14 +207,14 @@ fn construction_copies_positions_and_preserves_sources() {
 #[test]
 fn construction_rejects_empty_and_mismatched_positions_transactionally() {
     assert!(matches!(
-        Structure::builder().build(),
+        StructureBuilder::new().build(),
         Err(StructureBuildError::Topology(
             TopologyBuildError::NoMoleculeInstances
         ))
     ));
     let (small, _positions, _, _, _) = two_atom_small(1.0);
     let wrong_count = Positions::new(Quantity::new([Point3::origin()], ANGSTROM)).unwrap();
-    let mut builder = Structure::builder();
+    let mut builder = StructureBuilder::new();
     assert!(matches!(
         builder.add_molecule(small.clone(), &wrong_count),
         Err(StructureBuildError::InstancePositionCountMismatch(payload)) if payload == LengthMismatch::new(Countable::Position, 2, 1)

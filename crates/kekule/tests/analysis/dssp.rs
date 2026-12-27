@@ -231,46 +231,36 @@ fn dssp_instance_membership_handles_many_reused_solvent_instances() {
     use kekule::math::Point3;
     use kekule::molecule::AtomId;
     use kekule::structure::Positions;
-    use kekule::topology::{AtomSiteMetadata, InstanceAtomId};
+    use kekule::topology::AtomSiteMetadata;
     use kekule::units::{Quantity, ANGSTROM};
+    use std::sync::Arc;
 
-    let mut structure = crambin_structure().into_builder();
-    let water = kekule::smiles::to_molecules("O").unwrap().pop().unwrap();
-    let definition = structure
-        .topology_mut()
-        .add_molecule_definition(water.clone())
-        .unwrap();
+    let mut editor = crambin_structure().into_editor();
+    let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().pop().unwrap());
     let water_position =
         Positions::new(Quantity::new(vec![Point3::new(100., 100., 100.)], ANGSTROM)).unwrap();
-    let chain = structure
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("water", None)
-        .unwrap();
+    let chain = editor.add_chain("water", None).unwrap();
     let mut ignored = Vec::new();
     let count = 10_000;
     for index in 0..count {
-        let instance = structure.add_instance(definition, &water_position).unwrap();
+        let added = editor
+            .add_molecule(Arc::clone(&water), &water_position)
+            .unwrap();
+        let oxygen = added.atoms()[&AtomId::new(0)];
         if index % 11 == 0 {
-            ignored.push(instance);
+            ignored.push(oxygen);
         } else {
-            let residue = structure
-                .topology_mut()
-                .hierarchy_mut()
-                .add_residue(chain, "HOH", None, None, None)
-                .unwrap();
-            structure
-                .topology_mut()
-                .hierarchy_mut()
-                .add_atom_site(
-                    residue,
-                    InstanceAtomId::new(instance, AtomId::new(0)),
-                    AtomSiteMetadata::default(),
-                )
+            let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+            editor
+                .add_atom_site(residue, oxygen, AtomSiteMetadata::default())
                 .unwrap();
         }
     }
-    let structure = structure.build().unwrap();
+    let (structure, ids) = editor.finish_with_correspondence().unwrap();
+    let ignored = ignored
+        .into_iter()
+        .map(|oxygen| ids.atom(oxygen).unwrap().0.instance())
+        .collect::<Vec<_>>();
     let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
     assert_eq!(result.report().ignored_instances(), ignored);
     assert_eq!(result.statistics().analyzed_residues(), 46);
@@ -285,23 +275,25 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
     use kekule::math::Point3;
     use kekule::molecule::AtomId;
     use kekule::structure::{Positions, Structure};
-    use kekule::topology::{AtomSiteMetadata, InstanceAtomId, TopologyBuilder};
+    use kekule::topology::edit::TopologyEditor;
+    use kekule::topology::AtomSiteMetadata;
     use kekule::units::{Quantity, ANGSTROM};
+    use std::sync::Arc;
 
     for (labels, authors) in [(true, false), (false, true), (false, false)] {
-        let mut builder = TopologyBuilder::new();
+        let mut editor = TopologyEditor::new();
         let molecule = kekule::smiles::to_molecules("NCC=O")
             .unwrap()
             .pop()
             .unwrap();
-        let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-        let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
+        let molecule = Arc::new(molecule);
+        let chain = editor.add_chain("A", None).unwrap();
         let mut points = Vec::new();
+        // The first atom of each residue, which names it once published.
         let mut keys = Vec::new();
         for sequence in [2, 1] {
-            let instance = builder.add_instance(definition).unwrap();
-            let residue = builder
-                .hierarchy_mut()
+            let instance = editor.add_molecule(Arc::clone(&molecule)).unwrap();
+            let residue = editor
                 .add_residue(
                     chain,
                     "GLY",
@@ -310,13 +302,12 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
                     None,
                 )
                 .unwrap();
-            keys.push(residue);
+            keys.push(instance.atoms()[&AtomId::new(0)]);
             for (atom, name) in molecule.atom_ids().zip(["N", "CA", "C", "O"]) {
-                builder
-                    .hierarchy_mut()
+                editor
                     .add_atom_site(
                         residue,
-                        InstanceAtomId::new(instance, atom),
+                        instance.atoms()[&atom],
                         AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned())),
                     )
                     .unwrap();
@@ -328,22 +319,26 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
             );
         }
         let water = kekule::smiles::to_molecules("O").unwrap().pop().unwrap();
-        let instance = builder.add_molecule(water.clone()).unwrap();
-        let residue = builder
-            .hierarchy_mut()
-            .add_residue(chain, "HOH", None, None, None)
-            .unwrap();
-        builder
-            .hierarchy_mut()
+        let instance = editor.add_molecule(water).unwrap();
+        let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, AtomId::new(0)),
+                instance.atoms()[&AtomId::new(0)],
                 AtomSiteMetadata::default(),
             )
             .unwrap();
         points.push(Point3::new(100., 0., 0.));
+        let (topology, ids) = editor.finish_with_correspondence().unwrap();
+        let mut keys = keys
+            .into_iter()
+            .map(|atom| {
+                let (_, index) = ids.atom(atom).unwrap();
+                topology.atom_site_at(index).unwrap().residue().id()
+            })
+            .collect::<Vec<_>>();
         let structure = Structure::new(
-            builder.build().unwrap(),
+            topology,
             Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
         )
         .unwrap();

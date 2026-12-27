@@ -223,7 +223,7 @@ fn canonical_molecule_constructors_preserve_order_without_interning_or_perceptio
             == &crate::perception::Perception::default()));
 
     assert!(matches!(
-        Topology::from_molecules([] as [_; 0]),
+        Topology::from_molecules([] as [Molecule; 0]),
         Err(TopologyBuildError::NoMoleculeInstances)
     ));
 }
@@ -334,7 +334,7 @@ fn into_builder_round_trip_preserves_complete_topology_state() {
     let hierarchy = topology.hierarchy.clone();
     let properties = topology.properties.clone();
 
-    let rebuilt = topology.into_builder().build().unwrap();
+    let rebuilt = TopologyBuilder::from_topology(topology).build().unwrap();
 
     assert_eq!(rebuilt.definitions, definitions);
     assert_eq!(rebuilt.instances, instances);
@@ -357,7 +357,7 @@ fn into_builder_appends_after_preserved_layout_hierarchy_and_properties() {
     let owner_key = PropertyKey::new("source").unwrap();
 
     let ligand = perceived_molecule("CN");
-    let mut builder = topology.into_builder();
+    let mut builder = TopologyBuilder::from_topology(topology);
     let appended_instance = builder.add_molecule(ligand.clone()).unwrap();
     let extended = builder.build().unwrap();
 
@@ -526,7 +526,7 @@ fn property_edits_and_clones_keep_layout_identity_while_publication_mints_one() 
     ));
 
     // Republishing equal content mints a new identity.
-    let republished = Arc::new(Arc::unwrap_or_clone(edited).into_builder().build().unwrap());
+    let republished = Arc::new(TopologyBuilder::from_shared(edited).build().unwrap());
     assert!(!republished.shares_layout(&source));
     assert!(republished.same_layout(&source));
     assert_eq!(
@@ -993,7 +993,7 @@ fn indexed_hierarchy_views_follow_any_hierarchy_and_atom_order() {
         &topology.hierarchy_index
     ));
     assert_indexed_hierarchy_views_match_the_hierarchy(&perceived);
-    let mut rebuilt = topology.into_builder();
+    let mut rebuilt = TopologyBuilder::from_topology(topology);
     let extra = rebuilt.add_molecule(perceived_molecule("N")).unwrap();
     let chain = rebuilt.hierarchy_mut().add_chain("C", None).unwrap();
     let residue = rebuilt

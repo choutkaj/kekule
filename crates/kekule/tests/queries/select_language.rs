@@ -1971,52 +1971,35 @@ fn reference_point_failures_name_the_reference_and_its_span() {
 #[test]
 #[ignore = "timing of a one-million-atom spatial query; run in release with --ignored"]
 fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
-    let water = smiles::to_molecules("[H]O[H]").unwrap().remove(0);
+    let water = Arc::new(smiles::to_molecules("[H]O[H]").unwrap().remove(0));
     let ligand = smiles::to_molecules("c1ccccc1C(=O)O").unwrap().remove(0);
-    let mut builder = kekule::topology::TopologyBuilder::new();
-    let ligand_instance = builder.add_molecule(ligand).unwrap();
-    let definition = builder.add_molecule_definition(water).unwrap();
-    let waters = (1_000_000 - builder.atom_count()) / 3;
-    builder.reserve_instances(waters).unwrap();
+    let mut editor = kekule::topology::edit::TopologyEditor::new();
+    let ligand = editor.add_molecule(ligand).unwrap();
+    let waters = (1_000_000 - editor.atom_count()) / 3;
     let instances = (0..waters)
-        .map(|_| builder.add_instance(definition).unwrap())
+        .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
         .collect::<Vec<_>>();
-    let hierarchy = builder.hierarchy_mut();
-    let chain = hierarchy.add_chain("L", Some("L".into())).unwrap();
-    let residue = hierarchy
+    let chain = editor.add_chain("L", Some("L".into())).unwrap();
+    let residue = editor
         .add_residue(chain, "LIG", None, Some("1".into()), None)
         .unwrap();
-    for atom in 0..9 {
-        hierarchy
-            .add_atom_site(
-                residue,
-                kekule::topology::InstanceAtomId::new(
-                    ligand_instance,
-                    kekule::molecule::AtomId::new(atom),
-                ),
-                Default::default(),
-            )
+    for &atom in ligand.atoms().values() {
+        editor
+            .add_atom_site(residue, atom, Default::default())
             .unwrap();
     }
-    let solvent = hierarchy.add_chain("W", Some("W".into())).unwrap();
+    let solvent = editor.add_chain("W", Some("W".into())).unwrap();
     for (number, instance) in instances.into_iter().enumerate() {
-        let residue = hierarchy
+        let residue = editor
             .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
             .unwrap();
-        for atom in 0..3 {
-            hierarchy
-                .add_atom_site(
-                    residue,
-                    kekule::topology::InstanceAtomId::new(
-                        instance,
-                        kekule::molecule::AtomId::new(atom),
-                    ),
-                    Default::default(),
-                )
+        for &atom in instance.atoms().values() {
+            editor
+                .add_atom_site(residue, atom, Default::default())
                 .unwrap();
         }
     }
-    let topology = builder.build().unwrap();
+    let topology = editor.finish().unwrap();
     // A 21 nm cube at water density.
     let side = 100usize;
     let points = (0..topology.atom_count())

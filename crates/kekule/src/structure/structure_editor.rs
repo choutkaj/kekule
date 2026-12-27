@@ -21,7 +21,8 @@ use crate::topology::{
         EditMolecule, EditPropertiesMut, EditPropertyTable, EditResidue, EditResidueId,
         TopologyEditError, TopologyEditor,
     },
-    AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, ResidueClass, TopologyAtomIndex,
+    AtomSiteMetadata, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass,
+    TopologyAtomIndex,
 };
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use std::fmt;
@@ -107,7 +108,7 @@ impl StructureEditor {
     /// ([`Self::place_atom`], [`Self::place_fragment`]).
     pub fn new() -> Self {
         Self {
-            topology: TopologyEditor::empty(),
+            topology: TopologyEditor::new(),
             slots: GeometryData::default(),
             components: None,
         }
@@ -220,9 +221,10 @@ impl StructureEditor {
     /// exhausted, and [`StructureEditError::Topology`] when the molecule is rejected.
     pub fn add_molecule(
         &mut self,
-        molecule: Molecule,
+        molecule: impl Into<Arc<Molecule>>,
         positions: &Positions,
     ) -> Result<EditMolecule, StructureEditError> {
+        let molecule = molecule.into();
         if positions.len() != molecule.atom_count() {
             return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
                 Countable::Row,
@@ -234,6 +236,44 @@ impl StructureEditor {
         self.slots.try_reserve_atoms(positions.len())?;
         let first = self.topology.atom_slot_count();
         let added = self.structural(|topology| topology.add_molecule(molecule))?;
+        let staged = (first..)
+            .zip(positions.values().value().iter().copied())
+            .collect::<Vec<_>>();
+        self.slots.positions.set_canonical_batch(&staged)?;
+        Ok(added)
+    }
+    /// Adds an instance of one of the source topology's definitions with
+    /// positions in the definition's atom order; see
+    /// [`TopologyEditor::add_instance`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StructureEditError::Position`] when the position count differs from
+    /// the definition's atom count, [`StructureEditError::Geometry`] when capacity is
+    /// exhausted, and [`StructureEditError::Topology`] when the source has no
+    /// such definition.
+    pub fn add_instance(
+        &mut self,
+        definition: MoleculeDefinitionId,
+        positions: &Positions,
+    ) -> Result<EditMolecule, StructureEditError> {
+        let atoms = self
+            .topology
+            .source_topology()
+            .and_then(|source| source.definition(definition))
+            .map(|stored| stored.molecule().atom_count())
+            .ok_or(TopologyEditError::InvalidSourceDefinition(definition))?;
+        if positions.len() != atoms {
+            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+                Countable::Row,
+                atoms,
+                positions.len(),
+            ))
+            .into());
+        }
+        self.slots.try_reserve_atoms(positions.len())?;
+        let first = self.topology.atom_slot_count();
+        let added = self.structural(|topology| topology.add_instance(definition))?;
         let staged = (first..)
             .zip(positions.values().value().iter().copied())
             .collect::<Vec<_>>();
@@ -650,6 +690,10 @@ impl<'a> StructureEditorTopologyMut<'a> {
         class: MoleculeClass,
     ) -> Result<(), TopologyEditError> {
         self.topology.set_molecule_class(atom, class)
+    }
+    /// See [`TopologyEditor::clear_molecule_class`].
+    pub fn clear_molecule_class(&mut self, atom: EditAtomId) -> Result<(), TopologyEditError> {
+        self.topology.clear_molecule_class(atom)
     }
     /// See [`TopologyEditor::set_residue_class`].
     pub fn set_residue_class(

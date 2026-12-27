@@ -35,7 +35,7 @@ use super::{subset_rows, DenseArrayError, Geometry, GeometryError, GeometryMut, 
 /// geometry out and back in. Static annotations live on [`Self::topology`].
 ///
 /// Use [`Self::from_molecule`] for a single connected molecule,
-/// [`Self::builder`] to assemble several molecules and their positions, or
+/// [`StructureEditor::new`](crate::structure::StructureEditor::new) to assemble several molecules and their positions, or
 /// [`Self::new`] when a topology and correctly ordered positions exist.
 ///
 /// ```
@@ -134,20 +134,11 @@ impl Structure {
         self
     }
 
-    /// An empty [`StructureBuilder`]; equivalent to [`StructureBuilder::new`].
-    pub fn builder() -> StructureBuilder {
-        StructureBuilder::new()
-    }
-
-    /// Moves a structure into coordinated append-oriented construction state.
-    pub fn into_builder(self) -> StructureBuilder {
-        StructureBuilder::extending(self.topology, self.geometry)
-    }
-
-    /// Copies this structure into append-oriented construction state; see
-    /// [`Self::into_builder`].
-    pub fn to_builder(&self) -> StructureBuilder {
-        self.clone().into_builder()
+    /// Copies this structure into append-oriented construction state, for
+    /// the crate's own construction paths; callers edit through
+    /// [`Self::to_editor`].
+    pub(crate) fn to_builder(&self) -> StructureBuilder {
+        StructureBuilder::extending(Arc::clone(&self.topology), self.geometry.clone())
     }
 
     /// Builds a single-molecule structure from dense positions in molecule atom order.

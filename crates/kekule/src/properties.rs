@@ -751,9 +751,9 @@ impl<R: PropertyRow> PropertyTable<R> {
 /// Every mutation is transactional: on error the table is unchanged.
 ///
 /// ```compile_fail
-/// use kekule::{properties::PropertyTable, topology::TopologyBuilder};
-/// let mut builder = TopologyBuilder::new();
-/// let mut properties = builder.properties_mut();
+/// use kekule::{properties::PropertyTable, topology::edit::TopologyEditor};
+/// let mut editor = TopologyEditor::new();
+/// let mut properties = editor.properties_mut();
 /// *properties.atoms_mut() = PropertyTable::default();
 /// ```
 pub struct PropertyTableMut<'a, R: TableRow> {

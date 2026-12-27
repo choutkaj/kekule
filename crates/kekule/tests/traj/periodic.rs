@@ -4,7 +4,7 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, OrderPlace, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::periodic::{self, PeriodicError};
 use kekule::units::{
     Quantity, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, NANOMETER, PICOSECOND,
@@ -307,15 +307,9 @@ fn reconstruction_reuses_bond_image_ties_when_traversal_reverses_an_edge() {
 }
 
 fn imaging_topology() -> Arc<Topology> {
-    let molecule = kekule::smiles::to_molecules("CC").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder
-        .add_molecule((kekule::smiles::to_molecules("O").unwrap().pop().unwrap()).clone())
-        .unwrap();
-    Arc::new(builder.build().unwrap())
+    let ethane = Arc::new(kekule::smiles::to_molecules("CC").unwrap().pop().unwrap());
+    let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().pop().unwrap());
+    Arc::new(Topology::from_molecules([Arc::clone(&ethane), ethane, water]).unwrap())
 }
 
 #[test]

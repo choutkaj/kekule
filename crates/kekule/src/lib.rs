@@ -81,20 +81,17 @@
 //! Kekule avoids hidden chemistry changes. Parsing, interpretation,
 //! perception, hydrogen transforms, coordinate stereo materialization, and
 //! force-field preparation are separate operations. Structural mutation uses
-//! transactional builders or editors so published values retain their
-//! invariants.
+//! transactional editors so published values retain their invariants.
 //!
 //! | Task | Interface | Publication |
 //! | --- | --- | --- |
 //! | Construct or edit one connected molecule | [`molecule::MoleculeEditor`] | `finish()` |
-//! | Assemble complete molecules and reusable instances | [`topology::TopologyBuilder`] | `build()` |
-//! | Assemble a system with explicit geometry | [`structure::StructureBuilder`] | `build()` |
-//! | Edit system atoms, bonds, components, and hierarchy | [`topology::edit::TopologyEditor`] | `finish()` |
-//! | Edit a system together with its coordinates | [`structure::StructureEditor`] | `finish()` |
+//! | Build or edit system atoms, bonds, components, and hierarchy | [`topology::edit::TopologyEditor`] | `finish()` |
+//! | Build or edit a system together with its coordinates | [`structure::StructureEditor`] | `finish()` |
 //! | Change geometry or structure annotations | [`structure::Structure`] setters | Immediate checked update |
 //!
-//! Builders and editors offer non-consuming `validate()` and recoverable
-//! `try_build()` / `try_finish()`. Use `to_editor()` for a detached draft or
+//! Editors offer non-consuming `validate()` and recoverable `try_finish()`.
+//! `new()` starts an empty editor. Use `to_editor()` for a detached draft or
 //! `into_editor()` to move an owner into one. System editors resolve source IDs
 //! to stable draft-only editing handles and publish completed values through
 //! `finish()`. A bond deletion can split a system molecule;

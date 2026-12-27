@@ -918,6 +918,25 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** editors are the one construction and mutation route.
+  `TopologyBuilder`, `StructureBuilder`, `HierarchyBuilder`,
+  `StructureBuilderTopologyMut`, `Topology::{builder, into_builder}` and
+  `Structure::{builder, into_builder, to_builder}` are gone from the public
+  API. `TopologyEditor::new()` (also `Default`) and `StructureEditor::new()`
+  start empty drafts; `to_editor()` and `into_editor()` start from a published
+  value. `TopologyEditor::add_molecule`, `StructureEditor::add_molecule` and
+  `Topology::from_molecules` take `impl Into<Arc<Molecule>>`: adding one
+  shared `Arc` several times publishes instances of one definition, and
+  `set_molecule_class` keeps instances of one `Arc` with the same class
+  shared. The new `TopologyEditor::add_instance(definition)` and
+  `StructureEditor::add_instance(definition, &positions)` add instances of a
+  source definition, which reuse it with its class as it is: unlike a
+  resumed builder's `add_instance`, residue evidence of the added instances
+  does not re-infer the definition's class. The new
+  `TopologyEditor::clear_molecule_class` (also on
+  `StructureEditorTopologyMut`) lets publication infer a class again.
+- **Breaking:** `TopologyBuilder::set_atom_order` is removed with no
+  replacement; format interpretation still keeps file atom-row order.
 - **Breaking:** the molecular graph storage is private.
   `molecule::{Graph, DraftGraph, SlotLiveness, Dense, Sparse}` are no longer
   public, `Molecule` and `MoleculeEditor` lose their `Deref` to them, and

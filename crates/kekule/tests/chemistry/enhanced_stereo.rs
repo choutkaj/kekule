@@ -309,14 +309,11 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
 
 #[test]
 fn topology_matching_does_not_correlate_reused_definitions() {
-    use kekule::{smarts, substructure::*, topology::TopologyBuilder};
+    use kekule::{smarts, substructure::*};
     use std::sync::Arc;
     let mol = molecule("F[C@H](Cl)Br |o1:1|");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(mol.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology =
+        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(mol), 2)).unwrap());
     // Each instance can choose its own orientation even though the definition
     // and its local group ID are shared.
     let query = smarts::parse_str("F[C@H](Cl)Br.F[C@@H](Cl)Br", Default::default()).unwrap();

@@ -12,7 +12,7 @@ use kekule::{
     },
     structure::{
         measure::{self, BondDihedral, BondDihedralError, ConnectivityCheck},
-        CoordinateError, Geometry, Positions, Structure, StructureSet,
+        CoordinateError, Geometry, Positions, Structure, StructureEditor, StructureSet,
     },
     topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId},
     units::{Quantity, DEGREE, NANOMETER},
@@ -416,18 +416,19 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
 fn references_preserve_instance_identity_and_work_on_ensemble_views() {
     let source = make_structure("CCCC", true);
     let molecule = source.topology().instances().next().unwrap().molecule();
-    let mut builder = Structure::builder();
-    let definition_id = builder
-        .topology_mut()
-        .add_molecule_definition(molecule.clone())
-        .unwrap();
-    let first = builder
-        .add_instance(definition_id, source.positions())
-        .unwrap();
-    let second = builder
-        .add_instance(definition_id, source.positions())
-        .unwrap();
-    let structure = builder.build().unwrap();
+    let molecule = Arc::new(molecule.clone());
+    let mut editor = StructureEditor::new();
+    for _ in 0..2 {
+        editor
+            .add_molecule(Arc::clone(&molecule), source.positions())
+            .unwrap();
+    }
+    let structure = editor.finish().unwrap();
+    let instances = structure
+        .topology()
+        .instances()
+        .map(|instance| instance.id());
+    let [first, second] = <[_; 2]>::try_from(instances.collect::<Vec<_>>()).unwrap();
     let axis = InstanceBondId::new(second, BondId::new(1));
     let selected =
         BondDihedral::new(structure.shared_topology(), axis, Default::default()).unwrap();

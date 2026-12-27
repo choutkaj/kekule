@@ -19,7 +19,7 @@ use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetRead, TimeAxis,
     Velocities,
 };
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
@@ -120,12 +120,7 @@ fn topology() -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    let mut builder = TopologyBuilder::new();
-    let definition = builder
-        .add_molecule_definition(molecule.finish().unwrap())
-        .unwrap();
-    builder.add_instance(definition).unwrap();
-    Arc::new(builder.build().unwrap())
+    Arc::new(Topology::from_molecule(molecule.finish().unwrap()).unwrap())
 }
 
 /// Three geometries of a moving chain in a cell, in time order, with

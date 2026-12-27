@@ -14,10 +14,10 @@ use kekule::diagnostics::{Countable, LengthMismatch};
 use kekule::molecule::AtomId;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{
-    InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex, TopologyBuilder,
-};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex};
 use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
+
+use crate::support::ordered_topology;
 
 const TEST: ChargeModelName = ChargeModelName::from_static("test.model");
 
@@ -364,25 +364,23 @@ impl ChargeModel for PerDefinition {
 fn per_definition_charges_expand_to_interleaved_instances() {
     // Two instances of methane and one of ammonia, with the instances'
     // atoms interleaved in dense order.
-    let mut builder = TopologyBuilder::new();
-    let methane = smiles::to_molecules("[H]C([H])([H])[H]").unwrap().remove(0);
-    let ammonia = smiles::to_molecules("[H]N([H])[H]").unwrap().remove(0);
-    let methane = builder.add_molecule_definition(methane).unwrap();
-    let ammonia = builder.add_molecule_definition(ammonia).unwrap();
-    let first = builder.add_instance(methane).unwrap();
-    let nitrogen = builder.add_instance(ammonia).unwrap();
-    let second = builder.add_instance(methane).unwrap();
+    let methane = Arc::new(smiles::to_molecules("[H]C([H])([H])[H]").unwrap().remove(0));
+    let ammonia = Arc::new(smiles::to_molecules("[H]N([H])[H]").unwrap().remove(0));
     let mut order = Vec::new();
     for atom in 0..5 {
-        for instance in [first, second] {
-            order.push(InstanceAtomId::new(instance, AtomId::new(atom)));
-        }
+        order.extend([(0, atom), (2, atom)]);
         if atom < 4 {
-            order.push(InstanceAtomId::new(nitrogen, AtomId::new(atom)));
+            order.push((1, atom));
         }
     }
-    builder.set_atom_order(order.clone()).unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let molecules = [Arc::clone(&methane), ammonia, methane];
+    let topology = Arc::new(ordered_topology(&molecules, &order));
+    let order = order
+        .into_iter()
+        .map(|(instance, atom)| {
+            InstanceAtomId::new(MoleculeInstanceId::new(instance as u32), AtomId::new(atom))
+        })
+        .collect::<Vec<_>>();
     assert_eq!(topology.atom_ids(), order.as_slice());
 
     let model = PerDefinition {

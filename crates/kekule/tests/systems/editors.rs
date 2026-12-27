@@ -9,7 +9,7 @@ use kekule::stereo::{
 use kekule::structure::{Positions, Structure, StructureEditError, StructureEditor};
 use kekule::topology::{
     edit::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor},
-    AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId, Topology, TopologyBuilder,
+    AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, Topology,
 };
 use kekule::units::{Quantity, ANGSTROM, BOHR, NANOMETER};
 use std::num::NonZeroU16;
@@ -40,21 +40,11 @@ fn positions(xs: &[f64]) -> Positions {
     .unwrap()
 }
 fn structure(text: &str) -> Structure {
-    let mut builder = Structure::builder();
-    for molecule in kekule::smiles::to_molecules(text).unwrap() {
-        let start = builder.topology().atom_count();
-        builder
-            .add_molecule(
-                molecule.clone(),
-                &positions(
-                    &(start..start + molecule.atom_count())
-                        .map(|i| i as f64)
-                        .collect::<Vec<_>>(),
-                ),
-            )
-            .unwrap();
-    }
-    builder.build().unwrap()
+    let topology = Topology::from_molecules(kekule::smiles::to_molecules(text).unwrap()).unwrap();
+    let xs = (0..topology.atom_count())
+        .map(|i| i as f64)
+        .collect::<Vec<_>>();
+    Structure::new(topology, positions(&xs)).unwrap()
 }
 
 fn has_bond(structure: &Structure, a: usize, b: usize) -> bool {
@@ -69,24 +59,18 @@ fn has_bond(structure: &Structure, a: usize, b: usize) -> bool {
 #[test]
 fn split_then_merge_preserves_handles_geometry_and_hierarchy() {
     let molecule = molecule("CCC");
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(molecule.clone()).unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
+    let mut editor = TopologyEditor::new();
+    let instance = editor.add_molecule(molecule).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, "UNL", Some(1), None, None)
         .unwrap();
-    for atom in molecule.atom_ids() {
-        builder
-            .hierarchy_mut()
-            .add_atom_site(
-                residue,
-                InstanceAtomId::new(instance, atom),
-                AtomSiteMetadata::default(),
-            )
+    for &atom in instance.atoms().values() {
+        editor
+            .add_atom_site(residue, atom, AtomSiteMetadata::default())
             .unwrap();
     }
-    let source = Structure::new(builder.build().unwrap(), positions(&[1.0, 2.0, 3.0])).unwrap();
+    let source = Structure::new(editor.finish().unwrap(), positions(&[1.0, 2.0, 3.0])).unwrap();
     let mut editor = source.to_editor();
     let handles = source
         .topology()
@@ -209,29 +193,26 @@ fn merging_fragments_of_two_split_occurrences_keeps_their_annotations() {
 #[test]
 fn cross_instance_bond_merges_but_preserves_distinct_chains() {
     let molecule = molecule("C");
-    let mut builder = TopologyBuilder::new();
+    let mut editor = TopologyEditor::new();
     for label in ["A", "B"] {
-        let instance = builder.add_molecule(molecule.clone()).unwrap();
-        let chain = builder.hierarchy_mut().add_chain(label, None).unwrap();
-        let residue = builder
-            .hierarchy_mut()
-            .add_residue(chain, "UNL", None, None, None)
-            .unwrap();
-        builder
-            .hierarchy_mut()
+        let instance = editor.add_molecule(molecule.clone()).unwrap();
+        let chain = editor.add_chain(label, None).unwrap();
+        let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, molecule.atom_ids().next().unwrap()),
+                instance.atoms()[&molecule.atom_ids().next().unwrap()],
                 AtomSiteMetadata::default(),
             )
             .unwrap();
     }
-    builder
+    let mut topology = editor.finish().unwrap();
+    topology
         .properties_mut()
         .molecule_instances_mut()
         .insert(key("instance"), PropertyColumn::Int(vec![Some(1), Some(2)]))
         .unwrap();
-    let source = Structure::new(builder.build().unwrap(), positions(&[2.0, 6.0])).unwrap();
+    let source = Structure::new(topology, positions(&[2.0, 6.0])).unwrap();
     let mut editor = source.to_editor();
     let handles = editor.topology().atom_ids().collect::<Vec<_>>();
     editor
@@ -266,12 +247,9 @@ fn cross_instance_bond_merges_but_preserves_distinct_chains() {
 fn editing_one_reused_occurrence_preserves_others_and_their_perception() {
     let mut water = molecule("O");
     water.perceive().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(water.clone()).unwrap();
-    for _ in 0..3 {
-        builder.add_instance(definition).unwrap();
-    }
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(
+        Topology::from_molecules(std::iter::repeat_n(Arc::new(water.clone()), 3)).unwrap(),
+    );
     let source_atoms = topology.atom_ids().to_vec();
     let mut editor = topology.to_editor();
     let changed = editor.atom_handle(source_atoms[1]).unwrap();
@@ -354,30 +332,26 @@ fn no_op_and_geometry_only_keep_exact_source_topology() {
 
 #[test]
 fn deletion_prunes_hierarchy_and_projects_properties_and_coordinates() {
-    let mut builder = TopologyBuilder::new();
+    let mut editor = TopologyEditor::new();
     let molecule = molecule("C");
     for label in ["A", "B"] {
-        let instance = builder.add_molecule(molecule.clone()).unwrap();
-        let chain = builder.hierarchy_mut().add_chain(label, None).unwrap();
-        let residue = builder
-            .hierarchy_mut()
-            .add_residue(chain, "UNL", None, None, None)
-            .unwrap();
-        builder
-            .hierarchy_mut()
+        let instance = editor.add_molecule(molecule.clone()).unwrap();
+        let chain = editor.add_chain(label, None).unwrap();
+        let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+        editor
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, molecule.atom_ids().next().unwrap()),
+                instance.atoms()[&molecule.atom_ids().next().unwrap()],
                 AtomSiteMetadata::default(),
             )
             .unwrap();
     }
-    builder
+    editor
         .properties_mut()
         .atoms_mut()
         .insert(key("static"), PropertyColumn::Int(vec![Some(1), Some(2)]))
         .unwrap();
-    let mut source = Structure::new(builder.build().unwrap(), positions(&[4.0, 9.0])).unwrap();
+    let mut source = Structure::new(editor.finish().unwrap(), positions(&[4.0, 9.0])).unwrap();
     let source_atoms = source.topology().atom_ids().to_vec();
     let row = source.topology().atom_index(source_atoms[1]).unwrap();
     source.geometry_mut().set_occupancy(row, Some(0.7)).unwrap();
@@ -692,11 +666,8 @@ fn unchanged_molecule_publication_keeps_perception_and_columns_round_trip() {
 #[test]
 fn classification_overrides_are_occurrence_and_component_local() {
     let carbon = molecule("CC");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(carbon.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
-    let source = Arc::new(builder.build().unwrap());
+    let source =
+        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(carbon), 2)).unwrap());
     let mut editor = source.to_editor();
     let atoms = editor.atom_ids().collect::<Vec<_>>();
     editor
@@ -1079,32 +1050,16 @@ fn editor_property_batches_are_transactional_and_follow_ordered_update_semantics
 }
 
 #[test]
-fn recovery_keeps_builder_state_and_editor_handles() {
-    use std::error::Error;
-    let carbon = molecule("C");
-    let mut builder = Structure::builder();
-    let definition = builder
-        .topology_mut()
-        .add_molecule_definition(carbon.clone())
-        .unwrap();
-    let failed = builder.try_build().unwrap_err();
-    assert!(failed.source().is_some());
-    assert_eq!(failed.draft().topology().definition_count(), 1);
-    let mut builder = failed.into_draft();
-    let instance = builder
-        .add_instance(definition, &positions(&[3.0]))
-        .unwrap();
-    let id = InstanceAtomId::new(instance, carbon.atom_ids().next().unwrap());
-    let row = builder.atom_index(id).unwrap();
-    builder
-        .geometry_mut()
-        .set_occupancy(row, Some(0.5))
-        .unwrap();
-    builder
+fn recovery_keeps_editor_handles() {
+    let mut source = Structure::from_molecule(molecule("C"), &positions(&[3.0])).unwrap();
+    let id = source.topology().atom_ids()[0];
+    let row = source.topology().atom_index(id).unwrap();
+    source.geometry_mut().set_occupancy(row, Some(0.5)).unwrap();
+    source
         .set_atom_positions([(id, Quantity::new(Point3::new(0.4, 0.0, 0.0), NANOMETER))])
         .unwrap();
     assert_eq!(
-        builder
+        source
             .position(id)
             .unwrap()
             .into_unit(ANGSTROM)
@@ -1113,31 +1068,17 @@ fn recovery_keeps_builder_state_and_editor_handles() {
             .x,
         4.0
     );
-    assert_eq!(
-        builder
-            .geometry()
-            .occupancy(builder.atom_index(id).unwrap()),
-        Some(0.5)
-    );
-    let row = builder.atom_index(id).unwrap();
-    builder
+    assert_eq!(source.occupancy(row), Some(0.5));
+    source
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
         .set_values(key("tag"), [(row, Some(PropertyValue::Int(7)))])
         .unwrap();
     assert_eq!(
-        builder
-            .geometry()
-            .properties()
-            .atoms()
-            .value(&key("tag"), builder.atom_index(id).unwrap())
-            .unwrap(),
+        source.properties().atoms().value(&key("tag"), row).unwrap(),
         Some(PropertyValue::Int(7))
     );
-    assert_eq!(builder.topology().atom_ids(), &[id]);
-    builder.validate().unwrap();
-    let source = builder.build().unwrap();
     let mut editor = source.into_editor();
     let handle = editor.topology().atom_handle(id).unwrap();
     editor.delete_atom(handle).unwrap();
@@ -1178,92 +1119,72 @@ fn recovery_keeps_builder_state_and_editor_handles() {
             .geometry_property(&key("tag")),
         None
     );
-
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(carbon.clone()).unwrap();
-    let failed = builder.try_build().unwrap_err();
-    assert_eq!(failed.draft().definition_count(), 1);
-    let mut builder = failed.into_draft();
-    builder.add_instance(definition).unwrap();
-    builder.validate().unwrap();
-    assert_eq!(builder.build().unwrap().atom_count(), 1);
 }
 
 #[test]
-fn resumed_structure_builder_retains_entity_state_and_extends_missing_rows() {
+fn resumed_structure_editing_retains_entity_state_and_extends_missing_rows() {
     let mut draft = molecule("NCC").into_editor();
     let removed = draft.atom_ids().next().unwrap();
     draft.delete_atom(removed).unwrap();
     let mut carbon = draft.finish().unwrap();
     carbon.perceive().unwrap();
-    let mut builder = Structure::builder();
-    let definition = builder
-        .topology_mut()
-        .add_molecule_definition(carbon.clone())
+    let carbon = Arc::new(carbon);
+    let mut editor = StructureEditor::new();
+    let first = editor
+        .add_molecule(Arc::clone(&carbon), &positions(&[2.0, 3.0]))
         .unwrap();
-    let first = builder
-        .add_instance(definition, &positions(&[2.0, 3.0]))
+    editor
+        .add_molecule(Arc::clone(&carbon), &positions(&[5.0, 6.0]))
         .unwrap();
-    builder
-        .add_instance(definition, &positions(&[5.0, 6.0]))
-        .unwrap();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("A", None)
-        .unwrap();
-    let residue = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_residue(chain, "UNL", None, None, None)
-        .unwrap();
-    let a = InstanceAtomId::new(first, carbon.atom_ids().next().unwrap());
-    builder
-        .topology_mut()
-        .hierarchy_mut()
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    let a = first.atoms()[&carbon.atom_ids().next().unwrap()];
+    editor
         .add_atom_site(residue, a, AtomSiteMetadata::default())
         .unwrap();
-    let row = builder.atom_index(a).unwrap();
-    builder
-        .geometry_mut()
+    editor
         .properties_mut()
         .atoms_mut()
-        .set_value(key("dynamic"), row, Some(PropertyValue::Int(4)))
+        .set_value(key("dynamic"), a, Some(PropertyValue::Int(4)))
         .unwrap();
-    builder
+    editor
         .topology_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(
-            key("static"),
-            kekule::topology::TopologyAtomIndex::new(0),
-            Some(PropertyValue::Int(8)),
-        )
+        .set_value(key("static"), a, Some(PropertyValue::Int(8)))
         .unwrap();
-    builder
-        .geometry_mut()
+    editor
         .properties_mut()
         .owner_mut()
         .insert(key("old_owner"), PropertyValue::Int(1))
         .unwrap();
-    builder
+    editor
         .topology_mut()
         .properties_mut()
         .owner_mut()
         .insert(key("old_owner"), PropertyValue::Int(2))
         .unwrap();
-    let source = builder.build().unwrap();
-    let unchanged = source.to_builder().build().unwrap();
+    let (source, ids) = editor.finish_with_correspondence().unwrap();
+    let (a, dense) = ids.atom(a).unwrap();
+    assert_eq!(dense.index(), 0);
+    assert_eq!(source.topology().definition_count(), 1);
+    let definition = source
+        .topology()
+        .instance(a.instance())
+        .unwrap()
+        .definition_id();
+    let unchanged = source.to_editor().finish().unwrap();
     assert_eq!(unchanged.properties(), source.properties());
     assert_eq!(
         unchanged.topology().properties(),
         source.topology().properties()
     );
-    let mut extended = source.clone().into_builder();
+    let mut extended = source.clone().into_editor();
     extended
         .add_instance(definition, &positions(&[8.0, 9.0]))
         .unwrap();
-    let result = extended.build().unwrap();
+    let result = extended.finish().unwrap();
+    assert_eq!(result.topology().definition_count(), 1);
     assert_eq!(
         &result.topology().atom_ids()[..4],
         source.topology().atom_ids()
@@ -1276,7 +1197,6 @@ fn resumed_structure_builder_retains_entity_state_and_extends_missing_rows() {
         result.positions().values().value()[..4],
         source.positions().values().value()[..]
     );
-    assert_eq!(result.topology().definition_count(), 1);
     assert_eq!(
         hierarchy_record(result.topology()),
         hierarchy_record(source.topology())
@@ -1559,14 +1479,8 @@ fn stereo_replacement_is_occurrence_local_and_rejects_changed_source() {
         .pop()
         .unwrap();
     assert_eq!(molecule.stereo_elements().count(), 1);
-    let mut builder = Structure::builder();
-    builder
-        .add_molecule(molecule.clone(), &Positions::zeros(5))
-        .unwrap();
-    builder
-        .add_molecule(molecule.clone(), &Positions::zeros(5))
-        .unwrap();
-    let original = builder.build().unwrap();
+    let topology = Topology::from_molecules([molecule.clone(), molecule.clone()]).unwrap();
+    let original = Structure::new(topology, Positions::zeros(10)).unwrap();
     let instances = original
         .topology()
         .instances()
@@ -1680,15 +1594,12 @@ fn groups_of(
 #[test]
 fn stereo_element_replacement_keeps_groups_other_elements_and_identity() {
     let molecule = grouped_stereo_molecule();
-    let mut builder = TopologyBuilder::new();
-    builder.add_molecule(molecule.clone()).unwrap();
-    builder.add_molecule(molecule.clone()).unwrap();
-    builder
+    let mut built = Topology::from_molecules([molecule.clone(), molecule.clone()]).unwrap();
+    built
         .properties_mut()
         .molecule_instances_mut()
         .insert(key("tag"), PropertyColumn::Int(vec![Some(1), Some(2)]))
         .unwrap();
-    let built = builder.build().unwrap();
     let mut classed = built.to_editor();
     let handle = classed.atom_handle(built.atom_ids()[0]).unwrap();
     classed
@@ -1754,11 +1665,7 @@ fn stereo_element_replacement_is_atomic_and_keeps_positions() {
     let xs = (0..molecule.atom_count())
         .map(|i| i as f64)
         .collect::<Vec<_>>();
-    let mut builder = Structure::builder();
-    builder
-        .add_molecule(molecule.clone(), &positions(&xs))
-        .unwrap();
-    let original = builder.build().unwrap();
+    let original = Structure::from_molecule(molecule.clone(), &positions(&xs)).unwrap();
     let instance = original.topology().instances().next().unwrap().id();
     let before = stereo_of(original.topology(), instance);
     let grouped = before.iter().find(|(_, e)| e.group().is_some()).unwrap();
@@ -1930,10 +1837,10 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
         })
         .collect::<Vec<_>>();
     let positions = Positions::new(Quantity::new(points, ANGSTROM)).unwrap();
-    let mut builder = Structure::builder();
-    builder.add_molecule(molecule.clone(), &positions).unwrap();
-    builder.add_molecule(molecule, &positions).unwrap();
-    let original = builder.build().unwrap();
+    let mut editor = StructureEditor::new();
+    editor.add_molecule(molecule.clone(), &positions).unwrap();
+    editor.add_molecule(molecule, &positions).unwrap();
+    let original = editor.finish().unwrap();
     let instances = original
         .topology()
         .instances()
@@ -2026,4 +1933,113 @@ fn stereo_restatement_refuses_another_molecule() {
         stereo_of(&source, instance)
     );
     assert!(unchanged.same_layout(&source));
+}
+
+#[test]
+fn instances_of_a_source_definition_reuse_it_and_shared_molecules_stay_shared() {
+    // Instances of one Arc share one definition, which publication keeps.
+    let water = Arc::new(molecule("O"));
+    let methane = Arc::new(molecule("C"));
+    let mut editor = TopologyEditor::new();
+    for _ in 0..3 {
+        editor.add_molecule(Arc::clone(&water)).unwrap();
+    }
+    let added = editor.add_molecule(Arc::clone(&methane)).unwrap();
+    let carbon = *added.atoms().values().next().unwrap();
+    editor
+        .set_molecule_class(carbon, MoleculeClass::Other)
+        .unwrap();
+    let source = editor.finish().unwrap();
+    assert_eq!((source.definition_count(), source.instance_count()), (2, 4));
+    let water_definition = source.instances().next().unwrap().definition_id();
+    let methane_definition = source.instances().last().unwrap().definition_id();
+    assert!(std::ptr::eq(
+        source.instances().next().unwrap().molecule(),
+        &*water
+    ));
+
+    // Extending with N instances of each source definition adds no
+    // definition, keeps each class as it is, and residues do not split it.
+    let mut editor = source.to_editor();
+    let chain = editor.add_chain("S", None).unwrap();
+    for _ in 0..5 {
+        let added = editor.add_instance(water_definition).unwrap();
+        let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+        for &atom in added.atoms().values() {
+            editor
+                .add_atom_site(residue, atom, AtomSiteMetadata::default())
+                .unwrap();
+        }
+    }
+    editor.add_instance(methane_definition).unwrap();
+    let extended = editor.finish().unwrap();
+    assert_eq!(
+        (extended.definition_count(), extended.instance_count()),
+        (2, 10)
+    );
+    let shared = extended
+        .instances()
+        .filter(|instance| std::ptr::eq(instance.molecule(), &*water))
+        .count();
+    assert_eq!(shared, 8);
+    assert!(extended.instances().all(|instance| {
+        instance.class_assignment()
+            == source
+                .instance(MoleculeInstanceId::new(
+                    if instance.definition_id() == water_definition {
+                        0
+                    } else {
+                        3
+                    },
+                ))
+                .unwrap()
+                .class_assignment()
+    }));
+    assert_eq!(
+        extended.instances().last().unwrap().class_assignment(),
+        kekule::topology::ClassAssignment::Explicit(MoleculeClass::Other)
+    );
+
+    // An edit of an added instance's chemistry gives it a definition of its
+    // own, as it does a source instance.
+    let mut editor = source.to_editor();
+    let added = editor.add_instance(water_definition).unwrap();
+    editor
+        .replace_atom(*added.atoms().values().next().unwrap(), atom("S"))
+        .unwrap();
+    assert_eq!(editor.finish().unwrap().definition_count(), 3);
+
+    // Structure editors take positions in the definition's atom order.
+    let structure = Structure::new(source.clone(), Positions::zeros(source.atom_count())).unwrap();
+    let mut editor = structure.to_editor();
+    let atoms = water.atom_count();
+    let error = editor
+        .add_instance(water_definition, &Positions::zeros(atoms + 1))
+        .unwrap_err();
+    assert!(matches!(error, StructureEditError::Position(_)), "{error}");
+    let added = editor
+        .add_instance(water_definition, &positions(&vec![7.0; atoms]))
+        .unwrap();
+    let first = *added.atoms().values().next().unwrap();
+    assert_eq!(
+        editor.position(first).unwrap().value_in(ANGSTROM).unwrap(),
+        Point3::new(7.0, 0.0, 0.0)
+    );
+    let extended = editor.finish().unwrap();
+    assert_eq!(extended.topology().definition_count(), 2);
+
+    // An editor with no source, or a definition its source lacks, refuses.
+    let missing = kekule::topology::MoleculeDefinitionId::new(2);
+    assert_eq!(
+        TopologyEditor::new()
+            .add_instance(water_definition)
+            .unwrap_err(),
+        TopologyEditError::InvalidSourceDefinition(water_definition)
+    );
+    let error = source.to_editor().add_instance(missing).unwrap_err();
+    assert_eq!(error, TopologyEditError::InvalidSourceDefinition(missing));
+    assert_eq!(
+        error.to_string(),
+        "Molecule definition 2 is not in the editor's source topology."
+    );
 }

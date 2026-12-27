@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::smiles;
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 
 const ATOMS: usize = 1_000_000;
 const PASSES: usize = 21;
@@ -106,12 +106,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
     let molecule = smiles::to_molecules("C")?.pop().expect("one molecule");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule)?;
-    for _ in 0..ATOMS {
-        builder.add_instance(definition)?;
-    }
-    Ok(Arc::new(builder.build()?))
+    Ok(Arc::new(Topology::from_molecules(std::iter::repeat_n(
+        Arc::new(molecule),
+        ATOMS,
+    ))?))
 }
 
 fn median(mut pass: impl FnMut() -> Duration) -> Duration {

@@ -6,13 +6,11 @@ use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
-use kekule::molecule::{Atom, AtomId, AtomRadical, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, MoleculeEditor};
 use kekule::sdf;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
-use kekule::structure::{
-    Positions, Structure, StructureBuildError, StructureBuilder, StructureSet,
-};
-use kekule::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyBuildError};
+use kekule::structure::{Positions, Structure, StructureSet};
+use kekule::topology::Topology;
 use kekule::units::{Quantity, ANGSTROM};
 
 /// A 3D glucoside with five stereocenters and the chiral flag set.
@@ -300,7 +298,7 @@ fn carbon_pair(order: BondOrder) -> (Structure, MmcifEntityClassifications) {
 }
 
 #[test]
-fn mmcif_writer_rejects_unsupported_chemistry_and_topology_rejects_invalid_hierarchy() {
+fn mmcif_writer_rejects_unsupported_chemistry() {
     let (zero, classifications) = carbon_pair(BondOrder::Zero);
     assert!(matches!(
         issue(mmcif::write(
@@ -344,40 +342,4 @@ fn mmcif_writer_rejects_unsupported_chemistry_and_topology_rejects_invalid_hiera
         molecule.bonds().next().unwrap().1.order(),
         BondOrder::Dative
     );
-
-    // An atom site naming an atom the molecule lacks fails the build.
-    let mut editor = MoleculeEditor::new();
-    editor
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-        .unwrap();
-    let molecule = editor.finish().unwrap();
-    let mut builder = StructureBuilder::new();
-    let instance = builder
-        .add_molecule(molecule, &Positions::zeros(1))
-        .unwrap();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("A", None)
-        .unwrap();
-    let residue = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_residue(chain, "GLY", Some(1), None, None)
-        .unwrap();
-    builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_atom_site(
-            residue,
-            InstanceAtomId::new(instance, AtomId::new(99)),
-            AtomSiteMetadata::default(),
-        )
-        .unwrap();
-    assert!(matches!(
-        builder.build(),
-        Err(StructureBuildError::Topology(
-            TopologyBuildError::MissingHierarchyAtom { .. }
-        ))
-    ));
 }

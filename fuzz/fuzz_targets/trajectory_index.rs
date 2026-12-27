@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Geometry, OrderPlace};
-use kekule::topology::{Topology, TopologyBuilder};
+use kekule::topology::Topology;
 use kekule::traj::io::{
     open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
     TrajectoryOpenOptions,
@@ -39,12 +39,7 @@ fn topology(symbols: &[&str]) -> Arc<Topology> {
         previous = Some(atom);
     }
     let molecule = graph.finish().expect("molecule");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder
-        .add_molecule_definition(molecule)
-        .expect("definition");
-    builder.add_instance(definition).expect("instance");
-    Arc::new(builder.build().expect("topology"))
+    Arc::new(Topology::from_molecule(molecule).expect("topology"))
 }
 
 fn cases() -> &'static [Case] {

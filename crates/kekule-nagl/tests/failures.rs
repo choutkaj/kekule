@@ -30,8 +30,9 @@ mod ash {
     use kekule::diagnostics::ErrorChain;
     use kekule::molecule::{AtomId, Element, Molecule};
     use kekule::smiles;
-    use kekule::topology::TopologyBuilder;
+    use kekule::topology::{MoleculeInstanceId, Topology};
     use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};
+    use std::sync::Arc;
 
     fn molecule(text: &str) -> Molecule {
         smiles::to_molecules(text).unwrap().remove(0)
@@ -126,13 +127,10 @@ mod ash {
             molecule.add_hydrogens(Default::default()).unwrap();
             molecule
         };
-        let mut builder = TopologyBuilder::new();
-        let water = builder.add_molecule_definition(explicit("O")).unwrap();
-        let ethanol = builder.add_molecule_definition(explicit("CCO")).unwrap();
-        builder.add_instance(water).unwrap();
-        builder.add_instance(ethanol).unwrap();
-        builder.add_instance(water).unwrap();
-        let topology = builder.build().unwrap();
+        let water = Arc::new(explicit("O"));
+        let topology =
+            Topology::from_molecules([Arc::clone(&water), Arc::new(explicit("CCO")), water])
+                .unwrap();
         let assigned = charges::assign(&ash, topology.clone()).unwrap();
         let direct = ash.assign_charges(&explicit("O")).unwrap();
         assert_eq!(
@@ -157,14 +155,12 @@ mod ash {
             assert_eq!(detail, Some(&direct.origin()));
         }
 
-        let mut builder = TopologyBuilder::new();
-        let water = builder.add_molecule_definition(explicit("O")).unwrap();
-        let magnesium = builder
-            .add_molecule_definition(molecule("[H][Mg][H]"))
-            .unwrap();
-        builder.add_instance(water).unwrap();
-        builder.add_instance(magnesium).unwrap();
-        let error = charges::assign(&ash, builder.build().unwrap()).unwrap_err();
+        let topology = Topology::from_molecules([explicit("O"), molecule("[H][Mg][H]")]).unwrap();
+        let magnesium = topology
+            .instance(MoleculeInstanceId::new(1))
+            .unwrap()
+            .definition_id();
+        let error = charges::assign(&ash, topology).unwrap_err();
         let ChargeError::Model {
             definition: Some(definition),
             ..

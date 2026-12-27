@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use kekule::{
     diagnostics::TopologyMismatch,
     math::{PeriodicCell, Point3, Vector3},
@@ -6,7 +8,7 @@ use kekule::{
         measure::{self, ConnectivityCheck},
         CoordinateError, Positions, Structure,
     },
-    topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex},
+    topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex},
     units::{Quantity, Unit, ANGSTROM, DEGREE, NANOMETER, PICOSECOND},
 };
 
@@ -292,25 +294,9 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
 #[test]
 fn reused_definitions_do_not_create_bonds_between_instances() {
     let molecule = smiles::to_molecules("CC").unwrap().pop().unwrap();
-    let mut builder = Structure::builder();
-    let definition = builder
-        .topology_mut()
-        .add_molecule_definition(molecule.clone())
-        .unwrap();
-    let points = right_angle();
-    builder
-        .add_instance(
-            definition,
-            &Positions::new(Quantity::new([points[0], points[1]], NANOMETER)).unwrap(),
-        )
-        .unwrap();
-    builder
-        .add_instance(
-            definition,
-            &Positions::new(Quantity::new([points[2], points[3]], NANOMETER)).unwrap(),
-        )
-        .unwrap();
-    let structure = builder.build().unwrap();
+    let topology = Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap();
+    let positions = Positions::new(Quantity::new(right_angle(), NANOMETER)).unwrap();
+    let structure = Structure::new(topology, positions).unwrap();
     let [a, b, c, d] = <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
     let missing = Err(CoordinateError::MissingBond { a: b, b: c });
     assert_eq!(

@@ -2,12 +2,12 @@ use kekule::diagnostics::Countable;
 use kekule::diagnostics::LengthMismatch;
 use std::sync::Arc;
 
-use kekule::molecule::Molecule;
+use kekule::molecule::{AtomId, Molecule};
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, GeometryError, Positions, Structure, StructureSet};
 use kekule::topology::{
-    AtomSelection, AtomSiteMetadata, HierarchyBuilder, InstanceAtomId, Topology,
-    TopologyBuildError, TopologyBuilder,
+    edit::{TopologyEditError, TopologyEditor},
+    AtomSelection, AtomSiteMetadata, Topology,
 };
 
 fn key() -> PropertyKey {
@@ -18,44 +18,35 @@ fn molecule(smiles: &str) -> Molecule {
     kekule::smiles::to_molecules(smiles).unwrap().pop().unwrap()
 }
 
-fn builder() -> TopologyBuilder {
-    let molecule = molecule("C");
-    let mut builder = TopologyBuilder::new();
-    let instance = builder.add_molecule(molecule.clone()).unwrap();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
-    let residue = builder
-        .hierarchy_mut()
-        .add_residue(chain, "UNL", None, None, None)
+/// One methane in a chain and residue of its own.
+fn editor() -> TopologyEditor {
+    let mut editor = TopologyEditor::new();
+    let atom = editor.add_molecule(molecule("C")).unwrap().atoms()[&AtomId::new(0)];
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
+    editor
+        .add_atom_site(residue, atom, AtomSiteMetadata::default())
         .unwrap();
-    builder
-        .hierarchy_mut()
-        .add_atom_site(
-            residue,
-            InstanceAtomId::new(instance, molecule.atom_ids().next().unwrap()),
-            AtomSiteMetadata::default(),
-        )
-        .unwrap();
-    builder
+    editor
 }
 
 #[test]
 fn owner_sized_tables_reject_wrong_columns_and_extend_with_instances() {
-    let mut builder = builder();
-    builder
+    let mut editor = editor();
+    editor
         .properties_mut()
         .atoms_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(11)]))
         .unwrap();
     assert!(matches!(
-        builder
+        editor
             .properties_mut()
             .atoms_mut()
             .insert(key(), PropertyColumn::Int(vec![Some(22), Some(33)])),
-        Err(PropertyError::LengthMismatch(payload)) if payload == LengthMismatch::new(Countable::Value, 1, 2)
+        Err(TopologyEditError::Property(error)) if matches!(*error, PropertyError::LengthMismatch(payload) if payload == LengthMismatch::new(Countable::Value, 1, 2))
     ));
-    let molecule = kekule::smiles::to_molecules("C").unwrap().pop().unwrap();
-    builder.add_molecule(molecule.clone()).unwrap();
-    let topology = builder.build().unwrap();
+    editor.add_molecule(molecule("C")).unwrap();
+    let topology = editor.finish().unwrap();
     assert_eq!(
         topology.properties().atoms().get(&key()),
         Some(&PropertyColumn::Int(vec![Some(11), None]))
@@ -63,48 +54,29 @@ fn owner_sized_tables_reject_wrong_columns_and_extend_with_instances() {
 }
 
 #[test]
-fn replacing_hierarchy_cannot_silently_truncate_populated_columns() {
-    let mut builder = builder();
-    builder
-        .properties_mut()
-        .chains_mut()
-        .insert(key(), PropertyColumn::Int(vec![Some(11)]))
-        .unwrap();
-    *builder.hierarchy_mut() = HierarchyBuilder::new();
-    assert_eq!(
-        builder.properties_mut().chains_mut().get(&key()),
-        Some(&PropertyColumn::Int(vec![Some(11)]))
-    );
-    assert!(matches!(
-        builder.build(),
-        Err(TopologyBuildError::Property(error)) if matches!(error, PropertyError::LengthMismatch(payload) if payload == LengthMismatch::new(Countable::Value, 0, 1))
-    ));
-}
-
-#[test]
 fn topology_only_domains_are_typed_and_stay_out_of_structures() {
-    let mut builder = builder();
-    builder
+    let mut topology = editor().finish().unwrap();
+    topology
         .properties_mut()
         .molecule_instances_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(1)]))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .chains_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(2)]))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .residues_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(3)]))
         .unwrap();
-    builder
+    topology
         .properties_mut()
         .atom_sites_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(4)]))
         .unwrap();
-    let topology = Arc::new(builder.build().unwrap());
+    let topology = Arc::new(topology);
     let properties = topology.properties();
     let instance = topology.instances().next().unwrap().id();
     let chain = topology.chains().next().unwrap().id();
@@ -136,7 +108,7 @@ fn topology_only_domains_are_typed_and_stay_out_of_structures() {
 
 #[test]
 fn structures_reject_mismatched_property_rows_transactionally() {
-    let methane = Arc::new(builder().build().unwrap());
+    let methane = Arc::new(editor().finish().unwrap());
     let ethane = Arc::new(Topology::from_molecule(molecule("C=C")).unwrap());
     let mut source = Structure::new(Arc::clone(&ethane), Positions::zeros(2)).unwrap();
     source

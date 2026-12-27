@@ -644,7 +644,7 @@ cargo run -p kekule --example native_inspect -- structure.kekule
 ## Restoring
 
 The reader rebuilds every owner through a crate-private restore path, not
-through `MoleculeEditor` or `TopologyBuilder` publication. The decoder checks
+through `MoleculeEditor` or `TopologyEditor` publication. The decoder checks
 each field as it reads it: codes are known, values are in range and finite
 where the type requires it, counts agree, and limits hold. The restore module
 ([`io/native/restore.rs`](../crates/kekule/src/io/native/restore.rs)) then

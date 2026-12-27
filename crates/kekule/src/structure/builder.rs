@@ -1,20 +1,16 @@
 use crate::diagnostics::{CapacityExceeded, Countable, LengthMismatch};
-use crate::draft::{Draft, DraftError};
-use crate::fixed_u32_id::FixedId;
+use crate::draft::Draft;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::math::Point3;
 use crate::molecule::Molecule;
 use crate::topology::{
     HierarchyBuilder, InstanceAtomId, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId,
-    Topology, TopologyAtomIndex, TopologyBuildError, TopologyBuilder,
+    Topology, TopologyBuildError, TopologyBuilder,
 };
-use crate::units::Quantity;
 
 use super::{
-    DenseArrayError, Geometry, GeometryData, GeometryError, GeometryMut, Positions, Structure,
-    StructureError,
+    DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Structure, StructureError,
 };
 
 /// Convenience builder that assembles topology and one complete structure.
@@ -27,7 +23,7 @@ use super::{
 /// atom ID. Adding atoms clears staged velocities and forces, which cover the
 /// earlier atoms only.
 #[derive(Debug, Clone, PartialEq)]
-pub struct StructureBuilder {
+pub(crate) struct StructureBuilder {
     topology: TopologyBuilder,
     geometry: Geometry,
     extending_structure: bool,
@@ -53,12 +49,12 @@ impl Draft for StructureBuilder {
 
 impl StructureBuilder {
     /// An empty builder with no molecules or positions.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// A builder that extends `topology` and its bound `geometry`, as
-    /// [`Structure::into_builder`] returns.
+    /// `Structure::to_builder` returns.
     pub(super) fn extending(topology: Arc<Topology>, geometry: Geometry) -> Self {
         Self {
             topology: TopologyBuilder::from_shared(topology),
@@ -67,114 +63,23 @@ impl StructureBuilder {
         }
     }
 
-    /// The staged geometry, in staged dense atom order.
-    pub fn geometry(&self) -> &Geometry {
-        &self.geometry
-    }
-
-    /// Dimension-preserving mutable access to the staged geometry.
-    pub fn geometry_mut(&mut self) -> GeometryMut<'_> {
-        GeometryMut::new(&mut self.geometry)
-    }
-
     /// The staged topology.
-    pub fn topology(&self) -> &TopologyBuilder {
+    /// Dimension-preserving mutable access to the staged geometry.
+    #[cfg(test)]
+    pub(crate) fn geometry_mut(&mut self) -> crate::structure::GeometryMut<'_> {
+        crate::structure::GeometryMut::new(&mut self.geometry)
+    }
+
+    pub(crate) fn topology(&self) -> &TopologyBuilder {
         &self.topology
     }
 
     /// The staged topology edits that add no atoms. It cannot replace the
     /// topology or add instances without their coordinates.
-    ///
-    /// ```compile_fail
-    /// use kekule::{structure::StructureBuilder, topology::TopologyBuilder};
-    /// let mut builder = StructureBuilder::new();
-    /// *builder.topology_mut() = TopologyBuilder::new();
-    /// ```
-    /// ```compile_fail
-    /// use kekule::{structure::StructureBuilder, topology::MoleculeDefinitionId};
-    /// let mut builder = StructureBuilder::new();
-    /// builder.topology_mut().add_instance(MoleculeDefinitionId::new(0));
-    /// ```
-    pub fn topology_mut(&mut self) -> StructureBuilderTopologyMut<'_> {
+    pub(crate) fn topology_mut(&mut self) -> StructureBuilderTopologyMut<'_> {
         StructureBuilderTopologyMut {
             topology: &mut self.topology,
         }
-    }
-
-    /// Staged dense index of one atom, valid until the atom order changes.
-    pub fn atom_index(&self, atom: InstanceAtomId) -> Option<TopologyAtomIndex> {
-        self.topology
-            .atom_index(atom)
-            .map(TopologyAtomIndex::from_index)
-    }
-
-    /// The staged position of one atom, or `None` when `atom` is not in the
-    /// staged topology.
-    pub fn position(&self, atom: InstanceAtomId) -> Option<Quantity<Point3>> {
-        self.geometry
-            .positions()
-            .get(self.atom_index(atom)?.index())
-    }
-
-    /// Replaces the staged position of one atom, accepting any length unit.
-    ///
-    /// The builder is unchanged when an error is returned.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`StructureBuildError::Structure`] wrapping [`StructureError::InvalidAtomId`]
-    /// when `atom` is not staged, or [`StructureError::Geometry`] when the unit is
-    /// not a length or the converted position is not finite.
-    pub fn set_position(
-        &mut self,
-        atom: InstanceAtomId,
-        position: Quantity<Point3>,
-    ) -> Result<(), StructureBuildError> {
-        let index = self.checked_atom_index(atom)?;
-        Ok(self
-            .geometry
-            .set_position_at(index, position)
-            .map_err(StructureError::from)?)
-    }
-
-    /// Applies a sparse coordinate batch atomically; repeated atoms use the
-    /// last value.
-    pub fn set_atom_positions(
-        &mut self,
-        values: impl IntoIterator<Item = (InstanceAtomId, Quantity<Point3>)>,
-    ) -> Result<(), StructureBuildError> {
-        let staged = values
-            .into_iter()
-            .map(|(atom, position)| {
-                let index = self.checked_atom_index(atom)?.index();
-                let point = position
-                    .into_unit(crate::units::CANONICAL_LENGTH_UNIT)
-                    .map_err(DenseArrayError::from)?
-                    .into_value();
-                if !point.is_finite() {
-                    return Err(DenseArrayError::NonFinite { index }.into());
-                }
-                Ok((index, point))
-            })
-            .collect::<Result<Vec<_>, StructureBuildError>>()?;
-        if staged.is_empty() {
-            return Ok(());
-        }
-        Ok(self
-            .geometry
-            .data_in_place()
-            .positions
-            .set_canonical_batch(&staged)?)
-    }
-
-    /// The error [`Self::build`] would return, leaving the builder unchanged.
-    pub fn validate(&self) -> Result<(), StructureBuildError> {
-        self.check()
-    }
-
-    /// Builds the structure, or returns this builder for repair with the error.
-    pub fn try_build(self) -> Result<Structure, DraftError<Self, StructureBuildError>> {
-        self.attempt()
     }
 
     /// Replaces the dense atom order with a permutation of every staged atom.
@@ -182,7 +87,7 @@ impl StructureBuilder {
     /// Staged structure atom state and topology atom properties move with
     /// their atoms. See [`TopologyBuilder::set_atom_order`]. A rejected order
     /// leaves the builder unchanged.
-    pub fn set_atom_order(
+    pub(crate) fn set_atom_order(
         &mut self,
         order: impl IntoIterator<Item = InstanceAtomId>,
     ) -> Result<(), StructureBuildError> {
@@ -192,7 +97,7 @@ impl StructureBuilder {
     }
 
     /// Adds an instance with dense positions in its definition's atom order.
-    pub fn add_instance(
+    pub(crate) fn add_instance(
         &mut self,
         definition: MoleculeDefinitionId,
         positions: &Positions,
@@ -207,7 +112,7 @@ impl StructureBuilder {
     }
 
     /// Adds a molecule and dense positions in that molecule's atom order.
-    pub fn add_molecule(
+    pub(crate) fn add_molecule(
         &mut self,
         molecule: Molecule,
         positions: &Positions,
@@ -221,17 +126,9 @@ impl StructureBuilder {
     }
 
     /// Validates and publishes the staged topology and structure.
-    pub fn build(self) -> Result<Structure, StructureBuildError> {
+    pub(crate) fn build(self) -> Result<Structure, StructureBuildError> {
         let topology = Arc::new(self.topology.build()?);
         Ok(Structure::from_parts(topology, self.geometry)?)
-    }
-
-    fn checked_atom_index(
-        &self,
-        atom: InstanceAtomId,
-    ) -> Result<TopologyAtomIndex, StructureBuildError> {
-        self.atom_index(atom)
-            .ok_or_else(|| StructureError::InvalidAtomId(atom).into())
     }
 
     fn reserve(&mut self, additional: usize) -> Result<(), StructureBuildError> {
@@ -316,41 +213,30 @@ impl From<GeometryError> for StructureBuildError {
 /// definitions, classes, hierarchy and static annotations. Accessors consume
 /// the view, so what they return stays bound to the builder borrow.
 #[derive(Debug)]
-pub struct StructureBuilderTopologyMut<'a> {
+pub(crate) struct StructureBuilderTopologyMut<'a> {
     topology: &'a mut TopologyBuilder,
 }
 
 impl<'a> StructureBuilderTopologyMut<'a> {
-    /// Length-preserving mutable access to staged static topology annotations.
-    pub fn properties_mut(self) -> crate::topology::TopologyPropertiesMut<'a> {
-        self.topology.properties_mut()
-    }
     /// See [`TopologyBuilder::hierarchy_mut`].
-    pub fn hierarchy_mut(self) -> &'a mut HierarchyBuilder {
+    pub(crate) fn hierarchy_mut(self) -> &'a mut HierarchyBuilder {
         self.topology.hierarchy_mut()
     }
     /// Stages a reusable definition without an instance; see
     /// [`StructureBuilder::add_instance`].
-    pub fn add_molecule_definition(
+    pub(crate) fn add_molecule_definition(
         &mut self,
         molecule: Molecule,
     ) -> Result<MoleculeDefinitionId, TopologyBuildError> {
         self.topology.add_molecule_definition(molecule)
     }
     /// See [`TopologyBuilder::set_molecule_class`].
-    pub fn set_molecule_class(
+    pub(crate) fn set_molecule_class(
         &mut self,
         definition: MoleculeDefinitionId,
         class: MoleculeClass,
     ) -> Result<(), TopologyBuildError> {
         self.topology.set_molecule_class(definition, class)
-    }
-    /// See [`TopologyBuilder::clear_molecule_class`].
-    pub fn clear_molecule_class(
-        &mut self,
-        definition: MoleculeDefinitionId,
-    ) -> Result<(), TopologyBuildError> {
-        self.topology.clear_molecule_class(definition)
     }
 }
 

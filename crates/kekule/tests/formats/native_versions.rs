@@ -41,7 +41,8 @@ use kekule::structure::{
     StructureSetDescription, TimeAxis, Velocities,
 };
 use kekule::topology::{
-    AtomSiteMetadata, InstanceAtomId, MoleculeClass, ResidueClass, Topology, TopologyBuilder,
+    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
+    ResidueClass, Topology, TopologyAtomIndex,
 };
 use kekule::units::{
     Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
@@ -773,56 +774,70 @@ fn fully_perceived_molecule() -> Molecule {
 /// Two waters of one definition and an acetate, in an interleaved atom order,
 /// with a chain, residues, atom sites, explicit classes, and properties.
 fn topology() -> Topology {
-    let water = smiles::to_molecules("O").unwrap().remove(0);
+    let water = Arc::new(smiles::to_molecules("O").unwrap().remove(0));
     let acetate = smiles::to_molecules("CC(=O)[O-]").unwrap().remove(0);
-    let mut builder = TopologyBuilder::new();
-    let water_definition = builder.add_molecule_definition(water).unwrap();
-    let first = builder.add_instance(water_definition).unwrap();
-    let ligand = builder.add_molecule(acetate).unwrap();
-    let second = builder.add_instance(water_definition).unwrap();
-    builder
-        .set_molecule_class(
-            kekule::topology::MoleculeDefinitionId::new(1),
-            kekule::topology::MoleculeClass::Other,
-        )
-        .unwrap();
-    let atom = |instance, atom| InstanceAtomId::new(instance, AtomId::new(atom));
-    let mut order = vec![atom(ligand, 0), atom(second, 0), atom(first, 0)];
-    order.extend((1..4).map(|index| atom(ligand, index)));
-    builder.set_atom_order(order).unwrap();
-    let hierarchy = builder.hierarchy_mut();
-    let chain = hierarchy.add_chain("B", Some("A".into())).unwrap();
-    let residue = hierarchy
+    // Publication keeps a residue's atoms together, so the acetate's first
+    // atom starts its residue, and its others wait in a residue placed after
+    // the waters until a second edit moves their sites in, which empties and
+    // so removes the waiting residue. Sites are numbered in creation order.
+    let mut editor = TopologyEditor::new();
+    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomId::new(0)];
+    let ligand = editor.add_molecule(acetate).unwrap().atoms().clone();
+    let second = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let chain = editor.add_chain("B", Some("A".into())).unwrap();
+    let residue = editor
         .add_residue(chain, "ACT", Some(1), Some("101".into()), Some("A".into()))
         .unwrap();
-    hierarchy
-        .set_residue_class(residue, kekule::topology::ResidueClass::Other)
+    let solvent = editor.add_chain("W", None).unwrap();
+    let number = |number: u32| Some(number.to_string());
+    let late = editor
+        .add_residue(solvent, "HOH", None, number(201), None)
+        .unwrap();
+    let early = editor
+        .add_residue_after(late, "HOH", None, number(200), None)
+        .unwrap();
+    let waiting = editor
+        .add_residue_after(early, "UNK", None, None, None)
         .unwrap();
     for index in 0..4 {
-        hierarchy
-            .add_atom_site(
-                residue,
-                atom(ligand, index),
-                AtomSiteMetadata::default()
-                    .with_label_atom_id(Some(format!("C{index}")))
-                    .with_type_symbol(Some("C".into())),
-            )
+        let metadata = AtomSiteMetadata::default()
+            .with_label_atom_id(Some(format!("C{index}")))
+            .with_type_symbol(Some("C".into()));
+        let place = if index == 0 { residue } else { waiting };
+        editor
+            .add_atom_site(place, ligand[&AtomId::new(index)], metadata)
             .unwrap();
     }
-    let solvent = hierarchy.add_chain("W", None).unwrap();
-    for (number, instance) in [(201, second), (200, first)] {
-        let residue = hierarchy
-            .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
-            .unwrap();
-        hierarchy
-            .add_atom_site(
-                residue,
-                atom(instance, 0),
-                AtomSiteMetadata::default().with_label_atom_id(Some("O".into())),
-            )
-            .unwrap();
+    for (residue, atom) in [(late, second), (early, first)] {
+        let metadata = AtomSiteMetadata::default().with_label_atom_id(Some("O".into()));
+        editor.add_atom_site(residue, atom, metadata).unwrap();
     }
-    let mut topology = builder.build().unwrap();
+    let staged = editor.finish().unwrap();
+    let ligand = MoleculeInstanceId::new(1);
+    let mut editor = TopologyEditor::from_topology(staged);
+    let residue = editor.residues().next().unwrap().0;
+    let waiting = editor.residues().last().unwrap().0;
+    let sites = editor
+        .atom_sites()
+        .filter(|(_, site)| site.residue() == waiting);
+    for site in sites.map(|(site, _)| site).collect::<Vec<_>>() {
+        editor.set_atom_site_residue(site, residue).unwrap();
+    }
+    editor
+        .set_residue_class(residue, ResidueClass::Other)
+        .unwrap();
+    let atom = editor
+        .atom_handle(InstanceAtomId::new(ligand, AtomId::new(0)))
+        .unwrap();
+    editor
+        .set_molecule_class(atom, MoleculeClass::Other)
+        .unwrap();
+    let mut topology = editor.finish().unwrap();
+    let residue = topology
+        .atom_site_at(TopologyAtomIndex::new(0))
+        .unwrap()
+        .residue()
+        .id();
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
@@ -830,7 +845,11 @@ fn topology() -> Topology {
         .unwrap();
     properties
         .molecule_instances_mut()
-        .set_value(key("tag"), first, Some(PropertyValue::Int(7)))
+        .set_value(
+            key("tag"),
+            MoleculeInstanceId::new(0),
+            Some(PropertyValue::Int(7)),
+        )
         .unwrap();
     properties
         .residues_mut()
@@ -1391,7 +1410,7 @@ fn long_string_molecule() -> Molecule {
 /// explicitly, and of a chain whose residues have each residue class, all
 /// but one set explicitly.
 fn classified_topology() -> Topology {
-    let mut builder = TopologyBuilder::new();
+    let mut editor = TopologyEditor::new();
     let classes = [
         MoleculeClass::Protein,
         MoleculeClass::Dna,
@@ -1407,18 +1426,13 @@ fn classified_topology() -> Topology {
         .enumerate()
     {
         let molecule = smiles::to_molecules(symbol).unwrap().remove(0);
-        builder.add_molecule(molecule).unwrap();
+        let added = editor.add_molecule(molecule).unwrap();
         if let Some(&class) = classes.get(index) {
-            builder
-                .set_molecule_class(
-                    kekule::topology::MoleculeDefinitionId::new(index as u32),
-                    class,
-                )
-                .unwrap();
+            let atom = added.atoms()[&AtomId::new(0)];
+            editor.set_molecule_class(atom, class).unwrap();
         }
     }
-    let hierarchy = builder.hierarchy_mut();
-    let chain = hierarchy.add_chain("A", None).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
     let classes = [
         Some(ResidueClass::AminoAcid),
         Some(ResidueClass::DnaNucleotide),
@@ -1430,14 +1444,14 @@ fn classified_topology() -> Topology {
         None,
     ];
     for (number, class) in classes.into_iter().enumerate() {
-        let residue = hierarchy
+        let residue = editor
             .add_residue(chain, "UNK", Some(number as i32 + 1), None, None)
             .unwrap();
         if let Some(class) = class {
-            hierarchy.set_residue_class(residue, class).unwrap();
+            editor.set_residue_class(residue, class).unwrap();
         }
     }
-    builder.build().unwrap()
+    editor.finish().unwrap()
 }
 
 /// Two water geometries in a time order with times only.

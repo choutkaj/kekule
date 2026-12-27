@@ -422,14 +422,8 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
 
 #[test]
 fn topology_reuses_connected_matches_and_shares_budgets() {
-    let mut builder = kekule::topology::TopologyBuilder::new();
-    let definition = builder
-        .add_molecule_definition((molecule("CC")).clone())
-        .unwrap();
-    for _ in 0..100 {
-        builder.add_instance(definition).unwrap();
-    }
-    let topology = Arc::new(builder.build().unwrap());
+    let ethane = Arc::new(molecule("CC"));
+    let topology = Arc::new(Topology::from_molecules(vec![ethane; 100]).unwrap());
     let query = smarts::parse_str("[#6:1]-[#6:2]", Default::default()).unwrap();
     let small_budget = options()
         .with_max_candidate_pairs(4)

@@ -1,12 +1,13 @@
 use kekule::descriptors::molecular_formula;
 use kekule::hydrogens::HydrogenTransformError;
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
-use kekule::topology::{InstanceAtomId, TopologyBuilder};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 use kekule::{
     molecule::{AtomId, BondOrder, ImplicitHydrogens, Molecule},
     perception::{Perception, PerceptionInstallError},
 };
 use kekule::{smiles, stereo};
+use std::sync::Arc;
 
 fn parse(source: &str) -> Molecule {
     smiles::to_molecules(source).unwrap().pop().unwrap()
@@ -102,11 +103,9 @@ fn topology_counts_follow_each_reused_definition_and_reject_foreign_atoms() {
     let mut molecule = parse("[H][CH3]");
     molecule.perceive().unwrap();
     let c = carbon(&molecule);
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    let first = builder.add_instance(definition).unwrap();
-    let second = builder.add_instance(definition).unwrap();
-    let topology = builder.build().unwrap();
+    let topology = Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap();
+    assert_eq!(topology.definition_count(), 1);
+    let [first, second] = [0, 1].map(MoleculeInstanceId::new);
     for instance in [first, second] {
         let atom = InstanceAtomId::new(instance, c);
         let atom = topology.atom(atom).unwrap();

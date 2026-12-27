@@ -3,10 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kekule::{
     math::Point3,
     structure::{Positions, StructureSet},
+    topology::{edit::TopologyEditor, MoleculeClass, Topology},
     units::{Quantity, ANGSTROM},
 };
 use kekule::{
@@ -75,6 +77,55 @@ pub(crate) fn perceived_smiles(source: &str) -> Molecule {
 /// Positions in angstrom.
 pub(crate) fn positions(points: Vec<Point3>) -> Positions {
     Positions::new(Quantity::new(points, ANGSTROM)).expect("finite test positions")
+}
+
+/// A topology of one instance of each of `molecules`, in that order, with
+/// its atoms in dense `order`: pairs of an index into `molecules` and a
+/// local atom index. Instances of one shared `Arc` share a definition.
+///
+/// Each atom stands in a residue of its own in chain `ORDER`, placed after
+/// the residue of the atom before it, so that publication puts it there.
+/// The topology keeps that hierarchy: deleting it in a later edit would
+/// keep the atoms in place but give each instance a definition of its own.
+pub(crate) fn ordered_topology(molecules: &[Arc<Molecule>], order: &[(usize, u32)]) -> Topology {
+    let mut editor = TopologyEditor::new();
+    let added = molecules
+        .iter()
+        .map(|molecule| editor.add_molecule(Arc::clone(molecule)).unwrap())
+        .collect::<Vec<_>>();
+    let chain = editor.add_chain("ORDER", None).unwrap();
+    let mut residue = None;
+    for &(instance, atom) in order {
+        residue = Some(
+            match residue {
+                None => editor.add_residue(chain, "UNK", None, None, None),
+                Some(previous) => editor.add_residue_after(previous, "UNK", None, None, None),
+            }
+            .unwrap(),
+        );
+        let atom = added[instance].atoms()[&AtomId::new(atom)];
+        editor
+            .add_atom_site(residue.unwrap(), atom, Default::default())
+            .unwrap();
+    }
+    editor.finish().unwrap()
+}
+
+/// A topology of `count` instances of `molecule` that share one definition
+/// with the explicit `class`: instances added from one `Arc` with the same
+/// class publish as one definition.
+pub(crate) fn classed_instances(
+    molecule: Arc<Molecule>,
+    class: MoleculeClass,
+    count: usize,
+) -> Topology {
+    let mut editor = TopologyEditor::new();
+    for _ in 0..count {
+        let added = editor.add_molecule(Arc::clone(&molecule)).unwrap();
+        let atom = *added.atoms().values().next().unwrap();
+        editor.set_molecule_class(atom, class).unwrap();
+    }
+    editor.finish().unwrap()
 }
 
 /// The CIP descriptors of the perceived `source` in the validation suite's

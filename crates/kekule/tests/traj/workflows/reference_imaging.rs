@@ -4,7 +4,7 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Forces, Positions, StructureSet, Velocities};
-use kekule::topology::TopologyBuilder;
+use kekule::topology::Topology;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::traj::{FrameBuffer, FrameView};
 use kekule::units::{Quantity, NANOMETER, PICOSECOND};
@@ -81,12 +81,9 @@ fn imaged(
 fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_it() {
     // An ethane-like C–C molecule and a lone O atom. Between frames 0 and 1 the
     // C–C molecule crosses x = 1 and is wrapped back; the O atom stays put.
-    let mut builder = TopologyBuilder::new();
-    for smiles in ["CC", "O"] {
-        let molecule = kekule::smiles::to_molecules(smiles).unwrap().pop().unwrap();
-        builder.add_molecule(molecule).unwrap();
-    }
-    let topology = Arc::new(builder.build().unwrap());
+    let molecules =
+        ["CC", "O"].map(|smiles| kekule::smiles::to_molecules(smiles).unwrap().pop().unwrap());
+    let topology = Arc::new(Topology::from_molecules(molecules).unwrap());
     let before = frame(
         &[[0.9, 0.5, 0.5], [1.05, 0.5, 0.5], [0.5, 0.5, 0.5]],
         Some(cubic()),

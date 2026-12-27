@@ -148,6 +148,13 @@ pub(crate) struct HierarchyColumns {
 }
 
 impl Hierarchy {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.chain_label_ids.is_empty()
+            && self.residue_chains.is_empty()
+            && self.site_atoms.is_empty()
+    }
+
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -191,12 +198,6 @@ impl Hierarchy {
             site_metadata,
             metadata,
         }
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.chain_label_ids.is_empty()
-            && self.residue_chains.is_empty()
-            && self.site_atoms.is_empty()
     }
 
     /// The residue label rows, shared with snapshots that keep them.
@@ -437,26 +438,8 @@ impl PartialEq for Hierarchy {
 ///
 /// A residue's explicit class is staged on the residue itself, so replacing
 /// the staged hierarchy with a new one also discards its explicit classes.
-///
-/// ```
-/// use kekule::{molecule::AtomId, smiles};
-/// use kekule::topology::{AtomSiteMetadata, InstanceAtomId, ResidueClass, TopologyBuilder};
-/// let mut builder = TopologyBuilder::new();
-/// let water = builder.add_molecule(smiles::to_molecules("O")?.remove(0))?;
-/// let hierarchy = builder.hierarchy_mut();
-/// let chain = hierarchy.add_chain("W", None)?;
-/// let residue = hierarchy.add_residue(chain, "HOH", None, Some("1".into()), None)?;
-/// let oxygen = InstanceAtomId::new(water, AtomId::new(0));
-/// hierarchy.add_atom_site(residue, oxygen, AtomSiteMetadata::default())?;
-/// hierarchy.set_residue_class(residue, ResidueClass::Other)?;
-/// let topology = builder.build()?;
-/// let residue = topology.residue(residue).unwrap();
-/// assert_eq!(residue.class(), ResidueClass::Other);
-/// assert!(residue.class_assignment().is_explicit());
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
 #[derive(Debug, Clone, Default)]
-pub struct HierarchyBuilder {
+pub(crate) struct HierarchyBuilder {
     hierarchy: Hierarchy,
     /// The site of each placed atom, so that additions reject a second
     /// placement. A published topology answers from its index instead.
@@ -471,7 +454,7 @@ impl PartialEq for HierarchyBuilder {
 
 impl HierarchyBuilder {
     /// An empty staged hierarchy.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -509,28 +492,23 @@ impl HierarchyBuilder {
         (hierarchy, atom_sites)
     }
 
-    /// Whether no chain, residue, or atom site is staged.
-    pub fn is_empty(&self) -> bool {
-        self.hierarchy.is_empty()
-    }
-
     /// The number of staged chains.
-    pub fn chain_count(&self) -> usize {
+    pub(crate) fn chain_count(&self) -> usize {
         self.hierarchy.chain_count()
     }
 
     /// The number of staged residues.
-    pub fn residue_count(&self) -> usize {
+    pub(crate) fn residue_count(&self) -> usize {
         self.hierarchy.residue_count()
     }
 
     /// The number of staged atom sites.
-    pub fn atom_site_count(&self) -> usize {
+    pub(crate) fn atom_site_count(&self) -> usize {
         self.hierarchy.atom_site_count()
     }
 
     /// Adds a chain with a label identifier and an optional author identifier.
-    pub fn add_chain(
+    pub(crate) fn add_chain(
         &mut self,
         label_id: impl Into<String>,
         author_id: Option<String>,
@@ -546,7 +524,7 @@ impl HierarchyBuilder {
 
     /// Adds a residue to an existing chain. Its label component identifier is
     /// its name until [`Self::set_residue_component_ids`] changes it.
-    pub fn add_residue(
+    pub(crate) fn add_residue(
         &mut self,
         chain: ChainId,
         name: impl Into<String>,
@@ -571,7 +549,7 @@ impl HierarchyBuilder {
 
     /// Adds one atom site to an existing residue; an atom has at most one
     /// site.
-    pub fn add_atom_site(
+    pub(crate) fn add_atom_site(
         &mut self,
         residue: ResidueId,
         atom: InstanceAtomId,
@@ -625,7 +603,7 @@ impl HierarchyBuilder {
     }
 
     /// Sets distinct label and author component identifiers on one residue.
-    pub fn set_residue_component_ids(
+    pub(crate) fn set_residue_component_ids(
         &mut self,
         residue: ResidueId,
         label_comp_id: Option<String>,
@@ -642,17 +620,12 @@ impl HierarchyBuilder {
 
     /// Assigns one residue's class explicitly. Publication keeps it instead
     /// of inferring one, even when the residue's evidence changes.
-    pub fn set_residue_class(
+    pub(crate) fn set_residue_class(
         &mut self,
         residue: ResidueId,
         class: ResidueClass,
     ) -> Result<(), HierarchyError> {
         self.set_explicit_class(residue, Some(class))
-    }
-
-    /// Clears one residue's explicit class, so publication infers it afresh.
-    pub fn clear_residue_class(&mut self, residue: ResidueId) -> Result<(), HierarchyError> {
-        self.set_explicit_class(residue, None)
     }
 
     fn set_explicit_class(
@@ -663,14 +636,6 @@ impl HierarchyBuilder {
         self.hierarchy.require_residue(residue)?;
         self.hierarchy.residue_explicit[residue.index()] = class;
         Ok(())
-    }
-
-    /// One residue's explicit class, or `None` when publication will infer
-    /// it or `residue` is not staged.
-    pub fn explicit_residue_class(&self, residue: ResidueId) -> Option<ResidueClass> {
-        self.hierarchy
-            .has_residue(residue)
-            .then(|| self.hierarchy.explicit_residue_class(residue))?
     }
 
     /// Reconstructs stored hierarchy from its node columns.

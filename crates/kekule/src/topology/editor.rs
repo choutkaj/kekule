@@ -401,13 +401,18 @@ impl Topology {
     }
 }
 
+impl Default for TopologyEditor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TopologyEditor {
-    /// The sourceless draft of an empty [`StructureEditor`]; topologies are
-    /// built from scratch with a [`TopologyBuilder`].
-    ///
-    /// [`StructureEditor`]: crate::structure::StructureEditor
-    /// [`TopologyBuilder`]: crate::topology::TopologyBuilder
-    pub(crate) fn empty() -> Self {
+    /// An empty draft with no source, atoms, hierarchy, or annotations: the
+    /// start of a topology built from scratch. Add molecules with
+    /// [`Self::add_molecule`] and atoms with [`Self::add_atom`], then
+    /// [`Self::finish`].
+    pub fn new() -> Self {
         Self {
             source: None,
             groups: Vec::new(),
@@ -465,7 +470,7 @@ impl TopologyEditor {
             atoms: Overlay::new(atoms),
             bonds: Overlay::new(bonds),
             source: Some(Arc::clone(&source)),
-            ..Self::empty()
+            ..Self::new()
         };
         editor.import_hierarchy(&source);
         editor
@@ -656,12 +661,31 @@ impl TopologyEditor {
     /// Adds a complete instance, retaining represented stereo and definition properties.
     ///
     /// The returned [`EditMolecule`] maps the molecule's local IDs to new handles.
+    /// Instances added from one shared [`Arc`] publish as instances of one
+    /// definition while none of their chemistry or class is edited; a fresh
+    /// molecule gets its own definition.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use kekule::topology::edit::TopologyEditor;
+    ///
+    /// let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().remove(0));
+    /// let mut editor = TopologyEditor::new();
+    /// for _ in 0..3 {
+    ///     editor.add_molecule(Arc::clone(&water)).unwrap();
+    /// }
+    /// let topology = editor.finish().unwrap();
+    /// assert_eq!((topology.definition_count(), topology.instance_count()), (1, 3));
+    /// ```
     ///
     /// # Errors
     ///
     /// Currently never fails; the `Result` is reserved for checked additions.
-    pub fn add_molecule(&mut self, molecule: Molecule) -> Result<EditMolecule, TopologyEditError> {
-        let owned = Arc::new(molecule);
+    pub fn add_molecule(
+        &mut self,
+        molecule: impl Into<Arc<Molecule>>,
+    ) -> Result<EditMolecule, TopologyEditError> {
+        let owned = molecule.into();
         let (atom_start, bond_start) = (self.atom_slot_count(), self.bond_slot_count());
         let identity = GroupIdentity::appended(&owned, atom_start, bond_start);
         let group = self.register_group(
@@ -676,6 +700,64 @@ impl TopologyEditor {
             .resize_atoms(atom_start + owned.atom_count());
         self.properties
             .resize_bonds(bond_start + owned.bond_count());
+        self.changed();
+        Ok(result)
+    }
+
+    /// Adds an instance of one of the source topology's definitions, which
+    /// publishes as that definition with its class as it is: repeated calls
+    /// add instances of one definition, as the source's own instances are.
+    ///
+    /// The returned [`EditMolecule`] maps the definition's local IDs to new
+    /// handles. An edit of the new instance's chemistry or class gives it a
+    /// definition of its own, as it does a source instance.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use kekule::topology::{edit::TopologyEditor, Topology};
+    ///
+    /// let water = kekule::smiles::to_molecules("O").unwrap().remove(0);
+    /// let topology = Topology::from_molecule(water).unwrap();
+    /// let definition = topology.instances().next().unwrap().definition_id();
+    /// let mut editor = topology.to_editor();
+    /// for _ in 0..3 {
+    ///     editor.add_instance(definition).unwrap();
+    /// }
+    /// let extended = editor.finish().unwrap();
+    /// assert_eq!((extended.definition_count(), extended.instance_count()), (1, 4));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidSourceDefinition`] when the editor has no
+    /// source topology or its source has no `definition`.
+    pub fn add_instance(
+        &mut self,
+        definition: MoleculeDefinitionId,
+    ) -> Result<EditMolecule, TopologyEditError> {
+        let source = self
+            .source
+            .clone()
+            .ok_or(TopologyEditError::InvalidSourceDefinition(definition))?;
+        let stored = source
+            .definition(definition)
+            .ok_or(TopologyEditError::InvalidSourceDefinition(definition))?;
+        let molecule = &stored.molecule;
+        let explicit = source.molecule_class_overrides.contains_key(&definition);
+        let (atom_start, bond_start) = (self.atom_slot_count(), self.bond_slot_count());
+        let identity = GroupIdentity::appended(molecule, atom_start, bond_start);
+        let group = self.register_group(
+            GroupChemistry::Source(definition),
+            molecule,
+            Some(stored.class()),
+            explicit,
+            identity,
+        );
+        let result = self.group_handles(group);
+        self.properties
+            .resize_atoms(atom_start + molecule.atom_count());
+        self.properties
+            .resize_bonds(bond_start + molecule.bond_count());
         self.changed();
         Ok(result)
     }
@@ -1149,6 +1231,9 @@ impl TopologyEditor {
     /// existing inferred class still records an override for subsequent metadata
     /// edits. A later chemical change invalidates this component's override.
     ///
+    /// An instance added from a shared `Arc<Molecule>` keeps sharing: instances
+    /// of one `Arc` with the same class publish as one definition.
+    ///
     /// # Errors
     ///
     /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or foreign.
@@ -1158,6 +1243,16 @@ impl TopologyEditor {
         class: MoleculeClass,
     ) -> Result<(), TopologyEditError> {
         let loc = self.atom_location(atom)?;
+        if self.is_added_whole(loc.group) {
+            let group = self.group_mut(loc.group);
+            if group.class == Some(class) && group.class_explicit {
+                return Ok(());
+            }
+            group.class = Some(class);
+            group.class_explicit = true;
+            self.revision += 1;
+            return Ok(());
+        }
         let local_component = self
             .molecule(loc.group)
             .connected_components()
@@ -1186,6 +1281,61 @@ impl TopologyEditor {
         self.molecule_classes.insert(atom, class);
         self.revision += 1;
         Ok(())
+    }
+
+    /// Clears the explicit class of `atom`'s connected component, so
+    /// publication infers it again. Clearing a class that was not assigned
+    /// changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or foreign.
+    pub fn clear_molecule_class(&mut self, atom: EditAtomId) -> Result<(), TopologyEditError> {
+        let loc = self.atom_location(atom)?;
+        let component = self
+            .molecule(loc.group)
+            .connected_components()
+            .into_iter()
+            .find(|atoms| atoms.contains(&loc.local))
+            .expect("live component")
+            .into_iter()
+            .map(|id| self.group_atom(loc.group, id))
+            .collect::<BTreeSet<_>>();
+        let assigned = self
+            .molecule_classes
+            .keys()
+            .any(|id| component.contains(id));
+        let (_, group_explicit) = self.group_class(loc.group);
+        if !assigned && !group_explicit {
+            return Ok(());
+        }
+        self.molecule_classes
+            .retain(|id, _| !component.contains(id));
+        if group_explicit {
+            if !self.is_added_whole(loc.group) {
+                // Class overrides are instance-local: detach a reused definition.
+                self.draft_mut(loc.group);
+            }
+            let group = self.group_mut(loc.group);
+            group.class = None;
+            group.class_explicit = false;
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// Whether `group` is an instance of a source definition added by
+    /// [`Self::add_instance`] and not edited since.
+    pub(super) fn is_added_instance(&self, group: usize) -> bool {
+        matches!(&self.groups[group], GroupSlot::Live(stored)
+            if stored.instance_slot.is_none()
+                && matches!(stored.chemistry, GroupChemistry::Source(_)))
+    }
+    /// Whether `group` is a molecule added whole and not edited since, whose
+    /// class publication keeps on its shared definition.
+    fn is_added_whole(&self, group: usize) -> bool {
+        matches!(&self.groups[group], GroupSlot::Live(stored)
+            if matches!(stored.chemistry, GroupChemistry::Added(..)))
     }
 
     /// Gives one intact source instance the stereo of `molecule`: its stereo

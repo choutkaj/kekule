@@ -22,6 +22,9 @@ pub enum TopologyEditError {
     InvalidSourceBond(InstanceBondId),
     /// A source molecule instance is absent or no longer matches its edited atoms.
     InvalidSourceInstance(MoleculeInstanceId),
+    /// The editor has no source topology, or its source has no such
+    /// definition.
+    InvalidSourceDefinition(MoleculeDefinitionId),
     /// The molecule whose stereo a source instance should take does not have
     /// the instance's atoms and bonds.
     StereoSourceMismatch(MoleculeInstanceId),
@@ -86,6 +89,9 @@ impl fmt::Display for TopologyEditError {
                 f,
                 "Molecule {id} is not in the editor or no longer matches its edited atoms."
             ),
+            Self::InvalidSourceDefinition(id) => {
+                write!(f, "Molecule {id} is not in the editor's source topology.")
+            }
             Self::StereoSourceMismatch(id) => write!(
                 f,
                 "The molecule with the new stereo does not have the atoms and bonds of {id}."

@@ -7,39 +7,33 @@ use kekule::{
     smiles,
     structure::measure,
     topology::{
-        AtomSelection, AtomSiteMetadata, HierarchyError, InstanceAtomId, ResidueClass,
-        SelectionError, Topology, TopologyBuilder,
+        AtomSelection, AtomSiteMetadata, HierarchyError, ResidueClass, SelectionError, Topology,
     },
     units::{Quantity, ANGSTROM},
 };
 
 fn topology() -> Arc<Topology> {
     let molecule = smiles::to_molecules("CC").unwrap().pop().unwrap();
-    let local = molecule.atoms().map(|(id, _)| id).collect::<Vec<_>>();
-    let mut builder = TopologyBuilder::new();
-    let mut atoms = Vec::new();
-    for _ in 0..3 {
-        let instance = builder.add_molecule(molecule.clone()).unwrap();
-        atoms.extend(local.iter().map(|id| InstanceAtomId::new(instance, *id)));
-    }
-    let chain = builder
-        .hierarchy_mut()
-        .add_chain("L", Some("A".into()))
-        .unwrap();
-    let first = builder
-        .hierarchy_mut()
+    // Three separate definitions, published first so that the hierarchy
+    // keeps their atoms in place.
+    let source = Topology::from_molecules(vec![molecule; 3]).unwrap();
+    let mut editor = source.to_editor();
+    let atoms = source
+        .atom_ids()
+        .iter()
+        .map(|&atom| editor.atom_handle(atom).unwrap())
+        .collect::<Vec<_>>();
+    let chain = editor.add_chain("L", Some("A".into())).unwrap();
+    let first = editor
         .add_residue(chain, "GLY", Some(1), Some("7".into()), None)
         .unwrap();
-    let second = builder
-        .hierarchy_mut()
+    let second = editor
         .add_residue(chain, "ALA", Some(2), Some("7".into()), Some("B".into()))
         .unwrap();
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_class(first, ResidueClass::AminoAcid)
         .unwrap();
-    builder
-        .hierarchy_mut()
+    editor
         .set_residue_class(second, ResidueClass::AminoAcid)
         .unwrap();
     // Each residue crosses molecule instances. Two atoms have no hierarchy.
@@ -49,8 +43,7 @@ fn topology() -> Arc<Topology> {
         (1, second, "CA", "alpha"),
         (3, second, "CA", "other"),
     ] {
-        builder
-            .hierarchy_mut()
+        editor
             .add_atom_site(
                 residue,
                 atoms[index],
@@ -61,11 +54,8 @@ fn topology() -> Arc<Topology> {
             .unwrap();
     }
     // One author chain identifier can describe multiple label chains.
-    builder
-        .hierarchy_mut()
-        .add_chain("M", Some("A".into()))
-        .unwrap();
-    Arc::new(builder.build().unwrap())
+    editor.add_chain("M", Some("A".into())).unwrap();
+    Arc::new(editor.finish().unwrap())
 }
 
 #[test]
@@ -212,13 +202,13 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
 fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     let top = topology();
     let chain = top.chain_by_label("L").unwrap().id();
-    let mut builder = Arc::try_unwrap(top).unwrap().into_builder();
-    builder
-        .hierarchy_mut()
-        .add_residue(chain, "ALA", Some(1), Some("7".into()), None)
+    let mut editor = Arc::try_unwrap(top).unwrap().into_editor();
+    let handle = editor.chain_handle(chain).unwrap();
+    editor
+        .add_residue(handle, "ALA", Some(1), Some("7".into()), None)
         .unwrap();
-    builder.hierarchy_mut().add_chain("L", None).unwrap();
-    let top = builder.build().unwrap();
+    editor.add_chain("L", None).unwrap();
+    let top = editor.finish().unwrap();
     assert!(matches!(
         top.chain_by_label("L"),
         Err(HierarchyError::Ambiguous { .. })

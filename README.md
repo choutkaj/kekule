@@ -129,7 +129,7 @@ use std::{
 use kekule::{
     mmcif::{self, MmcifBlockSource, MmcifWriteOptions},
     sdf::{self, SdfWriteOptions},
-    structure::Structure,
+    structure::{Structure, StructureEditor},
 };
 
 fn print_structure(label: &str, structure: &Structure) {
@@ -169,17 +169,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         MmcifWriteOptions::default(),
     )?;
 
-    // Initiate Structure builder and combine both structures
-    let mut builder = Structure::builder();
-    builder.add_molecule(
+    // Combine both structures in one structure editor
+    let mut editor = StructureEditor::new();
+    editor.add_molecule(
         sdf_structure.topology().instances().next().unwrap().molecule().clone(),
         sdf_structure.positions(),
     )?;
-    builder.add_molecule(
+    editor.add_molecule(
         cif_structure.topology().instances().next().unwrap().molecule().clone(),
         cif_structure.positions(),
     )?;
-    let combined = builder.build()?;
+    let combined = editor.finish()?;
     print_structure("combined structure", &combined);
 
     // Write the combined Structure into mmCIF file

@@ -11,7 +11,7 @@ use kekule::pdb;
 use kekule::sequence::{SequenceOptions, SequenceScoring};
 use kekule::structure::Structure;
 use kekule::topology::{
-    AtomSelection, AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex, TopologyBuilder,
+    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, Topology, TopologyAtomIndex,
 };
 use kekule::units::ANGSTROM;
 
@@ -213,20 +213,18 @@ fn a_selection_without_a_polymer_chain_is_refused_by_side() {
 /// residue's atoms named `CA`; residue 2 has `atoms_in_second` of them.
 fn carbons(names: &[&str], atoms_in_second: usize) -> Arc<Topology> {
     let carbon = kekule::smiles::to_molecules("C").unwrap().pop().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let chain = builder.hierarchy_mut().add_chain("A", None).unwrap();
+    let mut editor = TopologyEditor::new();
+    let chain = editor.add_chain("A", None).unwrap();
     for (index, name) in names.iter().enumerate() {
         let number = index as i32 + 1;
-        let residue = builder
-            .hierarchy_mut()
+        let residue = editor
             .add_residue(chain, *name, Some(number), Some(number.to_string()), None)
             .unwrap();
         let atoms = if number == 2 { atoms_in_second } else { 1 };
         for _ in 0..atoms {
-            let instance = builder.add_molecule(carbon.clone()).unwrap();
-            let atom = InstanceAtomId::new(instance, carbon.atom_ids().next().unwrap());
-            builder
-                .hierarchy_mut()
+            let instance = editor.add_molecule(carbon.clone()).unwrap();
+            let atom = instance.atoms()[&carbon.atom_ids().next().unwrap()];
+            editor
                 .add_atom_site(
                     residue,
                     atom,
@@ -235,7 +233,7 @@ fn carbons(names: &[&str], atoms_in_second: usize) -> Arc<Topology> {
                 .unwrap();
         }
     }
-    Arc::new(builder.build().unwrap())
+    Arc::new(editor.finish().unwrap())
 }
 
 #[test]

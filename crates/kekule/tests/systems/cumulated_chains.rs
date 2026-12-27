@@ -1,26 +1,25 @@
 //! A molecule's cumulated chains in a topology that repeats the molecule.
 
+use std::sync::Arc;
+
 use kekule::smiles;
 use kekule::stereo::CumulatedChainCenter;
-use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyAtomIndex};
+
+use crate::support::ordered_topology;
 
 #[test]
 fn each_instance_of_a_definition_has_its_own_chain() {
     // Two penta-2,3-dienes of one definition around a water, the atoms of
     // the whole system in reverse order.
-    let mut builder = Topology::builder();
-    let diene = smiles::to_molecules("CC=C=CC").unwrap().remove(0);
-    let definition = builder.add_molecule_definition(diene).unwrap();
-    let first = builder.add_instance(definition).unwrap();
-    let water = builder
-        .add_molecule(smiles::to_molecules("O").unwrap().remove(0))
-        .unwrap();
-    let second = builder.add_instance(definition).unwrap();
-    let forward = builder.clone().build().unwrap();
-    builder
-        .set_atom_order(forward.atom_ids().iter().rev().copied())
-        .unwrap();
-    let topology = builder.build().unwrap();
+    let diene = Arc::new(smiles::to_molecules("CC=C=CC").unwrap().remove(0));
+    let water = Arc::new(smiles::to_molecules("O").unwrap().remove(0));
+    let forward = [(0, 5), (1, 1), (2, 5)]
+        .into_iter()
+        .flat_map(|(instance, atoms)| (0..atoms).map(move |atom| (instance, atom)));
+    let order = forward.rev().collect::<Vec<_>>();
+    let topology = ordered_topology(&[Arc::clone(&diene), water, diene], &order);
+    let [first, water, second] = [0, 1, 2].map(MoleculeInstanceId::new);
     assert_eq!(topology.definition_count(), 2);
 
     for (instance, expected) in [(first, [9, 8, 7]), (second, [3, 2, 1])] {

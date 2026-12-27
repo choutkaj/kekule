@@ -62,21 +62,16 @@ impl PartialCharges {
     ///
     /// ```
     /// use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
-    /// use kekule::topology::TopologyBuilder;
+    /// use kekule::topology::Topology;
     /// use kekule::units::{Quantity, ELEMENTARY_CHARGE};
     ///
-    /// let mut ions = kekule::smiles::to_molecules("[Na+].[Cl-]")?;
-    /// let mut builder = TopologyBuilder::new();
-    /// let chloride = builder.add_molecule_definition(ions.remove(1))?;
-    /// let sodium = builder.add_molecule_definition(ions.remove(0))?;
-    /// builder.add_instance(sodium)?;
-    /// builder.add_instance(chloride)?;
+    /// let ions = Topology::from_molecules(kekule::smiles::to_molecules("[Na+].[Cl-]")?)?;
     /// let origins = vec![
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.library")),
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.model")),
     /// ];
     /// let values = Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE);
-    /// let charges = PartialCharges::from_instances(builder.build()?, values, origins)?;
+    /// let charges = PartialCharges::from_instances(ions, values, origins)?;
     /// assert_eq!(charges.origins()[1].model().as_str(), "example.model");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

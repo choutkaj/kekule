@@ -1,4 +1,4 @@
-use crate::draft::{Draft, DraftError};
+use crate::draft::Draft;
 use crate::failure::{CapacityExceeded, Countable, LengthMismatch};
 use crate::fixed_u32_id::{checked_id, checked_len, FixedId};
 use std::collections::BTreeMap;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::molecule::Molecule;
 use crate::properties::PropertyError;
-use crate::topology::{TopologyProperties, TopologyPropertiesMut};
+use crate::topology::TopologyProperties;
 
 use super::dense_order::{DenseOrder, OrderError};
 use super::hierarchy_index::HierarchyIndex;
@@ -32,25 +32,8 @@ use super::{
 /// order. [`Self::set_atom_order`] replaces that order with any permutation,
 /// for example a source file's atom-row order; instances need not stay
 /// contiguous. Dense bond order is always instance order, then local bond ID.
-///
-/// # Example
-///
-/// ```
-/// use kekule::{smiles, topology::TopologyBuilder};
-///
-/// let water = smiles::to_molecules("O")?.pop().unwrap();
-/// let mut builder = TopologyBuilder::new();
-/// let definition = builder.add_molecule_definition(water)?;
-/// builder.add_instance(definition)?;
-/// builder.add_instance(definition)?;
-/// let topology = builder.build()?;
-///
-/// assert_eq!(topology.definition_count(), 1);
-/// assert_eq!(topology.instance_count(), 2);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct TopologyBuilder {
+pub(crate) struct TopologyBuilder {
     definitions: Vec<MoleculeDefinition>,
     pub(super) instances: Vec<MoleculeInstance>,
     atoms: DenseOrder<InstanceAtomId>,
@@ -76,7 +59,7 @@ impl Draft for TopologyBuilder {
 
 impl TopologyBuilder {
     /// An empty builder with no definitions, instances, or hierarchy.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -88,69 +71,12 @@ impl TopologyBuilder {
         Self::from_topology(Arc::unwrap_or_clone(topology))
     }
 
-    /// The number of staged definitions.
-    pub fn definition_count(&self) -> usize {
-        self.definitions.len()
-    }
-    /// The number of staged instances.
-    pub fn instance_count(&self) -> usize {
-        self.instances.len()
-    }
-    /// The number of atoms across staged instances.
-    pub fn atom_count(&self) -> usize {
-        self.atoms.len()
-    }
-    /// The number of bonds across staged instances.
-    pub fn bond_count(&self) -> usize {
-        self.bonds.len()
-    }
-    /// Staged definitions in definition-ID order.
-    pub fn definitions(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (MoleculeDefinitionId, &MoleculeDefinition)> {
-        self.definitions.iter().map(|d| (d.id(), d))
-    }
-    /// Staged instances and the definitions they reference, in instance order.
-    pub fn instances(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (MoleculeInstanceId, MoleculeDefinitionId)> + '_ {
-        self.instances.iter().map(|i| (i.id(), i.definition()))
-    }
-    /// Staged qualified atom IDs in current dense order.
-    pub fn atom_ids(&self) -> &[InstanceAtomId] {
-        self.atoms.order()
-    }
-    /// Staged qualified bond IDs in dense order: instance order, then local ID.
-    pub fn bond_ids(&self) -> &[InstanceBondId] {
-        self.bonds.order()
-    }
-    pub(crate) fn atom_index(&self, atom: InstanceAtomId) -> Option<usize> {
-        self.atoms.index(atom)
-    }
-
     /// Replaces the dense atom order with a permutation of every staged atom.
     ///
     /// Staged atom property rows move with their atoms. Instances added later
     /// append their atoms after this order. A rejected order leaves the builder
     /// unchanged.
-    ///
-    /// ```
-    /// use kekule::{smiles, topology::{InstanceAtomId, TopologyBuilder}};
-    ///
-    /// let mut builder = TopologyBuilder::new();
-    /// let water = builder.add_molecule(smiles::to_molecules("O")?.remove(0))?;
-    /// let methanol = builder.add_molecule(smiles::to_molecules("CO")?.remove(0))?;
-    /// let [carbon, oxygen] = [0, 1].map(|raw| {
-    ///     InstanceAtomId::new(methanol, kekule::molecule::AtomId::new(raw))
-    /// });
-    /// let water = InstanceAtomId::new(water, kekule::molecule::AtomId::new(0));
-    /// // Interleave the instances, as a source file's atom rows may.
-    /// builder.set_atom_order([carbon, water, oxygen])?;
-    /// let topology = builder.build()?;
-    /// assert_eq!(topology.atom_ids(), &[carbon, water, oxygen]);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn set_atom_order(
+    pub(crate) fn set_atom_order(
         &mut self,
         order: impl IntoIterator<Item = InstanceAtomId>,
     ) -> Result<(), TopologyBuildError> {
@@ -228,25 +154,10 @@ impl TopologyBuilder {
         *self.properties.atoms_mut() = rows;
         Ok(previous)
     }
-    /// Inspects stored annotations; hierarchy-domain dimensions synchronize at
-    /// mutable table access or publication after raw hierarchy staging.
-    pub fn properties(&self) -> &TopologyProperties {
-        &self.properties
-    }
     /// The storage consistency of the staged hierarchy.
     #[cfg(test)]
     pub(crate) fn hierarchy_consistency(&self) -> Result<(), TopologyHierarchyError> {
         validate_hierarchy(self.hierarchy.storage(), &self.atoms)
-    }
-
-    /// The error [`Self::build`] would return, leaving the builder unchanged.
-    pub fn validate(&self) -> Result<(), TopologyBuildError> {
-        self.check()
-    }
-    /// Builds the topology, or returns this builder for repair with the
-    /// error.
-    pub fn try_build(self) -> Result<Topology, DraftError<Self, TopologyBuildError>> {
-        self.attempt()
     }
 
     pub(super) fn from_topology(topology: Topology) -> Self {
@@ -297,7 +208,7 @@ impl TopologyBuilder {
     }
 
     /// The staged system-level hierarchy.
-    pub const fn hierarchy(&self) -> &HierarchyBuilder {
+    pub(crate) const fn hierarchy(&self) -> &HierarchyBuilder {
         &self.hierarchy
     }
 
@@ -310,16 +221,22 @@ impl TopologyBuilder {
     /// explicit class assignments retain precedence over changed
     /// evidence, including changed residue membership. In contrast, structural
     /// editor composition changes require fresh class overrides.
-    pub fn hierarchy_mut(&mut self) -> &mut HierarchyBuilder {
-        &mut self.hierarchy
+    /// Length-preserving mutable access to staged static annotations, with
+    /// every entity table sized to the staged entities.
+    #[cfg(test)]
+    pub(crate) fn properties_mut(&mut self) -> crate::topology::TopologyPropertiesMut<'_> {
+        self.sync_property_dimensions();
+        crate::topology::TopologyPropertiesMut::new(&mut self.properties)
     }
 
-    /// Length-preserving mutable access to staged static annotations, with
-    /// every entity table sized to the staged instances, atoms, bonds, and
-    /// hierarchy. Atom rows follow the current staged dense order.
-    pub fn properties_mut(&mut self) -> TopologyPropertiesMut<'_> {
-        self.sync_property_dimensions();
-        TopologyPropertiesMut::new(&mut self.properties)
+    /// Staged qualified atom IDs in current dense order.
+    #[cfg(test)]
+    pub(crate) fn atom_ids(&self) -> &[InstanceAtomId] {
+        self.atoms.order()
+    }
+
+    pub(crate) fn hierarchy_mut(&mut self) -> &mut HierarchyBuilder {
+        &mut self.hierarchy
     }
 
     /// Reserves capacity for `additional` more definitions.
@@ -328,7 +245,10 @@ impl TopologyBuilder {
     ///
     /// [`TopologyBuildError::CapacityExceeded`] when the definitions
     /// would not fit the [`MoleculeDefinitionId`] space or cannot be allocated.
-    pub fn reserve_definitions(&mut self, additional: usize) -> Result<(), TopologyBuildError> {
+    pub(crate) fn reserve_definitions(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), TopologyBuildError> {
         checked_len(
             self.definitions.len(),
             additional,
@@ -348,7 +268,10 @@ impl TopologyBuilder {
     ///
     /// [`TopologyBuildError::CapacityExceeded`] when the instances
     /// would not fit the [`MoleculeInstanceId`] space or cannot be allocated.
-    pub fn reserve_instances(&mut self, additional: usize) -> Result<(), TopologyBuildError> {
+    pub(crate) fn reserve_instances(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), TopologyBuildError> {
         checked_len(
             self.instances.len(),
             additional,
@@ -361,7 +284,7 @@ impl TopologyBuilder {
     }
 
     /// One staged definition, or `None` when `id` names no staged definition.
-    pub fn definition(&self, id: MoleculeDefinitionId) -> Option<&MoleculeDefinition> {
+    pub(crate) fn definition(&self, id: MoleculeDefinitionId) -> Option<&MoleculeDefinition> {
         self.definitions.get(id.index())
     }
 
@@ -378,25 +301,13 @@ impl TopologyBuilder {
     /// Explicit assignments have precedence over inference performed by
     /// [`Self::build`]. The class remains definition-scoped and is shared by
     /// every instance of the definition.
-    pub fn set_molecule_class(
+    pub(crate) fn set_molecule_class(
         &mut self,
         definition: MoleculeDefinitionId,
         class: MoleculeClass,
     ) -> Result<(), TopologyBuildError> {
         self.require_definition(definition)?;
         self.molecule_class_overrides.insert(definition, class);
-        Ok(())
-    }
-
-    /// Clears one staged definition's explicit class, so publication infers
-    /// it afresh.
-    pub fn clear_molecule_class(
-        &mut self,
-        definition: MoleculeDefinitionId,
-    ) -> Result<(), TopologyBuildError> {
-        self.require_definition(definition)?;
-        self.molecule_class_overrides.remove(&definition);
-        self.preserved_molecule_classes[definition.index()] = None;
         Ok(())
     }
 
@@ -439,7 +350,7 @@ impl TopologyBuilder {
 
     /// Stages a reusable definition. The molecule moves into the topology;
     /// clone it first to keep using it.
-    pub fn add_molecule_definition(
+    pub(crate) fn add_molecule_definition(
         &mut self,
         molecule: Molecule,
     ) -> Result<MoleculeDefinitionId, TopologyBuildError> {
@@ -458,7 +369,7 @@ impl TopologyBuilder {
 
     /// Adds one instance of a staged definition, appending its atoms to the
     /// dense atom order in local ID order.
-    pub fn add_instance(
+    pub(crate) fn add_instance(
         &mut self,
         definition: MoleculeDefinitionId,
     ) -> Result<MoleculeInstanceId, TopologyBuildError> {
@@ -476,7 +387,7 @@ impl TopologyBuilder {
     }
 
     /// Adds one fresh definition and one instance in a single operation.
-    pub fn add_molecule(
+    pub(crate) fn add_molecule(
         &mut self,
         molecule: Molecule,
     ) -> Result<MoleculeInstanceId, TopologyBuildError> {
@@ -500,7 +411,7 @@ impl TopologyBuilder {
     ///   atom that no staged instance contains.
     /// - [`TopologyBuildError::Property`] when staged property rows do not fit the
     ///   published dimensions.
-    pub fn build(self) -> Result<Topology, TopologyBuildError> {
+    pub(crate) fn build(self) -> Result<Topology, TopologyBuildError> {
         self.publish()
     }
 

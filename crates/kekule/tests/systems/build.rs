@@ -396,36 +396,32 @@ fn errors_leave_every_part_of_structure_unchanged() {
 
 #[test]
 fn original_entities_properties_and_existing_water_survive() {
-    let mut builder = structure("[H]O[H]").into_builder();
-    let ids = builder.topology().atom_ids().to_vec();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("SOL1", None)
-        .unwrap();
-    let residue = builder
-        .topology_mut()
-        .hierarchy_mut()
+    let source = structure("[H]O[H]");
+    let ids = source.topology().atom_ids().to_vec();
+    let mut editor = source.into_editor();
+    let chain = editor.add_chain("SOL1", None).unwrap();
+    let residue = editor
         .add_residue(chain, "HOH", None, Some("123".into()), None)
         .unwrap();
     for (i, id) in ids.iter().enumerate() {
-        builder
-            .topology_mut()
-            .hierarchy_mut()
+        let atom = editor.topology().atom_handle(*id).unwrap();
+        editor
             .add_atom_site(
                 residue,
-                *id,
+                atom,
                 AtomSiteMetadata::default().with_label_atom_id(Some(format!("old{i}"))),
             )
             .unwrap();
     }
-    builder
+    editor
         .topology_mut()
         .properties_mut()
         .owner_mut()
         .insert(key("topology_note"), PropertyValue::Int(1))
         .unwrap();
-    let mut m = builder.build().unwrap();
+    let mut m = editor.finish().unwrap();
+    let chain = m.topology().chains().next().unwrap().id();
+    let residue = m.topology().residues().next().unwrap().id();
     m.geometry_mut()
         .properties_mut()
         .owner_mut()

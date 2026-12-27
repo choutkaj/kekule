@@ -14,7 +14,7 @@ use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, Topology, TopologyBuilder};
+use kekule::topology::{AtomSelection, Topology};
 use kekule::units::{Quantity, NANOMETER};
 
 const ATOMS: usize = 100_000;
@@ -166,12 +166,10 @@ fn in_parallel<A: Send>(
 
 fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
     let molecule = smiles::to_molecules("C")?.pop().expect("one molecule");
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule)?;
-    for _ in 0..ATOMS {
-        builder.add_instance(definition)?;
-    }
-    Ok(Arc::new(builder.build()?))
+    Ok(Arc::new(Topology::from_molecules(std::iter::repeat_n(
+        Arc::new(molecule),
+        ATOMS,
+    ))?))
 }
 
 /// Frames of a cubic lattice with 0.1 nm spacing, each atom displaced by a

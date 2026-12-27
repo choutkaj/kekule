@@ -15,7 +15,7 @@ use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey};
-use kekule::structure::{Structure, StructureBuilder};
+use kekule::structure::Structure;
 
 use kekule::topology::{MoleculeInstanceId, TopologyAtomIndex};
 use kekule::units::{Quantity, DIMENSIONLESS, SQUARE_NANOMETER};
@@ -2163,9 +2163,7 @@ fn small_structure_with_bond(order: BondOrder) -> Structure {
     graph.add_bond(left, right, order).unwrap();
     let positions = positions(vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)]);
     let molecule = graph.finish().unwrap();
-    let mut builder = StructureBuilder::new();
-    builder.add_molecule(molecule.clone(), &positions).unwrap();
-    builder.build().unwrap()
+    Structure::from_molecule(molecule, &positions).unwrap()
 }
 
 const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
