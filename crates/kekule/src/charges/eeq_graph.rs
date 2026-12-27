@@ -8,8 +8,8 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use super::{
-    ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, ChargeSystem, ComputedCharges,
-    DefinitionCharges, EeqGraphError,
+    ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin, ChargeSystem,
+    ComputedCharges, DefinitionCharges,
 };
 use crate::molecule::{AtomId, Molecule};
 use crate::perception::{prepare, PreparationPolicy};
@@ -69,7 +69,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// Path lengths are not distances in space, so the energy of a crowded graph
 /// can lack a minimum, as that of a large metal oxide cluster does. Such a
-/// molecule fails with [`EeqGraphError::NoMinimum`]. Smaller clusters can come
+/// molecule fails with [`ChargeModelError::NoMinimum`]. Smaller clusters can come
 /// near that and get charges without an error that are far too large, such as
 /// 7.6 e on each zirconium of a Zr6O8 cluster with formate ligands. Check the
 /// charges of metal oxide clusters before using them.
@@ -96,7 +96,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 /// # Errors
 ///
 /// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// definition, with an [`EeqGraphError`] as the source.
+/// definition, with an [`ChargeModelError`] as the source.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EeqGraph;
 
@@ -112,7 +112,7 @@ impl ChargeModel for EeqGraph {
     fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
         ComputedCharges::per_definition(system.topology(), |definition| {
             let charges = molecule_charges(definition.molecule())?;
-            Ok::<_, EeqGraphError>(DefinitionCharges::new(
+            Ok::<_, ChargeModelError>(DefinitionCharges::new(
                 Quantity::new(charges, CANONICAL_CHARGE_UNIT),
                 ChargeOrigin::new(Self::NAME),
             ))
@@ -120,7 +120,7 @@ impl ChargeModel for EeqGraph {
     }
 }
 
-fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, EeqGraphError> {
+fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
     let elements = element_parameters(molecule)?;
     let neighbours: Vec<Vec<usize>> = molecule
         .atom_ids()
@@ -146,18 +146,18 @@ fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, EeqGraphError> {
             *distance = length as f64 * BOHR_PER_PICOMETER;
         }
     })
-    .ok_or(EeqGraphError::NoMinimum)
+    .ok_or(ChargeModelError::NoMinimum)
 }
 
 /// The parameters of every atom, in atom ID order, when all hydrogens are
 /// atoms.
-fn element_parameters(molecule: &Molecule) -> Result<Vec<Parameters>, EeqGraphError> {
+fn element_parameters(molecule: &Molecule) -> Result<Vec<Parameters>, ChargeModelError> {
     // The model reads the graph alone, so valences the strict model has no
     // opinion on, such as those of ClF3, pass.
     let policy = PreparationPolicy::default()
         .with_pnictogen_separation(None)
         .with_permissive_valence(true);
-    prepare(molecule, policy).map_err(EeqGraphError::Preparation)?;
+    prepare(molecule, policy)?;
     let mut missing = Vec::new();
     let mut rows = Vec::with_capacity(molecule.atom_count());
     for (atom, data) in molecule.atoms() {
@@ -169,7 +169,8 @@ fn element_parameters(molecule: &Molecule) -> Result<Vec<Parameters>, EeqGraphEr
     if missing.is_empty() {
         Ok(rows)
     } else {
-        Err(EeqGraphError::Unparameterized {
+        Err(ChargeModelError::Unparameterized {
+            model: EeqGraph::NAME,
             atoms: missing.into_boxed_slice(),
         })
     }

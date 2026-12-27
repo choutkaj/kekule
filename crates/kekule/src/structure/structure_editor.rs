@@ -190,9 +190,9 @@ impl StructureEditor {
     ///
     /// # Errors
     ///
-    /// Returns [`StructureError::Position`] when the unit is not a length,
+    /// Returns [`StructureError::Positions`] when the unit is not a length,
     /// [`StructureError::NonFinitePosition`] when the converted position is not
-    /// finite, and [`StructureError::Geometry`] when capacity is exhausted. The
+    /// finite, and [`StructureError::CapacityExceeded`] when capacity is exhausted. The
     /// draft is unchanged on error.
     pub fn add_atom(
         &mut self,
@@ -213,8 +213,8 @@ impl StructureEditor {
     ///
     /// # Errors
     ///
-    /// Returns [`StructureError::Position`] when the position count differs from
-    /// the molecule's atom count, [`StructureError::Geometry`] when capacity is
+    /// Returns [`StructureError::Positions`] when the position count differs from
+    /// the molecule's atom count, [`StructureError::CapacityExceeded`] when capacity is
     /// exhausted, and [`StructureError::Topology`] when the molecule is rejected.
     pub fn add_molecule(
         &mut self,
@@ -245,8 +245,8 @@ impl StructureEditor {
     ///
     /// # Errors
     ///
-    /// Returns [`StructureError::Position`] when the position count differs from
-    /// the definition's atom count, [`StructureError::Geometry`] when capacity is
+    /// Returns [`StructureError::Positions`] when the position count differs from
+    /// the definition's atom count, [`StructureError::CapacityExceeded`] when capacity is
     /// exhausted, and [`StructureError::Topology`] when the source has no
     /// such definition.
     pub fn add_instance(
@@ -380,8 +380,8 @@ impl StructureEditor {
     /// # Errors
     ///
     /// Returns [`StructureError::Topology`] when `id` names no live atom and
-    /// [`StructureError::Geometry`] when the unit is not a length or the converted
-    /// position is not finite.
+    /// [`StructureError::Unit`] or [`StructureError::Positions`] when the unit is not
+    /// a length or the converted position is not finite.
     pub fn set_position(
         &mut self,
         id: EditAtomId,
@@ -447,7 +447,7 @@ impl StructureEditor {
     /// # Errors
     ///
     /// Returns [`StructureError::Topology`] when `id` names no live atom and
-    /// [`StructureError::Geometry`] when the occupancy is not finite.
+    /// [`StructureError::Positions`] when the occupancy is not finite.
     pub fn set_occupancy(
         &mut self,
         id: EditAtomId,
@@ -472,8 +472,8 @@ impl StructureEditor {
     /// # Errors
     ///
     /// Returns [`StructureError::Topology`] when `id` names no live atom and
-    /// [`StructureError::Geometry`] when the unit is not an area or the value is
-    /// not finite.
+    /// [`StructureError::Unit`] or [`StructureError::Positions`] when the unit is
+    /// not an area or the value is not finite.
     pub fn set_b_factor(
         &mut self,
         id: EditAtomId,

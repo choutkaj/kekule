@@ -196,6 +196,10 @@ by a `PreparationPolicy` the charges of pentavalent nitrogen and phosphorus
 separated without changing the total charge, radicals refused, and valences
 the valence model has no opinion on accepted. Each companion crate states its
 policy instead of keeping its own copy.
+A charge model's failure is `ChargeError::Model`, naming the definition it
+failed on; the built-in Gasteiger and EEQ-graph models give one
+`ChargeModelError` as its source, which names the model whose parameters an
+atom lacks and carries a perception or preparation failure unchanged.
 
 `Perception` exposes only its sections, and each section owns its queries and
 records mandatory provenance: the model, the model's revision, plus the

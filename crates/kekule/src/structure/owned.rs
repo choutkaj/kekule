@@ -89,8 +89,9 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Geometry`] when the geometry does not have a
-    /// position per atom of `topology`, or has bond rows of another topology.
+    /// [`StructureError::Positions`] when the geometry does not have a
+    /// position per atom of `topology`, and [`StructureError::BondCountMismatch`]
+    /// when it has bond rows of another topology.
     pub fn from_parts(
         topology: impl Into<Arc<Topology>>,
         mut geometry: Geometry,
@@ -262,8 +263,8 @@ impl Structure {
     /// # Errors
     ///
     /// Returns [`StructureError::InvalidAtomId`] when `atom` is not in the topology
-    /// and [`StructureError::Geometry`] when the unit is not a length or the
-    /// converted position is not finite.
+    /// and [`StructureError::Unit`] or [`StructureError::Positions`] when the unit
+    /// is not a length or the converted position is not finite.
     pub fn set_position(
         &mut self,
         atom: InstanceAtomId,

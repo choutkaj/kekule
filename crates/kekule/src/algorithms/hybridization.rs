@@ -157,7 +157,9 @@ impl AtomHybridizations {
 /// [`Molecule::add_hydrogens`].
 ///
 /// ```
-/// use kekule::perception::hybridization::{///     atom_hybridizations, Hybridization, HybridizationModel, ///};
+/// use kekule::perception::hybridization::{
+///     atom_hybridizations, Hybridization, HybridizationModel,
+/// };
 ///
 /// let mut acid = kekule::smiles::to_molecules("CC(=O)O")?.remove(0);
 /// acid.perceive()?;

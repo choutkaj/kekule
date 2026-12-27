@@ -6,7 +6,8 @@
 use std::error::Error;
 
 use kekule::charges::{
-    self, gasteiger_charges, ChargeError, Gasteiger, GasteigerError, GasteigerOptions,
+    self, gasteiger_charges, ChargeError, ChargeModel, ChargeModelError, Gasteiger,
+    GasteigerOptions,
 };
 use kekule::molecule::{AtomId, Molecule};
 use kekule::perception::{PerceptionErrorKind, PerceptionStep};
@@ -155,17 +156,22 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
     let error = gasteiger_charges(&perceived("[Na]Cl"), GasteigerOptions::default()).unwrap_err();
     assert_eq!(
         error,
-        GasteigerError::Unparameterized {
+        ChargeModelError::Unparameterized {
+            model: Gasteiger::default().name(),
             atoms: vec![AtomId::new(0)].into()
         }
     );
-    assert_eq!(error.to_string(), "Atom 0 has no Gasteiger parameters.");
+    assert_eq!(
+        error.to_string(),
+        "Atom 0 has no parameters in the charge model \"kekule.gasteiger\"."
+    );
     // F0 P1 F2 F3 F4 F5: five-coordinate phosphorus has no row.
     let error =
         gasteiger_charges(&perceived("FP(F)(F)(F)F"), GasteigerOptions::default()).unwrap_err();
     assert_eq!(
         error,
-        GasteigerError::Unparameterized {
+        ChargeModelError::Unparameterized {
+            model: Gasteiger::default().name(),
             atoms: vec![AtomId::new(1)].into()
         }
     );
@@ -182,7 +188,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
 fn unperceived_molecules_fail_on_hybridization() {
     let molecule = smiles::to_molecules("CCO").unwrap().remove(0);
     let error = gasteiger_charges(&molecule, GasteigerOptions::default()).unwrap_err();
-    let GasteigerError::Hybridization(cause) = &error else {
+    let ChargeModelError::Perception(cause) = &error else {
         panic!("{error:?}");
     };
     assert_eq!(cause.step(), PerceptionStep::Hybridization);
@@ -230,11 +236,11 @@ fn the_model_names_the_definition_with_implicit_hydrogens() {
     let source = error
         .source()
         .unwrap()
-        .downcast_ref::<GasteigerError>()
+        .downcast_ref::<ChargeModelError>()
         .unwrap();
     assert_eq!(
         source,
-        &GasteigerError::ImplicitHydrogens {
+        &ChargeModelError::ImplicitHydrogens {
             atoms: vec![AtomId::new(0), AtomId::new(1), AtomId::new(2)].into()
         }
     );

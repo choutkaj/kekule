@@ -54,7 +54,10 @@
 //! use kekule::parallel::Run;
 //! use kekule::topology::Topology;
 //! use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
-//! use kekule_potentials::{//!     minimize, Energy, EvaluationError, MinimizationStatus, MinimizeOptions, Potential, //!     Workspace, //!};
+//! use kekule_potentials::{
+//!     minimize, Energy, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
+//!     Workspace,
+//! };
 //!
 //! /// `1/2 |x|^2` kJ/mol per atom, with `x` in nm.
 //! struct Tether(Arc<Topology>);
