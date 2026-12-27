@@ -1,8 +1,9 @@
 //! The private copy of a molecule that atom typing and charging read.
 
+use crate::molecule::PerceptionError;
 use std::fmt;
 
-use crate::algorithms::{perceive_valence, PerceptionError, ValenceOptions};
+use crate::algorithms::{perceive_valence, ValenceOptions};
 use crate::molecule::{
     AtomId, Molecule, MoleculePublicationError, RepeatedSeparation, ValenceModel, ValenceValidation,
 };
@@ -127,7 +128,7 @@ pub fn prepare(
     if policy.permissive_valence {
         let options = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
         perceive_valence(&mut copy, ValenceModel::RdkitLike, options)
-            .map_err(|error| PreparationError::Perception(PerceptionError::Valence(error)))?;
+            .map_err(PreparationError::Perception)?;
     } else {
         copy.perceive().map_err(PreparationError::Perception)?;
     }
@@ -182,7 +183,7 @@ fn separated(
 }
 
 /// Why [`prepare`] cannot ready a molecule.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum PreparationError {
     /// The copy whose pentavalent nitrogen and phosphorus were

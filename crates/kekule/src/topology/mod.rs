@@ -99,7 +99,6 @@ pub(crate) use hierarchy::{
 };
 use hierarchy_index::HierarchyIndex;
 pub(crate) use hierarchy_index::SiteNames;
-pub use perception::TopologyPerceptionError;
 pub use properties::{TopologyProperties, TopologyPropertiesMut};
 pub(crate) use selection::{expand_mask, Expansion};
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionError};

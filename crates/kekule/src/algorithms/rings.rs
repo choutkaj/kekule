@@ -1,6 +1,5 @@
-use crate::failure::{Cancellation, Cancelled, LimitExceeded, Resource};
+use crate::failure::{Cancellation, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::fmt;
 
 use crate::molecule::*;
 
@@ -361,54 +360,6 @@ impl RingPerceptionOptions {
     }
 }
 
-/// Ring perception could not produce a complete ring set.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RingPerceptionError {
-    /// A configured resource bound was exceeded.
-    LimitExceeded(LimitExceeded),
-    /// The candidate basis did not cover every bond known to be cyclic.
-    IncompleteRingCoverage {
-        /// Cyclic bonds not covered by the candidate basis.
-        uncovered_bonds: Vec<BondId>,
-    },
-    /// The caller's [`Cancellation`] stopped ring perception. Only
-    /// cancellable perception, such as
-    /// [`Molecule::perceive_with`](crate::molecule::Molecule::perceive_with),
-    /// reports it, as [`PerceptionError::Cancelled`](crate::perception::PerceptionError::Cancelled);
-    /// [`perceive_rings`] never does.
-    Cancelled(Cancelled),
-}
-
-impl fmt::Display for RingPerceptionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::LimitExceeded(limit) => {
-                write!(f, "Ring perception exceeded its {}.", limit.describe())
-            }
-            Self::Cancelled(_) => f.write_str("Ring perception stopped."),
-            Self::IncompleteRingCoverage { uncovered_bonds } => match uncovered_bonds.as_slice() {
-                [] => f.write_str("Ring perception missed cyclic bonds."),
-                [bond] => write!(f, "Cyclic {bond} is in no perceived ring."),
-                [first, ..] => write!(
-                    f,
-                    "Ring perception missed {} cyclic bonds. The first is {first}.",
-                    uncovered_bonds.len()
-                ),
-            },
-        }
-    }
-}
-
-impl std::error::Error for RingPerceptionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Cancelled(cancelled) => Some(cancelled),
-            _ => None,
-        }
-    }
-}
-
 /// Installs ring perception: cycle membership and, unless `options` selects
 /// [`RingPerceptionScope::Membership`], the RDKit-like Figueras rings and
 /// symmetric alternatives. Read the result through the molecule's
@@ -428,14 +379,15 @@ impl std::error::Error for RingPerceptionError {
 ///
 /// # Errors
 ///
-/// Only basis perception fails. [`RingPerceptionError::LimitExceeded`] when a
-/// bound of `options` is exceeded, and
-/// [`RingPerceptionError::IncompleteRingCoverage`] when even the fallback
+/// Only basis perception fails, with a [`PerceptionError`] of step
+/// [`Rings`](PerceptionStep::Rings): [`PerceptionErrorKind::LimitExceeded`]
+/// when a bound of `options` is exceeded, and
+/// [`PerceptionErrorKind::IncompleteRingCoverage`] when even the fallback
 /// basis leaves a cyclic bond uncovered.
 pub fn perceive_rings(
     mol: &mut Molecule,
     options: RingPerceptionOptions,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     perceive_rings_cancellable(mol, options, None)
 }
 
@@ -444,7 +396,7 @@ pub(crate) fn perceive_rings_cancellable(
     mol: &mut Molecule,
     options: RingPerceptionOptions,
     cancellation: Option<&Cancellation>,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     if options.scope == RingPerceptionScope::Membership {
         let membership = compute_ring_membership(mol.graph());
         mol.install_ring_membership(membership);
@@ -467,7 +419,7 @@ pub(crate) fn perceive_rings_cancellable(
         extras.clear();
         let uncovered_bonds = uncovered_ring_bonds(mol, &membership, &rings);
         if !uncovered_bonds.is_empty() {
-            return Err(RingPerceptionError::IncompleteRingCoverage { uncovered_bonds });
+            return Err(PerceptionError::incomplete_ring_coverage(uncovered_bonds));
         }
     }
     let rings = symmetrize_ring_set(rings, extras, mol.bond_slot_count(), &mut tracker)?;
@@ -578,7 +530,7 @@ fn figueras_sssr_candidates(
     mol: &Molecule,
     membership: &RingMembership,
     tracker: &mut RingWorkTracker,
-) -> Result<(Vec<Ring>, Vec<Ring>), RingPerceptionError> {
+) -> Result<(Vec<Ring>, Vec<Ring>), PerceptionError> {
     let mut graph = ActiveRingGraph::with_ring_bonds(mol, membership);
     let fragments = active_fragments(mol, &graph);
     let mut seen_invariants = BTreeSet::<Vec<AtomId>>::new();
@@ -750,7 +702,7 @@ fn find_rings_from_degree_two_nodes(
     seen_invariants: &mut BTreeSet<Vec<AtomId>>,
     discovered: &mut RingMembership,
     tracker: &mut RingWorkTracker,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     let mut duplicate_roots = BTreeMap::<Vec<AtomId>, Vec<AtomId>>::new();
     let mut duplicate_map = BTreeMap::<AtomId, Vec<AtomId>>::new();
 
@@ -796,7 +748,7 @@ fn recover_duplicate_degree_two_candidates(
     candidates: &mut Vec<Ring>,
     seen_invariants: &mut BTreeSet<Vec<AtomId>>,
     tracker: &mut RingWorkTracker,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     for roots in duplicate_roots.values() {
         if roots.len() <= 1 {
             continue;
@@ -842,7 +794,7 @@ fn find_rings_from_degree_three_node(
     candidates: &mut Vec<Ring>,
     seen_invariants: &mut BTreeSet<Vec<AtomId>>,
     tracker: &mut RingWorkTracker,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     let smallest = smallest_rings_bfs(root, graph, &BTreeSet::new(), tracker)?;
     store_unique_atom_rings(&smallest, graph, candidates, seen_invariants, tracker)?;
     if smallest.len() >= 3 {
@@ -895,7 +847,7 @@ fn store_unique_atom_rings(
     candidates: &mut Vec<Ring>,
     seen_invariants: &mut BTreeSet<Vec<AtomId>>,
     tracker: &mut RingWorkTracker,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     for atoms in rings {
         if seen_invariants.insert(ring_invariant(atoms)) {
             candidates.push(atom_ring_to_ring(atoms, graph, tracker)?);
@@ -909,7 +861,7 @@ fn smallest_rings_bfs(
     graph: &ActiveRingGraph,
     forbidden: &BTreeSet<AtomId>,
     tracker: &mut RingWorkTracker,
-) -> Result<Vec<Vec<AtomId>>, RingPerceptionError> {
+) -> Result<Vec<Vec<AtomId>>, PerceptionError> {
     const WHITE: u8 = 0;
     const GRAY: u8 = 1;
     const BLACK: u8 = 2;
@@ -995,7 +947,7 @@ fn atom_ring_to_ring(
     atoms: &[AtomId],
     graph: &ActiveRingGraph,
     tracker: &mut RingWorkTracker,
-) -> Result<Ring, RingPerceptionError> {
+) -> Result<Ring, PerceptionError> {
     let mut bonds = Vec::with_capacity(atoms.len());
     for index in 0..atoms.len() {
         let left = atoms[index];
@@ -1018,7 +970,7 @@ fn remove_extra_rings(
     mut rings: Vec<Ring>,
     bond_slots: usize,
     tracker: &mut RingWorkTracker,
-) -> Result<(Vec<Ring>, Vec<Ring>), RingPerceptionError> {
+) -> Result<(Vec<Ring>, Vec<Ring>), PerceptionError> {
     rings.sort_by_key(|ring| ring.bonds.len());
     let mut available = vec![true; rings.len()];
     let mut keep = vec![false; rings.len()];
@@ -1106,7 +1058,7 @@ fn recover_connecting_cycles(
     invariants: &mut BTreeSet<Vec<AtomId>>,
     discovered: &mut RingMembership,
     tracker: &mut RingWorkTracker,
-) -> Result<(), RingPerceptionError> {
+) -> Result<(), PerceptionError> {
     let graph = ActiveRingGraph::new(mol);
     let fragment_atoms = fragment.iter().copied().collect::<BTreeSet<_>>();
     let mut dead = vec![false; mol.bond_slot_count()];
@@ -1174,7 +1126,7 @@ fn recover_connecting_cycles(
 fn depth_first_ring_basis(
     mol: &Molecule,
     tracker: &mut RingWorkTracker,
-) -> Result<Vec<Ring>, RingPerceptionError> {
+) -> Result<Vec<Ring>, PerceptionError> {
     struct Frame {
         atom: AtomId,
         parent: Option<AtomId>,
@@ -1276,7 +1228,7 @@ impl RingWorkTracker {
         atom_count: usize,
         bond_count: usize,
         cancellation: Option<Cancellation>,
-    ) -> Result<Self, RingPerceptionError> {
+    ) -> Result<Self, PerceptionError> {
         let total_work = atom_count.saturating_add(bond_count);
         let tracker = Self {
             used_fallback: false,
@@ -1298,23 +1250,24 @@ impl RingWorkTracker {
         resource: Resource,
         observed: usize,
         limit: usize,
-    ) -> Result<(), RingPerceptionError> {
-        LimitExceeded::check(resource, limit, observed).map_err(RingPerceptionError::LimitExceeded)
+    ) -> Result<(), PerceptionError> {
+        LimitExceeded::check(resource, limit, observed)
+            .map_err(|limit| PerceptionError::limit(PerceptionStep::Rings, limit))
     }
 
-    fn add_work(&mut self, amount: usize) -> Result<(), RingPerceptionError> {
+    fn add_work(&mut self, amount: usize) -> Result<(), PerceptionError> {
         let before = self.total_work;
         self.total_work = self.total_work.saturating_add(amount);
         if self.cancellation.is_some()
             && before / Self::WORK_PER_POLL != self.total_work / Self::WORK_PER_POLL
         {
             Cancellation::poll(self.cancellation.as_ref())
-                .map_err(RingPerceptionError::Cancelled)?;
+                .map_err(|_| PerceptionError::cancelled(PerceptionStep::Rings))?;
         }
         self.check(Resource::Work, self.total_work, self.options.max_total_work)
     }
 
-    fn record_path_expansion(&mut self) -> Result<(), RingPerceptionError> {
+    fn record_path_expansion(&mut self) -> Result<(), PerceptionError> {
         self.path_expansions = self.path_expansions.saturating_add(1);
         self.check(
             Resource::PathExpansions,
@@ -1324,7 +1277,7 @@ impl RingWorkTracker {
         self.add_work(1)
     }
 
-    fn record_shortest_path(&mut self) -> Result<(), RingPerceptionError> {
+    fn record_shortest_path(&mut self) -> Result<(), PerceptionError> {
         self.equivalent_shortest_paths = self.equivalent_shortest_paths.saturating_add(1);
         self.check(
             Resource::ShortestPaths,
@@ -1334,7 +1287,7 @@ impl RingWorkTracker {
         self.add_work(1)
     }
 
-    fn record_candidate(&mut self) -> Result<(), RingPerceptionError> {
+    fn record_candidate(&mut self) -> Result<(), PerceptionError> {
         self.candidate_cycles = self.candidate_cycles.saturating_add(1);
         self.check(
             Resource::CandidateCycles,
@@ -1360,7 +1313,7 @@ fn symmetrize_ring_set(
     extras: Vec<Ring>,
     bond_slots: usize,
     tracker: &mut RingWorkTracker,
-) -> Result<Vec<Ring>, RingPerceptionError> {
+) -> Result<Vec<Ring>, PerceptionError> {
     let basis_len = rings.len();
     let bond_counts = sssr_bond_counts(&rings, bond_slots);
     let mut selected_bonds = rings

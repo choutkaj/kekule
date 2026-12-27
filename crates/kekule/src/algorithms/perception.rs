@@ -1,63 +1,11 @@
-use std::fmt;
-
 use crate::algorithms::{
-    perceive_aromaticity_in_place, perceive_rings_cancellable, perceive_valence, AromaticityError,
-    RingPerceptionError, RingPerceptionOptions, ValenceError, ValenceOptions,
+    perceive_aromaticity_in_place, perceive_conjugation, perceive_resonance_cancellable,
+    perceive_rings_cancellable, perceive_valence, RingPerceptionOptions, ValenceOptions,
 };
-use crate::algorithms::{
-    perceive_conjugation, perceive_resonance_cancellable, ConjugationError,
-    ResonancePerceptionError,
-};
-use crate::failure::Cancelled;
 use crate::molecule::{AromaticityModel, Molecule, Perception, RingBasisModel, RingSet};
 use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel, ValenceValidation};
+use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::parallel::{Progress, Run};
-
-/// Failure from the default discrete chemical perception profile.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerceptionError {
-    /// Conjugation perception failed; see the source.
-    Conjugation(ConjugationError),
-    /// Resonance perception failed; see the source.
-    Resonance(ResonancePerceptionError),
-    /// Valence perception failed; see the source.
-    Valence(ValenceError),
-    /// Ring perception failed; see the source.
-    Rings(RingPerceptionError),
-    /// Aromaticity perception failed; see the source.
-    Aromaticity(AromaticityError),
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// perception, as a `perceive_with` form such as
-    /// [`Molecule::perceive_with`] reports.
-    Cancelled(Cancelled),
-}
-
-impl fmt::Display for PerceptionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Conjugation(_) => f.write_str("Cannot perceive conjugation."),
-            Self::Resonance(_) => f.write_str("Cannot perceive resonance."),
-            Self::Valence(_) => f.write_str("Cannot perceive valence."),
-            Self::Rings(_) => f.write_str("Cannot perceive rings."),
-            Self::Aromaticity(_) => f.write_str("Cannot perceive aromaticity."),
-            Self::Cancelled(_) => f.write_str("Perception stopped."),
-        }
-    }
-}
-
-impl std::error::Error for PerceptionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Conjugation(error) => Some(error),
-            Self::Resonance(error) => Some(error),
-            Self::Valence(error) => Some(error),
-            Self::Rings(error) => Some(error),
-            Self::Aromaticity(error) => Some(error),
-            Self::Cancelled(cancelled) => Some(cancelled),
-        }
-    }
-}
 
 impl Molecule {
     /// Install default valence, rings, aromaticity, conjugation and resonance
@@ -79,8 +27,9 @@ impl Molecule {
     ///
     /// # Errors
     ///
-    /// As [`Self::perceive`], and [`PerceptionError::Cancelled`] once `run`'s
-    /// cancellation is requested.
+    /// As [`Self::perceive`], and a [`PerceptionError`] of kind
+    /// [`Cancelled`](crate::perception::PerceptionErrorKind::Cancelled) once
+    /// `run`'s cancellation is requested.
     pub fn perceive_with(&mut self, run: Run<'_>) -> Result<(), PerceptionError> {
         perceive_molecule_with(self, run)
     }
@@ -156,34 +105,21 @@ fn perceive_molecule_in_place(
     run: Run<'_>,
 ) -> Result<(), PerceptionError> {
     let cancellation = run.cancellation();
-    let stage = |done: usize| {
+    let stage = |done: usize, next: PerceptionStep| {
         run.report(Progress::of(done, STAGES));
-        run.check().map_err(PerceptionError::Cancelled)
+        run.check().map_err(|_| PerceptionError::cancelled(next))
     };
-    stage(0)?;
-    perceive_valence(molecule, ValenceModel::RdkitLike, ValenceOptions::default())
-        .map_err(PerceptionError::Valence)?;
-    stage(1)?;
+    stage(0, PerceptionStep::Valence)?;
+    perceive_valence(molecule, ValenceModel::RdkitLike, ValenceOptions::default())?;
+    stage(1, PerceptionStep::Rings)?;
     let ring_options = RingPerceptionOptions::for_molecule(molecule);
-    perceive_rings_cancellable(molecule, ring_options, cancellation).map_err(
-        |error| match error {
-            RingPerceptionError::Cancelled(cancelled) => PerceptionError::Cancelled(cancelled),
-            error => PerceptionError::Rings(error),
-        },
-    )?;
-    stage(2)?;
-    perceive_aromaticity_in_place(molecule, AromaticityModel::RdkitLike)
-        .map_err(PerceptionError::Aromaticity)?;
-    stage(3)?;
-    perceive_conjugation(molecule, ConjugationModel::RdkitLike)
-        .map_err(PerceptionError::Conjugation)?;
-    stage(4)?;
-    perceive_resonance_cancellable(molecule, ResonanceModel::ChargeMoves, cancellation).map_err(
-        |error| match error {
-            ResonancePerceptionError::Cancelled(cancelled) => PerceptionError::Cancelled(cancelled),
-            error => PerceptionError::Resonance(error),
-        },
-    )
+    perceive_rings_cancellable(molecule, ring_options, cancellation)?;
+    stage(2, PerceptionStep::Aromaticity)?;
+    perceive_aromaticity_in_place(molecule, AromaticityModel::RdkitLike)?;
+    stage(3, PerceptionStep::Conjugation)?;
+    perceive_conjugation(molecule, ConjugationModel::RdkitLike)?;
+    stage(4, PerceptionStep::Resonance)?;
+    perceive_resonance_cancellable(molecule, ResonanceModel::ChargeMoves, cancellation)
 }
 
 #[cfg(test)]

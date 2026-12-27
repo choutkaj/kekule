@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::math::RigidTransform;
 use crate::parallel::Run;
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
-use crate::topology::{AtomSelection, Topology, TopologyPerceptionError, TopologyPropertiesMut};
+use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
 use super::subset_rows;
 use super::{DenseArrayError, Geometry, GeometryData, GeometryError, Positions, Structure};
@@ -215,7 +215,7 @@ impl StructureSet {
     /// Failure leaves the set unchanged. The new snapshot shares the
     /// original layout, so selections, buffers, and prepared potentials stay
     /// usable.
-    pub fn perceive(&mut self) -> Result<(), TopologyPerceptionError> {
+    pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
         self.topology = Arc::new(self.topology.perceived()?);
         Ok(())
     }
@@ -226,7 +226,10 @@ impl StructureSet {
     /// # Errors
     ///
     /// As [`Topology::perceived_with`].
-    pub fn perceive_with(&mut self, run: Run<'_>) -> Result<(), TopologyPerceptionError> {
+    pub fn perceive_with(
+        &mut self,
+        run: Run<'_>,
+    ) -> Result<(), crate::perception::PerceptionError> {
         self.topology = Arc::new(self.topology.perceived_with(run)?);
         Ok(())
     }

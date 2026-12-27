@@ -1,6 +1,7 @@
+use crate::molecule::PerceptionError;
 use std::fmt;
 
-use crate::algorithms::{HydrogenTransformError, PerceptionError};
+use crate::algorithms::HydrogenTransformError;
 use crate::diagnostics::FormatError;
 use crate::failure::{Cancelled, LimitExceeded};
 use crate::molecule::{AtomId, MoleculePublicationError};

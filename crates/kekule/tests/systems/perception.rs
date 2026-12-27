@@ -1,5 +1,4 @@
 use kekule::diagnostics::TopologyMismatch;
-use std::error::Error;
 
 use crate::support::{classed_instances, hierarchy_record};
 use std::sync::{Arc, Weak};
@@ -354,13 +353,16 @@ fn topology_structure_and_structure_set_failure_preserve_complete_previous_state
     let topology = failing_topology();
     let previous = installed(&topology);
     let error = topology.perceived().unwrap_err();
-    assert_eq!(error.definition, MoleculeDefinitionId::new(1));
-    assert!(matches!(
-        error.source,
-        perception::PerceptionError::Valence(_)
-    ));
-    assert!(error.to_string().contains(&error.definition.to_string()));
-    assert!(error.source().is_some());
+    assert_eq!(error.definition(), Some(MoleculeDefinitionId::new(1)));
+    assert_eq!(error.step(), perception::PerceptionStep::Valence);
+    assert_eq!(
+        error.kind(),
+        perception::PerceptionErrorKind::InvalidValence
+    );
+    assert!(error
+        .to_string()
+        .contains(&MoleculeDefinitionId::new(1).to_string()));
+    assert!(!error.violations().is_empty());
     assert_eq!(installed(&topology), previous);
 
     let mut structure = Structure::new(
@@ -556,10 +558,7 @@ fn cancellable_perception_stops_once_cancellation_is_requested() {
         let error = cancelled
             .perceive_with(Run::new().with_cancellation(&cancellation))
             .unwrap_err();
-        assert!(
-            matches!(error.source, perception::PerceptionError::Cancelled(_)),
-            "poll {after}: {error}"
-        );
+        assert!(error.is_cancelled(), "poll {after}: {error}");
         assert!(Arc::ptr_eq(
             &cancelled.shared_topology(),
             &structure.shared_topology()
@@ -571,10 +570,7 @@ fn cancellable_perception_stops_once_cancellation_is_requested() {
         let error = cancelled
             .perceive_with(Run::new().with_cancellation(&cancellation))
             .unwrap_err();
-        assert!(matches!(
-            error.source,
-            perception::PerceptionError::Cancelled(_)
-        ));
+        assert!(error.is_cancelled());
         assert_unperceived(cancelled.topology());
     }
     let (never, _) = requested_after(usize::MAX);
@@ -709,7 +705,7 @@ fn perception_on_several_threads_equals_one_thread() {
 
     let topology = twelve_ions_two_failing();
     let serial = topology.perceived().unwrap_err();
-    assert_eq!(serial.definition, MoleculeDefinitionId::new(5));
+    assert_eq!(serial.definition(), Some(MoleculeDefinitionId::new(5)));
     for threads in 1..=6 {
         let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
         let error = topology
@@ -726,7 +722,7 @@ fn perception_on_several_threads_equals_one_thread() {
 fn perception_fails_with_the_first_failing_definition_in_any_order() {
     let topology = twelve_ions_two_failing();
     let serial = topology.perceived().unwrap_err();
-    assert_eq!(serial.definition, MoleculeDefinitionId::new(5));
+    assert_eq!(serial.definition(), Some(MoleculeDefinitionId::new(5)));
     for (reverse, finished) in [(false, 5), (true, 10)] {
         let counts = Counts::default();
         let record = counts.recorder();
@@ -827,10 +823,7 @@ fn perception_on_several_threads_stops_once_cancellation_is_requested() {
                     .with_progress(&record),
             )
             .unwrap_err();
-        assert!(
-            matches!(error.source, perception::PerceptionError::Cancelled(_)),
-            "poll {after}: {error}"
-        );
+        assert!(error.is_cancelled(), "poll {after}: {error}");
         assert!(Arc::ptr_eq(
             &cancelled.shared_topology(),
             &structure.shared_topology()

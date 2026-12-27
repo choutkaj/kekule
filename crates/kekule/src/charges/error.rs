@@ -7,7 +7,6 @@ use super::model::ErrorSource;
 use super::ChargeModelName;
 use crate::diagnostics::LengthMismatch;
 use crate::molecule::AtomId;
-use crate::perception::hybridization::HybridizationError;
 use crate::perception::{PerceptionError, PreparationError};
 use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex};
 use crate::units::{Quantity, UnitError};
@@ -116,14 +115,15 @@ impl From<UnitError> for ChargeError {
 }
 
 /// Why Gasteiger charges cannot be computed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum GasteigerError {
     /// Hybridization cannot be assigned, as when the molecule's conjugation
     /// or implicit hydrogen counts are not perceived.
     /// [`Molecule::perceive`](crate::molecule::Molecule::perceive) perceives
-    /// them.
-    Hybridization(HybridizationError),
+    /// them. The error's step is
+    /// [`Hybridization`](crate::perception::PerceptionStep::Hybridization).
+    Hybridization(PerceptionError),
     /// Atoms with bonds or implicit hydrogens have no row in the Gasteiger
     /// parameter table for their element and hybridization, such as the
     /// five-coordinate phosphorus of phosphorus pentafluoride or any metal.
@@ -193,7 +193,7 @@ impl fmt::Display for AtomList<'_> {
 }
 
 /// Why EEQ-graph charges cannot be computed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum EeqGraphError {
     /// The parameter table, hydrogen to lawrencium, lacks the atoms'

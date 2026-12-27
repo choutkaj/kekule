@@ -8,8 +8,7 @@ use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
 use crate::algorithms::{
     canonical_atom_ranking, perceive_aromaticity, perceive_rings, perceive_valence,
-    remove_hydrogens_keeping, AromaticityOptions, PerceptionError, RingPerceptionOptions,
-    ValenceOptions,
+    remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions, ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::localize_source_aromatic_bonds;
@@ -553,13 +552,11 @@ fn perceive(molecule: &mut Molecule, source: usize) -> Result<(), Standardizatio
     let steps = |molecule: &mut Molecule| {
         molecule.clear_perception();
         let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-        perceive_valence(molecule, ValenceModel::RdkitLike, permissive)
-            .map_err(PerceptionError::Valence)?;
+        perceive_valence(molecule, ValenceModel::RdkitLike, permissive)?;
         let rings = RingPerceptionOptions::for_molecule(molecule);
-        perceive_rings(molecule, rings).map_err(PerceptionError::Rings)?;
+        perceive_rings(molecule, rings)?;
         let aromaticity = AromaticityOptions::for_molecule(molecule);
         perceive_aromaticity(molecule, AromaticityModel::RdkitLike, aromaticity)
-            .map_err(PerceptionError::Aromaticity)
     };
     steps(molecule).map_err(|error| StandardizationError::Perception {
         molecule: source,

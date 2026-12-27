@@ -5,9 +5,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::algorithms::{assign_cip_descriptors, PerceptionError, ValenceError};
+use crate::algorithms::assign_cip_descriptors;
 use crate::diagnostics::{DiagnosticKind, FormatError, Issue, Severity};
 use crate::math::Point3;
+use crate::molecule::valence_model::ValenceViolation;
+use crate::molecule::PerceptionErrorKind;
 use crate::molecule::{
     Atom, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor, StereoDescriptor,
     StereoElementKind,
@@ -111,7 +113,7 @@ enum ComponentFinding {
         atom_name: String,
         /// Why, with one violation per atom, naming the atoms of the
         /// structure's molecule.
-        error: ValenceError,
+        violations: Vec<ValenceViolation>,
     },
 }
 
@@ -165,9 +167,12 @@ impl fmt::Display for ComponentFinding {
                     (None, None) => write!(formatter, "{subject} has no configuration."),
                 }
             }
-            Self::CoordinateStereoValenceUnsupported { atom_name, error } => {
+            Self::CoordinateStereoValenceUnsupported {
+                atom_name,
+                violations,
+            } => {
                 let subject = format!("Atom {atom_name:?}");
-                match error.violations.first() {
+                match violations.first() {
                     Some(violation) => violation.write_about(formatter, subject)?,
                     None => write!(formatter, "{subject} has an invalid valence state.")?,
                 }
@@ -500,15 +505,15 @@ fn build_molecule(
         .map_err(|error| failed().with_source(error))?;
     let (snapshot, _) = editor.snapshot();
     match snapshot.clone().perceive() {
-        Err(PerceptionError::Valence(error)) => {
+        Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {
             let atom = error
-                .violations
+                .violations()
                 .first()
                 .expect("a valence error has a violation")
                 .atom();
             issues.push(ComponentFinding::CoordinateStereoValenceUnsupported {
                 atom_name: component.atoms[atom.index()].name.clone(),
-                error,
+                violations: error.violations().to_vec(),
             });
         }
         Err(error) => return Err(failed().with_source(error)),

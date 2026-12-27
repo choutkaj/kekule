@@ -1,38 +1,31 @@
 use std::any::Any;
-use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::algorithms::{perceive_molecule_with, PerceptionError};
+use crate::algorithms::perceive_molecule_with;
 use crate::failure::Cancellation;
 use crate::parallel::{map_weighted_ranges, FirstFailure, Progress, Run, Stop};
 
 use crate::molecule::perception::PerceptionWarning;
-use crate::molecule::Molecule;
+use crate::molecule::{Molecule, PerceptionError};
 
 use super::{MoleculeDefinition, MoleculeDefinitionId, Topology};
 
-/// Default perception failed for one reusable molecule definition.
-///
-/// The definition ID belongs to the source topology. Every source owner and
-/// its installed perception remain unchanged on failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TopologyPerceptionError {
-    /// The failed definition, in the source topology.
-    pub definition: MoleculeDefinitionId,
-    /// The perception failure.
-    pub source: PerceptionError,
-}
-
-impl fmt::Display for TopologyPerceptionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Cannot perceive molecule {}.", self.definition)
+impl PerceptionError {
+    /// The molecule definition whose perception failed, in the source
+    /// topology, when perception ran over a topology, as
+    /// [`Topology::perceived`] and the `perceive` forms of structures and
+    /// structure sets do; `None` for perception of a lone molecule.
+    pub const fn definition(&self) -> Option<MoleculeDefinitionId> {
+        match self.definition_raw() {
+            Some(raw) => Some(MoleculeDefinitionId::new(raw)),
+            None => None,
+        }
     }
-}
 
-impl std::error::Error for TopologyPerceptionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
+    /// The same failure, in `definition`.
+    pub(crate) const fn in_definition(self, definition: MoleculeDefinitionId) -> Self {
+        self.in_definition_raw(definition.raw())
     }
 }
 
@@ -70,7 +63,7 @@ impl Topology {
     /// assert!(source.instances().all(|m| m.molecule().perception().aromaticity().is_none()));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn perceived(&self) -> Result<Self, TopologyPerceptionError> {
+    pub fn perceived(&self) -> Result<Self, PerceptionError> {
         self.perceived_with(Run::default())
     }
 
@@ -85,9 +78,10 @@ impl Topology {
     /// # Errors
     ///
     /// The errors of [`Self::perceived`], and, once `run`'s cancellation is
-    /// requested, an error whose source is [`PerceptionError::Cancelled`],
+    /// requested, a [`PerceptionError`] of kind
+    /// [`Cancelled`](crate::perception::PerceptionErrorKind::Cancelled),
     /// naming a definition being perceived.
-    pub fn perceived_with(&self, run: Run<'_>) -> Result<Self, TopologyPerceptionError> {
+    pub fn perceived_with(&self, run: Run<'_>) -> Result<Self, PerceptionError> {
         let total = self.definitions.len();
         run.report(Progress::of(0, total));
         // Perception is deterministic, so a definition already holding
@@ -154,7 +148,7 @@ impl Topology {
 
 /// How perceiving one definition failed.
 enum Failure {
-    Error(TopologyPerceptionError),
+    Error(PerceptionError),
     /// A panic, resumed on the calling thread.
     Panic(Box<dyn Any + Send>),
 }
@@ -170,7 +164,7 @@ fn perceive_definitions(
     pending: &[&MoleculeDefinition],
     run: Run<'_>,
     done: usize,
-) -> Result<Vec<Arc<Molecule>>, TopologyPerceptionError> {
+) -> Result<Vec<Arc<Molecule>>, PerceptionError> {
     let total = done + pending.len();
     // Counting and reporting under one lock keeps calls one at a time and
     // their counts nondecreasing.
@@ -206,10 +200,7 @@ fn perceive_definitions(
                     molecules.push(Arc::new(molecule));
                     None
                 }
-                Ok(Err(source)) => Some(Failure::Error(TopologyPerceptionError {
-                    definition: definition.id,
-                    source,
-                })),
+                Ok(Err(error)) => Some(Failure::Error(error.in_definition(definition.id))),
                 Err(panic) => Some(Failure::Panic(panic)),
             };
             if let Some(failed) = failed {

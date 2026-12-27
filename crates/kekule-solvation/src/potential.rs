@@ -6,7 +6,7 @@ use kekule::charges::PartialCharges;
 use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
-use kekule::perception::{prepare, PerceptionError, PreparationError, PreparationPolicy};
+use kekule::perception::{prepare, PreparationError, PreparationPolicy};
 use kekule::structure::StructureView;
 use kekule::topology::{MoleculeDefinition, Topology, TopologyAtomIndex};
 use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
@@ -290,10 +290,7 @@ fn atom_types(definition: &MoleculeDefinition) -> Result<Vec<Arc<str>>, AlpbErro
     let mut molecule =
         prepare(definition.molecule(), PreparationPolicy::default()).map_err(preparation)?;
     let options = AromaticityOptions::for_molecule(&molecule);
-    perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, options).map_err(|error| {
-        preparation(PreparationError::Perception(PerceptionError::Aromaticity(
-            error,
-        )))
-    })?;
+    perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, options)
+        .map_err(|error| preparation(PreparationError::Perception(error)))?;
     Ok(typing::atom_types(&molecule))
 }
