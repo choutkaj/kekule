@@ -1077,7 +1077,9 @@ impl TopologyEditor {
     fn invalidate_molecule_class_for_atom(&mut self, atom: EditAtomId) {
         if let Ok(loc) = self.atom_location(atom) {
             let (class, explicit) = self.group_class(loc.group);
-            if !explicit && class.is_some() {
+            // An added instance of a source definition takes its class as
+            // it is: residues do not reclassify it.
+            if !explicit && class.is_some() && !self.is_added_instance(loc.group) {
                 self.group_mut(loc.group).class = None;
             }
         }

@@ -395,6 +395,45 @@ fn reused_definitions_combine_the_informative_evidence_of_every_instance() {
     );
 }
 
+#[test]
+fn uninformative_and_unrelated_appends_preserve_complete_entity_cached_classes() {
+    let oxygen = Arc::new(oxygen());
+    let mut editor = TopologyEditor::new();
+    add_instance(&mut editor, &oxygen, Some("HOH"), None);
+    add_instance(&mut editor, &oxygen, Some("UNK"), Some(ResidueClass::Ion));
+    let source = Arc::new(editor.finish().unwrap());
+    let retained = source.instances().next().unwrap().id();
+    // The retained class deliberately remembers the complete source definition.
+    // An added instance of it takes that class as it is, so neither an
+    // uninformative nor a differently named occurrence recomputes it.
+    for component in [None, Some("HOH"), Some("UNK")] {
+        let retained = instance_subset(&source, [retained]).unwrap();
+        let definition = retained.instances().next().unwrap().definition_id();
+        assert_eq!(
+            retained.definition(definition).unwrap().class(),
+            MoleculeClass::Other
+        );
+        let mut editor = Arc::unwrap_or_clone(retained).into_editor();
+        let added = editor.add_instance(definition).unwrap().atoms()[&AtomId::new(0)];
+        place(&mut editor, added, component, None);
+        editor.add_molecule(molecule("CC")).unwrap();
+        let result = editor.finish().unwrap();
+        assert_eq!(result.definition_count(), 2);
+        let classes = result
+            .instances()
+            .map(|instance| instance.class())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            classes,
+            [
+                MoleculeClass::Other,
+                MoleculeClass::Other,
+                MoleculeClass::SmallMolecule
+            ]
+        );
+    }
+}
+
 fn oxygen() -> Molecule {
     let mut editor = MoleculeEditor::new();
     editor.add_atom(atom("O")).unwrap();

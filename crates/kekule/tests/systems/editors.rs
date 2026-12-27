@@ -1181,9 +1181,10 @@ fn resumed_structure_editing_retains_entity_state_and_extends_missing_rows() {
     );
     let mut extended = source.clone().into_editor();
     extended
-        .add_molecule(Arc::clone(&carbon), &positions(&[8.0, 9.0]))
+        .add_instance(definition, &positions(&[8.0, 9.0]))
         .unwrap();
     let result = extended.finish().unwrap();
+    assert_eq!(result.topology().definition_count(), 1);
     assert_eq!(
         &result.topology().atom_ids()[..4],
         source.topology().atom_ids()
@@ -1935,4 +1936,113 @@ fn stereo_restatement_refuses_another_molecule() {
         stereo_of(&source, instance)
     );
     assert!(unchanged.same_layout(&source));
+}
+
+#[test]
+fn instances_of_a_source_definition_reuse_it_and_shared_molecules_stay_shared() {
+    // Instances of one Arc share one definition, which publication keeps.
+    let water = Arc::new(molecule("O"));
+    let methane = Arc::new(molecule("C"));
+    let mut editor = TopologyEditor::new();
+    for _ in 0..3 {
+        editor.add_molecule(Arc::clone(&water)).unwrap();
+    }
+    let added = editor.add_molecule(Arc::clone(&methane)).unwrap();
+    let carbon = *added.atoms().values().next().unwrap();
+    editor
+        .set_molecule_class(carbon, MoleculeClass::Other)
+        .unwrap();
+    let source = editor.finish().unwrap();
+    assert_eq!((source.definition_count(), source.instance_count()), (2, 4));
+    let water_definition = source.instances().next().unwrap().definition_id();
+    let methane_definition = source.instances().last().unwrap().definition_id();
+    assert!(std::ptr::eq(
+        source.instances().next().unwrap().molecule(),
+        &*water
+    ));
+
+    // Extending with N instances of each source definition adds no
+    // definition, keeps each class as it is, and residues do not split it.
+    let mut editor = source.to_editor();
+    let chain = editor.add_chain("S", None).unwrap();
+    for _ in 0..5 {
+        let added = editor.add_instance(water_definition).unwrap();
+        let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
+        for &atom in added.atoms().values() {
+            editor
+                .add_atom_site(residue, atom, AtomSiteMetadata::default())
+                .unwrap();
+        }
+    }
+    editor.add_instance(methane_definition).unwrap();
+    let extended = editor.finish().unwrap();
+    assert_eq!(
+        (extended.definition_count(), extended.instance_count()),
+        (2, 10)
+    );
+    let shared = extended
+        .instances()
+        .filter(|instance| std::ptr::eq(instance.molecule(), &*water))
+        .count();
+    assert_eq!(shared, 8);
+    assert!(extended.instances().all(|instance| {
+        instance.class_assignment()
+            == source
+                .instance(MoleculeInstanceId::new(
+                    if instance.definition_id() == water_definition {
+                        0
+                    } else {
+                        3
+                    },
+                ))
+                .unwrap()
+                .class_assignment()
+    }));
+    assert_eq!(
+        extended.instances().last().unwrap().class_assignment(),
+        kekule::topology::ClassAssignment::Explicit(MoleculeClass::Other)
+    );
+
+    // An edit of an added instance's chemistry gives it a definition of its
+    // own, as it does a source instance.
+    let mut editor = source.to_editor();
+    let added = editor.add_instance(water_definition).unwrap();
+    editor
+        .replace_atom(*added.atoms().values().next().unwrap(), atom("S"))
+        .unwrap();
+    assert_eq!(editor.finish().unwrap().definition_count(), 3);
+
+    // Structure editors take positions in the definition's atom order.
+    let structure = Structure::new(source.clone(), Positions::zeros(source.atom_count())).unwrap();
+    let mut editor = structure.to_editor();
+    let atoms = water.atom_count();
+    let error = editor
+        .add_instance(water_definition, &Positions::zeros(atoms + 1))
+        .unwrap_err();
+    assert!(matches!(error, StructureEditError::Position(_)), "{error}");
+    let added = editor
+        .add_instance(water_definition, &positions(&vec![7.0; atoms]))
+        .unwrap();
+    let first = *added.atoms().values().next().unwrap();
+    assert_eq!(
+        editor.position(first).unwrap().value_in(ANGSTROM).unwrap(),
+        Point3::new(7.0, 0.0, 0.0)
+    );
+    let extended = editor.finish().unwrap();
+    assert_eq!(extended.topology().definition_count(), 2);
+
+    // An editor with no source, or a definition its source lacks, refuses.
+    let missing = kekule::topology::MoleculeDefinitionId::new(2);
+    assert_eq!(
+        TopologyEditor::new()
+            .add_instance(water_definition)
+            .unwrap_err(),
+        TopologyEditError::InvalidSourceDefinition(water_definition)
+    );
+    let error = source.to_editor().add_instance(missing).unwrap_err();
+    assert_eq!(error, TopologyEditError::InvalidSourceDefinition(missing));
+    assert_eq!(
+        error.to_string(),
+        "Molecule definition 2 is not in the editor's source topology."
+    );
 }

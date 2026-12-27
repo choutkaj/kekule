@@ -343,7 +343,11 @@ Published structural state changes through editors or explicit
 transformations. Editors are the one construction and mutation route: `new()`
 starts an empty editor that builds a value from scratch, and `to_editor()` or
 `into_editor()` starts one from a published value. Adding one shared
-`Arc<Molecule>` several times publishes instances of one definition.
+`Arc<Molecule>` several times publishes instances of one definition, and so
+does `add_instance` with one of the source's definitions. Such an instance
+takes its definition's class as it is; residues reclassify only new
+definitions. An edit of an instance's chemistry or class gives it a
+definition of its own.
 `Topology::from_molecules`, `Topology::from_molecule`, and
 `Structure::from_molecule` publish complete molecules in one call. Every draft
 publishes an owned value. Drafts may

@@ -704,6 +704,64 @@ impl TopologyEditor {
         Ok(result)
     }
 
+    /// Adds an instance of one of the source topology's definitions, which
+    /// publishes as that definition with its class as it is: repeated calls
+    /// add instances of one definition, as the source's own instances are.
+    ///
+    /// The returned [`EditMolecule`] maps the definition's local IDs to new
+    /// handles. An edit of the new instance's chemistry or class gives it a
+    /// definition of its own, as it does a source instance.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use kekule::topology::{edit::TopologyEditor, Topology};
+    ///
+    /// let water = kekule::smiles::to_molecules("O").unwrap().remove(0);
+    /// let topology = Topology::from_molecule(water).unwrap();
+    /// let definition = topology.instances().next().unwrap().definition_id();
+    /// let mut editor = topology.to_editor();
+    /// for _ in 0..3 {
+    ///     editor.add_instance(definition).unwrap();
+    /// }
+    /// let extended = editor.finish().unwrap();
+    /// assert_eq!((extended.definition_count(), extended.instance_count()), (1, 4));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidSourceDefinition`] when the editor has no
+    /// source topology or its source has no `definition`.
+    pub fn add_instance(
+        &mut self,
+        definition: MoleculeDefinitionId,
+    ) -> Result<EditMolecule, TopologyEditError> {
+        let source = self
+            .source
+            .clone()
+            .ok_or(TopologyEditError::InvalidSourceDefinition(definition))?;
+        let stored = source
+            .definition(definition)
+            .ok_or(TopologyEditError::InvalidSourceDefinition(definition))?;
+        let molecule = &stored.molecule;
+        let explicit = source.molecule_class_overrides.contains_key(&definition);
+        let (atom_start, bond_start) = (self.atom_slot_count(), self.bond_slot_count());
+        let identity = GroupIdentity::appended(molecule, atom_start, bond_start);
+        let group = self.register_group(
+            GroupChemistry::Source(definition),
+            molecule,
+            Some(stored.class()),
+            explicit,
+            identity,
+        );
+        let result = self.group_handles(group);
+        self.properties
+            .resize_atoms(atom_start + molecule.atom_count());
+        self.properties
+            .resize_bonds(bond_start + molecule.bond_count());
+        self.changed();
+        Ok(result)
+    }
+
     /// Replaces one atom's chemistry and returns the previous atom.
     ///
     /// Replacing an atom with an equal one leaves the draft unchanged. A change
@@ -1266,6 +1324,13 @@ impl TopologyEditor {
         Ok(())
     }
 
+    /// Whether `group` is an instance of a source definition added by
+    /// [`Self::add_instance`] and not edited since.
+    pub(super) fn is_added_instance(&self, group: usize) -> bool {
+        matches!(&self.groups[group], GroupSlot::Live(stored)
+            if stored.instance_slot.is_none()
+                && matches!(stored.chemistry, GroupChemistry::Source(_)))
+    }
     /// Whether `group` is a molecule added whole and not edited since, whose
     /// class publication keeps on its shared definition.
     fn is_added_whole(&self, group: usize) -> bool {

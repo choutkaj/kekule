@@ -20,7 +20,8 @@ use crate::topology::{
         EditMolecule, EditPropertiesMut, EditPropertyTable, EditResidue, EditResidueId,
         TopologyEditError, TopologyEditor,
     },
-    AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, ResidueClass, TopologyAtomIndex,
+    AtomSiteMetadata, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass,
+    TopologyAtomIndex,
 };
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use std::fmt;
@@ -234,6 +235,44 @@ impl StructureEditor {
         self.slots.try_reserve_atoms(positions.len())?;
         let first = self.topology.atom_slot_count();
         let added = self.structural(|topology| topology.add_molecule(molecule))?;
+        let staged = (first..)
+            .zip(positions.values().value().iter().copied())
+            .collect::<Vec<_>>();
+        self.slots.positions.set_canonical_batch(&staged)?;
+        Ok(added)
+    }
+    /// Adds an instance of one of the source topology's definitions with
+    /// positions in the definition's atom order; see
+    /// [`TopologyEditor::add_instance`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StructureEditError::Position`] when the position count differs from
+    /// the definition's atom count, [`StructureEditError::Geometry`] when capacity is
+    /// exhausted, and [`StructureEditError::Topology`] when the source has no
+    /// such definition.
+    pub fn add_instance(
+        &mut self,
+        definition: MoleculeDefinitionId,
+        positions: &Positions,
+    ) -> Result<EditMolecule, StructureEditError> {
+        let atoms = self
+            .topology
+            .source_topology()
+            .and_then(|source| source.definition(definition))
+            .map(|stored| stored.molecule().atom_count())
+            .ok_or(TopologyEditError::InvalidSourceDefinition(definition))?;
+        if positions.len() != atoms {
+            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+                Countable::Row,
+                atoms,
+                positions.len(),
+            ))
+            .into());
+        }
+        self.slots.try_reserve_atoms(positions.len())?;
+        let first = self.topology.atom_slot_count();
+        let added = self.structural(|topology| topology.add_instance(definition))?;
         let staged = (first..)
             .zip(positions.values().value().iter().copied())
             .collect::<Vec<_>>();
