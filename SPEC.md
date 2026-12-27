@@ -935,7 +935,10 @@ Structure validation reads one structure, or the atoms of a selection, and
 returns a report of issues against the builder's rules: valences and charges
 of its table, ideal bond lengths, clashes, and the angles of perceived atom
 shapes. It needs and installs no perception, and its thresholds are a plain
-options value. See [validation](crates/kekule/src/structure/validation.rs).
+options value. An opt-in hydrogen-bond allowance lets a donor and an
+acceptor, read from the structure as represented, come closer before they
+clash, as MolProbity's Probe does; by default every pair has the same least
+distance. See [validation](crates/kekule/src/structure/validation.rs).
 
 DSSP assignment reads one structure and returns a snapshot result. A `DsspPlan`
 prepares what it reads from the topology once and binds that layout, so the
