@@ -1,7 +1,7 @@
 //! Macromolecular structures survive mmCIF output with their analyses intact.
 
 use kekule::dssp::{self, DsspOptions};
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::structure::Structure;
 

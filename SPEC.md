@@ -1357,7 +1357,7 @@ The public modules of `kekule`, by domain:
 | Standard forms | `tautomers`, `standardization` |
 | Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal`, `assembly`, `provenance` |
 | Analysis | `alignment`, `clustering`, `dssp`, `interactions` |
-| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
+| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`) |
 
 The top-level modules, private ones included, form layers, and a module uses
@@ -1398,8 +1398,8 @@ details without changing `diagnostics`.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
-results in `descriptors`, interpretation types shared by mmCIF and PDB in
-`macromolecular`, and the shared failure vocabulary in `diagnostics`. Format
+results in `descriptors`, the reader options and reports that mmCIF and PDB
+share in `formats`, and the shared failure vocabulary in `diagnostics`. Format
 modules stay at the crate root, except the trajectory codecs, which live in
 `traj::io` beside the streaming contracts they implement. `structure` depends
 on neither `traj` nor `alignment`: codec frame state stays in `traj`, and a

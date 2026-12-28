@@ -144,7 +144,7 @@ duplicate covale A C1 A C2 {order}
 
 #[test]
 fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std::error::Error>> {
-    use kekule::macromolecular::{self, StructureInterpretOptions};
+    use kekule::formats::{self, StructureInterpretOptions};
     use kekule::mmcif::{
         self, MmcifBlock, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
     };
@@ -242,7 +242,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert_eq!(
         set.reports(),
         document
-            .interpret_structure_set(macromolecular::StructureSetInterpretOptions::default())?
+            .interpret_structure_set(formats::StructureSetInterpretOptions::default())?
             .reports()
     );
     // The one model is the set's one geometry: two carbons 1 A apart.

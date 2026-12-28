@@ -8,7 +8,7 @@
 //! the selenomethionine 15 of the two chains of 3S6E, an excerpt.
 //! An added residue is a backbone at a place the test picks: the sequence
 //! mapping reads no coordinates.
-use kekule::macromolecular::StructureInterpretation;
+use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};

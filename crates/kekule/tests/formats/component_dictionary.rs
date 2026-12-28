@@ -14,9 +14,7 @@ use kekule::components::{
     ComponentDictionaryEntry, ComponentDictionaryWriter, ComponentLibrary,
 };
 use kekule::diagnostics::{DiagnosticKind, Format, FormatError};
-use kekule::macromolecular::{
-    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::formats::{ConnectivityOptions, StructureInterpretOptions, StructureInterpretation};
 use kekule::mmcif::{self, MmcifDocument, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbWriteOptions};

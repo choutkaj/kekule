@@ -1,6 +1,6 @@
 //! Charges and hydrogens of mmCIF residues whose component tables give no
 //! charges: onium centres, charge pairs, and metals.
-use kekule::macromolecular::{SourceResidueId, SourceResiduePosition, StructureInterpretation};
+use kekule::formats::{SourceResidueId, SourceResiduePosition, StructureInterpretation};
 use kekule::mmcif;
 
 /// A minimal block of `HETATM` records whose `rows` are `type name

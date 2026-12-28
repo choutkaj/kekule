@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use kekule::diagnostics::{DiagnosticKind, Format, Resource};
-use kekule::macromolecular::{AltLocPolicy, StructureSetInterpretOptions};
+use kekule::formats::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::MmcifWriteOptions;
 use kekule::molecule::{AtomId, Molecule};

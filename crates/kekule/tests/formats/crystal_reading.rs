@@ -3,7 +3,7 @@
 
 use kekule::crystal::{symmetry_mates, Crystal};
 use kekule::diagnostics::{Issue, Severity};
-use kekule::macromolecular::{StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::units::{Quantity, ANGSTROM};
 

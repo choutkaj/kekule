@@ -1,7 +1,7 @@
 //! mmCIF round trips keep each chain's author name and residues, and group
 //! the instances of one chemical component into one entity.
 
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,

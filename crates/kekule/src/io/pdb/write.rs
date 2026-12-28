@@ -240,7 +240,7 @@ impl PdbWriteOptions {
     }
 
     /// The templates readers of the entry consult before the bundled ones,
-    /// as [`ConnectivityOptions::components`](crate::macromolecular::ConnectivityOptions::components)
+    /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen
     /// counts that reading with them gives back, and checks residue bonds
     /// against them. `None` by default: readers use the bundled templates.
@@ -256,7 +256,7 @@ impl PdbWriteOptions {
     }
 
     /// The component dictionary readers of the entry consult, as
-    /// [`ConnectivityOptions::dictionary`](crate::macromolecular::ConnectivityOptions::dictionary)
+    /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
     /// gives it. Without it, a reader cannot tell the bonds the writer
     /// leaves out, so set it only when readers have the dictionary. `None`
     /// by default.

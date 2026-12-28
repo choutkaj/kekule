@@ -1,7 +1,7 @@
 //! Bonds between the copies of an assembly: those of the asymmetric unit
 //! between generators, links a record states to a symmetry mate, and
 //! disulfides between copies.
-use kekule::macromolecular::StructureInterpretation;
+use kekule::formats::StructureInterpretation;
 use kekule::mmcif;
 use kekule::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind,

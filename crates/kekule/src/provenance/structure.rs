@@ -16,7 +16,7 @@ use super::{
 /// entities, and biological assemblies.
 ///
 /// It holds facts of the source, not how well reading went; the
-/// [`StructureInterpretationReport`](crate::macromolecular::StructureInterpretationReport)
+/// [`StructureInterpretationReport`](crate::formats::StructureInterpretationReport)
 /// holds that. Writers state it again, the
 /// [native format](crate::native) stores it, and [`Self::follow_edit`] keeps
 /// it for an edited structure.

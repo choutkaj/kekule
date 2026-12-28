@@ -8,7 +8,7 @@ use kekule::diagnostics::{
     AtomField, CellReason, DiagnosticKind, FormatErrorDetail, GeometryField, UnrepresentablePolicy,
     WriteOmission,
 };
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{AtomId, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};

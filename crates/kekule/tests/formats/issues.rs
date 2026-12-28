@@ -3,7 +3,7 @@
 
 use crate::support::issue_containing;
 use kekule::diagnostics::{Severity, SourceLocation};
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::topology::TopologyAtomIndex;
 use kekule::{mmcif, smiles};
 

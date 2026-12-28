@@ -1,8 +1,8 @@
 //! Structures edited after reading keep their hierarchy identifiers, atom
 //! order, and connection records consistent for the writers.
 use kekule::diagnostics::UnrepresentablePolicy;
+use kekule::formats::StructureInterpretation;
 use kekule::hydrogens::AddHydrogensOptions;
-use kekule::macromolecular::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};

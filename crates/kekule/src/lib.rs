@@ -38,7 +38,7 @@
 //! | Standard forms | [`tautomers`], [`standardization`] |
 //! | Systems and structures | [`topology`] ([`edit`](topology::edit), [`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`placement`](structure::placement), [`validation`](structure::validation)), [`build`], [`charges`], [`bond_orders`], [`crystal`], [`assembly`], [`provenance`] |
 //! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
-//! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
+//! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`io`](traj::io), [`periodic`](traj::periodic)) |
 //!
 //! Names in parentheses are submodules of the module before them:
@@ -144,7 +144,6 @@ pub mod formats;
 pub mod hydrogens;
 pub mod interactions;
 mod io;
-pub mod macromolecular;
 pub mod math;
 pub mod mmcif;
 pub mod molecule;

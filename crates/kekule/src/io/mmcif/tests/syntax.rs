@@ -1,6 +1,6 @@
 //! Focused regressions for the CIF source-syntax boundary.
 use crate::diagnostics::FormatErrorDetail;
-use crate::macromolecular;
+use crate::formats;
 use crate::mmcif::{self, MmcifParseOptions};
 use crate::test_fixtures::{error_detail, singleton_loops_as_scalars, token};
 
@@ -345,7 +345,7 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
     let error = mmcif::parse_str(SINGLE_SITE, Default::default())
         .unwrap()
         .interpret_structure_set(
-            macromolecular::StructureSetInterpretOptions::default()
+            formats::StructureSetInterpretOptions::default()
                 .with_model_ids(Some(vec!["9".into()]))
                 .unwrap(),
         )

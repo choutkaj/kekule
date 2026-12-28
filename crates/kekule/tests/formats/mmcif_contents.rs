@@ -8,7 +8,7 @@ use crate::support::{
 use kekule::diagnostics::{
     FormatErrorDetail, GeometryField, Issue, Severity, UnrepresentablePolicy, WriteOmission,
 };
-use kekule::macromolecular::{self, AltLocPolicy, ModelSelection, StructureInterpretOptions};
+use kekule::formats::{self, AltLocPolicy, ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element};
@@ -333,7 +333,7 @@ fn connection_input(atom_sites: &str, tags: &str, values: &str) -> String {
 }
 
 fn connection_atom(
-    interpretation: &macromolecular::StructureInterpretation,
+    interpretation: &formats::StructureInterpretation,
     atom_name: &str,
     label_sequence_id: Option<i32>,
     insertion_code: Option<&str>,
@@ -357,7 +357,7 @@ fn connection_atom(
 }
 
 fn assert_declared_bond(
-    interpretation: &macromolecular::StructureInterpretation,
+    interpretation: &formats::StructureInterpretation,
     left: kekule::topology::InstanceAtomId,
     right: kekule::topology::InstanceAtomId,
     order: BondOrder,
@@ -703,7 +703,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     assert_eq!(structure.topology().bonds().count(), 1);
     assert_eq!(
         interpreted.report().bonds()[0].evidence(),
-        &macromolecular::BondEvidence::Template {
+        &formats::BondEvidence::Template {
             component_id: "GLY".to_owned(),
             variant: None,
         }
@@ -1107,8 +1107,7 @@ fn multiple_coordinate_models_require_explicit_selection() {
 
 #[test]
 fn structure_set_options_reject_an_empty_explicit_model_selection() {
-    let result =
-        macromolecular::StructureSetInterpretOptions::default().with_model_ids(Some(Vec::new()));
+    let result = formats::StructureSetInterpretOptions::default().with_model_ids(Some(Vec::new()));
     assert_eq!(
         result.err().and_then(|error| error.detail().cloned()),
         Some(FormatErrorDetail::EmptyModelSelection)
@@ -1150,7 +1149,7 @@ fn structure_set_block_interpretation_matches_exactly_one_document_helper() {
         .interpret_structure_set(Default::default())
         .expect("default block method interprets");
     let method_explicit = document.blocks()[0]
-        .interpret_structure_set(macromolecular::StructureSetInterpretOptions::default())
+        .interpret_structure_set(formats::StructureSetInterpretOptions::default())
         .expect("explicit block method interprets");
     let document_method = document
         .interpret_structure_set(Default::default())
@@ -1243,7 +1242,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
     ] {
         let interpreted = document
             .interpret_structure_set(
-                macromolecular::StructureSetInterpretOptions::default()
+                formats::StructureSetInterpretOptions::default()
                     .with_model_ids(Some(model_ids.iter().map(|id| (*id).to_owned()).collect()))
                     .unwrap(),
             )
@@ -1298,7 +1297,7 @@ fn structure_set_preparation_rejects_changed_chemistry_and_invalid_omitted_rows(
     let invalid = MULTI_MODEL.replace("HETATM 3 C C1", "HETATM 3 Xx C1");
     let error = (parse(&invalid))
         .interpret_structure_set(
-            macromolecular::StructureSetInterpretOptions::default()
+            formats::StructureSetInterpretOptions::default()
                 .with_model_ids(Some(vec!["1".into()]))
                 .unwrap(),
         )

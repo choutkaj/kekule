@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use kekule::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use kekule::macromolecular::{
+use kekule::formats::{
     StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
     StructureSetInterpretation,
 };

@@ -36,11 +36,11 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
 }
 
 use crate::ccd::ComponentLibrary;
-use crate::io::macromolecular::Finding;
-use crate::macromolecular::{
+use crate::formats::{
     BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
+use crate::io::macromolecular::Finding;
 
 /// A minimal block whose `rows` are `type name component asym seq x y z`.
 /// Coordinates of standard residues are the dictionary's ideal ones.

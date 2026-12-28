@@ -9,7 +9,7 @@
 //!
 //! ```
 //! use kekule::crystal::{symmetry_mates, MateScope};
-//! use kekule::macromolecular::StructureInterpretOptions;
+//! use kekule::formats::StructureInterpretOptions;
 //! use kekule::pdb;
 //! use kekule::units::{Quantity, ANGSTROM};
 //!

@@ -475,7 +475,7 @@ impl ComponentLibrary {
 
     /// Templates for AMBER residue names, for structures AMBER tools write.
     /// Supply it as interpretation context through
-    /// [`ConnectivityOptions::components`](crate::macromolecular::ConnectivityOptions::components);
+    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components);
     /// names it does not define fall back to the bundled templates.
     ///
     /// Each template derives from a bundled entry as the ff14SB, OL15, and OL3
@@ -494,7 +494,7 @@ impl ComponentLibrary {
     /// whose name the caller's templates do not define and whose atoms fit
     /// no bundled template of that name, under dictionary or CHARMM atom
     /// names, when its atoms fit the template (see
-    /// [`ConnectivityOptions`](crate::macromolecular::ConnectivityOptions)).
+    /// [`ConnectivityOptions`](crate::formats::ConnectivityOptions)).
     /// Supplying the library as context also applies the names that collide
     /// with dictionary identifiers, such as `ASP` and `GLU`.
     pub fn amber() -> Self {

@@ -1,4 +1,4 @@
-use kekule::macromolecular::{
+use kekule::formats::{
     BondEvidence, ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;

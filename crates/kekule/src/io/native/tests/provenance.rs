@@ -308,8 +308,8 @@ pub(super) fn parts() -> (Structure, StructureSet) {
     let document = crate::mmcif::parse_str(MODELS, Default::default()).unwrap();
     let structure = document
         .interpret(
-            crate::macromolecular::StructureInterpretOptions::default()
-                .with_model_selection(crate::macromolecular::ModelSelection::First),
+            crate::formats::StructureInterpretOptions::default()
+                .with_model_selection(crate::formats::ModelSelection::First),
         )
         .unwrap()
         .into_structure();

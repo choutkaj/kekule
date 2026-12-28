@@ -28,7 +28,7 @@ use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use kekule::crystal::{symmetry_mates_with, Crystal, SymmetryMates};
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;

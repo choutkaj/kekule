@@ -7,10 +7,10 @@ use kekule::crystal::{
     symmetry_mates, symmetry_mates_with, Crystal, CrystalError, MateScope, SpaceGroup,
     SymmetryCopy, SymmetryMates, SymmetryOperation,
 };
+use kekule::formats::StructureInterpretOptions;
 use kekule::interactions::{
     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
 };
-use kekule::macromolecular::StructureInterpretOptions;
 use kekule::math::{CellParameters, PeriodicCell, Point3};
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;

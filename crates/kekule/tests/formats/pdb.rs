@@ -1,6 +1,6 @@
 use kekule::diagnostics::TopologyMismatch;
 use kekule::diagnostics::{DiagnosticKind, SourceLocation};
-use kekule::macromolecular::{
+use kekule::formats::{
     AltLocPolicy, BondEvidence, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
@@ -1495,9 +1495,8 @@ fn pdb_interpretation_rejects_contradictory_records() {
         ),
         (
             water.clone(),
-            StructureInterpretOptions::default().with_entity_metadata(
-                kekule::macromolecular::EntityMetadataPolicy::RequireDeclared,
-            ),
+            StructureInterpretOptions::default()
+                .with_entity_metadata(kekule::formats::EntityMetadataPolicy::RequireDeclared),
             DiagnosticKind::Inconsistent,
             None,
         ),
@@ -1564,7 +1563,7 @@ fn inferred_components(result: &StructureInterpretation) -> Vec<String> {
 #[test]
 fn force_field_libraries_interpret_their_residue_names() {
     use kekule::components::ComponentLibrary;
-    use kekule::macromolecular::ConnectivityOptions;
+    use kekule::formats::ConnectivityOptions;
     use std::sync::Arc;
 
     // Positions are the ideal coordinates of the dictionary's HIS, ASP, and
@@ -1767,7 +1766,7 @@ fn force_field_libraries_interpret_their_residue_names() {
 #[test]
 fn force_field_termini_carry_their_charges() {
     use kekule::components::ComponentLibrary;
-    use kekule::macromolecular::ConnectivityOptions;
+    use kekule::formats::ConnectivityOptions;
     use std::sync::Arc;
 
     // Ideal coordinates of the dictionary's PRO and DA entries; the third

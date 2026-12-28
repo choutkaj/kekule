@@ -12,7 +12,7 @@ use kekule::components::{
     Component, ComponentCoordinates, ComponentDictionary, ComponentDictionaryEntry,
     ComponentLibrary,
 };
-use kekule::macromolecular::{ConnectivityOptions, StructureInterpretation};
+use kekule::formats::{ConnectivityOptions, StructureInterpretation};
 use kekule::units::ANGSTROM;
 
 use crate::component_dictionary::{

@@ -1,6 +1,6 @@
 //! What writers make of single values: B factors after their unit conversion,
 //! the charges of neutral atoms, and the hydrogen counts of metal donors.
-use kekule::macromolecular::StructureInterpretation;
+use kekule::formats::StructureInterpretation;
 use kekule::molecule::ImplicitHydrogens;
 use kekule::{mmcif, pdb};
 

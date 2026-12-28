@@ -14,7 +14,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kekule::diagnostics::DiagnosticKind;
-use kekule::macromolecular::{
+use kekule::formats::{
     ModelSelection, StructureInterpretOptions, StructureInterpretation, StructureSetInterpretation,
 };
 use kekule::mmcif;

@@ -193,7 +193,7 @@ impl EntityMetadataPolicy {
 /// an element nor `X` always fails.
 ///
 /// ```
-/// use kekule::macromolecular::{StructureInterpretOptions, UnknownElementPolicy};
+/// use kekule::formats::{StructureInterpretOptions, UnknownElementPolicy};
 /// use kekule::mmcif;
 ///
 /// let document = mmcif::parse_str(

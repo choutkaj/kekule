@@ -1,7 +1,7 @@
 //! Links between residues: polymer links, branch links, and the components'
 //! bonds within them.
 
-use kekule::macromolecular::{
+use kekule::formats::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule::mmcif;

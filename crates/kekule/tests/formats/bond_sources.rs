@@ -1,7 +1,7 @@
 //! The bond sources of macromolecular interpretation: connection records,
 //! templates, polymer links, and what the report says about each.
 use kekule::diagnostics::Severity;
-use kekule::macromolecular::{
+use kekule::formats::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
@@ -709,7 +709,7 @@ fn mmcif_writing_fails_on_residues_that_lack_a_template_bond() {
 #[test]
 fn residues_bonded_to_a_chain_through_linking_atoms_are_part_of_it() {
     use kekule::components::ComponentLibrary;
-    use kekule::macromolecular::{ConnectivityOptions, StructureInterpretOptions};
+    use kekule::formats::{ConnectivityOptions, StructureInterpretOptions};
     use std::sync::Arc;
 
     // A 5'-terminal GTP before the ATOM records of an RNA chain, without

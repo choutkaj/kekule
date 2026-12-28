@@ -918,9 +918,16 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
-- **Breaking:** Biological assemblies and source provenance leave
-  `kekule::macromolecular`, which keeps the interpretation options and
-  reports. `kekule::assembly` holds `Assembly` and building it
+- **Breaking:** `kekule::macromolecular` is gone; its items move to the
+  modules that own them. The options and reports of the mmCIF and PDB
+  readers (`StructureInterpretOptions`, `StructureSetInterpretOptions`,
+  `StructureInterpretation`, `StructureSetInterpretation`,
+  `StructureInterpretationReport`, `ConnectivityOptions`, `ModelSelection`,
+  `EntityMetadataPolicy`, `UnknownElementPolicy`, `BondProvenance`,
+  `BondEvidence`, `SourceResidueId`, `SourceResiduePosition`,
+  `ConflictingSelector` and the `AltLoc*` types) join format detection in
+  `kekule::formats`: replace `kekule::macromolecular::` with
+  `kekule::formats::`. `kekule::assembly` holds `Assembly` and building it
   (`AssemblyStructure`, `AssemblyReport`, `AssemblyCorrespondence` and the
   rest of the `Assembly*` types); `kekule::provenance` holds
   `StructureProvenance`, its atom, instance, coordination, symmetry-link and

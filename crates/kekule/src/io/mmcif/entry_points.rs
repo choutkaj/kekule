@@ -83,7 +83,7 @@ pub fn parse_reader(
 /// ```no_run
 /// use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 /// # fn example(structure: &kekule::structure::Structure, other: &kekule::structure::Structure,
-/// #     interpretation: &kekule::macromolecular::StructureInterpretation)
+/// #     interpretation: &kekule::formats::StructureInterpretation)
 /// #     -> Result<(), kekule::diagnostics::FormatError> {
 /// let (one, _) = mmcif::write([structure], MmcifWriteOptions::default())?;
 /// let (two, _) = mmcif::write([structure, other], MmcifWriteOptions::default())?;

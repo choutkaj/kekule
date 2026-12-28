@@ -8,7 +8,7 @@ crystal contact.
 
 ```rust
 use kekule::crystal::{symmetry_mates, MateScope};
-use kekule::macromolecular::StructureInterpretOptions;
+use kekule::formats::StructureInterpretOptions;
 use kekule::units::{Quantity, ANGSTROM};
 
 let interpretation = kekule::pdb::parse_str(entry, Default::default())?

@@ -89,7 +89,7 @@ pub enum AltLocPreference {
 ///
 /// ```
 /// use kekule::diagnostics::FormatError;
-/// use kekule::macromolecular::{AltLocPolicy, AltLocPreference, AltLocSelection,
+/// use kekule::formats::{AltLocPolicy, AltLocPreference, AltLocSelection,
 ///     StructureInterpretOptions, StructureInterpretation};
 /// use kekule::mmcif::MmcifBlock;
 /// # fn choose(block: &MmcifBlock) -> Result<StructureInterpretation, FormatError> {

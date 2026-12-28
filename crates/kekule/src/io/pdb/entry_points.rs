@@ -128,8 +128,8 @@ pub fn parse_reader(
 ///
 /// ```no_run
 /// use kekule::pdb::{self, PdbSource};
-/// # fn example(interpretation: &kekule::macromolecular::StructureInterpretation,
-/// #     set: &kekule::macromolecular::StructureSetInterpretation)
+/// # fn example(interpretation: &kekule::formats::StructureInterpretation,
+/// #     set: &kekule::formats::StructureSetInterpretation)
 /// #     -> Result<(), kekule::diagnostics::FormatError> {
 /// let (entry, _) = pdb::write(interpretation, Default::default())?;
 /// let (set_entry, _) = pdb::write(

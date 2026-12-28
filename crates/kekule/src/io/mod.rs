@@ -1,6 +1,6 @@
 //! Format parsing, interpretation, and writing. Items are published through
 //! the format modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`,
-//! `pdb`, `xyz`, `components`, `macromolecular`, `formats`); this module only
+//! `pdb`, `xyz`, `components`, `formats`); this module only
 //! organizes them.
 //!
 //! Each format has one directory holding its parser, document types,

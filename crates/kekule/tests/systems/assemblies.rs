@@ -3,7 +3,7 @@
 
 use kekule::assembly::{Assembly, AssemblyError};
 use kekule::diagnostics::{Cancellation, Issue, Severity};
-use kekule::macromolecular::{StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::Run;
 use kekule::units::{Quantity, ANGSTROM};

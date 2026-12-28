@@ -1,7 +1,7 @@
 //! Residues inserted, renamed, and capped in read structures, and what the
 //! writers and readers make of them.
 use kekule::diagnostics::UnrepresentablePolicy;
-use kekule::macromolecular::StructureInterpretation;
+use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::support::{error_detail, geometry_atoms, has_issue, issue_containing};
 use kekule::diagnostics::{FormatError, FormatErrorDetail};
-use kekule::macromolecular::*;
+use kekule::formats::*;
 use kekule::mmcif::*;
 
 fn document(rows: &str) -> MmcifDocument {

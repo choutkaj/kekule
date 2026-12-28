@@ -6,7 +6,7 @@ use kekule::bond_orders::{
     BondOrderIssue, BondOrderOptions, HydrogenCompleteness,
 };
 use kekule::diagnostics::Severity;
-use kekule::macromolecular::StructureInterpretOptions;
+use kekule::formats::StructureInterpretOptions;
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens, Molecule};
 use kekule::pdb;

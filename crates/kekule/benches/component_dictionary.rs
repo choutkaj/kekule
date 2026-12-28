@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::components::{ComponentDictionary, ComponentLibrary};
-use kekule::macromolecular::{
+use kekule::formats::{
     ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions,
 };
