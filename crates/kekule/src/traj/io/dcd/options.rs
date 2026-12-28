@@ -4,7 +4,7 @@ use super::super::{codec_context, FrameTimingPolicy};
 use super::{FIELDS, FORMAT};
 use crate::diagnostics::UnrepresentablePolicy;
 use crate::io::write_policy::{Carries, StatePolicies};
-use crate::traj::trajectory::reason::{Reason, UnitOf};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
 use crate::units::{Quantity, Unit, CANONICAL_TIME_UNIT};
 
@@ -188,10 +188,14 @@ impl DcdWriteOptions {
         step_interval: u64,
     ) -> Result<Self, TrajectoryIoError> {
         if step_interval == 0 {
-            return Err(writer_option_error(Reason::StepIntervalZero));
+            return Err(writer_option_error(Reason::new(
+                "The step interval is zero.",
+            )));
         }
         if start_step > i32::MAX as u64 || step_interval > i32::MAX as u64 {
-            return Err(writer_option_error(Reason::StepSequenceRange));
+            return Err(writer_option_error(Reason::new(
+                "The first step or the step interval exceeds the 32-bit header field.",
+            )));
         }
         self.start_step = start_step;
         self.step_interval = step_interval;
@@ -216,12 +220,13 @@ impl DcdWriteOptions {
     ) -> Result<Self, TrajectoryIoError> {
         validate_time_policy(time_policy, "DCD writer options")?;
         let unit = header_delta_unit(time_policy);
-        let delta = delta
-            .value_in(unit)
-            .map_err(|error| writer_option_error(Reason::DeltaNotTime).with_source(error))?
-            as f32;
+        let delta = delta.value_in(unit).map_err(|error| {
+            writer_option_error(Reason::new("The DCD DELTA is not a time.")).with_source(error)
+        })? as f32;
         if !delta.is_finite() || delta < 0.0 {
-            return Err(writer_option_error(Reason::InvalidDelta(delta)));
+            return Err(writer_option_error(Reason::owned(format!(
+                "The time step DELTA is {delta}. It is not a finite, nonnegative number."
+            ))));
         }
         self.delta = delta;
         self.time_policy = time_policy;
@@ -349,7 +354,7 @@ pub(super) fn validate_time_policy(
                     TrajectoryIoOperation::Open,
                     Some(FORMAT),
                     source_label,
-                    Reason::IncompatibleUnit(Some(FORMAT), UnitOf::TimePolicy),
+                    Reason::new("The DCD time-policy unit is incompatible."),
                 )
                 .with_source(error)
             })?;

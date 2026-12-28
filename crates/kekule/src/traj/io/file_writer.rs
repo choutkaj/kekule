@@ -407,7 +407,7 @@ impl<W: Write + Seek> TrajectoryStreamWriter<W> {
                 TrajectoryIoOperation::Finish,
                 Some(self.format),
                 &self.source_label,
-                Reason::EarlierFrameFailed,
+                Reason::new("An earlier frame failed to write. The trajectory is incomplete."),
             ));
         }
         self.inner.finish()
@@ -437,7 +437,7 @@ impl<W: Write + Seek> TrajectoryStreamWriter<W> {
             operation,
             Some(self.format),
             &self.source_label,
-            Reason::EarlierFrameFailed,
+            Reason::new("An earlier frame failed to write. The trajectory is incomplete."),
         )
     }
 }
@@ -522,7 +522,7 @@ impl FileTrajectoryWriter {
                 TrajectoryIoOperation::Finish,
                 Some(self.format),
                 &label,
-                Reason::EarlierFrameFailed,
+                Reason::new("An earlier frame failed to write. The trajectory is incomplete."),
             ));
         }
         if let Some(inner) = self.inner.take() {
@@ -799,7 +799,7 @@ pub fn create_trajectory_stream_writer<W: Write + Seek>(
             TrajectoryIoOperation::Open,
             None,
             options.source_label().unwrap_or("trajectory stream"),
-            Reason::StreamNeedsFormat,
+            Reason::new("A stream has no extension. Choose the format explicitly."),
         )
     })?;
     let source_label = options.stream_label(format);
@@ -878,7 +878,10 @@ pub(super) fn resolve_format(
                 TrajectoryIoOperation::Open,
                 None,
                 &options.path_label(path),
-                Reason::UnknownExtension,
+                Reason::new(
+                    "The destination's extension names no supported format. Choose the \
+                    format explicitly.",
+                ),
             )
         }),
     }
@@ -933,7 +936,10 @@ pub fn create_trajectory_writer(
                 TrajectoryIoOperation::Open,
                 Some(format),
                 &label,
-                Reason::NoHardLinks,
+                Reason::new(
+                    "The destination's file system has no hard links. Writing without \
+                    overwriting needs them.",
+                ),
             )
             .with_source(error));
         }
@@ -985,7 +991,7 @@ fn create_temporary_sibling(
         TrajectoryIoOperation::Open,
         Some(format),
         label,
-        Reason::NoTemporaryName,
+        Reason::new("Cannot find a free name for the temporary file."),
     ))
 }
 

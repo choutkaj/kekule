@@ -73,7 +73,9 @@ pub(crate) fn frame_interval(
             TrajectoryIoOperation::Open,
             Some(format),
             &format!("{format} writer options"),
-            Reason::FrameIntervalInvalid(format),
+            Reason::owned(format!(
+                "The {format} frame interval is not a finite, nonnegative time."
+            )),
         )),
     }
 }

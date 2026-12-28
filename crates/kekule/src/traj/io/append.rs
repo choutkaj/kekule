@@ -232,7 +232,7 @@ pub fn append_trajectory_with(
             TrajectoryIoOperation::Open,
             Some(format),
             &label,
-            Reason::XyzFramesHaveNoStep,
+            Reason::new("XYZ frames have no step. Keep frames by count."),
         ));
     }
     // The scan reads frames as the writer writes them: an XTC zero box is no
@@ -279,7 +279,7 @@ pub fn append_trajectory_with(
                 TrajectoryIoOperation::Open,
                 format,
                 &label,
-                Reason::FileChangedBeforeCut,
+                Reason::new("The file changed before it was cut."),
             ));
         }
     }
@@ -396,10 +396,9 @@ fn too_few_frames(
         TrajectoryIoOperation::Open,
         Some(format),
         label,
-        Reason::KeepFrames {
-            requested: frames,
-            available: count,
-        },
+        Reason::owned(format!(
+            "Cannot keep {frames} frames. The file holds {count} complete frames."
+        )),
     )
     .with_written_counts(frames as u64, count as u64)
 }

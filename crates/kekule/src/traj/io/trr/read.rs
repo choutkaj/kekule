@@ -1,5 +1,5 @@
 use super::*;
-use crate::traj::trajectory::reason::{Datum, Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 
 /// Sequential TRR reader retaining one seekable stream and reusable scratch.
 pub struct TrrReader<R> {
@@ -109,7 +109,9 @@ impl<R: Read + Seek> TrrReader<R> {
             )
         })?;
         let first_header = read_header(&mut reader, limits, source_label, Some(atom_count), false)?
-            .ok_or_else(|| header_error(FORMAT, source_label, Reason::EmptyStream))?;
+            .ok_or_else(|| {
+                header_error(FORMAT, source_label, Reason::new("The stream is empty."))
+            })?;
         validate_lambda(first_header.lambda, options.lambda_policy, source_label, 0)?;
         if !first_header.has_positions() {
             require_skipping(&options, source_label, 0)?;
@@ -125,7 +127,7 @@ impl<R: Read + Seek> TrrReader<R> {
                     TrajectoryIoOperation::ReadHeader,
                     source_label,
                     None,
-                    Reason::AddressRange(Part::VectorBuffers),
+                    Reason::new("The vector buffers exceed this platform's address range."),
                 )
             })?;
         let scratch_bytes = vector_bytes.checked_mul(3).ok_or_else(|| {
@@ -134,7 +136,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::AddressRange(Part::VectorBuffers),
+                Reason::new("The vector buffers exceed this platform's address range."),
             )
         })?;
         if scratch_bytes > limits.max_scratch_bytes() {
@@ -146,7 +148,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 None,
             )
             .exceeding(
-                Part::VectorBuffers,
+                "The vector buffers exceed",
                 LimitExceeded::new(
                     Resource::BufferBytes,
                     limits.max_scratch_bytes(),
@@ -160,7 +162,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::Allocation(Part::PositionBuffer),
+                Reason::new("Cannot allocate the position buffer."),
             )
         })?;
         velocities.try_reserve_exact(atom_count).map_err(|_| {
@@ -169,7 +171,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::Allocation(Part::BufferOf(Datum::Velocity)),
+                Reason::new("Cannot allocate the velocity buffer."),
             )
         })?;
         forces.try_reserve_exact(atom_count).map_err(|_| {
@@ -178,7 +180,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::Allocation(Part::BufferOf(Datum::Force)),
+                Reason::new("Cannot allocate the force buffer."),
             )
         })?;
         let mut properties = OwnerProperties::new();
@@ -274,7 +276,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 &self.source.limits,
                 &self.source.label,
                 self.frame_cursor,
-                Datum::Box,
+                "box",
             )?;
             decode_cell(
                 &self.raw,
@@ -293,7 +295,7 @@ impl<R: Read + Seek> TrrReader<R> {
             &self.source.limits,
             &self.source.label,
             self.frame_cursor,
-            Datum::Position,
+            "position",
         )?;
         decode_triplets_into(
             &self.raw,
@@ -302,7 +304,7 @@ impl<R: Read + Seek> TrrReader<R> {
             Point3::new,
             &self.source.label,
             self.frame_cursor,
-            Datum::Position,
+            "position",
         )?;
         if header.has_velocities() {
             read_raw(
@@ -312,7 +314,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 &self.source.limits,
                 &self.source.label,
                 self.frame_cursor,
-                Datum::Velocity,
+                "velocity",
             )?;
             decode_triplets_into(
                 &self.raw,
@@ -321,7 +323,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 Vector3::new,
                 &self.source.label,
                 self.frame_cursor,
-                Datum::Velocity,
+                "velocity",
             )?;
         }
         if header.has_forces() {
@@ -332,7 +334,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 &self.source.limits,
                 &self.source.label,
                 self.frame_cursor,
-                Datum::Force,
+                "force",
             )?;
             decode_triplets_into(
                 &self.raw,
@@ -341,7 +343,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 Vector3::new,
                 &self.source.label,
                 self.frame_cursor,
-                Datum::Force,
+                "force",
             )?;
         }
         if self.options.lambda_policy == TrrLambdaPolicy::FrameProperty {
@@ -360,7 +362,7 @@ impl<R: Read + Seek> TrrReader<R> {
                         TrajectoryIoOperation::ReadFrame,
                         &self.source.label,
                         self.frame_cursor,
-                        Reason::LambdaNotProperty,
+                        Reason::new("The lambda value is not a valid frame property."),
                     )
                 })?;
         }
@@ -370,7 +372,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source.label,
                 Some(self.frame_cursor),
-                Reason::AddressRange(Part::FrameNumber),
+                Reason::new("The frame number exceeds this platform's address range."),
             )
         })?;
         self.skipped_before = self.skipped_before.saturating_add(self.skipped_run);
@@ -439,7 +441,7 @@ impl<R: Read + Seek> TrrReader<R> {
             None,
         )
         .exceeding(
-            Part::Trajectory,
+            "The trajectory exceeds",
             LimitExceeded::first_beyond(Resource::Frames, max_frames),
         ))
     }
@@ -465,7 +467,7 @@ impl<R: Read + Seek> TrrReader<R> {
                     TrajectoryIoOperation::ReadFrame,
                     &self.source.label,
                     Some(self.frame_cursor),
-                    Reason::AddressRange(Part::FrameSize),
+                    Reason::new("The frame's size exceeds this platform's address range."),
                 )
             })?;
         let frame_bytes = header
@@ -477,7 +479,7 @@ impl<R: Read + Seek> TrrReader<R> {
                     TrajectoryIoOperation::ReadFrame,
                     &self.source.label,
                     Some(self.frame_cursor),
-                    Reason::Range64(Part::FrameSize),
+                    Reason::new("The frame's size exceeds the 64-bit range."),
                 )
             })?;
         if frame_bytes > self.source.limits.max_frame_bytes() {
@@ -489,7 +491,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 None,
             )
             .exceeding(
-                Part::Frame,
+                "The frame exceeds",
                 exceeded_bytes(self.source.limits.max_frame_bytes(), frame_bytes),
             ));
         }
@@ -519,7 +521,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 None,
             )
             .exceeding(
-                Part::FrameBuffers,
+                "The frame's buffers exceed",
                 LimitExceeded::new(
                     Resource::BufferBytes,
                     self.source.limits.max_scratch_bytes(),
@@ -536,9 +538,9 @@ impl<R: Read + Seek> TrrReader<R> {
     fn skip_frame(&mut self, header: &TrrFrameHeader) -> Result<(), TrajectoryIoError> {
         require_skipping(&self.options, &self.source.label, self.frame_cursor)?;
         for (size, field) in [
-            (header.box_size, Datum::Box),
-            (header.v_size, Datum::Velocity),
-            (header.f_size, Datum::Force),
+            (header.box_size, "box"),
+            (header.v_size, "velocity"),
+            (header.f_size, "force"),
         ] {
             if size != 0 {
                 read_raw(
@@ -659,7 +661,7 @@ pub(super) fn read_header<R: Read>(
             return Err(header_error(
                 FORMAT,
                 source_label,
-                Reason::Missing(Part::MagicNumber),
+                Reason::new("The magic number is missing."),
             ))
         }
         Ok(_) => {}
@@ -679,16 +681,20 @@ pub(super) fn read_header<R: Read>(
         TrajectoryIoOperation::ReadHeader,
         source_label,
         None,
-        Reason::Incomplete(Part::MagicNumber),
+        Reason::new("The magic number is incomplete."),
     )?;
     if i32::from_be_bytes(magic) != TRR_MAGIC {
-        return Err(header_error(FORMAT, source_label, Reason::TrrMagic));
+        return Err(header_error(
+            FORMAT,
+            source_label,
+            Reason::new("The magic number is not 1993."),
+        ));
     }
     let declared_version_bytes = read_i32(
         reader,
         source_label,
         None,
-        Reason::Truncated(Part::VersionLength),
+        Reason::new("The version length is truncated."),
     )?;
     if declared_version_bytes
         != i32::try_from(TRR_VERSION.len() + 1).expect("TRR version length fits i32")
@@ -698,7 +704,7 @@ pub(super) fn read_header<R: Read>(
             TrajectoryIoOperation::ReadHeader,
             Some(FORMAT),
             source_label,
-            Reason::TrrVersionLength,
+            Reason::new("The version length is not that of GMX_trn_file."),
         ));
     }
     let (version_matches, version_bytes) = read_xdr_string(reader, limits, source_label)?;
@@ -708,7 +714,7 @@ pub(super) fn read_header<R: Read>(
             TrajectoryIoOperation::ReadHeader,
             Some(FORMAT),
             source_label,
-            Reason::TrrVersionString,
+            Reason::new("The version string is not GMX_trn_file."),
         ));
     }
     let mut sizes = [0_usize; 10];
@@ -717,10 +723,15 @@ pub(super) fn read_header<R: Read>(
             reader,
             source_label,
             None,
-            Reason::Truncated(Part::BlockSize),
+            Reason::new("A block size is truncated."),
         )?;
-        *size = usize::try_from(value)
-            .map_err(|_| header_error(FORMAT, source_label, Reason::Negative(Part::BlockSize)))?;
+        *size = usize::try_from(value).map_err(|_| {
+            header_error(
+                FORMAT,
+                source_label,
+                Reason::new("A block size is negative."),
+            )
+        })?;
         if *size as u64 > limits.max_record_bytes() {
             return Err(limit_error(
                 FORMAT,
@@ -730,7 +741,7 @@ pub(super) fn read_header<R: Read>(
                 None,
             )
             .exceeding(
-                Part::Block,
+                "A block exceeds",
                 exceeded_bytes(limits.max_record_bytes(), *size as u64),
             ));
         }
@@ -739,9 +750,15 @@ pub(super) fn read_header<R: Read>(
         reader,
         source_label,
         None,
-        Reason::Truncated(Part::AtomCount),
+        Reason::new("The atom count is truncated."),
     )?)
-    .map_err(|_| header_error(FORMAT, source_label, Reason::Negative(Part::AtomCount)))?;
+    .map_err(|_| {
+        header_error(
+            FORMAT,
+            source_label,
+            Reason::new("The atom count is negative."),
+        )
+    })?;
     validate_atom_count(
         FORMAT,
         atom_count,
@@ -770,7 +787,10 @@ pub(super) fn read_header<R: Read>(
             TrajectoryIoOperation::ReadHeader,
             Some(FORMAT),
             source_label,
-            Reason::UnsupportedTrrBlocks,
+            Reason::new(
+                "The frame has input record, energy, virial, pressure, topology or \
+                symbol blocks. Kekule cannot keep them.",
+            ),
         ));
     }
     let precision = infer_precision(atom_count, box_size, x_size, v_size, f_size, source_label)?;
@@ -783,7 +803,7 @@ pub(super) fn read_header<R: Read>(
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::AddressRange(Part::VectorBlock),
+                Reason::new("A vector block exceeds this platform's address range."),
             )
         })?;
     if (x_size != 0 && x_size != expected_vectors)
@@ -796,19 +816,25 @@ pub(super) fn read_header<R: Read>(
             TrajectoryIoOperation::ReadHeader,
             Some(FORMAT),
             source_label,
-            Reason::BlockSizesMismatch,
+            Reason::new("The block sizes do not match the atom count and the scalar precision."),
         ));
     }
     // GROMACS writes the low 32 bits of its 64-bit step, so a step from
     // 2^31 on reads as a negative signed field.
     let step = u64::from(
-        read_i32(reader, source_label, None, Reason::Truncated(Part::Step))?.cast_unsigned(),
+        read_i32(
+            reader,
+            source_label,
+            None,
+            Reason::new("The step is truncated."),
+        )?
+        .cast_unsigned(),
     );
     let nre = read_i32(
         reader,
         source_label,
         None,
-        Reason::Truncated(Part::EnergyCount),
+        Reason::new("The energy count nre is truncated."),
     )?;
     if nre != 0 {
         return Err(codec_context(
@@ -816,7 +842,7 @@ pub(super) fn read_header<R: Read>(
             TrajectoryIoOperation::ReadHeader,
             Some(FORMAT),
             source_label,
-            Reason::EnergyTerms,
+            Reason::new("The frame has energy terms. Kekule cannot keep them."),
         ));
     }
     let time = read_scalar(
@@ -824,20 +850,22 @@ pub(super) fn read_header<R: Read>(
         precision,
         source_label,
         None,
-        Reason::Truncated(Part::Time),
+        Reason::new("The time is truncated."),
     )?;
     let lambda = read_scalar(
         reader,
         precision,
         source_label,
         None,
-        Reason::Truncated(Part::Lambda),
+        Reason::new("The lambda value is truncated."),
     )?;
     if !time.is_finite() || !lambda.is_finite() {
         return Err(header_error(
             FORMAT,
             source_label,
-            Reason::TimeOrLambdaNotFinite { time, lambda },
+            Reason::owned(format!(
+                "The time {time} or the lambda value {lambda} is not finite."
+            )),
         ));
     }
     let header_bytes = 4_u64
@@ -851,7 +879,7 @@ pub(super) fn read_header<R: Read>(
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::Range64(Part::FrameHeaderSize),
+                Reason::new("The frame header's size exceeds the 64-bit range."),
             )
         })?;
     Ok(Some(TrrFrameHeader {
@@ -885,11 +913,23 @@ pub(super) fn infer_precision(
     let (size, scalars) = candidates
         .into_iter()
         .find(|(size, _)| *size != 0)
-        .ok_or_else(|| header_error(FORMAT, source_label, Reason::NoPrecisionBlock))?;
+        .ok_or_else(|| {
+            header_error(
+                FORMAT,
+                source_label,
+                Reason::new("The frame has no block that shows its precision."),
+            )
+        })?;
     let width = size
         .checked_div(scalars)
         .filter(|_| size % scalars == 0)
-        .ok_or_else(|| header_error(FORMAT, source_label, Reason::NoScalarWidth))?;
+        .ok_or_else(|| {
+            header_error(
+                FORMAT,
+                source_label,
+                Reason::new("The block sizes give no whole scalar width."),
+            )
+        })?;
     match width {
         4 => Ok(TrrScalarPrecision::Float32),
         8 => Ok(TrrScalarPrecision::Float64),
@@ -898,7 +938,7 @@ pub(super) fn infer_precision(
             TrajectoryIoOperation::ReadHeader,
             Some(FORMAT),
             source_label,
-            Reason::ScalarWidth(width),
+            Reason::owned(format!("The scalar width is {width} bytes, not 4 or 8.")),
         )),
     }
 }
@@ -912,13 +952,13 @@ pub(super) fn read_xdr_string<R: Read>(
         reader,
         source_label,
         None,
-        Reason::Truncated(Part::VersionStringLength),
+        Reason::new("The version string's length is truncated."),
     )?)
     .map_err(|_| {
         header_error(
             FORMAT,
             source_label,
-            Reason::Negative(Part::VersionStringLength),
+            Reason::new("The version string's length is negative."),
         )
     })?;
     if length > 256 || length > limits.max_text_line_bytes() || length > limits.max_scratch_bytes()
@@ -928,7 +968,9 @@ pub(super) fn read_xdr_string<R: Read>(
             TrajectoryIoOperation::ReadHeader,
             source_label,
             None,
-            Reason::VersionStringTooLong(length),
+            Reason::owned(format!(
+                "The version string has {length} bytes, more than 256 or the line limit."
+            )),
         ));
     }
     let padded = length
@@ -940,7 +982,7 @@ pub(super) fn read_xdr_string<R: Read>(
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::AddressRange(Part::VersionStringPadding),
+                Reason::new("The version string's padding exceeds this platform's address range."),
             )
         })?;
     let mut bytes = [0_u8; 256];
@@ -951,13 +993,13 @@ pub(super) fn read_xdr_string<R: Read>(
         TrajectoryIoOperation::ReadHeader,
         source_label,
         None,
-        Reason::Truncated(Part::VersionString),
+        Reason::new("The version string is truncated."),
     )?;
     if bytes[length..].iter().any(|byte| *byte != 0) {
         return Err(header_error(
             FORMAT,
             source_label,
-            Reason::NotZero(Part::VersionStringPadding),
+            Reason::new("The version string's padding is not zero."),
         ));
     }
     Ok((&bytes[..length] == TRR_VERSION, 4 + padded as u64))
@@ -970,7 +1012,7 @@ pub(super) fn read_raw<R: Read>(
     limits: &TrajectoryIoLimits,
     source_label: &str,
     frame: usize,
-    field: Datum,
+    field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
     let limit = if length as u64 > limits.max_record_bytes() {
         Some(exceeded_bytes(limits.max_record_bytes(), length as u64))
@@ -991,7 +1033,7 @@ pub(super) fn read_raw<R: Read>(
             Some(frame),
             None,
         )
-        .exceeding(Part::BlockOf(field), limit));
+        .exceeding(format_args!("The {field} block exceeds"), limit));
     }
     if raw.capacity() < length {
         raw.try_reserve_exact(length.saturating_sub(raw.len()))
@@ -1001,7 +1043,7 @@ pub(super) fn read_raw<R: Read>(
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     Some(frame),
-                    Reason::Allocation(Part::BufferOf(field)),
+                    Reason::owned(format!("Cannot allocate the {field} buffer.")),
                 )
             })?;
     }
@@ -1013,7 +1055,7 @@ pub(super) fn read_raw<R: Read>(
         TrajectoryIoOperation::ReadFrame,
         source_label,
         Some(frame),
-        Reason::Truncated(Part::BlockOf(field)),
+        Reason::owned(format!("The {field} block is truncated.")),
     )
 }
 
@@ -1024,7 +1066,7 @@ pub(super) fn decode_triplets<T>(
     construct: impl Fn(f64, f64, f64) -> T,
     source_label: &str,
     frame: usize,
-    field: Datum,
+    field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
     for (destination, values) in destination
         .iter_mut()
@@ -1040,7 +1082,7 @@ pub(super) fn decode_triplets<T>(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame,
-                Reason::NotFinite(Part::ValueOf(field)),
+                Reason::owned(format!("A {field} value is not finite.")),
             ));
         }
         *destination = construct(x, y, z);
@@ -1057,7 +1099,7 @@ pub(super) fn decode_triplets_into<T>(
     construct: impl Fn(f64, f64, f64) -> T,
     source_label: &str,
     frame: usize,
-    field: Datum,
+    field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
     destination.clear();
     // The indexed reader hands the buffers over, so the next read
@@ -1074,7 +1116,7 @@ pub(super) fn decode_triplets_into<T>(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame,
-                Reason::NotFinite(Part::ValueOf(field)),
+                Reason::owned(format!("A {field} value is not finite.")),
             ));
         }
         destination.push(construct(x, y, z));
@@ -1097,7 +1139,7 @@ pub(super) fn decode_cell(
         Vector3::new,
         source_label,
         frame,
-        Datum::Box,
+        "box",
     )?;
     gromacs_cell(vectors, policy, FORMAT, source_label, frame)
 }
@@ -1118,7 +1160,7 @@ fn require_skipping(
         TrajectoryIoOperation::ReadFrame,
         source_label,
         frame,
-        Reason::NoPositions,
+        Reason::new("The frame has no positions."),
     ))
 }
 
@@ -1148,7 +1190,7 @@ pub(super) fn validate_lambda(
         )
         .with_source_label(source_label)
         .with_frame(frame)
-        .with_reason(Reason::LambdaNotZero));
+        .with_reason(Reason::new("The lambda value is not zero.")));
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::io::xyz::write::{finite_in_unit, topology_omissions, write_frame};
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 
 /// Strict multi-frame XYZ writer over a caller-supplied stream.
 pub struct XyzWriter<W> {
@@ -60,7 +60,7 @@ impl<W: Write> XyzWriter<W> {
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 &source_label,
-                Reason::TopologyHasNoAtoms,
+                Reason::new("The topology has no atoms."),
             ));
         }
         Ok(Self {
@@ -206,7 +206,7 @@ impl<W: Write> XyzWriter<W> {
             TrajectoryIoOperation::WriteFrame,
             Some(FORMAT),
             &self.source_label,
-            Reason::NotFiniteInOutputUnit,
+            Reason::new("A coordinate is not finite in the output unit."),
         ))
     }
 
@@ -239,7 +239,7 @@ impl<W: Write> XyzWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::AddressRange(Part::FrameCount),
+                Reason::new("The frame count exceeds this platform's address range."),
             )
         })?;
         Ok(())

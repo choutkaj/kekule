@@ -53,7 +53,7 @@ pub(crate) fn gromacs_cell(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame,
-                Reason::BoxZero,
+                Reason::new("The box is a zero matrix."),
             )),
         };
     }
@@ -66,7 +66,7 @@ pub(crate) fn gromacs_cell(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame,
-                Reason::InvalidPeriodicCell,
+                Reason::new("The periodic cell is invalid."),
             )
             .with_source(error)
         })
@@ -99,7 +99,10 @@ pub(crate) fn standard_orientation(
             TrajectoryIoOperation::WriteFrame,
             Some(format),
             source_label,
-            Reason::CellNotStandard,
+            Reason::new(
+                "The cell is not in standard orientation. Cell vector a lies along +x, \
+                b in the xy plane with +y, c with +z.",
+            ),
         ));
     }
     Ok([Vector3::new(a.x, 0.0, 0.0), Vector3::new(b.x, b.y, 0.0), c])

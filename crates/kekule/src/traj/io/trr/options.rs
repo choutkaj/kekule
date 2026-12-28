@@ -6,7 +6,7 @@ use super::{FIELDS, FORMAT};
 use crate::diagnostics::{UnrepresentablePolicy, UnsupportedContent};
 use crate::io::write_policy::StatePolicies;
 use crate::properties::PropertyKey;
-use crate::traj::trajectory::reason::{Reason, UnitOf};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
@@ -253,7 +253,7 @@ pub(super) fn trr_lambda_key() -> PropertyKey {
 
 pub(super) fn writer_unit(
     source_label: &str,
-    unit: UnitOf,
+    unit: &'static str,
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> TrajectoryIoError {
     codec_context(
@@ -261,7 +261,7 @@ pub(super) fn writer_unit(
         TrajectoryIoOperation::WriteFrame,
         Some(FORMAT),
         source_label,
-        Reason::IncompatibleUnit(None, unit),
+        Reason::owned(format!("The {unit} unit is incompatible.")),
     )
     .with_source(error)
 }

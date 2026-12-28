@@ -2,7 +2,7 @@
 
 use super::super::codec::{header_error, limit_error};
 use super::{DcdEndian, FORMAT};
-use crate::traj::trajectory::reason::{DcdField, Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{TrajectoryIoError, TrajectoryIoOperation};
 
 pub(super) const HEADER_BYTES: usize = 84;
@@ -63,35 +63,39 @@ pub(super) fn checked_coordinate_bytes(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             None,
-            Reason::AddressRange(Part::CoordinateRecordSize),
+            Reason::new("A coordinate record's size exceeds this platform's address range."),
         )
     })
 }
 
 pub(super) fn nonnegative_u64(
     value: i32,
-    field: DcdField,
+    field: &'static str,
     source_label: &str,
 ) -> Result<u64, TrajectoryIoError> {
     u64::try_from(value).map_err(|_| {
         header_error(
             FORMAT,
             source_label,
-            Reason::HeaderFieldNegative(field, value),
+            Reason::owned(format!(
+                "The header field {field} is {value}. It is negative."
+            )),
         )
     })
 }
 
 pub(super) fn positive_u64(
     value: i32,
-    field: DcdField,
+    field: &'static str,
     source_label: &str,
 ) -> Result<u64, TrajectoryIoError> {
     if value <= 0 {
         return Err(header_error(
             FORMAT,
             source_label,
-            Reason::HeaderFieldNotPositive(field, value),
+            Reason::owned(format!(
+                "The header field {field} is {value}. It is not positive."
+            )),
         ));
     }
     Ok(value as u64)
@@ -99,14 +103,16 @@ pub(super) fn positive_u64(
 
 pub(super) fn nonnegative_usize(
     value: i32,
-    field: DcdField,
+    field: &'static str,
     source_label: &str,
 ) -> Result<usize, TrajectoryIoError> {
     usize::try_from(value).map_err(|_| {
         header_error(
             FORMAT,
             source_label,
-            Reason::HeaderFieldNegative(field, value),
+            Reason::owned(format!(
+                "The header field {field} is {value}. It is negative."
+            )),
         )
     })
 }

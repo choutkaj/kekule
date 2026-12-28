@@ -1,5 +1,5 @@
 use super::*;
-use crate::traj::trajectory::reason::{AtomRange, Datum, Field32, Need, Part, Reason, UnitOf};
+use crate::traj::trajectory::reason::Reason;
 
 /// Pure-Rust TRR writer.
 pub struct TrrWriter<W> {
@@ -60,7 +60,10 @@ impl<W: Write> TrrWriter<W> {
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 &source_label,
-                Reason::AtomCountOutOfRange(topology.atom_count(), AtomRange::Trr),
+                Reason::owned(format!(
+                    "The topology has {} atoms. TRR holds 1 to 715,827,882.",
+                    topology.atom_count()
+                )),
             ));
         }
         Ok(Self {
@@ -184,7 +187,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
             return Err(writer_limit(
                 FORMAT,
                 &self.source_label,
-                Reason::AddressRange(Part::FrameCount),
+                Reason::new("The frame count exceeds this platform's address range."),
             ));
         }
         let (step, time) = self.options.frame_timing.timing(
@@ -199,7 +202,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::FrameLacks(Datum::Step, Need::Format(FORMAT)),
+                Reason::new("The frame has no step. TRR frames need one."),
             )
         })?;
         // The field holds the step as an unsigned 32-bit number, written as
@@ -210,7 +213,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::Exceeds32Bit(Part::FrameStep, Field32::StepField),
+                Reason::new("The frame's step exceeds the 32-bit step field."),
             )
         })?;
         let time = time.ok_or_else(|| {
@@ -219,7 +222,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::FrameLacks(Datum::Time, Need::Format(FORMAT)),
+                Reason::new("The frame has no time. TRR frames need one."),
             )
         })?;
         let time = time.value_in(PICOSECOND).map_err(|error| {
@@ -228,7 +231,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::IncompatibleUnit(Some(FORMAT), UnitOf::Of(Datum::Time)),
+                Reason::new("The TRR time unit is incompatible."),
             )
             .with_source(error)
         })?;
@@ -241,30 +244,20 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
             self.frame_count,
         )?;
         let scalar_bytes = self.options.precision.bytes();
-        validate_representable(
-            time,
-            self.options.precision,
-            &self.source_label,
-            Datum::Time,
-        )?;
-        validate_representable(
-            lambda,
-            self.options.precision,
-            &self.source_label,
-            Datum::Lambda,
-        )?;
+        validate_representable(time, self.options.precision, &self.source_label, "time")?;
+        validate_representable(lambda, self.options.precision, &self.source_label, "lambda")?;
         let atom_scalars = self.topology.atom_count().checked_mul(3).ok_or_else(|| {
             writer_limit(
                 FORMAT,
                 &self.source_label,
-                Reason::AddressRange(Part::FrameValues),
+                Reason::new("The frame's values exceed this platform's address range."),
             )
         })?;
         let vector_bytes = atom_scalars.checked_mul(scalar_bytes).ok_or_else(|| {
             writer_limit(
                 FORMAT,
                 &self.source_label,
-                Reason::AddressRange(Part::FrameVectors),
+                Reason::new("The frame's vectors exceed this platform's address range."),
             )
         })?;
         let box_size = if frame.cell().is_some() {
@@ -290,12 +283,15 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                     TrajectoryIoOperation::WriteFrame,
                     Some(FORMAT),
                     &self.source_label,
-                    Reason::NotFullyPeriodic(FORMAT),
+                    Reason::new(
+                        "The cell is not periodic along all three axes. TRR stores only \
+                        fully periodic cells.",
+                    ),
                 ));
             }
             let factor = CANONICAL_LENGTH_UNIT
                 .conversion_factor_to(NANOMETER)
-                .map_err(|error| writer_unit(&self.source_label, UnitOf::Of(Datum::Cell), error))?;
+                .map_err(|error| writer_unit(&self.source_label, "cell", error))?;
             let vectors =
                 standard_orientation(cell.vectors().into_value(), FORMAT, &self.source_label)?;
             Some((vectors, factor))
@@ -305,9 +301,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
         let positions = frame.positions().values();
         let position_factor = CANONICAL_LENGTH_UNIT
             .conversion_factor_to(NANOMETER)
-            .map_err(|error| {
-                writer_unit(&self.source_label, UnitOf::AllOf(Datum::Position), error)
-            })?;
+            .map_err(|error| writer_unit(&self.source_label, "positions", error))?;
         let velocity_factor = frame
             .velocities()
             .map(|velocities| {
@@ -315,9 +309,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                     .values()
                     .unit()
                     .conversion_factor_to(NANOMETER_PER_PICOSECOND)
-                    .map_err(|error| {
-                        writer_unit(&self.source_label, UnitOf::AllOf(Datum::Velocity), error)
-                    })
+                    .map_err(|error| writer_unit(&self.source_label, "velocities", error))
             })
             .transpose()?;
         let force_factor = frame
@@ -327,9 +319,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                     .values()
                     .unit()
                     .conversion_factor_to(KILOJOULE_PER_MOLE_PER_NANOMETER)
-                    .map_err(|error| {
-                        writer_unit(&self.source_label, UnitOf::AllOf(Datum::Force), error)
-                    })
+                    .map_err(|error| writer_unit(&self.source_label, "forces", error))
             })
             .transpose()?;
 
@@ -340,7 +330,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 *factor,
                 self.options.precision,
                 &self.source_label,
-                Datum::Cell,
+                "cell",
             )?;
             decode_cell(
                 &self.raw,
@@ -355,7 +345,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                     TrajectoryIoOperation::WriteFrame,
                     Some(FORMAT),
                     &self.source_label,
-                    Reason::DoesNotFitSelected(Part::Cell),
+                    Reason::new("The cell does not fit the selected precision."),
                 )
                 .with_source(validation_cause(error))
             })?;
@@ -377,7 +367,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 factor,
                 self.options.precision,
                 &self.source_label,
-                Datum::Velocity,
+                "velocity",
             )?;
         }
         if let (Some(forces), Some(factor)) =
@@ -389,7 +379,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 factor,
                 self.options.precision,
                 &self.source_label,
-                Datum::Force,
+                "force",
             )?;
         }
 
@@ -403,7 +393,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 writer_limit(
                     FORMAT,
                     &self.source_label,
-                    Reason::Exceeds32Bit(Part::Block, Field32::BlockSize),
+                    Reason::new("A block exceeds the 32-bit block size."),
                 )
             })?;
         }
@@ -446,7 +436,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 factor,
                 self.options.precision,
                 &self.source_label,
-                Datum::Cell,
+                "cell",
             )?;
             write_bytes(&mut self.writer, &self.raw, &self.source_label)?;
         }
@@ -468,7 +458,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 factor,
                 self.options.precision,
                 &self.source_label,
-                Datum::Velocity,
+                "velocity",
             )?;
             write_bytes(&mut self.writer, &self.raw, &self.source_label)?;
         }
@@ -481,7 +471,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 factor,
                 self.options.precision,
                 &self.source_label,
-                Datum::Force,
+                "force",
             )?;
             write_bytes(&mut self.writer, &self.raw, &self.source_label)?;
         }
@@ -490,7 +480,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
             writer_limit(
                 FORMAT,
                 &self.source_label,
-                Reason::AddressRange(Part::FrameCount),
+                Reason::new("The frame count exceeds this platform's address range."),
             )
         })?;
         record(&mut self.report, omitted);
@@ -531,12 +521,14 @@ pub(crate) fn check_append_frames(
     source_label: &str,
 ) -> Result<(), TrajectoryIoError> {
     let reason = if mixed {
-        Reason::AppendMixedTrrWidths
+        Reason::new("The file's TRR frames mix scalar widths. One writer cannot continue them.")
     } else if first.precision != options.precision {
-        Reason::AppendTrrPrecision {
-            file: first.precision.name(),
-            options: options.precision.name(),
-        }
+        Reason::owned(format!(
+            "The file's TRR frames are in {}, the write options in {}. Append \
+            with the options the file was written with.",
+            first.precision.name(),
+            options.precision.name()
+        ))
     } else {
         return Ok(());
     };
@@ -562,8 +554,8 @@ pub(super) fn encode_points_to_raw(
         factor,
         precision,
         source_label,
-        Datum::Position,
-        Reason::AddressRange(Part::Positions),
+        "position",
+        Reason::new("The positions exceed this platform's address range."),
     )
 }
 
@@ -573,7 +565,7 @@ pub(super) fn encode_vectors_to_raw(
     factor: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
-    field: Datum,
+    field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
     encode_triplets_to_raw(
         raw,
@@ -582,7 +574,7 @@ pub(super) fn encode_vectors_to_raw(
         precision,
         source_label,
         field,
-        Reason::AddressRange(Part::Vectors),
+        Reason::new("The vectors exceed this platform's address range."),
     )
 }
 
@@ -592,7 +584,7 @@ pub(super) fn encode_triplets_to_raw(
     factor: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
-    field: Datum,
+    field: &'static str,
     overflow: Reason,
 ) -> Result<(), TrajectoryIoError> {
     raw.clear();
@@ -605,7 +597,7 @@ pub(super) fn encode_triplets_to_raw(
             writer_limit(
                 FORMAT,
                 source_label,
-                Reason::Allocation(Part::WriterBuffers),
+                Reason::new("Cannot allocate the writer's buffers."),
             )
         })?;
     for triplet in values {
@@ -621,7 +613,7 @@ pub(super) fn push_scalar(
     value: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
-    field: Datum,
+    field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
     validate_representable(value, precision, source_label, field)?;
     match precision {
@@ -635,7 +627,7 @@ pub(super) fn validate_representable(
     value: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
-    field: Datum,
+    field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
     if !value.is_finite()
         || (precision == TrrScalarPrecision::Float32 && !(value as f32).is_finite())
@@ -645,7 +637,9 @@ pub(super) fn validate_representable(
             TrajectoryIoOperation::WriteFrame,
             Some(FORMAT),
             source_label,
-            Reason::DoesNotFitSelected(Part::ValueOf(field)),
+            Reason::owned(format!(
+                "A {field} value does not fit the selected precision."
+            )),
         ));
     }
     Ok(())
@@ -709,7 +703,9 @@ pub(super) fn writer_lambda(
                     TrajectoryIoOperation::WriteFrame,
                     Some(FORMAT),
                     source_label,
-                    Reason::LambdaPolicyKey,
+                    Reason::new(
+                        "The lambda policy names a property other than gromacs.trr.lambda.",
+                    ),
                 ));
             }
             match owner.get(&trr_lambda_key()) {
@@ -723,7 +719,7 @@ pub(super) fn writer_lambda(
                     TrajectoryIoOperation::WriteFrame,
                     Some(FORMAT),
                     source_label,
-                    Reason::LambdaPropertyValue,
+                    Reason::new("The lambda property is not one finite, dimensionless number."),
                 )),
             }
         }
@@ -760,7 +756,7 @@ pub(super) fn write_xdr_string<W: Write>(
             writer_limit(
                 FORMAT,
                 source_label,
-                Reason::Exceeds32Bit(Part::VersionString, Field32::LengthField),
+                Reason::new("The version string exceeds the 32-bit length field."),
             )
         })?,
         source_label,

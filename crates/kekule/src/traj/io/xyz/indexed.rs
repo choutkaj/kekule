@@ -1,5 +1,5 @@
 use super::*;
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 
 /// Fully scanned XYZ reader with verified frame offsets.
 pub struct IndexedXyzReader<R> {
@@ -63,7 +63,7 @@ impl<R: BufRead + Seek> IndexedXyzReader<R> {
                 TrajectoryIoOperation::Index,
                 Some(FORMAT),
                 &inner.codec.source.label,
-                Reason::FileHoldsNoFrame,
+                Reason::new("The file holds no frame."),
             ));
         }
         Ok(Self { inner })
@@ -89,7 +89,11 @@ impl<R: BufRead + Seek> IndexedXyzReader<R> {
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 &source.label,
-                Reason::IndexedExtraColumns(facts.extra_column_frames),
+                Reason::owned(format!(
+                    "The frame index covers {} frames with columns after \
+                    their coordinates. The read options reject them.",
+                    facts.extra_column_frames
+                )),
             ));
         }
         let stream_start = reader.stream_position().map_err(|error| {
@@ -197,7 +201,7 @@ impl<R: BufRead + Seek> IndexedCodec for XyzReader<R> {
             label,
             None,
         )
-        .exceeding(Part::FrameIndex, limit))
+        .exceeding("The frame index exceeds", limit))
     }
 
     fn index_next(
@@ -220,7 +224,7 @@ impl<R: BufRead + Seek> IndexedCodec for XyzReader<R> {
                 TrajectoryIoOperation::Index,
                 &self.source.label,
                 self.frame_cursor,
-                Reason::AddressRange(Part::FrameNumber),
+                Reason::new("The frame number exceeds this platform's address range."),
             )
         })?;
         Ok(Some(FrameStamp::default()))

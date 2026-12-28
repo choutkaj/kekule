@@ -775,8 +775,9 @@ file written in a structure file's row order addresses the same atoms through
 that file's topology.
 
 A trajectory failure is one `TrajectoryIoError`: its kind classifies it, its
-accessors give typed payloads, and its message is written from a typed reason,
-never stored text. An opened reader's report notes the conventions it applied
+accessors give the facts a caller can act on (operation, format, frame, byte
+offset, counts, limit, field), and a sentence of text states the rest of what
+went wrong. An opened reader's report notes the conventions it applied
 as typed `TrajectoryOpenNote`s.
 
 An indexed reader never returns a frame it has not verified. A file that only
@@ -1503,8 +1504,12 @@ Every operation has exactly one home.
   means. A lookup that cannot fail does not return `Result`.
 
 **Errors.**
-- Each functional area has one error type with typed payloads, never
-  `&'static str` reasons or stringified causes.
+- Each functional area has one error type. Its variants or kind classify
+  what a caller can act on, and payloads type the facts a caller reads, such
+  as indexes, counts, and limits. What only explains a malformed input to a
+  person, such as which field of a corrupt record is wrong, is the text of
+  its message: no type names a fact that no caller matches on. A cause is
+  never stringified; it stays the typed source.
 - `source()` returns the underlying cause, and `Display` does not repeat it.
   A wrapper keeps its cause as a typed value, never as text. A variant that
   adds nothing to its cause is transparent: it displays the cause and returns
@@ -1516,12 +1521,9 @@ Every operation has exactly one home.
   `Countable` names what is counted. An area error holds the payload in a
   tuple variant and displays it unchanged. Writers name what they cannot
   write with the shared `GeometryField`, `AtomField`, and `CellReason`.
-- An error is at most 120 bytes, so a `Result` that carries it stays under
-  the 128-byte `clippy::result_large_err` threshold, in Kekule and in
-  callers. An error keeps at most one large payload inline and boxes the
-  others; a variant whose fields would pass the limit boxes its payload;
-  recursive payloads are boxed. Nothing else is boxed. `clippy.toml`
-  sets `large-error-threshold` so clippy enforces the bound.
+- An error is at most 120 bytes, the `large-error-threshold` that
+  `clippy.toml` sets; a variant whose payload would pass it boxes the
+  payload.
 - "Issue" names only a non-fatal entry of a report. The entries of a failure
   that lists several problems are violations or failures, and a writer's
   fatal problems are its `*WriteErrorKind`.
@@ -1552,23 +1554,15 @@ Every operation has exactly one home.
   `DraftError<D, E>`, which returns the draft with the error. It is the only
   generic error wrapper.
 
-**Error messages.** Applications show `Display` texts to their users.
-- A message is one or two short plain sentences, each with a capital letter
-  and a full stop. The fact comes first: what failed and why, then the one
-  action if there is an obvious one. `Atom 7 has no coordinates. Add them
-  before measuring.`
-- It names its objects: atoms, bonds, residues, records, lines, files, and
-  numbers with their units. Text taken from the input is in double quotes.
-- It states facts, not mechanisms. No relative clause explains how Kekule
-  works, no rule follows the fact, nothing hedges, and no Rust API is named.
-  The variant's documentation explains the cause and names the API that
-  avoids it.
-- A wrapper's sentence says what failed at its level, `Cannot build the
-  solvated structure.`, so that its cause reads as the next sentence.
-- A `FormatError`'s first sentence names the stage, the format, and the
-  place, `Cannot parse the PDB input at line 12.`, and its message follows.
-- Identifiers display as lowercase noun phrases, such as `atom 3`, for use
-  inside sentences.
+**Error messages.** Applications show `Display` texts to their users. A
+message is one or two short plain sentences. It states the fact first, then
+the one action if there is an obvious one: `Atom 7 has no coordinates. Add
+them before measuring.` It names its objects with their numbers and units,
+quotes text taken from the input, and names no Rust API. A wrapper's sentence
+says what failed at its level, `Cannot build the solvated structure.`, so that
+its cause reads as the next sentence, and a `FormatError`'s first sentence
+names the stage, the format, and the place: `Cannot parse the PDB input at
+line 12.` Identifiers display as lowercase noun phrases, such as `atom 3`.
 
 **Panics.** Public functions do not panic on any input their types allow.
 Internal invariants may use `expect`, and the message names the invariant;

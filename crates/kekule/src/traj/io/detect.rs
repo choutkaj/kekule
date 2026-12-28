@@ -1,5 +1,5 @@
 use crate::diagnostics::{LimitExceeded, Resource};
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -155,7 +155,7 @@ pub(crate) fn select_format<R: Read + Seek>(
             TrajectoryIoOperation::Detect,
             None,
             source_label,
-            Reason::DetectionLimitZero,
+            Reason::new("The detection limit is 0 bytes. Detection reads at least 1 byte."),
         ));
     }
     if max > limits.max_scratch_bytes() {
@@ -167,7 +167,7 @@ pub(crate) fn select_format<R: Read + Seek>(
             None,
         )
         .exceeding(
-            Part::DetectionLimit,
+            "The detection limit exceeds",
             LimitExceeded::new(Resource::BufferBytes, limits.max_scratch_bytes(), max),
         ));
     }
@@ -178,7 +178,7 @@ pub(crate) fn select_format<R: Read + Seek>(
             TrajectoryIoOperation::Detect,
             None,
             source_label,
-            Reason::Allocation(Part::DetectionBuffer),
+            Reason::new("Cannot allocate the detection buffer."),
         )
     })?;
     let read_result = Read::by_ref(reader)
@@ -197,7 +197,7 @@ pub(crate) fn select_format<R: Read + Seek>(
             TrajectoryIoOperation::Detect,
             None,
             source_label,
-            Reason::CompressedFile,
+            Reason::new("The file is compressed. Decompress it first."),
         ));
     }
 
@@ -222,7 +222,9 @@ pub(crate) fn select_format<R: Read + Seek>(
                 TrajectoryIoOperation::Detect,
                 Some(signature),
                 source_label,
-                Reason::ContentExtensionMismatch(signature, extension),
+                Reason::owned(format!(
+                    "The content is {signature} but the extension names {extension}."
+                )),
             )),
             (Some(signature), None) => Ok(DetectionResult {
                 format: signature,
@@ -236,14 +238,14 @@ pub(crate) fn select_format<R: Read + Seek>(
                 TrajectoryIoOperation::Detect,
                 Some(extension),
                 source_label,
-                Reason::NoSignatureYet,
+                Reason::new("The file does not yet hold its format's signature."),
             )),
             (None, Some(extension)) => Err(codec_context(
                 TrajectoryIoErrorKind::UnknownFormat,
                 TrajectoryIoOperation::Detect,
                 Some(extension),
                 source_label,
-                Reason::NotExtensionFormat,
+                Reason::new("The content does not match the format its extension names."),
             )),
             (None, None) => Err(codec_context(
                 TrajectoryIoErrorKind::UnknownFormat,

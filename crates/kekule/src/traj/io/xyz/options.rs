@@ -20,7 +20,7 @@ pub(super) fn validate_length_unit(
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 source_label,
-                Reason::XyzLengthUnitNotLength,
+                Reason::new("The XYZ length unit is not a length."),
             )
             .with_source(error)
         })

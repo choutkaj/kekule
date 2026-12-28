@@ -1,5 +1,5 @@
 use super::*;
-use crate::traj::trajectory::reason::{DcdField, DcdRecord, Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 
 /// Sequential DCD reader over one seekable stream.
 pub struct DcdReader<R> {
@@ -85,7 +85,7 @@ impl<R: Read + Seek> DcdReader<R> {
             TrajectoryIoOperation::ReadHeader,
             source_label,
             None,
-            Reason::Missing(Part::RecordMarker),
+            Reason::new("The DCD record marker is missing."),
         )?;
         let endian = if u32::from_le_bytes(marker) == HEADER_BYTES as u32 {
             DcdEndian::Little
@@ -97,7 +97,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 source_label,
-                Reason::FirstMarkerNot84,
+                Reason::new("The first record marker is not 84 in either byte order."),
             ));
         };
         reader
@@ -123,7 +123,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 source_label,
-                Reason::NotCordHeader,
+                Reason::new("The header is not an 84-byte CORD record."),
             ));
         }
         let controls = parse_controls(&record[4..], endian, source_label)?;
@@ -133,13 +133,13 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 source_label,
-                Reason::FourDimensional,
+                Reason::new("Four-dimensional and charge coordinate records are not supported."),
             ));
         }
-        let declared_frames = nonnegative_u64(controls[0], DcdField::Nset, source_label)? as usize;
-        let start_step = nonnegative_u64(controls[1], DcdField::Istart, source_label)?;
-        let step_interval = positive_u64(controls[2], DcdField::Nsavc, source_label)?;
-        let fixed_count = nonnegative_usize(controls[8], DcdField::Namnf, source_label)?;
+        let declared_frames = nonnegative_u64(controls[0], "NSET", source_label)? as usize;
+        let start_step = nonnegative_u64(controls[1], "ISTART", source_label)?;
+        let step_interval = positive_u64(controls[2], "NSAVC", source_label)?;
+        let fixed_count = nonnegative_usize(controls[8], "NAMNF", source_label)?;
         let delta = endian.f32(record[40..44].try_into().expect("header slice"));
         if !delta.is_finite() || delta < 0.0 {
             return Err(codec_context(
@@ -147,7 +147,9 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 source_label,
-                Reason::InvalidDelta(delta),
+                Reason::owned(format!(
+                    "The time step DELTA is {delta}. It is not a finite, nonnegative number."
+                )),
             ));
         }
         let has_cell = controls[10] != 0;
@@ -158,7 +160,10 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 source_label,
-                Reason::UnsupportedDcdLayout,
+                Reason::new(
+                    "The header is not in the CHARMM, NAMD or OpenMM layout. Other DCD \
+                    layouts are not supported.",
+                ),
             ));
         }
 
@@ -191,16 +196,15 @@ impl<R: Read + Seek> DcdReader<R> {
             return Err(header_error(
                 FORMAT,
                 source_label,
-                Reason::RecordSize {
-                    record: DcdRecord::AtomCount,
-                    bytes: record.len(),
-                    expected: 4,
-                },
+                Reason::owned(format!(
+                    "The atom-count record has {} bytes, not 4.",
+                    record.len()
+                )),
             ));
         }
         let file_atoms = nonnegative_usize(
             endian.i32(record[..4].try_into().expect("atom-count slice")),
-            DcdField::Natom,
+            "NATOM",
             source_label,
         )?;
         validate_atom_count(FORMAT, file_atoms, i32::MAX as usize, limits, source_label)?;
@@ -217,10 +221,9 @@ impl<R: Read + Seek> DcdReader<R> {
             return Err(header_error(
                 FORMAT,
                 source_label,
-                Reason::FixedAtomsExceed {
-                    fixed: fixed_count,
-                    atoms: atom_count,
-                },
+                Reason::owned(format!(
+                    "The header declares {fixed_count} fixed atoms but only {atom_count} atoms."
+                )),
             ));
         }
         let free_count = atom_count - fixed_count;
@@ -253,11 +256,10 @@ impl<R: Read + Seek> DcdReader<R> {
                 return Err(header_error(
                     FORMAT,
                     source_label,
-                    Reason::RecordSize {
-                        record: DcdRecord::FreeAtomIndex,
-                        bytes: record.len(),
-                        expected,
-                    },
+                    Reason::owned(format!(
+                        "The free-atom index record has {} bytes, not {expected}.",
+                        record.len()
+                    )),
                 ));
             }
             reserve_scratch(
@@ -283,24 +285,24 @@ impl<R: Read + Seek> DcdReader<R> {
                     return Err(header_error(
                         FORMAT,
                         source_label,
-                        Reason::FreeAtomIndexNotPositive(one_based),
+                        Reason::owned(format!("The free-atom index {one_based} is not positive.")),
                     ));
                 }
                 let index = usize::try_from(one_based - 1).map_err(|_| {
                     header_error(
                         FORMAT,
                         source_label,
-                        Reason::AddressRange(Part::FreeAtomIndex),
+                        Reason::new("A free-atom index exceeds this platform's address range."),
                     )
                 })?;
                 if index >= atom_count || seen[index] {
                     return Err(header_error(
                         FORMAT,
                         source_label,
-                        Reason::FreeAtomIndexInvalid {
-                            index: one_based,
-                            atoms: atom_count,
-                        },
+                        Reason::owned(format!(
+                            "The free-atom index {one_based} is outside the \
+                            {atom_count} atoms or repeated."
+                        )),
                     ));
                 }
                 seen[index] = true;
@@ -423,7 +425,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 None,
             )
             .exceeding(
-                Part::Trajectory,
+                "The trajectory exceeds",
                 LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames()),
             ));
         }
@@ -439,7 +441,10 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 Some(self.frame_cursor),
                 true,
-                Some((CELL_BYTES, Reason::UnitCellValues)),
+                Some((
+                    CELL_BYTES,
+                    Reason::new("The unit-cell record does not hold six double-precision values."),
+                )),
             )? {
                 return Ok(None);
             }
@@ -480,7 +485,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 None,
             )
             .exceeding(
-                Part::CoordinateRecord,
+                "A coordinate record exceeds",
                 exceeded_bytes(
                     self.source.limits.max_frame_bytes(),
                     coordinate_bytes as u64,
@@ -499,7 +504,10 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 Some(self.frame_cursor),
                 clean_frame_eof,
-                Some((coordinate_bytes, Reason::CoordinateRecordSize)),
+                Some((
+                    coordinate_bytes,
+                    Reason::new("A coordinate record has the wrong size."),
+                )),
             )? {
                 return Ok(None);
             }
@@ -512,7 +520,7 @@ impl<R: Read + Seek> DcdReader<R> {
                         TrajectoryIoOperation::ReadFrame,
                         &self.source.label,
                         self.frame_cursor,
-                        Reason::NotFinite(Part::Coordinate),
+                        Reason::new("A coordinate is not finite."),
                     ));
                 }
                 let atom_index =
@@ -542,7 +550,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source.label,
                 self.frame_cursor,
-                Reason::FrameEndsBeforeStart,
+                Reason::new("The frame ends before it starts."),
             )
         })?;
         if frame_bytes > self.source.limits.max_frame_bytes() {
@@ -554,7 +562,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 None,
             )
             .exceeding(
-                Part::Frame,
+                "The frame exceeds",
                 exceeded_bytes(self.source.limits.max_frame_bytes(), frame_bytes),
             ));
         }
@@ -573,7 +581,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source.label,
                 Some(self.frame_cursor),
-                Reason::AddressRange(Part::FrameNumber),
+                Reason::new("The frame number exceeds this platform's address range."),
             )
         })?;
         Ok(Some(DcdDecodedFrame { cell, step, time }))
@@ -598,7 +606,7 @@ impl<R: Read + Seek> DcdReader<R> {
                             TrajectoryIoOperation::ReadFrame,
                             &self.source.label,
                             frame,
-                            Reason::StepRange64,
+                            Reason::new("The frame's step exceeds the 64-bit step range."),
                         )
                     })?,
             )
@@ -609,7 +617,7 @@ impl<R: Read + Seek> DcdReader<R> {
                     TrajectoryIoOperation::ReadFrame,
                     &self.source.label,
                     frame,
-                    Reason::StepRange64,
+                    Reason::new("The frame's step exceeds the 64-bit step range."),
                 )
             })?;
         let time = if let DcdTimePolicy::HeaderDelta { unit } = self.options.time_policy {
@@ -624,7 +632,7 @@ impl<R: Read + Seek> DcdReader<R> {
                     TrajectoryIoOperation::ReadFrame,
                     &self.source.label,
                     frame,
-                    Reason::NotFinite(Part::FrameTime),
+                    Reason::new("The frame's time is not finite."),
                 ));
             }
             Some(time)
@@ -690,7 +698,7 @@ impl<R: Read + Seek> DcdReader<R> {
             header_error(
                 FORMAT,
                 &self.source.label,
-                Reason::Range64(Part::HeaderOffset),
+                Reason::new("The header's byte offset exceeds the 64-bit range."),
             )
         })?;
         self.seek_to(
@@ -705,15 +713,11 @@ impl<R: Read + Seek> DcdReader<R> {
             TrajectoryIoOperation::ReadHeader,
             &self.source.label,
             None,
-            Reason::Truncated(Part::Nset),
+            Reason::new("The DCD NSET is truncated."),
         );
         self.seek_to(SeekFrom::Start(position), TrajectoryIoOperation::ReadHeader)?;
         read?;
-        let declared = nonnegative_u64(
-            self.header.endian.i32(count),
-            DcdField::Nset,
-            &self.source.label,
-        )?;
+        let declared = nonnegative_u64(self.header.endian.i32(count), "NSET", &self.source.label)?;
         Ok(declared as usize)
     }
 }
@@ -761,11 +765,10 @@ pub(super) fn parse_controls(
         return Err(header_error(
             FORMAT,
             source_label,
-            Reason::RecordSize {
-                record: DcdRecord::Control,
-                bytes: bytes.len(),
-                expected: 80,
-            },
+            Reason::owned(format!(
+                "The control block has {} bytes, not 80.",
+                bytes.len()
+            )),
         ));
     }
     let mut controls = [0_i32; 20];
@@ -784,29 +787,35 @@ pub(super) fn validate_title_record(
         return Err(header_error(
             FORMAT,
             source_label,
-            Reason::TitleRecordShort(record.len()),
+            Reason::owned(format!(
+                "The title record has {} bytes, fewer than 4.",
+                record.len()
+            )),
         ));
     }
     let count = nonnegative_usize(
         endian.i32(record[..4].try_into().expect("title count")),
-        DcdField::Ntitle,
+        "NTITLE",
         source_label,
     )?;
     let expected = count
         .checked_mul(80)
         .and_then(|bytes| bytes.checked_add(4))
         .ok_or_else(|| {
-            header_error(FORMAT, source_label, Reason::AddressRange(Part::TitleCount))
+            header_error(
+                FORMAT,
+                source_label,
+                Reason::new("The title count NTITLE exceeds this platform's address range."),
+            )
         })?;
     if record.len() != expected {
         return Err(header_error(
             FORMAT,
             source_label,
-            Reason::TitleRecordSize {
-                bytes: record.len(),
-                titles: count,
-                expected,
-            },
+            Reason::owned(format!(
+                "The title record has {} bytes. Its {count} titles need {expected}.",
+                record.len()
+            )),
         ));
     }
     Ok(())
@@ -829,7 +838,7 @@ pub(super) fn decode_cell(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame,
-            Reason::CellNotFinite,
+            Reason::new("The cell holds a value that is not finite."),
         ));
     }
     let [a, gamma_raw, b, beta_raw, alpha_raw, c] = values;
@@ -840,7 +849,9 @@ pub(super) fn decode_cell(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame,
-            Reason::CellLengths { a, b, c },
+            Reason::owned(format!(
+                "The cell lengths {a} Å, {b} Å and {c} Å are not all positive."
+            )),
         ));
     }
     let cosine_variant = [alpha_raw, beta_raw, gamma_raw]
@@ -868,7 +879,7 @@ pub(super) fn decode_cell(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame,
-            Reason::DegenerateCellAngles,
+            Reason::new("The cell angles are degenerate."),
         ));
     }
     let ax = Vector3::new(a, 0.0, 0.0);
@@ -883,7 +894,7 @@ pub(super) fn decode_cell(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame,
-            Reason::DegenerateCellVectors,
+            Reason::new("The cell vectors are degenerate."),
         ));
     }
     PeriodicCell::new(
@@ -897,7 +908,7 @@ pub(super) fn decode_cell(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame,
-            Reason::InvalidDcdCell,
+            Reason::new("The DCD cell is invalid."),
         )
         .with_source(error)
     })
@@ -926,7 +937,7 @@ pub(super) fn read_record<R: Read>(
                 operation,
                 source_label,
                 frame,
-                Reason::Missing(Part::RecordMarker),
+                Reason::new("The DCD record marker is missing."),
             ))
         }
         Ok(_) => {}
@@ -939,7 +950,7 @@ pub(super) fn read_record<R: Read>(
         operation,
         source_label,
         frame,
-        Reason::Incomplete(Part::RecordMarker),
+        Reason::new("The DCD record marker is incomplete."),
     )?;
     let size = usize::try_from(endian.u32(marker)).map_err(|_| {
         limit_error(
@@ -947,7 +958,7 @@ pub(super) fn read_record<R: Read>(
             operation,
             source_label,
             frame,
-            Reason::AddressRange(Part::RecordLength),
+            Reason::new("A record length exceeds this platform's address range."),
         )
     })?;
     // A record whose size the layout fixes is checked before its payload is
@@ -967,7 +978,7 @@ pub(super) fn read_record<R: Read>(
     if size as u64 > limits.max_record_bytes() {
         return Err(
             limit_error(FORMAT, operation, source_label, frame, None).exceeding(
-                Part::Record,
+                "A record exceeds",
                 exceeded_bytes(limits.max_record_bytes(), size as u64),
             ),
         );
@@ -975,7 +986,7 @@ pub(super) fn read_record<R: Read>(
     if size > limits.max_scratch_bytes() {
         return Err(
             limit_error(FORMAT, operation, source_label, frame, None).exceeding(
-                Part::Record,
+                "A record exceeds",
                 LimitExceeded::new(Resource::BufferBytes, limits.max_scratch_bytes(), size),
             ),
         );
@@ -995,7 +1006,7 @@ pub(super) fn read_record<R: Read>(
         operation,
         source_label,
         frame,
-        Reason::Truncated(Part::RecordPayload),
+        Reason::new("The DCD record payload is truncated."),
     )?;
     let mut trailing = [0_u8; 4];
     read_exact(
@@ -1005,7 +1016,7 @@ pub(super) fn read_record<R: Read>(
         operation,
         source_label,
         frame,
-        Reason::Missing(Part::TrailingRecordMarker),
+        Reason::new("The DCD trailing record marker is missing."),
     )?;
     if endian.u32(trailing) != size as u32 {
         let mut context = TrajectoryIoError::codec(

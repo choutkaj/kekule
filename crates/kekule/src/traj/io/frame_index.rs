@@ -9,7 +9,7 @@
 //! and checks that it ends exactly where the index places the next frame, or
 //! the indexed bytes' end.
 
-use crate::traj::trajectory::reason::{Encoding, Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use std::fmt;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
@@ -360,7 +360,7 @@ impl TrajectoryFileFingerprint {
     /// Returns [`TrajectoryIoErrorKind::InvalidIndex`] for a truncated,
     /// corrupt, or malformed encoding or an unsupported version.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, TrajectoryIoError> {
-        const WHAT: Encoding = Encoding::FileFingerprint;
+        const WHAT: &str = "file fingerprint";
         checked_body(
             bytes,
             FINGERPRINT_MAGIC,
@@ -369,13 +369,13 @@ impl TrajectoryFileFingerprint {
             WHAT,
         )?;
         if bytes.len() != FINGERPRINT_BYTES {
-            return Err(invalid_index(Reason::TrailingBytes(
-                Encoding::FileFingerprint,
+            return Err(invalid_index(Reason::new(
+                "The file fingerprint has trailing bytes.",
             )));
         }
         if bytes[12..14] != [0, 0] {
-            return Err(invalid_index(Reason::ReservedByte(
-                Encoding::FileFingerprint,
+            return Err(invalid_index(Reason::new(
+                "A reserved byte of the file fingerprint is not zero.",
             )));
         }
         Self::read_fields(&bytes[FINGERPRINT_FIELDS], WHAT)
@@ -392,15 +392,21 @@ impl TrajectoryFileFingerprint {
 
     /// Reads the fields written by [`Self::write_fields`] into an encoded
     /// `what`.
-    fn read_fields(fields: &[u8], what: Encoding) -> Result<Self, TrajectoryIoError> {
+    fn read_fields(fields: &[u8], what: &'static str) -> Result<Self, TrajectoryIoError> {
         let modified = i128::from_le_bytes(array(&fields[10..26]));
         let modified = match fields[0] {
             1 => Some(modified),
             0 if modified == 0 => None,
-            _ => return Err(invalid_index(Reason::MalformedModificationTime(what))),
+            _ => {
+                return Err(invalid_index(Reason::owned(format!(
+                    "The {what} modification time is malformed."
+                ))))
+            }
         };
         if fields[1] != 0 {
-            return Err(invalid_index(Reason::ReservedByte(what)));
+            return Err(invalid_index(Reason::owned(format!(
+                "A reserved byte of the {what} is not zero."
+            ))));
         }
         Ok(Self {
             byte_count: u64::from_le_bytes(array(&fields[2..10])),
@@ -426,7 +432,9 @@ impl FromStr for TrajectoryFileFingerprint {
     /// [`Display`](fmt::Display).
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         if text.len() != 2 * FINGERPRINT_BYTES {
-            return Err(invalid_index(Reason::FingerprintTextLength));
+            return Err(invalid_index(Reason::new(
+                "The file fingerprint text is not 112 hexadecimal digits.",
+            )));
         }
         let digit = |byte: u8| match byte {
             b'0'..=b'9' => Some(byte - b'0'),
@@ -440,7 +448,11 @@ impl FromStr for TrajectoryFileFingerprint {
             .iter()
             .map(|&[high, low]| Some((digit(high)? << 4) | digit(low)?))
             .collect::<Option<Vec<u8>>>()
-            .ok_or_else(|| invalid_index(Reason::FingerprintTextCase))?;
+            .ok_or_else(|| {
+                invalid_index(Reason::new(
+                    "The file fingerprint text is not lowercase hexadecimal.",
+                ))
+            })?;
         Self::from_bytes(&bytes)
     }
 }
@@ -663,7 +675,9 @@ impl FrameOffsets {
             )
             .with_source_label(source_label)
             .with_frame(frame)
-            .with_reason(Reason::StampLayout(format)));
+            .with_reason(Reason::owned(format!(
+                "The {format} frame records time and step differently from frame 0."
+            ))));
         }
         reserve_index_for_push(&mut self.starts, limits, format, source_label, frame)?;
         let capacity = self.starts.capacity();
@@ -706,10 +720,13 @@ impl FrameOffsets {
             _ => false,
         };
         if !same_time || indexed.step != stamp.step {
-            return Err(
-                index_mismatch(operation, format, source_label, Reason::StampMismatch)
-                    .with_frame(index),
-            );
+            return Err(index_mismatch(
+                operation,
+                format,
+                source_label,
+                Reason::new("The frame's time or step differs from the index's."),
+            )
+            .with_frame(index));
         }
         Ok(())
     }
@@ -763,10 +780,10 @@ impl FrameOffsets {
             .with_frame(index)
             .with_byte_offset(actual_end)
             .with_written_counts(expected_end, actual_end)
-            .with_reason(Reason::FrameEndMismatch {
-                actual: actual_end,
-                expected: expected_end,
-            }));
+            .with_reason(Reason::owned(format!(
+                "The frame ends at byte {actual_end}, but the \
+                index places the next frame at byte {expected_end}."
+            ))));
         }
         Ok(())
     }
@@ -789,7 +806,7 @@ impl FrameOffsets {
                 TrajectoryIoOperation::Open,
                 format,
                 source_label,
-                Reason::IndexStartMismatch,
+                Reason::new("The index does not start at the file's first frame."),
             ));
         }
         Ok(())
@@ -817,7 +834,9 @@ fn reserve_stamps<T>(
             )
             .with_source_label(source_label)
             .with_frame(frame)
-            .with_reason(Reason::Allocation(Part::FrameIndexTimes))
+            .with_reason(Reason::new(
+                "Cannot allocate the frame index's times or steps.",
+            ))
         })
 }
 
@@ -1128,11 +1147,9 @@ impl TrajectoryFrameIndex {
                 TrajectoryIoOperation::Open,
                 self.format,
                 &label,
-                Reason::FileShorterThanIndex {
-                    length,
-                    frames,
-                    end,
-                },
+                Reason::owned(format!(
+                    "The file is {length} bytes, and its first {frames} frames end at byte {end}."
+                )),
             ));
         }
         TrajectoryFileFingerprint::of_file_prefix(&mut file, end, &label)
@@ -1203,27 +1220,31 @@ impl TrajectoryFrameIndex {
             INDEX_MAGIC,
             INDEX_VERSION,
             HEADER_BYTES + CHECKSUM_BYTES,
-            Encoding::FrameIndex,
+            "frame index",
         )?;
         let format = match bytes[12] {
             1 => TrajectoryFormat::Xyz,
             2 => TrajectoryFormat::Dcd,
             3 => TrajectoryFormat::Trr,
             4 => TrajectoryFormat::Xtc,
-            code => return Err(invalid_index(Reason::UnknownFormatCode(code))),
+            code => {
+                return Err(invalid_index(Reason::owned(format!(
+                    "The frame index names the unknown format {code}."
+                ))))
+            }
         };
         let flags = bytes[13];
         if flags & !(FLAG_MIXED_PRECISION | FLAG_STEPS | FLAG_TIMES) != 0
             || (flags & FLAG_MIXED_PRECISION != 0 && format != TrajectoryFormat::Trr)
         {
-            return Err(invalid_index(Reason::InvalidFlags { flags, format }));
+            return Err(invalid_index(Reason::owned(format!(
+                "The frame index flags {flags:#04x} are invalid for {format}."
+            ))));
         }
         let has_steps = flags & FLAG_STEPS != 0;
         let has_times = flags & FLAG_TIMES != 0;
-        let fingerprint = TrajectoryFileFingerprint::read_fields(
-            &bytes[FINGERPRINT_FIELDS],
-            Encoding::FrameIndex,
-        )?;
+        let fingerprint =
+            TrajectoryFileFingerprint::read_fields(&bytes[FINGERPRINT_FIELDS], "frame index")?;
         let declared = u64::from_le_bytes(array(&bytes[48..56]));
         let capacity = index_hard_capacity(limits);
         let frame_count = usize::try_from(declared)
@@ -1236,7 +1257,7 @@ impl TrajectoryFrameIndex {
                     Some(format),
                 )
                 .exceeding(
-                    Part::Index,
+                    "The index exceeds",
                     LimitExceeded::new(
                         Resource::Frames,
                         capacity,
@@ -1255,7 +1276,12 @@ impl TrajectoryFrameIndex {
             {
                 (skipped, extra_columns)
             }
-            _ => return Err(invalid_index(Reason::IndexFrameCounts(format))),
+            _ => {
+                return Err(invalid_index(Reason::owned(format!(
+                    "The frame index counts frames \
+                without positions or with extra columns that {format} frames cannot hold."
+                ))))
+            }
         };
         let recorded = match format {
             _ if frame_count == 0 => (false, false),
@@ -1264,11 +1290,10 @@ impl TrajectoryFrameIndex {
             TrajectoryFormat::Trr | TrajectoryFormat::Xtc => (true, true),
         };
         if (has_steps, has_times) != recorded {
-            return Err(invalid_index(Reason::FlagsDisagree {
-                flags,
-                frames: frame_count,
-                format,
-            }));
+            return Err(invalid_index(Reason::owned(format!(
+                "The frame index flags {flags:#04x} \
+                disagree with the steps and times its {frame_count} {format} frames record."
+            ))));
         }
         let table_count = 1 + usize::from(has_steps) + usize::from(has_times);
         let tables = &body[HEADER_BYTES..];
@@ -1277,7 +1302,9 @@ impl TrajectoryFrameIndex {
             .checked_mul(table_count)
             .is_none_or(|length| length != tables.len())
         {
-            return Err(invalid_index(Reason::IndexLength));
+            return Err(invalid_index(Reason::new(
+                "The frame index's length does not match its frame count.",
+            )));
         }
         let (offset_bytes, stamp_bytes) = tables.split_at(table_bytes);
         let (step_bytes, time_bytes) =
@@ -1288,7 +1315,10 @@ impl TrajectoryFrameIndex {
             if starts.last().is_some_and(|&previous| start <= previous)
                 || start >= fingerprint.byte_count
             {
-                return Err(invalid_index(Reason::OffsetOutOfOrder(starts.len())));
+                return Err(invalid_index(Reason::owned(format!(
+                    "The frame index offset {} is out of order or outside the file.",
+                    starts.len()
+                ))));
             }
             starts.push(start);
         }
@@ -1310,7 +1340,10 @@ impl TrajectoryFrameIndex {
             for chunk in time_bytes.as_chunks::<8>().0 {
                 let time = f64::from_le_bytes(*chunk);
                 if !time.is_finite() {
-                    return Err(invalid_index(Reason::IndexTimeNotFinite(times.len())));
+                    return Err(invalid_index(Reason::owned(format!(
+                        "The frame index time {} is not finite.",
+                        times.len()
+                    ))));
                 }
                 times.push(time);
             }
@@ -1349,7 +1382,7 @@ fn reserve_decoded<T>(
             TrajectoryIoOperation::Index,
             Some(format),
         )
-        .with_reason(Reason::Allocation(Part::FrameIndex))
+        .with_reason(Reason::new("Cannot allocate the frame index."))
     })?;
     Ok(table)
 }
@@ -1378,28 +1411,37 @@ fn push_checksum(bytes: &mut Vec<u8>) {
 
 /// Checks the length, magic, version, and checksum of an encoded `what` of
 /// at least `min_len` bytes and returns the bytes before its checksum.
-fn checked_body(
-    bytes: &[u8],
+fn checked_body<'a>(
+    bytes: &'a [u8],
     magic: [u8; 8],
     expected_version: u32,
     min_len: usize,
-    what: Encoding,
-) -> Result<&[u8], TrajectoryIoError> {
+    what: &'static str,
+) -> Result<&'a [u8], TrajectoryIoError> {
     if bytes.len() < min_len {
-        return Err(invalid_index(Reason::EncodingTruncated(what)));
+        return Err(invalid_index(Reason::owned(format!(
+            "The {what} is truncated."
+        ))));
     }
     if bytes[..8] != magic {
-        return Err(invalid_index(Reason::NoMagic(what)));
+        return Err(invalid_index(Reason::owned(format!(
+            "The {what} has no {} magic.",
+            String::from_utf8_lossy(&magic)
+        ))));
     }
     let version = u32::from_le_bytes(array(&bytes[8..12]));
     if version != expected_version {
-        return Err(invalid_index(Reason::UnsupportedVersion(what, version)));
+        return Err(invalid_index(Reason::owned(format!(
+            "The {what} version {version} is not supported."
+        ))));
     }
     let (body, checksum) = bytes.split_at(bytes.len() - CHECKSUM_BYTES);
     let mut expected = Fnv1a::new();
     expected.write(body);
     if expected.finish() != u64::from_le_bytes(array(checksum)) {
-        return Err(invalid_index(Reason::ChecksumMismatch(what)));
+        return Err(invalid_index(Reason::owned(format!(
+            "The {what} checksum does not match."
+        ))));
     }
     Ok(body)
 }
