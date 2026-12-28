@@ -1614,7 +1614,8 @@ every later version reads. These may change in a minor release:
 - the heuristics of `build`, whose placements and choices may improve.
 
 Every change is a CHANGELOG entry, marked **Breaking:** when it breaks
-callers. The crate documentation lists the second tier beside its module
+callers. Before 1.0, the crate documentation says only that any minor
+release may break the API; at 1.0 it lists the second tier beside its module
 table.
 
 ### Maintenance

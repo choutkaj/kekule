@@ -940,11 +940,13 @@ the main branch migrates by the table under "From the SampleSet API".
   `SelectEvaluateOptions::default().smarts()` and
   `NativeReadOptions::default()` report the same values, and their
   documentation states them.
-- The crate documentation and `SPEC.md` state what 1.0 promises: every
-  module is stable except the analyses, `structure::placement`, the entries
-  of `build::fragments` and the builder's heuristics, which may change in a
-  minor release. The `lib.rs` module table lists `bond_orders`, `crystal`,
-  `structure::validation` and `topology::polymer`.
+- `SPEC.md` states what 1.0 promises: every module is stable except the
+  analyses, `structure::placement`, the entries of `build::fragments` and the
+  builder's heuristics, which may change in a minor release. Until then the
+  crate documentation says only that any minor release may break the API.
+  The `lib.rs` module table lists `bond_orders`, `crystal`,
+  `structure::validation`, `topology::polymer` and `units::constants`, and
+  names submodules by their short names in parentheses after their parent.
 - Public module files hold only docs, `mod` declarations and re-exports, as
   `SPEC.md` requires; `units`, `properties`, `topology`, `descriptors` and
   the DCD, TRR, XTC and XYZ trajectory codecs moved their implementation into
