@@ -1,32 +1,18 @@
-use crate::diagnostics::{LimitExceeded, Resource};
-use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::algorithms::canonicalize_represented_chemistry;
 use crate::molecule::{
-    Atom, AtomId, BondId, BondOrder, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError,
-    SlotLiveness, StereoElementId, StereoViolation,
+    AtomId, BondId, MoleculeEditor, MoleculeError, StereoElementId, StereoViolation,
 };
 
 use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 
-const MAX_AROMATIC_LOCALIZATION_MATCHING_STATES: usize = 100_000;
-
 /// Failure to publish Kekule's canonical represented chemistry.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum NormalizationError {
-    /// Source-aromatic bonds cannot be localized under the fixed rules.
-    InvalidAromaticRepresentation(AtomId),
-    /// Imported aromatic localization exhausted its deterministic search budget.
-    AromaticLocalizationLimit {
-        /// The first atom of the component being localized.
-        atom: AtomId,
-        /// The exceeded bound of examined matching states.
-        limit: LimitExceeded,
-    },
     /// Source-declared stereo could not be represented canonically.
     SourceStereo(SourceStereoNormalizationError),
 }
@@ -193,14 +179,6 @@ impl std::error::Error for SourceStereoNormalizationError {
 impl fmt::Display for NormalizationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidAromaticRepresentation(atom) => {
-                write!(f, "The aromatic bonds at {atom} cannot be localized.")
-            }
-            Self::AromaticLocalizationLimit { atom, limit } => write!(
-                f,
-                "Localizing the aromatic bonds at {atom} exceeded its {}.",
-                limit.describe()
-            ),
             Self::SourceStereo(error) => write!(f, "{error}"),
         }
     }
@@ -210,7 +188,6 @@ impl std::error::Error for NormalizationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::SourceStereo(error) => std::error::Error::source(error),
-            _ => None,
         }
     }
 }
@@ -218,8 +195,6 @@ impl std::error::Error for NormalizationError {
 impl NormalizationError {
     pub(crate) fn atom_location_hint(&self) -> Option<AtomId> {
         match self {
-            Self::InvalidAromaticRepresentation(atom)
-            | Self::AromaticLocalizationLimit { atom, .. } => Some(*atom),
             Self::SourceStereo(error) => error.atom_location_hint(),
         }
     }
@@ -227,7 +202,6 @@ impl NormalizationError {
     pub(crate) fn bond_location_hint(&self) -> Option<BondId> {
         match self {
             Self::SourceStereo(error) => error.bond_location_hint(),
-            _ => None,
         }
     }
 }
@@ -296,291 +270,6 @@ pub(crate) fn canonicalize_molecule_for_publication(
     // publication contract clears the complete perception state.
     molecule.clear_perception();
     Ok(report)
-}
-
-/// Localize source-aromatic bonds before an interpreter publishes a molecule.
-///
-/// Interpreters identify each source-aromatic edge here by ID. Localization
-/// alone decides the order of these bonds: each counts as one unit of valence
-/// whatever order it holds, and ends single or double. This keeps source
-/// syntax outside [`BondOrder`] while reusing the deterministic
-/// representation-localization rules.
-pub(crate) fn localize_source_aromatic_bonds(
-    molecule: &mut MoleculeEditor,
-    aromatic_bonds: &BTreeSet<BondId>,
-) -> Result<(), NormalizationError> {
-    for component in source_aromatic_bond_components(molecule.graph(), aromatic_bonds) {
-        if !try_localize_aromatic_component_with_limit(
-            molecule,
-            &component,
-            aromatic_bonds,
-            MAX_AROMATIC_LOCALIZATION_MATCHING_STATES,
-        )? {
-            return Err(NormalizationError::InvalidAromaticRepresentation(
-                component[0],
-            ));
-        }
-    }
-    debug_assert!(aromatic_bonds.iter().all(|bond_id| molecule
-        .bond(*bond_id)
-        .is_some_and(|bond| matches!(bond.order, BondOrder::Single | BondOrder::Double))));
-    Ok(())
-}
-
-/// Localize one imported aromatic-bond component using only represented state.
-///
-/// Aromatic source bonds contribute one unit of baseline valence. The fixed
-/// rules below reserve source-form implicit hydrogens before matching atoms
-/// that require one additional bond-order unit. They intentionally do not
-/// consult installed perception or any selectable chemical model.
-fn try_localize_aromatic_component_with_limit(
-    molecule: &mut MoleculeEditor,
-    component: &[AtomId],
-    aromatic_bonds: &BTreeSet<BondId>,
-    max_matching_states: usize,
-) -> Result<bool, NormalizationError> {
-    let component_atoms = component.iter().copied().collect::<BTreeSet<_>>();
-    let mut demand = BTreeSet::new();
-    for atom_id in component {
-        let Some(atom) = molecule.atom(*atom_id) else {
-            return Ok(false);
-        };
-        let mut baseline_bond_valence = 0usize;
-        let mut stated_multiple_bond = false;
-        for (bond_id, bond) in molecule.incident_bonds(*atom_id).into_iter().flatten() {
-            let source_aromatic = aromatic_bonds.contains(&bond_id);
-            baseline_bond_valence += if source_aromatic {
-                1
-            } else {
-                represented_bond_valence(bond.order)
-            };
-            stated_multiple_bond |=
-                !source_aromatic && matches!(bond.order, BondOrder::Double | BondOrder::Triple);
-        }
-        let Some(target_valence) =
-            aromatic_localization_target_valence(atom, baseline_bond_valence)
-        else {
-            return Ok(false);
-        };
-        let explicit_valence =
-            baseline_bond_valence.saturating_add(usize::from(atom.hydrogens.represented_count()));
-        let inferred_hydrogens = source_aromatic_inferred_hydrogens(
-            atom,
-            explicit_valence,
-            stated_multiple_bond,
-            target_valence,
-        );
-        let occupied_valence = explicit_valence
-            .saturating_add(inferred_hydrogens)
-            .saturating_add(usize::from(
-                atom.radical.map_or(0, |radical| radical.electron_count()),
-            ));
-        match target_valence.checked_sub(occupied_valence) {
-            Some(0) => {}
-            Some(1) => {
-                demand.insert(*atom_id);
-            }
-            _ => return Ok(false),
-        }
-    }
-    if demand.len() % 2 != 0 {
-        return Ok(false);
-    }
-
-    let mut adjacency = BTreeMap::<AtomId, Vec<(AtomId, BondId)>>::new();
-    for (bond_id, bond) in molecule.bonds().filter(|(bond_id, bond)| {
-        aromatic_bonds.contains(bond_id)
-            && component_atoms.contains(&bond.a())
-            && component_atoms.contains(&bond.b())
-    }) {
-        if demand.contains(&bond.a()) && demand.contains(&bond.b()) {
-            adjacency
-                .entry(bond.a())
-                .or_default()
-                .push((bond.b(), bond_id));
-            adjacency
-                .entry(bond.b())
-                .or_default()
-                .push((bond.a(), bond_id));
-        }
-    }
-    for neighbors in adjacency.values_mut() {
-        neighbors.sort_unstable();
-    }
-
-    let mut stack = vec![(demand, Vec::<BondId>::new())];
-    let mut examined_states = 0usize;
-    let selected_double_bonds = loop {
-        let Some((unmatched, selected)) = stack.pop() else {
-            return Ok(false);
-        };
-        examined_states = examined_states.saturating_add(1);
-        if examined_states > max_matching_states {
-            return Err(NormalizationError::AromaticLocalizationLimit {
-                atom: component[0],
-                limit: LimitExceeded::new(
-                    Resource::SearchStates,
-                    max_matching_states,
-                    examined_states,
-                ),
-            });
-        }
-        if unmatched.is_empty() {
-            break selected;
-        }
-        let Some(atom_id) = unmatched.iter().copied().min_by_key(|atom_id| {
-            adjacency
-                .get(atom_id)
-                .map(|neighbors| {
-                    neighbors
-                        .iter()
-                        .filter(|(neighbor, _)| unmatched.contains(neighbor))
-                        .count()
-                })
-                .unwrap_or(0)
-        }) else {
-            return Ok(false);
-        };
-        let candidates = adjacency
-            .get(&atom_id)
-            .into_iter()
-            .flatten()
-            .filter(|(neighbor, _)| unmatched.contains(neighbor))
-            .copied()
-            .collect::<Vec<_>>();
-        for (neighbor, bond_id) in candidates.into_iter().rev() {
-            let mut next_unmatched = unmatched.clone();
-            next_unmatched.remove(&atom_id);
-            next_unmatched.remove(&neighbor);
-            let mut next_selected = selected.clone();
-            next_selected.push(bond_id);
-            stack.push((next_unmatched, next_selected));
-        }
-    };
-
-    let selected_double_bonds = selected_double_bonds.into_iter().collect::<BTreeSet<_>>();
-    let component_bonds = molecule
-        .bonds()
-        .filter(|(bond_id, bond)| {
-            aromatic_bonds.contains(bond_id)
-                && component_atoms.contains(&bond.a())
-                && component_atoms.contains(&bond.b())
-        })
-        .map(|(bond_id, _)| bond_id)
-        .collect::<Vec<_>>();
-    let graph = molecule.graph_mut();
-    for bond_id in component_bonds {
-        graph
-            .bond_mut(bond_id)
-            .expect("component bond is live")
-            .order = if selected_double_bonds.contains(&bond_id) {
-            BondOrder::Double
-        } else {
-            BondOrder::Single
-        };
-    }
-    Ok(true)
-}
-
-fn source_aromatic_bond_components<L: SlotLiveness>(
-    molecule: &Graph<L>,
-    aromatic_bonds: &BTreeSet<BondId>,
-) -> Vec<Vec<AtomId>> {
-    let mut adjacency = BTreeMap::<AtomId, Vec<AtomId>>::new();
-    for (_, bond) in molecule
-        .bonds()
-        .filter(|(bond_id, _)| aromatic_bonds.contains(bond_id))
-    {
-        adjacency.entry(bond.a()).or_default().push(bond.b());
-        adjacency.entry(bond.b()).or_default().push(bond.a());
-    }
-    for neighbors in adjacency.values_mut() {
-        neighbors.sort_unstable();
-    }
-
-    let mut components = Vec::new();
-    let mut visited = BTreeSet::new();
-    for start in adjacency.keys().copied() {
-        if !visited.insert(start) {
-            continue;
-        }
-        let mut component = Vec::new();
-        let mut stack = vec![start];
-        while let Some(atom_id) = stack.pop() {
-            component.push(atom_id);
-            if let Some(neighbors) = adjacency.get(&atom_id) {
-                for neighbor in neighbors.iter().rev().copied() {
-                    if visited.insert(neighbor) {
-                        stack.push(neighbor);
-                    }
-                }
-            }
-        }
-        component.sort_unstable();
-        components.push(component);
-    }
-    components
-}
-
-fn represented_bond_valence(order: BondOrder) -> usize {
-    match order {
-        BondOrder::Zero | BondOrder::Dative => 0,
-        BondOrder::Single => 1,
-        BondOrder::Double => 2,
-        BondOrder::Triple => 3,
-        BondOrder::Quadruple => 4,
-    }
-}
-
-/// The hydrogens of a source-aromatic atom without a hydrogen declaration:
-/// those that complete its aromatic valence, which counts each aromatic bond
-/// once. Where the atom's localization `target_valence` keeps one unit more
-/// for a pi bond, a double or triple bond the source states is that pi bond,
-/// so `c1=cc=cc=c1` is benzene. Otherwise the stated bond already fills the
-/// atom, as at the charged carbon of a phenyl cation or anion. A positive
-/// nitrogen with two ring bonds takes a hydrogen, as pyridinium does; a
-/// positive chalcogen takes none, as pyrylium's oxygen does.
-fn source_aromatic_inferred_hydrogens(
-    atom: &Atom,
-    explicit_valence: usize,
-    stated_multiple_bond: bool,
-    target_valence: usize,
-) -> usize {
-    if !atom.hydrogens.is_inferred() {
-        return 0;
-    }
-    let target = match atom.element.symbol() {
-        "B" | "C" => 3,
-        "N" if atom.formal_charge > 0 => 3,
-        "N" | "O" | "S" | "Se" | "Te" => 2,
-        _ => return 0,
-    };
-    let stated_pi_bond = stated_multiple_bond && target_valence == target + 1;
-    (target + usize::from(stated_pi_bond)).saturating_sub(explicit_valence)
-}
-
-fn aromatic_localization_target_valence(
-    atom: &Atom,
-    baseline_bond_valence: usize,
-) -> Option<usize> {
-    let target = match (atom.element.symbol(), atom.formal_charge) {
-        ("B", -1) => 4,
-        ("B", 0) => 3,
-        ("B", 1) => 2,
-        ("C", -1 | 1) => 3,
-        ("C", 0) if atom.hydrogens == ImplicitHydrogens::Fixed(0) && baseline_bond_valence == 2 => {
-            3
-        }
-        ("C", 0) => 4,
-        ("N" | "P" | "As", -1) => 2,
-        ("N" | "P" | "As", 0) => 3,
-        ("N" | "P" | "As", 1) => 4,
-        ("O" | "S" | "Se" | "Te", -1) => 1,
-        ("O" | "S" | "Se" | "Te", 0) => 2,
-        ("O" | "S" | "Se" | "Te", 1) => 3,
-        _ => return None,
-    };
-    Some(target)
 }
 
 #[cfg(test)]

@@ -7,11 +7,11 @@ use super::fragments::{keep_largest_fragment, remove_salts_and_solvents};
 use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
 use crate::algorithms::{
-    canonical_atom_ranking, perceive_aromaticity, perceive_rings, perceive_valence,
-    remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions, ValenceOptions,
+    canonical_atom_ranking, localize_source_aromatic_bonds, perceive_aromaticity, perceive_rings,
+    perceive_valence, remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions,
+    ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
-use crate::io::localize_source_aromatic_bonds;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{

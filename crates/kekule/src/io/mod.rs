@@ -64,8 +64,7 @@ pub use native::{
 };
 pub use normalization::UnrepresentableStereoReason;
 pub(crate) use normalization::{
-    canonicalize_molecule_for_publication, localize_source_aromatic_bonds, NormalizationError,
-    NormalizationWarning,
+    canonicalize_molecule_for_publication, NormalizationError, NormalizationWarning,
 };
 #[cfg(test)]
 pub(crate) use normalization::{

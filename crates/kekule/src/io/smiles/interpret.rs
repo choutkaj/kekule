@@ -5,14 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
+use crate::algorithms::localize_source_aromatic_bonds;
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, SourceLocation,
     UnsupportedContent,
 };
 use crate::io::{
-    canonicalize_molecule_for_publication, localize_source_aromatic_bonds,
-    remove_nonstereogenic_source_stereo, NormalizationError, NormalizationWarning,
-    SourceStereoBondMark, SourceStereoBondMarkKind,
+    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, NormalizationError,
+    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, BondId, BondOrder, Element, Graph,

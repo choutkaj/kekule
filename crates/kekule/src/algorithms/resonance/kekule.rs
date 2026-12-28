@@ -5,11 +5,11 @@
 // Aromatic seed preparation follows RDKit Kekulize.cpp, Copyright (C)
 // 2001-2021 Greg Landrum and other RDKit contributors, under the same license.
 use super::*;
+use crate::algorithms::{breadth_first_sequence, first_matching, MatchOrder, SearchStep};
 use crate::molecule::{
     AxisOrientation, DoubleBondOrientation, StereoCarrier, StereoElementKind,
     TetrahedralOrientation,
 };
-use std::collections::VecDeque;
 
 /// The canonical atom ranks [`orders`] kekulizes by, indexed by atom, for
 /// callers that choose the atoms of double bonds themselves.
@@ -202,14 +202,6 @@ fn activate(
     }
 }
 
-#[derive(Clone)]
-struct Walk {
-    demand: BTreeSet<AtomId>,
-    done: BTreeSet<AtomId>,
-    queue: VecDeque<AtomId>,
-    doubles: BTreeSet<BondId>,
-}
-
 pub(super) fn orders(
     mol: &Molecule,
     work: &mut super::search::Work,
@@ -233,13 +225,15 @@ pub(super) fn orders(
             .saturating_mul(mol.atom_count() + mol.bond_count()),
     )?;
     let rank = ranks(mol, work)?;
+    let slots = mol.graph.atom_slot_count();
     let mut all = BTreeSet::new();
-    let mut demand = BTreeSet::new();
+    let mut demand = vec![false; slots];
     for &id in &aromatic {
         let b = mol.bond(id).expect("live bond");
         all.extend([b.a(), b.b()]);
         if b.order == BondOrder::Double {
-            demand.extend([b.a(), b.b()]);
+            demand[b.a().index()] = true;
+            demand[b.b().index()] = true;
         }
         // An aromatic flag can coexist with an explicit triple bond (arynes).
         // Canonical Kekulization redistributes only the single/double system.
@@ -247,66 +241,41 @@ pub(super) fn orders(
             result.insert(id, BondOrder::Single);
         }
     }
-    let mut all: Vec<_> = all.into_iter().collect();
-    all.sort_by_key(|a| rank[a.index()]);
-    let mut stack = vec![Walk {
-        demand,
-        done: BTreeSet::new(),
-        queue: VecDeque::new(),
-        doubles: BTreeSet::new(),
-    }];
-    while let Some(mut state) = stack.pop() {
-        work.charge(mol.atom_count() + mol.bond_count())?;
-        let mut failed = false;
-        while state.done.len() < all.len() {
-            let a = state.queue.pop_front().unwrap_or_else(|| {
-                *all.iter()
-                    .find(|a| !state.done.contains(a))
-                    .expect("unvisited atom")
-            });
-            state.done.insert(a);
-            let mut neighbors: Vec<_> = mol
-                .incident_bonds(a)
-                .expect("live atom")
-                .filter(|(id, b)| aromatic.contains(id) && !state.done.contains(&b.other_atom(a)))
-                .map(|(id, b)| (id, b.other_atom(a)))
-                .collect();
-            neighbors.sort_by_key(|(_, a)| rank[a.index()]);
-            for &(_, n) in &neighbors {
-                if !state.queue.contains(&n) {
-                    state.queue.push_back(n);
-                }
-            }
-            if !state.demand.remove(&a) {
-                continue;
-            }
-            let choices: Vec<_> = neighbors
-                .into_iter()
-                .filter(|(_, n)| state.demand.contains(n))
-                .collect();
-            if choices.is_empty() {
-                failed = true;
-                break;
-            }
-            for &(b, n) in choices.iter().skip(1).rev() {
-                work.charge(mol.atom_count() + mol.bond_count())?;
-                let mut fork = state.clone();
-                fork.demand.remove(&n);
-                fork.doubles.insert(b);
-                stack.push(fork);
-            }
-            state.demand.remove(&choices[0].1);
-            state.doubles.insert(choices[0].0);
-        }
-        if !failed && state.demand.is_empty() {
-            for b in state.doubles {
-                result.insert(b, BondOrder::Double);
-            }
-            return Ok(result);
-        }
+    // RDKit's Kekulize walks the aromatic atoms breadth-first in rank order
+    // and pairs each atom that needs a double bond with its lowest-ranked
+    // partner first.
+    let mut neighbors = vec![Vec::new(); slots];
+    for &a in &all {
+        let mut around: Vec<_> = mol
+            .incident_bonds(a)
+            .expect("live atom")
+            .filter(|(id, _)| aromatic.contains(id))
+            .map(|(id, b)| (b.other_atom(a).index(), id.index()))
+            .collect();
+        around.sort_by_key(|&(n, _)| rank[n]);
+        neighbors[a.index()] = around;
     }
-    Err(PerceptionError::new(
-        PerceptionStep::ResonanceStructures,
-        PerceptionErrorKind::InvalidElectronCount,
-    ))
+    let mut roots: Vec<_> = all.iter().map(|a| a.index()).collect();
+    roots.sort_by_key(|&a| rank[a]);
+    let sequence = breadth_first_sequence(&neighbors, &roots);
+    let step_work = mol.atom_count() + mol.bond_count();
+    let doubles = first_matching(
+        &neighbors,
+        demand,
+        MatchOrder::Sequence(&sequence),
+        |step| match step {
+            SearchStep::Continue => Ok(()),
+            SearchStep::Branch | SearchStep::Fork => work.charge(step_work),
+        },
+    )?;
+    let Some(doubles) = doubles else {
+        return Err(PerceptionError::new(
+            PerceptionStep::ResonanceStructures,
+            PerceptionErrorKind::InvalidElectronCount,
+        ));
+    };
+    for b in doubles {
+        result.insert(BondId::new(b as u32), BondOrder::Double);
+    }
+    Ok(result)
 }

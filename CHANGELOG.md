@@ -918,6 +918,11 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- One Kekulé-matching kernel pairs the atoms that need a double bond, for
+  source-aromatic localization in interpretation and standardization,
+  canonical Kekulé forms in resonance enumeration and tautomers, and ring
+  fusion. Each keeps its order of trying atoms and partners, so the Kekulé
+  forms and limits are unchanged.
 - Every library crate denies bare `unwrap` outside tests with
   `clippy::unwrap_used`. The 26 that remained are `expect`s naming the
   invariant that makes them infallible, as `SPEC.md` requires.

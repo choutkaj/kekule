@@ -12,13 +12,14 @@
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
 use crate::molecule::PerceptionError;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap};
 
 use super::error::TautomerError;
 use crate::algorithms::{
-    canonical_kekule_ranks, perceive_aromatic_perimeters_in_place, perceive_rings,
-    perceive_valence, remove_hydrogens_keeping, RemoveHydrogensReport, RingPerceptionOptions,
-    RingPerceptionScope, ValenceOptions,
+    breadth_first_sequence, canonical_kekule_ranks, first_matching,
+    perceive_aromatic_perimeters_in_place, perceive_rings, perceive_valence,
+    remove_hydrogens_keeping, MatchOrder, RemoveHydrogensReport, RingPerceptionOptions,
+    RingPerceptionScope, SearchStep, ValenceOptions,
 };
 use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
@@ -459,85 +460,47 @@ impl State {
         demand: Vec<bool>,
         ranks: &[usize],
     ) -> bool {
-        #[derive(Clone)]
-        struct Walk {
-            demand: Vec<bool>,
-            done: Vec<bool>,
-            queue: VecDeque<usize>,
-            doubles: Vec<usize>,
-        }
-        let mut atoms = (0..frame.atom_count())
-            .filter(|&atom| frame.neighbors(atom).iter().any(|&(_, bond)| free[bond]))
-            .collect::<Vec<_>>();
-        atoms.sort_by_key(|&atom| ranks[atom]);
-        let mut stack = vec![Walk {
-            done: vec![false; demand.len()],
-            demand,
-            queue: VecDeque::new(),
-            doubles: Vec::new(),
-        }];
-        let mut branches = 0;
-        while let Some(mut walk) = stack.pop() {
-            branches += 1;
-            if branches > MAX_KEKULE_BRANCHES {
-                return false;
-            }
-            let mut next = 0;
-            let complete = loop {
-                let atom = match walk.queue.pop_front() {
-                    Some(atom) => atom,
-                    None => {
-                        while next < atoms.len() && walk.done[atoms[next]] {
-                            next += 1;
-                        }
-                        match atoms.get(next) {
-                            Some(&atom) => atom,
-                            None => break true,
-                        }
-                    }
-                };
-                walk.done[atom] = true;
-                let mut around = frame
-                    .neighbors(atom)
-                    .iter()
-                    .copied()
-                    .filter(|&(neighbor, bond)| free[bond] && !walk.done[neighbor])
+        let neighbors = (0..frame.atom_count())
+            .map(|atom| {
+                let mut around = (frame.neighbors(atom).iter().copied())
+                    .filter(|&(_, bond)| free[bond])
                     .collect::<Vec<_>>();
                 around.sort_by_key(|&(neighbor, _)| ranks[neighbor]);
-                for &(neighbor, _) in &around {
-                    if !walk.queue.contains(&neighbor) {
-                        walk.queue.push_back(neighbor);
+                around
+            })
+            .collect::<Vec<_>>();
+        let mut roots = (0..frame.atom_count())
+            .filter(|&atom| !neighbors[atom].is_empty())
+            .collect::<Vec<_>>();
+        roots.sort_by_key(|&atom| ranks[atom]);
+        let sequence = breadth_first_sequence(&neighbors, &roots);
+        let mut branches = 0;
+        let doubles = first_matching(
+            &neighbors,
+            demand,
+            MatchOrder::Sequence(&sequence),
+            |step| {
+                if step == SearchStep::Branch {
+                    branches += 1;
+                    if branches > MAX_KEKULE_BRANCHES {
+                        return Err(());
                     }
                 }
-                if !std::mem::take(&mut walk.demand[atom]) {
-                    continue;
-                }
-                around.retain(|&(neighbor, _)| walk.demand[neighbor]);
-                let Some(&(partner, bond)) = around.first() else {
-                    break false;
-                };
-                for &(other, bond) in around.iter().skip(1).rev() {
-                    let mut fork = walk.clone();
-                    fork.demand[other] = false;
-                    fork.doubles.push(bond);
-                    stack.push(fork);
-                }
-                walk.demand[partner] = false;
-                walk.doubles.push(bond);
-            };
-            if complete && !walk.demand.contains(&true) {
-                for (order, free) in self.orders.iter_mut().zip(free) {
-                    if *free {
-                        *order = BondOrder::Single;
-                    }
-                }
-                for bond in walk.doubles {
-                    self.orders[bond] = BondOrder::Double;
-                }
-                return true;
+                Ok(())
+            },
+        );
+        let Ok(Some(doubles)) = doubles else {
+            return false;
+        };
+        for (order, free) in self.orders.iter_mut().zip(free) {
+            if *free {
+                *order = BondOrder::Single;
             }
         }
-        false
+        for bond in doubles {
+            self.orders[bond] = BondOrder::Double;
+        }
+        true
     }
 
     /// Perceives aromatic membership from the localized orders and gives

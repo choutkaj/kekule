@@ -8,8 +8,11 @@
 //! The pairing that includes the most target atoms wins, then the one that
 //! keeps the target bond's order, then the one that keeps the most fragment
 //! double bonds.
+use crate::algorithms::{search_matchings, MatchOrder};
 use crate::molecule::{AtomId, BondId, BondOrder, Molecule};
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
+use std::ops::ControlFlow;
 
 /// At most this many pairings are compared for one fusion.
 const MAX_PAIRINGS: usize = 256;
@@ -76,45 +79,42 @@ fn perfect_matchings(
     atoms: &BTreeSet<AtomId>,
     edges: &[(BondId, AtomId, AtomId)],
 ) -> Vec<Vec<BondId>> {
-    fn search(
-        unmatched: &mut BTreeSet<AtomId>,
-        edges: &[(BondId, AtomId, AtomId)],
-        chosen: &mut Vec<BondId>,
-        found: &mut Vec<Vec<BondId>>,
-    ) {
-        if found.len() >= MAX_PAIRINGS {
-            return;
+    let size = atoms.last().map_or(0, |atom| atom.index() + 1);
+    let mut neighbors = vec![Vec::new(); size];
+    for &(bond, a, b) in edges {
+        if atoms.contains(&a) && atoms.contains(&b) {
+            neighbors[a.index()].push((b.index(), bond.index()));
+            neighbors[b.index()].push((a.index(), bond.index()));
         }
-        let Some(&first) = unmatched.iter().next() else {
-            found.push(chosen.clone());
-            return;
-        };
-        unmatched.remove(&first);
-        for &(bond, a, b) in edges {
-            let other = if a == first {
-                b
-            } else if b == first {
-                a
-            } else {
-                continue;
-            };
-            if unmatched.remove(&other) {
-                chosen.push(bond);
-                search(unmatched, edges, chosen, found);
-                chosen.pop();
-                unmatched.insert(other);
-            }
-        }
-        unmatched.insert(first);
     }
-    let edges = edges
-        .iter()
-        .copied()
-        .filter(|(_, a, b)| atoms.contains(a) && atoms.contains(b))
-        .collect::<Vec<_>>();
+    let mut demand = vec![false; size];
+    for atom in atoms {
+        demand[atom.index()] = true;
+    }
+    let sequence = atoms.iter().map(|atom| atom.index()).collect::<Vec<_>>();
     let mut found = Vec::new();
-    search(&mut atoms.clone(), &edges, &mut Vec::new(), &mut found);
-    found
+    let searched = search_matchings(
+        &neighbors,
+        demand,
+        MatchOrder::Sequence(&sequence),
+        |_| Ok::<(), Infallible>(()),
+        |matching| {
+            found.push(
+                (matching.iter())
+                    .map(|&bond| BondId::new(bond as u32))
+                    .collect(),
+            );
+            if found.len() < MAX_PAIRINGS {
+                ControlFlow::Continue(())
+            } else {
+                ControlFlow::Break(())
+            }
+        },
+    );
+    match searched {
+        Ok(()) => found,
+        Err(never) => match never {},
+    }
 }
 
 /// The hydrogens bonded to `atom` in `molecule`.
