@@ -32,21 +32,22 @@
 //!
 //! | Domain | Modules |
 //! | --- | --- |
-//! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`], [`parallel`] |
-//! | Chemistry | [`molecule`], [`stereo`] ([`stereo::cip`], [`stereo::coordinates`], [`stereo::cleanup`]), [`perception`] ([`perception::valence`], [`perception::rings`], [`perception::aromaticity`], [`perception::conjugation`], [`perception::resonance`], [`perception::hybridization`]), [`hydrogens`], [`descriptors`], [`sequence`] |
+//! | Foundations | [`units`] ([`constants`](units::constants)), [`math`], [`properties`], [`diagnostics`], [`parallel`] |
+//! | Chemistry | [`molecule`], [`stereo`] ([`cip`](stereo::cip), [`coordinates`](stereo::coordinates), [`cleanup`](stereo::cleanup)), [`perception`] ([`valence`](perception::valence), [`rings`](perception::rings), [`aromaticity`](perception::aromaticity), [`conjugation`](perception::conjugation), [`resonance`](perception::resonance), [`hybridization`](perception::hybridization)), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
-//! | Systems and structures | [`topology`] ([`topology::edit`], [`topology::polymer`]), [`structure`] ([`structure::measure`], [`structure::placement`], [`structure::validation`]), [`build`], [`charges`], [`bond_orders`], [`crystal`] |
+//! | Systems and structures | [`topology`] ([`edit`](topology::edit), [`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`placement`](structure::placement), [`validation`](structure::validation)), [`build`], [`charges`], [`bond_orders`], [`crystal`] |
 //! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
 //! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
-//! | Trajectories | [`traj`] ([`traj::io`], [`traj::periodic`]) |
+//! | Trajectories | [`traj`] ([`io`](traj::io), [`periodic`](traj::periodic)) |
+//!
+//! Names in parentheses are submodules of the module before them:
+//! `stereo` (`cip`) is `kekule::stereo::cip`.
 //!
 //! [`prelude`] re-exports the most used items.
 //!
-//! From 1.0, every module is stable except these, which may change in a minor
-//! release: the analyses ([`alignment`], [`clustering`], [`dssp`],
-//! [`interactions`]), [`structure::placement`], the entries of
-//! [`build::fragments`], and the heuristics of [`build`].
+//! Before 1.0, any minor release may break the API; the CHANGELOG marks each
+//! such change **Breaking:**.
 //!
 //! # Typical workflow
 //!
