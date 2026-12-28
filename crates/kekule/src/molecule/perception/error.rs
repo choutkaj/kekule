@@ -372,17 +372,13 @@ impl PerceptionError {
         }
     }
 
-    /// Writes a message that names no step. With a definition, the step and
-    /// the definition lead its first sentence, so the message stays within
-    /// two sentences.
+    /// Writes a message that names no step after the step's leading clause,
+    /// so the first sentence says what failed with or without a definition.
     fn write_own(
         &self,
         formatter: &mut fmt::Formatter<'_>,
         message: fmt::Arguments<'_>,
     ) -> fmt::Result {
-        if self.definition.is_none() {
-            return formatter.write_fmt(message);
-        }
         self.write_lead(formatter)?;
         formatter.write_str(" because ")?;
         let message = message.to_string();
@@ -590,32 +586,4 @@ impl std::error::Error for PerceptionError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{PerceptionError, PerceptionErrorKind as Kind};
-    use crate::molecule::valence_model::ValenceViolation;
-    use crate::molecule::AtomId;
-
-    #[test]
-    fn messages_with_a_definition_or_several_violations_keep_two_sentences() {
-        let fixed = PerceptionError::install(Kind::InferredHydrogensOnFixedAtom(AtomId::new(2)));
-        assert_eq!(
-            fixed.clone().to_string(),
-            "Perception infers hydrogens on atom 2. Its implicit hydrogen count is fixed."
-        );
-        assert_eq!(
-            fixed.in_definition_raw(3).to_string(),
-            "Cannot install perception in molecule definition 3 because perception infers \
-             hydrogens on atom 2. Its implicit hydrogen count is fixed."
-        );
-        let exceeded = |atom| ValenceViolation::ValenceExceeded {
-            atom: AtomId::new(atom),
-            explicit_valence: 5,
-            max_allowed: 3,
-        };
-        assert_eq!(
-            PerceptionError::invalid_valence(vec![exceeded(4), exceeded(7)]).to_string(),
-            "Cannot perceive valence because 2 atoms have an invalid valence state. \
-             Atom 4 has valence 5, more than the allowed 3."
-        );
-    }
-}
+mod tests;
