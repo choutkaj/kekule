@@ -1,3 +1,5 @@
+use kekule::diagnostics::{DiagnosticKind, SourceLocation};
+use kekule::formats;
 use kekule::mmcif;
 
 const MINIMAL_MMCIF: &str = r#"
@@ -945,4 +947,64 @@ fn a_neighbour_too_far_away_is_a_missing_link() {
     assert_eq!(count("which the sequence lists but the model lacks."), 1);
     assert_eq!(count("which the model lacks or places too far away."), 2);
     assert_eq!(messages.len(), 3, "{messages:?}");
+}
+
+const ONE_WATER_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
+
+#[test]
+fn mmcif_failures_carry_structured_kinds_and_original_lines() {
+    for (input, kind, line) in [
+        ("loop_\n", DiagnosticKind::Syntax, 1),
+        ("data_x\n_a.b 'open\n", DiagnosticKind::Syntax, 2),
+        ("data_x\r\n_a.b 'open\r\n", DiagnosticKind::Syntax, 2),
+        ("data_x\r_a.b 1\r_a.b 2\r", DiagnosticKind::Inconsistent, 3),
+        ("data_x\nloop_\n_a.b\n_a.c\n1\n", DiagnosticKind::Syntax, 5),
+        ("data_x\n_a.b\n;text\n", DiagnosticKind::Syntax, 3),
+    ] {
+        let error = mmcif::parse_str(input, Default::default()).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.location()),
+            (kind, Some(SourceLocation::at_line(line))),
+            "{input:?}: {error}"
+        );
+    }
+    let limited = mmcif::MmcifParseOptions::default().with_max_tokens(2);
+    let error = mmcif::parse_str("data_x\n_a.b 1\n_a.c 2\n", limited).unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Limit, Some(SourceLocation::at_line(2)))
+    );
+
+    let unknown_element = ONE_WATER_SITE.replace("O O HOH", "Xx O HOH");
+    let error = mmcif::parse_str(&unknown_element, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (
+            DiagnosticKind::InvalidValue,
+            Some(SourceLocation::at_line(19))
+        )
+    );
+    let error = mmcif::parse_str("data_x\n_cell.length_a 1\n", Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Inconsistent, None)
+    );
+    let error = mmcif::parse_str(ONE_WATER_SITE, Default::default())
+        .unwrap()
+        .interpret_structure_set(
+            formats::StructureSetInterpretOptions::default()
+                .with_model_ids(Some(vec!["9".into()]))
+                .unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Inconsistent, None)
+    );
 }
