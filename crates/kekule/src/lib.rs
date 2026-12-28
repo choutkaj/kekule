@@ -36,12 +36,17 @@
 //! | Chemistry | [`molecule`], [`stereo`] ([`stereo::cip`], [`stereo::coordinates`], [`stereo::cleanup`]), [`perception`] ([`perception::valence`], [`perception::rings`], [`perception::aromaticity`], [`perception::conjugation`], [`perception::resonance`], [`perception::hybridization`]), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
-//! | Systems and structures | [`topology`] ([`topology::edit`]), [`structure`] ([`structure::measure`], [`structure::placement`]), [`build`], [`charges`] |
+//! | Systems and structures | [`topology`] ([`topology::edit`], [`topology::polymer`]), [`structure`] ([`structure::measure`], [`structure::placement`], [`structure::validation`]), [`build`], [`charges`], [`bond_orders`], [`crystal`] |
 //! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
 //! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`traj::io`], [`traj::periodic`]) |
 //!
 //! [`prelude`] re-exports the most used items.
+//!
+//! From 1.0, every module is stable except these, which may change in a minor
+//! release: the analyses ([`alignment`], [`clustering`], [`dssp`],
+//! [`interactions`]), [`structure::placement`], the entries of
+//! [`build::fragments`], and the heuristics of [`build`].
 //!
 //! # Typical workflow
 //!

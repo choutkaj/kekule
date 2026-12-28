@@ -2536,3 +2536,14 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
         eprintln!("{report}");
     }
 }
+
+#[test]
+fn the_default_bounds_are_the_documented_ones() {
+    let parse = SelectParseOptions::default();
+    assert_eq!(parse.max_input_bytes(), 64 * 1024);
+    assert_eq!(parse.max_depth(), 256);
+    assert_eq!(
+        SelectEvaluateOptions::default().smarts().max_matches(),
+        1_000_000
+    );
+}

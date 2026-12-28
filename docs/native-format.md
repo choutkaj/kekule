@@ -754,8 +754,8 @@ set, hierarchy chains and
 residues, property columns and owner values, and the entries of provenance lists;
 and the byte length of one string. The atoms of one provenance count
 against the atom limit. Block lengths and
-skipped chunks count against the input bytes. The defaults are exported as
-`DEFAULT_NATIVE_MAX_*` constants. Exceeding a limit is a `FormatError` of
+skipped chunks count against the input bytes. The getters of
+`NativeReadOptions::default()` report the defaults. Exceeding a limit is a `FormatError` of
 kind `DiagnosticKind::Limit` carrying `LimitExceeded`. A topology can expand
 few input bytes into many atoms by instantiating a large definition many
 times, so set `max_atoms` to what the caller can hold when decoding untrusted

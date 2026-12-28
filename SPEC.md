@@ -1338,7 +1338,8 @@ this.
 
 A public module's file holds only its docs, `mod` declarations, and re-export
 lists. Its implementation, entry-point functions included, lives in private
-child or sibling modules named for what they hold. Format implementations live
+child or sibling modules named for what they hold. The `module_layers` test
+checks every public module file, inline public modules included. Format implementations live
 in the private `io` module, one directory per format holding its parser,
 document types, interpretation, writer, and entry points; plumbing shared by
 several formats stays at the `io` level. CIF syntax (`cif`) and the chemical
@@ -1353,7 +1354,7 @@ The public modules of `kekule`, by domain:
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
 | Standard forms | `tautomers`, `standardization` |
-| Systems and structures | `topology` (`edit`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
+| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
 | Analysis | `alignment`, `clustering`, `dssp`, `interactions` |
 | Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`) |
@@ -1480,8 +1481,10 @@ Every operation has exactly one home.
 ### Options, results, and enums
 
 - **Options structs** have private fields, `Default`, `#[must_use]` chainable
-  `with_*` setters that validate their argument, and getters. Named presets
-  are constructors such as `SmilesWriteOptions::canonical()`.
+  `with_*` setters that validate their argument, and getters. The getters of
+  `Default::default()` report the defaults, and their documentation states
+  them; no constant repeats a default. Named presets are constructors such as
+  `SmilesWriteOptions::canonical()`.
 - **Results and reports** have private fields with accessors, have no
   `Default`, and return collections as slices or `ExactSizeIterator`s.
 - **Public enums** are `#[non_exhaustive]` unless their documentation
@@ -1595,6 +1598,23 @@ so repeated evaluations write in place; callers read the result back as a
 
 **Traits.** Traits that are not extension points are sealed. An extension
 trait documents the contract its implementors must keep.
+
+### Stability
+
+From 1.0, a public module is stable unless it is listed here: it changes
+only in a major release. That covers the owners of molecules, topologies,
+structures, properties and units, the chemistry and queries over them, the
+formats (`traj::io` included), `select`, and `native`, whose written files
+every later version reads. These may change in a minor release:
+
+- the analyses: `alignment`, `clustering`, `dssp`, and `interactions`;
+- `structure::placement`;
+- the entries of `build::fragments`, though not the types that hold them;
+- the heuristics of `build`, whose placements and choices may improve.
+
+Every change is a CHANGELOG entry, marked **Breaking:** when it breaks
+callers. The crate documentation lists the second tier beside its module
+table.
 
 ### Maintenance
 
