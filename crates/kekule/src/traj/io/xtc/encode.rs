@@ -247,7 +247,12 @@ pub(super) fn encode_coordinates(
     match magic {
         XtcMagic::Xtc1995 => output.extend_from_slice(
             &i32::try_from(stream.len())
-                .map_err(|_| Reason::Xtc1995ByteCount)?
+                .map_err(|_| {
+                    Reason::new(
+                        "The compressed coordinates exceed the 32-bit byte \
+                    count of XTC 1995. Use XTC 2023.",
+                    )
+                })?
                 .to_be_bytes(),
         ),
         XtcMagic::Xtc2023 => output.extend_from_slice(&(stream.len() as u64).to_be_bytes()),

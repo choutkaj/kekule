@@ -1,4 +1,4 @@
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use std::fmt;
 use std::fs::File;
 use std::io::{BufReader, Seek, SeekFrom};
@@ -326,7 +326,7 @@ impl IndexedFileTrajectoryReader {
                     TrajectoryIoOperation::Open,
                     format,
                     label,
-                    Reason::PrefixMismatch,
+                    Reason::new("The file does not begin with the bytes the index covers."),
                 ))
             }
         })
@@ -387,11 +387,10 @@ impl IndexedFileTrajectoryReader {
             )
             .with_source_label(self.label.clone())
             .with_frame(index)
-            .with_reason(Reason::FrameGone {
-                frame: index,
-                length,
-                end,
-            }),
+            .with_reason(Reason::owned(format!(
+                "The file no longer holds frame {index}: it is \
+                {length} bytes, and the frame ends at byte {end}. Open the file again."
+            ))),
             _ => error,
         }
     }
@@ -486,7 +485,10 @@ impl IndexedFileTrajectoryReader {
                 TrajectoryIoOperation::Index,
                 format,
                 &label,
-                Reason::IndexedBytesChanged,
+                Reason::new(
+                    "The file's indexed bytes changed since they were indexed. Open the \
+                    file again.",
+                ),
             )
         };
         if !self.fingerprint.is_prefix_of_file(&mut file, &label)? {
@@ -695,7 +697,9 @@ pub fn read_structure_set(
             )
             .with_source_label(&label)
             .with_frame(index)
-            .with_reason(Reason::ColumnMismatch)
+            .with_reason(Reason::new(
+                "The frame has a time or step the first frame lacks, or lacks one it has.",
+            ))
             .with_source(error)
         })?;
         index += 1;
@@ -1021,7 +1025,10 @@ fn open_indexed(
                     TrajectoryIoOperation::Open,
                     format,
                     &label,
-                    Reason::IndexForOtherFormat(index.format()),
+                    Reason::owned(format!(
+                        "The index was built for a {} file.",
+                        index.format()
+                    )),
                 ));
             }
             // Detection left the reader at the start with an empty buffer.
@@ -1033,7 +1040,7 @@ fn open_indexed(
                     TrajectoryIoOperation::Open,
                     format,
                     &label,
-                    Reason::PrefixMismatch,
+                    Reason::new("The file does not begin with the bytes the index covers."),
                 ));
             }
             let capacity = index_hard_capacity(&options.limits);
@@ -1057,7 +1064,7 @@ fn open_indexed(
                     Some(format),
                 )
                 .with_source_label(&label)
-                .exceeding(Part::Index, exceeded));
+                .exceeding("The index exceeds", exceeded));
             }
             Some(index)
         }
@@ -1222,7 +1229,7 @@ fn open_indexed(
                     TrajectoryIoOperation::Index,
                     format,
                     &label,
-                    Reason::ChangedWhileIndexed,
+                    Reason::new("The file changed while it was indexed."),
                 ));
             }
             if end == opened.byte_count() {
@@ -1290,5 +1297,7 @@ fn incomplete(format: Option<TrajectoryFormat>, source_label: &str) -> Trajector
         format,
     )
     .with_source_label(source_label)
-    .with_reason(Reason::NoCompleteFrameYet)
+    .with_reason(Reason::new(
+        "The file does not yet hold a complete frame. Open it again once more is written.",
+    ))
 }

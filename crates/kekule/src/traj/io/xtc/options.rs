@@ -5,7 +5,7 @@ use super::super::{codec_context, FrameTimingPolicy, ZeroBoxPolicy};
 use super::{FIELDS, FORMAT};
 use crate::diagnostics::UnrepresentablePolicy;
 use crate::io::write_policy::StatePolicies;
-use crate::traj::trajectory::reason::{Datum, Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
@@ -113,7 +113,7 @@ impl XtcWriteOptions {
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 "XTC writer options",
-                Reason::PrecisionNotInverseLength,
+                Reason::new("The XTC precision is not an inverse length."),
             )
         };
         let precision = precision.value_in(PER_NANOMETER).map_err(|_| invalid())? as f32;
@@ -228,7 +228,7 @@ pub(super) fn validate_precision(
             TrajectoryIoOperation::Open,
             Some(FORMAT),
             source_label,
-            Reason::PrecisionNotPositive,
+            Reason::new("The precision is not a finite, positive number."),
         ));
     }
     Ok(())
@@ -237,7 +237,7 @@ pub(super) fn validate_precision(
 pub(super) fn finite_f32(
     value: f64,
     source_label: &str,
-    field: Datum,
+    field: &'static str,
 ) -> Result<f32, TrajectoryIoError> {
     let narrowed = value as f32;
     if !value.is_finite() || !narrowed.is_finite() {
@@ -246,7 +246,7 @@ pub(super) fn finite_f32(
             TrajectoryIoOperation::WriteFrame,
             Some(FORMAT),
             source_label,
-            Reason::DoesNotFitSingle(Part::ValueOf(field)),
+            Reason::owned(format!("A {field} value does not fit single precision.")),
         ));
     }
     Ok(narrowed)

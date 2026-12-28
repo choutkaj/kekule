@@ -8,7 +8,6 @@
 //! afterwards, whether it succeeds or not, and a failed scan leaves the index
 //! as it was.
 
-use crate::traj::trajectory::reason::Part;
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -87,7 +86,7 @@ pub(crate) fn full_index_error(
         Some(indexed),
         None,
     )
-    .exceeding(Part::FrameIndex, limit)
+    .exceeding("The frame index exceeds", limit)
 }
 
 /// A sequential reader that an [`IndexedReader`] scans and seeks.
