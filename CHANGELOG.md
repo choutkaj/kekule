@@ -918,6 +918,11 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- One colour-refinement kernel in `algorithms` refines atom classes for
+  canonical atom ranking, canonical SMILES labelling, stereo symmetry and
+  alignment symmetry, and canonical labelling moves from the SMILES writer
+  into `algorithms`. Ranks, canonical SMILES, stereo candidates and symmetric
+  permutations are unchanged.
 - `build::fragments` builds its 49 fragments from a Rust table that
   `tools/fragments/build_fragments.py` generates, instead of parsing an
   embedded SDF, so `build` no longer reads any format and sits below the

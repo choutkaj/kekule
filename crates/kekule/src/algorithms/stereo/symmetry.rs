@@ -4,6 +4,7 @@
 //! Hydrogen expansion is detached and preserves the owner's IDs and declarations.
 use super::eligibility::{interchangeable_chalcogen, AtomIdentity};
 use super::*;
+use crate::algorithms::{dense_ranks, refine_infallibly};
 use crate::failure::{LimitExceeded, Resource};
 use crate::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,16 +18,6 @@ struct AnalysisGraph {
     atoms: Vec<usize>,
     hydrogens: Vec<Option<usize>>,
     anchors: Vec<usize>,
-}
-
-fn compressed<T: Ord + Clone>(values: &[T]) -> Vec<usize> {
-    let mut ordered = values.to_vec();
-    ordered.sort();
-    ordered.dedup();
-    values
-        .iter()
-        .map(|value| ordered.binary_search(value).expect("collected signature"))
-        .collect()
 }
 
 impl AnalysisGraph {
@@ -146,7 +137,7 @@ impl AnalysisGraph {
         anchors.dedup();
         Ok(Self {
             adjacency,
-            colors: compressed(&signatures),
+            colors: dense_ranks(&signatures),
             atoms,
             hydrogens,
             anchors,
@@ -176,21 +167,20 @@ impl AnalysisGraph {
         for (i, &atom) in self.anchors.iter().enumerate() {
             marks[atom].push(sites.len() + i + 3);
         }
-        let mut colors = compressed(&self.colors.iter().copied().zip(marks).collect::<Vec<_>>());
-        loop {
-            let next = self.refined_once(&colors);
-            if next == colors {
-                return colors;
-            }
-            colors = next;
-        }
+        let mut colors = dense_ranks(&self.colors.iter().copied().zip(marks).collect::<Vec<_>>());
+        refine_infallibly(&mut colors, |colors| self.signatures(colors));
+        colors
     }
 
     /// `colors` split by the colors of each vertex's neighbors, one bond
     /// away: a partition as fine as `colors` or finer.
     fn refined_once(&self, colors: &[usize]) -> Vec<usize> {
-        let signatures: Vec<_> = self
-            .adjacency
+        dense_ranks(&self.signatures(colors))
+    }
+
+    /// Each vertex's color and its neighbors' bonds and colors.
+    fn signatures(&self, colors: &[usize]) -> Vec<(usize, Vec<(u8, usize)>)> {
+        self.adjacency
             .iter()
             .enumerate()
             .map(|(i, neighbors)| {
@@ -201,8 +191,7 @@ impl AnalysisGraph {
                 environment.sort_unstable();
                 (colors[i], environment)
             })
-            .collect();
-        compressed(&signatures)
+            .collect()
     }
 
     /// The sites whose carriers the constitution alone may not tell apart.
@@ -628,7 +617,7 @@ impl<'a> Search<'a> {
         // Swapping same-colored vertices with identical typed neighborhoods is
         // an automorphism. Exclude all stereo reference vertices: only then can
         // these swaps be composed with a solution without changing its parity.
-        let twins = compressed(
+        let twins = dense_ranks(
             &graph
                 .adjacency
                 .iter()

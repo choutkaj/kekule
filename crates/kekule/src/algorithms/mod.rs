@@ -25,6 +25,9 @@ pub(crate) use bond_orders::{
     GeometryBond, GeometrySettings,
 };
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
+pub(crate) use canonical::{
+    canonical_labels, dense_ranks, refine_infallibly, LabelStereo, LabelingGraph,
+};
 pub(crate) use cip::bond_reference_atoms;
 pub use cip::{
     assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignment, CipAssignmentFailure,
