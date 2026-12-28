@@ -19,11 +19,12 @@ use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
 use crate::units::{Quantity, ANGSTROM};
 
+use super::canonicalize_molecule_for_publication;
 use super::macromolecular::connectivity::{
     reader_protonation, template_bond_order, AtomEvidence, Protonation, ResidueEvidence,
 };
 use super::staged_coordinates::StagedCoordinates;
-use super::{canonicalize_molecule_for_publication, localize_source_aromatic_bonds};
+use crate::algorithms::localize_source_aromatic_bonds;
 use crate::ccd::{component_error, structure_element_symbol, Component, ComponentCoordinates};
 
 /// Which coordinates [`Component::interpret`] gives the structure.

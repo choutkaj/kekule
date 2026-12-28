@@ -7,6 +7,7 @@ use crate::diagnostics::{Cancellation, DiagnosticKind, Format, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::algorithms::localize_source_aromatic_bonds;
 use crate::algorithms::{
     implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens, ImpliedCharges,
     MetalBondReading,
@@ -20,7 +21,6 @@ use crate::ccd::{
     ComponentDictionary, ComponentLibrary, ComponentLinking, DictionaryCharges, LoadedTemplates,
     ResidueTemplate,
 };
-use crate::io::localize_source_aromatic_bonds;
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{

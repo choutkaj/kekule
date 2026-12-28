@@ -5,6 +5,7 @@ mod cip;
 mod conjugation;
 mod hybridization;
 mod hydrogens;
+mod kekulization;
 mod open_valence;
 mod perception;
 mod preparation;
@@ -42,6 +43,10 @@ pub use hydrogens::{
     AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
     HydrogenCountAdjustment, HydrogenTransformError, RemoveHydrogensReport, RemovedHydrogen,
     RetainedHydrogen, RetainedHydrogenReason,
+};
+pub(crate) use kekulization::{
+    breadth_first_sequence, first_matching, localize_source_aromatic_bonds, search_matchings,
+    MatchOrder, SearchStep,
 };
 pub use open_valence::{open_valences, OpenValence};
 pub(crate) use perception::{

@@ -10,11 +10,12 @@ use std::fmt;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use crate::algorithms::{
-    implied_charges, incomplete_metal_valence, is_metal_donor, ImpliedCharges,
+    implied_charges, incomplete_metal_valence, is_metal_donor, localize_source_aromatic_bonds,
+    ImpliedCharges,
 };
 use crate::io::{
-    canonicalize_molecule_for_publication, localize_source_aromatic_bonds, NormalizationError,
-    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
+    canonicalize_molecule_for_publication, NormalizationError, NormalizationWarning,
+    SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
