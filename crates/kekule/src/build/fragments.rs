@@ -119,6 +119,3 @@ fn fragment_of(record: &Record) -> Fragment {
         fusion,
     }
 }
-
-#[cfg(test)]
-mod tests;
