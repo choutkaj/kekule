@@ -1,34 +1,35 @@
 # Bundled builder fragments
 
-`crates/kekule/src/build/fragments/fragments.sdf` holds the fragment
-library of `kekule::build::fragments`: one SDF record per
-fragment, the PubChem computed 3D conformer (MMFF94s-optimized, from OpenEye
-OMEGA) of the fragment's capped parent compound, with explicit hydrogens.
-PubChem data are in the public domain.
+`crates/kekule/src/build/fragments/library.rs` holds the fragment library
+of `kekule::build::fragments`: one record per fragment, the PubChem computed
+3D conformer (MMFF94s-optimized, from OpenEye OMEGA) of the fragment's
+capped parent compound, with explicit hydrogens. PubChem data are in the
+public domain. The library is a Rust table, so building it parses no file.
 
-`build_fragments.py` writes the file from the records as served by
+`build_fragments.py` writes the table from the records as served by
 `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/<name>/SDF?record_type=3d`
-(retrieved 2026-10-26; cyclopentadiene 2026-11-24):
+(retrieved 2026-10-26; cyclopentadiene 2026-11-24), then `cargo fmt`
+formats it:
 
 ```
-python -I tools/fragments/build_fragments.py <directory of downloaded records> crates/kekule/src/build/fragments/fragments.sdf
+python -I tools/fragments/build_fragments.py <directory of downloaded records> crates/kekule/src/build/fragments/library.rs
+cargo fmt --all
 ```
 
-Each record keeps PubChem's coordinates and bonds, with the atoms reordered:
-a ring's atoms first in its conventional numbering (IUPAC locants; the
-script's `RING_ORDER` lists PubChem's atom numbers in that order), a group's
+Each record keeps PubChem's coordinates (in angstroms, as printed in the
+record), formal charges and bonds, with the atoms reordered: a ring's atoms
+first in its conventional numbering (IUPAC locants; the script's
+`RING_ORDER` lists PubChem's atom numbers in that order), a group's
 attachment atom first and then its other heavy atoms, then each hydrogen in
-the order of the atom that carries it. The script
-replaces the title with the fragment's name and the comment line with the CID
-and parent name, drops PubChem's data fields except `PUBCHEM_COMPOUND_CID`,
-and adds:
+the order of the atom that carries it. The script names each record by its
+fragment, keeps PubChem's CID, and adds:
 
-- `kind`: `ring` or `group`;
-- `attachment`: the 1-based atom that bonds when the fragment is attached;
+- `kind`: ring or group;
+- `attachment`: the 0-based atom that bonds when the fragment is attached;
 - `locants` (rings only): the IUPAC locant of each ring atom, in atom
   order (`1 2 3 4 4a 5 6 7 8 8a` for naphthalene; a single ring is numbered
   1 to n), which a placed ring's atom names follow;
-- `leaving`: the 1-based atom that attaching removes with its branch. It is a
+- `leaving`: the 0-based atom that attaching removes with its branch. It is a
   heavy atom only for nitro (nitromethane's carbon), methylsulfonyl and
   sulfonamide (a methyl carbon). Otherwise it is the attachment atom's least
   hindered hydrogen: the one farthest from the atoms not bonded to the

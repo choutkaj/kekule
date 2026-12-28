@@ -42,11 +42,10 @@ const LAYERS: &[&[&str]] = &[
         "selection_language",
         "stereo",
     ],
-    &["clustering", "interactions", "select"],
+    &["build", "clustering", "interactions", "select"],
     // Formats, and what reads or writes through them.
     &["io"],
     &[
-        "build",
         "components",
         "formats",
         "macromolecular",

@@ -918,6 +918,10 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- `build::fragments` builds its 49 fragments from a Rust table that
+  `tools/fragments/build_fragments.py` generates, instead of parsing an
+  embedded SDF, so `build` no longer reads any format and sits below the
+  format modules. The fragments are identical.
 - One Kekulé-matching kernel pairs the atoms that need a double bond, for
   source-aromatic localization in interpretation and standardization,
   canonical Kekulé forms in resonance enumeration and tautomers, and ring
