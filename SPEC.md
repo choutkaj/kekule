@@ -1370,8 +1370,9 @@ only layers below its own. From the bottom:
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `clustering`,
-   `charges`, `crystal`, `dssp`, `interactions`, `select`.
-5. `io`, and above it the format modules and `formats`, `build`, `traj` and
+   `charges`, `crystal`, `dssp`, `interactions`, `select`; and `build`,
+   whose fragment library is a table that reads no format.
+5. `io`, and above it the format modules and `formats`, `traj` and
    `prelude`, and
    `tautomers` and `standardization`, which compare molecules by their canonical
    SMILES.
