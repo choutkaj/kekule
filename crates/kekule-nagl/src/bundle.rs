@@ -119,7 +119,8 @@ pub(super) fn parse(metadata: &[u8], weights: &[u8]) -> Result<Bundle> {
         ));
     }
     let network = Network::load(&manifest.config, manifest.tensors, weights)?;
-    let readout = manifest.config.readouts.keys().next().unwrap();
+    let readout = (manifest.config.readouts.keys().next())
+        .expect("a validated configuration has one readout");
     let mut lookup = BTreeMap::new();
     for (name, entries) in manifest.lookup_tables {
         if &name != readout {

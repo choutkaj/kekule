@@ -171,8 +171,10 @@ impl TopologyEditor {
             target.class_explicit = assignment.is_explicit();
         }
         for (instance, value) in source.instance_records() {
-            let definition = source.definition(value.definition()).unwrap();
-            let local = definition.molecule().atom_ids().next().unwrap();
+            let definition = (source.definition(value.definition()))
+                .expect("an instance's definition is in its topology");
+            let local = (definition.molecule().atom_ids().next())
+                .expect("a published molecule has an atom");
             let handle = mapping.atoms[&InstanceAtomId::new(instance, local)];
             let group = self.atom_location(handle)?.group;
             let group = self.group_mut(group);

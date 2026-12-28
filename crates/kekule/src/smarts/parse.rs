@@ -393,7 +393,7 @@ fn install_cx_groups(
             .map_err(|_| fail("A CXSMARTS member index is out of range."))?;
         groups
             .get_mut(&key)
-            .unwrap()
+            .expect("the current group was inserted when its field began")
             .1
             .push(QueryAtomId::new(index));
     }
@@ -404,7 +404,14 @@ fn install_cx_groups(
             .collect();
         let members = query
             .atom_ids()
-            .filter(|id| !grouped.contains(id) && query.atom(*id).unwrap().stereo_frame().is_some())
+            .filter(|id| {
+                !grouped.contains(id)
+                    && query
+                        .atom(*id)
+                        .expect("atom IDs come from this query")
+                        .stereo_frame()
+                        .is_some()
+            })
             .collect::<Vec<_>>();
         if !members.is_empty() {
             groups.insert((b'r', 0), (K::Relative, members));

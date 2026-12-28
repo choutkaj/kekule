@@ -56,7 +56,10 @@ impl GroupMatches {
             return true;
         };
         let qvariable = qgroup.and_then(|(i, g)| (g.kind != K::Absolute).then_some(i));
-        let key = (instance, tgroup.unwrap().0);
+        let key = (
+            instance,
+            tgroup.expect("a non-absolute target center has a group").0,
+        );
         let value = (qvariable, inverted);
         match self.target_variables.get(&key) {
             Some(previous) => *previous == value,

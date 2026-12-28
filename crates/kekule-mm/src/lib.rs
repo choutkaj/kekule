@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+// SPEC "Panics": an internal invariant is an `expect` naming it, never an
+// `unwrap`. Tests may unwrap (`clippy.toml`).
+#![warn(clippy::unwrap_used)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(rustdoc::broken_intra_doc_links)]
 

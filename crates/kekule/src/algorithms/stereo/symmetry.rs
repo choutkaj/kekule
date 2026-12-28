@@ -693,7 +693,8 @@ impl<'a> Search<'a> {
                 let Some(parity) = site.mapped_parity(target, &self.mapping) else {
                     return false;
                 };
-                let delta = site.parity.unwrap() ^ parity ^ target.parity.unwrap();
+                let unfixed = "a site that is not fixed has a parity";
+                let delta = site.parity.expect(unfixed) ^ parity ^ target.parity.expect(unfixed);
                 match (site.group, target.group) {
                     (None, None) if !delta => {}
                     (Some((source, kind)), Some((dest, target_kind))) if kind == target_kind => {

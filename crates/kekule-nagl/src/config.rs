@@ -151,7 +151,8 @@ impl Config {
         for layer in &self.convolution.layers {
             layer.validate(true)?;
         }
-        let (name, readout) = self.readouts.first_key_value().unwrap();
+        let (name, readout) =
+            (self.readouts.first_key_value()).expect("the readout count was checked to be one");
         if name.is_empty()
             || readout.pooling != "atoms"
             || readout.postprocess != "regularized_compute_partial_charges"

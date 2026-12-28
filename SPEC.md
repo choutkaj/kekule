@@ -1567,7 +1567,9 @@ Every operation has exactly one home.
   inside sentences.
 
 **Panics.** Public functions do not panic on any input their types allow.
-Internal invariants may use `expect`, and the message names the invariant.
+Internal invariants may use `expect`, and the message names the invariant;
+code outside tests never calls `unwrap`, which `clippy::unwrap_used` checks
+in every library crate.
 The one exception is a `const fn` constructor from static text, such as
 `kekule_potentials::ComponentKey::from_static`: it exists for constants and
 statics, where its panic on invalid text is a compile error, and a fallible

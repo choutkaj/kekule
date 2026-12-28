@@ -48,6 +48,9 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 //! The bundled Ash weights are CC BY 4.0 (see the `kekule-openff-ash` crate);
 //! disable the default `ash` feature to load models only from files.
 #![forbid(unsafe_code)]
+// SPEC "Panics": an internal invariant is an `expect` naming it, never an
+// `unwrap`. Tests may unwrap (`clippy.toml`).
+#![warn(clippy::unwrap_used)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(rustdoc::broken_intra_doc_links)]
 

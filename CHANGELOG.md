@@ -918,6 +918,9 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- Every library crate denies bare `unwrap` outside tests with
+  `clippy::unwrap_used`. The 26 that remained are `expect`s naming the
+  invariant that makes them infallible, as `SPEC.md` requires.
 - **Breaking:** `kekule-solvation` fails with one error, `SolvationError`,
   which replaces `AlpbParametersError`, `AlpbError` and `GbsaError`.
   `kind()` returns a `#[non_exhaustive]` `SolvationErrorKind` whose variants
