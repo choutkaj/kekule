@@ -2,7 +2,6 @@
 
 use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use std::fmt;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, RigidTransform};
@@ -28,27 +27,23 @@ use super::{
 /// through [`AsStructureView`] without copying; the view's
 /// [`StructureKind::InSet`] carries the geometry's [`SetContext`].
 ///
-/// The type parameter says where the view comes from. `GeometryView<'_>` is a
-/// geometry of a set in memory ([`StructureSet::get`]).
-/// `GeometryView<'_, dyn StructureSetRead>` is a geometry of any reader, as
-/// [`StructureSetRead::peek`] lends it; [`Self::as_dyn`] turns the first into the
-/// second.
-pub struct GeometryView<'a, R: ?Sized = StructureSet> {
+/// [`StructureSet::get`] lends one of a set in memory, and
+/// [`StructureSetRead::peek`] one of any reader; both are the same type.
+pub struct GeometryView<'a> {
     pub(super) reader: &'a dyn StructureSetRead,
     pub(super) geometry: &'a Geometry,
     pub(super) index: usize,
-    origin: PhantomData<&'a R>,
 }
 
-impl<R: ?Sized> Clone for GeometryView<'_, R> {
+impl Clone for GeometryView<'_> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<R: ?Sized> Copy for GeometryView<'_, R> {}
+impl Copy for GeometryView<'_> {}
 
-impl<R: ?Sized> fmt::Debug for GeometryView<'_, R> {
+impl fmt::Debug for GeometryView<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("GeometryView")
@@ -58,7 +53,7 @@ impl<R: ?Sized> fmt::Debug for GeometryView<'_, R> {
     }
 }
 
-impl<R: ?Sized> std::ops::Deref for GeometryView<'_, R> {
+impl std::ops::Deref for GeometryView<'_> {
     type Target = Geometry;
 
     fn deref(&self) -> &Self::Target {
@@ -66,7 +61,7 @@ impl<R: ?Sized> std::ops::Deref for GeometryView<'_, R> {
     }
 }
 
-impl<'a> GeometryView<'a, dyn StructureSetRead> {
+impl<'a> GeometryView<'a> {
     /// A view of `geometry` as geometry `index` of `reader`, for a
     /// [`StructureSetRead::peek`] that lends a geometry the reader holds, such as a
     /// host's cache of geometries read from another reader.
@@ -108,28 +103,12 @@ impl<'a> GeometryView<'a, dyn StructureSetRead> {
             reader,
             geometry,
             index,
-            origin: PhantomData,
         }
     }
-}
 
-impl<'a> GeometryView<'a> {
     /// A view of geometry `index` of an in-memory `set`, which holds `geometry`.
     pub(crate) fn of_set(set: &'a StructureSet, index: usize, geometry: &'a Geometry) -> Self {
-        Self {
-            reader: set,
-            geometry,
-            index,
-            origin: PhantomData,
-        }
-    }
-}
-
-impl<'a, R: ?Sized> GeometryView<'a, R> {
-    /// The same view as one of any reader, as [`StructureSetRead::peek`] returns
-    /// it.
-    pub fn as_dyn(self) -> GeometryView<'a, dyn StructureSetRead> {
-        GeometryView::of_reader(self.reader, self.index, self.geometry)
+        Self::of_reader(set, index, geometry)
     }
 
     /// The geometry's index in its set.
@@ -175,7 +154,7 @@ impl<'a, R: ?Sized> GeometryView<'a, R> {
     pub fn as_structure_view(self) -> StructureView<'a> {
         self.geometry.structure_view(
             self.reader.topology(),
-            StructureKind::InSet(SetContext::of_view(self.as_dyn())),
+            StructureKind::InSet(SetContext::of_view(self)),
         )
     }
 
@@ -338,9 +317,9 @@ pub(crate) fn check_bound(topology: &Topology, geometry: &Geometry) -> Result<()
     Ok(())
 }
 
-impl<R: ?Sized> Sealed for GeometryView<'_, R> {}
+impl Sealed for GeometryView<'_> {}
 
-impl<R: ?Sized> AsStructureView for GeometryView<'_, R> {
+impl AsStructureView for GeometryView<'_> {
     fn as_structure_view(&self) -> StructureView<'_> {
         GeometryView::as_structure_view(*self)
     }

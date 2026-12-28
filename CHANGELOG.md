@@ -918,6 +918,11 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `GeometryView` has no type parameter. A view lent by
+  `StructureSet::get` and one lent by `StructureSetRead::peek` are the same
+  `GeometryView<'_>`, and `GeometryView::as_dyn` is gone: write
+  `GeometryView<'_>` for `GeometryView<'_, dyn StructureSetRead>` and drop
+  `.as_dyn()`. `FrameView::from_geometry` takes it without a type parameter.
 - One colour-refinement kernel in `algorithms` refines atom classes for
   canonical atom ranking, canonical SMILES labelling, stereo symmetry and
   alignment symmetry, and canonical labelling moves from the SMILES writer

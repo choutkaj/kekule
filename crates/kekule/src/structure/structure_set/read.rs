@@ -95,7 +95,7 @@ pub trait StructureSetRead: Send + Sync + fmt::Debug {
     /// Geometry `index` lent by reference, when the reader holds it: always
     /// for a set in memory, never for one in a file. `None` past the last
     /// geometry.
-    fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>>;
+    fn peek(&self, index: usize) -> Option<GeometryView<'_>>;
 
     /// Geometry `index`, owned. A set in memory returns a clone, which shares
     /// the geometry's storage and leaves its row in [`Self::columns`]; other
@@ -140,7 +140,7 @@ macro_rules! forward_structure_set_read {
                 (**self).periods()
             }
 
-            fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+            fn peek(&self, index: usize) -> Option<GeometryView<'_>> {
                 (**self).peek(index)
             }
 

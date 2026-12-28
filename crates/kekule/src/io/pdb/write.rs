@@ -362,8 +362,8 @@ impl<'a> From<&'a StructureSet> for PdbSource<'a> {
     }
 }
 
-impl<'a, R: ?Sized> From<GeometryView<'a, R>> for PdbSource<'a> {
-    fn from(geometry: GeometryView<'a, R>) -> Self {
+impl<'a> From<GeometryView<'a>> for PdbSource<'a> {
+    fn from(geometry: GeometryView<'a>) -> Self {
         Self {
             content: Content::Structure(geometry.as_structure_view()),
             provenance: None,

@@ -928,8 +928,8 @@ impl StructureSetRead for StructureSet {
         self.periods.as_slice()
     }
 
-    fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
-        self.get(index).map(GeometryView::as_dyn)
+    fn peek(&self, index: usize) -> Option<GeometryView<'_>> {
+        self.get(index)
     }
 
     fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {

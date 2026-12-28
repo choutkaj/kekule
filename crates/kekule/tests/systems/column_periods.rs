@@ -264,7 +264,7 @@ impl StructureSetRead for Mislabelled {
         &self.periods
     }
 
-    fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, index: usize) -> Option<GeometryView<'_>> {
         self.set.peek(index)
     }
 

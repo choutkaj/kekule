@@ -311,8 +311,8 @@ impl<'a> From<&'a StructureSet> for XyzSource<'a> {
     }
 }
 
-impl<'a, R: ?Sized> From<GeometryView<'a, R>> for XyzSource<'a> {
-    fn from(geometry: GeometryView<'a, R>) -> Self {
+impl<'a> From<GeometryView<'a>> for XyzSource<'a> {
+    fn from(geometry: GeometryView<'a>) -> Self {
         Self(Content::Structure(geometry.as_structure_view()))
     }
 }

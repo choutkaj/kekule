@@ -159,8 +159,8 @@ impl<'a> From<&'a Structure> for SdfRecordSource<'a> {
     }
 }
 
-impl<'a, R: ?Sized> From<GeometryView<'a, R>> for SdfRecordSource<'a> {
-    fn from(geometry: GeometryView<'a, R>) -> Self {
+impl<'a> From<GeometryView<'a>> for SdfRecordSource<'a> {
+    fn from(geometry: GeometryView<'a>) -> Self {
         Self::view(geometry.as_structure_view())
     }
 }
