@@ -91,6 +91,133 @@ fn modules_use_only_lower_layers() {
     );
 }
 
+/// A public module's file holds only its docs, `mod` declarations and
+/// re-export lists; its implementation lives in private modules.
+///
+/// `SPEC.md` ("Publication and module layout") states the rule. The test
+/// follows the `pub mod` declarations from `lib.rs`, inline ones included.
+#[test]
+fn public_module_files_hold_only_declarations() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut items = Vec::new();
+    let mut pending = vec![(source.join("lib.rs"), Vec::new())];
+    while let Some((file, module)) = pending.pop() {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let facade = Facade::text(&text, &module);
+        let name = file.strip_prefix(&source).unwrap().display().to_string();
+        items.extend((facade.items.iter()).map(|(line, item)| format!("{name}:{line}: `{item}`")));
+        pending.extend(child_files(&file, &module, facade.children));
+    }
+    assert!(
+        items.is_empty(),
+        "{} items are in public module files:\n{}",
+        items.len(),
+        items.join("\n")
+    );
+}
+
+/// What a public module file holds besides docs, `mod` declarations and
+/// `use` lists, and the public modules it declares.
+#[derive(Debug, Default)]
+struct Facade {
+    /// Module paths of the `pub mod name;` declarations.
+    children: Vec<Vec<String>>,
+    /// The line and the leading words of every other item.
+    items: Vec<(usize, String)>,
+}
+
+impl Facade {
+    fn text(text: &str, module: &[String]) -> Self {
+        let tokens = without_unbuilt_items(tokens(text));
+        let mut facade = Self::default();
+        facade.read(&tokens, 0, tokens.len(), module);
+        facade
+    }
+
+    /// Reads the items of `tokens[at..end]`, the body of the public module
+    /// `module`.
+    fn read(&mut self, tokens: &[Token], mut at: usize, end: usize, module: &[String]) {
+        let kind = |at: usize| tokens.get(at).map(|token| &token.kind);
+        let word = |at: usize| match kind(at) {
+            Some(Kind::Word(word)) => Some(word.as_str()),
+            _ => None,
+        };
+        let group_end = |open: usize| {
+            let mut depth = 0;
+            (open..tokens.len())
+                .find(|&at| {
+                    match tokens[at].kind {
+                        Kind::Punctuation('(' | '[' | '{') => depth += 1,
+                        Kind::Punctuation(')' | ']' | '}') => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .expect("groups are closed")
+                + 1
+        };
+        while at < end {
+            if kind(at) == Some(&Kind::Punctuation('#')) {
+                at += 1;
+                if kind(at) == Some(&Kind::Punctuation('!')) {
+                    at += 1;
+                }
+                at = group_end(at);
+                continue;
+            }
+            let start = at;
+            let mut public = false;
+            if word(at) == Some("pub") {
+                at += 1;
+                public = kind(at) != Some(&Kind::Punctuation('('));
+                if !public {
+                    at = group_end(at);
+                }
+            }
+            match (word(at), word(at + 1), kind(at + 2)) {
+                (Some("use"), ..) => {
+                    while kind(at) != Some(&Kind::Punctuation(';')) {
+                        at += 1;
+                    }
+                    at += 1;
+                    continue;
+                }
+                (Some("mod"), Some(name), Some(Kind::Punctuation(';'))) => {
+                    if public {
+                        let mut child = module.to_vec();
+                        child.push(name.to_owned());
+                        self.children.push(child);
+                    }
+                    at += 3;
+                    continue;
+                }
+                (Some("mod"), Some(name), Some(Kind::Punctuation('{'))) if public => {
+                    let mut child = module.to_vec();
+                    child.push(name.to_owned());
+                    let close = group_end(at + 2);
+                    self.read(tokens, at + 3, close - 1, &child);
+                    at = close;
+                    continue;
+                }
+                _ => {}
+            }
+            let words = (at..at + 2).filter_map(word).collect::<Vec<_>>();
+            self.items.push((tokens[start].line, words.join(" ")));
+            while at < end {
+                let braced = kind(at) == Some(&Kind::Punctuation('{'));
+                let ends = kind(at) == Some(&Kind::Punctuation(';'));
+                at = match tokens[at].kind {
+                    Kind::Punctuation('(' | '[' | '{') => group_end(at),
+                    _ => at + 1,
+                };
+                if ends || (braced && kind(at) != Some(&Kind::Punctuation(';'))) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// A path in the module `from` that names the module `to`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Reference {
@@ -639,6 +766,55 @@ fn the_scan_reads_every_form_of_path() {
     .map(|(line, path)| (line, path.to_owned()));
     assert_eq!(found, expected);
     assert_eq!(scan.children, [["structure", "editor", "child"]]);
+}
+
+#[test]
+fn the_facade_scan_names_items_and_follows_public_modules() {
+    let module = ["topology".to_owned()];
+    let text = r#"
+        //! Docs with fn and struct in them.
+        #![allow(clippy::all)]
+        mod private;
+        pub mod public;
+        pub(crate) mod restricted;
+        #[cfg(test)]
+        mod tests;
+        pub use private::{Item, Other};
+        pub(crate) use private::helper;
+        /// A public inline module is a facade too.
+        pub mod inline {
+            pub use super::private::Inner;
+            pub mod nested;
+            fn implementation() {}
+        }
+        mod sealed { pub trait Sealed {} }
+        pub fn entry(value: [u8; 2]) -> u8 { value[0] }
+        impl Item {}
+        pub const LIMIT: usize = 3;
+        #[cfg(test)]
+        fn only_tests() {}
+    "#;
+    let facade = Facade::text(text, &module);
+    assert_eq!(
+        facade.children,
+        [
+            vec!["topology", "public"],
+            vec!["topology", "inline", "nested"]
+        ]
+    );
+    let items = (facade.items.iter())
+        .map(|(line, item)| (*line, item.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        items,
+        [
+            (15, "fn implementation"),
+            (17, "mod sealed"),
+            (18, "fn entry"),
+            (19, "impl Item"),
+            (20, "const LIMIT"),
+        ]
+    );
 }
 
 #[test]

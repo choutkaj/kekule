@@ -60,9 +60,7 @@ pub(crate) use native::{inspect_native, read_native, write_native, write_native_
 pub use native::{
     NativeChunkSummary, NativeInspection, NativeInspectionEnd, NativeKind, NativeObject,
     NativeReadErrorKind, NativeReadOptions, NativeSource, NativeWriteOptions,
-    DEFAULT_NATIVE_MAX_ATOMS, DEFAULT_NATIVE_MAX_BONDS, DEFAULT_NATIVE_MAX_INPUT_BYTES,
-    DEFAULT_NATIVE_MAX_ITEMS, DEFAULT_NATIVE_MAX_STRING_BYTES, NATIVE_FILE_EXTENSION,
-    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
+    NATIVE_FILE_EXTENSION, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 pub use normalization::UnrepresentableStereoReason;
 pub(crate) use normalization::{

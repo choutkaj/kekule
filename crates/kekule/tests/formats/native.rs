@@ -1838,3 +1838,13 @@ fn an_empty_sourced_structure_set_reads_back_sourced() {
         NativeObject::StructureSet(_)
     ));
 }
+
+#[test]
+fn the_default_read_limits_are_the_documented_ones() {
+    let options = NativeReadOptions::default();
+    assert_eq!(options.max_input_bytes(), 64 << 30);
+    assert_eq!(options.max_atoms(), 100_000_000);
+    assert_eq!(options.max_bonds(), 200_000_000);
+    assert_eq!(options.max_items(), 100_000_000);
+    assert_eq!(options.max_string_bytes(), 1 << 20);
+}

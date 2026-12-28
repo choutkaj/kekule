@@ -1,5 +1,10 @@
-use super::*;
-use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
+use std::collections::BTreeMap;
+
+use super::data;
+use super::formula::add_count;
+use super::{average_mass, molecular_formula, monoisotopic_mass, MolecularDescriptorError};
+use crate::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
+use crate::units::Quantity;
 
 fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).expect("test element")
@@ -54,14 +59,6 @@ fn hill_order_isotope_order_and_accessors_are_stable() {
             (element("O"), None, 1),
         ]
     );
-}
-
-#[test]
-fn atomic_masses_are_neutral_and_do_not_require_a_molecule() {
-    let carbon = element("C");
-    assert_eq!(mass_value(atomic_mass(carbon, Some(12)).unwrap()), 12.0);
-    assert!((mass_value(atomic_mass(carbon, Some(13)).unwrap()) - 13.003_354_835).abs() < 1e-7);
-    assert!(atomic_mass(carbon, Some(999)).is_none());
 }
 
 #[test]

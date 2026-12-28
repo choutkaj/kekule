@@ -1,7 +1,7 @@
 //! Molecular formulas, masses, and rotatable bonds.
 use kekule::descriptors::{
-    self, average_mass, molecular_formula, monoisotopic_mass, MolecularDescriptorError,
-    RotatableBondOptions,
+    self, atomic_mass, average_mass, molecular_formula, monoisotopic_mass,
+    MolecularDescriptorError, RotatableBondOptions,
 };
 use kekule::diagnostics::UnknownHydrogenCount;
 use kekule::molecule::{
@@ -165,4 +165,12 @@ fn strict_detection_reports_valence_failures_even_with_permissive_cached_state()
     assert_eq!(molecule.perception(), before.perception());
     // When resonance exclusions are disabled no chemical perception is needed.
     assert!(descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL).is_ok());
+}
+
+#[test]
+fn atomic_masses_are_neutral_and_do_not_require_a_molecule() {
+    let carbon = element("C");
+    assert_eq!(mass_value(atomic_mass(carbon, Some(12)).unwrap()), 12.0);
+    assert!((mass_value(atomic_mass(carbon, Some(13)).unwrap()) - 13.003_354_835).abs() < 1e-7);
+    assert!(atomic_mass(carbon, Some(999)).is_none());
 }

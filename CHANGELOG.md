@@ -918,6 +918,21 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** the `DEFAULT_SELECT_MAX_*` and `DEFAULT_NATIVE_MAX_*`
+  constants are gone. The getters of `SelectParseOptions::default()`,
+  `SelectEvaluateOptions::default().smarts()` and
+  `NativeReadOptions::default()` report the same values, and their
+  documentation states them.
+- The crate documentation and `SPEC.md` state what 1.0 promises: every
+  module is stable except the analyses, `structure::placement`, the entries
+  of `build::fragments` and the builder's heuristics, which may change in a
+  minor release. The `lib.rs` module table lists `bond_orders`, `crystal`,
+  `structure::validation` and `topology::polymer`.
+- Public module files hold only docs, `mod` declarations and re-exports, as
+  `SPEC.md` requires; `units`, `properties`, `topology`, `descriptors` and
+  the DCD, TRR, XTC and XYZ trajectory codecs moved their implementation into
+  private modules, and the `module_layers` test checks every public module
+  file. Public paths are unchanged.
 - **Breaking:** `kekule-solvation` fails with one error, `SolvationError`,
   which replaces `AlpbParametersError`, `AlpbError` and `GbsaError`.
   `kind()` returns a `#[non_exhaustive]` `SolvationErrorKind` whose variants

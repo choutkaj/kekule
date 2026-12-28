@@ -24,12 +24,12 @@ use crate::units::UnitError;
 pub use ast::HostTermKind;
 
 /// Default [`SelectParseOptions::max_input_bytes`]: 64 KiB.
-pub const DEFAULT_SELECT_MAX_INPUT_BYTES: usize = 64 * 1024;
+const DEFAULT_SELECT_MAX_INPUT_BYTES: usize = 64 * 1024;
 /// Default [`SelectParseOptions::max_depth`].
-pub const DEFAULT_SELECT_MAX_DEPTH: usize = 256;
+const DEFAULT_SELECT_MAX_DEPTH: usize = 256;
 /// Default maximum SMARTS matches a `smarts` term visits; see
 /// [`SelectEvaluateOptions::with_smarts`].
-pub const DEFAULT_SELECT_MAX_SMARTS_MATCHES: usize = 1_000_000;
+const DEFAULT_SELECT_MAX_SMARTS_MATCHES: usize = 1_000_000;
 
 /// A parsed selection expression.
 ///
@@ -195,7 +195,7 @@ fn option_error(message: impl Into<String>) -> FormatError {
 }
 
 impl SelectParseOptions {
-    /// Maximum UTF-8 byte length of the text.
+    /// Maximum UTF-8 byte length of the text; 64 KiB (65,536) by default.
     pub const fn max_input_bytes(&self) -> usize {
         self.max_input_bytes
     }
@@ -215,7 +215,7 @@ impl SelectParseOptions {
         Ok(self)
     }
 
-    /// Maximum nesting of parentheses and prefix operators.
+    /// Maximum nesting of parentheses and prefix operators; 256 by default.
     pub const fn max_depth(&self) -> usize {
         self.max_depth
     }
@@ -313,9 +313,8 @@ impl<'a> SelectEvaluateOptions<'a> {
         self
     }
 
-    /// Bounds of `smarts` terms. The default allows
-    /// [`DEFAULT_SELECT_MAX_SMARTS_MATCHES`] matches; exceeding a bound is an
-    /// error, never a partial selection.
+    /// Bounds of `smarts` terms. The default allows 1,000,000 matches;
+    /// exceeding a bound is an error, never a partial selection.
     pub const fn smarts(&self) -> SubstructureMatchOptions {
         self.smarts
     }
