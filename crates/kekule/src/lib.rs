@@ -112,6 +112,9 @@
 //! [`topology::Topology::same_layout`] only when complete static layout equality
 //! between independent publications is intended.
 #![forbid(unsafe_code)]
+// SPEC "Panics": an internal invariant is an `expect` naming it, never an
+// `unwrap`. Tests may unwrap (`clippy.toml`).
+#![warn(clippy::unwrap_used)]
 #![warn(rustdoc::broken_intra_doc_links)]
 
 #[macro_use]

@@ -793,12 +793,12 @@ fn choose_directional_bonds(
                         == (constraints[right].preferred.endpoint == endpoint);
                     constraints
                         .get_mut(left)
-                        .unwrap()
+                        .expect("a marked bond has a constraint")
                         .neighbors
                         .push((*right, opposite));
                     constraints
                         .get_mut(right)
-                        .unwrap()
+                        .expect("a marked bond has a constraint")
                         .neighbors
                         .push((*left, opposite));
                 }

@@ -6,6 +6,9 @@
 //! under CC BY 4.0, which requires retaining that attribution when
 //! redistributing them. The Rust code is MIT OR Apache-2.0.
 #![forbid(unsafe_code)]
+// SPEC "Panics": an internal invariant is an `expect` naming it, never an
+// `unwrap`. Tests may unwrap (`clippy.toml`).
+#![warn(clippy::unwrap_used)]
 #![no_std]
 
 /// Upstream checkpoint file name, as declared by the Rosemary force field.

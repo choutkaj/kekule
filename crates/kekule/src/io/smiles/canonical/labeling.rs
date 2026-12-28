@@ -108,7 +108,11 @@ impl CanonicalOrder {
             .stereo_elements()
             .filter_map(|(id, element)| {
                 let is_absolute = element.group.is_some_and(|g| {
-                    molecule.stereo_group(g).unwrap().kind == StereoGroupKind::Absolute
+                    molecule
+                        .stereo_group(g)
+                        .expect("a stereo element's group is in its molecule")
+                        .kind
+                        == StereoGroupKind::Absolute
                 });
                 (is_absolute
                     || (relative
@@ -675,7 +679,9 @@ impl Search {
                     .expect("validated nonempty group");
                 if stereo[first].last() == Some(&1) {
                     for &i in members {
-                        *stereo[i].last_mut().unwrap() ^= 1;
+                        *stereo[i]
+                            .last_mut()
+                            .expect("a stereo label ends with its parity") ^= 1;
                     }
                 }
             }

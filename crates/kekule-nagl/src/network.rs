@@ -140,7 +140,8 @@ impl Network {
             });
             input = output;
         }
-        let (name, specification) = config.readouts.first_key_value().unwrap();
+        let (name, specification) =
+            (config.readouts.first_key_value()).expect("a validated configuration has one readout");
         let mut readout = Vec::new();
         for (i, layer) in specification.layers.iter().enumerate() {
             readout.push((

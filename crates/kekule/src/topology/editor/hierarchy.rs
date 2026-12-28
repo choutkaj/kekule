@@ -957,7 +957,7 @@ impl TopologyEditor {
             .hierarchy
             .sites
             .remove(&id, |index| source.site(index))
-            .unwrap();
+            .expect("the atom site was checked to be live");
         self.set_site_of_atom(site.atom, None);
         self.residue_atoms_mut(site.residue).remove(&site.atom);
         self.properties.atom_sites_mut().clear_index(site.slot);
@@ -1143,7 +1143,7 @@ impl TopologyEditor {
             .hierarchy
             .residues
             .remove(&residue, |index| source.residue(index))
-            .unwrap();
+            .expect("a residue whose atoms are being pruned is live");
         self.properties.residues_mut().clear_index(removed.slot);
         self.hierarchy.placed_residues.remove(&residue);
         if let Some(order) = self.hierarchy.chain_orders.get_mut(&removed.chain) {
@@ -1154,7 +1154,7 @@ impl TopologyEditor {
                 .hierarchy
                 .chains
                 .remove(&removed.chain, |index| source.chain(index))
-                .unwrap();
+                .expect("the chain of a live residue is live");
             self.properties.chains_mut().clear_index(chain.slot);
             self.hierarchy.chain_orders.remove(&removed.chain);
         }

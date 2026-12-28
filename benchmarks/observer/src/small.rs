@@ -688,7 +688,7 @@ fn smarts(components: Vec<Component>, options: &Value, facts: &mut Facts) -> Res
     let target = PreparedTopologyTarget::new(&topology);
     let match_options = SubstructureMatchOptions::default()
         .with_max_matches(MAX_MATCHES)
-        .unwrap()
+        .expect("MAX_MATCHES is positive")
         .with_uniquify(false);
     for (index, smarts) in queries.iter().enumerate() {
         let smarts = smarts.as_str().unwrap_or_default();

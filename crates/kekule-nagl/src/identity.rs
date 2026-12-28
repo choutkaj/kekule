@@ -132,7 +132,11 @@ fn find(query: &Molecule, entry: &Molecule, mode: u8) -> Result<Option<Vec<AtomI
     order.sort_by_key(|&i| {
         (
             candidates[i].len(),
-            std::cmp::Reverse(query.neighbors(ids[i]).unwrap().count()),
+            std::cmp::Reverse(
+                (query.neighbors(ids[i]))
+                    .expect("atom IDs come from this molecule")
+                    .count(),
+            ),
             i,
         )
     });

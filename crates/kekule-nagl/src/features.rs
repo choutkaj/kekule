@@ -260,7 +260,7 @@ impl ResonanceGraph {
                 LimitExceeded::new(Resource::Work, MAX_RESONANCE_TRANSFER_WORK, *work),
             ));
         }
-        let at = *path.last().unwrap();
+        let at = *path.last().expect("a transfer path starts at its donor");
         if at == acceptor {
             if bonds.len() >= 2 && bonds.len().is_multiple_of(2) {
                 let state_size = self.state_size(state);
@@ -489,7 +489,8 @@ pub(crate) fn average_charges(input: &Molecule) -> Result<Vec<f32>> {
                 }
             }
         }
-        let min_energy = unique.values().map(|s| graph.energy(s)).min().unwrap();
+        let min_energy = (unique.values().map(|s| graph.energy(s)).min())
+            .expect("the initial structure is always enumerated");
         let lowest = unique
             .values()
             .filter(|s| graph.energy(s) == min_energy)

@@ -1,2 +1,5 @@
 # SPEC "Errors": an error is at most 120 bytes.
 large-error-threshold = 121
+
+# Tests may unwrap; library code names the invariant with `expect`.
+allow-unwrap-in-tests = true

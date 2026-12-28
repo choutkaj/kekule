@@ -825,7 +825,7 @@ impl TopologyEditor {
             let bond_loc = self
                 .bonds
                 .remove(&bond, |index| source_bond(source, index))
-                .unwrap();
+                .expect("an incident bond of a live atom is live");
             self.group_mut(loc.group).bonds.remove(&bond_loc.local);
             self.properties.bonds_mut().clear_index(bond_loc.slot);
             self.deleted_slots.1.push(bond_loc.slot);
@@ -1437,7 +1437,9 @@ impl TopologyEditor {
         let molecule = source
             .instance(instance)
             .ok_or(TopologyEditError::InvalidSourceInstance(instance))?;
-        let atom = molecule.atoms().next().unwrap().id();
+        let atom = (molecule.atoms().next())
+            .expect("a published molecule has an atom")
+            .id();
         let handle = self.require_atom_handle(atom)?;
         let group = self.atom_location(handle)?.group;
         if self.group_changed(group)
@@ -1627,9 +1629,11 @@ impl TopologyEditor {
                     .definition_molecule(MoleculeInstanceId::from_index(group)),
             ),
             GroupSlot::Live(stored) => match &stored.chemistry {
-                GroupChemistry::Source(id) => {
-                    GroupGraph::Published(self.source_ref().definition(*id).unwrap().molecule())
-                }
+                GroupChemistry::Source(id) => GroupGraph::Published(
+                    (self.source_ref().definition(*id))
+                        .expect("a source group's definition is in the source topology")
+                        .molecule(),
+                ),
                 GroupChemistry::Added(molecule, _) => GroupGraph::Published(molecule),
                 GroupChemistry::Draft(editor) => GroupGraph::Draft(editor),
             },
@@ -1765,7 +1769,7 @@ impl TopologyEditor {
             let loc = self
                 .atoms
                 .get_mut(&handle, |index| source_atom(source, index))
-                .unwrap();
+                .expect("an atom of a merged group is live");
             loc.group = target;
             loc.local = local;
         }
@@ -1775,7 +1779,7 @@ impl TopologyEditor {
             let loc = self
                 .bonds
                 .get_mut(&handle, |index| source_bond(source, index))
-                .unwrap();
+                .expect("a bond of a merged group is live");
             loc.group = target;
             loc.local = local;
         }

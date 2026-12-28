@@ -17,6 +17,10 @@
 //! reports the crystal symmetry of wwPDB entries and the symmetry mates
 //! around each model; see [`crystal`].
 
+// SPEC "Panics": an internal invariant is an `expect` naming it, never an
+// `unwrap`. Tests may unwrap (`clippy.toml`).
+#![warn(clippy::unwrap_used)]
+
 mod bio;
 mod crystal;
 mod input;

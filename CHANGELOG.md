@@ -918,6 +918,9 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- Every library crate denies bare `unwrap` outside tests with
+  `clippy::unwrap_used`. The 26 that remained are `expect`s naming the
+  invariant that makes them infallible, as `SPEC.md` requires.
 - **Breaking:** the `DEFAULT_SELECT_MAX_*` and `DEFAULT_NATIVE_MAX_*`
   constants are gone. The getters of `SelectParseOptions::default()`,
   `SelectEvaluateOptions::default().smarts()` and
