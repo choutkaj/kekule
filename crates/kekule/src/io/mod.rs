@@ -17,6 +17,7 @@ pub(crate) mod molfile;
 pub(crate) mod native;
 mod normalization;
 pub(crate) mod pdb;
+mod residue_bonds;
 pub(crate) mod sdf;
 pub(crate) mod smiles;
 mod source_stereo;

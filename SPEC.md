@@ -1202,8 +1202,9 @@ CHARMM, template of that name, as AMBER `CYX` names a cysteine in a
 disulfide. The report says so. Writers state the bonds a reader cannot
 derive by these same rules: reader and writers call one set of functions over
 the atoms and bonds a source shows, and no writer repeats a rule. See
-[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs),
-[what readers infer](crates/kekule/src/io/macromolecular/connectivity/inference.rs),
+[the shared residue-bond rules](crates/kekule/src/io/residue_bonds.rs),
+[what readers infer](crates/kekule/src/io/residue_bonds/inference.rs),
+[mmCIF and PDB bond resolution](crates/kekule/src/io/macromolecular/connectivity.rs),
 and [structure interpretation](crates/kekule/src/io/macromolecular/mod.rs).
 
 Interpretations own format reports, metadata, and source correspondence.

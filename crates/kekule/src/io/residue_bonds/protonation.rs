@@ -48,39 +48,39 @@ use crate::molecule::{BondOrder, Element};
 
 /// What the model shows about one template heavy atom of a residue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct AtomEvidence {
+pub(in crate::io) struct AtomEvidence {
     /// Model hydrogen sites bonded to it (see
     /// [`super::hydrogen_sites`]).
-    pub(crate) hydrogens: usize,
+    pub(in crate::io) hydrogens: usize,
     /// The valence its bonds to other residues give it (see
     /// [`super::link_valence`]).
-    pub(crate) links: usize,
+    pub(in crate::io) links: usize,
     /// Metal coordination records between it and other residues.
-    pub(crate) coordination: usize,
+    pub(in crate::io) coordination: usize,
     /// Whether it bonds to a residue its polymer lacks, across a gap in the
     /// model.
-    pub(crate) gap: bool,
+    pub(in crate::io) gap: bool,
     /// The charge the source states.
-    pub(crate) stated: Option<i8>,
+    pub(in crate::io) stated: Option<i8>,
 }
 
 /// The evidence of one residue: its matched heavy atoms by template name,
 /// and what is known about the residue as a whole.
 #[derive(Debug, Clone)]
-pub(crate) struct ResidueEvidence<'a> {
-    pub(crate) heavy: BTreeMap<&'a str, AtomEvidence>,
-    pub(crate) has_hydrogens: bool,
+pub(in crate::io) struct ResidueEvidence<'a> {
+    pub(in crate::io) heavy: BTreeMap<&'a str, AtomEvidence>,
+    pub(in crate::io) has_hydrogens: bool,
     /// Whether a dictionary template applies, not a force field's, whose
     /// residue names state their protonation.
-    pub(crate) dictionary: bool,
+    pub(in crate::io) dictionary: bool,
     /// Whether the residue is a monomer of a polymer chain. [`choose`]
     /// treats a residue of a polymer template as one even alone.
-    pub(crate) polymer: bool,
+    pub(in crate::io) polymer: bool,
 }
 
 /// What became of a charge the source states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Stated {
+pub(in crate::io) enum Stated {
     /// Kept, with the hydrogens it needs; the residue's state gives
     /// `derived`.
     Kept { derived: i8 },
@@ -92,58 +92,58 @@ pub(crate) enum Stated {
 
 /// The state one heavy atom takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AtomState {
+pub(in crate::io) struct AtomState {
     /// The template atom name.
-    pub(crate) name: String,
+    pub(in crate::io) name: String,
     /// The formal charge, in e.
-    pub(crate) charge: i8,
+    pub(in crate::io) charge: i8,
     /// Whether the template states no charge, read as zero.
-    pub(crate) charge_unknown: bool,
+    pub(in crate::io) charge_unknown: bool,
     /// The hydrogens the state places on the atom.
-    pub(crate) hydrogens: usize,
+    pub(in crate::io) hydrogens: usize,
     /// The part of the charge the model's hydrogens change.
-    pub(crate) from_hydrogens: i8,
+    pub(in crate::io) from_hydrogens: i8,
     /// The part of the charge its bonds to other residues require.
-    pub(crate) from_links: i8,
+    pub(in crate::io) from_links: i8,
     /// Hydrogens the model lacks that no charge explains.
-    pub(crate) missing: usize,
+    pub(in crate::io) missing: usize,
     /// Hydrogens metal coordination replaces.
-    pub(crate) coordinated: usize,
+    pub(in crate::io) coordinated: usize,
     /// Whether it bonds to another residue.
-    pub(crate) linked: bool,
+    pub(in crate::io) linked: bool,
     /// Whether it bonds to a residue its polymer lacks, across a gap.
-    pub(crate) gap: bool,
+    pub(in crate::io) gap: bool,
     /// Whether readers fix the atom's hydrogens at [`Self::hydrogens`]: it
     /// bonds across a gap, or anchors a leaving atom the residue lacks.
-    pub(crate) fixed: bool,
+    pub(in crate::io) fixed: bool,
     /// What became of the source's charge, when it differs from the
     /// residue's state.
-    pub(crate) stated: Option<Stated>,
+    pub(in crate::io) stated: Option<Stated>,
 }
 
 /// The chosen template or variant with the state of each matched heavy
 /// atom.
-pub(crate) struct Protonation<'c> {
-    pub(crate) candidate: &'c Component,
-    pub(crate) atoms: Vec<AtomState>,
+pub(in crate::io) struct Protonation<'c> {
+    pub(in crate::io) candidate: &'c Component,
+    pub(in crate::io) atoms: Vec<AtomState>,
     /// Whether the residue had no hydrogens on its heteroatoms to decide by.
-    pub(crate) without_evidence: bool,
+    pub(in crate::io) without_evidence: bool,
     /// Whether the residue took an assumed state: it has acids or bases,
     /// no hydrogens on its heteroatoms, and charges the source leaves
     /// unstated.
-    pub(crate) assumed: bool,
+    pub(in crate::io) assumed: bool,
     /// Candidate bonds, by template atom indices, whose order the state
     /// moves to another resonance form.
     reordered: ReorderedBonds,
     /// The multiple bonds that bonds to other residues open, by template
     /// atom indices, the atom that links first.
-    pub(crate) opened: Vec<[usize; 2]>,
+    pub(in crate::io) opened: Vec<[usize; 2]>,
 }
 
 impl Protonation<'_> {
     /// The order the state gives a bond of the candidate, or `None` for an
     /// aromatic bond that readers localize.
-    pub(crate) fn bond_order(&self, bond: &ComponentBond) -> Option<BondOrder> {
+    pub(in crate::io) fn bond_order(&self, bond: &ComponentBond) -> Option<BondOrder> {
         let [a, b] = bond.atoms();
         self.reordered
             .iter()
@@ -154,7 +154,7 @@ impl Protonation<'_> {
 
     /// Whether `other` gives the residue the same state, whatever became of
     /// the charges the sources state.
-    pub(crate) fn same_state(&self, other: &Self) -> bool {
+    pub(in crate::io) fn same_state(&self, other: &Self) -> bool {
         let atom = |state: &AtomState| AtomState {
             stated: None,
             ..state.clone()
@@ -166,14 +166,14 @@ impl Protonation<'_> {
     }
 
     /// Whether the state changes any bond order of the candidate.
-    pub(crate) fn reorders(&self) -> bool {
+    pub(in crate::io) fn reorders(&self) -> bool {
         !self.reordered.is_empty()
     }
 
     /// Charges each atom by the hydrogens it lacks, as where stated bond
     /// orders exclude the state the hydrogens fit: the model's hydrogens
     /// are then all there are.
-    pub(crate) fn charge_lacking_hydrogens(&mut self) {
+    pub(in crate::io) fn charge_lacking_hydrogens(&mut self) {
         for atom in &mut self.atoms {
             if atom.missing == 0 || atom.stated.is_some() {
                 continue;
@@ -226,7 +226,7 @@ fn coordinates_in_place_of_hydrogen(component: &Component, index: usize, role: R
 /// gives the most stated charges so, then charges the fewest atoms for
 /// coordination, then, for a polymer residue, charges the fewest atoms.
 /// Ties go to the template.
-pub(crate) fn choose<'c>(
+pub(in crate::io) fn choose<'c>(
     candidates: impl IntoIterator<Item = &'c Component>,
     evidence: &ResidueEvidence<'_>,
 ) -> Option<Protonation<'c>> {
@@ -1114,7 +1114,7 @@ fn is_free_amine(component: &Component, index: usize) -> bool {
 
 /// Whether a template atom bonds to a leaving heavy atom that `present`
 /// names, as a C terminus's `C` to `OXT`.
-pub(crate) fn bonds_leaving_atom(
+pub(in crate::io) fn bonds_leaving_atom(
     component: &Component,
     index: usize,
     present: &std::collections::BTreeSet<&str>,
@@ -1156,7 +1156,7 @@ fn takes_protons(component: &Component, index: usize, extra: usize) -> bool {
 /// The heavy atoms of a residue that have more hydrogens than `component`
 /// leaves them room for, by name, given the `hydrogens` on each of its heavy
 /// atoms: the residue is another tautomer or another molecule.
-pub(crate) fn overfull_atoms<'a>(
+pub(in crate::io) fn overfull_atoms<'a>(
     component: &Component,
     hydrogens: &BTreeMap<&'a str, usize>,
 ) -> Vec<&'a str> {
@@ -1375,7 +1375,11 @@ fn only_single_bonds(component: &Component, index: usize) -> bool {
 /// Links first fill the valence the template leaves open (see
 /// [`open_template_valence`]) and replace no hydrogen for it: the amino
 /// group `NH2` that caps a C terminus keeps both its hydrogens.
-pub(crate) fn expected_hydrogens(component: &Component, index: usize, links: usize) -> usize {
+pub(in crate::io) fn expected_hydrogens(
+    component: &Component,
+    index: usize,
+    links: usize,
+) -> usize {
     let (mut hydrogens, mut leaving) = (0, 0);
     for (other, _) in neighbours(component, index) {
         let atom = &component.atoms()[other];
@@ -1399,7 +1403,7 @@ pub(crate) fn expected_hydrogens(component: &Component, index: usize, links: usi
 /// nitrogen of the amino group `NH2` with two hydrogens and nothing else.
 /// Zero for a hydrogen, for an atom a metal coordinates, whose valence the
 /// coordination completes, and where a bond has no localized order.
-pub(crate) fn open_template_valence(component: &Component, index: usize) -> usize {
+pub(in crate::io) fn open_template_valence(component: &Component, index: usize) -> usize {
     let atom = &component.atoms()[index];
     if is_hydrogen(atom.element()) {
         return 0;

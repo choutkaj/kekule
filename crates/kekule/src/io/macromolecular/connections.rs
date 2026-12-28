@@ -11,11 +11,15 @@ use crate::math::DisjointSets;
 use crate::molecule::BondOrder;
 
 use super::atom_site::AtomRow;
-use super::connectivity::{inference::is_coordination, OrderSource};
+use super::connectivity::OrderSource;
 use super::crystal::{resolve_symmetry_link, DeclaredSymmetryLink};
 use super::types::{
-    poll, BondEvidence, ConnectionResolutionReason, Finding, StructureInterpretationReport,
+    poll, poll_every, BondEvidence, ConnectionResolutionReason, Finding,
+    StructureInterpretationReport,
 };
+use super::SourceResidueId;
+use crate::io::residue_bonds::inference::is_coordination;
+use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
 
 /// A covalent connection record of a source, before a coordinate model is
 /// chosen, and the selectors of its two partners.
@@ -684,4 +688,79 @@ impl InstanceUnion {
             self.sets.union_into(right_root, left_root);
         }
     }
+}
+
+/// Bonds the `SG` atoms of two cysteines that lie within bonding distance,
+/// when no record bonds either atom to another residue and neither carries a
+/// hydrogen. Each `SG` takes its nearest partner, closest pairs first. The
+/// bonds join the cysteines' instances and are reported.
+pub(super) fn infer_disulfides(
+    rows: &[&AtomRow],
+    bonds: &mut Vec<DeclaredConnection>,
+    coordination: &[DeclaredCoordination],
+    union: &mut InstanceUnion,
+    report: &mut StructureInterpretationReport,
+    cancellation: Option<&Cancellation>,
+) -> Result<(), FormatError> {
+    // An SG that a record links or coordinates outside its residue already
+    // has its partner.
+    let residue_of = rows
+        .iter()
+        .map(|&row| (row.row_index, (&row.asym_id, &row.residue_key)))
+        .collect::<HashMap<_, _>>();
+    let linked = bonds
+        .iter()
+        .filter(|bond| {
+            let [left, right] = bond.rows.map(|row| residue_of.get(&row));
+            left.is_none() || left != right
+        })
+        .flat_map(|bond| bond.rows)
+        .collect::<BTreeSet<_>>();
+    let coordinated = coordination
+        .iter()
+        .flat_map(|record| record.rows)
+        .collect::<BTreeSet<_>>();
+    let atoms = rows.iter().filter_map(|&row| {
+        Some(DisulfideAtom {
+            residue: (row.asym_id.as_str(), row.residue_key.as_str()),
+            component: &row.comp_id,
+            name: &row.atom_name,
+            element: row.element,
+            order: row.row_index,
+            point: row.point?,
+        })
+    });
+    let mut step = 0;
+    let pairs = find_disulfides(
+        atoms,
+        |row| linked.contains(&row) || coordinated.contains(&row),
+        || {
+            step += 1;
+            poll_every(cancellation, step)
+        },
+    )?;
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let row_of = rows
+        .iter()
+        .map(|&row| (row.row_index, row))
+        .collect::<HashMap<_, _>>();
+    for [left, right] in pairs {
+        let (left, right) = (row_of[&left], row_of[&right]);
+        union.union(&left.instance_key, &right.instance_key);
+        bonds.push(DeclaredConnection {
+            rows: [left.row_index, right.row_index],
+            instance_key: left.instance_key.clone(),
+            order: BondOrder::Single,
+            order_source: OrderSource::Stated,
+            evidence: BondEvidence::Disulfide,
+            within_residue: false,
+            unstated_metal_bond: false,
+        });
+        report.findings.push(Finding::DisulfideInferred {
+            residues: [SourceResidueId::of(left), SourceResidueId::of(right)],
+        });
+    }
+    Ok(())
 }

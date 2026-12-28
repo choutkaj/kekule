@@ -6,9 +6,8 @@ mod assemblies;
 mod atom_site;
 mod build;
 mod connections;
-pub(super) mod connectivity;
+mod connectivity;
 mod crystal;
-pub(super) mod disulfides;
 mod entity;
 mod issues;
 use crate::algorithms::is_metal;
@@ -31,13 +30,14 @@ use crate::structure::StructureBuilder;
 use crate::units::{Quantity, ANGSTROM, DEGREE, SQUARE_ANGSTROM, SQUARE_NANOMETER};
 
 use super::definition_reuse::DefinitionReuse;
+use super::residue_bonds::inference::unobserved_hydrogens;
 use altloc::select_alt_locations;
 use atom_site::AtomRow;
 use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
 use connections::{
     resolve_connections, DeclaredBond, DeclaredConnection, InstanceUnion, ResolvedConnections,
 };
-use connectivity::{inference::unobserved_hydrogens, ConnectivityCatalog};
+use connectivity::ConnectivityCatalog;
 
 pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
@@ -446,7 +446,7 @@ fn publish_structure(
         cancellation,
     )?;
     if catalog.infers_bonds_from_distance() {
-        disulfides::infer_disulfides(
+        connections::infer_disulfides(
             &selected_rows,
             &mut connections,
             &coordination,

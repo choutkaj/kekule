@@ -20,7 +20,7 @@ use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIn
 use crate::units::{Quantity, ANGSTROM};
 
 use super::canonicalize_molecule_for_publication;
-use super::macromolecular::connectivity::{
+use super::residue_bonds::{
     reader_protonation, template_bond_order, AtomEvidence, Protonation, ResidueEvidence,
 };
 use super::staged_coordinates::StagedCoordinates;

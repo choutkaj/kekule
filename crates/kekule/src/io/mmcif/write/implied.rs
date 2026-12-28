@@ -5,22 +5,22 @@
 //! links between residues adjacent in sequence.
 //!
 //! Each test asks the reader's own rules
-//! ([`crate::io::macromolecular::connectivity`]), so a bond is left unstated
+//! ([`crate::io::residue_bonds`]), so a bond is left unstated
 //! only when reading the block gives it back with its order.
 use super::prepare::{AtomRow, ConnectionRow, Implied};
 use crate::algorithms::is_metal;
 use crate::algorithms::within_bonding_distance;
 use crate::ccd::{Component, ResidueTemplate, TemplateSources};
-use crate::io::macromolecular::connectivity::inference::{
+use crate::io::residue_bonds::inference::{
     adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, match_template,
     polymer_sides, template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, PolymerPlace,
     TemplateMatch,
 };
-use crate::io::macromolecular::connectivity::{
+use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
+use crate::io::residue_bonds::{
     overfull_atoms, reader_protonation, reader_state, standard_link, true_ends, Protonation,
     ReaderState, ResidueEvidence, StandardLink,
 };
-use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::topology::InstanceAtomId;

@@ -7,12 +7,12 @@ use crate::provenance::EntityKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::atom_site::AtomRow;
-use super::super::connectivity::{share_hydrogen_site, HydrogenSite};
 use super::super::{Finding, StructureInterpretationReport};
 use super::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, ResidueAlternativeReason, SourceResidueId,
 };
+use crate::io::residue_bonds::{share_hydrogen_site, HydrogenSite};
 
 struct Residue<'a> {
     id: SourceResidueId,
