@@ -381,21 +381,6 @@ impl<R: Read> Decoder<'_, R> {
         value
     }
 
-    /// Whether the open entry, or the open chunk outside an entry, has
-    /// payload left: a trailing field the writer may have left out.
-    fn more(&mut self) -> Result<bool> {
-        if let Some(left) = self.entry_left {
-            return Ok(left > 0);
-        }
-        if self.block_left > 0 {
-            return Ok(true);
-        }
-        if self.chunk_ended {
-            return Ok(false);
-        }
-        self.block_length()
-    }
-
     /// Reads `count` payload bytes and drops them.
     fn skip(&mut self, count: usize) -> Result<()> {
         self.chunks(count, |_| Ok(()))
@@ -1654,16 +1639,22 @@ impl<R: Read> Decoder<'_, R> {
         if axes & !0b111 != 0 {
             return Err(self.invalid(format!("The periodic axes {axes:#04x} are not valid.")));
         }
+        let origin = self.points(1)?[0];
         let vectors = [vectors[0], vectors[1], vectors[2]];
-        PeriodicCell::new(
+        let cell = PeriodicCell::new(
             Quantity::new(vectors, CANONICAL_LENGTH_UNIT),
             [axes & 1 != 0, axes & 2 != 0, axes & 4 != 0],
         )
-        .map(Some)
         .map_err(|error| {
             self.invalid("The stored periodic cell is not valid.")
                 .with_source(error)
-        })
+        })?;
+        cell.with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT))
+            .map(Some)
+            .map_err(|error| {
+                self.invalid("The stored cell origin is not valid.")
+                    .with_source(error)
+            })
     }
 
     fn scalars(&mut self, count: usize) -> Result<Option<Vec<Option<f64>>>> {
@@ -1701,8 +1692,7 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     /// One geometry bound to `topology`: its positions, cell, site values,
-    /// properties, velocities, forces, and its cell's origin, the coordinate
-    /// origin when the field is absent.
+    /// properties, velocities, and forces.
     fn geometry(&mut self, topology: &Topology) -> Result<Geometry> {
         let (atoms, bonds) = (topology.atom_count(), topology.bond_count());
         let positions = self.positions(atoms)?;
@@ -1727,19 +1717,6 @@ impl<R: Read> Decoder<'_, R> {
             )
         } else {
             None
-        };
-        let cell = match cell {
-            Some(cell) if self.more()? => {
-                let origin = self.points(1)?[0];
-                Some(
-                    cell.with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT))
-                        .map_err(|error| {
-                            self.invalid("The stored cell origin is not valid.")
-                                .with_source(error)
-                        })?,
-                )
-            }
-            cell => cell,
         };
         let mut geometry = Geometry::new(positions);
         geometry
@@ -1823,11 +1800,7 @@ impl<R: Read> Decoder<'_, R> {
         let order = self.order(count)?;
         let columns = PropertyTable::from_raw(self.table(count)?);
         let provenance = self.bool()?;
-        let periods = if self.more()? {
-            self.periods()?
-        } else {
-            Vec::new()
-        };
+        let periods = self.periods()?;
         Ok(SetRecord {
             owner,
             count,

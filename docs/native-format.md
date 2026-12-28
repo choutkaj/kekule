@@ -98,7 +98,8 @@ It reports none of these. It rejects an unknown critical chunk
 ("written by a newer Kekule") and an unknown object kind. A new code of a
 structural enum is a real break: an older reader rejects it as an invalid
 value. A newer reader reads every older file, and gives each absent trailing
-field its stated default.
+field its stated default. A trailing field's presence never depends on the
+value of an earlier field: a field that exists is always written.
 
 ### Enumerated codes
 
@@ -479,17 +480,16 @@ stored, explicit or inferred, without classifying again.
 
 ```text
 GEOM         := positions cell:opt cell occupancies b_factors geometry_properties
-                velocities:opt vectors forces:opt vectors [origin]
+                velocities:opt vectors forces:opt vectors
 positions    := (x:f64 y:f64 z:f64)[atom_count]
 vectors      := (x:f64 y:f64 z:f64)[atom_count]
-cell         := (x:f64 y:f64 z:f64)[3] periodic_axes:u8
-origin       := x:f64 y:f64 z:f64
+cell         := (x:f64 y:f64 z:f64)[3] periodic_axes:u8 origin:(x:f64 y:f64 z:f64)
 occupancies  := scalars
 b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
 SSET         := owner geometry_count:count order columns:table(geometry_count)
-                provenance:bool [periods]
+                provenance:bool periods
 order        := 0                                  (none)
               | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
                                                    (time)
@@ -502,12 +502,9 @@ GEXT         := (empty)
 Values are in Kekule's canonical units: positions and cell vectors in nm,
 B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), and time in
 ps. Cell vectors are
-the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. `origin` is a
-trailing field: the corner the cell vectors start from. It stands only when
-the geometry has a cell, and the writer leaves it out when every component
-is +0.0, before any later trailing field. Without it the cell starts at the
-coordinate origin. An older reader that drops it keeps the cell's lattice and
-the atoms' positions, and places the cell at the coordinate origin. Positions and
+the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. `origin` is the
+corner the cell vectors start from, written with every cell, the coordinate
+origin included. Positions and
 vectors have exactly the topology's atom count, and geometry property tables
 have one row per topology atom and bond.
 
@@ -518,11 +515,10 @@ in its unit. A set's columns are a property table with one row per geometry,
 in geometry order. They hold the geometries' scalars, so a set's `GEOM` has
 an empty owner map.
 
-`periods` is a trailing field: the period of each periodic column, such as a
-dihedral's from −180° to 180°, in strictly ascending key order, with its
-bounds in its unit. The writer leaves it out when no column has a period.
-Without it no column is periodic. An older reader that drops it keeps every
-value of the columns and reads them as not periodic.
+`periods` holds the period of each periodic column, such as a dihedral's
+from −180° to 180°, in strictly ascending key order, with its bounds in its
+unit. It is always written, with a count of zero when no column has a
+period.
 
 With `GEXT`, the record is a `StructureSetDescription`: its
 `geometry_count` bounds its order and columns as stored geometries would.
@@ -544,8 +540,8 @@ PROV        := block_name:str selected_model:opt str
                coordination
                polymer_entities:list(entry(entity))
                assemblies:list(entry(assembly))
-               [crystal:opt entry(crystal)
-                symmetry_links:list(entry(symmetry_link))]
+               crystal:opt entry(crystal)
+               symmetry_links:list(entry(symmetry_link))
 entry(T)    := length:u32 T
 instances   := n:count
                molecule:packed(n)
@@ -579,9 +575,10 @@ coordination := n:count a:u64[n] b:u64[n]
 ```
 
 `space_group` is the source's space group when its symmetry made the reader
-omit the cell. `crystal` and `symmetry_links` are trailing fields: they
-stand only when the provenance has a crystal or a link to a symmetry mate,
-and a record that ends before them has neither. `atom_name`, `component_id`, and `asym_id` are required. The
+omit the cell. `crystal` and `symmetry_links` are always written: `crystal`
+as its presence byte, followed by the entry when the provenance has a
+crystal, and `symmetry_links` as a list, empty without links to symmetry
+mates. `atom_name`, `component_id`, and `asym_id` are required. The
 atoms of every instance are stored in instance order, each instance's in its
 own order. `refs` mode `0` holds local atom IDs when every reference is to the
 molecule instance of its provenance; mode `1` holds full IDs. Coordination

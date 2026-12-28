@@ -177,7 +177,7 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     pub(super) fn provenance(&mut self) -> Result<StructureProvenance> {
-        let mut provenance = StructureProvenance {
+        Ok(StructureProvenance {
             block_name: self.str()?,
             selected_model: self.opt_str()?,
             entity_definitions: self.usize()?,
@@ -188,17 +188,13 @@ impl<R: Read> Decoder<'_, R> {
             coordination: self.coordination()?,
             polymer_entities: self.entries(Self::polymer_entity)?,
             assemblies: self.entries(Self::assembly)?,
-            crystal: None,
-            symmetry_links: Vec::new(),
-        };
-        // A record without a crystal or links to symmetry mates ends here.
-        if self.more()? {
-            if self.tag("crystal")? {
-                provenance.crystal = Some(self.entry(Self::crystal)?);
-            }
-            provenance.symmetry_links = self.entries(Self::symmetry_link)?;
-        }
-        Ok(provenance)
+            crystal: if self.tag("crystal")? {
+                Some(self.entry(Self::crystal)?)
+            } else {
+                None
+            },
+            symmetry_links: self.entries(Self::symmetry_link)?,
+        })
     }
 
     fn crystal(&mut self) -> Result<Crystal> {

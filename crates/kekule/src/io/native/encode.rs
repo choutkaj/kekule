@@ -932,7 +932,8 @@ impl<W: Write> Encoder<'_, W> {
         self.u8(1)?;
         self.vectors(cell.vectors().value())?;
         let axes = cell.periodic_axes();
-        self.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))
+        self.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))?;
+        self.points(&[cell.origin().into_value()])
     }
 
     fn scalars(&mut self, values: Option<&[Option<f64>]>) -> Result {
@@ -956,8 +957,7 @@ impl<W: Write> Encoder<'_, W> {
     }
 
     /// One geometry: its positions, cell, site values, properties,
-    /// velocities, forces, and its cell's origin when that is not the
-    /// coordinate origin.
+    /// velocities, and forces.
     fn geometry(&mut self, geometry: &Geometry) -> Result {
         self.points(geometry.positions().values().value())?;
         self.cell(geometry.cell())?;
@@ -972,23 +972,11 @@ impl<W: Write> Encoder<'_, W> {
             }
         }
         match geometry.forces() {
-            None => self.u8(0)?,
+            None => self.u8(0),
             Some(forces) => {
                 self.u8(1)?;
-                self.vectors(forces.values().value())?;
+                self.vectors(forces.values().value())
             }
-        }
-        // A trailing field, left out for a cell at the coordinate origin so
-        // that such a geometry encodes as before the field existed.
-        match geometry.cell().map(|cell| cell.origin().into_value()) {
-            Some(origin)
-                if [origin.x, origin.y, origin.z]
-                    .iter()
-                    .any(|v| v.to_bits() != 0) =>
-            {
-                self.points(&[origin])
-            }
-            _ => Ok(()),
         }
     }
 
@@ -1042,15 +1030,12 @@ impl<W: Write> Encoder<'_, W> {
         }
         self.table(head.columns)?;
         self.bool(head.provenance)?;
-        // A trailing field, left out without periods.
-        if !head.periods.is_empty() {
-            self.count(head.periods.len())?;
-            for (key, period) in head.periods {
-                self.str(key.as_str())?;
-                self.unit(period.unit())?;
-                self.f64(*period.min().value())?;
-                self.f64(*period.max().value())?;
-            }
+        self.count(head.periods.len())?;
+        for (key, period) in head.periods {
+            self.str(key.as_str())?;
+            self.unit(period.unit())?;
+            self.f64(*period.min().value())?;
+            self.f64(*period.max().value())?;
         }
         Ok(())
     }

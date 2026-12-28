@@ -1419,37 +1419,46 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
 }
 
 #[test]
-fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
+fn cells_keep_their_origin_whatever_its_value() {
     let at_origin = Structure::new(water_topology(), positions(0.25))
         .unwrap()
         .with_cell(cell());
     let bytes = native::write(&at_origin, NativeWriteOptions::default())
         .unwrap()
         .0;
-    for origin in [Point3::new(-1.5, 0.25, 3.0), Point3::new(0.0, 0.0, -1e-300)] {
+    let decoded = round_trip(&at_origin).into_structure().unwrap();
+    assert_same_structure(&decoded, &at_origin);
+    // The origin is part of the cell, so every origin, the coordinate
+    // origin included, reads back bit for bit and writes the same number of
+    // bytes.
+    for origin in [
+        Point3::origin(),
+        Point3::new(-0.0, 0.0, -0.0),
+        Point3::new(-1.5, 0.25, 3.0),
+        Point3::new(0.0, 0.0, -1e-300),
+    ] {
         let placed = cell()
             .with_origin(Quantity::new(origin, NANOMETER))
             .unwrap();
         let moved = at_origin.clone().with_cell(placed);
         let decoded = round_trip(&moved).into_structure().unwrap();
         assert_same_structure(&decoded, &moved);
-        assert_eq!(decoded.cell().unwrap().origin().into_value(), origin);
+        let bits = |cell: Option<&PeriodicCell>| {
+            let origin = cell.unwrap().origin().into_value();
+            [origin.x, origin.y, origin.z].map(f64::to_bits)
+        };
+        assert_eq!(bits(decoded.cell()), bits(moved.cell()), "{origin:?}");
         let written = native::write(&moved, NativeWriteOptions::default())
             .unwrap()
             .0;
-        assert_eq!(written.len(), bytes.len() + 24, "{origin:?}");
+        assert_eq!(written.len(), bytes.len(), "{origin:?}");
     }
-    // A cell placed at the coordinate origin writes no origin.
-    let zero = cell()
-        .with_origin(Quantity::new(Point3::origin(), NANOMETER))
-        .unwrap();
-    let written = native::write(
-        &at_origin.clone().with_cell(zero),
-        NativeWriteOptions::default(),
-    )
-    .unwrap()
-    .0;
-    assert!(written == bytes);
+    // A structure without a cell writes no origin.
+    let bare = Structure::new(water_topology(), positions(0.25)).unwrap();
+    let written = native::write(&bare, NativeWriteOptions::default())
+        .unwrap()
+        .0;
+    assert_eq!(written.len() + 9 * 8 + 1 + 3 * 8, bytes.len());
 }
 
 #[test]

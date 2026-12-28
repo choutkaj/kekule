@@ -1305,7 +1305,9 @@ Additions (chunks, trailing fields, property types, codes) need
 no new version, and a break of one chunk gets a new tag with its own decoder
 for the old one. An older reader assumes the default of a trailing field it
 does not know, so a trailing field holds only data whose default it may
-safely assume; anything else needs a new critical chunk. Property values,
+safely assume; anything else needs a new critical chunk. A trailing field's
+presence never depends on the value of an earlier field: a field that exists
+is always written. Property values,
 property columns, and units are length-prefixed entries, so an older reader
 skips a value or column of a type it does not know.
 A Kekule release freezes the newest fixture generation, marked by a

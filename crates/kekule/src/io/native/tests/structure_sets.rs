@@ -74,22 +74,23 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         .0;
     assert_eq!(plain[12], 4);
 
-    // An empty column table follows the two steps, the provenance flag ends
-    // the set record, and the set chunk ends. The first geometry's chunk
-    // follows, its positions first.
+    // An empty column table follows the two steps, then the provenance flag,
+    // an empty list of periods ends the set record, and the set chunk ends.
+    // The first geometry's chunk follows, its positions first.
     let steps = find(&bytes, &STEPS[0].to_le_bytes());
     assert_eq!(bytes[steps + 8..steps + 16], STEPS[1].to_le_bytes());
     assert_eq!(bytes[steps + 16..steps + 20], 2u32.to_le_bytes(), "rows");
     assert_eq!(bytes[steps + 20..steps + 24], 0u32.to_le_bytes(), "columns");
     assert_eq!((bytes[steps + 24], plain[steps + 24]), (1, 0), "provenance");
-    assert_eq!(bytes[steps + 25..steps + 29], 0u32.to_le_bytes(), "the end");
+    assert_eq!(bytes[steps + 25..steps + 29], 0u32.to_le_bytes(), "periods");
+    assert_eq!(bytes[steps + 29..steps + 33], 0u32.to_le_bytes(), "the end");
     let flag = steps + 24;
     assert_eq!(bytes[..flag], plain[..flag]);
     assert_eq!(
         bytes[flag + 1..plain.len() - 8],
         plain[flag + 1..plain.len() - 8]
     );
-    let geometry = steps + 29;
+    let geometry = steps + 33;
     assert_eq!(&bytes[geometry..geometry + 4], b"GEOM");
     let first = set.get(0).unwrap().positions().values().value()[0];
     let stored = [first.x, first.y, first.z]

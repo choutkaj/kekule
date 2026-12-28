@@ -150,11 +150,6 @@ impl<W: Write> Encoder<'_, W> {
         for assembly in &provenance.assemblies {
             self.entry(|e| e.assembly(assembly))?;
         }
-        // The crystal and its links end the record, and a record without
-        // them ends before them.
-        if provenance.crystal.is_none() && provenance.symmetry_links.is_empty() {
-            return Ok(());
-        }
         match &provenance.crystal {
             None => self.u8(0)?,
             Some(crystal) => {

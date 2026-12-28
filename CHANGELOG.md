@@ -354,7 +354,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `periods`, `set_period`; `StructureSetError::PeriodColumn`;
   `StructureSetRead::periods`), and `StructureSetDescription` and the native
   format carry it, in
-  a trailing field of the set record. Other writers refuse a set with
+  the set record. Other writers refuse a set with
   periods, or omit them under the `properties` policy
   (`GeometryField::SetPeriods`); trajectory writers always refuse them.
 - SDF stores a geometry's step or coordinate (`sdf::STEP_FIELD`,
@@ -481,8 +481,7 @@ the main branch migrates by the table under "From the SampleSet API".
   (`with_origin`, `origin`, `is_at_coordinate_origin`, `center`,
   `transformed`; `PeriodicCellError::NonFiniteOrigin`), and
   `Lattice::fractional_point` measures a point from it. The native format
-  stores it as a trailing `GEOM` field, absent for a cell at the coordinate
-  origin, so such files keep their bytes. Writers of other formats omit it
+  stores it with the cell in `GEOM`. Writers of other formats omit it
   and report `GeometryField::CellOrigin`.
 - `create_trajectory_stream_writer` writes into any `Write + Seek` stream, and
   `TrajectoryStreamWriter::finish` finalizes and returns it.
@@ -1012,6 +1011,13 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `native::write` returns `(Vec<u8>, WriteReport)` and
   `native::write_to` returns `WriteReport`, as every other writer does. The
   report is always empty.
+- **Breaking:** native v1 writes three fields that were written only when
+  set, so their presence never depends on a value: a cell's origin, now part
+  of the `GEOM` cell and written with every cell; a set record's column
+  periods, an empty list without periods; and a provenance record's crystal
+  and symmetry links, a presence byte and a list. Files written before this
+  change with a cell, a set record or a provenance record no longer read;
+  write them again from their source.
 - The XYZ structure reader and trajectory codec word the faults of their
   shared frame grammar once. Messages change: both give the same text for
   each fault, coordinate faults quote the value and
