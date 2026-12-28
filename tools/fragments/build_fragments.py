@@ -1,6 +1,9 @@
-"""Builds kekule's fragment library SDF from PubChem 3D records.
+"""Builds kekule's fragment library table from PubChem 3D records.
 
-Usage: python -I build_fragments.py <pubchem-dir> <output.sdf>
+Usage: python -I build_fragments.py <pubchem-dir> <output.rs>
+
+The records are reordered and annotated as SDF text first; `rust_table`
+then writes that text as the Rust table the library is built from.
 """
 import os, sys
 
@@ -140,7 +143,8 @@ def reordered(lines, n, m, order):
     return [lines[3]] + atoms + bonds + properties, new
 
 
-def main(source, output):
+def library_sdf(source):
+    """The library as SDF text, one annotated record per fragment."""
     out = []
     for name, record, attachment, leaving, kind in FRAGMENTS:
         text = open(os.path.join(source, record + ".sdf"), encoding="utf-8").read()
@@ -197,7 +201,77 @@ def main(source, output):
             block += ["> <locants>", " ".join(locants(record)), ""]
         block += ["$$$$"]
         out.extend(block)
-    open(output, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
+    return "\n".join(out) + "\n"
+
+
+# V2000 atom-block charge codes.
+CHARGE_CODES = {0: 0, 1: 3, 2: 2, 3: 1, 5: -1, 6: -2, 7: -3}
+
+
+def rust_table(sdf):
+    """The SDF text of `library_sdf` as the Rust table of
+    `crates/kekule/src/build/fragments/library.rs`: each record's fields, its
+    atoms as element, formal charge and coordinates in angstroms, and its
+    bonds as 0-based atoms and order."""
+    out = [
+        "//! The fragment library, written by `tools/fragments/build_fragments.py`",
+        "//! from PubChem 3D records: see `tools/fragments/README.md`. Do not edit.",
+        "use super::Record;",
+        "use crate::structure::placement::FragmentKind;",
+        "",
+        "// Some coordinates happen to be close to a constant such as pi/8.",
+        "#[allow(clippy::approx_constant)]",
+        "pub(super) const LIBRARY: &[Record] = &[",
+    ]
+    for record in sdf.split("$$$$\n"):
+        if not record.strip():
+            continue
+        lines = record.split("\n")
+        counts = lines[3]
+        n, m = int(counts[0:3]), int(counts[3:6])
+        atoms = lines[4:4 + n]
+        charges = [CHARGE_CODES[int(line[36:39])] for line in atoms]
+        properties = lines[4 + n + m:lines.index("M  END")]
+        if any(line.startswith("M  CHG") for line in properties):
+            # Any M  CHG line replaces every atom-block charge.
+            charges = [0] * n
+            for line in properties:
+                if line.startswith("M  CHG"):
+                    fields = line[6:].split()
+                    for i in range(1, len(fields), 2):
+                        charges[int(fields[i]) - 1] = int(fields[i + 1])
+        fields = {}
+        for i, line in enumerate(lines):
+            if line.startswith("> <"):
+                fields[line[3:line.index(">", 3)]] = lines[i + 1].strip()
+        kind = "Ring" if fields["kind"] == "ring" else "Group"
+        locants = ", ".join(f'"{locant}"' for locant in fields.get("locants", "").split())
+        out += [
+            "    Record {",
+            f'        name: "{lines[0].strip()}",',
+            f"        kind: FragmentKind::{kind},",
+            f"        pubchem_cid: {fields['PUBCHEM_COMPOUND_CID']},",
+            f"        attachment: {int(fields['attachment']) - 1},",
+            f"        leaving: {int(fields['leaving']) - 1},",
+            f"        locants: &[{locants}],",
+            "        atoms: &[",
+        ]
+        for line, charge in zip(atoms, charges):
+            x, y, z = (line[i:i + 10].strip() for i in (0, 10, 20))
+            out.append(f'            ("{line[31:34].strip()}", {charge}, [{x}, {y}, {z}]),')
+        out.append("        ],")
+        out.append("        bonds: &[")
+        for line in lines[4 + n:4 + n + m]:
+            a, b, order = int(line[0:3]) - 1, int(line[3:6]) - 1, int(line[6:9])
+            out.append(f"            ({a}, {b}, {order}),")
+        out += ["        ],", "    },"]
+    out.append("];")
+    return "\n".join(out) + "\n"
+
+
+def main(source, output):
+    table = rust_table(library_sdf(source))
+    open(output, "w", encoding="utf-8", newline="\n").write(table)
 
 
 if __name__ == "__main__":
