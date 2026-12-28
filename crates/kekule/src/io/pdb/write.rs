@@ -18,8 +18,10 @@
 //! A chain identifier longer than the one-character chain column, such as
 //! the `SOL1` and `ION1` chains [`crate::build::solvate`] adds, is
 //! written as a segment identifier under [`PdbChainIdPolicy::SegmentId`].
+use crate::algorithms::within_bonding_distance;
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
+use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::io::Write;
@@ -39,17 +41,13 @@ use crate::io::macromolecular::connectivity::inference::{
 };
 use crate::io::macromolecular::connectivity::{
     is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
-    standard_link, true_ends, within_bonding_distance, writer_templates, Protonation,
-    ResidueEvidence, StandardLink,
+    standard_link, true_ends, writer_templates, Protonation, ResidueEvidence, StandardLink,
 };
 use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::io::macromolecular::pdb::{
     place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
 };
-use crate::io::macromolecular::{
-    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretation,
-};
+use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::io::mmcif::write::cell_values;
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,

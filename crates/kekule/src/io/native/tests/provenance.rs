@@ -1,17 +1,17 @@
 //! Native round trips of provenance that holds every variant of every field,
 //! and rejection of corrupt provenance.
 
+use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::{DiagnosticKind, Format};
-use crate::io::EntityKind;
-use crate::io::{
-    Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity, PolymerEntityInstance,
-    SequencePosition, SequenceSource, SourcedStructureSet, StructureProvenance, SymmetryLink,
-};
 use crate::math::{Matrix3, PeriodicCell, Point3, Vector3};
 use crate::molecule::AtomId;
 use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
+use crate::provenance::{
+    AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
+    InstanceProvenance, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource,
+    SourcedStructureSet, StructureProvenance, SymmetryLink,
+};
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};

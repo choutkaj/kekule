@@ -1,6 +1,7 @@
 //! Native encoder: one object to a `Write` sink, chunk by chunk, through a
 //! bounded staging buffer.
 
+use crate::provenance::StructureProvenance;
 use std::io::Write;
 
 use super::chunks::{
@@ -12,7 +13,6 @@ use super::{
 };
 use crate::crc32::Crc32;
 use crate::diagnostics::{counted, DiagnosticKind, Format, FormatError};
-use crate::io::StructureProvenance;
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AtomRadical, AxisOrientation, BondOrder, CipPerception, DoubleBondOrientation,

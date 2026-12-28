@@ -1355,7 +1355,7 @@ The public modules of `kekule`, by domain:
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
 | Standard forms | `tautomers`, `standardization` |
-| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
+| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal`, `assembly`, `provenance` |
 | Analysis | `alignment`, `clustering`, `dssp`, `interactions` |
 | Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`) |
@@ -1371,8 +1371,9 @@ only layers below its own. From the bottom:
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `clustering`,
-   `charges`, `crystal`, `dssp`, `interactions`, `select`; and `build`,
-   whose fragment library is a table that reads no format.
+   `charges`, `crystal`, `assembly`, `dssp`, `interactions`, `select`; and
+   `build`, whose fragment library is a table that reads no format; then
+   `provenance`, which holds a structure's crystal and assemblies.
 5. `io`, and above it the format modules and `formats`, `traj` and
    `prelude`, and
    `tautomers` and `standardization`, which compare molecules by their canonical

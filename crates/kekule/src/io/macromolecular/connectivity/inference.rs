@@ -2,6 +2,7 @@
 //! numbering of them: [`super::Resolver`] applies these rules to the atoms it
 //! stages, and the PDB and mmCIF writers ask them what a reader will make of
 //! the records they write.
+use crate::algorithms::{beyond_bonding_distance, within_bonding_distance};
 use std::collections::BTreeMap;
 
 use crate::algorithms::{metal_bond_reading, MetalBondReading};
@@ -11,8 +12,7 @@ use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 
 use super::protonation::{AtomEvidence, AtomState, ResidueEvidence};
 use super::{
-    beyond_bonding_distance, hydrogen_sites, is_hydrogen, link_valence, within_bonding_distance,
-    HydrogenSite, PolymerLink, SourceBondOrder,
+    hydrogen_sites, is_hydrogen, link_valence, HydrogenSite, PolymerLink, SourceBondOrder,
 };
 
 /// Whether readers record a bond of `order` between atoms of different

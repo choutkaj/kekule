@@ -2,8 +2,8 @@
 use super::super::types::{poll, poll_every};
 use crate::cif::structure_error;
 use crate::diagnostics::{Cancellation, Capitalized, DiagnosticKind, FormatError};
-use crate::io::macromolecular::EntityKind;
 use crate::math::DisjointSets;
+use crate::provenance::EntityKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::atom_site::AtomRow;

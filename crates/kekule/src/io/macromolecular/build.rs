@@ -1,9 +1,12 @@
 //! Builds molecules, provenance, and the topology hierarchy from the selected
 //! atom rows of one coordinate model.
 use super::types::{poll, poll_every};
+use crate::algorithms::{
+    covalent_bonding_radius, COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
+};
 use crate::cif::structure_error;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use crate::io::macromolecular::EntityKind;
+use crate::provenance::{AtomProvenance, EntityKind, InstanceProvenance};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::io::canonicalize_molecule_for_publication;
@@ -17,13 +20,8 @@ use crate::units::{Quantity, ANGSTROM};
 use super::super::staged_coordinates::StagedCoordinates;
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, InstanceUnion};
-use super::connectivity::{
-    covalent_bonding_radius, record_evidence, BondEvidenceMap, ListedBond, OrderSource,
-    COVALENT_BOND_TOLERANCE_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
-};
-use super::types::{
-    AtomProvenance, BondEvidence, BondProvenance, InstanceProvenance, StructureInterpretationReport,
-};
+use super::connectivity::{record_evidence, BondEvidenceMap, ListedBond, OrderSource};
+use super::types::{BondEvidence, BondProvenance, StructureInterpretationReport};
 use crate::ccd::structure_element_symbol;
 
 #[derive(Debug)]

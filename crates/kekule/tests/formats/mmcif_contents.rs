@@ -8,13 +8,12 @@ use crate::support::{
 use kekule::diagnostics::{
     FormatErrorDetail, GeometryField, Issue, Severity, UnrepresentablePolicy, WriteOmission,
 };
-use kekule::macromolecular::{
-    self, AltLocPolicy, EntityKind, ModelSelection, StructureInterpretOptions,
-};
+use kekule::macromolecular::{self, AltLocPolicy, ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey};
+use kekule::provenance::EntityKind;
 use kekule::structure::Structure;
 
 use kekule::topology::{MoleculeInstanceId, TopologyAtomIndex};

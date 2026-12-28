@@ -1,5 +1,6 @@
 mod aromaticity;
 mod bond_orders;
+mod bonding_distance;
 mod canonical;
 mod cip;
 mod conjugation;
@@ -23,6 +24,11 @@ pub use aromaticity::{perceive_aromaticity, AromaticityOptions};
 pub(crate) use bond_orders::{
     assign_orders_from_geometry, GeometryAlternative, GeometryAssignment, GeometryAtom,
     GeometryBond, GeometrySettings,
+};
+pub(crate) use bonding_distance::{
+    beyond_bonding_distance, covalent_bonding_radius, within_bonding_distance,
+    COVALENT_BOND_TOLERANCE_ANGSTROM, FALLBACK_COVALENT_RADIUS_ANGSTROM,
+    MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
 pub(crate) use canonical::{

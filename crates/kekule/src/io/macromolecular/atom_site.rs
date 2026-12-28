@@ -3,7 +3,7 @@
 use super::types::poll_every;
 use crate::cif::{structure_error, MmcifBlock, MmcifCategory, MmcifValue};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use crate::io::macromolecular::EntityKind;
+use crate::provenance::EntityKind;
 use crate::topology::{is_ion, is_water};
 use std::collections::{BTreeMap, BTreeSet};
 

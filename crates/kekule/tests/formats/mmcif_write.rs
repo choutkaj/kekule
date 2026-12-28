@@ -1,12 +1,12 @@
 //! The mmCIF writer's chemistry policy.
 
 use kekule::diagnostics::{AtomField, FormatError, UnrepresentablePolicy, WriteOmission};
-use kekule::macromolecular::EntityKind;
 use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, MoleculeEditor};
+use kekule::provenance::EntityKind;
 use kekule::sdf;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
 use kekule::structure::{Positions, Structure, StructureSet};

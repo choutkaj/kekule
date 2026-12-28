@@ -1,11 +1,12 @@
 use kekule::diagnostics::TopologyMismatch;
 use kekule::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule::macromolecular::{
-    AltLocPolicy, BondEvidence, EntityKind, ModelSelection, SourceResidueId, SourceResiduePosition,
+    AltLocPolicy, BondEvidence, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbParseOptions};
+use kekule::provenance::EntityKind;
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns of the PDB format.
 #[derive(Clone, Copy)]

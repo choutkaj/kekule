@@ -3,16 +3,13 @@ use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
-use crate::io::macromolecular::EntityKind;
-use crate::io::macromolecular::{
-    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretation,
-};
+use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
 };
 use crate::math::{PeriodicCell, PeriodicCellError};
+use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
 use crate::topology::MoleculeInstanceId;
 use std::collections::{BTreeMap, BTreeSet};

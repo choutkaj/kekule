@@ -1,30 +1,19 @@
 //! Disulfides that no record states, found from the positions of cysteine
 //! `SG` atoms.
+use crate::algorithms::{
+    covalent_bonding_radius, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::ccd::is_cysteine;
 use crate::diagnostics::{Cancellation, FormatError};
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Element};
 
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, DeclaredCoordination, InstanceUnion};
-use super::connectivity::{
-    covalent_bonding_radius, within_bonding_distance, OrderSource, COVALENT_BOND_TOLERANCE_ANGSTROM,
-};
+use super::connectivity::OrderSource;
 use super::{poll_every, BondEvidence, Finding, SourceResidueId, StructureInterpretationReport};
-
-/// The residue names of cysteines that can form a disulfide: the dictionary's
-/// and the AMBER name of a cysteine in one. A thiolate, such as AMBER `CYM`,
-/// is not one.
-pub(super) const CYSTEINES: [&str; 2] = ["CYS", "CYX"];
-
-/// Whether a residue named `component` is a cysteine that can form a
-/// disulfide ([`CYSTEINES`]), in any case.
-pub(super) fn is_cysteine(component: &str) -> bool {
-    CYSTEINES
-        .iter()
-        .any(|name| component.eq_ignore_ascii_case(name))
-}
 
 /// A cysteine `SG` atom that no record links or coordinates outside its
 /// residue and no hydrogen of its residue lies within bonding distance of.

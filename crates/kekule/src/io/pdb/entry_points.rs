@@ -78,7 +78,7 @@ pub fn parse_reader(
 ///
 /// Metal coordination between residues is no bond of the structure: the
 /// source's provenance keeps it
-/// ([`StructureProvenance::coordination`](crate::macromolecular::StructureProvenance::coordination)).
+/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
 /// An entry written with its provenance states it as `LINK` records before
 /// the coordinates ([`PdbSource::with_provenance`]); an entry written from
 /// a structure alone has none. Records the entry cannot state are

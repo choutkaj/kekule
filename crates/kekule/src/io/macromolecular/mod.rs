@@ -10,7 +10,6 @@ pub(super) mod connectivity;
 mod crystal;
 pub(super) mod disulfides;
 mod entity;
-mod follow_edit;
 mod issues;
 use crate::algorithms::is_metal;
 mod mmcif;
@@ -18,6 +17,9 @@ pub(super) mod pdb;
 mod sequences;
 mod structure_set;
 mod types;
+
+use crate::assembly::Assembly;
+use crate::provenance::{CoordinationProvenance, PolymerEntity, StructureProvenance};
 
 use crate::cif::structure_error;
 use crate::crystal::Crystal;
@@ -41,28 +43,17 @@ pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
 };
-pub use assemblies::{
-    Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
-    AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
-};
-pub use crystal::SymmetryLink;
-pub use entity::EntityKind;
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
     interpret_mmcif_structure_set, interpret_mmcif_structure_set_block,
 };
 pub(crate) use pdb::{interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations};
-pub use sequences::{
-    EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition,
-    SequenceSource,
-};
 pub(in crate::io) use types::{poll, poll_every};
 pub use types::{
-    AtomProvenance, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
-    CoordinationProvenance, EntityMetadataPolicy, InstanceProvenance, ModelSelection,
-    SourcedStructure, SourcedStructureError, SourcedStructureSet, StructureInterpretOptions,
-    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
-    StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
+    BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions, EntityMetadataPolicy,
+    ModelSelection, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    UnknownElementPolicy,
 };
 pub(crate) use types::{CellOmissionReason, Finding};
 

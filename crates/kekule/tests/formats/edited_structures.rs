@@ -375,7 +375,7 @@ fn with_hydrogens(
     source: &StructureInterpretation,
 ) -> (
     kekule::structure::Structure,
-    kekule::macromolecular::StructureProvenance,
+    kekule::provenance::StructureProvenance,
 ) {
     let mut editor = source.structure().to_editor();
     let atoms = editor.topology().atom_ids().collect::<Vec<_>>();

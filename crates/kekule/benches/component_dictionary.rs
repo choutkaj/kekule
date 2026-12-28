@@ -25,10 +25,11 @@ use std::time::{Duration, Instant};
 
 use kekule::components::{ComponentDictionary, ComponentLibrary};
 use kekule::macromolecular::{
-    AtomProvenance, ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
-    StructureInterpretOptions, StructureProvenance,
+    ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
+    StructureInterpretOptions,
 };
 use kekule::molecule::BondOrder;
+use kekule::provenance::{AtomProvenance, StructureProvenance};
 use kekule::topology::{ResidueId, Topology};
 use kekule::{mmcif, pdb};
 

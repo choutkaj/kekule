@@ -1,15 +1,14 @@
 //! mmCIF round trips keep each chain's author name and residues, and group
 //! the instances of one chemical component into one entity.
 
-use kekule::macromolecular::{
-    EntityKind, ModelSelection, StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
 use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use kekule::pdb;
+use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::{AtomSiteMetadata, MoleculeClass};
 use kekule::units::{Quantity, ANGSTROM};

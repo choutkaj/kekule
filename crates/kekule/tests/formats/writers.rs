@@ -7,11 +7,11 @@ use kekule::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage, GeometryField,
     UnrepresentablePolicy, WriteOmission,
 };
-use kekule::macromolecular::EntityKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::pdb::{self, PdbWriteOptions};
+use kekule::provenance::EntityKind;
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles::{self, SmilesWriteMode, SmilesWriteOptions};
 use kekule::structure::{

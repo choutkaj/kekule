@@ -35,6 +35,7 @@ const LAYERS: &[&[&str]] = &[
     &["sequence", "structure"],
     &[
         "alignment",
+        "assembly",
         "bond_orders",
         "charges",
         "crystal",
@@ -42,7 +43,13 @@ const LAYERS: &[&[&str]] = &[
         "selection_language",
         "stereo",
     ],
-    &["build", "clustering", "interactions", "select"],
+    &[
+        "build",
+        "clustering",
+        "interactions",
+        "provenance",
+        "select",
+    ],
     // Formats, and what reads or writes through them.
     &["io"],
     &[

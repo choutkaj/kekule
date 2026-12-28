@@ -1,6 +1,7 @@
 //! Assembles interpreted coordinate models, each under one or several
 //! alternate-location selections, into one shared-topology, unordered
 //! structure set.
+use crate::provenance::StructureProvenance;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -8,8 +9,8 @@ use crate::diagnostics::{DiagnosticKind, Format, FormatError, FormatErrorDetail}
 use crate::structure::{Geometry, StructureSet, StructureSetError};
 
 use super::types::{
-    structure_set_error, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretOptions, StructureSetInterpretation,
+    structure_set_error, StructureInterpretation, StructureSetInterpretOptions,
+    StructureSetInterpretation,
 };
 use super::{PreparedSource, SourceContent};
 

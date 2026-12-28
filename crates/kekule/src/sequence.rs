@@ -40,7 +40,7 @@
 //! codes. It is the sequence of the residues the topology holds;
 //! the sequence a file states for a polymer entity, with the residues it does
 //! not observe, comes with the mmCIF interpretation
-//! ([`StructureProvenance::polymer_entities`](crate::macromolecular::StructureProvenance::polymer_entities)).
+//! ([`StructureProvenance::polymer_entities`](crate::provenance::StructureProvenance::polymer_entities)).
 //!
 //! [`align`] lines two chain sequences up monomer by monomer
 //! ([`SequenceAlignment`]), scored by the chains'

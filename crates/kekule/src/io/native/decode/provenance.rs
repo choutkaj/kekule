@@ -1,15 +1,16 @@
 //! Decoding of structure provenance.
 
+use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
+use crate::provenance::{
+    AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
+    InstanceProvenance, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource,
+    StructureProvenance, SymmetryLink,
+};
 use std::io::Read;
 
 use super::{Decoder, Result};
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::Resource;
-use crate::io::{
-    Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityKind, EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity,
-    PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
-};
 use crate::math::{Matrix3, PeriodicCell, Vector3};
 use crate::molecule::AtomId;
 use crate::sequence::{CodeOrigin, ResidueCode};

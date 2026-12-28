@@ -1,10 +1,9 @@
 //! Biological assemblies that mmCIF and PDB entries state, and the structures
 //! built from them.
 
+use kekule::assembly::{Assembly, AssemblyError};
 use kekule::diagnostics::{Cancellation, Issue, Severity};
-use kekule::macromolecular::{
-    Assembly, AssemblyError, StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::macromolecular::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::Run;
 use kekule::units::{Quantity, ANGSTROM};

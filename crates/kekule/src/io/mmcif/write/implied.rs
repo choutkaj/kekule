@@ -9,6 +9,7 @@
 //! only when reading the block gives it back with its order.
 use super::prepare::{AtomRow, ConnectionRow, Implied};
 use crate::algorithms::is_metal;
+use crate::algorithms::within_bonding_distance;
 use crate::ccd::{Component, ResidueTemplate, TemplateSources};
 use crate::io::macromolecular::connectivity::inference::{
     adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, match_template,
@@ -16,8 +17,8 @@ use crate::io::macromolecular::connectivity::inference::{
     TemplateMatch,
 };
 use crate::io::macromolecular::connectivity::{
-    overfull_atoms, reader_protonation, reader_state, standard_link, true_ends,
-    within_bonding_distance, Protonation, ReaderState, ResidueEvidence, StandardLink,
+    overfull_atoms, reader_protonation, reader_state, standard_link, true_ends, Protonation,
+    ReaderState, ResidueEvidence, StandardLink,
 };
 use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::math::Point3;

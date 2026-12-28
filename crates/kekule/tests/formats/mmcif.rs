@@ -144,10 +144,11 @@ duplicate covale A C1 A C2 {order}
 
 #[test]
 fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std::error::Error>> {
-    use kekule::macromolecular::{self, EntityKind, StructureInterpretOptions};
+    use kekule::macromolecular::{self, StructureInterpretOptions};
     use kekule::mmcif::{
         self, MmcifBlock, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
     };
+    use kekule::provenance::EntityKind;
 
     let document = mmcif::parse_str(MINIMAL_MMCIF, Default::default())?;
     assert_eq!(
@@ -555,7 +556,7 @@ fn mmcif_connectivity_matches_an_independent_reference() {
 
 /// The atom name and component of an interpreted atom.
 fn atom_label(
-    provenance: &kekule::macromolecular::StructureProvenance,
+    provenance: &kekule::provenance::StructureProvenance,
     atom: kekule::topology::InstanceAtomId,
 ) -> (String, String) {
     let source = provenance
@@ -573,7 +574,7 @@ fn atom_label(
 /// The coordination records of a source as their partners' components and
 /// atom names.
 fn coordination_labels(
-    provenance: &kekule::macromolecular::StructureProvenance,
+    provenance: &kekule::provenance::StructureProvenance,
 ) -> Vec<[(String, String); 2]> {
     provenance
         .coordination()

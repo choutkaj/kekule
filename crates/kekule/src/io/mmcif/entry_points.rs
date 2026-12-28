@@ -64,7 +64,7 @@ pub fn parse_reader(
 ///
 /// Metal coordination between residues is no bond of the structure: the
 /// source's provenance keeps it
-/// ([`StructureProvenance::coordination`](crate::macromolecular::StructureProvenance::coordination)).
+/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
 /// A block written with its provenance states it as `metalc` rows; a block
 /// written from a structure alone has none. A record whose partners the
 /// structure no longer has as the provenance recorded them is left out and

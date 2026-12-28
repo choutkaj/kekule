@@ -364,7 +364,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
 
     // Written with its provenance, the coordination is a `metalc` row again;
     // a record naming an atom the structure lacks is left out and reported.
-    let written = |provenance: &crate::macromolecular::StructureProvenance| {
+    let written = |provenance: &crate::provenance::StructureProvenance| {
         crate::mmcif::write(
             [crate::mmcif::MmcifBlockSource::structure(zinc.structure())
                 .with_provenance(std::slice::from_ref(provenance))],

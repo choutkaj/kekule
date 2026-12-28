@@ -8,12 +8,11 @@ use kekule::diagnostics::{
     AtomField, CellReason, DiagnosticKind, FormatErrorDetail, GeometryField, UnrepresentablePolicy,
     WriteOmission,
 };
-use kekule::macromolecular::{
-    ModelSelection, StructureInterpretOptions, StructureInterpretation, StructureProvenance,
-};
+use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{AtomId, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
+use kekule::provenance::StructureProvenance;
 use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
 use kekule::units::{Quantity, ANGSTROM, DEGREE, MOLAR, NANOMETER};
