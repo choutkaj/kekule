@@ -1,5 +1,6 @@
 //! Symmetry-equivalent atom permutations for symmetry-corrected RMSD.
 
+use crate::algorithms::{dense_ranks, refine_infallibly};
 use crate::diagnostics::{LimitExceeded, Resource};
 use std::collections::VecDeque;
 
@@ -267,7 +268,7 @@ impl Search {
                 adjacency[b].push(a);
             }
         }
-        let colors = refined(&compressed(&keys), &adjacency);
+        let colors = refined(dense_ranks(&keys), &adjacency);
         let order = search_order(selection, &local, &adjacency);
         Ok(Self {
             atoms,
@@ -413,23 +414,11 @@ impl Search {
     }
 }
 
-/// Dense ranks of `values`, preserving their order.
-fn compressed<T: Ord + Clone>(values: &[T]) -> Vec<usize> {
-    let mut ordered = values.to_vec();
-    ordered.sort();
-    ordered.dedup();
-    values
-        .iter()
-        .map(|value| ordered.binary_search(value).expect("collected value"))
-        .collect()
-}
-
 /// Color refinement by sorted neighbor colors until the partition is stable.
-fn refined(colors: &[usize], adjacency: &[Vec<usize>]) -> Vec<usize> {
-    let mut colors = colors.to_vec();
-    let mut classes = colors.iter().max().map_or(0, |max| max + 1);
-    loop {
-        let signatures = adjacency
+fn refined(colors: Vec<usize>, adjacency: &[Vec<usize>]) -> Vec<usize> {
+    let mut colors = colors;
+    refine_infallibly(&mut colors, |colors| {
+        adjacency
             .iter()
             .enumerate()
             .map(|(atom, neighbors)| {
@@ -440,15 +429,9 @@ fn refined(colors: &[usize], adjacency: &[Vec<usize>]) -> Vec<usize> {
                 environment.sort_unstable();
                 (colors[atom], environment)
             })
-            .collect::<Vec<_>>();
-        let next = compressed(&signatures);
-        let next_classes = next.iter().max().map_or(0, |max| max + 1);
-        if next_classes == classes {
-            return colors;
-        }
-        colors = next;
-        classes = next_classes;
-    }
+            .collect()
+    });
+    colors
 }
 
 /// Selected atoms first, by breadth-first walks through selected atoms

@@ -48,14 +48,7 @@ fn ring_topology_refines_regular_graphs_without_breaking_true_ties() {
     }
 
     let mol = mol.into_unchecked();
-    let mut ordinary = initial_ranks(&mol, &atoms);
-    for _ in 0..atoms.len() {
-        let refined = refine_ranks(&mol, &atoms, &ordinary);
-        if refined == ordinary {
-            break;
-        }
-        ordinary = refined;
-    }
+    let ordinary = ordinary_ranks(&mol, &atoms, &bonded_neighbors(&mol, &atoms));
     assert_eq!(
         ordinary
             .iter()

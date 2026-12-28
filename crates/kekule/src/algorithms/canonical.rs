@@ -1,7 +1,13 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::rings::compute_ring_membership;
+
+mod labeling;
+mod refinement;
+
 use crate::molecule::{Atom, AtomId, Bond, BondId, BondOrder, Molecule};
+pub(crate) use labeling::{canonical_labels, LabelStereo, LabelingGraph};
+pub(crate) use refinement::{dense_ranks, refine_infallibly};
 
 /// Canonical symmetry classes of a molecule's atoms, from
 /// [`canonical_atom_ranking`].
@@ -46,15 +52,8 @@ impl CanonicalAtomRanking {
 /// only declared hydrogens contribute. Source declarations remain unchanged.
 pub fn canonical_atom_ranking(mol: &Molecule) -> CanonicalAtomRanking {
     let atoms = mol.atom_ids().collect::<Vec<_>>();
-    let mut ranks = initial_ranks(mol, &atoms);
-
-    for _ in 0..atoms.len() {
-        let refined = refine_ranks(mol, &atoms, &ranks);
-        if refined == ranks {
-            break;
-        }
-        ranks = refined;
-    }
+    let neighbors = bonded_neighbors(mol, &atoms);
+    let mut ranks = ordinary_ranks(mol, &atoms, &neighbors);
 
     // Ordinary color refinement cannot distinguish every inequivalent atom in
     // highly symmetric fused and bridged ring systems. RDKit handles the same
@@ -65,76 +64,88 @@ pub fn canonical_atom_ranking(mol: &Molecule) -> CanonicalAtomRanking {
     // so genuinely symmetry-equivalent atoms retain the same rank.
     if should_refine_ring_topology(mol, &atoms, &ranks) {
         let ring_topology = ring_topology_signatures(mol, &atoms);
-        for _ in 0..atoms.len() {
-            let refined = refine_ranks_with_ring_topology(mol, &atoms, &ranks, &ring_topology);
-            if refined == ranks {
-                break;
-            }
-            ranks = refined;
-        }
+        refine_infallibly(&mut ranks, |ranks| {
+            (0..atoms.len())
+                .map(|atom| {
+                    (
+                        ranks[atom],
+                        &ring_topology[atoms[atom].index()],
+                        environment(&neighbors[atom], ranks),
+                    )
+                })
+                .collect()
+        });
     }
 
     CanonicalAtomRanking {
         ranks: atoms
             .into_iter()
-            .map(|atom| (atom, ranks[atom.index()]))
+            .zip(ranks)
+            .map(|(atom, rank)| (atom, u32::try_from(rank).expect("a rank fits in u32")))
             .collect(),
     }
 }
 
-fn initial_ranks(mol: &Molecule, atoms: &[AtomId]) -> Vec<u32> {
-    let signatures = atoms
+/// Each of `atoms`' bonds as its bond code and the neighbor's position in
+/// `atoms`.
+fn bonded_neighbors(mol: &Molecule, atoms: &[AtomId]) -> Vec<Vec<((u8, bool), usize)>> {
+    let mut dense = vec![usize::MAX; mol.graph.atom_slot_count()];
+    for (index, atom) in atoms.iter().enumerate() {
+        dense[atom.index()] = index;
+    }
+    atoms
         .iter()
         .map(|atom| {
-            let payload = mol
-                .atom(*atom)
-                .expect("atom_ids should only yield live atoms");
-            (
-                *atom,
-                atom_signature(mol, *atom, payload, degree(mol, *atom)),
-            )
-        })
-        .collect::<Vec<_>>();
-    compress_signatures(mol, signatures)
-}
-
-fn refine_ranks(mol: &Molecule, atoms: &[AtomId], ranks: &[u32]) -> Vec<u32> {
-    let signatures = atoms
-        .iter()
-        .map(|atom| {
-            let mut neighbors = mol
-                .incident_bonds(*atom)
+            mol.incident_bonds(*atom)
                 .expect("atom_ids should only yield live atoms")
                 .map(|(bond_id, bond)| {
-                    let neighbor = bond.other_atom(*atom);
-                    (bond_code(mol, bond_id, bond), ranks[neighbor.index()])
+                    (
+                        bond_code(mol, bond_id, bond),
+                        dense[bond.other_atom(*atom).index()],
+                    )
                 })
-                .collect::<Vec<_>>();
-            neighbors.sort_unstable();
-            (*atom, (ranks[atom.index()], neighbors))
+                .collect()
         })
-        .collect::<Vec<_>>();
-    compress_signatures(mol, signatures)
+        .collect()
 }
 
-fn compress_signatures<T: Clone + Ord>(mol: &Molecule, signatures: Vec<(AtomId, T)>) -> Vec<u32> {
-    let mut ordered = signatures
-        .iter()
-        .map(|(_, signature)| signature.clone())
-        .collect::<Vec<_>>();
-    ordered.sort_unstable();
-    ordered.dedup();
-
-    let rank_by_signature = ordered
-        .into_iter()
-        .zip(0..=u32::MAX)
-        .collect::<BTreeMap<_, _>>();
-
-    let mut ranks = vec![u32::MAX; mol.graph.atom_slot_count()];
-    for (atom, signature) in signatures {
-        ranks[atom.index()] = rank_by_signature[&signature];
-    }
+/// The ranks of `atoms`, in their order, refined from their own signatures
+/// by their bonded neighbors.
+fn ordinary_ranks(
+    mol: &Molecule,
+    atoms: &[AtomId],
+    neighbors: &[Vec<((u8, bool), usize)>],
+) -> Vec<usize> {
+    let mut ranks = dense_ranks(
+        &atoms
+            .iter()
+            .zip(neighbors)
+            .map(|(atom, bonds)| {
+                let payload = mol
+                    .atom(*atom)
+                    .expect("atom_ids should only yield live atoms");
+                atom_signature(mol, *atom, payload, bonds.len())
+            })
+            .collect::<Vec<_>>(),
+    );
+    refine_infallibly(&mut ranks, |ranks| {
+        neighbors
+            .iter()
+            .enumerate()
+            .map(|(atom, bonds)| (ranks[atom], environment(bonds, ranks)))
+            .collect()
+    });
     ranks
+}
+
+/// An atom's bonds as sorted (bond code, neighbor rank) pairs.
+fn environment(bonds: &[((u8, bool), usize)], ranks: &[usize]) -> Vec<((u8, bool), usize)> {
+    let mut environment = bonds
+        .iter()
+        .map(|&(bond, neighbor)| (bond, ranks[neighbor]))
+        .collect::<Vec<_>>();
+    environment.sort_unstable();
+    environment
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -162,12 +173,6 @@ fn atom_signature(mol: &Molecule, atom_id: AtomId, atom: &Atom, degree: usize) -
     }
 }
 
-fn degree(mol: &Molecule, atom: AtomId) -> usize {
-    mol.incident_bonds(atom)
-        .expect("atom_ids should only yield live atoms")
-        .count()
-}
-
 fn bond_code(mol: &Molecule, bond_id: BondId, bond: &Bond) -> (u8, bool) {
     if mol
         .perception()
@@ -188,61 +193,29 @@ fn bond_code(mol: &Molecule, bond_id: BondId, bond: &Bond) -> (u8, bool) {
     (order, false)
 }
 
-fn refine_ranks_with_ring_topology(
-    mol: &Molecule,
-    atoms: &[AtomId],
-    ranks: &[u32],
-    topology: &[RingTopologySignature],
-) -> Vec<u32> {
-    let signatures = atoms
-        .iter()
-        .map(|atom| {
-            let mut neighbors = mol
-                .incident_bonds(*atom)
-                .expect("atom_ids should only yield live atoms")
-                .map(|(bond_id, bond)| {
-                    let neighbor = bond.other_atom(*atom);
-                    (bond_code(mol, bond_id, bond), ranks[neighbor.index()])
-                })
-                .collect::<Vec<_>>();
-            neighbors.sort_unstable();
-            (
-                *atom,
-                (
-                    ranks[atom.index()],
-                    topology[atom.index()].clone(),
-                    neighbors,
-                ),
-            )
-        })
-        .collect::<Vec<_>>();
-    compress_signatures(mol, signatures)
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct RingTopologySignature {
     level_widths: Vec<usize>,
     revisit_multiplicities: Vec<Vec<usize>>,
 }
 
-fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[u32]) -> bool {
+/// `ranks` holds the rank of each of `atoms`, in their order.
+fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[usize]) -> bool {
     let membership = compute_ring_membership(mol.graph());
-    let ring_atoms = atoms
-        .iter()
-        .copied()
-        .filter(|atom| membership.atom_in_ring(*atom))
+    let ring_atoms = (0..atoms.len())
+        .filter(|&atom| membership.atom_in_ring(atoms[atom]))
         .collect::<Vec<_>>();
     if ring_atoms.is_empty() {
         return false;
     }
 
-    let mut class_sizes = BTreeMap::<u32, usize>::new();
-    for atom in atoms {
-        *class_sizes.entry(ranks[atom.index()]).or_default() += 1;
+    let mut class_sizes = BTreeMap::<usize, usize>::new();
+    for rank in ranks {
+        *class_sizes.entry(*rank).or_default() += 1;
     }
     let symmetric_ring_atoms = ring_atoms
         .iter()
-        .filter(|atom| class_sizes[&ranks[atom.index()]] > 2)
+        .filter(|&&atom| class_sizes[&ranks[atom]] > 2)
         .count();
     if symmetric_ring_atoms * 2 <= ring_atoms.len() {
         return false;
@@ -276,7 +249,7 @@ fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[u32]) 
     }
     ring_atoms
         .iter()
-        .any(|atom| ring_counts[atom.index()] > 1 && class_sizes[&ranks[atom.index()]] > 1)
+        .any(|&atom| ring_counts[atoms[atom].index()] > 1 && class_sizes[&ranks[atom]] > 1)
 }
 
 fn ring_topology_signatures(mol: &Molecule, atoms: &[AtomId]) -> Vec<RingTopologySignature> {
