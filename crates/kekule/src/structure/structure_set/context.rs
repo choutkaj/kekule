@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::properties::{OwnerProperties, Period, PropertyKey};
 
-use super::{GeometryView, OrderPlace, RowView, StructureSetRead};
+use super::{GeometryView, OrderPlace, RowView};
 
 /// What a borrowed geometry's set records about it: its place in the set's
 /// order, its row of the set's columns, and the set's properties and column
@@ -37,7 +37,7 @@ impl<'a> SetContext<'a> {
     }
 
     /// The context of a geometry of a set or another reader.
-    pub(crate) fn of_view(view: GeometryView<'a, dyn StructureSetRead>) -> Self {
+    pub(crate) fn of_view(view: GeometryView<'a>) -> Self {
         Self {
             place: view.place(),
             properties: view.reader.properties(),

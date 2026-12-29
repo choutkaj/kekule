@@ -110,8 +110,7 @@ impl<'a> FrameView<'a> {
     /// [`TrajectoryIoErrorKind::UnsupportedField`](super::TrajectoryIoErrorKind::UnsupportedField)
     /// for a geometry that has a place on a step or coordinate order ([`GeometryField::OrderStep`],
     /// [`GeometryField::OrderCoordinate`]): a frame cannot hold them.
-    pub fn from_geometry<R: ?Sized>(view: GeometryView<'a, R>) -> Result<Self, TrajectoryIoError> {
-        let view = view.as_dyn();
+    pub fn from_geometry(view: GeometryView<'a>) -> Result<Self, TrajectoryIoError> {
         let (time, step) = match view.place() {
             None => (None, None),
             Some(OrderPlace::Time { time, step }) => (time, step),

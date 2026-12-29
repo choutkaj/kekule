@@ -571,11 +571,7 @@ impl<R: StructureSetRead> Processed<R> {
     }
 
     /// A view of `geometry`, geometry `index` of the reader below.
-    fn view<'a>(
-        &'a self,
-        index: usize,
-        geometry: &'a Geometry,
-    ) -> GeometryView<'a, dyn StructureSetRead> {
+    fn view<'a>(&'a self, index: usize, geometry: &'a Geometry) -> GeometryView<'a> {
         GeometryView::of_reader(&self.inner, index, geometry)
     }
 
@@ -732,7 +728,7 @@ impl<R: StructureSetRead> StructureSetRead for Processed<R> {
     }
 
     /// Geometry 0, which the reader keeps; `None` for every other geometry.
-    fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, index: usize) -> Option<GeometryView<'_>> {
         match (index, &self.first) {
             (0, Some(first)) => Some(GeometryView::of_reader(self, 0, first)),
             _ => None,

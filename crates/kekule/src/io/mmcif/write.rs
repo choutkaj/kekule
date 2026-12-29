@@ -532,8 +532,8 @@ impl<'a> From<&'a StructureSet> for MmcifBlockSource<'a> {
     }
 }
 
-impl<'a, R: ?Sized> From<GeometryView<'a, R>> for MmcifBlockSource<'a> {
-    fn from(geometry: GeometryView<'a, R>) -> Self {
+impl<'a> From<GeometryView<'a>> for MmcifBlockSource<'a> {
+    fn from(geometry: GeometryView<'a>) -> Self {
         Self {
             content: BlockContent::Structure(geometry.as_structure_view()),
             entities: EntitySemantics::Canonical,

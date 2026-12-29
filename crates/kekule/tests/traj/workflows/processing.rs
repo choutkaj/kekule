@@ -968,7 +968,7 @@ impl StructureSetRead for Short {
         self.0.order()
     }
 
-    fn peek(&self, _index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, _index: usize) -> Option<GeometryView<'_>> {
         None
     }
 
@@ -995,7 +995,7 @@ impl StructureSetRead for Panicking {
         self.0.order()
     }
 
-    fn peek(&self, _index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, _index: usize) -> Option<GeometryView<'_>> {
         None
     }
 
@@ -1059,7 +1059,7 @@ impl StructureSetRead for Unique {
         self.set.order()
     }
 
-    fn peek(&self, _index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, _index: usize) -> Option<GeometryView<'_>> {
         None
     }
 
@@ -1153,7 +1153,7 @@ impl StructureSetRead for Counting {
         self.set.order()
     }
 
-    fn peek(&self, _index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, _index: usize) -> Option<GeometryView<'_>> {
         None
     }
 
