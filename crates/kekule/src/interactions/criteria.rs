@@ -487,8 +487,8 @@ impl HydrophobicCriteria {
 
 /// The criteria of every interaction type, and which types are searched.
 ///
-/// A plain value: every criterion is a [`Quantity`] in any unit of its
-/// dimension, read by its getter and replaced by its `with_*` setter, so a
+/// A plain value: every criterion is a typed length or angle, read by its
+/// getter and replaced by its `with_*` setter, so a
 /// host can store and edit them. Values are checked when used: lengths must
 /// be finite and nonnegative and angles between 0 and 180°, or the search
 /// fails with [`InteractionError::InvalidCriterion`]; [`Self::validate`]

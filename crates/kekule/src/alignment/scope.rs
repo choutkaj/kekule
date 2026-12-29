@@ -307,7 +307,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 /// without fitting.
 ///
 /// `options` selects the weights, which follow pair order, and the periodic
-/// policy. Values are in [`CANONICAL_LENGTH_UNIT`].
+/// policy. Values are typed lengths.
 ///
 /// # Errors
 ///
@@ -353,7 +353,7 @@ pub fn rmsd_with<'a, S: RmsdScope<'a>>(
 /// the same paired atoms: the post-fit RMSD of [`fit`](super::fit).
 ///
 /// `options` selects the fit weights, in pair order, and the periodic policy.
-/// Values are in [`CANONICAL_LENGTH_UNIT`].
+/// Values are typed lengths.
 ///
 /// # Errors
 ///
@@ -392,8 +392,8 @@ pub fn fitted_rmsd_with<'a, S: RmsdScope<'a>>(
 /// atoms a scan holds fixed and measure the ones it moves. The best fit fixes
 /// the transform; a symmetric measurement then takes its own best
 /// permutation under it. `options` holds the fit options, whose periodic
-/// policy applies to both steps, and the measurement weights. Values are in
-/// [`CANONICAL_LENGTH_UNIT`].
+/// policy applies to both steps, and the measurement weights. Values are
+/// typed lengths.
 ///
 /// # Errors
 ///
