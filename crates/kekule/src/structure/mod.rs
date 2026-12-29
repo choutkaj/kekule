@@ -6,8 +6,8 @@
 //! - [`Geometry`]: the one owned coordinate payload, one arrangement of a
 //!   topology's atoms: positions, an optional periodic cell, optional
 //!   occupancies, B-factors, velocities, and forces, and geometry properties,
-//!   shared and copied on write. Owners that keep a geometry bound to a
-//!   topology lend a [`GeometryMut`] to edit it.
+//!   shared and copied on write. Owners that keep a geometry at its
+//!   topology's atom count lend a [`GeometryMut`] to edit it.
 //! - [`Structure`]: one shared, immutable [`Topology`](crate::topology::Topology)
 //!   plus one geometry of it, read through `Deref` and edited through
 //!   [`Structure::geometry_mut`].

@@ -208,7 +208,7 @@ impl TrrWriteOptions {
         self.geometry_metadata
     }
 
-    /// A frame's atom and bond properties, and its own properties other than
+    /// A frame's atom properties, and its own properties other than
     /// the [`TRR_LAMBDA_PROPERTY`] the [`TrrLambdaPolicy::FrameProperty`]
     /// lambda policy writes, which TRR cannot carry; by default a frame with
     /// any of them fails to write. The lambda policy's own requirements are

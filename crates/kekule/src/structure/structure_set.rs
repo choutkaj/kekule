@@ -166,7 +166,7 @@ impl StructureSet {
     pub fn get(&self, index: usize) -> Option<StructureView<'_>> {
         self.geometries
             .get(index)
-            .map(|geometry| StructureView::bound(&self.topology, geometry))
+            .map(|geometry| StructureView::from_matching(&self.topology, geometry))
     }
 
     /// A dimension-preserving editor for one geometry, or `None` past the
@@ -379,8 +379,8 @@ impl StructureSet {
 
     /// Publishes one induced topology subset and projects every geometry onto
     /// it, keeping each geometry's own fields: its time, step, and own
-    /// properties, and the rows of the kept atoms and bonds. Set properties
-    /// are dropped.
+    /// properties, and the rows of the kept atoms. Set properties are
+    /// dropped.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
         let (topology, map) = self.topology.subset(selection)?;
         let geometries = self
@@ -483,7 +483,7 @@ impl<'a> Iterator for GeometryIter<'a> {
         let topology = self.topology;
         self.geometries
             .next()
-            .map(|geometry| StructureView::bound(topology, geometry))
+            .map(|geometry| StructureView::from_matching(topology, geometry))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

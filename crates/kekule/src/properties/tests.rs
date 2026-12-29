@@ -159,6 +159,46 @@ fn failed_single_cell_updates_leave_the_existing_column_unchanged() {
 }
 
 #[test]
+fn failed_row_copies_leave_the_destination_unchanged() {
+    let mut table = Table::new(3);
+    table
+        .insert(
+            key("distance"),
+            PropertyColumn::Real {
+                unit: PropertyUnit::Nanometer,
+                values: vec![Some(1.0), None, None],
+            },
+        )
+        .unwrap();
+    table.remove_row(2);
+    let mut source = Table::new(1);
+    source
+        .insert(key("a_label"), PropertyColumn::Int(vec![Some(7)]))
+        .unwrap();
+
+    let mut conflicting = source.clone();
+    conflicting
+        .insert(key("distance"), PropertyColumn::Int(vec![Some(4)]))
+        .unwrap();
+    let before = table.clone();
+    assert!(table.copy_rows_from(&conflicting, &[1]).is_err());
+    assert_eq!(table, before);
+    assert_eq!(
+        table.copy_rows_from(&source, &[2]),
+        Err(PropertyError::RemovedRow { index: 2 })
+    );
+    assert_eq!(table, before);
+    assert!(table.copy_rows_from(&source, &[3]).is_err());
+    assert_eq!(table, before);
+
+    table.copy_rows_from(&source, &[1]).unwrap();
+    assert_eq!(
+        table.value(&key("a_label"), AtomIndex::new(1)).unwrap(),
+        Some(PropertyValue::Int(7))
+    );
+}
+
+#[test]
 fn compatible_single_cell_updates_convert_without_changing_column_unit() {
     let mut table = Table::new(2);
     table

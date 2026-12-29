@@ -596,10 +596,10 @@ pub(super) fn has_unwritten_owner_properties(
     }
 }
 
-/// The lambda of a frame with owner values `owner`, and with atom or bond
+/// The lambda of a frame with owner values `owner`, and with atom
 /// properties when `tables`. Under [`UnrepresentablePolicy::Omit`] for
 /// `properties`, values [`has_unwritten_owner_properties`] names are
-/// ignored, and atom and bond properties are left to the caller.
+/// ignored, and atom properties are left to the caller.
 pub(super) fn writer_lambda(
     owner: &OwnerProperties,
     tables: bool,

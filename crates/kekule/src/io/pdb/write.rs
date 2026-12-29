@@ -136,7 +136,7 @@ impl PdbWriteOptions {
         self
     }
 
-    /// A structure's per-atom, per-bond, and own properties and the
+    /// A structure's per-atom and own properties and the
     /// properties and columns of a structure set or of a geometry's set,
     /// which PDB cannot carry: by default a structure or set with any fails to write, and
     /// under [`UnrepresentablePolicy::Omit`] the report names each

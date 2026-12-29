@@ -894,10 +894,12 @@ the main branch migrates by the table under "From the SampleSet API".
   `StructureError::BondCountMismatch`, and `GeometryField::BondProperties`
   are removed, and a geometry fits a topology when it has one position per
   atom. `TableRow`, `ChainView::property`, and `ResidueView::property` are
-  removed; read rows through `Topology::properties`. In a `TopologyEditor`,
-  reading the row of a deleted atom, bond, chain, or residue fails with
-  `PropertyError::RemovedRow`, as writing a value to it does.
-  `PropertyDomain` names the four topology tables (`Atoms`, `Bonds`,
+  removed; read rows through `Topology::properties`. `PropertyTableMut`
+  methods fail with `PropertyError` instead of the row type's own error, and
+  `PropertyTableMut::clear_value` is removed; use `set_value` with `None`.
+  In a `TopologyEditor`, reading the row of a deleted atom, bond, chain, or
+  residue fails with `PropertyError::RemovedRow`, as writing a value to it
+  does. `PropertyDomain` names the four topology tables (`Atoms`, `Bonds`,
   `Chains`, `Residues`). Native geometries store no bond table.
 - **Breaking:** The chemistry core is one flat `Topology` whose molecules
   are derived. Atoms, bonds, stereo, and the hierarchy are flat columns

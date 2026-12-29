@@ -42,7 +42,7 @@ impl<'a> From<&'a Structure> for StructureView<'a> {
     }
 }
 
-/// A borrowed topology plus the [`Geometry`] bound to it: the common input
+/// A borrowed topology plus a [`Geometry`] of its atoms: the common input
 /// contract of coordinate-dependent kernels.
 ///
 /// Structures, the geometries of a set, and trajectory frames all borrow as
@@ -65,7 +65,7 @@ impl std::ops::Deref for StructureView<'_> {
 }
 
 impl<'a> StructureView<'a> {
-    /// A view of `geometry` bound to `topology`, such as a frame a
+    /// A view of `geometry` as a geometry of `topology`, such as a frame a
     /// streaming reader filled.
     ///
     /// # Errors
@@ -80,8 +80,8 @@ impl<'a> StructureView<'a> {
         Ok(Self { topology, geometry })
     }
 
-    /// Only owners that already check the atom count may use this.
-    pub(crate) fn bound(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Self {
+    /// A view of a geometry whose atom count the caller checked.
+    pub(crate) fn from_matching(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Self {
         debug_assert_eq!(geometry.atom_count(), topology.atom_count());
         Self { topology, geometry }
     }
@@ -95,7 +95,7 @@ impl<'a> StructureView<'a> {
         self.topology
     }
 
-    /// A shared handle to the bound topology.
+    /// A shared handle to the viewed topology.
     pub fn shared_topology(self) -> Arc<Topology> {
         Arc::clone(self.topology)
     }
@@ -113,6 +113,6 @@ impl<'a> StructureView<'a> {
     /// Materializes this borrowed structure as an owned structure sharing the
     /// topology and the geometry's storage.
     pub fn to_structure(self) -> Structure {
-        Structure::bound(Arc::clone(self.topology), self.geometry.clone())
+        Structure::from_matching(Arc::clone(self.topology), self.geometry.clone())
     }
 }

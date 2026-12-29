@@ -196,7 +196,7 @@ impl GeometryData {
 impl Geometry {
     /// The geometry of a topology that appends the topologies of `parts` in
     /// order ([`TopologyEditor::append`](crate::topology::TopologyEditor::append)
-    /// onto an empty draft): each part's bound geometry with its positions
+    /// onto an empty draft): each part's geometry with its positions
     /// replaced by the given ones, which follow its atoms. Occupancies,
     /// B-factors, and atom properties are concatenated; the cell,
     /// velocities, forces, and owner properties are not.
@@ -253,7 +253,7 @@ impl Geometry {
     }
 
     /// The data for editing in place: data shared with a clone is copied
-    /// first, once. The caller keeps it bound and valid.
+    /// first, once. The caller keeps its atom count and values valid.
     pub(crate) fn data_in_place(&mut self) -> &mut GeometryData {
         Arc::make_mut(&mut self.data)
     }

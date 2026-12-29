@@ -385,9 +385,9 @@ impl<R> PropertyTable<R> {
         });
     }
 
-    /// Copies each row of `source` into the row `rows` gives for it. The
-    /// caller runs [`Self::check_rows_of`] first, so this cannot fail on a
-    /// value.
+    /// Copies each row of `source` into the row `rows` gives for it. It
+    /// checks every value before it writes one, so a failure leaves the
+    /// table unchanged.
     pub(crate) fn copy_rows_from(
         &mut self,
         source: &Self,
@@ -400,6 +400,14 @@ impl<R> PropertyTable<R> {
                 rows.len(),
             )));
         }
+        self.check_rows_of(source)?;
+        for (index, &row) in rows.iter().enumerate() {
+            self.validate_index(row)?;
+            let filled = source.columns.values().any(|c| c.is_populated_at(index));
+            if filled && self.removed.contains(&row) {
+                return Err(PropertyError::RemovedRow { index: row });
+            }
+        }
         for (key, column) in source.iter() {
             for (index, &row) in rows.iter().enumerate() {
                 if let Some(value) = column.value(index)? {
@@ -410,9 +418,9 @@ impl<R> PropertyTable<R> {
         Ok(())
     }
 
-    /// Fails as [`Self::copy_rows_from`] would on a value of `source`: it
-    /// runs the check that storing a value in an existing column runs, so
-    /// the two cannot disagree.
+    /// Fails when a value of `source` does not fit this table's column of
+    /// the same key, with the check that storing a value runs.
+    /// [`Self::copy_rows_from`] runs it before it writes.
     pub(crate) fn check_rows_of(&self, source: &Self) -> Result<(), PropertyError> {
         for (key, column) in &source.columns {
             let Some(own) = self.columns.get(key) else {

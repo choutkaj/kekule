@@ -81,7 +81,7 @@ impl<'a> FrameData<'a> {
     }
 
     /// Replaces every field of `destination` with this frame of `topology`'s
-    /// atoms, binding it to `topology`. Every value is checked first, so a
+    /// atoms. Every value is checked first, so a
     /// failure leaves `destination` unchanged.
     ///
     /// # Errors

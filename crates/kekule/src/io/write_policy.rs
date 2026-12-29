@@ -50,8 +50,8 @@ impl WriteErrors {
 }
 
 /// The geometry state a format carries beyond positions; every writer has
-/// one constant for its format. Per-atom, per-bond, and set properties are
-/// never carried.
+/// one constant for its format. Per-atom and set properties are never
+/// carried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Carries {
     pub(crate) cell: bool,
@@ -86,7 +86,7 @@ pub(crate) struct StatePolicies {
     pub(crate) carries: Carries,
     /// Times, MD steps, velocities, forces, occupancies, and B factors.
     pub(crate) geometry_metadata: UnrepresentablePolicy,
-    /// Per-atom, per-bond, own, and set properties.
+    /// Per-atom, own, and set properties.
     pub(crate) properties: UnrepresentablePolicy,
     pub(crate) cell: UnrepresentablePolicy,
 }
@@ -242,7 +242,7 @@ fn frame_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> 
 
 /// Records or rejects the properties of `set` and of its geometries that a
 /// multi-model format cannot carry: the set's own properties, then each
-/// geometry's per-atom, per-bond, and own properties. With
+/// geometry's per-atom and own properties. With
 /// [`UnrepresentablePolicy::Fail`], returns the 1-based number of the first
 /// geometry with such properties and the field, geometry 1 for the set's
 /// properties. With [`UnrepresentablePolicy::Omit`], records the omissions,

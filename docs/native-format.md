@@ -386,7 +386,7 @@ too, so a new field of it is a trailing addition.
 
 ```text
 topology_properties  := owner table(atoms) table(bonds) table(chains) table(residues)
-geometry_properties  := owner table(atoms) table(bonds)
+geometry_properties  := owner table(atoms)
 ```
 
 ### Geometries and structure sets
@@ -411,8 +411,8 @@ B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), and time in
 ps. `time` is the geometry's simulation time and `step` its MD step. Cell
 vectors are the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c.
 `origin` is the corner the cell vectors start from. Positions and
-vectors have exactly the topology's atom count, and geometry property tables
-have one row per topology atom and bond.
+vectors have exactly the topology's atom count, and the geometry's atom
+property table has one row per topology atom.
 
 A structure set stores its geometries in set order, each as a structure's
 `GEOM`, with its time, MD step, and own properties. The set's owner map holds
