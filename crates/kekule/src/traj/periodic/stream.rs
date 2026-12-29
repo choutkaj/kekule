@@ -11,6 +11,7 @@ use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use super::imaging::{cell_error, checked_image, frame_lattice, positions, whole_error};
 use super::PeriodicError;
 use crate::traj::{FrameBuffer, FrameView};
+use crate::units::Time;
 
 /// A reusable bond traversal for making molecules whole and imaging them.
 ///
@@ -367,7 +368,7 @@ impl TrajectoryUnwrapper {
             }
         }
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
-        let time = source.time().map(|time| time.into_value());
+        let time = source.time().map(Time::as_ps);
         let mut last_time = time;
         if let Some(previous) = &self.previous {
             if previous.periodic != lattice.periodic_axes() {

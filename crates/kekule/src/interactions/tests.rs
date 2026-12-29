@@ -9,7 +9,7 @@ use crate::math::{Point3, Vector3};
 use crate::structure::ObservationError;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, ANGSTROM, DEGREE, NANOMETER};
+use crate::units::{Angle, Length, Quantity, ANGSTROM, NANOMETER};
 
 /// Just inside and just outside a threshold.
 const INSIDE: f64 = 1.0 - 1e-9;
@@ -87,12 +87,12 @@ fn hexagon(center: Point3, u: Vector3, v: Vector3) -> Vec<Point3> {
         .collect()
 }
 
-fn degrees(value: Quantity<f64>) -> f64 {
-    value.value_in(DEGREE).unwrap()
+fn degrees(value: Angle) -> f64 {
+    value.as_degrees()
 }
 
-fn angstrom(value: Quantity<f64>) -> f64 {
-    value.value_in(ANGSTROM).unwrap()
+fn angstrom(value: Length) -> f64 {
+    value.as_angstrom()
 }
 
 #[test]
@@ -690,26 +690,25 @@ fn disabled_types_and_invalid_criteria() {
     let invalid = [
         (
             InteractionCriteria::default().with_salt_bridge(
-                SaltBridgeCriteria::default().with_distance(Quantity::new(-1.0, ANGSTROM)),
+                SaltBridgeCriteria::default().with_distance(Length::from_angstrom(-1.0)),
             ),
             InteractionCriterion::SaltBridgeDistance,
         ),
         (
             InteractionCriteria::default().with_pi_stacking(
-                PiStackingCriteria::default().with_parallel_angle(Quantity::new(200.0, DEGREE)),
+                PiStackingCriteria::default().with_parallel_angle(Angle::from_degrees(200.0)),
             ),
             InteractionCriterion::PiStackingParallelAngle,
         ),
         (
             InteractionCriteria::default().with_hydrophobic(
-                HydrophobicCriteria::default().with_distance(Quantity::new(4.0, DEGREE)),
+                HydrophobicCriteria::default().with_distance(Length::from_angstrom(-4.0)),
             ),
             InteractionCriterion::HydrophobicDistance,
         ),
         (
             InteractionCriteria::default().with_metal_coordination(
-                MetalCoordinationCriteria::default()
-                    .with_distance(Quantity::new(f64::NAN, ANGSTROM)),
+                MetalCoordinationCriteria::default().with_distance(Length::from_angstrom(f64::NAN)),
             ),
             InteractionCriterion::MetalCoordinationDistance,
         ),
@@ -810,7 +809,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     );
     assert_eq!(accumulator.observation_count(), 1);
     let other_criteria = InteractionCriteria::default().with_hydrogen_bond(
-        HydrogenBondCriteria::default().with_distance(Quantity::new(3.6, ANGSTROM)),
+        HydrogenBondCriteria::default().with_distance(Length::from_angstrom(3.6)),
     );
     let positions = Positions::new(Quantity::new(
         vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)],
@@ -996,7 +995,7 @@ fn stacked_rings_have_no_hydrophobic_contacts_between_them() {
     let tight = unreported.with_pi_stacking(
         PiStackingCriteria::default()
             .with_enabled(false)
-            .with_distance(Quantity::new(3.0, ANGSTROM)),
+            .with_distance(Length::from_angstrom(3.0)),
     );
     let found = find_with(benzenes, &points, 0..6, 6..12, &tight);
     assert_eq!(

@@ -28,7 +28,7 @@ use kekule::traj::{
     FitReference, FrameBuffer, Processed, ProcessingSteps, SeekableTrajectoryReader,
     TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 
 /// Frames written when no trajectory is supplied.
 const FRAMES: usize = 200;
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
             for index in 0..FRAMES {
                 frame.set_step(Some(index as u64));
-                frame.set_time(Some(Quantity::new(index as f64 * 0.002, PICOSECOND)))?;
+                frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
                 writer.write_frame(frame.frame_view())?;
             }
             writer.finish()?;

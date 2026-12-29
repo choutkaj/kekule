@@ -20,8 +20,8 @@ use kekule::structure::{
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_FORCE_UNIT, CANONICAL_LENGTH_UNIT, CANONICAL_VELOCITY_UNIT,
-    DIMENSIONLESS, NANOMETER, PICOSECOND,
+    Length, Quantity, Time, ANGSTROM, CANONICAL_FORCE_UNIT, CANONICAL_LENGTH_UNIT,
+    CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER, PICOSECOND,
 };
 
 fn chain(atoms: usize) -> Arc<Topology> {
@@ -179,18 +179,14 @@ fn split_and_fused_fit_measure_workflows_agree_for_distinct_selections() {
             AlignedRmsdOptions::default(),
         )
         .unwrap();
-        assert_eq!(single.into_value(), *fused);
+        assert_eq!(single.as_nm(), *fused);
     }
 
     let mut split = trajectory.clone();
     let report = superpose(&mut split, 0, &fit, Default::default()).unwrap();
     assert_eq!(report.reference_index(), Some(0));
     assert_eq!(report.len(), 2);
-    assert_close(
-        report.alignment(1).unwrap().rmsd().into_value(),
-        0.0,
-        1.0e-12,
-    );
+    assert_close(report.alignment(1).unwrap().rmsd().as_nm(), 0.0, 1.0e-12);
     let split = rmsd(Geometries::new(&split, 0), &measured, Default::default()).unwrap();
     for (split, fused) in split.value().iter().zip(fused.value()) {
         assert_close(*split, *fused, 2.0e-12);
@@ -306,7 +302,7 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
     assert_eq!(
         aligned.place(),
         Some(OrderPlace::Time {
-            time: Some(Quantity::new(2.5, PICOSECOND)),
+            time: Some(Time::from_ps(2.5)),
             step: Some(25),
         })
     );
@@ -652,7 +648,7 @@ fn sets_share_the_collection_contract() {
         Default::default(),
     )
     .unwrap();
-    assert!(fit.rmsd().into_value() < 1.0e-12);
+    assert!(fit.rmsd().as_nm() < 1.0e-12);
     let reference: AlignmentReference<'_> = (&structure).into();
     assert!(matches!(reference, AlignmentReference::View(_)));
     assert!(matches!(
@@ -887,7 +883,7 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
         AlignedRmsdOptions::default().with_measurement_weighting(Weighting::Explicit(&[3.0, 1.0])),
     )
     .unwrap();
-    assert_eq!(single.into_value(), weighted.value()[1]);
+    assert_eq!(single.as_nm(), weighted.value()[1]);
     let direct = rmsd(
         Geometries::new(&trajectory, &reference),
         &measured,
@@ -915,7 +911,7 @@ fn correspondence_failures_preserve_whole_collections() {
     let (mut trajectory, reference, fit, measurement) = correspondence_fixture();
     let atoms = trajectory.topology().atom_count();
     let place = OrderPlace::Time {
-        time: Some(Quantity::new(4.0, PICOSECOND)),
+        time: Some(Time::from_ps(4.0)),
         step: Some(22),
     };
     trajectory
@@ -1040,14 +1036,14 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
     // Each oxygen is 0.25 nm from its label, so the plain RMSD over four
     // atoms is sqrt(2 * 0.25^2 / 4); exchanging the oxygens removes it.
     let plain = rmsd(Pair::new(&swapped, &reference), &all, Default::default()).unwrap();
-    assert_eq!(plain, Quantity::new(0.03125_f64.sqrt(), NANOMETER));
+    assert_eq!(plain, Length::from_nm(0.03125_f64.sqrt()));
     let corrected = rmsd(
         Pair::new(&swapped, &reference),
         &symmetric,
         Default::default(),
     )
     .unwrap();
-    assert_eq!(corrected, Quantity::new(0.0, NANOMETER));
+    assert_eq!(corrected, Length::from_nm(0.0));
 
     let fit = alignment::fit(
         swapped.as_structure_view(),
@@ -1056,7 +1052,7 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
         Default::default(),
     )
     .unwrap();
-    assert_close(fit.rmsd().into_value(), 0.0, 1.0e-12);
+    assert_close(fit.rmsd().as_nm(), 0.0, 1.0e-12);
     assert_eq!(fit.selected_atom_count(), 4);
 
     let foreign = SymmetricSelection::new(&AtomSelection::all(
@@ -1130,11 +1126,7 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
     )
     .unwrap();
     let report = superpose(&mut trajectory, 0, &symmetric, Default::default()).unwrap();
-    assert_close(
-        report.alignment(1).unwrap().rmsd().into_value(),
-        0.0,
-        1.0e-12,
-    );
+    assert_close(report.alignment(1).unwrap().rmsd().as_nm(), 0.0, 1.0e-12);
 
     // An empty collection still validates the selection binding.
     let foreign = kekule::smiles::to_topology("CC(=O)[O-]").unwrap();

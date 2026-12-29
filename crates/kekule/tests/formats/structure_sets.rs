@@ -13,7 +13,7 @@ use kekule::structure::{
 };
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
 use kekule::units::{
-    Quantity, Unit, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND,
+    Quantity, Time, Unit, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND,
 };
 
 const WATERS: &str = "3
@@ -631,7 +631,7 @@ fn water_frames() -> StructureSet {
             ))
             .unwrap();
         let place = OrderPlace::Time {
-            time: Some(Quantity::new(f64::from(index), PICOSECOND)),
+            time: Some(Time::from_ps(f64::from(index))),
             step: Some(u64::from(index) * 10),
         };
         frames.push(geometry, Some(place)).unwrap();

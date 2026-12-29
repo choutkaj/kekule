@@ -15,7 +15,7 @@ use kekule::structure::{
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
 use kekule::units::{
-    Quantity, DEGREE, DIMENSIONLESS, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
+    Quantity, Time, DEGREE, DIMENSIONLESS, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
     PICOSECOND,
 };
 
@@ -360,7 +360,7 @@ fn a_description_keeps_the_columns_and_extends_them_with_missing_cells() {
     assert_eq!(description.columns(), set.columns());
 
     let place = OrderPlace::Time {
-        time: Some(Quantity::new(2.0, PICOSECOND)),
+        time: Some(Time::from_ps(2.0)),
         step: None,
     };
     set.push(geometry(2.0), Some(place)).unwrap();

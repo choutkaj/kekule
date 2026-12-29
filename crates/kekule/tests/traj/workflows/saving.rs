@@ -24,6 +24,7 @@ use kekule::traj::{
 use crate::support::{
     codec_error, frames_of, linear_carbon_topology, seen, time_ordered, topology, Frame,
 };
+use kekule::units::Time;
 
 struct Directory(PathBuf);
 impl Directory {
@@ -121,7 +122,6 @@ fn same_frame(actual: GeometryView<'_>, expected: GeometryView<'_>, tolerance: f
     ] {
         assert_eq!(actual.is_some(), expected.is_some());
         if let (Some(a), Some(b)) = (actual, expected) {
-            assert_eq!(a.unit(), b.unit());
             assert_eq!(a.value().len(), b.value().len());
             for (a, b) in a.value().iter().zip(b.value().iter()) {
                 close(a.x, b.x);
@@ -132,8 +132,7 @@ fn same_frame(actual: GeometryView<'_>, expected: GeometryView<'_>, tolerance: f
     }
     assert_eq!(actual.time().is_some(), expected.time().is_some());
     if let (Some(a), Some(b)) = (actual.time(), expected.time()) {
-        assert_eq!(a.unit(), b.unit());
-        close(a.into_value(), b.into_value());
+        close(a.as_ps(), b.as_ps());
     }
     assert_eq!(actual.step(), expected.step());
     assert_eq!(actual.properties(), expected.properties());
@@ -647,7 +646,7 @@ fn converting_options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
     use kekule::diagnostics::UnrepresentablePolicy;
     use kekule::traj::io::trr::TrrLambdaPolicy;
     use kekule::traj::io::FrameTimingPolicy;
-    use kekule::units::{Quantity, PICOSECOND};
+
     use kekule::xyz::XyzWriteOptions;
 
     TrajectoryWriteOptions::new(format)
@@ -658,7 +657,7 @@ fn converting_options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
         )
         .with_geometry_metadata(UnrepresentablePolicy::Omit)
         .with_frame_timing(FrameTimingPolicy::Number)
-        .with_frame_interval(Quantity::new(2.0, PICOSECOND))
+        .with_frame_interval(Time::from_ps(2.0))
         .unwrap()
 }
 
@@ -674,7 +673,6 @@ fn dcd_fixture() -> StructureSet {
 #[test]
 fn frames_without_times_save_as_every_format_by_omitting_or_numbering_state() {
     use kekule::diagnostics::{GeometryField, WriteOmission};
-    use kekule::units::PICOSECOND;
 
     let directory = Directory::new();
     let source = dcd_fixture();
@@ -694,7 +692,7 @@ fn frames_without_times_save_as_every_format_by_omitting_or_numbering_state() {
         assert_eq!(read.len(), frames, "{format}");
         let times = frames_of(&read)
             .iter()
-            .map(|frame| frame.time().map(|time| time.value_in(PICOSECOND).unwrap()))
+            .map(|frame| frame.time().map(|time| time.as_ps()))
             .collect::<Vec<_>>();
         match format {
             TrajectoryFormat::Xyz => {
@@ -897,7 +895,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::structure::{Geometry, StructureError, StructureSetError};
     use kekule::topology::Topology;
-    use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+    use kekule::units::{Quantity, NANOMETER};
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
@@ -931,7 +929,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     // Binding gives the geometry bond rows without copying its positions.
     assert_eq!(geometry.positions().values().value().as_ptr(), stored);
 
-    let time = Quantity::new(10.0, PICOSECOND);
+    let time = Time::from_ps(10.0);
     let directory = Directory::new();
     let path = directory.file("water.xtc");
     let mut writer = create_trajectory_writer(

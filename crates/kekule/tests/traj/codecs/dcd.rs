@@ -14,7 +14,7 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, ANGSTROM, PICOSECOND};
+use kekule::units::{Quantity, Time, ANGSTROM};
 use sha2::{Digest, Sha256};
 
 use crate::support;
@@ -50,9 +50,7 @@ fn set_frame(
         ))
         .unwrap();
     buffer.set_step(Some(step));
-    buffer
-        .set_time(time.map(|value| Quantity::new(value, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(time.map(Time::from_ps)).unwrap();
     buffer.geometry_mut().set_cell(cell);
 }
 
@@ -407,8 +405,10 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
             .with_step_sequence(10, 2)
             .unwrap()
             .with_header_delta(
-                Quantity::new(0.5, PICOSECOND),
-                DcdTimePolicy::HeaderDelta { unit: PICOSECOND },
+                Time::from_ps(0.5),
+                DcdTimePolicy::HeaderDelta {
+                    unit: Time::from_ps(1.0),
+                },
             )
             .unwrap();
         let mut writer = DcdWriter::new(
@@ -449,7 +449,9 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         let bytes = writer.finish().unwrap().into_inner();
 
         let options = DcdReadOptions::default()
-            .with_time_policy(DcdTimePolicy::HeaderDelta { unit: PICOSECOND })
+            .with_time_policy(DcdTimePolicy::HeaderDelta {
+                unit: Time::from_ps(1.0),
+            })
             .unwrap();
         let mut reader = DcdReader::new(
             Cursor::new(bytes.clone()),
@@ -464,7 +466,7 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.0, 0.3, 0.6]);
         assert_eq!(destination.frame_view().step(), Some(10));
-        assert_eq!(destination.frame_view().time().unwrap().value(), &5.0);
+        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 5.0);
         assert!(destination.cell().is_some());
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.1, 0.4, 0.7]);
@@ -990,7 +992,9 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     // 0.0020000000949949026 ps in the file. Frame times built from the f64
     // timestep differ from step × DELTA by that rounding, about 5e-8 relative.
     const TIMESTEP: f64 = 0.002;
-    let time_policy = DcdTimePolicy::HeaderDelta { unit: PICOSECOND };
+    let time_policy = DcdTimePolicy::HeaderDelta {
+        unit: Time::from_ps(1.0),
+    };
     let topology = topology();
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
@@ -999,7 +1003,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
             DcdWriteOptions::default()
                 .with_step_sequence(0, 1000)
                 .unwrap()
-                .with_header_delta(Quantity::new(TIMESTEP, PICOSECOND), time_policy)
+                .with_header_delta(Time::from_ps(TIMESTEP), time_policy)
                 .unwrap(),
         )
         .with_source_label("timestep.dcd"),
@@ -1050,7 +1054,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     let mut read = Vec::new();
     while reader.read_next(&mut destination).unwrap() {
         let frame = destination.frame_view();
-        read.push((frame.step(), frame.time().map(|time| *time.value())));
+        read.push((frame.step(), frame.time().map(|time| time.as_ps())));
     }
     let stored = f64::from(TIMESTEP as f32);
     assert_eq!(
@@ -1095,11 +1099,13 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
     let largest = i32::MAX as u64;
     assert!(options.with_step_sequence(largest, largest).is_ok());
 
-    let policy = DcdTimePolicy::HeaderDelta { unit: PICOSECOND };
+    let policy = DcdTimePolicy::HeaderDelta {
+        unit: Time::from_ps(1.0),
+    };
     for (delta, shown) in [(-1.0, "-1"), (f64::NAN, "NaN"), (1e300, "inf")] {
         assert_eq!(
             options
-                .with_header_delta(Quantity::new(delta, PICOSECOND), policy)
+                .with_header_delta(Time::from_ps(delta), policy)
                 .map(|_| ())
                 .map_err(seen),
             Err(writer_error(&format!(
@@ -1108,14 +1114,14 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
         );
     }
     assert!(options
-        .with_header_delta(Quantity::new(0.0, PICOSECOND), policy)
+        .with_header_delta(Time::from_ps(0.0), policy)
         .is_ok());
 
-    // A length is not a time, even when DELTA has the policy's unit.
+    // A policy unit must be a finite, positive time.
     let error = options
         .with_header_delta(
-            Quantity::new(1.0, ANGSTROM),
-            DcdTimePolicy::HeaderDelta { unit: ANGSTROM },
+            Time::from_ps(1.0),
+            DcdTimePolicy::HeaderDelta { unit: Time::ZERO },
         )
         .unwrap_err();
     assert_eq!(
@@ -1123,20 +1129,22 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
         (
             TrajectoryIoErrorKind::InconsistentMetadata,
             Some("DCD writer options"),
-            "Cannot open the DCD trajectory \"DCD writer options\". The DCD time-policy unit is incompatible."
+            "Cannot open the DCD trajectory \"DCD writer options\". The DCD time-policy unit is not a finite, positive time."
                 .to_owned()
         )
     );
 
     let error = DcdReadOptions::default()
-        .with_time_policy(DcdTimePolicy::HeaderDelta { unit: ANGSTROM })
+        .with_time_policy(DcdTimePolicy::HeaderDelta {
+            unit: Time::from_ps(f64::NAN),
+        })
         .unwrap_err();
     assert_eq!(
         (error.kind(), error.source_label(), error.to_string()),
         (
             TrajectoryIoErrorKind::InconsistentMetadata,
             Some("DCD reader options"),
-            "Cannot open the DCD trajectory \"DCD reader options\". The DCD time-policy unit is incompatible."
+            "Cannot open the DCD trajectory \"DCD reader options\". The DCD time-policy unit is not a finite, positive time."
                 .to_owned()
         )
     );

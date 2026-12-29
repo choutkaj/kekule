@@ -277,7 +277,7 @@ fn every_issue() -> Vec<Finding> {
                 crate::crystal::SymmetryCopy::new(0, [0; 3]),
                 crate::crystal::SymmetryCopy::new(1, [1, 0, 0]),
             ],
-            distance: crate::units::Quantity::new(2.04, crate::units::ANGSTROM),
+            distance: crate::units::Length::from_angstrom(2.04),
         }),
         Issue::AssemblyOmitted {
             assembly: None,
@@ -957,7 +957,7 @@ fn issues_read_as_sentences() {
                 connection_type: "disulf".into(),
                 source_line: Some(40),
                 copies: ["1_555".parse().unwrap(), "2_655".parse().unwrap()],
-                distance: crate::units::Quantity::new(2.04, crate::units::ANGSTROM),
+                distance: crate::units::Length::from_angstrom(2.04),
             }),
             r#"Symmetry copies 1_555 and 2_655 meet in connection "disulf1" of type "disulf" at line 40, 2.04 Å apart. It is not a bond."#,
         ),

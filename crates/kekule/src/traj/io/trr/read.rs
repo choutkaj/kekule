@@ -1,5 +1,6 @@
 use super::*;
 use crate::traj::trajectory::reason::Reason;
+use crate::units::Time;
 
 /// Sequential TRR reader retaining one seekable stream and reusable scratch.
 pub struct TrrReader<R> {
@@ -567,7 +568,7 @@ impl<R: Read + Seek> TrrReader<R> {
         destination: &mut FrameBuffer,
     ) -> Result<(), TrajectoryIoError> {
         let mut data = FrameData::new(Quantity::new(positions, NANOMETER))
-            .with_time(Quantity::new(decoded.header.time, PICOSECOND))
+            .with_time(Time::from_ps(decoded.header.time))
             .with_step(decoded.header.step)
             .with_owner_properties(properties);
         if let Some(cell) = decoded.cell {

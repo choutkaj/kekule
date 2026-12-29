@@ -28,7 +28,7 @@ enum SequentialReaderInner {
     Xyz(xyz::XyzReader<BufReader<File>>),
     Dcd(dcd::DcdReader<BufReader<File>>),
     Trr(Box<trr::TrrReader<BufReader<File>>>),
-    Xtc(xtc::XtcReader<BufReader<File>>),
+    Xtc(Box<xtc::XtcReader<BufReader<File>>>),
 }
 
 /// Format-agnostic path-backed sequential reader retaining one file handle.
@@ -69,7 +69,7 @@ impl SequentialReaderInner {
             Self::Xyz(reader) => reader,
             Self::Dcd(reader) => reader,
             Self::Trr(reader) => reader.as_ref(),
-            Self::Xtc(reader) => reader,
+            Self::Xtc(reader) => reader.as_ref(),
         }
     }
 
@@ -78,7 +78,7 @@ impl SequentialReaderInner {
             Self::Xyz(reader) => reader,
             Self::Dcd(reader) => reader,
             Self::Trr(reader) => reader.as_mut(),
-            Self::Xtc(reader) => reader,
+            Self::Xtc(reader) => reader.as_mut(),
         }
     }
 }
@@ -108,7 +108,7 @@ enum IndexedReaderInner {
     Xyz(xyz::IndexedXyzReader<BufReader<SharedFile>>),
     Dcd(dcd::IndexedDcdReader<BufReader<SharedFile>>),
     Trr(Box<trr::IndexedTrrReader<BufReader<SharedFile>>>),
-    Xtc(xtc::IndexedXtcReader<BufReader<SharedFile>>),
+    Xtc(Box<xtc::IndexedXtcReader<BufReader<SharedFile>>>),
 }
 
 /// What an index extension may have to undo.
@@ -166,7 +166,7 @@ impl IndexedReaderInner {
             Self::Xyz(reader) => Self::Xyz(reader.fork(stream)?),
             Self::Dcd(reader) => Self::Dcd(reader.fork(stream)?),
             Self::Trr(reader) => Self::Trr(Box::new(reader.fork(stream)?)),
-            Self::Xtc(reader) => Self::Xtc(reader.fork(stream)?),
+            Self::Xtc(reader) => Self::Xtc(Box::new(reader.fork(stream)?)),
         })
     }
 
@@ -799,7 +799,7 @@ pub fn open_trajectory(
             let reader = xtc::XtcReader::open(reader, topology, options.xtc, source)?;
             let metadata = FileTrajectoryMetadata::xtc(reader.first_info(), zero_box, None);
             (
-                SequentialReaderInner::Xtc(reader),
+                SequentialReaderInner::Xtc(Box::new(reader)),
                 metadata,
                 vec![TrajectoryOpenNote::XtcCheckedDecoding],
             )
@@ -1208,7 +1208,7 @@ fn open_indexed(
             };
             let count = reader.frame_count().unwrap_or(0);
             let metadata = FileTrajectoryMetadata::xtc(reader.first_info(), zero_box, Some(count));
-            (IndexedReaderInner::Xtc(reader), metadata)
+            (IndexedReaderInner::Xtc(Box::new(reader)), metadata)
         }
     };
     if growing && format != TrajectoryFormat::Dcd && inner.source().offsets().is_empty() {

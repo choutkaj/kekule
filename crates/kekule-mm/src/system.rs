@@ -650,10 +650,7 @@ fn checked_charges(n: usize, charges: Quantity<Vec<f64>>) -> Result<Vec<f64>, Mm
 fn topology_masses(topology: &Topology) -> Option<Vec<f64>> {
     topology
         .atoms()
-        .map(|atom| {
-            atomic_mass(atom.element(), atom.isotope().map(NonZeroU16::get))
-                .and_then(|mass| mass.value_in(CANONICAL_MOLAR_MASS_UNIT).ok())
-        })
+        .map(|atom| atomic_mass(atom.element(), atom.isotope().map(NonZeroU16::get)))
         .collect()
 }
 

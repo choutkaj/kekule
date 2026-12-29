@@ -19,7 +19,7 @@ use crate::structure::Positions;
 use crate::topology::edit::{EditAtomId, EditResidueId};
 use crate::topology::DraftHydrogenError;
 use crate::topology::{AtomSiteMetadata, CenterCarrier};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod fusion;
@@ -1160,8 +1160,7 @@ fn draft_error(error: DraftHydrogenError, atom: EditAtomId) -> PlacementError {
 /// The ideal bond length in the canonical length unit.
 fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, PlacementError> {
     ideal_bond_length(a, b, order)
-        .and_then(|length| length.into_unit(CANONICAL_LENGTH_UNIT).ok())
-        .map(Quantity::into_value)
+        .map(Length::as_nm)
         .ok_or(PlacementError::UnknownBondLength {
             first: a,
             second: b,

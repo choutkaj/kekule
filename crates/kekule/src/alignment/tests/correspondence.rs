@@ -87,7 +87,7 @@ fn independent_layouts_align_without_changing_identity_or_coordinates() {
         Default::default(),
     )
     .unwrap();
-    assert!(fit.rmsd().value_in(ANGSTROM).unwrap() < 1e-10);
+    assert!(fit.rmsd().as_angstrom() < 1e-10);
     for p in points() {
         assert!((fit.transform().transform_point(p) - transformed(p)).norm() < 1e-12);
     }
@@ -169,14 +169,14 @@ fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
         AlignmentOptions::default().with_weighting(Weighting::Explicit(&reordered_weights)),
     )
     .unwrap();
-    assert!((fit.rmsd().into_value() - expected.rmsd().into_value()).abs() < 1e-12);
+    assert!((fit.rmsd().as_nm() - expected.rmsd().as_nm()).abs() < 1e-12);
     for p in points() {
         assert!(
             (fit.transform().transform_point(p) - expected.transform().transform_point(p)).norm()
                 < 1e-12
         );
     }
-    assert!(fit.rmsd().into_value() > 0.01);
+    assert!(fit.rmsd().as_nm() > 0.01);
     for weights in [&[1., 2.][..], &[1., 0., 1., 1.], &[1., f64::NAN, 1., 1.]] {
         assert!(crate::alignment::fit(
             moving.as_structure_view(),

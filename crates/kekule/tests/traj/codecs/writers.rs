@@ -17,7 +17,7 @@ use kekule::traj::{
     FrameBuffer, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryWriter,
 };
-use kekule::units::{Quantity, ANGSTROM, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, ANGSTROM, NANOMETER};
 
 use crate::support;
 use support::{codec_error, seen, ByteBudgetSink};
@@ -138,9 +138,7 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
         }
         TrajectoryFormat::Trr | TrajectoryFormat::Xtc => {
             frame.set_step(Some(index));
-            frame
-                .set_time(Some(Quantity::new(0.5 * shift, PICOSECOND)))
-                .unwrap();
+            frame.set_time(Some(Time::from_ps(0.5 * shift))).unwrap();
             if format == TrajectoryFormat::Xtc {
                 frame.geometry_mut().set_cell(Some(cell(
                     [[3.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 3.0]],
@@ -171,9 +169,7 @@ fn rejected_frame(
     let mut frame = valid_frame(format, topology, 1);
     let (kind, detail, frame_index, field) = match format {
         TrajectoryFormat::Xyz => {
-            frame
-                .set_time(Some(Quantity::new(1.0, PICOSECOND)))
-                .unwrap();
+            frame.set_time(Some(Time::from_ps(1.0))).unwrap();
             (
                 TrajectoryIoErrorKind::UnsupportedField,
                 "XYZ cannot store the time.",

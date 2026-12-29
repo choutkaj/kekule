@@ -17,7 +17,7 @@ use crate::molecule::{
 };
 use crate::structure::{Positions, StructureEditor, StructureError};
 use crate::topology::edit::{EditAtomId, EditBondId};
-use crate::units::{Quantity, ANGSTROM, DEGREE};
+use crate::units::{Angle, Length, ANGSTROM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
 ///
@@ -262,8 +262,8 @@ impl<A: Copy> AssignedAtom<A> {
     }
 
     /// The angle between the bonds of an atom with two neighbors.
-    pub fn angle(&self) -> Option<Quantity<f64>> {
-        self.angle.map(|angle| Quantity::new(angle, DEGREE))
+    pub fn angle(&self) -> Option<Angle> {
+        self.angle.map(Angle::from_degrees)
     }
 }
 
@@ -287,8 +287,8 @@ impl<B: Copy> AssignedBond<B> {
     }
 
     /// The distance between its atoms.
-    pub fn length(&self) -> Quantity<f64> {
-        Quantity::new(self.length, ANGSTROM)
+    pub fn length(&self) -> Length {
+        Length::from_angstrom(self.length)
     }
 }
 

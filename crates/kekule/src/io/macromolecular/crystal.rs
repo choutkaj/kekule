@@ -18,7 +18,7 @@ use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOp
 use crate::diagnostics::FormatError;
 use crate::math::{CellParameters, Matrix3, PeriodicCell, Point3, Vector3};
 use crate::provenance::SymmetryLink;
-use crate::units::{Quantity, ANGSTROM, DEGREE};
+use crate::units::{Length, Quantity, ANGSTROM, DEGREE};
 
 use super::super::PdbDocument;
 use super::atom_site::{optional, AtomRow};
@@ -110,7 +110,7 @@ pub(crate) enum CrystalFinding {
         /// The copies of the record's two partners.
         copies: [SymmetryCopy; 2],
         /// The distance between the partners.
-        distance: Quantity<f64>,
+        distance: Length,
     },
 }
 
@@ -171,7 +171,7 @@ impl fmt::Display for CrystalFinding {
                     kind: connection_type,
                     line: *source_line,
                 };
-                let distance = distance.value_in(ANGSTROM).unwrap_or(f64::NAN);
+                let distance = distance.as_angstrom();
                 write!(
                     formatter,
                     "Symmetry copies {left} and {right} meet in {connection}, \
@@ -751,7 +751,7 @@ pub(super) fn resolve_symmetry_link(
             connection_type: bond.connection_type.clone(),
             source_line: bond.line,
             copies,
-            distance: Quantity::new((left - right).norm(), ANGSTROM),
+            distance: Length::from_angstrom((left - right).norm()),
         }));
     Some(DeclaredSymmetryLink {
         rows: rows.map(|row| row.row_index),

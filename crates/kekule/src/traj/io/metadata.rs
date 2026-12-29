@@ -1,5 +1,5 @@
 use crate::io::write_policy::Carries;
-use crate::units::Quantity;
+use crate::units::Length;
 
 use crate::traj::TrajectoryFormat;
 
@@ -111,8 +111,8 @@ pub enum CoordinateEncoding {
     Lossy {
         /// The scalar representation of the decoded coordinates.
         precision: ScalarPrecision,
-        /// The nominal coordinate resolution, a length.
-        resolution: Quantity<f64>,
+        /// The nominal coordinate resolution.
+        resolution: Length,
     },
 }
 
@@ -309,7 +309,7 @@ impl FileTrajectoryMetadata {
         let coordinate_encoding = match info.precision() {
             Some(precision) => CoordinateEncoding::Lossy {
                 precision: ScalarPrecision::Float32,
-                resolution: Quantity::new(1.0 / f64::from(precision), crate::units::NANOMETER),
+                resolution: Length::from_nm(1.0 / f64::from(precision)),
             },
             None => CoordinateEncoding::Lossless {
                 precision: ScalarPrecision::Float32,

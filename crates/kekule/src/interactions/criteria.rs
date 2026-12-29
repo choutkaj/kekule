@@ -2,21 +2,21 @@
 
 use std::fmt;
 
-use crate::units::{Quantity, Unit, ANGSTROM, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT, DEGREE};
+use crate::units::{Angle, Length};
 
 use super::InteractionError;
 
-/// Generates a getter and a `with_*` setter for a [`Quantity`] criterion.
+/// Generates a getter and a `with_*` setter for a length or angle criterion.
 macro_rules! quantity_criterion {
-    ($(#[$doc:meta])* $field:ident, $setter:ident) => {
+    ($(#[$doc:meta])* $field:ident: $kind:ty, $setter:ident) => {
         $(#[$doc])*
-        pub const fn $field(&self) -> Quantity<f64> {
+        pub const fn $field(&self) -> $kind {
             self.$field
         }
 
-        #[doc = concat!("Sets [`Self::", stringify!($field), "`]; any unit of its dimension.")]
+        #[doc = concat!("Sets [`Self::", stringify!($field), "`].")]
         #[must_use]
-        pub fn $setter(mut self, $field: Quantity<f64>) -> Self {
+        pub const fn $setter(mut self, $field: $kind) -> Self {
             self.$field = $field;
             self
         }
@@ -126,33 +126,33 @@ impl fmt::Display for InteractionCriterion {
 }
 
 /// A length criterion in the canonical unit (nm), finite and nonnegative.
-fn length(value: Quantity<f64>, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
-    canonical(value, CANONICAL_LENGTH_UNIT, criterion, f64::INFINITY)
+fn length(value: Length, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
+    canonical(value.as_nm(), criterion, f64::INFINITY)
 }
 
 /// An angle criterion in the canonical unit (rad), between 0 and π.
-fn angle(value: Quantity<f64>, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
-    canonical(value, CANONICAL_ANGLE_UNIT, criterion, std::f64::consts::PI)
+fn angle(value: Angle, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
+    canonical(value.as_radians(), criterion, std::f64::consts::PI)
 }
 
 fn canonical(
-    value: Quantity<f64>,
-    unit: Unit,
+    value: f64,
     criterion: InteractionCriterion,
     max: f64,
 ) -> Result<f64, InteractionError> {
-    match value.value_in(unit) {
-        Ok(value) if value.is_finite() && (0.0..=max).contains(&value) => Ok(value),
-        _ => Err(InteractionError::InvalidCriterion(criterion)),
+    if value.is_finite() && (0.0..=max).contains(&value) {
+        Ok(value)
+    } else {
+        Err(InteractionError::InvalidCriterion(criterion))
     }
 }
 
-fn angstrom(value: f64) -> Quantity<f64> {
-    Quantity::new(value, ANGSTROM)
+const fn angstrom(value: f64) -> Length {
+    Length::from_angstrom(value)
 }
 
-fn degrees(value: f64) -> Quantity<f64> {
-    Quantity::new(value, DEGREE)
+const fn degrees(value: f64) -> Angle {
+    Angle::from_degrees(value)
 }
 
 /// Hydrogen-bond criteria.
@@ -181,11 +181,11 @@ fn degrees(value: f64) -> Quantity<f64> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HydrogenBondCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
-    hydrogen_distance: Quantity<f64>,
-    hydrogen_angle: Quantity<f64>,
-    donor_angle: Quantity<f64>,
-    acceptor_angle: Quantity<f64>,
+    distance: Length,
+    hydrogen_distance: Length,
+    hydrogen_angle: Angle,
+    donor_angle: Angle,
+    acceptor_angle: Angle,
 }
 
 impl Default for HydrogenBondCriteria {
@@ -205,30 +205,30 @@ impl HydrogenBondCriteria {
     enabled_criterion!();
     quantity_criterion!(
         /// The longest donor–acceptor distance; default 3.5 Å.
-        distance,
+        distance: Length,
         with_distance
     );
     quantity_criterion!(
         /// The longest hydrogen–acceptor distance, with explicit hydrogens;
         /// default 2.5 Å.
-        hydrogen_distance,
+        hydrogen_distance: Length,
         with_hydrogen_distance
     );
     quantity_criterion!(
         /// The smallest D–H…A angle, with explicit hydrogens; default 120°.
-        hydrogen_angle,
+        hydrogen_angle: Angle,
         with_hydrogen_angle
     );
     quantity_criterion!(
         /// The smallest X–D…A angle at the donor's heavy neighbors, without
         /// explicit hydrogens; default 90°.
-        donor_angle,
+        donor_angle: Angle,
         with_donor_angle
     );
     quantity_criterion!(
         /// The smallest D…A–Y angle at the acceptor's heavy neighbors;
         /// default 90°.
-        acceptor_angle,
+        acceptor_angle: Angle,
         with_acceptor_angle
     );
 
@@ -254,7 +254,7 @@ impl HydrogenBondCriteria {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SaltBridgeCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
+    distance: Length,
 }
 
 impl Default for SaltBridgeCriteria {
@@ -270,7 +270,7 @@ impl SaltBridgeCriteria {
     enabled_criterion!();
     quantity_criterion!(
         /// The longest distance between charge centers; default 4.0 Å.
-        distance,
+        distance: Length,
         with_distance
     );
 }
@@ -287,10 +287,10 @@ impl SaltBridgeCriteria {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PiStackingCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
-    offset: Quantity<f64>,
-    parallel_angle: Quantity<f64>,
-    perpendicular_angle: Quantity<f64>,
+    distance: Length,
+    offset: Length,
+    parallel_angle: Angle,
+    perpendicular_angle: Angle,
 }
 
 impl Default for PiStackingCriteria {
@@ -309,24 +309,24 @@ impl PiStackingCriteria {
     enabled_criterion!();
     quantity_criterion!(
         /// The longest distance between ring centers; default 5.5 Å.
-        distance,
+        distance: Length,
         with_distance
     );
     quantity_criterion!(
         /// The largest offset; default 2.0 Å.
-        offset,
+        offset: Length,
         with_offset
     );
     quantity_criterion!(
         /// The largest angle between the planes of parallel rings; default
         /// 30°.
-        parallel_angle,
+        parallel_angle: Angle,
         with_parallel_angle
     );
     quantity_criterion!(
         /// The smallest angle between the planes of T-shaped rings; default
         /// 60°.
-        perpendicular_angle,
+        perpendicular_angle: Angle,
         with_perpendicular_angle
     );
 }
@@ -340,8 +340,8 @@ impl PiStackingCriteria {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CationPiCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
-    offset: Quantity<f64>,
+    distance: Length,
+    offset: Length,
 }
 
 impl Default for CationPiCriteria {
@@ -359,13 +359,13 @@ impl CationPiCriteria {
     quantity_criterion!(
         /// The longest distance from the ring center to the charge center;
         /// default 6.0 Å.
-        distance,
+        distance: Length,
         with_distance
     );
     quantity_criterion!(
         /// The largest distance of the charge center from the ring's axis;
         /// default 2.0 Å.
-        offset,
+        offset: Length,
         with_offset
     );
 }
@@ -382,10 +382,10 @@ impl CationPiCriteria {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HalogenBondCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
-    donor_angle: Quantity<f64>,
-    min_acceptor_angle: Quantity<f64>,
-    max_acceptor_angle: Quantity<f64>,
+    distance: Length,
+    donor_angle: Angle,
+    min_acceptor_angle: Angle,
+    max_acceptor_angle: Angle,
 }
 
 impl Default for HalogenBondCriteria {
@@ -404,22 +404,22 @@ impl HalogenBondCriteria {
     enabled_criterion!();
     quantity_criterion!(
         /// The longest halogen–acceptor distance; default 4.0 Å.
-        distance,
+        distance: Length,
         with_distance
     );
     quantity_criterion!(
         /// The smallest C–X…A angle; default 135°.
-        donor_angle,
+        donor_angle: Angle,
         with_donor_angle
     );
     quantity_criterion!(
         /// The smallest X…A–Y angle; default 90°.
-        min_acceptor_angle,
+        min_acceptor_angle: Angle,
         with_min_acceptor_angle
     );
     quantity_criterion!(
         /// The largest X…A–Y angle; default 150°.
-        max_acceptor_angle,
+        max_acceptor_angle: Angle,
         with_max_acceptor_angle
     );
 }
@@ -433,7 +433,7 @@ impl HalogenBondCriteria {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalCoordinationCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
+    distance: Length,
 }
 
 impl Default for MetalCoordinationCriteria {
@@ -449,7 +449,7 @@ impl MetalCoordinationCriteria {
     enabled_criterion!();
     quantity_criterion!(
         /// The longest metal–ligand distance; default 3.0 Å.
-        distance,
+        distance: Length,
         with_distance
     );
 }
@@ -464,7 +464,7 @@ impl MetalCoordinationCriteria {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HydrophobicCriteria {
     enabled: bool,
-    distance: Quantity<f64>,
+    distance: Length,
 }
 
 impl Default for HydrophobicCriteria {
@@ -480,7 +480,7 @@ impl HydrophobicCriteria {
     enabled_criterion!();
     quantity_criterion!(
         /// The longest distance between the atoms; default 4.0 Å.
-        distance,
+        distance: Length,
         with_distance
     );
 }
@@ -502,10 +502,10 @@ impl HydrophobicCriteria {
 ///
 /// ```
 /// use kekule::interactions::InteractionCriteria;
-/// use kekule::units::{Quantity, ANGSTROM};
+/// use kekule::units::Length;
 ///
 /// let criteria = InteractionCriteria::default();
-/// let wider = criteria.hydrogen_bond().with_distance(Quantity::new(3.9, ANGSTROM));
+/// let wider = criteria.hydrogen_bond().with_distance(Length::from_angstrom(3.9));
 /// let criteria = criteria
 ///     .with_hydrogen_bond(wider)
 ///     .with_hydrophobic(criteria.hydrophobic().with_enabled(false));

@@ -6,7 +6,7 @@ use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::structure::{CoordinateError, StructureView};
 use crate::topology::{AtomSelection, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::norm;
 
@@ -22,7 +22,7 @@ use super::norm;
 /// [measurement](super).
 ///
 /// ```
-/// use kekule::{math::Point3, smiles, units::{Quantity, ANGSTROM}};
+/// use kekule::{math::Point3, smiles, units::{Length, Quantity, ANGSTROM}};
 /// use kekule::structure::{measure::NeighborSearch, Positions, Structure};
 ///
 /// let positions = Positions::new(Quantity::new(
@@ -31,12 +31,12 @@ use super::norm;
 /// ))?;
 /// let structure = Structure::new(smiles::to_topology("C.C.C")?, positions)?;
 /// let search = NeighborSearch::new(
-///     structure.as_structure_view(), None, Quantity::new(2.0, ANGSTROM),
+///     structure.as_structure_view(), None, Length::from_angstrom(2.0),
 /// )?;
 /// let pairs = search.pairs();
 /// assert_eq!(pairs.len(), 1);
 /// assert_eq!(pairs[0].0.map(|atom| atom.index()), [0, 1]);
-/// assert!((pairs[0].1.value_in(ANGSTROM)? - 1.5).abs() < 1e-12);
+/// assert!((pairs[0].1.as_angstrom() - 1.5).abs() < 1e-12);
 ///
 /// let near = search.near(Quantity::new(Point3::new(3.0, 0.0, 0.0), ANGSTROM))?;
 /// let atoms = near.iter().map(|(atom, _)| atom.index()).collect::<Vec<_>>();
@@ -60,17 +60,14 @@ impl NeighborSearch {
     /// # Errors
     ///
     /// [`CoordinateError::TopologyMismatch`] when `atoms` belongs to another
-    /// topology layout, [`CoordinateError::Unit`] when `cutoff` is not a
-    /// length, and [`CoordinateError::InvalidCutoff`] when it is negative or
-    /// not finite.
+    /// topology layout, and [`CoordinateError::InvalidCutoff`] when `cutoff`
+    /// is negative or not finite.
     pub fn new(
         view: StructureView<'_>,
         atoms: Option<&AtomSelection>,
-        cutoff: Quantity<f64>,
+        cutoff: Length,
     ) -> Result<Self, CoordinateError> {
-        let cutoff = cutoff
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .map_err(CoordinateError::Unit)?;
+        let cutoff = cutoff.as_nm();
         if !cutoff.is_finite() || cutoff < 0.0 {
             return Err(CoordinateError::InvalidCutoff);
         }
@@ -111,9 +108,9 @@ impl NeighborSearch {
         })
     }
 
-    /// The cutoff, in the canonical length unit.
-    pub fn cutoff(&self) -> Quantity<f64> {
-        Quantity::new(self.cutoff, CANONICAL_LENGTH_UNIT)
+    /// The cutoff.
+    pub const fn cutoff(&self) -> Length {
+        Length::from_nm(self.cutoff)
     }
 
     /// The number of indexed atoms.
@@ -131,7 +128,7 @@ impl NeighborSearch {
     pub fn near(
         &self,
         point: Quantity<Point3>,
-    ) -> Result<Vec<(TopologyAtomIndex, Quantity<f64>)>, CoordinateError> {
+    ) -> Result<Vec<(TopologyAtomIndex, Length)>, CoordinateError> {
         let point = point
             .value_in(CANONICAL_LENGTH_UNIT)
             .map_err(CoordinateError::Unit)?;
@@ -146,14 +143,14 @@ impl NeighborSearch {
         found.sort_by_key(|(atom, _)| *atom);
         Ok(found
             .into_iter()
-            .map(|(atom, distance)| (atom, Quantity::new(distance, CANONICAL_LENGTH_UNIT)))
+            .map(|(atom, distance)| (atom, Length::from_nm(distance)))
             .collect())
     }
 
     /// Every pair of distinct indexed atoms within the cutoff of each other,
-    /// once, the lower atom index first, with their distance in the
-    /// canonical length unit, by ascending atom indices.
-    pub fn pairs(&self) -> Vec<([TopologyAtomIndex; 2], Quantity<f64>)> {
+    /// once, the lower atom index first, with their distance, by ascending
+    /// atom indices.
+    pub fn pairs(&self) -> Vec<([TopologyAtomIndex; 2], Length)> {
         let mut found = Vec::new();
         for (slot, &(atom, point)) in self.atoms.iter().enumerate() {
             self.grid.for_each_near(&point, |other, other_slot| {
@@ -167,7 +164,7 @@ impl NeighborSearch {
         found.sort_by_key(|(atoms, _)| *atoms);
         found
             .into_iter()
-            .map(|(atoms, distance)| (atoms, Quantity::new(distance, CANONICAL_LENGTH_UNIT)))
+            .map(|(atoms, distance)| (atoms, Length::from_nm(distance)))
             .collect()
     }
 

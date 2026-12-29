@@ -21,7 +21,7 @@ use kekule::structure::{
 use kekule::topology::Topology;
 use kekule::traj::FrameView;
 use kekule::units::{
-    Quantity, ANGSTROM, KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
+    Quantity, Time, ANGSTROM, KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
     NANOMETER_PER_PICOSECOND, PICOSECOND,
 };
 
@@ -1088,7 +1088,7 @@ impl StatefulFrames {
             .iter()
             .enumerate()
             .map(|(index, geometry)| {
-                let time = (index == 1).then(|| Quantity::new(2.0, PICOSECOND));
+                let time = (index == 1).then(|| Time::from_ps(2.0));
                 let step = (index == 2).then_some(7);
                 FrameView::new(&self.topology, geometry, time, step).unwrap()
             })

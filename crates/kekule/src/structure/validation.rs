@@ -70,8 +70,8 @@
 //!     panic!("a bond length issue");
 //! };
 //! assert_eq!(atoms.map(|atom| atom.index()), [1, 2]);
-//! assert!((length.value_in(ANGSTROM)? - 1.96).abs() < 0.01);
-//! assert!((ideal.value_in(ANGSTROM)? - 0.96).abs() < 1e-12);
+//! assert!((length.as_angstrom() - 1.96).abs() < 0.01);
+//! assert!((ideal.as_angstrom() - 0.96).abs() < 1e-12);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

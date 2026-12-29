@@ -18,7 +18,7 @@ use kekule::traj::io::xyz::{IndexedXyzReader, XyzReader, XyzWriter};
 use kekule::traj::io::{TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions};
 use kekule::traj::TrajectoryFormat;
 use kekule::traj::{FrameBuffer, SeekableTrajectoryReader, TrajectoryReader, TrajectoryWriter};
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 
 #[derive(Clone, Copy)]
 struct Profile {
@@ -340,7 +340,7 @@ fn dynamic_frame(topology: &Arc<Topology>) -> Result<FrameBuffer, Box<dyn Error>
         [true; 3],
     )?));
     frame.set_step(Some(0));
-    frame.set_time(Some(Quantity::new(0.0, PICOSECOND)))?;
+    frame.set_time(Some(Time::from_ps(0.0)))?;
     Ok(frame)
 }
 
@@ -384,7 +384,7 @@ fn encode_trr(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     let mut frame = dynamic_frame(topology)?;
     for index in 0..frames {
         frame.set_step(Some(index as u64));
-        frame.set_time(Some(Quantity::new(index as f64 * 0.002, PICOSECOND)))?;
+        frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
         writer.write_frame(frame.frame_view())?;
     }
     Ok(writer.finish()?.into_inner())
@@ -399,7 +399,7 @@ fn encode_xtc(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     let mut frame = dynamic_frame(topology)?;
     for index in 0..frames {
         frame.set_step(Some(index as u64));
-        frame.set_time(Some(Quantity::new(index as f64 * 0.002, PICOSECOND)))?;
+        frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
         writer.write_frame(frame.frame_view())?;
     }
     Ok(writer.finish()?.into_inner())

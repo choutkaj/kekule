@@ -25,7 +25,7 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::math::Point3;
-//! use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+//! use kekule::units::{Quantity, Time, NANOMETER};
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::xtc::{
 //!     XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter,
@@ -39,7 +39,7 @@
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
 //! frame.geometry_mut().set_positions(Quantity::new(points, NANOMETER))?;
 //! frame.set_step(Some(100));
-//! frame.set_time(Some(Quantity::new(0.5, PICOSECOND)))?;
+//! frame.set_time(Some(Time::from_ps(0.5)))?;
 //!
 //! // A frame without a cell is written as the GROMACS zero box.
 //! let options = XtcWriteOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
@@ -52,7 +52,7 @@
 //! let mut buffer = reader.frame_buffer();
 //! assert!(reader.read_next(&mut buffer)?);
 //! assert_eq!(buffer.step(), Some(100));
-//! assert_eq!(buffer.time().unwrap().value_in(PICOSECOND)?, 0.5);
+//! assert_eq!(buffer.time().unwrap().as_ps(), 0.5);
 //! assert!(buffer.cell().is_none());
 //! let position = buffer.positions().get(0).unwrap().value_in(NANOMETER)?;
 //! assert_eq!(position, Point3::new(0.25, 0.5, 0.0));
@@ -73,7 +73,7 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::{Quantity, NANOMETER, PICOSECOND};
+use crate::units::{Quantity, NANOMETER};
 
 use super::cell::{gromacs_cell, standard_orientation};
 use super::codec::{

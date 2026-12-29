@@ -15,7 +15,7 @@ use kekule::parallel::{Executor, ScopedThreads};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, NANOMETER};
+use kekule::units::{Length, Quantity, NANOMETER};
 
 const ATOMS: usize = 100_000;
 const FRAMES: usize = 96;
@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let pairs = (0..ATOMS / 2)
         .map(|pair| (atoms[2 * pair], atoms[2 * pair + 1]))
         .collect::<Vec<_>>();
-    let cutoff = Quantity::new(0.5, NANOMETER);
+    let cutoff = Length::from_nm(0.5);
 
     let read = per_frame(|| {
         let started = Instant::now();

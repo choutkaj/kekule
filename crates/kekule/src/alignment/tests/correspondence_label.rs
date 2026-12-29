@@ -2,7 +2,6 @@ use crate::alignment::*;
 use crate::math::Point3;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::ANGSTROM;
 use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use crate::{mmcif, pdb, smiles};
 
@@ -149,7 +148,7 @@ fn a_label_correspondence_feeds_the_fits() {
         AlignmentOptions::default(),
     )
     .unwrap();
-    assert!(result.rmsd().value_in(ANGSTROM).unwrap() < 1e-9);
+    assert!(result.rmsd().as_angstrom() < 1e-9);
     let correspondence: AtomCorrespondence = paired.into();
     assert_eq!(correspondence.len(), 4);
 }

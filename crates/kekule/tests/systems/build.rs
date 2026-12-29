@@ -1,5 +1,6 @@
 use crate::support::{chain_record, residue_record};
 use kekule::diagnostics::TopologyMismatch;
+use kekule::units::Length;
 use kekule::{
     build::{
         self, BoxShape, BoxSizing, NegativeIon, PositiveIon, SoluteChargeBasis, SoluteRadii,
@@ -10,7 +11,7 @@ use kekule::{
     properties::{PropertyKey, PropertyValue},
     structure::{Positions, Structure},
     topology::{AtomSiteMetadata, MoleculeClass, ResidueClass},
-    units::{Quantity, ANGSTROM, METER, MOLAR, MOLE, NANOMETER},
+    units::{Quantity, ANGSTROM, MOLAR, NANOMETER},
 };
 use std::sync::Arc;
 
@@ -62,12 +63,12 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         build::add_periodic_box(
             &mut m,
             &BoxSizing::Padding {
-                padding: Quantity::new(10.0, ANGSTROM),
+                padding: Length::from_angstrom(10.0),
                 shape,
             },
         )
         .unwrap();
-        assert!((m.cell().unwrap().signed_volume().into_value() - 27.0 * ratio).abs() < 1e-12);
+        assert!((m.cell().unwrap().signed_volume() - 27.0 * ratio).abs() < 1e-12);
         let middle = m.cell().unwrap().center().into_value();
         assert!((middle - Point3::new(21.0, 30.0, 40.0)).norm() < 1e-12);
         assert_eq!(m.positions(), source.positions());
@@ -79,12 +80,12 @@ fn box_shapes_units_padding_and_snapshot_identity() {
     build::add_periodic_box(
         &mut single,
         &BoxSizing::Padding {
-            padding: Quantity::new(1.0, NANOMETER),
+            padding: Length::from_nm(1.0),
             shape: BoxShape::Cube,
         },
     )
     .unwrap();
-    assert_eq!(single.cell().unwrap().signed_volume().into_value(), 8.0);
+    assert_eq!(single.cell().unwrap().signed_volume(), 8.0);
     let cell = PeriodicCell::new(
         Quantity::new(
             [
@@ -107,7 +108,7 @@ fn box_shapes_units_padding_and_snapshot_identity() {
         &BoxSizing::Dimensions(Quantity::new(Vector3::new(20.0, 30.0, 40.0), ANGSTROM)),
     )
     .unwrap();
-    assert!((m.cell().unwrap().signed_volume().into_value() - 24.0).abs() < 1e-12);
+    assert!((m.cell().unwrap().signed_volume() - 24.0).abs() < 1e-12);
 }
 #[test]
 fn invalid_box_inputs_are_atomic() {
@@ -117,21 +118,13 @@ fn invalid_box_inputs_are_atomic() {
         assert!(build::add_periodic_box(
             &mut m,
             &BoxSizing::Padding {
-                padding: Quantity::new(padding, NANOMETER),
+                padding: Length::from_nm(padding),
                 shape: BoxShape::Cube
             }
         )
         .is_err());
         assert_eq!(m, before);
     }
-    assert!(build::add_periodic_box(
-        &mut m,
-        &BoxSizing::Padding {
-            padding: Quantity::new(1.0, MOLAR),
-            shape: BoxShape::Cube
-        }
-    )
-    .is_err());
     assert!(build::add_periodic_box(
         &mut m,
         &BoxSizing::Dimensions(Quantity::new(Vector3::new(0.0, 1.0, 1.0), NANOMETER))
@@ -155,15 +148,14 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         .unwrap()
         .van_der_waals_radius(VanDerWaalsRadiusSource::Reference)
         .unwrap()
-        .value_in(NANOMETER)
-        .unwrap();
+        .as_nm();
     let water_radius = 0.315_075_240_657_512_4 * 0.5612310241546865;
     for shape in [BoxShape::Cube, BoxShape::Dodecahedron, BoxShape::Octahedron] {
         let mut m = structure("C");
         build::add_periodic_box(
             &mut m,
             &BoxSizing::Padding {
-                padding: Quantity::new(1.0, NANOMETER),
+                padding: Length::from_nm(1.0),
                 shape,
             },
         )
@@ -230,7 +222,7 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
         let nw = build::solvate(&mut water_only, &options())
             .unwrap()
             .waters_added();
-        let opts = SolventOptions::default().with_ionic_strength(Quantity::new(0.2, MOLAR));
+        let opts = SolventOptions::default().with_ionic_strength(0.2);
         let mut a = initial.clone();
         let mut b = initial.clone();
         let report = build::solvate(&mut a, &opts).unwrap();
@@ -319,7 +311,7 @@ fn overrides_validate_topology_units_charge_and_ion_species() {
                 .with_net_charge(Some(-2))
                 .with_positive_ion(pos)
                 .with_negative_ion(neg)
-                .with_ionic_strength(Quantity::new(0.1, MOLAR)),
+                .with_ionic_strength(0.1),
         )
         .unwrap();
         assert_eq!(
@@ -329,14 +321,6 @@ fn overrides_validate_topology_units_charge_and_ion_species() {
         assert_eq!(report.charge_basis(), SoluteChargeBasis::Override);
         assert_eq!(m.topology().atoms().next().unwrap().formal_charge(), 0);
     }
-    let composed = MOLE.try_div(METER.try_powi(3).unwrap()).unwrap();
-    assert_eq!(
-        Quantity::new(1000.0, composed)
-            .into_unit(MOLAR)
-            .unwrap()
-            .into_value(),
-        1.0
-    );
 }
 
 #[test]
@@ -351,16 +335,15 @@ fn errors_leave_every_part_of_structure_unchanged() {
     let mut m = boxed("C");
     let before = m.clone();
     let bad = [
-        options().with_ionic_strength(Quantity::new(-1.0, MOLAR)),
-        options().with_ionic_strength(Quantity::new(f64::NAN, MOLAR)),
-        options().with_ionic_strength(Quantity::new(0.1, NANOMETER)),
-        options().with_ion_separation(Quantity::new(0.0, NANOMETER)),
+        options().with_ionic_strength(-1.0),
+        options().with_ionic_strength(f64::NAN),
+        options().with_ion_separation(Length::from_nm(0.0)),
         options().with_max_candidates(1),
         SolventOptions::default().with_net_charge(Some(i64::MAX)),
         SolventOptions::default()
             .with_net_charge(Some(1))
-            .with_ion_separation(Quantity::new(100.0, NANOMETER)),
-        options().with_ionic_strength(Quantity::new(1000.0, MOLAR)),
+            .with_ion_separation(Length::from_nm(100.0)),
+        options().with_ionic_strength(1000.0),
     ];
     for opts in bad {
         assert!(build::solvate(&mut m, &opts).is_err());
@@ -616,7 +599,7 @@ fn all_candidate_waters_can_be_replaced_without_unused_definitions() {
         &mut m,
         &SolventOptions::default()
             .with_net_charge(Some(count as i64))
-            .with_ion_separation(Quantity::new(0.01, NANOMETER)),
+            .with_ion_separation(Length::from_nm(0.01)),
     )
     .unwrap();
     assert_eq!(report.waters_added(), 0);
@@ -641,7 +624,7 @@ fn translation_that_loses_water_geometry_is_rejected_atomically() {
 }
 
 #[test]
-fn salt_rounds_half_up_and_molarity_accepts_composed_units() {
+fn salt_rounds_half_up() {
     let initial = boxed("C");
     let mut water_only = initial.clone();
     let count = build::solvate(&mut water_only, &options())
@@ -650,29 +633,10 @@ fn salt_rounds_half_up_and_molarity_accepts_composed_units() {
     for (fraction, expected) in [(0.49, 0), (0.5, 1), (1.49, 1), (1.5, 2)] {
         let concentration = fraction * 55.4 / count as f64;
         let mut m = initial.clone();
-        let report = build::solvate(
-            &mut m,
-            &options().with_ionic_strength(Quantity::new(concentration, MOLAR)),
-        )
-        .unwrap();
+        let report = build::solvate(&mut m, &options().with_ionic_strength(concentration)).unwrap();
         assert_eq!(report.positive_ions_added(), expected);
         assert_eq!(report.negative_ions_added(), expected);
     }
-    let composed = MOLE.try_div(METER.try_powi(3).unwrap()).unwrap();
-    let mut a = initial.clone();
-    let mut b = initial;
-    let a_report = build::solvate(
-        &mut a,
-        &options().with_ionic_strength(Quantity::new(150.0, composed)),
-    )
-    .unwrap();
-    let b_report = build::solvate(
-        &mut b,
-        &options().with_ionic_strength(Quantity::new(0.15, MOLAR)),
-    )
-    .unwrap();
-    assert_eq!(a_report, b_report);
-    assert_eq!(a.positions(), b.positions());
 }
 
 #[test]

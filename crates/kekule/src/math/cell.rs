@@ -4,7 +4,7 @@ use std::fmt;
 
 use super::{Matrix3, Point3, RigidTransform, Vector3};
 use crate::failure::LimitExceeded;
-use crate::units::{Quantity, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT, CUBIC_NANOMETER, DEGREE};
+use crate::units::{Quantity, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT, DEGREE};
 
 /// A validated periodic simulation cell in Kekule's canonical length unit.
 ///
@@ -156,8 +156,8 @@ impl PeriodicCell {
 
     /// The signed volume `a · (b × c)` in nm³; negative for a left-handed
     /// basis.
-    pub fn signed_volume(self) -> Quantity<f64> {
-        Quantity::new(self.vectors.determinant(), CUBIC_NANOMETER)
+    pub fn signed_volume(self) -> f64 {
+        self.vectors.determinant()
     }
 
     /// Whether the cell vectors lie exactly along x, y and z, in that order.

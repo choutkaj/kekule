@@ -6,7 +6,7 @@ use crate::traj::trajectory::reason::Reason;
 use crate::traj::{
     FrameView, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
-use crate::units::{Quantity, CANONICAL_TIME_UNIT};
+use crate::units::Time;
 
 use super::codec_context;
 
@@ -41,20 +41,15 @@ impl FrameTimingPolicy {
     pub(crate) fn timing(
         self,
         frame: usize,
-        interval: Quantity<f64>,
+        interval: Time,
         step: Option<u64>,
-        time: Option<Quantity<f64>>,
-    ) -> (Option<u64>, Option<Quantity<f64>>) {
+        time: Option<Time>,
+    ) -> (Option<u64>, Option<Time>) {
         match self {
             Self::Require => (step, time),
             Self::Number => (
                 step.or(Some(frame as u64)),
-                time.or_else(|| {
-                    Some(Quantity::new(
-                        frame as f64 * *interval.value(),
-                        interval.unit(),
-                    ))
-                }),
+                time.or(Some(frame as f64 * interval)),
             ),
         }
     }
@@ -64,11 +59,12 @@ impl FrameTimingPolicy {
 /// `format` writer's options.
 pub(crate) fn frame_interval(
     format: TrajectoryFormat,
-    interval: Quantity<f64>,
-) -> Result<Quantity<f64>, TrajectoryIoError> {
-    match interval.value_in(CANONICAL_TIME_UNIT) {
-        Ok(value) if value.is_finite() && value >= 0.0 => Ok(interval),
-        _ => Err(codec_context(
+    interval: Time,
+) -> Result<Time, TrajectoryIoError> {
+    if interval.is_finite() && interval >= Time::ZERO {
+        Ok(interval)
+    } else {
+        Err(codec_context(
             TrajectoryIoErrorKind::InconsistentMetadata,
             TrajectoryIoOperation::Open,
             Some(format),
@@ -76,7 +72,7 @@ pub(crate) fn frame_interval(
             Reason::owned(format!(
                 "The {format} frame interval is not a finite, nonnegative time."
             )),
-        )),
+        ))
     }
 }
 

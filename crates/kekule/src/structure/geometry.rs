@@ -11,7 +11,7 @@ use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
 use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
 use crate::structure::{GeometryProperties, GeometryPropertiesMut, StructureError};
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
-use crate::units::Quantity;
+use crate::units::{Area, Quantity};
 
 use super::geometry_validation::check_property_rows;
 use super::scalars::{
@@ -212,7 +212,7 @@ impl Geometry {
 
     /// Isotropic B-factor of one atom; `None` when it was never recorded or
     /// `atom` is out of range.
-    pub fn b_factor(&self, atom: TopologyAtomIndex) -> Option<Quantity<f64>> {
+    pub fn b_factor(&self, atom: TopologyAtomIndex) -> Option<Area> {
         b_factor_quantity(self.data.b_factors.get(atom))
     }
 
@@ -347,14 +347,13 @@ impl Geometry {
         })
     }
 
-    /// Sets or clears one isotropic B-factor, converting it to square
-    /// nanometres.
+    /// Sets or clears one isotropic B-factor.
     pub fn set_b_factor(
         &mut self,
         atom: TopologyAtomIndex,
-        value: Option<Quantity<f64>>,
+        value: Option<Area>,
     ) -> Result<(), StructureError> {
-        let value = canonical_b_factor(value)?;
+        let value = canonical_b_factor(value);
         self.edit(|data| {
             let len = data.positions.len();
             data.b_factors.set(atom, len, value)
@@ -565,7 +564,7 @@ impl GeometryMut<'_> {
     pub fn set_b_factor(
         &mut self,
         atom: TopologyAtomIndex,
-        value: Option<Quantity<f64>>,
+        value: Option<Area>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)
     }

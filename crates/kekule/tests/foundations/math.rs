@@ -5,7 +5,7 @@ use kekule::math::{
     Lattice, Matrix3, PeriodicCell, PeriodicCellError, Point3, RigidTransform, RigidTransformError,
     Vector3,
 };
-use kekule::units::{Quantity, ANGSTROM, CANONICAL_ANGLE_UNIT, DEGREE, KELVIN, NANOMETER};
+use kekule::units::{Angle, Quantity, ANGSTROM, DEGREE, KELVIN, NANOMETER};
 
 #[test]
 fn vector_norm_preserves_representable_extreme_magnitudes() {
@@ -209,10 +209,8 @@ fn an_overflowing_translation_is_refused() {
     assert_eq!(turned.inverse(), Err(RigidTransformError::NonFinite));
 }
 
-fn radians(value: Option<Quantity<f64>>) -> f64 {
-    let value = value.expect("the angle is defined");
-    assert_eq!(value.unit(), CANONICAL_ANGLE_UNIT);
-    value.into_value()
+fn radians(value: Option<Angle>) -> f64 {
+    value.expect("the angle is defined").as_radians()
 }
 
 #[test]

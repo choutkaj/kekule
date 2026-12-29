@@ -6,14 +6,14 @@ use super::{ChargeError, ChargeModel, ChargeOrigin, ChargeSystem};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::structure::StructureView;
 use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_CHARGE_UNIT, ELEMENTARY_CHARGE};
+use crate::units::{Charge, Quantity, CANONICAL_CHARGE_UNIT};
 
 /// How far a molecule instance's charges may sum from its formal charge:
 /// 1e-6 e.
 ///
 /// One tolerance holds for every model, so a [`PartialCharges`] means the
 /// same whatever charged it.
-pub const CHARGE_SUM_TOLERANCE: Quantity<f64> = Quantity::new(1e-6, ELEMENTARY_CHARGE);
+pub const CHARGE_SUM_TOLERANCE: Charge = Charge::from_e(1e-6);
 
 /// One partial charge per atom of one shared topology, with where each
 /// molecule instance's charges came from.
@@ -117,10 +117,10 @@ impl PartialCharges {
         for (instance, sum) in topology.instances().zip(sums) {
             let formal = instance.molecule().formal_charge();
             let deviation = (sum - formal as f64).abs();
-            if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.into_value() {
+            if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.as_e() {
                 return Err(ChargeError::Sum {
                     instance: instance.id(),
-                    sum: Quantity::new(sum, ELEMENTARY_CHARGE),
+                    sum: Charge::from_e(sum),
                     formal,
                 });
             }
@@ -155,15 +155,13 @@ impl PartialCharges {
     }
 
     /// The charge of one atom, or `None` when the topology has no such atom.
-    pub fn atom(&self, atom: InstanceAtomId) -> Option<Quantity<f64>> {
+    pub fn atom(&self, atom: InstanceAtomId) -> Option<Charge> {
         self.atom_at(self.topology.atom_index(atom)?)
     }
 
     /// The charge of the atom at a dense index, or `None` past the last atom.
-    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<Quantity<f64>> {
-        self.charges
-            .get(index.index())
-            .map(|&charge| Quantity::new(charge, CANONICAL_CHARGE_UNIT))
+    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<Charge> {
+        self.charges.get(index.index()).copied().map(Charge::from_e)
     }
 
     /// Where each instance's charges came from, in instance order: entry `i`

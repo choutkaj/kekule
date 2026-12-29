@@ -29,7 +29,7 @@ use kekule::traj::{
     FitReference, FrameBuffer, FrameView, Processed, ProcessingError, ProcessingStep,
     ProcessingStepError, ProcessingSteps, TrajectoryFormat,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
 
@@ -72,7 +72,7 @@ fn source() -> StructureSet {
                 )
                 .unwrap(),
             );
-        frame.set_time(Some(Quantity::new(t, PICOSECOND))).unwrap();
+        frame.set_time(Some(Time::from_ps(t))).unwrap();
         frame.set_step(Some(index * 10));
         frame.set_velocities(Some(Velocities::zeros(6))).unwrap();
         frame.set_forces(Some(Forces::zeros(6))).unwrap();

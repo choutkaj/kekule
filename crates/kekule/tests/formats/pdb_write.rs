@@ -15,7 +15,7 @@ use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWrite
 use kekule::provenance::StructureProvenance;
 use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
-use kekule::units::{Quantity, ANGSTROM, DEGREE, MOLAR, NANOMETER};
+use kekule::units::{Length, Quantity, ANGSTROM, DEGREE};
 use kekule::{mmcif, smiles};
 
 const CRAMBIN: &str = include_str!("../fixtures/pdb/1CRN.pdb");
@@ -172,14 +172,14 @@ fn solvated() -> Structure {
     build::add_periodic_box(
         &mut structure,
         &BoxSizing::Padding {
-            padding: Quantity::new(1.5, NANOMETER),
+            padding: Length::from_nm(1.5),
             shape: BoxShape::Cube,
         },
     )
     .unwrap();
     build::solvate(
         &mut structure,
-        &SolventOptions::default().with_ionic_strength(Quantity::new(0.15, MOLAR)),
+        &SolventOptions::default().with_ionic_strength(0.15),
     )
     .unwrap();
     structure

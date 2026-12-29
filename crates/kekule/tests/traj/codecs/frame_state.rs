@@ -25,8 +25,8 @@ use kekule::traj::{
     FrameView, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryWriter,
 };
 use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER,
-    PICOSECOND, SQUARE_ANGSTROM,
+    Quantity, Time, ANGSTROM, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS,
+    NANOMETER, SQUARE_ANGSTROM,
 };
 use kekule::xyz::XyzWriteOptions;
 
@@ -125,8 +125,8 @@ fn trajectory(frames: impl IntoIterator<Item = Frame>) -> Vec<Frame> {
         .collect()
 }
 
-fn time(picoseconds: f64) -> Option<Quantity<f64>> {
-    Some(Quantity::new(picoseconds, PICOSECOND))
+fn time(picoseconds: f64) -> Option<Time> {
+    Some(Time::from_ps(picoseconds))
 }
 
 fn xtc_cell() -> PeriodicCell {
@@ -569,7 +569,7 @@ fn trr_omits_properties_but_keeps_its_lambda() {
 
 #[test]
 fn xtc_and_trr_number_frames_without_a_time_or_step() {
-    let interval = Quantity::new(2.0, PICOSECOND);
+    let interval = Time::from_ps(2.0);
     let numbered = FrameTimingPolicy::Number;
     // Frames as read from XYZ, and one with a step of its own as read from
     // DCD, which keeps it.
@@ -606,12 +606,7 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
     );
     let timing = read
         .iter()
-        .map(|frame| {
-            (
-                frame.step(),
-                frame.time().unwrap().value_in(PICOSECOND).unwrap(),
-            )
-        })
+        .map(|frame| (frame.step(), frame.time().unwrap().as_ps()))
         .collect::<Vec<_>>();
     assert_eq!(timing, [(Some(0), 0.0), (Some(1), 2.0), (Some(500), 4.0)]);
 
@@ -711,11 +706,13 @@ fn dcd_numbers_frames_on_the_step_sequence() {
 
 #[test]
 fn dcd_numbering_times_frames_with_the_header_delta() {
-    let time_policy = DcdTimePolicy::HeaderDelta { unit: PICOSECOND };
+    let time_policy = DcdTimePolicy::HeaderDelta {
+        unit: Time::from_ps(1.0),
+    };
     let options = DcdWriteOptions::default()
         .with_step_sequence(0, 5)
         .unwrap()
-        .with_header_delta(Quantity::new(0.5, PICOSECOND), time_policy)
+        .with_header_delta(Time::from_ps(0.5), time_policy)
         .unwrap();
     let numbered = options.with_frame_timing(FrameTimingPolicy::Number);
     let timed = |times: [Option<f64>; 3], steps: [Option<u64>; 3]| {
@@ -770,12 +767,7 @@ fn dcd_numbering_times_frames_with_the_header_delta() {
     );
     let timing = read
         .iter()
-        .map(|frame| {
-            (
-                frame.step(),
-                frame.time().unwrap().value_in(PICOSECOND).unwrap(),
-            )
-        })
+        .map(|frame| (frame.step(), frame.time().unwrap().as_ps()))
         .collect::<Vec<_>>();
     assert_eq!(timing, [(Some(0), 0.0), (Some(5), 2.5), (Some(10), 5.0)]);
 
@@ -804,10 +796,9 @@ fn dcd_numbering_times_frames_with_the_header_delta() {
 #[test]
 fn frame_numbering_needs_a_finite_nonnegative_time_interval() {
     for interval in [
-        Quantity::new(1.0, NANOMETER),
-        Quantity::new(-1.0, PICOSECOND),
-        Quantity::new(f64::NAN, PICOSECOND),
-        Quantity::new(f64::INFINITY, PICOSECOND),
+        Time::from_ps(-1.0),
+        Time::from_ps(f64::NAN),
+        Time::from_ps(f64::INFINITY),
     ] {
         let detail = |format| {
             codec_error(
@@ -836,7 +827,7 @@ fn frame_numbering_needs_a_finite_nonnegative_time_interval() {
             "{interval:?}"
         );
     }
-    let zero = Quantity::new(0.0, PICOSECOND);
+    let zero = Time::from_ps(0.0);
     let xtc = XtcWriteOptions::default()
         .with_frame_timing(FrameTimingPolicy::Number)
         .with_frame_interval(zero)

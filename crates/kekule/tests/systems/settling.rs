@@ -42,11 +42,7 @@ fn angle(editor: &StructureEditor, a: EditAtomId, center: EditAtomId, b: EditAto
 }
 
 fn ideal(a: Element, b: Element, order: BondOrder) -> f64 {
-    ideal_bond_length(a, b, order)
-        .unwrap()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value()
+    ideal_bond_length(a, b, order).unwrap().as_angstrom()
 }
 
 fn atom_of(editor: &StructureEditor, atom: EditAtomId) -> Atom {

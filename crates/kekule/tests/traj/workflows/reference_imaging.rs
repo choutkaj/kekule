@@ -7,7 +7,7 @@ use kekule::structure::{Forces, Positions, StructureSet, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::traj::{FrameBuffer, FrameView};
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 
 use crate::support::{self, time_ordered, topology, Frame};
 
@@ -27,9 +27,7 @@ fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Frame
     let count = points.len();
     let mut frame = Frame::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap());
     frame.set_cell(cell);
-    frame
-        .set_time(Some(Quantity::new(index as f64, PICOSECOND)))
-        .unwrap();
+    frame.set_time(Some(Time::from_ps(index as f64))).unwrap();
     frame.set_step(Some(index as u64 * 10));
     frame
         .set_velocities(Some(Velocities::zeros(count)))

@@ -59,7 +59,7 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
                     .atoms(),
                 Some(atoms)
             );
-            prepared.map(|q| q.into_value())
+            prepared.map(|q| q.as_radians())
         })
         .collect::<Vec<_>>();
     assert!((angles[0].unwrap() + std::f64::consts::FRAC_PI_2).abs() < 1e-12);

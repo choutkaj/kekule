@@ -1,7 +1,7 @@
 //! What validation finds: issues and the report that orders them.
 
 use crate::topology::TopologyAtomIndex;
-use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 /// What a [`ValidationIssue`] is about, in the order a [`ValidationReport`]
 /// lists the kinds.
@@ -56,9 +56,9 @@ pub enum ValidationIssue {
         /// The bonded atoms.
         atoms: [TopologyAtomIndex; 2],
         /// The bond's length.
-        length: Quantity<f64>,
+        length: Length,
         /// Its ideal length.
-        ideal: Quantity<f64>,
+        ideal: Length,
     },
     /// Two atoms, neither bonded nor bonded to a common atom, lie closer
     /// than the least distance their radii allow, less
@@ -68,10 +68,10 @@ pub enum ValidationIssue {
         /// The atoms, the lower index first.
         atoms: [TopologyAtomIndex; 2],
         /// Their distance.
-        distance: Quantity<f64>,
+        distance: Length,
         /// The least distance their radii allow, less any hydrogen-bond
         /// allowance.
-        minimum: Quantity<f64>,
+        minimum: Length,
     },
     /// The angle between two bonds at an atom differs from the nearest ideal
     /// angle of the atom's shape by more than
@@ -80,9 +80,9 @@ pub enum ValidationIssue {
         /// The atoms, the centre in the middle.
         atoms: [TopologyAtomIndex; 3],
         /// The angle.
-        angle: Quantity<f64>,
+        angle: Angle,
         /// The nearest ideal angle of the centre's shape.
-        ideal: Quantity<f64>,
+        ideal: Angle,
     },
 }
 
@@ -129,23 +129,13 @@ impl ValidationIssue {
                 .map(|allowed| allowed.abs_diff(*charge))
                 .min()
                 .map_or(0.0, f64::from),
-            Self::BondLength { length, ideal, .. } => {
-                (length_value(length) / length_value(ideal) - 1.0).abs()
-            }
+            Self::BondLength { length, ideal, .. } => (*length / *ideal - 1.0).abs(),
             Self::Clash {
                 distance, minimum, ..
-            } => 1.0 - length_value(distance) / length_value(minimum),
-            Self::Angle { angle, ideal, .. } => (angle_value(angle) - angle_value(ideal)).abs(),
+            } => 1.0 - *distance / *minimum,
+            Self::Angle { angle, ideal, .. } => (*angle - *ideal).abs().as_radians(),
         }
     }
-}
-
-fn length_value(length: &Quantity<f64>) -> f64 {
-    length.value_in(CANONICAL_LENGTH_UNIT).unwrap_or(f64::NAN)
-}
-
-fn angle_value(angle: &Quantity<f64>) -> f64 {
-    angle.value_in(CANONICAL_ANGLE_UNIT).unwrap_or(f64::NAN)
 }
 
 /// The issues [`validate`](super::validate) found among the atoms it

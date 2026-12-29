@@ -10,7 +10,7 @@ use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, NANOMETER, SQUARE_ANGSTROM};
+use kekule::units::{Area, Quantity, NANOMETER};
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 
@@ -51,7 +51,7 @@ fn structure_atom_views_join_topology_identity_with_geometry_state() {
         .unwrap();
     structure
         .geometry_mut()
-        .set_b_factor(ATOM0, Some(Quantity::new(20.0, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(20.0)))
         .unwrap();
     structure
         .geometry_mut()
@@ -66,7 +66,7 @@ fn structure_atom_views_join_topology_identity_with_geometry_state() {
     assert_eq!(atom.element().symbol(), "C");
     assert_eq!(atom.position().into_value(), Point3::origin());
     assert_eq!(atom.occupancy(), Some(0.5));
-    let b_factor = atom.b_factor().unwrap().value_in(SQUARE_ANGSTROM).unwrap();
+    let b_factor = atom.b_factor().unwrap().as_angstrom2();
     assert!((b_factor - 20.0).abs() < 1.0e-12);
     assert_eq!(
         atom.geometry_property(&key("charge")),

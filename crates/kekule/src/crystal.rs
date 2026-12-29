@@ -11,7 +11,7 @@
 //! use kekule::crystal::{symmetry_mates, MateScope};
 //! use kekule::formats::StructureInterpretOptions;
 //! use kekule::pdb;
-//! use kekule::units::{Quantity, ANGSTROM};
+//! use kekule::units::{Length, Quantity, ANGSTROM};
 //!
 //! // Two waters in P 1 21 1; the screw axis places a copy of each nearby.
 //! let entry = "\
@@ -26,7 +26,7 @@
 //! let structure = interpretation.structure();
 //!
 //! // The environment atoms within 6 Å: source atom, copy and position.
-//! let mates = symmetry_mates(structure, crystal, Quantity::new(6.0, ANGSTROM))?;
+//! let mates = symmetry_mates(structure, crystal, Length::from_angstrom(6.0))?;
 //! for mate in mates.mates() {
 //!     println!("{} of copy {} at {:?}", mate.atom(), mate.copy(), mate.position());
 //! }

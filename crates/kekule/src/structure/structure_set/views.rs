@@ -14,7 +14,7 @@ use crate::structure::{
     Velocities,
 };
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
-use crate::units::Quantity;
+use crate::units::{Area, Quantity};
 
 use super::{
     Geometry, OrderPlace, RowView, SetContext, StructureSet, StructureSetRead,
@@ -309,7 +309,7 @@ impl SetGeometryMut<'_> {
     pub fn set_b_factor(
         &mut self,
         atom: TopologyAtomIndex,
-        value: Option<Quantity<f64>>,
+        value: Option<Area>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)
     }

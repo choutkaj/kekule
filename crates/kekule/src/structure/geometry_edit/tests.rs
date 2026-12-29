@@ -4,7 +4,7 @@ use crate::{
     properties::{PropertyKey, PropertyValue},
     smiles,
     structure::Positions,
-    units::{ANGSTROM, DEGREE, NANOMETER, PICOSECOND, RADIAN},
+    units::{ANGSTROM, NANOMETER, PICOSECOND},
 };
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
@@ -61,13 +61,10 @@ fn distance_moves_entire_branched_fragment_and_preserves_other_instances() {
     );
     assert_eq!(edit.atoms(), [atoms[0], atoms[1]]);
     structure
-        .set_distance(atoms[0], atoms[1], Quantity::new(15.0, ANGSTROM))
+        .set_distance(atoms[0], atoms[1], Length::from_angstrom(15.0))
         .unwrap();
     close(
-        edit.measure(structure.as_structure_view())
-            .unwrap()
-            .value_in(NANOMETER)
-            .unwrap(),
+        edit.measure(structure.as_structure_view()).unwrap().as_nm(),
         1.5,
     );
     for &atom in &atoms[1..4] {
@@ -94,13 +91,12 @@ fn angle_moves_fragment_rigidly_and_reversal_moves_opposite_side() {
     for target in [0.0, 35.0, 120.0, 180.0] {
         let mut structure = baseline.clone();
         structure
-            .set_angle(a, b, c, Quantity::new(target, DEGREE))
+            .set_angle(a, b, c, Angle::from_degrees(target))
             .unwrap();
         close(
             edit.measure(structure.as_structure_view())
                 .unwrap()
-                .value_in(DEGREE)
-                .unwrap(),
+                .as_degrees(),
             target,
         );
         assert_eq!(point(&structure, a), point(&baseline, a));
@@ -113,7 +109,7 @@ fn angle_moves_fragment_rigidly_and_reversal_moves_opposite_side() {
     }
     let mut reversed = baseline.clone();
     reversed
-        .set_angle(c, b, a, Quantity::new(120.0, DEGREE))
+        .set_angle(c, b, a, Angle::from_degrees(120.0))
         .unwrap();
     assert_ne!(point(&reversed, a), point(&baseline, a));
     assert_eq!(point(&reversed, c), point(&baseline, c));
@@ -130,14 +126,13 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
     close(
         edit.measure(structure.as_structure_view())
             .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+            .as_degrees(),
         45.0,
     );
     for target in [
         -180.0, -179.0, -90.0, 0.0, 120.0, 179.0, 180.0, 540.0, -720.0,
     ] {
-        edit.apply(&mut structure, Quantity::new(target, DEGREE))
+        edit.apply(&mut structure, Angle::from_degrees(target))
             .unwrap();
         let actual = measure::dihedral(
             structure.as_structure_view(),
@@ -148,7 +143,7 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
             measure::ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .into_value();
+        .as_radians();
         close(signed_angle(actual - target.to_radians()), 0.0);
         for atom in [a, b, c] {
             assert_eq!(point(&structure, atom), point(&baseline, atom));
@@ -158,7 +153,7 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
             2.0_f64.sqrt(),
         );
         let once = structure.clone();
-        edit.apply(&mut structure, Quantity::new(target, DEGREE))
+        edit.apply(&mut structure, Angle::from_degrees(target))
             .unwrap();
         close_point(point(&structure, d), point(&once, d));
     }
@@ -166,12 +161,12 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
     structure
         .set_position(a, Quantity::new(Point3::new(0.0, 0.0, 1.0), NANOMETER))
         .unwrap();
-    edit.apply(&mut structure, Quantity::new(0.0, RADIAN))
+    edit.apply(&mut structure, Angle::from_radians(0.0))
         .unwrap();
     close_point(point(&structure, d), Point3::new(1.0, 0.0, 2.0_f64.sqrt()));
     let mut independent = baseline.clone();
     independent
-        .set_dihedral(a, b, c, d, Quantity::new(90.0, DEGREE))
+        .set_dihedral(a, b, c, d, Angle::from_degrees(90.0))
         .unwrap();
     close_point(
         point(&independent, d),
@@ -180,7 +175,7 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
     // Reversing all references retains the measurement sign, and moves A's side.
     let mut reversed = baseline.clone();
     reversed
-        .set_dihedral(d, c, b, a, Quantity::new(-90.0, DEGREE))
+        .set_dihedral(d, c, b, a, Angle::from_degrees(-90.0))
         .unwrap();
     close(
         measure::dihedral(
@@ -192,8 +187,7 @@ fn dihedral_scan_uses_current_coordinates_and_matches_measurement_sign() {
             measure::ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         -90.0,
     );
     assert_eq!(point(&reversed, d), point(&baseline, d));
@@ -207,13 +201,13 @@ fn half_turn_ties_and_large_finite_targets_wrap_without_overflow() {
     let [a, b, c, d] = ids(&structure);
     let edit = DihedralEdit::new(structure.shared_topology(), [a, b, c, d]).unwrap();
     for target in [PI, -PI, f64::MAX, -f64::MAX] {
-        edit.apply(&mut structure, Quantity::new(target, RADIAN))
+        edit.apply(&mut structure, Angle::from_radians(target))
             .unwrap();
         close(
             signed_angle(
                 edit.measure(structure.as_structure_view())
                     .unwrap()
-                    .into_value()
+                    .as_radians()
                     - signed_angle(target),
             ),
             0.0,
@@ -249,16 +243,13 @@ fn rings_reject_automatic_edits_but_explicit_edits_can_deform_them() {
     let baseline = ring.clone();
     let selected = AtomSelection::from_atoms(topology.clone(), [b, c, d]).unwrap();
     let edit = DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &selected).unwrap();
-    edit.apply(&mut ring, Quantity::new(90.0, DEGREE)).unwrap();
+    edit.apply(&mut ring, Angle::from_degrees(90.0)).unwrap();
     for atom in [a, b, c] {
         assert_eq!(point(&ring, atom), point(&baseline, atom));
     }
     close((point(&ring, d) - point(&ring, a)).norm(), 3.0_f64.sqrt());
     close(
-        edit.measure(ring.as_structure_view())
-            .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+        edit.measure(ring.as_structure_view()).unwrap().as_degrees(),
         90.0,
     );
 }
@@ -280,7 +271,7 @@ fn explicit_distance_and_angle_allow_disconnected_atoms_and_keep_pivots() {
     let baseline = structure.clone();
     let angle = AngleEdit::with_moving_atoms(topology.clone(), [a, b, c], &moving).unwrap();
     angle
-        .apply(&mut structure, Quantity::new(45.0, DEGREE))
+        .apply(&mut structure, Angle::from_degrees(45.0))
         .unwrap();
     for atom in [a, b, d] {
         assert_eq!(point(&structure, atom), point(&baseline, atom));
@@ -289,19 +280,18 @@ fn explicit_distance_and_angle_allow_disconnected_atoms_and_keep_pivots() {
         angle
             .measure(structure.as_structure_view())
             .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+            .as_degrees(),
         45.0,
     );
     let distance = DistanceEdit::with_moving_atoms(topology.clone(), [a, c], &moving).unwrap();
     distance
-        .apply(&mut structure, Quantity::new(2.0, NANOMETER))
+        .apply(&mut structure, Length::from_nm(2.0))
         .unwrap();
     close(
         distance
             .measure(structure.as_structure_view())
             .unwrap()
-            .into_value(),
+            .as_nm(),
         2.0,
     );
     assert_ne!(point(&structure, b), point(&baseline, b));
@@ -363,14 +353,14 @@ fn prepared_edits_reject_independently_equal_topologies_atomically() {
         ))
     );
     assert_eq!(
-        edit.apply(&mut other, Quantity::new(30.0, DEGREE)),
+        edit.apply(&mut other, Angle::from_degrees(30.0)),
         Err(CoordinateError::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     );
     assert_eq!(other, baseline);
     let mut clone = structure.clone();
-    edit.apply(&mut clone, Quantity::new(30.0, DEGREE)).unwrap();
+    edit.apply(&mut clone, Angle::from_degrees(30.0)).unwrap();
 }
 
 #[test]
@@ -380,30 +370,22 @@ fn invalid_targets_and_units_leave_structure_unchanged() {
     let baseline = structure.clone();
     for target in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            structure.set_distance(a, b, Quantity::new(target, NANOMETER)),
+            structure.set_distance(a, b, Length::from_nm(target)),
             Err(CoordinateError::InvalidTarget)
         );
         assert_eq!(structure, baseline);
     }
     for target in [-1.0, 181.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            structure.set_angle(a, b, c, Quantity::new(target, DEGREE)),
+            structure.set_angle(a, b, c, Angle::from_degrees(target)),
             Err(CoordinateError::InvalidTarget)
         );
         assert_eq!(structure, baseline);
     }
     assert_eq!(
-        structure.set_dihedral(a, b, c, d, Quantity::new(f64::NAN, DEGREE)),
+        structure.set_dihedral(a, b, c, d, Angle::from_degrees(f64::NAN)),
         Err(CoordinateError::InvalidTarget)
     );
-    assert!(matches!(
-        structure.set_angle(a, b, c, Quantity::new(1.0, NANOMETER)),
-        Err(CoordinateError::Unit(_))
-    ));
-    assert!(matches!(
-        structure.set_distance(a, b, Quantity::new(1.0, PICOSECOND)),
-        Err(CoordinateError::Unit(_))
-    ));
     assert_eq!(structure, baseline);
 }
 
@@ -416,15 +398,15 @@ fn degenerate_geometry_is_rejected_without_inventing_axes() {
         .unwrap();
     let straight = structure.clone();
     structure
-        .set_angle(a, b, c, Quantity::new(180.0, DEGREE))
+        .set_angle(a, b, c, Angle::from_degrees(180.0))
         .unwrap();
     assert_eq!(structure, straight);
     assert_eq!(
-        structure.set_angle(a, b, c, Quantity::new(90.0, DEGREE)),
+        structure.set_angle(a, b, c, Angle::from_degrees(90.0)),
         Err(CoordinateError::DegenerateGeometry)
     );
     assert_eq!(
-        structure.set_dihedral(a, b, c, d, Quantity::new(0.0, RADIAN)),
+        structure.set_dihedral(a, b, c, d, Angle::from_radians(0.0)),
         Err(CoordinateError::DegenerateGeometry)
     );
     assert_eq!(structure, straight);
@@ -433,11 +415,11 @@ fn degenerate_geometry_is_rejected_without_inventing_axes() {
         .unwrap();
     let coincident = structure.clone();
     assert_eq!(
-        structure.set_distance(a, b, Quantity::new(1.0, NANOMETER)),
+        structure.set_distance(a, b, Length::from_nm(1.0)),
         Err(CoordinateError::DegenerateGeometry)
     );
     assert_eq!(
-        structure.set_angle(a, b, c, Quantity::new(90.0, DEGREE)),
+        structure.set_angle(a, b, c, Angle::from_degrees(90.0)),
         Err(CoordinateError::DegenerateGeometry)
     );
     assert_eq!(structure, coincident);
@@ -452,7 +434,7 @@ fn numerical_failures_in_late_atoms_do_not_publish_earlier_atoms() {
         .unwrap();
     let baseline = structure.clone();
     assert_eq!(
-        structure.set_distance(b, c, Quantity::new(f64::MAX, NANOMETER)),
+        structure.set_distance(b, c, Length::from_nm(f64::MAX)),
         Err(CoordinateError::NumericalFailure)
     );
     assert_eq!(structure, baseline);
@@ -485,7 +467,7 @@ fn numerical_failures_in_late_atoms_do_not_publish_earlier_atoms() {
             &all,
             Quantity::new(Point3::new(f64::MAX, 0.0, 0.0), NANOMETER),
             Vector3::new(0.0, 0.0, 1.0),
-            Quantity::new(90.0, DEGREE)
+            Angle::from_degrees(90.0)
         ),
         Err(CoordinateError::NumericalFailure)
     );
@@ -504,7 +486,7 @@ fn finite_but_unachievable_distance_returns_numerical_failure() {
     let [a, b] = structure.topology().atom_ids().try_into().unwrap();
     let baseline = structure.clone();
     assert_eq!(
-        structure.set_distance(a, b, Quantity::new(1.0, NANOMETER)),
+        structure.set_distance(a, b, Length::from_nm(1.0)),
         Err(CoordinateError::NumericalFailure)
     );
     assert_eq!(structure, baseline);
@@ -528,7 +510,7 @@ fn rigid_operations_use_units_right_handed_rotation_and_exact_selection() {
             &selected,
             Quantity::new(Point3::new(10.0, 20.0, 30.0), ANGSTROM),
             Vector3::new(0.0, 0.0, 8.0),
-            Quantity::new(90.0, DEGREE),
+            Angle::from_degrees(90.0),
         )
         .unwrap();
     close_point(point(&structure, c), Point3::new(1.0, 3.0, 3.0));
@@ -548,7 +530,7 @@ fn rigid_operations_use_units_right_handed_rotation_and_exact_selection() {
                 &selected,
                 Quantity::new(Point3::origin(), NANOMETER),
                 Vector3::new(0.0, 0.0, scale),
-                Quantity::new(90.0, DEGREE),
+                Angle::from_degrees(90.0),
             )
             .unwrap();
         close_point(point(&rotated, c), Point3::new(0.0, 1.0, 0.0));
@@ -569,24 +551,20 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
         )
         .unwrap();
     structure
-        .rotate(&empty, zero, axis, Quantity::new(90.0, DEGREE))
+        .rotate(&empty, zero, axis, Angle::from_degrees(90.0))
         .unwrap();
     structure
         .transform_atoms(&empty, &RigidTransform::identity())
         .unwrap();
     assert_eq!(structure, baseline);
     assert_eq!(
-        structure.rotate(&empty, zero, Vector3::zero(), Quantity::new(0.0, DEGREE)),
+        structure.rotate(&empty, zero, Vector3::zero(), Angle::from_degrees(0.0)),
         Err(CoordinateError::DegenerateGeometry)
     );
     assert_eq!(
-        structure.rotate(&empty, zero, axis, Quantity::new(f64::NAN, DEGREE)),
+        structure.rotate(&empty, zero, axis, Angle::from_degrees(f64::NAN)),
         Err(CoordinateError::InvalidTarget)
     );
-    assert!(matches!(
-        structure.rotate(&empty, zero, axis, Quantity::new(1.0, NANOMETER)),
-        Err(CoordinateError::Unit(_))
-    ));
     assert!(matches!(
         structure.translate(&empty, Quantity::new(Vector3::zero(), PICOSECOND)),
         Err(CoordinateError::Unit(_))
@@ -603,7 +581,7 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
             &empty,
             Quantity::new(Point3::new(f64::NAN, 0.0, 0.0), NANOMETER),
             axis,
-            Quantity::new(0.0, DEGREE)
+            Angle::from_degrees(0.0)
         ),
         Err(CoordinateError::NonFiniteInput)
     );
@@ -612,7 +590,7 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
             &empty,
             zero,
             Vector3::new(f64::NAN, 0.0, 0.0),
-            Quantity::new(0.0, DEGREE)
+            Angle::from_degrees(0.0)
         ),
         Err(CoordinateError::NonFiniteInput)
     );
@@ -624,7 +602,7 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
         ))
     );
     assert_eq!(
-        structure.rotate(&foreign, zero, axis, Quantity::new(0.0, DEGREE)),
+        structure.rotate(&foreign, zero, axis, Angle::from_degrees(0.0)),
         Err(CoordinateError::TopologyMismatch(
             TopologyMismatch::Selection
         ))
@@ -665,14 +643,12 @@ fn all_edits_preserve_shared_topology_cell_properties_and_chemistry() {
         .unwrap();
     let baseline = structure.clone();
     let all = AtomSelection::all(structure.shared_topology());
+    structure.set_distance(b, c, Length::from_nm(2.0)).unwrap();
     structure
-        .set_distance(b, c, Quantity::new(2.0, NANOMETER))
+        .set_angle(a, b, c, Angle::from_degrees(100.0))
         .unwrap();
     structure
-        .set_angle(a, b, c, Quantity::new(100.0, DEGREE))
-        .unwrap();
-    structure
-        .set_dihedral(a, b, c, d, Quantity::new(-45.0, DEGREE))
+        .set_dihedral(a, b, c, d, Angle::from_degrees(-45.0))
         .unwrap();
     structure
         .translate(&all, Quantity::new(Vector3::new(1.0, 0.0, 0.0), NANOMETER))
@@ -682,7 +658,7 @@ fn all_edits_preserve_shared_topology_cell_properties_and_chemistry() {
             &all,
             Quantity::new(Point3::origin(), NANOMETER),
             Vector3::new(0.0, 0.0, 1.0),
-            Quantity::new(30.0, DEGREE),
+            Angle::from_degrees(30.0),
         )
         .unwrap();
     structure
@@ -718,7 +694,7 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
                 &all,
                 Quantity::new(Point3::origin(), NANOMETER),
                 Vector3::new(1.0, 2.0, 3.0),
-                Quantity::new(37.0, DEGREE),
+                Angle::from_degrees(37.0),
             )
             .unwrap();
         structure
@@ -729,7 +705,7 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             .unwrap();
         let before = structure.clone();
         structure
-            .set_distance(b, c, Quantity::new(1.75 * scale, NANOMETER))
+            .set_distance(b, c, Length::from_nm(1.75 * scale))
             .unwrap();
         close(
             measure::distance(
@@ -739,12 +715,12 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
                 measure::ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .into_value()
+            .as_nm()
                 / scale,
             1.75,
         );
         structure
-            .set_angle(a, b, c, Quantity::new(47.0, DEGREE))
+            .set_angle(a, b, c, Angle::from_degrees(47.0))
             .unwrap();
         close(
             measure::angle(
@@ -755,12 +731,11 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
                 measure::ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+            .as_degrees(),
             47.0,
         );
         structure
-            .set_dihedral(a, b, c, d, Quantity::new(-139.0, DEGREE))
+            .set_dihedral(a, b, c, d, Angle::from_degrees(-139.0))
             .unwrap();
         close(
             measure::dihedral(
@@ -772,8 +747,7 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
                 measure::ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+            .as_degrees(),
             -139.0,
         );
         assert_eq!(point(&structure, a), point(&before, a));
@@ -817,11 +791,9 @@ fn prepared_selection_is_a_snapshot_and_repeated_definitions_stay_independent() 
     moving.clear();
     assert_eq!(edit.moving_atoms().len(), 1);
     let before = structure.clone();
-    edit.apply(&mut structure, Quantity::new(-90.0, DEGREE))
+    edit.apply(&mut structure, Angle::from_degrees(-90.0))
         .unwrap();
-    structure
-        .set_distance(b, c, Quantity::new(2.0, NANOMETER))
-        .unwrap();
+    structure.set_distance(b, c, Length::from_nm(2.0)).unwrap();
     for &atom in &structure.topology().atom_ids()[4..] {
         assert_eq!(point(&structure, atom), point(&before, atom));
     }

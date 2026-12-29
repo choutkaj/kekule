@@ -7,6 +7,7 @@ use kekule::formats::{
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbParseOptions};
 use kekule::provenance::EntityKind;
+use kekule::units::Area;
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns of the PDB format.
 #[derive(Clone, Copy)]
@@ -2010,7 +2011,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::structure::{StructureSet, StructureSetError};
     use kekule::topology::{TopologyAtomIndex, TopologyBondIndex};
-    use kekule::units::{Quantity, ANGSTROM, SQUARE_NANOMETER};
+    use kekule::units::{Quantity, ANGSTROM};
 
     // Two readings of one file: equal topologies, each published on its own.
     let first = read_structure(CRAMBIN);
@@ -2039,7 +2040,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
         .unwrap();
     second
         .geometry_mut()
-        .set_b_factor(atom, Some(Quantity::new(0.5, SQUARE_NANOMETER)))
+        .set_b_factor(atom, Some(Area::from_nm2(0.5)))
         .unwrap();
     let mut geometry = second.geometry_mut();
     let mut properties = geometry.properties_mut();

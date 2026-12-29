@@ -69,7 +69,7 @@
 //! )?;
 //! let bond = &found.interactions()[0];
 //! assert_eq!(bond.kind(), InteractionKind::HydrogenBond);
-//! assert!((bond.distance().value_in(ANGSTROM)? - 2.9).abs() < 1e-9);
+//! assert!((bond.distance().as_angstrom() - 2.9).abs() < 1e-9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

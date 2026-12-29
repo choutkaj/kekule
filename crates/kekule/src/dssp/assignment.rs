@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::structure::AsStructureView;
 use crate::topology::polymer::BackboneRole;
 use crate::topology::{MoleculeInstanceId, ResidueId, Topology};
-use crate::units::{Quantity, DEGREE, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE};
+use crate::units::{Angle, MolarEnergy};
 
 /// Assign DSSP secondary structure to the protein residues in `structure`.
 ///
@@ -414,11 +414,9 @@ impl DsspHydrogenBond {
         self.partner
     }
 
-    /// DSSP electrostatic energy, in the canonical kJ/mol.
-    pub fn energy(&self) -> Quantity<f64> {
-        Quantity::new(self.energy_kcal_per_mol, KILOCALORIE_PER_MOLE)
-            .into_unit(KILOJOULE_PER_MOLE)
-            .expect("kcal/mol converts to kJ/mol")
+    /// DSSP electrostatic energy.
+    pub const fn energy(&self) -> MolarEnergy {
+        MolarEnergy::from_kcal_per_mol(self.energy_kcal_per_mol)
     }
 }
 
@@ -504,24 +502,24 @@ impl DsspResidue {
     ///
     /// `None` for the first residue of a segment or when the torsion is
     /// geometrically undefined.
-    pub fn phi(&self) -> Option<Quantity<f64>> {
-        self.phi.map(|angle| Quantity::new(angle, DEGREE))
+    pub fn phi(&self) -> Option<Angle> {
+        self.phi.map(Angle::from_degrees)
     }
 
     /// Backbone torsion `N-CA-C-N(i+1)`, in degrees.
     ///
     /// `None` for the last residue of a segment or when the torsion is
     /// geometrically undefined.
-    pub fn psi(&self) -> Option<Quantity<f64>> {
-        self.psi.map(|angle| Quantity::new(angle, DEGREE))
+    pub fn psi(&self) -> Option<Angle> {
+        self.psi.map(Angle::from_degrees)
     }
 
     /// Peptide torsion `CA-C-N(i+1)-CA(i+1)`, in degrees.
     ///
     /// `None` for the last residue of a segment or when the torsion is
     /// geometrically undefined.
-    pub fn omega(&self) -> Option<Quantity<f64>> {
-        self.omega.map(|angle| Quantity::new(angle, DEGREE))
+    pub fn omega(&self) -> Option<Angle> {
+        self.omega.map(Angle::from_degrees)
     }
 
     /// Virtual torsion `CA(i-1)-CA(i)-CA(i+1)-CA(i+2)`, in degrees.
@@ -529,8 +527,8 @@ impl DsspResidue {
     /// `None` unless the residue has one preceding and two following
     /// residues in its segment, or when the torsion is geometrically
     /// undefined.
-    pub fn alpha(&self) -> Option<Quantity<f64>> {
-        self.alpha.map(|angle| Quantity::new(angle, DEGREE))
+    pub fn alpha(&self) -> Option<Angle> {
+        self.alpha.map(Angle::from_degrees)
     }
 
     /// Virtual bend angle between `CA(i-2)->CA(i)` and `CA(i)->CA(i+2)`, in
@@ -539,8 +537,8 @@ impl DsspResidue {
     /// `None` unless the residue has two residues on each side in its
     /// segment whose label sequence numbers, when both are known, span
     /// exactly four.
-    pub fn kappa(&self) -> Option<Quantity<f64>> {
-        self.kappa.map(|angle| Quantity::new(angle, DEGREE))
+    pub fn kappa(&self) -> Option<Angle> {
+        self.kappa.map(Angle::from_degrees)
     }
 
     /// Cosine of the angle between this residue's and the preceding residue's

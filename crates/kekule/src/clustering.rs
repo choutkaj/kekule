@@ -53,7 +53,7 @@
 //! use kekule::math::Point3;
 //! use kekule::structure::{Geometry, Positions, StructureSet};
 //! use kekule::topology::AtomSelection;
-//! use kekule::units::{Quantity, ANGSTROM};
+//! use kekule::units::{Length, Quantity, ANGSTROM};
 //!
 //! // Acetate, then a rotamer with its oxygens exchanged, then a distinct
 //! // conformer 5 kJ/mol higher.
@@ -74,7 +74,7 @@
 //! let log_weights = [0.0, 0.0, 5.0].map(|energy: f64| Some(-energy / rt));
 //!
 //! let atoms = SymmetricSelection::new(&AtomSelection::all(topology))?;
-//! let radius = Quantity::new(0.125, ANGSTROM);
+//! let radius = Length::from_angstrom(0.125);
 //! let rotamers =
 //!     conformers.cluster_by_radius(radius, &atoms, Some(&log_weights), Default::default())?;
 //! assert_eq!(rotamers.sizes(), [2, 1]);

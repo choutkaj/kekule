@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use kekule::units::Length;
 use kekule::{
     diagnostics::TopologyMismatch,
     math::{PeriodicCell, Point3, Vector3},
@@ -9,7 +10,7 @@ use kekule::{
         CoordinateError, Positions, Structure,
     },
     topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex},
-    units::{Quantity, Unit, ANGSTROM, DEGREE, NANOMETER, PICOSECOND},
+    units::{Quantity, Unit, ANGSTROM, NANOMETER, PICOSECOND},
 };
 
 fn structure(points: [Point3; 4], unit: Unit) -> Structure {
@@ -51,8 +52,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
                 ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap(),
+            .as_angstrom(),
             1.0,
         );
         close(
@@ -64,8 +64,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
                 ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+            .as_degrees(),
             90.0,
         );
         close(
@@ -78,8 +77,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
                 ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .value_in(DEGREE)
-            .unwrap(),
+            .as_degrees(),
             -90.0,
         );
         close(
@@ -90,7 +88,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
                 ConnectivityCheck::Unrestricted,
             )
             .unwrap()
-            .into_value(),
+            .as_nm(),
             0.0,
         );
     }
@@ -106,8 +104,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
             ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         90.0,
     );
 }
@@ -298,7 +295,7 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
     let positions = Positions::new(Quantity::new(right_angle(), NANOMETER)).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
     let [a, b, c, d] = <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
-    let missing = Err(CoordinateError::MissingBond { a: b, b: c });
+    let missing = CoordinateError::MissingBond { a: b, b: c };
     assert_eq!(
         measure::distance(
             structure.as_structure_view(),
@@ -306,7 +303,7 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
             c,
             ConnectivityCheck::ConsecutiveBonds
         ),
-        missing
+        Err(missing.clone())
     );
     assert_eq!(
         measure::angle(
@@ -316,7 +313,7 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
             c,
             ConnectivityCheck::ConsecutiveBonds
         ),
-        missing
+        Err(missing.clone())
     );
     assert_eq!(
         measure::dihedral(
@@ -327,7 +324,7 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
             d,
             ConnectivityCheck::ConsecutiveBonds
         ),
-        missing
+        Err(missing.clone())
     );
     assert!(measure::distance(
         structure.as_structure_view(),
@@ -363,7 +360,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
         InstanceAtomId::new(a.instance(), kekule::molecule::AtomId::new(99)),
         InstanceAtomId::new(kekule::topology::MoleculeInstanceId::new(99), a.atom()),
     ] {
-        let error = Err(CoordinateError::InvalidAtomId(invalid));
+        let error = CoordinateError::InvalidAtomId(invalid);
         assert_eq!(
             measure::distance(
                 structure.as_structure_view(),
@@ -371,7 +368,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
                 invalid,
                 ConnectivityCheck::ConsecutiveBonds
             ),
-            error
+            Err(error.clone())
         );
         assert_eq!(
             measure::angle(
@@ -381,7 +378,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
                 invalid,
                 ConnectivityCheck::ConsecutiveBonds
             ),
-            error
+            Err(error.clone())
         );
         assert_eq!(
             measure::dihedral(
@@ -392,7 +389,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
                 invalid,
                 ConnectivityCheck::ConsecutiveBonds
             ),
-            error
+            Err(error.clone())
         );
     }
 }
@@ -418,8 +415,7 @@ fn bonded_geometry_is_still_checked_independently() {
             ConnectivityCheck::ConsecutiveBonds,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         180.0,
     );
     assert_eq!(
@@ -443,8 +439,7 @@ fn bonded_geometry_is_still_checked_independently() {
             ConnectivityCheck::ConsecutiveBonds,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         0.0,
     );
     let coincident = structure([Point3::origin(); 4], NANOMETER);
@@ -457,7 +452,7 @@ fn bonded_geometry_is_still_checked_independently() {
             ConnectivityCheck::ConsecutiveBonds
         )
         .unwrap()
-        .into_value(),
+        .as_nm(),
         0.0
     );
     assert_eq!(
@@ -499,8 +494,7 @@ fn tiny_finite_geometry_normalizes_without_reciprocal_overflow() {
             ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         90.0,
     );
     close(
@@ -513,8 +507,7 @@ fn tiny_finite_geometry_normalizes_without_reciprocal_overflow() {
             ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         -90.0,
     );
 }
@@ -540,8 +533,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
             ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         180.0,
     );
     assert_eq!(
@@ -613,8 +605,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
             ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap(),
+        .as_degrees(),
         90.0,
     );
 }
@@ -632,7 +623,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
         structure.as_structure_view(),
         &all,
         &reference,
-        Quantity::new(1.0, NANOMETER),
+        Length::from_nm(1.0),
     )
     .unwrap();
     assert_eq!(
@@ -644,7 +635,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &all,
             &reference,
-            Quantity::new(11.0, ANGSTROM)
+            Length::from_angstrom(11.0)
         )
         .unwrap(),
         selected
@@ -655,7 +646,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &candidates,
             &reference,
-            Quantity::new(0.0, NANOMETER)
+            Length::from_nm(0.0)
         )
         .unwrap()
         .indices()
@@ -667,7 +658,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &all,
             &reference,
-            Quantity::new(0.0, NANOMETER)
+            Length::from_nm(0.0)
         )
         .unwrap(),
         reference
@@ -678,7 +669,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &all,
             &empty,
-            Quantity::new(1.0, NANOMETER)
+            Length::from_nm(1.0)
         )
         .unwrap(),
         empty
@@ -688,7 +679,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &empty,
             &all,
-            Quantity::new(1.0, NANOMETER)
+            Length::from_nm(1.0)
         )
         .unwrap(),
         empty
@@ -699,20 +690,11 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
                 structure.as_structure_view(),
                 &empty,
                 &reference,
-                Quantity::new(cutoff, NANOMETER)
+                Length::from_nm(cutoff)
             ),
             Err(CoordinateError::InvalidCutoff)
         );
     }
-    assert!(matches!(
-        measure::within(
-            structure.as_structure_view(),
-            &all,
-            &reference,
-            Quantity::new(1.0, PICOSECOND)
-        ),
-        Err(CoordinateError::Unit(_))
-    ));
     // A perceived snapshot shares the layout, so its selections stay usable.
     let perceived = AtomSelection::all(top.perceived().unwrap());
     assert_eq!(
@@ -720,7 +702,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &perceived,
             &reference,
-            Quantity::new(1.0, NANOMETER)
+            Length::from_nm(1.0)
         ),
         Ok(selected.clone())
     );
@@ -731,7 +713,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &foreign,
             &reference,
-            Quantity::new(1.0, NANOMETER)
+            Length::from_nm(1.0)
         ),
         Err(CoordinateError::TopologyMismatch(
             TopologyMismatch::Selection
@@ -742,7 +724,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &all,
             &foreign,
-            Quantity::new(1.0, NANOMETER)
+            Length::from_nm(1.0)
         ),
         Err(CoordinateError::TopologyMismatch(
             TopologyMismatch::Selection
@@ -760,7 +742,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             structure.as_structure_view(),
             &all,
             &reference,
-            Quantity::new(1.0, NANOMETER)
+            Length::from_nm(1.0)
         )
         .unwrap()
         .atom_ids()
@@ -782,8 +764,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             ConnectivityCheck::Unrestricted,
         )
         .unwrap()
-        .value_in(NANOMETER)
-        .unwrap(),
+        .as_nm(),
         10.0,
     );
 }
@@ -859,7 +840,7 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             structure.as_structure_view(),
             &candidates,
             &reference,
-            Quantity::new(cutoff, NANOMETER),
+            Length::from_nm(cutoff),
         )
         .unwrap();
         assert_eq!(
@@ -909,11 +890,11 @@ fn neighbor_searches_match_every_pair() {
         let search = measure::NeighborSearch::new(
             structure.as_structure_view(),
             None,
-            Quantity::new(cutoff, NANOMETER),
+            Length::from_nm(cutoff),
         )
         .unwrap();
         assert_eq!(search.atom_count(), count);
-        assert!((search.cutoff().value_in(NANOMETER).unwrap() - cutoff).abs() < 1e-15);
+        assert!((search.cutoff().as_nm() - cutoff).abs() < 1e-15);
         let expected = (0..count)
             .flat_map(|a| (a + 1..count).map(move |b| (a, b)))
             .filter(|&(a, b)| in_reach(a, b))
@@ -929,7 +910,7 @@ fn neighbor_searches_match_every_pair() {
         );
         for ([a, b], distance) in &pairs {
             close(
-                distance.value_in(NANOMETER).unwrap(),
+                distance.as_nm(),
                 (points[a.index()] - points[b.index()]).norm(),
             );
         }
@@ -953,7 +934,7 @@ fn neighbor_searches_match_every_pair() {
         let search = measure::NeighborSearch::new(
             structure.as_structure_view(),
             Some(&odd),
-            Quantity::new(cutoff, NANOMETER),
+            Length::from_nm(cutoff),
         )
         .unwrap();
         assert_eq!(
@@ -976,29 +957,25 @@ fn neighbor_searches_check_their_cutoff_selection_and_points() {
     let structure = structure(right_angle(), ANGSTROM);
     let view = structure.as_structure_view();
     for cutoff in [
-        Quantity::new(-1.0, ANGSTROM),
-        Quantity::new(f64::INFINITY, ANGSTROM),
+        Length::from_angstrom(-1.0),
+        Length::from_angstrom(f64::INFINITY),
     ] {
         assert_eq!(
             measure::NeighborSearch::new(view, None, cutoff).unwrap_err(),
             CoordinateError::InvalidCutoff
         );
     }
-    assert!(matches!(
-        measure::NeighborSearch::new(view, None, Quantity::new(1.0, PICOSECOND)),
-        Err(CoordinateError::Unit(_))
-    ));
     let other = smiles::to_topology("C").unwrap();
     assert_eq!(
         measure::NeighborSearch::new(
             view,
             Some(&AtomSelection::all(other)),
-            Quantity::new(1.0, ANGSTROM)
+            Length::from_angstrom(1.0)
         )
         .unwrap_err(),
         CoordinateError::TopologyMismatch(TopologyMismatch::Selection)
     );
-    let search = measure::NeighborSearch::new(view, None, Quantity::new(1.0, ANGSTROM)).unwrap();
+    let search = measure::NeighborSearch::new(view, None, Length::from_angstrom(1.0)).unwrap();
     let nowhere = Point3::new(f64::NAN, 0.0, 0.0);
     assert!(search
         .near(Quantity::new(nowhere, ANGSTROM))

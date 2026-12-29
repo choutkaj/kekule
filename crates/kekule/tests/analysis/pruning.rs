@@ -10,7 +10,7 @@ use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, Topology};
-use kekule::units::{Quantity, ANGSTROM, PICOSECOND};
+use kekule::units::{Length, Quantity, ANGSTROM};
 
 /// A topology of `atoms` carbons in a chain.
 fn chain(atoms: usize) -> Arc<Topology> {
@@ -87,8 +87,8 @@ fn pruned(
     )
 }
 
-fn angstroms(value: Quantity<f64>) -> f64 {
-    value.value_in(ANGSTROM).unwrap()
+fn angstroms(value: Length) -> f64 {
+    value.as_angstrom()
 }
 
 #[test]
@@ -214,13 +214,12 @@ fn kept_pairs_are_fitted_with_their_weights() {
 fn the_cutoff_is_a_positive_length() {
     let options = PruningOptions::default();
     assert!((angstroms(options.cutoff()) - 2.0).abs() < 1.0e-12);
-    let options = options.with_cutoff(Quantity::new(3.5, ANGSTROM)).unwrap();
+    let options = options.with_cutoff(Length::from_angstrom(3.5)).unwrap();
     assert!((angstroms(options.cutoff()) - 3.5).abs() < 1.0e-12);
     for cutoff in [
-        Quantity::new(0.0, ANGSTROM),
-        Quantity::new(-1.0, ANGSTROM),
-        Quantity::new(f64::NAN, ANGSTROM),
-        Quantity::new(1.0, PICOSECOND),
+        Length::from_angstrom(0.0),
+        Length::from_angstrom(-1.0),
+        Length::from_angstrom(f64::NAN),
     ] {
         let error = PruningOptions::default().with_cutoff(cutoff).unwrap_err();
         assert_eq!(error, AlignmentError::InvalidPruningCutoff);

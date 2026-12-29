@@ -34,7 +34,7 @@ use kekule::traj::{
     FrameView, Processed, ProcessingSteps, SeekableTrajectoryReader, TrajectoryFormat,
     TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND};
+use kekule::units::{Length, Quantity, Time, KILOJOULE_PER_MOLE, NANOMETER};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{
@@ -113,9 +113,7 @@ fn chain(topology: &Arc<Topology>, count: u64) -> StructureSet {
         let mut frame = Frame::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap())
             .with_cell(cell);
         frame.set_step(Some(10 * step));
-        frame
-            .set_time(Some(Quantity::new(0.5 * shift, PICOSECOND)))
-            .unwrap();
+        frame.set_time(Some(Time::from_ps(0.5 * shift))).unwrap();
         frame
     });
     time_ordered(Arc::clone(topology), frames)
@@ -154,9 +152,8 @@ fn assert_frame(set: &impl StructureSetRead, index: usize, geometry: &Geometry, 
         panic!("a file's geometries are in time order");
     };
     assert_eq!(
-        axis.time(index)
-            .map(|time| time.value_in(PICOSECOND).unwrap()),
-        frame.time().map(|time| time.value_in(PICOSECOND).unwrap()),
+        axis.time(index).map(|time| time.as_ps()),
+        frame.time().map(|time| time.as_ps()),
         "geometry {index}"
     );
     assert_eq!(axis.step(index), frame.step(), "geometry {index}");
@@ -213,7 +210,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
     let [first, second, ..] = topology.atom_ids() else {
         panic!("the fixture has atoms");
     };
-    let cutoff = Quantity::new(0.5, NANOMETER);
+    let cutoff = Length::from_nm(0.5);
     let contacts = |set: &StructureSet| {
         debug(
             &set.contact_occupancy([(*first, *second)], cutoff, None)
@@ -245,7 +242,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
         debug(&fitted_rmsd(AllPairs::new(&loaded), &all, Default::default()).unwrap())
     );
     let radius = |set: &StructureSet| {
-        let radius = Quantity::new(0.01, NANOMETER);
+        let radius = Length::from_nm(0.01);
         debug(
             &set.cluster_by_radius(radius, &all, None, Default::default())
                 .unwrap(),
@@ -1278,7 +1275,7 @@ fn uneven(topology: &Arc<Topology>) -> StructureSet {
             .with_cell(cell);
         frame.set_step(Some(10 * u64::from(step)));
         frame
-            .set_time(Some(Quantity::new(f64::from(step), PICOSECOND)))
+            .set_time(Some(Time::from_ps(f64::from(step))))
             .unwrap();
         frame
     });

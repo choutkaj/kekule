@@ -19,7 +19,7 @@ use kekule::topology::{
     TopologyBondIndex,
 };
 use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND, SQUARE_ANGSTROM,
+    Area, Quantity, Time, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND,
 };
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
@@ -563,7 +563,7 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
         .unwrap();
     copy.get_mut(2)
         .unwrap()
-        .set_b_factor(ATOM0, Some(Quantity::new(1.0, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(1.0)))
         .unwrap();
 
     assert_eq!(x(&copy, 1), 5.0);
@@ -694,8 +694,8 @@ fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
     }
 }
 
-fn ps(value: f64) -> Quantity<f64> {
-    Quantity::new(value, PICOSECOND)
+fn ps(value: f64) -> Time {
+    Time::from_ps(value)
 }
 
 fn timed(time: f64, step: u64) -> Option<OrderPlace> {
@@ -1031,7 +1031,7 @@ fn sets_read_from_a_reader_are_faithful_copies_reading_each_geometry_once() {
         .unwrap();
     for index in 0..2 {
         let place = OrderPlace::Time {
-            time: Some(Quantity::new(index as f64, PICOSECOND)),
+            time: Some(Time::from_ps(index as f64)),
             step: None,
         };
         timed

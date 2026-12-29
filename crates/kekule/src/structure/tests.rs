@@ -4,7 +4,7 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::topology::{TopologyAtomIndex, TopologyBondIndex, TopologyBuilder};
-use crate::units::{Quantity, ANGSTROM, NANOMETER, SQUARE_ANGSTROM};
+use crate::units::{Area, Quantity, ANGSTROM, NANOMETER};
 use std::sync::Arc;
 
 fn key(name: &str) -> PropertyKey {
@@ -263,7 +263,7 @@ fn occupancies_and_b_factors_follow_structures_into_geometries() {
         .unwrap();
     structure
         .geometry_mut()
-        .set_b_factor(ATOM0, Some(Quantity::new(20.0, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(20.0)))
         .unwrap();
     structure.geometry_mut().set_cell(Some(cell()));
 

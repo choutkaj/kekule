@@ -1,24 +1,21 @@
 use super::*;
-use crate::units::ANGSTROM;
+use crate::units::Length;
 
 #[test]
 fn carbon_reference_values_match_archived_sources() {
     let carbon = Element::from_atomic_number(6).unwrap();
 
-    assert_eq!(
-        carbon.covalent_radius(),
-        Some(Quantity::new(0.76, ANGSTROM))
-    );
+    assert_eq!(carbon.covalent_radius(), Some(Length::from_angstrom(0.76)));
+    let bohr = Length::from_bohr(1.0).as_nm();
     assert_eq!(
         carbon.dipole_polarizability(),
-        Some(Quantity::new(11.3, CUBIC_BOHR))
+        Some(11.3 * (bohr * bohr * bohr))
     );
     assert!(
         (carbon
             .van_der_waals_radius(VanDerWaalsRadiusSource::FreeAtom)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .as_angstrom()
             - 1.91)
             .abs()
             < 0.02
@@ -33,19 +30,21 @@ fn requested_reference_radius_falls_back_to_free_atom_value() {
         (neodymium
             .van_der_waals_radius(VanDerWaalsRadiusSource::Reference)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .as_angstrom()
             - 2.90)
             .abs()
             < 0.03
     );
 }
 
-fn angstrom(element: u8, source: VanDerWaalsRadiusSource) -> Option<f64> {
+fn radius(element: u8, source: VanDerWaalsRadiusSource) -> Option<Length> {
     Element::from_atomic_number(element)
         .unwrap()
         .van_der_waals_radius(source)
-        .map(|radius| radius.value_in(ANGSTROM).unwrap())
+}
+
+fn angstrom(value: f64) -> Option<Length> {
+    Some(Length::from_angstrom(value))
 }
 
 #[test]
@@ -53,7 +52,7 @@ fn bondi_column_follows_bondi_1964_with_mantina_completions() {
     use VanDerWaalsRadiusSource::Bondi;
     // Table I hydrogen, carbon, and bromine; Table XIV lithium, mercury,
     // cadmium, and platinum's X-ray value; a Mantina completion.
-    for (element, radius) in [
+    for (element, expected) in [
         (1, 1.20),
         (6, 1.70),
         (35, 1.85),
@@ -63,46 +62,50 @@ fn bondi_column_follows_bondi_1964_with_mantina_completions() {
         (78, 1.72),
         (38, 2.49),
     ] {
-        assert_eq!(angstrom(element, Bondi), Some(radius), "element {element}");
+        assert_eq!(
+            radius(element, Bondi),
+            angstrom(expected),
+            "element {element}"
+        );
     }
-    let covered = (1..=118).filter(|&z| angstrom(z, Bondi).is_some()).count();
+    let covered = (1..=118).filter(|&z| radius(z, Bondi).is_some()).count();
     assert_eq!(covered, 54);
     // No fallback to another column: iron and the lanthanides have no
     // Bondi radius.
-    assert_eq!(angstrom(26, Bondi), None);
-    assert_eq!(angstrom(64, Bondi), None);
+    assert_eq!(radius(26, Bondi), None);
+    assert_eq!(radius(64, Bondi), None);
 }
 
 #[test]
 fn bondi_mantina_column_is_table_twelve() {
     use VanDerWaalsRadiusSource::{Bondi, BondiMantina};
     let covered = (1..=118)
-        .filter(|&z| angstrom(z, BondiMantina).is_some())
+        .filter(|&z| radius(z, BondiMantina).is_some())
         .collect::<Vec<_>>();
     assert_eq!(covered.len(), 44);
     let differing = covered
         .iter()
         .copied()
-        .filter(|&z| angstrom(z, BondiMantina) != angstrom(z, Bondi))
+        .filter(|&z| radius(z, BondiMantina) != radius(z, Bondi))
         .collect::<Vec<_>>();
     // Hydrogen, lithium, and bromine.
     assert_eq!(differing, [1, 3, 35]);
-    assert_eq!(angstrom(1, BondiMantina), Some(1.10));
-    assert_eq!(angstrom(29, BondiMantina), None);
+    assert_eq!(radius(1, BondiMantina), angstrom(1.10));
+    assert_eq!(radius(29, BondiMantina), None);
 }
 
 #[test]
 fn alvarez_column_follows_table_one() {
     use VanDerWaalsRadiusSource::Alvarez;
-    for (element, radius) in [(1, 1.20), (6, 1.77), (26, 2.44), (54, 2.06), (99, 2.7)] {
+    for (element, expected) in [(1, 1.20), (6, 1.77), (26, 2.44), (54, 2.06), (99, 2.7)] {
         assert_eq!(
-            angstrom(element, Alvarez),
-            Some(radius),
+            radius(element, Alvarez),
+            angstrom(expected),
             "element {element}"
         );
     }
     let missing = (1..=118)
-        .filter(|&z| angstrom(z, Alvarez).is_none())
+        .filter(|&z| radius(z, Alvarez).is_none())
         .collect::<Vec<_>>();
     let expected = [61, 84, 85, 86, 87, 88]
         .into_iter()

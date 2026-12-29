@@ -10,7 +10,7 @@ use super::{
 };
 use crate::molecule::{AtomId, ConjugationPerception, Molecule};
 use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
-use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
+use crate::units::{Charge, Quantity, CANONICAL_CHARGE_UNIT};
 
 /// The damping of the first iteration's charge transfer (RDKit's `DAMP`).
 const DAMP: f64 = 0.5;
@@ -147,10 +147,8 @@ impl GasteigerCharges {
     }
 
     /// The charge of one atom, or `None` when the molecule has no such atom.
-    pub fn atom(&self, atom: AtomId) -> Option<Quantity<f64>> {
-        self.atoms
-            .get(atom.index())
-            .map(|&charge| Quantity::new(charge, CANONICAL_CHARGE_UNIT))
+    pub fn atom(&self, atom: AtomId) -> Option<Charge> {
+        self.atoms.get(atom.index()).copied().map(Charge::from_e)
     }
 }
 

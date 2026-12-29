@@ -60,7 +60,7 @@ use crate::topology::{
     is_water, ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId,
     Topology, TopologyAtomIndex,
 };
-use crate::units::{ANGSTROM, SQUARE_ANGSTROM};
+use crate::units::{Area, ANGSTROM};
 
 /// PDB carries occupancies and B factors, and a cell when [`entry_cell`]
 /// can write it.
@@ -2625,11 +2625,7 @@ fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValu
                 atom: record.atom,
             }));
         }
-        let b_factor = view
-            .b_factor(dense)
-            .map(|value| value.value_in(SQUARE_ANGSTROM))
-            .transpose()
-            .map_err(invalid("B factor", record.atom))?;
+        let b_factor = view.b_factor(dense).map(Area::as_angstrom2);
         if b_factor.is_some_and(|value| !fits(value, -99.99, 999.99, 2)) {
             return Err(fail(PdbWriteErrorKind::BFactorOutOfRange {
                 atom: record.atom,

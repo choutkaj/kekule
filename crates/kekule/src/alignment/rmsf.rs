@@ -8,7 +8,7 @@ use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
 
 /// The share `w / (W + w)` of a weight `w` added to a total `W`, and the
 /// factor `W w / (W + w)` of its squared deviation from the previous mean,
@@ -444,12 +444,12 @@ impl RmsfResult {
 
     /// Resolves each value to its source atom. Residues can be obtained through
     /// `result.selection().topology().atom(atom).and_then(|atom| atom.residue())`.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (InstanceAtomId, Quantity<f64>)> + '_ {
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (InstanceAtomId, Length)> + '_ {
         self.selection.atom_ids().zip(
             self.values
                 .value()
                 .iter()
-                .map(|value| Quantity::new(*value, CANONICAL_LENGTH_UNIT)),
+                .map(|value| Length::from_nm(*value)),
         )
     }
 }

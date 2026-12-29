@@ -409,7 +409,7 @@ impl<'a> Side<'a> {
 /// The angle at `vertex` between `a` and `b` in radians, or `None` when
 /// either arm has no length.
 fn angle(a: Point3, vertex: Point3, b: Point3) -> Option<f64> {
-    math::angle(a, vertex, b).map(|angle| angle.into_value())
+    math::angle(a, vertex, b).map(|angle| angle.as_radians())
 }
 
 /// The distance of `vector` from the axis along unit `normal`.

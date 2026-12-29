@@ -26,7 +26,7 @@ use kekule::traj::{
     FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
 };
-use kekule::units::{Quantity, DIMENSIONLESS, NANOMETER, PER_NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, DIMENSIONLESS, NANOMETER};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
@@ -99,7 +99,7 @@ fn frame_with(index: u64, shift: f64) -> Frame {
     let step = index * INTERVAL;
     frame.set_step(Some(step));
     frame
-        .set_time(Some(Quantity::new(0.02 * step as f64, PICOSECOND)))
+        .set_time(Some(Time::from_ps(0.02 * step as f64)))
         .unwrap();
     frame
 }
@@ -474,9 +474,7 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
 
     let path = directory.file(TrajectoryFormat::Xtc);
     straight_through(TrajectoryFormat::Xtc, &path, 3);
-    let precision = XtcWriteOptions::default()
-        .with_precision(Quantity::new(100.0, PER_NANOMETER))
-        .unwrap();
+    let precision = XtcWriteOptions::default().with_precision(100.0).unwrap();
     let other = options(TrajectoryFormat::Xtc).with_xtc_options(precision);
     assert_refused(&path, keep, other, mismatch, "XTC precision");
     let magic = XtcWriteOptions::default().with_magic(kekule::traj::io::xtc::XtcMagic::Xtc2023);

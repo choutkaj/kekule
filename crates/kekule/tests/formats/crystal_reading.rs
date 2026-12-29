@@ -5,7 +5,7 @@ use kekule::crystal::{symmetry_mates, Crystal};
 use kekule::diagnostics::{Issue, Severity};
 use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::{Length, Quantity, ANGSTROM};
 
 fn cryst1(lengths: [f64; 3], angles: [f64; 3], group: &str) -> String {
     let ([a, b, c], [alpha, beta, gamma]) = (lengths, angles);
@@ -169,7 +169,7 @@ fn an_entry_states_its_crystal() {
     let mates = symmetry_mates(
         interpretation.structure(),
         crystal,
-        Quantity::new(9.0, ANGSTROM),
+        Length::from_angstrom(9.0),
     )
     .unwrap();
     assert!(mates.atom_count() > 0);

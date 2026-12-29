@@ -3,20 +3,18 @@
 use super::data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};
 use super::{visit_constituents, MolecularDescriptorError};
 use crate::molecule::{Element, Molecule};
-use crate::units::{Quantity, DALTON};
 
-/// Neutral atomic mass used for inertia and vibrational analysis. Unlabeled
+/// Neutral atomic mass in daltons, used for inertia and vibrational analysis. Unlabeled
 /// elements use standard atomic weights; labeled atoms use exact isotope masses.
 /// No implicit hydrogens or formal-charge electron corrections are included.
 ///
 /// Returns `None` when the element has no standard atomic weight (unlabeled)
 /// or the isotope has no AME 2020 mass (labeled).
-pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<Quantity<f64>> {
-    let mass = match isotope {
+pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
+    match isotope {
         Some(number) => super::data::exact_isotope_mass(element, number),
         None => super::data::standard_atomic_weight(element),
-    }?;
-    Some(Quantity::new(mass, DALTON))
+    }
 }
 
 /// The mass number a legacy CTfile mass difference counts from: the most
@@ -37,7 +35,7 @@ pub(crate) fn mass_difference_reference(element: Element) -> Option<u16> {
 /// [`MolecularDescriptorError::MissingStandardAtomicWeight`] for an
 /// unlabeled element without a standard atomic weight, and
 /// [`MolecularDescriptorError::MassOverflow`] when the mass is not finite.
-pub fn average_mass(molecule: &Molecule) -> Result<Quantity<f64>, MolecularDescriptorError> {
+pub fn average_mass(molecule: &Molecule) -> Result<f64, MolecularDescriptorError> {
     molecular_mass(molecule, MassKind::Average)
 }
 
@@ -52,7 +50,7 @@ pub fn average_mass(molecule: &Molecule) -> Result<Quantity<f64>, MolecularDescr
 /// [`MolecularDescriptorError::MissingNaturalIsotope`] for an
 /// unlabeled element without a naturally occurring isotope, and
 /// [`MolecularDescriptorError::MassOverflow`] when the mass is not finite.
-pub fn monoisotopic_mass(molecule: &Molecule) -> Result<Quantity<f64>, MolecularDescriptorError> {
+pub fn monoisotopic_mass(molecule: &Molecule) -> Result<f64, MolecularDescriptorError> {
     molecular_mass(molecule, MassKind::Monoisotopic)
 }
 
@@ -65,7 +63,7 @@ pub(super) enum MassKind {
 pub(super) fn molecular_mass(
     molecule: &Molecule,
     kind: MassKind,
-) -> Result<Quantity<f64>, MolecularDescriptorError> {
+) -> Result<f64, MolecularDescriptorError> {
     let mut mass = 0.0;
     visit_constituents(molecule, |atom, element, isotope, count| {
         let constituent_mass = match (kind, isotope) {
@@ -97,5 +95,5 @@ pub(super) fn molecular_mass(
     if !mass.is_finite() {
         return Err(MolecularDescriptorError::MassOverflow);
     }
-    Ok(Quantity::new(mass, DALTON))
+    Ok(mass)
 }

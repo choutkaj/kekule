@@ -10,7 +10,7 @@ use kekule::structure::{Forces, OrderPlace, Positions, Structure, StructureSet, 
 use kekule::topology::AtomSelection;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError, TrajectoryUnwrapper};
 use kekule::traj::{FrameBuffer, FrameView};
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
 
@@ -41,9 +41,7 @@ fn source() -> StructureSet {
             )
             .unwrap(),
         ));
-        frame
-            .set_time(Some(Quantity::new(index as f64, PICOSECOND)))
-            .unwrap();
+        frame.set_time(Some(Time::from_ps(index as f64))).unwrap();
         frame.set_step(Some(index as u64 * 10));
         frame.set_velocities(Some(Velocities::zeros(3))).unwrap();
         frame.set_forces(Some(Forces::zeros(3))).unwrap();
@@ -225,7 +223,7 @@ fn unwrapping_checks_that_time_increases_transactionally() {
     set.set_place(
         2,
         Some(OrderPlace::Time {
-            time: Some(Quantity::new(-1.0, PICOSECOND)),
+            time: Some(Time::from_ps(-1.0)),
             step: Some(20),
         }),
     )
@@ -309,7 +307,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffe
         [[x, 0.2, 0.2], [x + 0.2, 0.2, 0.2], [x, 0.4, 0.2]]
     });
     for index in 0..expected.len() {
-        assert!(reports.alignment(index).unwrap().rmsd().into_value() < 1.0e-12);
+        assert!(reports.alignment(index).unwrap().rmsd().as_nm() < 1.0e-12);
         // The fitted rotation is the identity to rounding, so the cell is
         // the unit cube still.
         assert_cell(&expected, index, [X, Y, Z]);

@@ -225,16 +225,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                 Reason::new("The frame has no time. TRR frames need one."),
             )
         })?;
-        let time = time.value_in(PICOSECOND).map_err(|error| {
-            codec_context(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::WriteFrame,
-                Some(FORMAT),
-                &self.source_label,
-                Reason::new("The TRR time unit is incompatible."),
-            )
-            .with_source(error)
-        })?;
+        let time = time.as_ps();
         let lambda = writer_lambda(
             &owner,
             tables,

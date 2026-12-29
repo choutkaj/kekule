@@ -4,7 +4,7 @@
 
 use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, StructureSetRead, StructureView};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, Quantity};
 
 use super::collection::{geometry_values, Measured};
 use super::{
@@ -87,7 +87,7 @@ pub trait RmsdScope<'a>: sealed::Sealed {
 /// let (moving, reference) = (at(0.3)?, at(0.0)?);
 /// let atoms = AtomSelection::all(topology.clone());
 /// let value = rmsd(Pair::new(&moving, &reference), &atoms, Default::default())?;
-/// assert!((value.value_in(ANGSTROM)? - 0.03_f64.sqrt()).abs() < 1.0e-12);
+/// assert!((value.as_angstrom() - 0.03_f64.sqrt()).abs() < 1.0e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
@@ -113,7 +113,7 @@ impl<'v> Pair<'v> {
 impl sealed::Sealed for Pair<'_> {}
 
 impl<'a> RmsdScope<'a> for Pair<'_> {
-    type Output = Quantity<f64>;
+    type Output = Length;
     type Error = AlignmentError;
 
     fn direct(
@@ -122,7 +122,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Quantity<f64>, AlignmentError> {
+    ) -> Result<Length, AlignmentError> {
         run.check().map_err(AlignmentError::Cancelled)?;
         let sets = atoms.pair_sets(self.moving, self.reference)?;
         let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
@@ -135,7 +135,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
             None,
         )?;
         run.report(Progress::of(1, 1));
-        Ok(Quantity::new(value, CANONICAL_LENGTH_UNIT))
+        Ok(Length::from_nm(value))
     }
 
     fn fitted(
@@ -144,7 +144,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Quantity<f64>, AlignmentError> {
+    ) -> Result<Length, AlignmentError> {
         run.check().map_err(AlignmentError::Cancelled)?;
         let value = super::fit(self.moving, self.reference, atoms, options)?.rmsd();
         run.report(Progress::of(1, 1));
@@ -158,7 +158,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         options: AlignedRmsdOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Quantity<f64>, AlignmentError> {
+    ) -> Result<Length, AlignmentError> {
         run.check().map_err(AlignmentError::Cancelled)?;
         let (moving, reference) = (self.moving, self.reference);
         let fit_sets = fit.pair_sets(moving, reference)?;
@@ -179,7 +179,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
             Some(alignment.transform()),
         )?;
         run.report(Progress::of(1, 1));
-        Ok(Quantity::new(value, CANONICAL_LENGTH_UNIT))
+        Ok(Length::from_nm(value))
     }
 }
 

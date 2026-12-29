@@ -250,7 +250,7 @@ impl<'r, 'w> Measurement<'r, 'w> {
                 policy,
             } => Ok(best_kabsch(moving, *reference, sets, *weights, *policy)?
                 .rmsd()
-                .into_value()),
+                .as_nm()),
             // The best fit fixes the transform; the measurement then takes
             // its own best permutation under that transform.
             Self::Aligned {

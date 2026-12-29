@@ -6,7 +6,7 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology};
-use kekule::units::{Quantity, ANGSTROM, NANOMETER, PICOSECOND};
+use kekule::units::{Length, Quantity, ANGSTROM, NANOMETER};
 
 fn linear_carbon_topology() -> Arc<Topology> {
     kekule::smiles::to_topology("CCC").unwrap()
@@ -76,8 +76,7 @@ fn weighted_accumulators_match_hand_computation() {
             .unwrap();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let mut rmsf = RmsfAccumulator::new(&AtomSelection::all(top.clone())).unwrap();
-    let mut contacts =
-        ContactOccupancyAccumulator::new(&top, pairs, Quantity::new(1.0, NANOMETER)).unwrap();
+    let mut contacts = ContactOccupancyAccumulator::new(&top, pairs, Length::from_nm(1.0)).unwrap();
     for (index, (frame, weight)) in structures.iter().zip(WEIGHTS).enumerate() {
         rmsf.observe(index, &frame, weight).unwrap();
         contacts.observe(index, &frame, weight).unwrap();
@@ -119,7 +118,7 @@ fn weighted_statistics_observe_the_sample_probabilities() {
 
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let contacts = ensemble
-        .contact_occupancy(pairs, Quantity::new(10.0, ANGSTROM), Some(&weights))
+        .contact_occupancy(pairs, Length::from_angstrom(10.0), Some(&weights))
         .unwrap();
     assert_eq!(contacts.contact_weights(), &[0.75, 0.0]);
     assert_eq!(
@@ -151,11 +150,7 @@ fn weighted_statistics_observe_the_sample_probabilities() {
         Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
-        StructureSet::new(top.clone()).contact_occupancy(
-            pairs,
-            Quantity::new(1.0, NANOMETER),
-            None
-        ),
+        StructureSet::new(top.clone()).contact_occupancy(pairs, Length::from_nm(1.0), None),
         Err(ObservationError::NoObservations)
     ));
     assert!(matches!(
@@ -175,7 +170,7 @@ fn equal_weights_reproduce_frame_counting() {
     let ids = top.atom_ids();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let all = AtomSelection::all(top.clone());
-    let cutoff = Quantity::new(2.0, NANOMETER);
+    let cutoff = Length::from_nm(2.0);
     let rows = [[0.0, 1.0, 20.0], [2.0, 5.0, 20.0], [4.0, 6.0, 20.0]];
     let t = trajectory(&top, &rows);
     let rmsf = t.rmsf(&all, None).unwrap();
@@ -247,7 +242,7 @@ fn trajectory_statistics_agree_with_independent_computation() {
     let before = format!("{t:?}");
     let rmsf = t.rmsf(&all, None).unwrap();
     let contacts = t
-        .contact_occupancy(pairs, Quantity::new(2.0, NANOMETER), None)
+        .contact_occupancy(pairs, Length::from_nm(2.0), None)
         .unwrap();
     assert_eq!(rmsf.observation_count(), 3);
     assert_eq!(rmsf.selection(), &all);
@@ -255,7 +250,7 @@ fn trajectory_statistics_agree_with_independent_computation() {
     assert!(std::ptr::eq(contacts.topology(), top.as_ref()));
     assert_eq!(contacts.contact_weights(), &[2.0, 0.0]);
     close(contacts.contacts().next().unwrap().1, 2.0 / 3.0);
-    close(contacts.cutoff().value_in(ANGSTROM).unwrap(), 20.0);
+    close(contacts.cutoff().as_angstrom(), 20.0);
     for (index, (atom, value)) in rmsf.atoms().enumerate() {
         assert_eq!(atom, ids[index]);
         let mut pairwise = 0.0;
@@ -264,7 +259,7 @@ fn trajectory_statistics_agree_with_independent_computation() {
                 pairwise += (a[index] - b[index]).powi(2);
             }
         }
-        close(value.into_value().powi(2), pairwise / (2.0 * 9.0));
+        close(value.as_nm().powi(2), pairwise / (2.0 * 9.0));
     }
     close(rmsf.values().value()[0], (8.0_f64 / 3.0).sqrt());
     close(rmsf.values().value()[1], (14.0_f64 / 3.0).sqrt());
@@ -285,7 +280,7 @@ fn trajectory_statistics_agree_with_independent_computation() {
         (8.0_f64 / 3.0).sqrt() * 10.0,
     );
     assert_eq!(
-        t.contact_occupancy(pairs, Quantity::new(21.0, ANGSTROM), None)
+        t.contact_occupancy(pairs, Length::from_angstrom(21.0), None)
             .unwrap()
             .contact_weights(),
         &[2.0, 0.0]
@@ -304,8 +299,7 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
     let bad = trajectory(&top, &[[0.5, 1.0e308, -1.0e308]]);
     let unrelated = trajectory(&linear_carbon_topology(), &[[0.0, 1.0, 0.0]]);
     let mut rmsf = RmsfAccumulator::new(&AtomSelection::all(Arc::clone(&top))).unwrap();
-    let mut contacts =
-        ContactOccupancyAccumulator::new(&top, pairs, Quantity::new(2.0, NANOMETER)).unwrap();
+    let mut contacts = ContactOccupancyAccumulator::new(&top, pairs, Length::from_nm(2.0)).unwrap();
     rmsf.observe(10, &good.get(0).unwrap(), 1.0).unwrap();
     contacts.observe(10, &good.get(0).unwrap(), 1.0).unwrap();
     assert_eq!(
@@ -340,7 +334,7 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
     }
     let mut heavy_rmsf = RmsfAccumulator::new(&AtomSelection::all(Arc::clone(&top))).unwrap();
     let mut heavy_contacts =
-        ContactOccupancyAccumulator::new(&top, pairs, Quantity::new(2.0, NANOMETER)).unwrap();
+        ContactOccupancyAccumulator::new(&top, pairs, Length::from_nm(2.0)).unwrap();
     heavy_rmsf
         .observe(0, &good.get(0).unwrap(), f64::MAX)
         .unwrap();
@@ -377,7 +371,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
     let ids = top.atom_ids();
     let all = AtomSelection::all(Arc::clone(&top));
     let empty = AtomSelection::from_atoms(Arc::clone(&top), []).unwrap();
-    let cutoff = Quantity::new(1.0, NANOMETER);
+    let cutoff = Length::from_nm(1.0);
     assert!(matches!(
         RmsfAccumulator::new(&empty),
         Err(ObservationError::EmptySelection)
@@ -413,18 +407,10 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
     ));
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            ContactOccupancyAccumulator::new(
-                &top,
-                [(ids[0], ids[1])],
-                Quantity::new(value, NANOMETER)
-            ),
+            ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], Length::from_nm(value)),
             Err(ObservationError::InvalidCutoff)
         ));
     }
-    assert!(matches!(
-        ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], Quantity::new(1.0, PICOSECOND)),
-        Err(ObservationError::Unit(_))
-    ));
     let none = StructureSet::new(top.clone());
     assert!(matches!(
         none.rmsf(&all, None),
@@ -440,7 +426,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
         &[0.0, 0.0, 0.0]
     );
     assert_eq!(
-        one.contact_occupancy([(ids[0], ids[1])], Quantity::new(0.0, NANOMETER), None)
+        one.contact_occupancy([(ids[0], ids[1])], Length::from_nm(0.0), None)
             .unwrap()
             .contact_weights(),
         &[1.0]
@@ -469,7 +455,7 @@ fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames
     }
     // A minimum-image contact would match; stored distance is nine nanometers.
     assert_eq!(
-        t.contact_occupancy([(ids[0], ids[1])], Quantity::new(2.0, NANOMETER), None)
+        t.contact_occupancy([(ids[0], ids[1])], Length::from_nm(2.0), None)
             .unwrap()
             .contact_weights(),
         &[0.0]
@@ -574,7 +560,7 @@ fn group_contacts_agree_with_every_atom_pair_for_small_and_large_groups() {
                 &top,
                 groups.clone(),
                 pairs.clone(),
-                Quantity::new(cutoff, NANOMETER),
+                Length::from_nm(cutoff),
             )
             .unwrap();
             let trajectory = frames_trajectory(&top, &frames);
@@ -615,7 +601,7 @@ fn group_contacts_keep_contacts_exactly_at_the_cutoff() {
             .collect::<Vec<_>>();
         points[20].x = points[19].x + cutoff;
         let frame = frames_trajectory(&top, &[points.clone()]);
-        let quantity = Quantity::new(cutoff, NANOMETER);
+        let quantity = Length::from_nm(cutoff);
         let groups = [
             group(&top, 0..20),
             group(&top, 20..40),
@@ -652,7 +638,7 @@ fn group_contacts_weight_samples_by_probability_and_frames_equally() {
         ln(WEIGHTS),
     );
     let groups = [group(&top, [0]), group(&top, [1, 2])];
-    let cutoff = Quantity::new(1.0, NANOMETER);
+    let cutoff = Length::from_nm(1.0);
     let weighted = ensemble
         .group_contact_occupancy(groups.clone(), [(1, 0)], cutoff, Some(&weights))
         .unwrap();
@@ -673,7 +659,7 @@ fn group_contacts_weight_samples_by_probability_and_frames_equally() {
 #[test]
 fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     let top = linear_carbon_topology();
-    let cutoff = Quantity::new(1.0, NANOMETER);
+    let cutoff = Length::from_nm(1.0);
     let groups = || vec![group(&top, [0]), group(&top, [1]), group(&top, [1, 2])];
     let new = |groups: Vec<AtomSelection>, pairs: Vec<(usize, usize)>| {
         GroupContactOccupancyAccumulator::new(&top, groups, pairs, cutoff)
@@ -713,24 +699,10 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     ));
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            GroupContactOccupancyAccumulator::new(
-                &top,
-                groups(),
-                [(0, 1)],
-                Quantity::new(value, NANOMETER)
-            ),
+            GroupContactOccupancyAccumulator::new(&top, groups(), [(0, 1)], Length::from_nm(value)),
             Err(ObservationError::InvalidCutoff)
         ));
     }
-    assert!(matches!(
-        GroupContactOccupancyAccumulator::new(
-            &top,
-            groups(),
-            [(0, 1)],
-            Quantity::new(1.0, PICOSECOND)
-        ),
-        Err(ObservationError::Unit(_))
-    ));
     assert!(matches!(
         new(groups(), vec![(0, 1)]).unwrap().finish(),
         Err(ObservationError::NoObservations)

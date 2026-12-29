@@ -4,7 +4,7 @@ use kekule::diagnostics::{
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{ANGSTROM, BOHR, KELVIN};
+use kekule::units::{Length, ANGSTROM, BOHR, KELVIN};
 use kekule::xyz::{self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions};
 
 use crate::support::{issue_containing, issue_messages};
@@ -74,13 +74,10 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
     }
     let bond = report.inferred_bonds()[0];
     assert_eq!(bond.atoms(), [index(0), index(1)]);
-    assert!((bond.distance().value_in(ANGSTROM).unwrap() - 1.39).abs() < 1e-3);
-    assert!((bond.cutoff().value_in(ANGSTROM).unwrap() - (0.76 + 0.76 + 0.45)).abs() < 1e-12);
-    assert_eq!(report.bond_tolerance().value_in(ANGSTROM).unwrap(), 0.3);
-    assert_eq!(
-        report.long_bond_tolerance().value_in(ANGSTROM).unwrap(),
-        0.45
-    );
+    assert!((bond.distance().as_angstrom() - 1.39).abs() < 1e-3);
+    assert!((bond.cutoff().as_angstrom() - (0.76 + 0.76 + 0.45)).abs() < 1e-12);
+    assert_eq!(report.bond_tolerance(), Length::from_angstrom(0.3));
+    assert_eq!(report.long_bond_tolerance(), Length::from_angstrom(0.45));
 }
 
 #[test]
@@ -128,11 +125,8 @@ fn elements_without_a_covalent_radius_use_the_reported_fallback() {
     let interpretation = interpret("2\n\nEs 0 0 0\nEs 9 0 0\n", Default::default());
     let report = interpretation.report();
     assert_eq!(
-        report
-            .fallback_covalent_radius()
-            .value_in(ANGSTROM)
-            .unwrap(),
-        0.77
+        report.fallback_covalent_radius(),
+        Length::from_angstrom(0.77)
     );
     assert_eq!(
         issue_messages(report.issues()),
@@ -339,7 +333,7 @@ fn length_units_scale_bond_inference() {
     );
     assert_eq!(interpretation.report().inferred_bonds().len(), 1);
     let distance = interpretation.report().inferred_bonds()[0].distance();
-    assert!((distance.value_in(BOHR).unwrap() - 1.4).abs() < 1e-9);
+    assert!((distance.as_bohr() - 1.4).abs() < 1e-9);
     let position = interpretation.structure().positions().get(1).unwrap();
     assert!((position.value_in(BOHR).unwrap().x - 1.4).abs() < 1e-9);
     // Read as angstrom, the same numbers are too far apart to bond.

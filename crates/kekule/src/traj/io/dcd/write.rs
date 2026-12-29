@@ -327,16 +327,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
             // A time was omitted above or failed there.
             (DcdTimePolicy::Absent, _) => {}
             (DcdTimePolicy::HeaderDelta { unit }, Some(time)) => {
-                let actual = time.value_in(unit).map_err(|error| {
-                    codec_context(
-                        TrajectoryIoErrorKind::InconsistentMetadata,
-                        TrajectoryIoOperation::WriteFrame,
-                        Some(FORMAT),
-                        &self.source_label,
-                        Reason::new("The DCD time unit is incompatible."),
-                    )
-                    .with_source(error)
-                })?;
+                let actual = time / unit;
                 // Readers derive time as step × DELTA, and DELTA is stored
                 // as f32. A time therefore matches when it agrees to f32
                 // precision; rounding a timestep such as 0.002 to f32

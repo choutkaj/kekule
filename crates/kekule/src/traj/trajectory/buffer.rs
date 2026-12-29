@@ -10,7 +10,7 @@ use crate::structure::{
 };
 use crate::topology::Topology;
 use crate::traj::TrajectoryIoErrorKind;
-use crate::units::Quantity;
+use crate::units::{Quantity, Time};
 
 use super::frame::canonical_time;
 use super::{FrameView, TrajectoryIoError};
@@ -29,7 +29,7 @@ pub struct FrameData<'a> {
     cell: Option<PeriodicCell>,
     velocities: Option<Quantity<&'a [Vector3]>>,
     forces: Option<Quantity<&'a [Vector3]>>,
-    time: Option<Quantity<f64>>,
+    time: Option<Time>,
     step: Option<u64>,
     owner: Option<&'a OwnerProperties>,
     annotations: Option<&'a GeometryProperties>,
@@ -91,9 +91,8 @@ impl<'a> FrameData<'a> {
         self
     }
 
-    /// Sets the simulation time; any time unit is accepted and converted on
-    /// publication.
-    pub const fn with_time(mut self, time: Quantity<f64>) -> Self {
+    /// Sets the simulation time.
+    pub const fn with_time(mut self, time: Time) -> Self {
         self.time = Some(time);
         self
     }
@@ -136,7 +135,7 @@ pub struct FrameBuffer {
     /// Bound to `topology`.
     geometry: Geometry,
     /// In the canonical time unit.
-    time: Option<Quantity<f64>>,
+    time: Option<Time>,
     step: Option<u64>,
     spare_velocities: Option<Velocities>,
     spare_forces: Option<Forces>,
@@ -222,8 +221,8 @@ impl FrameBuffer {
         self.frame_view().as_structure_view()
     }
 
-    /// The simulation time in the canonical time unit, when known.
-    pub const fn time(&self) -> Option<Quantity<f64>> {
+    /// The simulation time, when known.
+    pub const fn time(&self) -> Option<Time> {
         self.time
     }
 
@@ -237,13 +236,13 @@ impl FrameBuffer {
         GeometryMut::new(&mut self.geometry)
     }
 
-    /// Sets or clears a finite time, converted to the canonical time unit.
+    /// Sets or clears a finite time.
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::NonFiniteTime`] or [`StructureSetError::Unit`]
-    /// for an invalid time; the buffer is then unchanged.
-    pub fn set_time(&mut self, time: Option<Quantity<f64>>) -> Result<(), StructureSetError> {
+    /// [`StructureSetError::NonFiniteTime`] for a time that is not finite;
+    /// the buffer is then unchanged.
+    pub fn set_time(&mut self, time: Option<Time>) -> Result<(), StructureSetError> {
         self.time = canonical_time(time)?;
         Ok(())
     }

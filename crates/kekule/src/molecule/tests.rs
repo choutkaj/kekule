@@ -11,7 +11,7 @@ use crate::test_fixtures::{
     assert_draft_stale, carbon, coordinate_axis_graph, element_atom, mark_all_fresh, oxygen,
     perceive, read_smiles, ring_molecule,
 };
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::Length;
 use crate::{stereo as stereo_api, stereo::StereoViolation};
 use std::num::NonZeroU32;
 
@@ -79,16 +79,10 @@ fn element_exposes_foundational_covalent_radii() {
 
     assert_eq!(
         hydrogen.covalent_radius(),
-        Some(Quantity::new(0.31, ANGSTROM))
+        Some(Length::from_angstrom(0.31))
     );
-    assert_eq!(
-        carbon.covalent_radius(),
-        Some(Quantity::new(0.76, ANGSTROM))
-    );
-    assert_eq!(
-        curium.covalent_radius(),
-        Some(Quantity::new(1.69, ANGSTROM))
-    );
+    assert_eq!(carbon.covalent_radius(), Some(Length::from_angstrom(0.76)));
+    assert_eq!(curium.covalent_radius(), Some(Length::from_angstrom(1.69)));
     assert_eq!(oganesson.covalent_radius(), None);
 }
 

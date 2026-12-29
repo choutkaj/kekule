@@ -141,9 +141,7 @@ fn assert_sensible_geometry(structure: &Structure, label: &str) {
         let [first, second] = bond.atoms().map(|atom| atom.element());
         let single = ideal_bond_length(first, second, BondOrder::Single)
             .unwrap()
-            .into_unit(ANGSTROM)
-            .unwrap()
-            .into_value();
+            .as_angstrom();
         let ratio = length / single;
         assert!(
             (0.85..1.12).contains(&ratio),

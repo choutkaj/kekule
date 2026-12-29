@@ -21,7 +21,7 @@ use kekule::mmcif;
 use kekule::pdb::{self, PdbWriteErrorKind};
 use kekule::structure::{Structure, StructureView};
 use kekule::topology::{Topology, TopologyAtomIndex};
-use kekule::units::{ANGSTROM, SQUARE_ANGSTROM};
+use kekule::units::ANGSTROM;
 
 fn curated_bio() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../datasets/bio/curated/pdb");
@@ -144,10 +144,8 @@ fn assert_same_structure(reread: StructureView<'_>, source: StructureView<'_>, l
             (Some(p), Some(q)) => assert!(close(p, q, 5.1e-3), "{label}: occupancy {index}"),
             (p, q) => assert_eq!(p.is_some(), q.is_some(), "{label}: occupancy {index}"),
         }
-        let b_factor = |view: StructureView<'_>| {
-            view.b_factor(dense)
-                .map(|value| value.value_in(SQUARE_ANGSTROM).unwrap())
-        };
+        let b_factor =
+            |view: StructureView<'_>| view.b_factor(dense).map(|value| value.as_angstrom2());
         match (b_factor(reread), b_factor(source)) {
             (Some(p), Some(q)) => assert!(close(p, q, 5.1e-3), "{label}: B factor {index}"),
             (p, q) => assert_eq!(p.is_some(), q.is_some(), "{label}: B factor {index}"),

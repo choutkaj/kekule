@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::math::Point3;
 use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::Quantity;
+use crate::units::{Area, Quantity};
 
 use super::geometry_validation::is_bound;
 use super::{Geometry, SetContext, Structure};
@@ -231,9 +231,8 @@ impl<'a> StructureAtomView<'a> {
         self.structure.occupancy(self.atom.index())
     }
 
-    /// The atom's isotropic B-factor in nm², or `None` when it was never
-    /// recorded.
-    pub fn b_factor(self) -> Option<Quantity<f64>> {
+    /// The atom's isotropic B-factor, or `None` when it was never recorded.
+    pub fn b_factor(self) -> Option<Area> {
         self.structure.b_factor(self.atom.index())
     }
 

@@ -25,7 +25,7 @@ use kekule::traj::{
     FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
@@ -92,9 +92,7 @@ fn frame(step: u64) -> Frame {
     let mut frame =
         Frame::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap()).with_cell(cell);
     frame.set_step(Some(step));
-    frame
-        .set_time(Some(Quantity::new(0.5 * shift, PICOSECOND)))
-        .unwrap();
+    frame.set_time(Some(Time::from_ps(0.5 * shift))).unwrap();
     frame
 }
 

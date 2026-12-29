@@ -86,7 +86,7 @@
 //! let canonical_reference = reference.positions().get(1).expect("atom 1").into_value();
 //! let aligned = result.transform().transform_point(canonical_moving);
 //! assert!((aligned.x - canonical_reference.x).abs() < 1.0e-12);
-//! assert!(result.rmsd().into_value() < 1.0e-12);
+//! assert!(result.rmsd().as_nm() < 1.0e-12);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

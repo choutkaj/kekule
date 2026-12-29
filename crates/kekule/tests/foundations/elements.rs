@@ -1,7 +1,7 @@
 //! Element data that hosts share with Kekule.
 
 use kekule::molecule::{Element, VanDerWaalsRadiusSource};
-use kekule::units::ANGSTROM;
+use kekule::units::Length;
 
 #[test]
 fn display_radii_cascade_through_bondi_mantina_bondi_and_alvarez() {
@@ -24,10 +24,8 @@ fn display_radii_cascade_through_bondi_mantina_bondi_and_alvarez() {
             .unwrap()
             .display_radius()
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
     };
-    assert_eq!(radius("H"), 1.10);
-    assert_eq!(radius("C"), 1.70);
-    assert_eq!(radius("Fe"), 2.44);
+    assert_eq!(radius("H"), Length::from_angstrom(1.10));
+    assert_eq!(radius("C"), Length::from_angstrom(1.70));
+    assert_eq!(radius("Fe"), Length::from_angstrom(2.44));
 }

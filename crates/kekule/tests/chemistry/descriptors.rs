@@ -14,14 +14,9 @@ use kekule::perception::valence::{
 };
 use kekule::perception::PerceptionErrorKind;
 use kekule::smiles;
-use kekule::units::Quantity;
 
 fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).expect("test element")
-}
-
-fn mass_value(value: Quantity<f64>) -> f64 {
-    *value.value()
 }
 
 fn read_smiles(source: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
@@ -125,16 +120,14 @@ fn no_carbon_formula_and_charge_are_reported_per_connected_entity() {
 fn average_and_monoisotopic_mass_use_pinned_tables() {
     let mut water = read_smiles("O").expect("water parses");
     water.perceive().expect("water perceives");
-    let average = mass_value(average_mass(&water).expect("average mass"));
-    let monoisotopic = mass_value(monoisotopic_mass(&water).expect("monoisotopic mass"));
+    let average = average_mass(&water).expect("average mass");
+    let monoisotopic = monoisotopic_mass(&water).expect("monoisotopic mass");
     assert!((average - 18.015).abs() < 1.0e-12);
     assert!((monoisotopic - 18.010_564_683_056).abs() < 1.0e-12);
 
     let carbon_13 = read_smiles("[13C]").expect("isotope parses");
     assert!(
-        (mass_value(monoisotopic_mass(&carbon_13).expect("isotope mass")) - 13.003_354_835_34)
-            .abs()
-            < 1.0e-12
+        (monoisotopic_mass(&carbon_13).expect("isotope mass") - 13.003_354_835_34).abs() < 1.0e-12
     );
 }
 
@@ -170,7 +163,7 @@ fn strict_detection_reports_valence_failures_even_with_permissive_cached_state()
 #[test]
 fn atomic_masses_are_neutral_and_do_not_require_a_molecule() {
     let carbon = element("C");
-    assert_eq!(mass_value(atomic_mass(carbon, Some(12)).unwrap()), 12.0);
-    assert!((mass_value(atomic_mass(carbon, Some(13)).unwrap()) - 13.003_354_835).abs() < 1e-7);
+    assert_eq!(atomic_mass(carbon, Some(12)).unwrap(), 12.0);
+    assert!((atomic_mass(carbon, Some(13)).unwrap() - 13.003_354_835).abs() < 1e-7);
     assert!(atomic_mass(carbon, Some(999)).is_none());
 }

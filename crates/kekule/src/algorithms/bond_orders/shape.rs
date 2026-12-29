@@ -7,7 +7,7 @@ use crate::math::{self, Point3};
 /// The angle at `center` between `a` and `b`, in degrees; `None` when a
 /// neighbour coincides with the centre.
 pub(super) fn angle(center: Point3, a: Point3, b: Point3) -> Option<f64> {
-    math::angle(a, center, b).map(|angle| angle.into_value().to_degrees())
+    math::angle(a, center, b).map(|angle| angle.as_radians().to_degrees())
 }
 
 /// How far `center` stands out of the plane of its three neighbours: the
@@ -27,7 +27,7 @@ pub(super) fn pyramidality(center: Point3, neighbours: [Point3; 3]) -> Option<f6
 /// The torsion `a`–`b`–`c`–`d` in degrees, in −180 to 180; `None` for a
 /// collinear triple.
 pub(super) fn torsion(a: Point3, b: Point3, c: Point3, d: Point3) -> Option<f64> {
-    math::dihedral(a, b, c, d).map(|angle| angle.into_value().to_degrees())
+    math::dihedral(a, b, c, d).map(|angle| angle.as_radians().to_degrees())
 }
 
 /// How far a torsion is from planar: from 0° or 180°, in degrees.

@@ -28,7 +28,8 @@ use kekule::traj::io::{
 };
 use kekule::traj::TrajectoryFormat;
 use kekule::units::{
-    Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND,
+    Quantity, Time, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND,
+    PICOSECOND,
 };
 use kekule::xyz::XyzWriteOptions;
 
@@ -161,7 +162,7 @@ fn trajectory(topology: &Arc<Topology>, with_vectors: bool) -> StructureSet {
                 .unwrap();
         }
         let place = OrderPlace::Time {
-            time: Some(Quantity::new(shift, PICOSECOND)),
+            time: Some(Time::from_ps(shift)),
             step: Some(u64::from(step)),
         };
         set.push(geometry, Some(place)).unwrap();

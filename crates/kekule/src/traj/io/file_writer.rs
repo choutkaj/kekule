@@ -12,7 +12,7 @@ use std::sync::{
 use crate::diagnostics::{GeometryField, UnrepresentablePolicy, WriteReport};
 use crate::io::write_policy::{geometries_with_cells, set_fields};
 use crate::topology::Topology;
-use crate::units::Quantity;
+use crate::units::Time;
 
 use crate::structure::{Order, StructureSet};
 use crate::traj::{
@@ -212,10 +212,7 @@ impl TrajectoryWriteOptions {
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
     /// `interval` is not a finite, nonnegative time.
-    pub fn with_frame_interval(
-        mut self,
-        interval: Quantity<f64>,
-    ) -> Result<Self, TrajectoryIoError> {
+    pub fn with_frame_interval(mut self, interval: Time) -> Result<Self, TrajectoryIoError> {
         self.trr = self.trr.with_frame_interval(interval)?;
         self.xtc = self.xtc.with_frame_interval(interval)?;
         Ok(self)
@@ -692,7 +689,7 @@ pub fn write_structure_set(
 /// # use std::io::Cursor;
 /// # use kekule::math::Point3;
 /// # use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-/// # use kekule::units::{Quantity, ANGSTROM, PICOSECOND};
+/// # use kekule::units::{Quantity, Time, ANGSTROM, PICOSECOND};
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
 /// use kekule::traj::TrajectoryFormat;
@@ -701,7 +698,7 @@ pub fn write_structure_set(
 /// # let geometry = Geometry::new(Positions::from_vec(Quantity::new(points, ANGSTROM))?);
 /// # let mut set = StructureSet::new(topology);
 /// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Quantity::new(Vec::new(), PICOSECOND)), Some(Vec::new()))?)))?;
-/// # set.push(geometry, Some(OrderPlace::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: Some(0) }))?;
+/// # set.push(geometry, Some(OrderPlace::Time { time: Some(Time::from_ps(0.0)), step: Some(0) }))?;
 ///
 /// // A frame with a time, as read from XTC, written as DCD without it.
 /// let mut stream = Cursor::new(Vec::new());
