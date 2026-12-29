@@ -35,8 +35,8 @@ impl TopologyEditor {
     /// sulfoxide whose S=O bond is made single before the charges that make
     /// it a sulfonium, keeps its stereo when it is complete at the check.
     ///
-    /// [`Self::finish`], [`Self::try_finish`], and
-    /// [`Self::take_pruned_stereo_elements`] run it first, and
+    /// [`Self::finish`] and [`Self::take_pruned_stereo_elements`] run it
+    /// first, and
     /// [`Self::validate`] checks the draft as it leaves it. Hydrogen
     /// transforms, which change how hydrogens are represented and carry
     /// stereo across themselves, trigger no check.
@@ -186,9 +186,9 @@ impl TopologyEditor {
             .collect()
     }
 
-    /// Runs [`Self::prune_ineligible_stereo`], then returns
-    /// [`Self::pruned_stereo_elements`] and clears the record, so a caller can
-    /// check one edit at a time.
+    /// Runs [`Self::prune_ineligible_stereo`], then returns the elements
+    /// pruning removed since the last call and clears that record, so a
+    /// caller can check one edit at a time.
     pub fn take_pruned_stereo_elements(&mut self) -> Vec<StereoElementId> {
         self.prune_ineligible_stereo();
         self.take_pruned_record()

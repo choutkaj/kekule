@@ -1,13 +1,11 @@
 //! Unified scalar and columnar annotations for canonical Kekule objects.
 //!
 //! Property scope follows the object that owns it, and each scope has its own
-//! type: definition-invariant annotations are
-//! [`MoleculeProperties`](crate::molecule::MoleculeProperties) of a
-//! [`crate::molecule::Molecule`], system annotations are
+//! type: coordinate-free annotations are
 //! [`TopologyProperties`](crate::topology::TopologyProperties) of a
 //! [`crate::topology::Topology`], and coordinate-dependent annotations are
-//! [`GeometryProperties`](crate::structure::GeometryProperties) of a [`crate::structure::Structure`], geometry,
-//! or trajectory frame. Each scope holds [`OwnerProperties`] plus one
+//! [`GeometryProperties`](crate::structure::GeometryProperties) of a
+//! [`crate::structure::Structure`], geometry, or trajectory frame. Each scope holds [`OwnerProperties`] plus one
 //! [`PropertyTable`] per entity domain, addressed by that domain's identifier
 //! ([`PropertyRow`]).
 //!

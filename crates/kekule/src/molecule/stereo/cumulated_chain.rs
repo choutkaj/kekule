@@ -1,12 +1,12 @@
 use super::super::*;
 
 /// A maximal chain of cumulated double bonds, from
-/// [`Topology::cumulated_chain`]: double bonds joined at atoms that have two
+/// [`Topology::cumulated_chain`](crate::topology::Topology::cumulated_chain): double bonds joined at atoms that have two
 /// bonds, both double. A double bond with no cumulated neighbor is a chain
 /// of one bond.
 ///
 /// The chain is a fact of the graph. Whether stereo is stored there, or
-/// could be, is another question: [`Topology::stereo_elements`] and
+/// could be, is another question: [`Topology::stereo_elements`](crate::topology::Topology::stereo_elements) and
 /// [`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates)
 /// answer it.
 #[derive(Debug, Clone, PartialEq, Eq)]

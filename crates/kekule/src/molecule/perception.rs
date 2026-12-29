@@ -340,7 +340,8 @@ impl ValencePerception {
 
     /// The model's inferred count for one atom. It is the implicit count of
     /// an atom whose count is inferred and zero for a fixed count; chemical
-    /// callers use [`Topology::implicit_hydrogens`], which resolves both.
+    /// callers use
+    /// [`Topology::implicit_hydrogens`](crate::topology::Topology::implicit_hydrogens), which resolves both.
     pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }

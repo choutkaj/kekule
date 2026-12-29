@@ -113,8 +113,8 @@ impl Atom {
 /// never overwrites a fixed count. In particular, SMILES `[C]` fixes the count
 /// at zero, `[CH3]` fixes it at three, and `C` infers it.
 ///
-/// [`Topology::implicit_hydrogens`]: super::Topology::implicit_hydrogens
-/// [`Topology::total_hydrogens`]: super::Topology::total_hydrogens
+/// [`Topology::implicit_hydrogens`]: crate::topology::Topology::implicit_hydrogens
+/// [`Topology::total_hydrogens`]: crate::topology::Topology::total_hydrogens
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum ImplicitHydrogens {
@@ -227,8 +227,8 @@ impl AtomRadical {
 /// order.
 ///
 /// Endpoint order carries no chemical meaning. The endpoints are fixed once
-/// the bond exists; change the order of a bond in a molecule through
-/// [`BondMut`](super::BondMut) or [`TopologyEditor`](super::TopologyEditor).
+/// the bond exists; change the order of a bond in a topology through
+/// [`TopologyEditor::set_bond_order`](crate::topology::TopologyEditor::set_bond_order).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bond {
     pub(crate) a: AtomIndex,
@@ -278,7 +278,7 @@ impl Bond {
     }
 }
 
-/// A canonical localized bond order stored in a [`Topology`](super::Topology).
+/// A canonical localized bond order stored in a [`Topology`](crate::topology::Topology).
 ///
 /// Aromaticity is perceived state, not a represented bond order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

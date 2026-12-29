@@ -1,10 +1,10 @@
 //! Represented stereochemistry, its validation, and stereo algorithms.
 //!
-//! The root holds the stereo elements and groups a [`Molecule`](crate::molecule::Molecule)
-//! represents, the [`CumulatedChain`] of double bonds that an allene's or a
+//! The root holds the stereo elements and groups a
+//! [`Topology`](crate::topology::Topology) represents, the [`CumulatedChain`] of double bonds that an allene's or a
 //! cumulene's stereo spans, the issues stereo validation reports, and the
 //! shared symmetry-search bounds. Edits, publication, and
-//! [`TopologyEditor::validate`](crate::molecule::TopologyEditor::validate)
+//! [`TopologyEditor::validate`](crate::topology::TopologyEditor::validate)
 //! share one validator.
 //! Expert algorithms live in submodules: [`cip`] assigns
 //! opt-in CIP descriptors, [`coordinates`] infers

@@ -59,7 +59,7 @@ pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 /// | Inspect | [`Self::atoms`], [`Self::bonds`], [`Self::neighbors`] and the other graph reads it shares with [`Topology`] |
 /// | Change chemistry | [`Self::add_atom`], [`Self::add_bond`], [`Self::replace_atom`], [`Self::set_bond_order`], [`Self::delete_atoms`], [`Self::retain_atoms`] |
 /// | Combine | [`Self::append`] |
-/// | Edit hierarchy | [`Self::add_chain`], [`Self::add_residue`], [`Self::set_atom_residue`], [`Self::set_atom_name`] |
+/// | Edit hierarchy | [`Self::add_chain`], [`Self::add_residue`], [`Self::set_atom_residue`], [`Self::set_label_atom_name`], [`Self::set_author_atom_name`] |
 /// | Annotate | [`Self::properties_mut`] (rows are draft indices) |
 /// | Edit stereo | [`Self::add_stereo_element`], [`Self::replace_stereo_element`], [`Self::replace_stereo_group`] |
 ///

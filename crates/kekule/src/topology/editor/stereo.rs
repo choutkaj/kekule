@@ -116,7 +116,7 @@ impl TopologyEditor {
     ///
     /// - [`TopologyEditError::InvalidAtom`] or [`TopologyEditError::InvalidBond`]
     ///   when the element names a missing focus or carrier.
-    /// - [`TopologyEditError::InvalidStereoReference`] when the element already
+    /// - [`TopologyEditError::InvalidStereo`] when the element already
     ///   names a group (use [`Self::add_stereo_group`]), its carriers are
     ///   duplicated, non-adjacent or incomplete, its focus bond has the wrong
     ///   order, or another element already describes the same focus.
@@ -156,7 +156,7 @@ impl TopologyEditor {
     ///
     /// [`TopologyEditError::InvalidStereoElement`] when `id` names no element;
     /// otherwise as [`Self::add_stereo_element`], including
-    /// [`TopologyEditError::InvalidStereoReference`] for a changed group.
+    /// [`TopologyEditError::InvalidStereo`] for a changed group.
     pub fn replace_stereo_element(
         &mut self,
         id: StereoElementId,
@@ -199,8 +199,8 @@ impl TopologyEditor {
     }
 
     /// Removes a stereo element, drops it from its group, and returns it with
-    /// no group. The removal is not listed in
-    /// [`Self::pruned_stereo_elements`].
+    /// no group. The removal is not listed among the elements
+    /// [`Self::take_pruned_stereo_elements`] returns.
     ///
     /// # Errors
     ///
@@ -224,7 +224,7 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// - [`TopologyEditError::InvalidStereoReference`] when the group is empty,
+    /// - [`TopologyEditError::InvalidStereo`] when the group is empty,
     ///   lists a member twice, or a member already belongs to a group.
     /// - [`TopologyEditError::InvalidStereoElement`] when a member names no
     ///   element.
