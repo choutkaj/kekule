@@ -8,7 +8,6 @@ use std::sync::Arc;
 use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::Vector3;
 use kekule::parallel::Run;
-use kekule::units::Quantity;
 use kekule_potentials::{
     check_structure, ComponentKey, EvaluationError, MinimizationError, Potential, Sum, Workspace,
 };
@@ -137,7 +136,7 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
     );
 
     let mut boxed = structure.clone();
-    let edges = Quantity::new(Vector3::new(3.0, 3.0, 3.0), kekule::units::NANOMETER);
+    let edges = Vector3::new(3.0, 3.0, 3.0);
     let cell = kekule::math::PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
     boxed.geometry_mut().set_cell(Some(cell));
     let view = boxed.as_structure_view();

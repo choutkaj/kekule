@@ -6,7 +6,7 @@ use kekule::math::Point3;
 use kekule::structure::Positions;
 use kekule::topology::AtomSelection;
 use kekule::traj::{FrameBuffer, FrameView};
-use kekule::units::{Length, Quantity, NANOMETER};
+use kekule::units::Length;
 
 use crate::traj_support::{linear_carbon_topology, time_ordered, Frame};
 
@@ -22,7 +22,7 @@ fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
         top.clone(),
         rows.iter().map(|row| {
             let points = row.map(|x| Point3::new(x, 0.0, 0.0));
-            Frame::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+            Frame::new(Positions::from_nm(points).unwrap())
         }),
     );
 

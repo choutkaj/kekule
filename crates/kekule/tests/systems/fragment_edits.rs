@@ -11,12 +11,12 @@ use kekule::structure::{
     measure, AngleEdit, CoordinateError, DihedralEdit, DistanceEdit, Positions, Structure,
 };
 use kekule::topology::{AtomSelection, InstanceAtomId};
-use kekule::units::{Angle, Length, Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Angle, Length};
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
     Structure::new(
         smiles::to_topology(smiles).unwrap(),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
+        Positions::from_nm(points).unwrap(),
     )
     .unwrap()
 }
@@ -38,7 +38,7 @@ fn ids(structure: &Structure) -> [InstanceAtomId; 4] {
 }
 
 fn point(structure: &Structure, atom: InstanceAtomId) -> Point3 {
-    structure.position(atom).unwrap().into_value()
+    structure.position(atom).unwrap()
 }
 
 fn close(a: f64, b: f64) {
@@ -263,7 +263,7 @@ fn degenerate_geometry_is_rejected_without_inventing_axes() {
     let mut structure = chain();
     let [a, b, c, d] = ids(&structure);
     structure
-        .set_position(a, Quantity::new(Point3::new(-1.0, 0.0, 0.0), NANOMETER))
+        .set_position(a, Point3::new(-1.0, 0.0, 0.0))
         .unwrap();
     let straight = structure.clone();
     structure
@@ -317,13 +317,10 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
     let mut structure = chain();
     let baseline = structure.clone();
     let empty = AtomSelection::empty(structure.shared_topology());
-    let zero = Quantity::new(Point3::origin(), NANOMETER);
+    let zero = Point3::origin();
     let axis = Vector3::new(0.0, 0.0, 1.0);
     structure
-        .translate(
-            &empty,
-            Quantity::new(Vector3::new(1.0, 0.0, 0.0), NANOMETER),
-        )
+        .translate(&empty, Vector3::new(1.0, 0.0, 0.0))
         .unwrap();
     structure
         .rotate(&empty, zero, axis, Angle::from_degrees(90.0))
@@ -340,21 +337,14 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
         structure.rotate(&empty, zero, axis, Angle::from_degrees(f64::NAN)),
         Err(CoordinateError::InvalidTarget)
     );
-    assert!(matches!(
-        structure.translate(&empty, Quantity::new(Vector3::zero(), PICOSECOND)),
-        Err(CoordinateError::Unit(_))
-    ));
     assert_eq!(
-        structure.translate(
-            &empty,
-            Quantity::new(Vector3::new(f64::INFINITY, 0.0, 0.0), NANOMETER)
-        ),
+        structure.translate(&empty, Vector3::new(f64::INFINITY, 0.0, 0.0)),
         Err(CoordinateError::NonFiniteInput)
     );
     assert_eq!(
         structure.rotate(
             &empty,
-            Quantity::new(Point3::new(f64::NAN, 0.0, 0.0), NANOMETER),
+            Point3::new(f64::NAN, 0.0, 0.0),
             axis,
             Angle::from_degrees(0.0)
         ),
@@ -371,7 +361,7 @@ fn empty_selections_still_validate_binding_and_motion_arguments() {
     );
     let foreign = AtomSelection::empty(chain().shared_topology());
     assert_eq!(
-        structure.translate(&foreign, Quantity::new(Vector3::zero(), NANOMETER)),
+        structure.translate(&foreign, Vector3::zero()),
         Err(CoordinateError::TopologyMismatch(
             TopologyMismatch::Selection
         ))
@@ -396,11 +386,7 @@ fn all_edits_preserve_shared_topology_cell_properties_and_chemistry() {
     let mut structure = chain();
     let [a, b, c, d] = ids(&structure);
     structure.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(5.0, 6.0, 7.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(5.0, 6.0, 7.0), [true; 3]).unwrap(),
     ));
     structure
         .geometry_mut()
@@ -426,12 +412,12 @@ fn all_edits_preserve_shared_topology_cell_properties_and_chemistry() {
         .set_dihedral(a, b, c, d, Angle::from_degrees(-45.0))
         .unwrap();
     structure
-        .translate(&all, Quantity::new(Vector3::new(1.0, 0.0, 0.0), NANOMETER))
+        .translate(&all, Vector3::new(1.0, 0.0, 0.0))
         .unwrap();
     structure
         .rotate(
             &all,
-            Quantity::new(Point3::origin(), NANOMETER),
+            Point3::origin(),
             Vector3::new(0.0, 0.0, 1.0),
             Angle::from_degrees(30.0),
         )
@@ -455,28 +441,21 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
         let points = structure
             .positions()
             .values()
-            .value()
             .iter()
             .map(|p| Point3::new(p.x * scale, p.y * scale, p.z * scale))
             .collect::<Vec<_>>();
-        structure
-            .geometry_mut()
-            .set_positions(Quantity::new(points, NANOMETER))
-            .unwrap();
+        structure.geometry_mut().set_positions(&points).unwrap();
         let all = AtomSelection::all(structure.shared_topology());
         structure
             .rotate(
                 &all,
-                Quantity::new(Point3::origin(), NANOMETER),
+                Point3::origin(),
                 Vector3::new(1.0, 2.0, 3.0),
                 Angle::from_degrees(37.0),
             )
             .unwrap();
         structure
-            .translate(
-                &all,
-                Quantity::new(Vector3::new(7.0, -3.0, 1.0) * scale, NANOMETER),
-            )
+            .translate(&all, Vector3::new(7.0, -3.0, 1.0) * scale)
             .unwrap();
         let before = structure.clone();
         structure

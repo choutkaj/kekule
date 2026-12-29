@@ -5,7 +5,7 @@ use kekule::molecule::Molecule;
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::sdf;
 use kekule::structure::{Positions, Structure};
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 use crate::corpus::{assert_invariant, molecules};
 use crate::support::cip_labels;
@@ -53,7 +53,7 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
             Some(structure) => structure.clone(),
             None if sample.molecule.stereo_elements().next().is_none() => {
                 let zeros = vec![Point3::origin(); sample.molecule.atom_count()];
-                let positions = Positions::new(Quantity::new(zeros, ANGSTROM)).unwrap();
+                let positions = Positions::from_angstrom(zeros).unwrap();
                 Structure::from_molecule(sample.molecule.clone(), &positions).unwrap()
             }
             None => continue,
@@ -66,9 +66,9 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
         let angstroms = structure
             .positions()
             .values()
-            .map(|points| points.to_vec())
-            .value_in(ANGSTROM)
-            .unwrap();
+            .iter()
+            .map(|point| point.scaled(Length::from_nm(1.0).as_angstrom()))
+            .collect::<Vec<_>>();
         let v2000_fits = angstroms.iter().all(|point| {
             [point.x, point.y, point.z]
                 .into_iter()

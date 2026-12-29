@@ -15,7 +15,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::structure::ObservationError;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{Angle, Length, Quantity, ANGSTROM};
+use kekule::units::{Angle, Length};
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
     let topology = kekule::smiles::to_topology(smiles).expect("valid SMILES");
@@ -24,7 +24,7 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
         points.len(),
         "one point per atom of {smiles}"
     );
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).expect("finite");
+    let positions = Positions::from_angstrom(points.to_vec()).expect("finite");
     let structure = Structure::new(Arc::clone(&topology), positions).expect("bound");
     (topology, structure)
 }
@@ -173,11 +173,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let features = InteractionFeatures::new(Arc::clone(&topology));
     let all = AtomSelection::all(Arc::clone(&topology));
     let observe = |x: f64| {
-        let positions = Positions::new(Quantity::new(
-            vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)],
-            ANGSTROM,
-        ))
-        .unwrap();
+        let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)]).unwrap();
         let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
         find_interactions_within(
             &features,
@@ -237,11 +233,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let other_criteria = InteractionCriteria::default().with_hydrogen_bond(
         HydrogenBondCriteria::default().with_distance(Length::from_angstrom(3.6)),
     );
-    let positions = Positions::new(Quantity::new(
-        vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)],
-        ANGSTROM,
-    ))
-    .unwrap();
+    let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)]).unwrap();
     let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
     let other =
         find_interactions_within(&features, &structure, &all, &all, &other_criteria).unwrap();

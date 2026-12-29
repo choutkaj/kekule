@@ -80,7 +80,7 @@ impl MoleculePlan {
             .iter()
             .map(|&(_, a, b)| {
                 lattice
-                    .nearest_image_canonical(points[b] - points[a])
+                    .nearest_image(points[b] - points[a])
                     .map(|(_, images)| images)
                     .map_err(lattice_failure)
             })
@@ -105,8 +105,7 @@ impl MoleculePlan {
             }
         }
         for &(_, child, _) in &self.tree {
-            points[child] =
-                points[child] - lattice.cartesian_canonical(atom_images[child].map(|n| n as f64));
+            points[child] = points[child] - lattice.cartesian(atom_images[child].map(|n| n as f64));
         }
         Ok(())
     }
@@ -145,14 +144,14 @@ impl Structure {
     ///
     /// // The C-C bond of an ethane crosses the boundary of a 1 nm cell.
     /// let points = [Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];
-    /// let positions = Positions::new(Quantity::new(points, NANOMETER))?;
+    /// let positions = Positions::from_nm(points)?;
     /// let mut structure = Structure::new(smiles::to_topology("CC")?, positions)?;
-    /// let lengths = Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER);
+    /// let lengths = Vector3::new(1.0, 1.0, 1.0);
     /// let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
     /// structure.geometry_mut().set_cell(Some(cell));
     ///
     /// structure.make_molecules_whole()?;
-    /// let moved = structure.positions().get(1).unwrap().value_in(NANOMETER)?;
+    /// let moved = structure.positions().get(1).unwrap();
     /// assert_eq!(moved, Point3::new(-0.125, 0.0, 0.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -168,11 +167,11 @@ impl Structure {
     pub fn make_molecules_whole(&mut self) -> Result<(), CoordinateError> {
         let cell = *self.cell().ok_or(CoordinateError::MissingCell)?;
         let lattice = Lattice::new(cell).map_err(lattice_failure)?;
-        let mut points = self.positions().values().value().to_vec();
+        let mut points = self.positions().values().to_vec();
         MoleculePlan::new(self.topology()).make_whole(&mut points, &lattice)?;
         let moved = points
             .into_iter()
-            .zip(self.positions().values().value().iter())
+            .zip(self.positions().values().iter())
             .enumerate()
             .filter(|(_, (point, before))| point != *before)
             .map(|(index, (point, _))| (index, point))

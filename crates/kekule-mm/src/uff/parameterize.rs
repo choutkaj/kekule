@@ -28,7 +28,7 @@ use crate::uff::typing::Prepared;
 /// // Atoms C, O, H, H, H, H: methanol.
 /// let topology = smiles::to_topology("[H]C([H])([H])O[H]")?;
 /// let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
-/// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+/// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 ///
 /// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
 /// let labels: Vec<_> = parameters.atom_types().iter().map(|t| t.label()).collect();
@@ -91,13 +91,11 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
         for (center, pairs) in bipyramids.chain(oriented) {
             let origin = structure
                 .position(qualify(center))
-                .expect("instance atoms have positions")
-                .into_value();
+                .expect("instance atoms have positions");
             let direction = |atom: AtomId| {
                 let point = structure
                     .position(qualify(atom))
-                    .expect("instance atoms have positions")
-                    .into_value();
+                    .expect("instance atoms have positions");
                 let v = point - origin;
                 let norm = v.norm();
                 if norm > 0.0 {

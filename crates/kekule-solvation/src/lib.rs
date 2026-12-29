@@ -21,7 +21,7 @@
 //!     Point3::new(0.0, 0.0, 0.0),
 //!     Point3::new(-0.0757, 0.0586, 0.0),
 //! ];
-//! let positions = Positions::new(Quantity::new(points, NANOMETER))?;
+//! let positions = Positions::from_nm(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;
 //!
 //! let charges = assign(&NaglModel::ash()?, topology)?;

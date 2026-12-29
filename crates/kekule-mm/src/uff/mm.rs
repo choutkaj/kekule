@@ -49,18 +49,18 @@ impl UffParameters {
     /// ```
     /// use kekule::charges::{self, Gasteiger};
     /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-    /// use kekule::units::{Quantity, NANOMETER};
+    /// use kekule::units::{Quantity, ELEMENTARY_CHARGE};
     /// use kekule_mm::MmPotential;
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
     /// // Hydrogen fluoride, H0 F1, at 0.092 nm.
     /// let topology = smiles::to_topology("[H]F")?;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.092, 0.0, 0.0)];
-    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
     /// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
     /// let q = charges::assign(&Gasteiger::default(), structure.shared_topology())?;
-    /// let system = parameters.to_mm_system()?.with_electrostatics(q.to_quantity())?;
+    /// let system = parameters.to_mm_system()?.with_electrostatics(Quantity::new(q.charges().to_vec(), ELEMENTARY_CHARGE))?;
     /// let potential = MmPotential::new(system);
     /// assert_eq!(potential.component_keys().len(), 6);
     /// // The one pair is bonded, so excluded: no Coulomb energy.
@@ -86,7 +86,7 @@ impl UffParameters {
     ///
     /// let topology = smiles::to_topology("[H][H]")?;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
-    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
     /// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
     /// let potential = MmPotential::new(parameters.to_mm_system()?);

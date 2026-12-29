@@ -1,7 +1,5 @@
 //! Unit composition, conversion and approximate comparison at representability limits.
 
-use kekule::math::Point3;
-use kekule::structure::{DenseArrayError, Positions};
 use kekule::units::{
     BaseDimension, Dimension, Quantity, Unit, UnitError, ANGSTROM, DIMENSIONLESS, METER, NANOMETER,
 };
@@ -115,23 +113,6 @@ fn conversions_reject_zero_and_infinite_intermediate_factors() {
     let subnormal = unit(Dimension::LENGTH, f64::from_bits(1));
     assert_eq!(subnormal.conversion_factor_to(METER), Ok(f64::from_bits(1)));
     assert_eq!(small.conversion_factor_to(small), Ok(1.0));
-
-    let too_large = unit(Dimension::LENGTH, 1e300);
-    assert!(matches!(
-        Positions::new(Quantity::new(vec![Point3::new(1.0, 0.0, 0.0)], too_large)),
-        Err(DenseArrayError::Unit(
-            UnitError::UnrepresentableConversion { .. }
-        ))
-    ));
-    let mut positions = Positions::zeros(1);
-    let before = positions.clone();
-    assert!(matches!(
-        positions.set(0, Quantity::new(Point3::new(1.0, 0.0, 0.0), too_large)),
-        Err(DenseArrayError::Unit(
-            UnitError::UnrepresentableConversion { .. }
-        ))
-    ));
-    assert_eq!(positions, before);
 }
 
 #[test]

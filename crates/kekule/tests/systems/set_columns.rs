@@ -15,8 +15,7 @@ use kekule::structure::{
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
 use kekule::units::{
-    Quantity, Time, DEGREE, DIMENSIONLESS, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
-    PICOSECOND,
+    Time, DEGREE, DIMENSIONLESS, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
 };
 
 fn water() -> Arc<Topology> {
@@ -24,7 +23,7 @@ fn water() -> Arc<Topology> {
 }
 
 fn geometry(x: f64) -> Geometry {
-    Geometry::new(Positions::new(Quantity::new(vec![Point3::new(x, 0.0, 0.0)], NANOMETER)).unwrap())
+    Geometry::new(Positions::from_nm(vec![Point3::new(x, 0.0, 0.0)]).unwrap())
 }
 
 fn key(name: &str) -> PropertyKey {
@@ -279,13 +278,12 @@ fn column_values_read_the_order_and_numeric_columns() {
     assert_eq!(set.steps(), None);
 
     // A time order with times and steps.
-    let times = Quantity::new(vec![0.0, 2.0, 4.0], PICOSECOND);
+    let times = vec![0.0, 2.0, 4.0];
     set.set_order(Some(Order::Time(
         TimeAxis::new(Some(times), Some(vec![0, 1000, 2000])).unwrap(),
     )))
     .unwrap();
     let time = set.column_values(&ColumnRef::Time).unwrap();
-    assert_eq!(time.unit(), PICOSECOND);
     assert_eq!(time.value(), &[Some(0.0), Some(2.0), Some(4.0)]);
     let steps = set.column_values(&ColumnRef::Step).unwrap();
     assert_eq!(steps.value(), &[Some(0.0), Some(1000.0), Some(2000.0)]);
@@ -353,7 +351,7 @@ fn columns_mut_preserves_the_row_count() {
 #[test]
 fn a_description_keeps_the_columns_and_extends_them_with_missing_cells() {
     let mut set = numbered(2);
-    let times = Quantity::new(vec![0.0, 1.0], PICOSECOND);
+    let times = vec![0.0, 1.0];
     set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None).unwrap())))
         .unwrap();
     let description = StructureSetDescription::of(&set);

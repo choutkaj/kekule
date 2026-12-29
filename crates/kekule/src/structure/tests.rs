@@ -4,7 +4,7 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::topology::{TopologyAtomIndex, TopologyBondIndex, TopologyBuilder};
-use crate::units::{Area, Quantity, ANGSTROM, NANOMETER};
+use crate::units::{Area, Length};
 use std::sync::Arc;
 
 fn key(name: &str) -> PropertyKey {
@@ -32,11 +32,7 @@ fn structure_fixture() -> (
     let instance = builder.add_molecule(molecule).unwrap();
     let topology = Arc::new(builder.build().unwrap());
     let atom = crate::topology::InstanceAtomId::new(instance, carbon);
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-        NANOMETER,
-    ))
-    .unwrap();
+    let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
         atom,
@@ -53,12 +49,12 @@ fn single_atom_topology() -> crate::topology::Topology {
 }
 
 fn single_position(x: f64) -> Positions {
-    Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], NANOMETER)).unwrap()
+    Positions::from_nm([Point3::new(x, 0.0, 0.0)]).unwrap()
 }
 
 fn cell() -> PeriodicCell {
     PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(10.0, 10.0, 10.0), ANGSTROM),
+        (Vector3::new(10.0, 10.0, 10.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap()
@@ -114,9 +110,7 @@ fn structure_builder_rejects_excess_replacement_positions_before_mutation() {
         .unwrap();
     let before = builder.clone();
     assert_eq!(
-        builder
-            .geometry_mut()
-            .set_positions(Quantity::new(vec![Point3::origin(); 2], NANOMETER)),
+        builder.geometry_mut().set_positions(&[Point3::origin(); 2]),
         Err(StructureError::Positions(Box::new(
             DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 1, 2))
         )))
@@ -192,13 +186,13 @@ fn structure_view_materialization_clones_geometry_and_shares_topology() {
         .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(8)))
         .unwrap();
     source
-        .set_position(atom, Quantity::new(Point3::new(9.0, 0.0, 0.0), NANOMETER))
+        .set_position(atom, Point3::new(9.0, 0.0, 0.0))
         .unwrap();
     assert_eq!(
         owned.properties().atoms().value(&score, ATOM0).unwrap(),
         Some(PropertyValue::Int(4))
     );
-    assert_eq!(owned.position(atom).unwrap().value().x, 1.0);
+    assert_eq!(owned.position(atom).unwrap().x, 1.0);
 }
 
 #[test]
@@ -271,10 +265,7 @@ fn occupancies_and_b_factors_follow_structures_into_geometries() {
     let set = StructureSet::from_structures([structure.clone()]).unwrap();
     let member = set.get(0).unwrap();
     assert_eq!(member.occupancies(), Some([Some(0.5), None].as_slice()));
-    assert_eq!(
-        member.b_factors().unwrap().value(),
-        structure.b_factors().unwrap().value()
-    );
+    assert_eq!(member.b_factors().unwrap(), structure.b_factors().unwrap());
     assert_eq!(member.cell(), Some(&cell()));
     assert_eq!(member.as_structure_view().occupancy(ATOM0), Some(0.5));
     assert_eq!(
@@ -290,11 +281,7 @@ fn occupancies_and_b_factors_follow_structures_into_geometries() {
 fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
     use crate::math::{Matrix3, RigidTransform};
     let topology = Arc::new(single_atom_topology());
-    let box_cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 2.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let box_cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 2.0, 3.0), [true; 3]).unwrap();
     let mut structure = Structure::new(Arc::clone(&topology), single_position(1.0)).unwrap();
     structure.geometry_mut().set_cell(Some(box_cell));
     // A quarter turn about z followed by a 2 nm shift along x.
@@ -303,7 +290,7 @@ fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
         Vector3::new(-1.0, 0.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
     );
-    let transform = RigidTransform::from_canonical(turn, Vector3::new(2.0, 0.0, 0.0)).unwrap();
+    let transform = RigidTransform::new(turn, Vector3::new(2.0, 0.0, 0.0)).unwrap();
     let mut members = StructureSet::from_structures([structure.clone()]).unwrap();
     let mut trajectory = StructureSet::from_geometries(
         Arc::clone(&topology),
@@ -326,11 +313,11 @@ fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
     }
 
     assert_eq!(
-        structure.positions().values().value(),
+        structure.positions().values(),
         &[Point3::new(2.0, 1.0, 0.0)]
     );
     assert_eq!(
-        structure.cell().unwrap().vectors().into_value(),
+        structure.cell().unwrap().vectors(),
         [
             Vector3::new(0.0, 1.0, 0.0),
             Vector3::new(-2.0, 0.0, 0.0),

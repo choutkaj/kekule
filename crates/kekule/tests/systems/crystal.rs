@@ -14,18 +14,14 @@ use kekule::interactions::{
 use kekule::math::{CellParameters, PeriodicCell, Point3};
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
-use kekule::units::{Length, Quantity, ANGSTROM, DEGREE};
+use kekule::units::Length;
 
 fn operation(text: &str) -> SymmetryOperation {
     text.parse().unwrap()
 }
 
 fn cell(lengths: [f64; 3], angles: [f64; 3]) -> PeriodicCell {
-    PeriodicCell::from_parameters(CellParameters {
-        lengths: Quantity::new(lengths, ANGSTROM),
-        angles: Quantity::new(angles, DEGREE),
-    })
-    .unwrap()
+    PeriodicCell::from_parameters(CellParameters { lengths, angles }).unwrap()
 }
 
 fn crystal_of(lengths: [f64; 3], angles: [f64; 3], group: &str) -> Crystal {
@@ -57,7 +53,6 @@ fn angstroms(structure: &Structure) -> Vec<Point3> {
     structure
         .positions()
         .values()
-        .into_value()
         .iter()
         .map(|point| Point3::new(point.x * 10.0, point.y * 10.0, point.z * 10.0))
         .collect()
@@ -289,7 +284,7 @@ fn the_identity_may_be_listed_anywhere() {
         let mut places = mates
             .mates()
             .map(|mate| {
-                let point = mate.position().value_in(ANGSTROM).unwrap();
+                let point = mate.position().scaled(Length::from_nm(1.0).as_angstrom());
                 (
                     mate.atom().index(),
                     [point.x, point.y, point.z].map(|value| (value * 1e6).round() as i64),
@@ -341,11 +336,11 @@ fn an_image_is_the_operation_then_the_cells() {
         let image = crystal
             .image(
                 copy.parse().unwrap(),
-                Quantity::new(Point3::new(point[0], point[1], point[2]), ANGSTROM),
+                (Point3::new(point[0], point[1], point[2]))
+                    .scaled(Length::from_angstrom(1.0).as_nm()),
             )
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         [image.x, image.y, image.z].map(|value| (value * 1e9).round() / 1e9)
     };
     assert_eq!(image("1_555", [1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]);
@@ -356,7 +351,7 @@ fn an_image_is_the_operation_then_the_cells() {
     let error = crystal
         .image(
             "5_555".parse().unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap_err();
     assert_eq!(
@@ -368,12 +363,12 @@ fn an_image_is_the_operation_then_the_cells() {
     );
     // An oblique cell: the operation acts on fractional coordinates.
     let monoclinic = crystal_of_monoclinic();
-    let point = Quantity::new(Point3::new(3.0, 4.0, 5.0), ANGSTROM);
+    let point = (Point3::new(3.0, 4.0, 5.0)).scaled(Length::from_angstrom(1.0).as_nm());
     let moved = monoclinic.image("2_555".parse().unwrap(), point).unwrap();
     let back = monoclinic.image("2_545".parse().unwrap(), moved).unwrap();
     let (point, back) = (
-        point.value_in(ANGSTROM).unwrap(),
-        back.value_in(ANGSTROM).unwrap(),
+        point.scaled(Length::from_nm(1.0).as_angstrom()),
+        back.scaled(Length::from_nm(1.0).as_angstrom()),
     );
     assert!((point - back).norm() < 1e-9);
 }
@@ -444,10 +439,9 @@ fn direct_search(
                     }
                     for (atom, &point) in points.iter().enumerate() {
                         let image = crystal
-                            .image(copy, Quantity::new(point, ANGSTROM))
+                            .image(copy, point.scaled(Length::from_angstrom(1.0).as_nm()))
                             .unwrap()
-                            .value_in(ANGSTROM)
-                            .unwrap();
+                            .scaled(Length::from_nm(1.0).as_angstrom());
                         if points.iter().any(|near| (*near - image).norm() <= distance) {
                             found.push((copy, atom, image));
                         }
@@ -466,7 +460,7 @@ fn found(mates: &SymmetryMates) -> Vec<(SymmetryCopy, usize, Point3)> {
             (
                 mate.copy(),
                 mate.atom().index(),
-                mate.position().value_in(ANGSTROM).unwrap(),
+                mate.position().scaled(Length::from_nm(1.0).as_angstrom()),
             )
         })
         .collect()
@@ -715,11 +709,11 @@ fn the_environment_is_the_model_then_the_residues_of_its_mates() {
         let image = crystal
             .image(
                 copy,
-                Quantity::new(source[environment.sources()[atom].index()], ANGSTROM),
+                (source[environment.sources()[atom].index()])
+                    .scaled(Length::from_angstrom(1.0).as_nm()),
             )
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         assert!((placed[atom] - image).norm() < 1e-9, "atom {atom}");
     }
     // A copy's chains carry its name.

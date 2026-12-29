@@ -10,7 +10,7 @@ use crate::structure::{
 };
 use crate::topology::Topology;
 use crate::traj::TrajectoryIoErrorKind;
-use crate::units::{Quantity, Time};
+use crate::units::Time;
 
 use super::frame::canonical_time;
 use super::{FrameView, TrajectoryIoError};
@@ -19,16 +19,19 @@ use super::{FrameView, TrajectoryIoError};
 ///
 /// A decoder builds this value only after it has read one complete frame into
 /// reusable scratch. [`FrameBuffer::replace_from_data`] validates every field
-/// before changing the destination, converts units once, reuses dense-array
+/// before changing the destination, reuses dense-array
 /// allocations, and clears optional fields omitted from this value. Only
 /// [`Self::from_frame_view`] carries occupancies and B-factors, so a decoded
 /// frame has none.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameData<'a> {
-    positions: Quantity<&'a [Point3]>,
+    positions: &'a [Point3],
+    /// The factor that converts `positions` to nm, for a decoder reading
+    /// another unit into its scratch.
+    position_scale: f64,
     cell: Option<PeriodicCell>,
-    velocities: Option<Quantity<&'a [Vector3]>>,
-    forces: Option<Quantity<&'a [Vector3]>>,
+    velocities: Option<&'a [Vector3]>,
+    forces: Option<&'a [Vector3]>,
     time: Option<Time>,
     step: Option<u64>,
     owner: Option<&'a OwnerProperties>,
@@ -38,10 +41,16 @@ pub struct FrameData<'a> {
 }
 
 impl<'a> FrameData<'a> {
-    /// Starts complete frame data with required dense positions.
-    pub const fn new(positions: Quantity<&'a [Point3]>) -> Self {
+    /// Starts complete frame data with required dense positions, in nm.
+    pub const fn new(positions: &'a [Point3]) -> Self {
+        Self::scaled(positions, 1.0)
+    }
+
+    /// [`Self::new`] for positions in a unit that `scale` converts to nm.
+    pub(crate) const fn scaled(positions: &'a [Point3], scale: f64) -> Self {
         Self {
             positions,
+            position_scale: scale,
             cell: None,
             velocities: None,
             forces: None,
@@ -60,6 +69,7 @@ impl<'a> FrameData<'a> {
         let data = geometry.data();
         Self {
             positions: geometry.positions().values(),
+            position_scale: 1.0,
             cell: geometry.cell().copied(),
             velocities: geometry.velocities().map(Velocities::values),
             forces: geometry.forces().map(Forces::values),
@@ -77,16 +87,14 @@ impl<'a> FrameData<'a> {
         self
     }
 
-    /// Sets per-atom velocities, one per atom in dense order; any velocity
-    /// unit is accepted and converted on publication.
-    pub const fn with_velocities(mut self, velocities: Quantity<&'a [Vector3]>) -> Self {
+    /// Sets per-atom velocities in nm/ps, one per atom in dense order.
+    pub const fn with_velocities(mut self, velocities: &'a [Vector3]) -> Self {
         self.velocities = Some(velocities);
         self
     }
 
-    /// Sets per-atom forces, one per atom in dense order; any force unit is
-    /// accepted and converted on publication.
-    pub const fn with_forces(mut self, forces: Quantity<&'a [Vector3]>) -> Self {
+    /// Sets per-atom forces in kJ/(mol·nm), one per atom in dense order.
+    pub const fn with_forces(mut self, forces: &'a [Vector3]) -> Self {
         self.forces = Some(forces);
         self
     }
@@ -134,7 +142,7 @@ pub struct FrameBuffer {
     topology: Arc<Topology>,
     /// Bound to `topology`.
     geometry: Geometry,
-    /// In the canonical time unit.
+    /// In ps.
     time: Option<Time>,
     step: Option<u64>,
     spare_velocities: Option<Velocities>,
@@ -252,20 +260,14 @@ impl FrameBuffer {
         self.step = step;
     }
 
-    /// Copies velocities into reusable storage, or clears them with `None`.
+    /// Copies velocities in nm/ps into reusable storage, or clears them with
+    /// `None`.
     ///
     /// # Errors
     ///
     /// Returns [`StructureError::Positions`] when the count differs from the atom
-    /// count, a value is not finite, or the unit is not a velocity; the
-    /// buffer is then unchanged.
-    pub fn set_velocities<T>(
-        &mut self,
-        velocities: Option<Quantity<T>>,
-    ) -> Result<(), StructureError>
-    where
-        T: AsRef<[Vector3]>,
-    {
+    /// count or a value is not finite; the buffer is then unchanged.
+    pub fn set_velocities(&mut self, velocities: Option<&[Vector3]>) -> Result<(), StructureError> {
         let staged = velocities
             .map(|values| self.stage_velocities(values))
             .transpose()?;
@@ -273,17 +275,14 @@ impl FrameBuffer {
         Ok(())
     }
 
-    /// Copies forces into reusable storage, or clears them with `None`.
+    /// Copies forces in kJ/(mol·nm) into reusable storage, or clears them
+    /// with `None`.
     ///
     /// # Errors
     ///
     /// Returns [`StructureError::Positions`] when the count differs from the atom
-    /// count, a value is not finite, or the unit is not a force; the buffer is
-    /// then unchanged.
-    pub fn set_forces<T>(&mut self, forces: Option<Quantity<T>>) -> Result<(), StructureError>
-    where
-        T: AsRef<[Vector3]>,
-    {
+    /// count or a value is not finite; the buffer is then unchanged.
+    pub fn set_forces(&mut self, forces: Option<&[Vector3]>) -> Result<(), StructureError> {
         let staged = forces.map(|values| self.stage_forces(values)).transpose()?;
         self.publish_forces(staged);
         Ok(())
@@ -324,14 +323,12 @@ impl FrameBuffer {
     ///
     /// Returns [`StructureSetError::Geometry`] with
     /// [`StructureError::Positions`] when positions, velocities, forces or atom
-    /// annotations have the wrong count, a non-finite value or a unit of the
-    /// wrong dimension, or with [`StructureError::BondCountMismatch`] when
+    /// annotations have the wrong count or a non-finite value, or with [`StructureError::BondCountMismatch`] when
     /// bond annotations have the wrong row count, and
-    /// [`StructureSetError::NonFiniteTime`] or [`StructureSetError::Unit`]
-    /// for an invalid time. On error the buffer is unchanged.
+    /// [`StructureSetError::NonFiniteTime`] for an invalid time. On error the buffer is unchanged.
     pub fn replace_from_data(&mut self, data: FrameData<'_>) -> Result<(), StructureSetError> {
         self.positions()
-            .validate_all(&data.positions)
+            .validate_scaled(data.positions, data.position_scale)
             .map_err(StructureError::from)?;
         let time = canonical_time(data.time)?;
         if let Some(source) = data.annotations {
@@ -380,8 +377,7 @@ impl FrameBuffer {
         let state = self.geometry.data_in_place();
         state
             .positions
-            .set_all(data.positions)
-            .expect("positions were validated");
+            .copy_from_validated(data.positions, data.position_scale);
         state.cell = data.cell;
         match data.sites {
             Some((occupancies, b_factors)) => {
@@ -434,10 +430,7 @@ impl FrameBuffer {
         Ok(())
     }
 
-    fn stage_velocities<T: AsRef<[Vector3]>>(
-        &mut self,
-        values: Quantity<T>,
-    ) -> Result<Velocities, StructureError> {
+    fn stage_velocities(&mut self, values: &[Vector3]) -> Result<Velocities, StructureError> {
         let atoms = self.atom_count();
         let mut storage = self
             .spare_velocities
@@ -452,10 +445,7 @@ impl FrameBuffer {
         }
     }
 
-    fn stage_forces<T: AsRef<[Vector3]>>(
-        &mut self,
-        values: Quantity<T>,
-    ) -> Result<Forces, StructureError> {
+    fn stage_forces(&mut self, values: &[Vector3]) -> Result<Forces, StructureError> {
         let atoms = self.atom_count();
         let mut storage = self
             .spare_forces

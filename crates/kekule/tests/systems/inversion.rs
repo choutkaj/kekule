@@ -97,7 +97,7 @@ fn inverting_a_center_swaps_its_two_smallest_branches() {
     // Bond lengths stay.
     for index in [1, 3] {
         let length = |structure: &Structure| {
-            let positions = structure.positions().values().into_value();
+            let positions = structure.positions().values();
             (positions[index] - positions[0]).norm()
         };
         assert!((length(&after) - length(&before)).abs() < 1e-9);

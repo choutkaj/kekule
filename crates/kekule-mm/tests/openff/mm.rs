@@ -69,11 +69,7 @@ fn structure(topology: &Arc<Topology>) -> Structure {
             Point3::new(x, y + 0.01 * (i / 7) as f64, z + 0.42 * (i / 7) as f64)
         })
         .collect::<Vec<_>>();
-    Structure::new(
-        Arc::clone(topology),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
+    Structure::new(Arc::clone(topology), Positions::from_nm(points).unwrap()).unwrap()
 }
 
 fn parameterize(topology: &Arc<Topology>) -> ParameterizedTopology {
@@ -108,7 +104,7 @@ fn norm(a: [f64; 3]) -> f64 {
 /// `atan2(b2_hat . (n1 x n2), n1 . n2)`, and an explicit pair loop that looks
 /// exceptions up by atom identity.
 fn reference_energy(p: &ParameterizedTopology, structure: &Structure) -> [f64; 6] {
-    let x = |atom| structure.position(atom).unwrap().into_value();
+    let x = |atom| structure.position(atom).unwrap();
     let mut e = [0.0; 6];
     for b in p.bonds() {
         let r = norm(sub(x(b.atoms()[0]), x(b.atoms()[1])));
@@ -201,13 +197,10 @@ fn gradient_differentiates_energy_and_components_add_up() {
     let structure = structure(&topology);
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let gradient = evaluation.gradient().into_value();
-    let points = structure.positions().values().into_value().to_vec();
+    let points = structure.positions().values().to_vec();
     let energy_at = |points: &[Point3]| {
         let mut moved = structure.clone();
-        moved
-            .geometry_mut()
-            .set_positions(Quantity::new(points, NANOMETER))
-            .unwrap();
+        moved.geometry_mut().set_positions(points).unwrap();
         potential
             .energy(moved.as_structure_view())
             .unwrap()
@@ -274,15 +267,11 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let moved = structure
         .positions()
         .values()
-        .into_value()
         .iter()
         .map(|p| Point3::new(c * p.x - s * p.y + 1.7, s * p.x + c * p.y - 0.4, p.z + 2.2))
         .collect::<Vec<_>>();
     let mut transformed = structure.clone();
-    transformed
-        .geometry_mut()
-        .set_positions(Quantity::new(moved, NANOMETER))
-        .unwrap();
+    transformed.geometry_mut().set_positions(&moved).unwrap();
     let total = |m: &Structure| {
         potential
             .energy(m.as_structure_view())
@@ -326,11 +315,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
             .total()
     );
 
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap();
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(cell));
     assert_eq!(
@@ -503,8 +488,8 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
     // Bonds relax to their 0.11 nm equilibrium within a small strain.
     for b in parameterize(&topology).bonds() {
         let r = norm(sub(
-            minimized.position(b.atoms()[0]).unwrap().into_value(),
-            minimized.position(b.atoms()[1]).unwrap().into_value(),
+            minimized.position(b.atoms()[0]).unwrap(),
+            minimized.position(b.atoms()[1]).unwrap(),
         ));
         assert!((r - 0.11).abs() < 0.01, "bond length {r}");
     }
@@ -534,8 +519,8 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let result = minimize(&potential, structure.as_structure_view(), &scoped).unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     assert!(result.max_gradient().into_value() <= 1e-3);
-    let before = structure.positions().values().into_value();
-    let after = result.positions().values().into_value();
+    let before = structure.positions().values();
+    let after = result.positions().values();
     for (index, (a, b)) in before.iter().zip(after).enumerate() {
         if moving.contains(topology.atom_ids()[index]) {
             continue;
@@ -570,7 +555,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let isolated = minimize(&single, alone.as_structure_view(), &options).unwrap();
     let shift = after[7..]
         .iter()
-        .zip(isolated.positions().values().into_value())
+        .zip(isolated.positions().values())
         .map(|(a, b)| (*a - *b).norm())
         .fold(0.0, f64::max);
     assert!(shift > 1e-4, "neighbour changed nothing: {shift}");
@@ -598,11 +583,8 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let other_potential = MmPotential::new(parameterize(&other_topology).to_mm_system().unwrap());
     let mut displaced = structure.clone();
     let ids = displaced.topology().atom_ids().to_vec();
-    let shifted =
-        displaced.position(ids[4]).unwrap().into_value() + Vector3::new(0.01, -0.02, 0.005);
-    displaced
-        .set_position(ids[4], Quantity::new(shifted, NANOMETER))
-        .unwrap();
+    let shifted = displaced.position(ids[4]).unwrap() + Vector3::new(0.01, -0.02, 0.005);
+    displaced.set_position(ids[4], shifted).unwrap();
     // One workspace serves both potentials and every structure, in any order.
     let mut workspace = Workspace::new();
     for (potential, structure) in [
@@ -621,11 +603,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     // Failures are those of `evaluate`.
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap(),
     ));
     assert_eq!(
         potential.evaluate_into(periodic.as_structure_view(), &mut workspace),
@@ -688,14 +666,13 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
     let reference = structure(&ordered);
     let moved = Structure::new(
         Arc::clone(&interleaved),
-        Positions::new(Quantity::new(
+        Positions::from_nm(
             interleaved
                 .atom_ids()
                 .iter()
-                .map(|&atom| reference.position(atom).unwrap().into_value())
+                .map(|&atom| reference.position(atom).unwrap())
                 .collect::<Vec<_>>(),
-            NANOMETER,
-        ))
+        )
         .unwrap(),
     )
     .unwrap();

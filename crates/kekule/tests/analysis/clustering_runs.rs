@@ -13,7 +13,7 @@ use kekule::math::Point3;
 use kekule::parallel::{Executor, Progress, Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Length, Quantity, ANGSTROM};
+use kekule::units::Length;
 
 use crate::support::{Interleaved, Reversed};
 
@@ -40,7 +40,7 @@ fn topology(atoms: usize) -> Arc<Topology> {
 
 /// A geometry at `points` and its weight.
 fn geometry(points: Vec<Point3>, weight: f64) -> (Geometry, f64) {
-    let geometry = Geometry::new(Positions::new(Quantity::new(points, ANGSTROM)).unwrap());
+    let geometry = Geometry::new(Positions::from_angstrom(points).unwrap());
     (geometry, weight)
 }
 
@@ -528,9 +528,8 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
     let topology = structure.shared_topology();
     let atoms = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(atoms.len(), 352);
-    let points = structure.positions().values().value().to_vec();
-    let unit = structure.positions().values().unit();
-    let angstrom = Quantity::new(1.0, ANGSTROM).value_in(unit).unwrap();
+    let points = structure.positions().values().to_vec();
+    let angstrom = Length::from_angstrom(1.0).as_nm();
     let mut random = Lcg(11);
     let mut geometries = Vec::new();
     for _ in 0..1000 {
@@ -540,7 +539,7 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
             .iter()
             .map(|point| Point3::new(point.x + jiggle(), point.y + jiggle(), point.z + jiggle()))
             .collect::<Vec<_>>();
-        let positions = Positions::new(Quantity::new(moved, unit)).unwrap();
+        let positions = Positions::from_nm(moved).unwrap();
         geometries.push((Geometry::new(positions), 1.0));
     }
     let (set, weights) = conformers(topology, geometries);

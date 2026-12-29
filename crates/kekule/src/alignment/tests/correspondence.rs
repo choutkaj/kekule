@@ -4,8 +4,6 @@ use crate::math::{Point3, Vector3};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use crate::structure::{Positions, Structure};
 use crate::topology::{InstanceAtomId, Topology};
-use crate::units::Quantity;
-use crate::units::{ANGSTROM, NANOMETER};
 
 fn structure(points: &[Point3]) -> Structure {
     let mut editor = MoleculeEditor::new();
@@ -21,7 +19,7 @@ fn structure(points: &[Point3]) -> Structure {
     }
     Structure::new(
         Topology::from_molecule(editor.finish().unwrap().clone()).unwrap(),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
+        Positions::from_nm(points).unwrap(),
     )
     .unwrap()
 }
@@ -72,11 +70,8 @@ fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_u
     // Keep the same physical positions while exercising a different input unit.
     reference = Structure::new(
         reference.shared_topology(),
-        Positions::new(Quantity::new(
-            target.map(|p| Point3::new(p.x * 10., p.y * 10., p.z * 10.)),
-            ANGSTROM,
-        ))
-        .unwrap(),
+        Positions::from_angstrom(target.map(|p| Point3::new(p.x * 10., p.y * 10., p.z * 10.)))
+            .unwrap(),
     )
     .unwrap();
     assert!(matches!(
@@ -231,14 +226,11 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
     ));
     moving.geometry_mut().set_cell(Some(
         crate::math::PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(10., 0., 0.),
-                    Vector3::new(0., 10., 0.),
-                    Vector3::new(0., 0., 10.),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(10., 0., 0.),
+                Vector3::new(0., 10., 0.),
+                Vector3::new(0., 0., 10.),
+            ],
             [true; 3],
         )
         .unwrap(),

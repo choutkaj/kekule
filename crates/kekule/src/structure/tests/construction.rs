@@ -6,7 +6,7 @@ use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
 use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
 use crate::topology::AtomSiteMetadata;
 use crate::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuildError};
-use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, NANOMETER};
+use crate::units::Length;
 
 fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
     let mut graph = crate::molecule::MoleculeEditor::new();
@@ -22,11 +22,8 @@ fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId
         .add_atom(Atom::new(carbon))
         .expect("atom identifier capacity");
     let bond = graph.add_bond(a, b, BondOrder::Single).unwrap();
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(distance, 0.0, 0.0)],
-        ANGSTROM,
-    ))
-    .unwrap();
+    let positions =
+        Positions::from_angstrom([Point3::origin(), Point3::new(distance, 0.0, 0.0)]).unwrap();
     let (molecule, ids) = graph
         .finish_with_correspondence()
         .expect("connected test molecule");
@@ -46,7 +43,7 @@ fn one_atom_macro() -> (Molecule, Positions, AtomId) {
     let atom = graph
         .add_atom(Atom::new(Element::from_symbol("N").unwrap()))
         .expect("atom identifier capacity");
-    let positions = Positions::new(Quantity::new([Point3::new(2.0, 0.0, 0.0)], ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom([Point3::new(2.0, 0.0, 0.0)]).unwrap();
     (graph.finish().unwrap(), positions, atom)
 }
 
@@ -65,10 +62,7 @@ fn structure_uses_compact_local_ids_and_dense_round_trips() {
             .atom_id(structure.topology().atom_index(qb).unwrap()),
         Some(qb)
     );
-    assert_eq!(
-        structure.position(qb).unwrap(),
-        Quantity::new(Point3::new(0.15, 0.0, 0.0), CANONICAL_LENGTH_UNIT)
-    );
+    assert_eq!(structure.position(qb).unwrap(), Point3::new(0.15, 0.0, 0.0));
     assert_eq!((a, b), (AtomId::new(0), AtomId::new(1)));
     assert!(structure
         .topology()
@@ -83,17 +77,12 @@ fn positions_convert_source_units_before_structure_construction() {
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .expect("atom identifier capacity");
     let source = [Point3::new(0.15, 0.0, 0.0)];
-    let positions = Positions::new(Quantity::new(source, NANOMETER)).unwrap();
+    let positions = Positions::from_nm(source).unwrap();
     let small = graph.finish().unwrap();
 
     let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
     let qualified = InstanceAtomId::new(MoleculeInstanceId::new(0), atom);
-    assert_eq!(
-        structure.position(qualified).unwrap().unit(),
-        CANONICAL_LENGTH_UNIT
-    );
-    assert_eq!(structure.position(qualified).unwrap().value().x, 0.15);
-    assert_eq!(positions.values().unit(), CANONICAL_LENGTH_UNIT);
+    assert_eq!(structure.position(qualified).unwrap().x, 0.15);
     assert_eq!(source[0].x, 0.15);
 }
 
@@ -105,7 +94,7 @@ fn topology_allocation_is_shared_only_by_structure_clones() {
     cloned
         .set_position(
             InstanceAtomId::new(MoleculeInstanceId::new(0), b),
-            Quantity::new(Point3::new(2.0, 0.0, 0.0), ANGSTROM),
+            (Point3::new(2.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     let rebuilt = Structure::from_molecule(small.clone(), &positions).unwrap();
@@ -192,13 +181,13 @@ fn construction_copies_positions_and_preserves_sources() {
     let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
     let atom = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(0));
     structure
-        .set_position(atom, Quantity::new(Point3::new(3.0, 0.0, 0.0), ANGSTROM))
+        .set_position(
+            atom,
+            (Point3::new(3.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     assert_eq!(small, source);
-    assert_eq!(
-        positions.get(0).unwrap(),
-        Quantity::new(Point3::new(0.0, 0.0, 0.0), CANONICAL_LENGTH_UNIT)
-    );
+    assert_eq!(positions.get(0).unwrap(), Point3::new(0.0, 0.0, 0.0));
     assert_eq!(structure.topology().definition_count(), 1);
 }
 
@@ -210,7 +199,7 @@ fn construction_rejects_empty_and_mismatched_positions_transactionally() {
             if *error == TopologyBuildError::NoMoleculeInstances
     ));
     let (small, _positions, _, _, _) = two_atom_small(1.0);
-    let wrong_count = Positions::new(Quantity::new([Point3::origin()], ANGSTROM)).unwrap();
+    let wrong_count = Positions::from_angstrom([Point3::origin()]).unwrap();
     let mut builder = StructureBuilder::new();
     assert!(matches!(
         builder.add_molecule(small.clone(), &wrong_count),

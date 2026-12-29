@@ -102,12 +102,12 @@ impl MoleculeImager {
     ///
     /// let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
     /// let topology = Arc::new(Topology::from_molecule(molecule)?);
-    /// let lengths = Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER);
+    /// let lengths = Vector3::new(1.0, 1.0, 1.0);
     /// let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
     /// // Between two frames, a helium atom crosses the x boundary of a 1 nm cell.
     /// let frames = [0.95, 0.05].map(|x| {
     ///     let points = vec![Point3::new(x, 0.5, 0.5)];
-    ///     let positions = Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap();
+    ///     let positions = Positions::from_nm(points).unwrap();
     ///     Geometry::new(positions).with_cell(cell)
     /// });
     /// let trajectory = StructureSet::from_geometries(Arc::clone(&topology), frames)?;
@@ -116,7 +116,7 @@ impl MoleculeImager {
     /// let mut frame = FrameBuffer::new(topology);
     /// frame.copy_from(FrameView::from_geometry(trajectory.get(1).unwrap())?)?;
     /// imager.image_onto(1, &mut frame, &trajectory.get(0).unwrap())?;
-    /// let x = frame.positions().get(0).unwrap().value_in(NANOMETER)?.x;
+    /// let x = frame.positions().get(0).unwrap().x;
     /// assert!((x - 1.05).abs() < 1.0e-12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -157,9 +157,9 @@ impl MoleculeImager {
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
         let source = source.positions().values();
         let reference = reference.positions().values();
-        let mut points = source.value().to_vec();
+        let mut points = source.to_vec();
         self.plan
-            .image_onto(&mut points, reference.value(), &lattice, frame_index)?;
+            .image_onto(&mut points, reference, &lattice, frame_index)?;
         positions(points, frame_index)
     }
 
@@ -192,7 +192,7 @@ impl MoleculeImager {
             )));
         }
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
-        let mut points = source.positions().values().value().to_vec();
+        let mut points = source.positions().values().to_vec();
         self.plan
             .make_whole(&mut points, &lattice)
             .map_err(|error| whole_error(error, frame_index))?;
@@ -383,16 +383,9 @@ impl TrajectoryUnwrapper {
         }
         let mut fractional = Vec::with_capacity(self.topology.atom_count());
         let mut points = Vec::with_capacity(self.topology.atom_count());
-        for (atom, point) in source
-            .positions()
-            .values()
-            .value()
-            .iter()
-            .copied()
-            .enumerate()
-        {
+        for (atom, point) in source.positions().values().iter().copied().enumerate() {
             let mut current = lattice
-                .fractional_point_canonical(point)
+                .fractional_point(point)
                 .map_err(|error| cell_error(error, frame_index))?;
             let mut images = [0.0; 3];
             if let Some(previous) = &self.previous {
@@ -413,7 +406,7 @@ impl TrajectoryUnwrapper {
                 }
             }
             // Preserve the first frame without an inverse/forward round trip.
-            points.push(point - lattice.cartesian_canonical(images));
+            points.push(point - lattice.cartesian(images));
             fractional.push(current);
         }
         Ok(UnwrapStep {

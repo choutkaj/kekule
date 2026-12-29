@@ -7,7 +7,7 @@ use kekule::formats::{
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbParseOptions};
 use kekule::provenance::EntityKind;
-use kekule::units::Area;
+use kekule::units::{Area, Length};
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns of the PDB format.
 #[derive(Clone, Copy)]
@@ -395,9 +395,7 @@ fn cryst1_is_the_structure_cell_only_for_a_whole_unit_cell() {
             assert_eq!(cell.periodic_axes(), [true; 3]);
             let [a, b, c] = cell
                 .vectors()
-                .into_unit(kekule::units::ANGSTROM)
-                .unwrap()
-                .into_value();
+                .map(|vector| vector.scaled(Length::from_nm(1.0).as_angstrom()));
             [a.x, b.y, c.z]
         });
         match (cell, expected) {
@@ -858,8 +856,7 @@ fn coordinate_models_become_geometries() {
                 .positions()
                 .get(index)
                 .unwrap()
-                .value_in(kekule::units::ANGSTROM)
-                .unwrap();
+                .scaled(Length::from_nm(1.0).as_angstrom());
             let actual = [point.x, point.y, point.z];
             for (actual, expected) in actual.into_iter().zip([x + offset, y, z]) {
                 assert!((actual - expected).abs() <= 1e-9, "{actual} != {expected}");
@@ -1095,8 +1092,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
                     .positions()
                     .get(index)
                     .unwrap()
-                    .value_in(kekule::units::ANGSTROM)
-                    .unwrap()
+                    .scaled(Length::from_nm(1.0).as_angstrom())
                     .x
             })
             .collect::<Vec<_>>();
@@ -2011,7 +2007,6 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::structure::{StructureSet, StructureSetError};
     use kekule::topology::{TopologyAtomIndex, TopologyBondIndex};
-    use kekule::units::{Quantity, ANGSTROM};
 
     // Two readings of one file: equal topologies, each published on its own.
     let first = read_structure(CRAMBIN);
@@ -2026,10 +2021,13 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     let note = PropertyKey::new("note").unwrap();
     second
         .geometry_mut()
-        .set_position_at(atom, Quantity::new(Point3::new(1.0, 2.0, 3.0), ANGSTROM))
+        .set_position_at(
+            atom,
+            (Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(40.0, 20.0, 25.0), ANGSTROM),
+        (Vector3::new(40.0, 20.0, 25.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap();

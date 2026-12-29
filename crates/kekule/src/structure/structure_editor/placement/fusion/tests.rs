@@ -84,15 +84,12 @@ fn a_flat_ring_has_no_mirror_image_and_a_chair_has_one() {
 fn trans_butene() -> StructureEditor {
     crate::structure::Structure::new(
         crate::smiles::to_topology("C/C=C/C").unwrap(),
-        crate::structure::Positions::new(crate::units::Quantity::new(
-            vec![
-                Point3::new(-0.075, 0.13, 0.0),
-                Point3::origin(),
-                Point3::new(0.134, 0.0, 0.0),
-                Point3::new(0.209, -0.13, 0.0),
-            ],
-            crate::units::NANOMETER,
-        ))
+        crate::structure::Positions::from_nm(vec![
+            Point3::new(-0.075, 0.13, 0.0),
+            Point3::origin(),
+            Point3::new(0.134, 0.0, 0.0),
+            Point3::new(0.209, -0.13, 0.0),
+        ])
         .unwrap(),
     )
     .unwrap()

@@ -14,7 +14,6 @@ use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
-use kekule::units::{Quantity, NANOMETER};
 use kekule_mm::uff::UffParameters;
 
 const KCAL: f64 = 4.184;
@@ -54,11 +53,7 @@ fn parameterize_molecule(
             None => Point3::new(0.0, 0.0, 0.0),
         })
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     kekule_mm::uff::parameterize(structure.as_structure_view()).unwrap()
 }
 

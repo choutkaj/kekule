@@ -12,6 +12,7 @@ use crate::test_fixtures::{
     read_molfile_with_report, read_smiles, test_positions, FailureStage,
     MolfileInterpretationTestExt, SdfRecordTestExt,
 };
+use crate::units::Length;
 use crate::{molfile, sdf, smiles as smiles_api, stereo as stereo_api};
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -68,14 +69,12 @@ fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
     let expected = structure
         .position(structure.topology().atom_ids()[0])
         .unwrap()
-        .value_in(crate::units::ANGSTROM)
-        .unwrap();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     let check = |actual: &crate::structure::Structure| {
         let point = actual
             .position(actual.topology().atom_ids()[0])
             .unwrap()
-            .value_in(crate::units::ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         for (actual, expected) in [
             (point.x, expected.x),
             (point.y, expected.y),
@@ -839,8 +838,7 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
                     positions
                         .get(index)
                         .unwrap()
-                        .value_in(crate::units::ANGSTROM)
-                        .unwrap()
+                        .scaled(Length::from_nm(1.0).as_angstrom())
                 })
                 .collect::<Vec<_>>()
         };
@@ -1013,7 +1011,7 @@ $$$$
         .expect("V3000 SDF interprets");
     assert_eq!(interpretation.molecules().count(), 1);
     assert_eq!(interpretation.report().molfile_components().len(), 1);
-    let point = interpretation.structure().positions().values().value()[0];
+    let point = interpretation.structure().positions().values()[0];
     assert!((point.x - 0.125).abs() < 1.0e-15);
     assert!((point.y + 0.25).abs() < 1.0e-15);
     assert!((point.z - 0.375).abs() < 1.0e-15);

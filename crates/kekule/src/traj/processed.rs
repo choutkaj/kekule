@@ -400,14 +400,14 @@ impl std::error::Error for ProcessingStepError {
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 1.0] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(x + 0.1, 0.0, 0.0), Point3::new(x, 0.1, 0.0)];
-///     let positions = Positions::new(Quantity::new(points, NANOMETER))?;
+///     let positions = Positions::from_nm(points)?;
 ///     set.push(Geometry::new(positions), None)?;
 /// }
 /// let all = AtomSelection::all(topology);
 /// let steps = ProcessingSteps::default().with_fit(all, FitReference::Geometry(0));
 /// let fitted = Processed::new(&set, steps)?;
 /// let geometry = fitted.read(1)?;
-/// let x = geometry.positions().values().value()[0].x;
+/// let x = geometry.positions().values()[0].x;
 /// assert!(x.abs() < 1.0e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -596,10 +596,10 @@ impl<R: StructureSetRead> Processed<R> {
         }
         if let Some(center) = &self.steps.center {
             let target = match geometry.cell() {
-                Some(cell) => cell.center_canonical() - Point3::origin(),
+                Some(cell) => cell.center() - Point3::origin(),
                 None => self.rest(center)?,
             };
-            let shift = target - centroid(geometry.positions().values().value(), center);
+            let shift = target - centroid(geometry.positions().values(), center);
             geometry
                 .translate_in_place(shift)
                 .map_err(geometry_error(index))?;
@@ -613,7 +613,7 @@ impl<R: StructureSetRead> Processed<R> {
             return Ok(*rest);
         }
         let first = self.read_inner(0)?;
-        let rest = centroid(first.positions().values().value(), center);
+        let rest = centroid(first.positions().values(), center);
         Ok(*self.rest.get_or_init(|| rest))
     }
 
@@ -651,7 +651,6 @@ impl<R: StructureSetRead> Processed<R> {
         let mut sum: Vec<Vector3> = center
             .positions()
             .values()
-            .value()
             .iter()
             .map(|point| *point - Point3::origin())
             .collect();
@@ -662,16 +661,10 @@ impl<R: StructureSetRead> Processed<R> {
                 continue;
             }
             let geometry = self.stepped(other)?;
-            let points = geometry.positions().values().into_value();
+            let points = geometry.positions().values();
             match geometry.cell() {
                 Some(cell) => imager
-                    .add_imaged_onto(
-                        other,
-                        *cell,
-                        points,
-                        center.positions().values().value(),
-                        &mut sum,
-                    )
+                    .add_imaged_onto(other, *cell, points, center.positions().values(), &mut sum)
                     .map_err(periodic(other))?,
                 None => add(&mut sum, points),
             }

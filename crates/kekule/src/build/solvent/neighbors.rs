@@ -23,10 +23,7 @@ impl<'a> Neighbors<'a> {
         mut predicate: impl FnMut(usize, f64) -> bool,
     ) -> Result<bool, PeriodicCellError> {
         self.grid.try_any_near(&point, |other, index| {
-            let distance = self
-                .geometry
-                .minimum_image_canonical(point - *other)?
-                .norm();
+            let distance = self.geometry.minimum_image(point - *other)?.norm();
             if !distance.is_finite() {
                 return Err(PeriodicCellError::NumericalFailure);
             }

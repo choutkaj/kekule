@@ -322,7 +322,6 @@ impl<'a, R: ?Sized> From<GeometryView<'a, R>> for XyzSource<'a> {
 pub(crate) fn finite_in_unit(positions: &Positions, factor: f64) -> bool {
     positions
         .values()
-        .value()
         .iter()
         .all(|point| Point3::new(point.x * factor, point.y * factor, point.z * factor).is_finite())
 }
@@ -339,7 +338,7 @@ pub(crate) fn write_frame(
 ) -> std::io::Result<()> {
     writeln!(writer, "{}", topology.atom_count())?;
     writeln!(writer, "{}", options.comment)?;
-    for (point, &atom_id) in positions.values().value().iter().zip(topology.atom_ids()) {
+    for (point, &atom_id) in positions.values().iter().zip(topology.atom_ids()) {
         let atom = topology
             .atom(atom_id)
             .expect("dense topology atom IDs name topology atoms");
@@ -468,7 +467,7 @@ pub(crate) fn write_xyz_to<'a>(
         WriteOmission::BFactors {
             structures: count(|view| {
                 view.b_factors()
-                    .is_some_and(|values| values.value().iter().any(Option::is_some))
+                    .is_some_and(|values| values.iter().any(Option::is_some))
             }),
         },
     ]);

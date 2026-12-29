@@ -28,14 +28,14 @@
 //!
 //! use kekule::math::Point3;
 //! use kekule::structure::{Positions, Geometry, StructureSet};
-//! use kekule::units::{Quantity, ANGSTROM};
+//! use kekule::units::Length;
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::{read_structure_set, write_structure_set};
 //!
 //! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
 //! let points = vec![Point3::new(1.5, 0.0, 0.0)];
-//! let geometry = Geometry::new(Positions::from_vec(Quantity::new(points, ANGSTROM))?);
+//! let geometry = Geometry::new(Positions::from_angstrom(points)?);
 //! let frames = StructureSet::from_geometries(Arc::clone(&topology), [geometry])?;
 //!
 //! let path = std::env::temp_dir().join(format!("kekule-traj-io-{}.xyz", std::process::id()));
@@ -47,7 +47,7 @@
 //! let loaded = loaded?;
 //!
 //! assert_eq!(loaded.len(), 1);
-//! let position = loaded.get(0).unwrap().positions().get(0).unwrap().value_in(ANGSTROM)?;
+//! let position = loaded.get(0).unwrap().positions().get(0).unwrap().scaled(Length::from_nm(1.0).as_angstrom());
 //! assert_eq!(position, Point3::new(1.5, 0.0, 0.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

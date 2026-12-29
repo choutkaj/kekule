@@ -17,7 +17,7 @@ use crate::molecule::{
 };
 use crate::structure::{Positions, StructureEditor, StructureError};
 use crate::topology::edit::{EditAtomId, EditBondId};
-use crate::units::{Angle, Length, ANGSTROM};
+use crate::units::{Angle, Length, ANGSTROM_PER_NM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
 ///
@@ -906,7 +906,7 @@ fn graph_sites<L: SlotLiveness>(
     for (dense, (id, atom)) in graph.atoms().enumerate() {
         let point = positions
             .get(dense)
-            .and_then(|position| position.value_in(ANGSTROM).ok())
+            .map(|position| position.scaled(ANGSTROM_PER_NM))
             .expect("one position in a length unit per atom");
         let position = [point.x, point.y, point.z];
         index.insert(id, dense);
@@ -1060,7 +1060,7 @@ pub fn assign_structure_bond_orders(
     let mut sites = Vec::with_capacity(atoms.len());
     let site = |id: EditAtomId, in_scope: bool| {
         let atom = topology.atom(id)?;
-        let point = editor.position(id)?.value_in(ANGSTROM).ok()?;
+        let point = editor.position(id)?.scaled(ANGSTROM_PER_NM);
         Some(SiteAtom {
             element: atom.element(),
             position: [point.x, point.y, point.z],

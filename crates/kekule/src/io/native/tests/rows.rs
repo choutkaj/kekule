@@ -15,7 +15,7 @@ use crate::structure::{Positions, Structure};
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, ResidueId, Topology, TopologyBuilder,
 };
-use crate::units::{Quantity, DIMENSIONLESS, NANOMETER};
+use crate::units::DIMENSIONLESS;
 
 /// `count` waters in two chains whose residues and sites repeat labels, with
 /// absent, empty and non-ASCII strings side by side.
@@ -143,7 +143,7 @@ fn waters_structure() -> Structure {
     let points = (0..atoms)
         .map(|index| Point3::new(index as f64 * 0.1, 0.0, 0.0))
         .collect::<Vec<_>>();
-    let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+    let positions = Positions::from_nm(points).unwrap();
     let mut structure = Structure::new(topology, positions).unwrap();
     structure
         .geometry_mut()

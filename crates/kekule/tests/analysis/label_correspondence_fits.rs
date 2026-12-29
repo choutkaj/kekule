@@ -7,7 +7,6 @@ use kekule::math::Point3;
 use kekule::pdb;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::AtomSelection;
-use kekule::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 /// One PDB coordinate record.
 fn atom(serial: usize, name: &str, residue: &str, chain: char, number: i32, code: char) -> String {
@@ -70,7 +69,7 @@ fn a_label_correspondence_feeds_the_fits() {
         ("N", "GLY", 'A', 1, ' '),
     ];
     let reference = read_pdb(&records);
-    let source = moving.positions().values().into_value();
+    let source = moving.positions().values();
     let turned: Vec<_> = source
         .iter()
         .rev()
@@ -78,7 +77,7 @@ fn a_label_correspondence_feeds_the_fits() {
         .collect();
     let reference = Structure::new(
         reference.shared_topology(),
-        Positions::new(Quantity::new(turned, CANONICAL_LENGTH_UNIT)).unwrap(),
+        Positions::from_nm(turned).unwrap(),
     )
     .unwrap();
     let paired =

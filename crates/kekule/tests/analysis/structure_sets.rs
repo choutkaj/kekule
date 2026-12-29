@@ -25,7 +25,7 @@ use kekule::structure::{
     StructureView, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
-use kekule::units::{Length, Quantity, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND};
+use kekule::units::{Length, DEGREE};
 
 const ATOMS: usize = 6;
 
@@ -66,11 +66,7 @@ fn motion(angle: f64) -> RigidTransform {
         Vector3::new(minus, diagonal, plus),
         Vector3::new(plus, minus, diagonal),
     );
-    RigidTransform::new(
-        rotation,
-        Quantity::new(Vector3::new(angle, -2.0 * angle, 0.5), NANOMETER),
-    )
-    .unwrap()
+    RigidTransform::new(rotation, Vector3::new(angle, -2.0 * angle, 0.5)).unwrap()
 }
 
 /// Structure `index`: one of two zig-zag shapes by parity, jittered by a
@@ -94,7 +90,7 @@ fn points(index: usize) -> Vec<Point3> {
 }
 
 fn positions(points: Vec<Point3>) -> Positions {
-    Positions::new(Quantity::new(points, NANOMETER)).unwrap()
+    Positions::from_nm(points).unwrap()
 }
 
 /// The velocity of `atom` in frame `index` of [`trajectory`].
@@ -167,15 +163,13 @@ fn trajectory() -> StructureSet {
             .map(|atom| velocity(index, atom))
             .collect::<Vec<_>>();
         geometry
-            .set_velocities(Some(
-                Velocities::new(Quantity::new(velocities, CANONICAL_VELOCITY_UNIT)).unwrap(),
-            ))
+            .set_velocities(Some(Velocities::new(velocities).unwrap()))
             .unwrap();
         geometry
     });
     let mut set = StructureSet::from_geometries(topology(), geometries).unwrap();
     let times = (0..8).map(|index| 2.0 * index as f64).collect::<Vec<_>>();
-    let axis = TimeAxis::new(Some(Quantity::new(times, PICOSECOND)), None).unwrap();
+    let axis = TimeAxis::new(Some(times), None).unwrap();
     set.set_order(Some(Order::Time(axis))).unwrap();
     set
 }
@@ -196,16 +190,14 @@ fn series() -> StructureSet {
 fn nanometers(set: &StructureSet, index: usize) -> Vec<Point3> {
     let geometry = set.get(index).unwrap();
     let positions = geometry.positions().values();
-    assert_eq!(positions.unit(), NANOMETER);
-    positions.value().to_vec()
+    positions.to_vec()
 }
 
 /// The velocities of geometry `index` of `set`, in the canonical unit.
 fn velocities(set: &StructureSet, index: usize) -> Vec<Vector3> {
     let geometry = set.get(index).unwrap();
     let velocities = geometry.velocities().unwrap().values();
-    assert_eq!(velocities.unit(), CANONICAL_VELOCITY_UNIT);
-    velocities.value().to_vec()
+    velocities.to_vec()
 }
 
 fn assert_close(actual: f64, expected: f64, tolerance: f64) {
@@ -251,8 +243,7 @@ fn fixtures_hold_their_geometries_order_and_weights() {
         panic!("{:?}", trajectory.order());
     };
     let times = axis.times().unwrap();
-    assert_eq!(times.unit(), PICOSECOND);
-    assert_eq!(*times.value(), [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
+    assert_eq!(times, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
     for index in 0..8 {
         let expected = (0..ATOMS)
             .map(|atom| velocity(index, atom))
@@ -297,8 +288,7 @@ fn bits(values: &[f64]) -> Vec<u64> {
 /// The values of an RMSF result, apart from the selection it was asked for.
 fn rmsf_values(result: &RmsfResult) -> impl Debug + PartialEq {
     (
-        bits(result.values().value()),
-        result.values().unit(),
+        bits(result.values()),
         result.observation_count(),
         result.total_weight().to_bits(),
     )
@@ -406,9 +396,8 @@ impl Statistics {
         {
             assert_eq!(result.observation_count(), observed.len());
             assert_close(result.total_weight(), total, 1.0e-12 * total);
-            assert_eq!(result.values().unit(), NANOMETER);
-            assert_eq!(result.values().value().len(), atoms.len());
-            for (value, atom_index) in result.values().value().iter().zip(atoms) {
+            assert_eq!(result.values().len(), atoms.len());
+            for (value, atom_index) in result.values().iter().zip(atoms) {
                 // The weighted mean position, then the weighted mean squared
                 // deviation from it.
                 let mean =
@@ -522,7 +511,7 @@ fn direct_rmsd(moving: &[Point3], reference: &[Point3], atoms: &[usize]) -> f64 
 fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &Structure) {
     let topology = fixture.shared_topology();
     let case = AlignmentCase::new(&topology);
-    let reference_points = reference.positions().values().value().to_vec();
+    let reference_points = reference.positions().values().to_vec();
     let mut set = fixture.clone();
     let (rmsd, aligned, report) = match index {
         Some(index) => (
@@ -549,10 +538,8 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         ),
     };
     let view = reference.as_structure_view();
-    assert_eq!(rmsd.unit(), NANOMETER);
-    assert_eq!(aligned.unit(), NANOMETER);
-    assert_eq!(rmsd.value().len(), fixture.len());
-    assert_eq!(aligned.value().len(), fixture.len());
+    assert_eq!(rmsd.len(), fixture.len());
+    assert_eq!(aligned.len(), fixture.len());
     assert_eq!(report.len(), fixture.len());
     assert_eq!(report.reference_index(), index);
     for geometry in 0..fixture.len() {
@@ -561,16 +548,16 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         let moving: StructureView<'_> = moving.as_structure_view();
         // The RMSD is measured as stored, without fitting.
         let direct = direct_rmsd(&before, &reference_points, &[0, 1, 2, 3]);
-        assert_close(rmsd.value()[geometry], direct, 1.0e-12);
+        assert_close(rmsd[geometry], direct, 1.0e-12);
         assert_eq!(
-            rmsd.value()[geometry],
+            rmsd[geometry],
             alignment::rmsd(Pair::new(&moving, &view), &case.fit, case.options())
                 .unwrap()
                 .as_nm()
         );
         // The aligned RMSD is the free kernel's, geometry by geometry.
         assert_eq!(
-            aligned.value()[geometry],
+            aligned[geometry],
             alignment::aligned_rmsd(
                 Pair::new(&moving, &view),
                 &case.fit,
@@ -603,7 +590,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         );
         assert_close(
             direct_rmsd(&after, &reference_points, &[2, 3, 4, 5]),
-            aligned.value()[geometry],
+            aligned[geometry],
             1.0e-12,
         );
         // Velocities rotate with the frames.
@@ -618,8 +605,8 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         }
     }
     if let Some(index) = index {
-        assert_eq!(rmsd.value()[index], 0.0);
-        assert_close(aligned.value()[index], 0.0, 1.0e-12);
+        assert_eq!(rmsd[index], 0.0);
+        assert_close(aligned[index], 0.0, 1.0e-12);
         assert_close(
             report.alignment(index).unwrap().rmsd().as_nm(),
             0.0,
@@ -679,14 +666,14 @@ fn structure_set_alignment_covers_every_geometry_and_keeps_the_order() {
     assert_eq!(report.len(), 8);
     assert_eq!(set.order().cloned(), order);
     let rmsd = rmsd(Geometries::new(&set, 0), &atoms, Default::default()).unwrap();
-    assert_eq!(rmsd.value().len(), 8);
+    assert_eq!(rmsd.len(), 8);
 
     // A geometry no fit succeeds to fails the fit and changes nothing.
     let mut broken = set.clone();
     broken
         .get_mut(6)
         .unwrap()
-        .set_positions(Quantity::new(collinear(), NANOMETER))
+        .set_positions(&collinear())
         .unwrap();
     let before = geometries(&broken);
     assert_eq!(
@@ -794,7 +781,7 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
     moved
         .get_mut(0)
         .unwrap()
-        .set_positions(Quantity::new(collinear(), NANOMETER))
+        .set_positions(&collinear())
         .unwrap();
     moved
         .get_mut(4)
@@ -1307,7 +1294,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
             broken
                 .get_mut(*geometry)
                 .unwrap()
-                .set_positions(Quantity::new(collinear(), NANOMETER))
+                .set_positions(&collinear())
                 .unwrap();
         }
         broken

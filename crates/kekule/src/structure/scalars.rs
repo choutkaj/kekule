@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::structure::DenseArrayError;
 use crate::topology::TopologyAtomIndex;
-use crate::units::{Area, Quantity, SQUARE_NANOMETER};
+use crate::units::Area;
 
 use super::geometry_validation::atom_row;
 use super::StructureError;
@@ -152,30 +152,12 @@ pub(crate) fn canonical_b_factor(value: Option<Area>) -> Option<f64> {
     value.map(Area::as_nm2)
 }
 
-/// Converts a B-factor column to the stored square nanometres.
-pub(crate) fn canonical_b_factors(
-    values: Option<Quantity<Vec<Option<f64>>>>,
-) -> Result<Option<Vec<Option<f64>>>, StructureError> {
-    values
-        .map(|values| {
-            let factor = values.unit().conversion_factor_to(SQUARE_NANOMETER)?;
-            Ok(values
-                .into_value()
-                .into_iter()
-                .map(|value| value.map(|value| value * factor))
-                .collect())
-        })
-        .transpose()
-}
-
 /// Reads one stored B-factor.
 pub(crate) fn b_factor_quantity(value: Option<f64>) -> Option<Area> {
     value.map(Area::from_nm2)
 }
 
-/// Reads a stored B-factor column with its unit.
-pub(crate) fn b_factor_quantities(values: &AtomScalars) -> Option<Quantity<&[Option<f64>]>> {
-    values
-        .values()
-        .map(|values| Quantity::new(values, SQUARE_NANOMETER))
+/// Reads a stored B-factor column, in nm².
+pub(crate) fn b_factor_quantities(values: &AtomScalars) -> Option<&[Option<f64>]> {
+    values.values()
 }

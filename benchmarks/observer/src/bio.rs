@@ -9,7 +9,7 @@ use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
 use kekule::topology::{AtomSelection, InstanceAtomId, ResidueClass, ResidueId};
-use kekule::units::ANGSTROM;
+use kekule::units::Length;
 use serde_json::{json, Value};
 
 use crate::{Facts, Failure};
@@ -122,10 +122,7 @@ fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
             let view = structure
                 .atom(atom.atom())
                 .ok_or_else(|| Failure::new("interpret", "reported atom missing from structure"))?;
-            let point = view
-                .position()
-                .value_in(ANGSTROM)
-                .map_err(|e| Failure::new("units", e))?;
+            let point = view.position().scaled(Length::from_nm(1.0).as_angstrom());
             let b_factor = view.b_factor().map(|b| b.as_angstrom2());
             facts.push(json!([
                 "site",
@@ -333,8 +330,9 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
         Default::default(),
     )
     .map_err(|e| Failure::new("superposition", e))?
-    .value_in(ANGSTROM)
-    .map_err(|e| Failure::new("units", e))?;
+    .into_iter()
+    .map(|value| Length::from_nm(value).as_angstrom())
+    .collect::<Vec<_>>();
     let mut facts = vec![json!(["alpha", "count", count])];
     for (provenance, value) in interpretation.provenance().iter().zip(rmsd) {
         // compare.py matches facts by their full keys and keys the RMSD

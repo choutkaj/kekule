@@ -6,7 +6,7 @@ use crate::algorithms::AtomPositionSource;
 use crate::math::Point3;
 use crate::molecule::{AtomId, Molecule};
 use crate::structure::{DenseArrayError, Positions};
-use crate::units::{Quantity, Unit, UnitError, ANGSTROM};
+use crate::units::{Quantity, Unit, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT};
 
 /// Sparse atom-local coordinates used only while a format graph is staged.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,7 +72,8 @@ impl StagedCoordinates {
                     .ok_or(StagedCoordinateError::MissingPosition { atom })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Positions::from_vec(Quantity::new(values, self.unit))?)
+        let factor = self.unit.conversion_factor_to(CANONICAL_LENGTH_UNIT)?;
+        Ok(Positions::from_scaled(values, factor)?)
     }
 }
 

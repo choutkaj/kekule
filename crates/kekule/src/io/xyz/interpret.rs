@@ -19,7 +19,7 @@ use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 use crate::structure::{Geometry, Positions, Structure, StructureBuilder, StructureSet};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::{Length, Quantity, Unit, ANGSTROM};
+use crate::units::{Length, Quantity, Unit, ANGSTROM, CANONICAL_LENGTH_UNIT};
 
 use super::atom_line::element_of_token;
 use super::frame::XyzFault;
@@ -800,8 +800,11 @@ fn push_geometry(
     unit: Unit,
     frame: usize,
 ) -> Result<(), FormatError> {
-    let positions = Positions::from_vec(Quantity::new(points, unit))
-        .map_err(|error| geometry_error(error, frame))?;
+    let factor = unit
+        .conversion_factor_to(CANONICAL_LENGTH_UNIT)
+        .expect("the length unit was checked");
+    let positions =
+        Positions::from_scaled(points, factor).map_err(|error| geometry_error(error, frame))?;
     set.push(Geometry::new(positions), None)
         .map(|_| ())
         .map_err(|error| geometry_error(error, frame))
@@ -1036,11 +1039,12 @@ impl Frame {
                 editor.add_bond(a, b, bond.order).map_err(structure_error)?;
             }
             let molecule = editor.finish().map_err(structure_error)?;
-            let positions = Positions::from_vec(Quantity::new(
-                rows.iter().map(|&row| self.points[row]).collect(),
-                unit,
-            ))
-            .map_err(structure_error)?;
+            let factor = unit
+                .conversion_factor_to(CANONICAL_LENGTH_UNIT)
+                .expect("the length unit was checked");
+            let positions =
+                Positions::from_scaled(rows.iter().map(|&row| self.points[row]).collect(), factor)
+                    .map_err(structure_error)?;
             let atom_ids: Vec<AtomId> = rows.iter().map(|row| local[row]).collect();
             // Atoms carry no names, so chemistry alone decides reuse.
             let labels = vec![(); molecule.atom_count()];

@@ -22,11 +22,12 @@ use kekule::traj::{
     FrameBuffer, FrameData, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
     TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, Time, ANGSTROM, CANONICAL_VELOCITY_UNIT, NANOMETER, PICOSECOND};
+use kekule::units::{Length, Time, ANGSTROM, NANOMETER, PICOSECOND};
 use kekule::xyz::{XyzParseOptions, XyzWriteOptions};
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use kekule::structure::Positions;
 use support::{
     codec_error, codec_kind, seen, topology as build_topology, x_coordinates as point_xs,
     GuardedCursor,
@@ -96,19 +97,15 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
     .unwrap();
     support::assert_rejects_unrelated_buffer(&mut reader);
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    let pointer = buffer.positions().values().value().as_ptr();
+    let pointer = buffer.positions().values().as_ptr();
     buffer.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap(),
     ));
     buffer
-        .set_velocities(Some(Quantity::new(
-            [Vector3::new(1.0, 0.0, 0.0), Vector3::new(2.0, 0.0, 0.0)],
-            CANONICAL_VELOCITY_UNIT,
-        )))
+        .set_velocities(Some(&[
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(2.0, 0.0, 0.0),
+        ]))
         .unwrap();
     buffer.set_time(Some(Time::from_ps(1.0))).unwrap();
     buffer.set_step(Some(7));
@@ -124,7 +121,7 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
 
     assert!(reader.read_next(&mut buffer).unwrap());
     assert_xs_close(&buffer, &[0.0, 0.3]);
-    assert_eq!(buffer.positions().values().value().as_ptr(), pointer);
+    assert_eq!(buffer.positions().values().as_ptr(), pointer);
     assert!(buffer.cell().is_none());
     assert!(buffer.frame_view().velocities().is_none());
     assert!(buffer.frame_view().time().is_none());
@@ -183,10 +180,11 @@ fn xyz_units_elements_limits_and_late_failures_are_explicit() {
         .unwrap();
         let mut destination = FrameBuffer::new(Arc::clone(&topology));
         destination
-            .replace_from_data(FrameData::new(Quantity::new(
-                &[Point3::new(9.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)],
-                ANGSTROM,
-            )))
+            .replace_from_data(FrameData::new(
+                &Positions::from_angstrom([Point3::new(9.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)])
+                    .unwrap()
+                    .into_values(),
+            ))
             .unwrap();
         let before = point_xs(&destination);
         let error = reader.read_next(&mut destination).unwrap_err();
@@ -268,7 +266,7 @@ H 4.0 5.0 6.0
     assert_eq!(
         expected
             .iter()
-            .map(|frame| frame.positions().values().value()[0].x)
+            .map(|frame| frame.positions().values()[0].x)
             .collect::<Vec<_>>(),
         [0.0, 1.0, 2.0]
     );
@@ -289,7 +287,9 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     let points = [Point3::new(1.25, 2.5, 3.75), Point3::new(4.0, 5.0, 6.0)];
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
     buffer
-        .replace_from_data(FrameData::new(Quantity::new(&points, ANGSTROM)))
+        .replace_from_data(FrameData::new(
+            &Positions::from_angstrom(points).unwrap().into_values(),
+        ))
         .unwrap();
 
     let mut writer = XyzWriter::new(
@@ -319,10 +319,7 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     .unwrap();
     let mut decoded = FrameBuffer::new(Arc::clone(&topology));
     assert!(reader.read_next(&mut decoded).unwrap());
-    assert_eq!(
-        decoded.positions().values().value(),
-        buffer.positions().values().value()
-    );
+    assert_eq!(decoded.positions().values(), buffer.positions().values());
     assert!(reader.read_next(&mut decoded).unwrap());
     assert!(!reader.read_next(&mut decoded).unwrap());
 
@@ -424,7 +421,9 @@ fn path_detection_metadata_indexing_and_atomic_finish_are_bounded() {
     let points = [Point3::new(1.0, 2.0, 3.0), Point3::new(4.0, 5.0, 6.0)];
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
     buffer
-        .replace_from_data(FrameData::new(Quantity::new(&points, ANGSTROM)))
+        .replace_from_data(FrameData::new(
+            &Positions::from_angstrom(points).unwrap().into_values(),
+        ))
         .unwrap();
     let mut writer = create_trajectory_writer(
         &output,
@@ -851,8 +850,7 @@ fn interpreted_xyz_topology_streams_every_frame_of_its_file() {
                 .positions()
                 .get(0)
                 .unwrap()
-                .value_in(ANGSTROM)
-                .unwrap()
+                .scaled(Length::from_nm(1.0).as_angstrom())
                 .z,
         );
     }
@@ -865,7 +863,9 @@ fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
     buffer
-        .replace_from_data(FrameData::new(Quantity::new(&points, ANGSTROM)))
+        .replace_from_data(FrameData::new(
+            &Positions::from_angstrom(points).unwrap().into_values(),
+        ))
         .unwrap();
     let mut writer = XyzWriter::new(
         Vec::new(),

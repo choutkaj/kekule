@@ -87,7 +87,7 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let atoms = topology.atom_count();
 /// let mut set = StructureSet::new(topology);
-/// let times = Quantity::new(Vec::new(), PICOSECOND);
+/// let times = Vec::new();
 /// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
 /// for picoseconds in [0.0, 2.0, 4.0] {
 ///     let place = OrderPlace::Time { time: Some(Time::from_ps(picoseconds)), step: None };
@@ -200,7 +200,7 @@ impl StructureSet {
             return Err(SetRequirement::TimeOrder.into());
         };
         let times = axis.times().ok_or(SetRequirement::Times)?;
-        match times.value().windows(2).position(|pair| pair[1] < pair[0]) {
+        match times.windows(2).position(|pair| pair[1] < pair[0]) {
             Some(previous) => Err(StructureSetError::NonMonotonicTime {
                 geometry: previous + 1,
             }),
@@ -327,7 +327,7 @@ impl StructureSet {
     /// let topology = kekule::smiles::to_topology("O")?;
     /// let mut frames = StructureSet::new(topology.clone());
     /// frames.set_order(Some(Order::Time(TimeAxis::new(
-    ///     Some(Quantity::new(Vec::new(), PICOSECOND)),
+    ///     Some(Vec::new()),
     ///     None,
     /// )?)))?;
     /// for index in 0..10 {

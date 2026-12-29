@@ -18,7 +18,7 @@ use kekule::traj::io::xyz::{IndexedXyzReader, XyzReader, XyzWriter};
 use kekule::traj::io::{TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions};
 use kekule::traj::TrajectoryFormat;
 use kekule::traj::{FrameBuffer, SeekableTrajectoryReader, TrajectoryReader, TrajectoryWriter};
-use kekule::units::{Quantity, Time, NANOMETER};
+use kekule::units::Time;
 
 #[derive(Clone, Copy)]
 struct Profile {
@@ -320,23 +320,18 @@ fn positions(topology: &Topology) -> Vec<Point3> {
 
 fn base_frame(topology: &Arc<Topology>) -> Result<FrameBuffer, Box<dyn Error>> {
     let mut frame = FrameBuffer::new(Arc::clone(topology));
-    frame
-        .geometry_mut()
-        .set_positions(Quantity::new(positions(topology), NANOMETER))?;
+    frame.geometry_mut().set_positions(&positions(topology))?;
     Ok(frame)
 }
 
 fn dynamic_frame(topology: &Arc<Topology>) -> Result<FrameBuffer, Box<dyn Error>> {
     let mut frame = base_frame(topology)?;
     frame.geometry_mut().set_cell(Some(PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(5.0, 0.0, 0.0),
-                Vector3::new(0.2, 5.1, 0.0),
-                Vector3::new(0.1, 0.3, 5.2),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(5.0, 0.0, 0.0),
+            Vector3::new(0.2, 5.1, 0.0),
+            Vector3::new(0.1, 0.3, 5.2),
+        ],
         [true; 3],
     )?));
     frame.set_step(Some(0));

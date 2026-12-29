@@ -24,8 +24,8 @@ use kekule::topology::{
     ResidueClass, Topology, TopologyAtomIndex,
 };
 use kekule::units::{
-    Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE, NANOMETER,
-    PICOSECOND,
+    Area, Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
+    NANOMETER,
 };
 use kekule::{mmcif, pdb, smiles};
 
@@ -132,8 +132,8 @@ fn scalar_bits(values: Option<&[Option<f64>]>) -> Option<Vec<Option<u64>>> {
 fn assert_same_structure(decoded: &Structure, source: &Structure) {
     assert_same_topology(decoded.topology(), source.topology());
     assert_eq!(
-        bits(decoded.positions().values().value()),
-        bits(source.positions().values().value())
+        bits(decoded.positions().values()),
+        bits(source.positions().values())
     );
     assert_eq!(decoded.cell(), source.cell());
     assert_eq!(
@@ -141,17 +141,17 @@ fn assert_same_structure(decoded: &Structure, source: &Structure) {
         scalar_bits(source.occupancies())
     );
     assert_eq!(
-        scalar_bits(decoded.b_factors().map(|values| *values.value())),
-        scalar_bits(source.b_factors().map(|values| *values.value()))
+        scalar_bits(decoded.b_factors()),
+        scalar_bits(source.b_factors())
     );
     assert_eq!(decoded.properties(), source.properties());
     assert_eq!(
-        vector_bits(decoded.velocities().map(|values| *values.values().value())),
-        vector_bits(source.velocities().map(|values| *values.values().value()))
+        vector_bits(decoded.velocities().map(|values| values.values())),
+        vector_bits(source.velocities().map(|values| values.values()))
     );
     assert_eq!(
-        vector_bits(decoded.forces().map(|values| *values.values().value())),
-        vector_bits(source.forces().map(|values| *values.values().value()))
+        vector_bits(decoded.forces().map(|values| values.values())),
+        vector_bits(source.forces().map(|values| values.values()))
     );
 }
 
@@ -803,8 +803,8 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     for (left, right) in decoded.iter().zip(source.iter()) {
         assert_eq!(left.payload(), right.payload());
         assert_eq!(
-            bits(left.payload().positions().values().value()),
-            bits(right.payload().positions().values().value())
+            bits(left.payload().positions().values()),
+            bits(right.payload().positions().values())
         );
     }
     assert_eq!(decoded.order(), source.order());
@@ -826,31 +826,23 @@ fn rich_geometries() -> Vec<Geometry> {
     let mut first = Geometry::new(positions(0.5)).with_cell(cell());
     first.set_occupancies(Some(vec![Some(0.5), None])).unwrap();
     first
-        .set_b_factors(Some(Quantity::new(
-            vec![None, Some(-0.0)],
-            kekule::units::SQUARE_ANGSTROM,
-        )))
+        .set_b_factors(Some(
+            vec![None, Some(-0.0)]
+                .into_iter()
+                .map(|b| b.map(|b| Area::from_angstrom2(b).as_nm2()))
+                .collect(),
+        ))
         .unwrap();
     first
         .properties_mut()
         .owner_mut()
         .insert(key("replica"), PropertyValue::Int(4))
         .unwrap();
-    let velocities = || {
-        Velocities::from_vec(Quantity::new(
-            vec![Vector3::new(1.0, -2.0, 3.0); 2],
-            kekule::units::NANOMETER_PER_PICOSECOND,
-        ))
-        .unwrap()
-    };
+    let velocities = || Velocities::new(vec![Vector3::new(1.0, -2.0, 3.0); 2]).unwrap();
     first.set_velocities(Some(velocities())).unwrap();
     first
         .set_forces(Some(
-            Forces::from_vec(Quantity::new(
-                vec![Vector3::new(-1.0, 0.5, 1e-300); 2],
-                kekule::units::KILOJOULE_PER_MOLE_PER_NANOMETER,
-            ))
-            .unwrap(),
+            Forces::new(vec![Vector3::new(-1.0, 0.5, 1e-300); 2]).unwrap(),
         ))
         .unwrap();
     let mut third = Geometry::new(positions(f64::MIN_POSITIVE));
@@ -884,7 +876,7 @@ fn rich_set() -> StructureSet {
 
 #[test]
 fn structure_sets_keep_every_order_kind_and_geometry_field() {
-    let times = |values: Vec<f64>| Some(Quantity::new(values, PICOSECOND));
+    let times = |values: Vec<f64>| Some(values);
     let orders = [
         None,
         Some(Order::Time(
@@ -1149,7 +1141,7 @@ fn structure_sets_of_every_order_are_one_kind() {
     .unwrap();
     timed
         .set_order(Some(Order::Time(
-            TimeAxis::new(Some(Quantity::new(vec![0.0, 1.0], PICOSECOND)), None).unwrap(),
+            TimeAxis::new(Some(vec![0.0, 1.0]), None).unwrap(),
         )))
         .unwrap();
     let mut scan =
@@ -1171,26 +1163,20 @@ fn water_topology() -> Arc<Topology> {
 }
 
 fn positions(seed: f64) -> Positions {
-    Positions::new(Quantity::new(
-        vec![
-            Point3::new(seed, -0.0, 1e-300),
-            Point3::new(1.0 / 3.0, seed, -2.5),
-        ],
-        NANOMETER,
-    ))
+    Positions::from_nm(vec![
+        Point3::new(seed, -0.0, 1e-300),
+        Point3::new(1.0 / 3.0, seed, -2.5),
+    ])
     .unwrap()
 }
 
 fn cell() -> PeriodicCell {
     PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(3.0, 0.0, 0.0),
-                Vector3::new(0.1, 3.0, 0.0),
-                Vector3::new(0.0, 0.0, 3.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(3.0, 0.0, 0.0),
+            Vector3::new(0.1, 3.0, 0.0),
+            Vector3::new(0.0, 0.0, 3.0),
+        ],
         [true, true, false],
     )
     .unwrap()
@@ -1234,20 +1220,12 @@ fn time_orders_keep_time_step_velocities_and_forces() {
             geometry.set_cell(Some(cell()));
             geometry
                 .set_velocities(Some(
-                    Velocities::from_vec(Quantity::new(
-                        vec![Vector3::new(1.0, 2.0, 3.0); 2],
-                        kekule::units::NANOMETER_PER_PICOSECOND,
-                    ))
-                    .unwrap(),
+                    Velocities::new(vec![Vector3::new(1.0, 2.0, 3.0); 2]).unwrap(),
                 ))
                 .unwrap();
             geometry
                 .set_forces(Some(
-                    Forces::from_vec(Quantity::new(
-                        vec![Vector3::new(-1.0, 0.5, 0.0); 2],
-                        kekule::units::KILOJOULE_PER_MOLE_PER_NANOMETER,
-                    ))
-                    .unwrap(),
+                    Forces::new(vec![Vector3::new(-1.0, 0.5, 0.0); 2]).unwrap(),
                 ))
                 .unwrap();
         }
@@ -1257,7 +1235,7 @@ fn time_orders_keep_time_step_velocities_and_forces() {
     let times = (0..3u32).map(|index| f64::from(index) * 0.002).collect();
     let steps = (0..3u64).map(|index| u64::MAX - index).collect();
     set.set_order(Some(Order::Time(
-        TimeAxis::new(Some(Quantity::new(times, PICOSECOND)), Some(steps)).unwrap(),
+        TimeAxis::new(Some(times), Some(steps)).unwrap(),
     )))
     .unwrap();
     set.get_mut(2)
@@ -1379,11 +1357,8 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
     let points = (0..7)
         .map(|index| Point3::new(f64::from(index), -f64::from(index), 0.125))
         .collect::<Vec<_>>();
-    let mut structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-    )
-    .unwrap();
+    let mut structure =
+        Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     structure.geometry_mut().set_cell(Some(cell()));
     structure
         .geometry_mut()
@@ -1399,10 +1374,12 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
         .unwrap();
     structure
         .geometry_mut()
-        .set_b_factors(Some(Quantity::new(
-            vec![Some(20.0); 7],
-            kekule::units::SQUARE_ANGSTROM,
-        )))
+        .set_b_factors(Some(
+            vec![Some(20.0); 7]
+                .into_iter()
+                .map(|b| b.map(|b| Area::from_angstrom2(b).as_nm2()))
+                .collect(),
+        ))
         .unwrap();
     structure
         .geometry_mut()
@@ -1427,22 +1404,18 @@ fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
         .unwrap()
         .0;
     for origin in [Point3::new(-1.5, 0.25, 3.0), Point3::new(0.0, 0.0, -1e-300)] {
-        let placed = cell()
-            .with_origin(Quantity::new(origin, NANOMETER))
-            .unwrap();
+        let placed = cell().with_origin(origin).unwrap();
         let moved = at_origin.clone().with_cell(placed);
         let decoded = round_trip(&moved).into_structure().unwrap();
         assert_same_structure(&decoded, &moved);
-        assert_eq!(decoded.cell().unwrap().origin().into_value(), origin);
+        assert_eq!(decoded.cell().unwrap().origin(), origin);
         let written = native::write(&moved, NativeWriteOptions::default())
             .unwrap()
             .0;
         assert_eq!(written.len(), bytes.len() + 24, "{origin:?}");
     }
     // A cell placed at the coordinate origin writes no origin.
-    let zero = cell()
-        .with_origin(Quantity::new(Point3::origin(), NANOMETER))
-        .unwrap();
+    let zero = cell().with_origin(Point3::origin()).unwrap();
     let written = native::write(
         &at_origin.clone().with_cell(zero),
         NativeWriteOptions::default(),
@@ -1463,25 +1436,19 @@ fn structures_keep_velocities_and_forces_only_when_they_have_them() {
     let mut geometry = moving.geometry_mut();
     geometry
         .set_velocities(Some(
-            Velocities::from_vec(Quantity::new(
-                vec![
-                    Vector3::new(1.0, -0.0, 1e-300),
-                    Vector3::new(-2.5, 0.5, 3.0),
-                ],
-                kekule::units::NANOMETER_PER_PICOSECOND,
-            ))
+            Velocities::new(vec![
+                Vector3::new(1.0, -0.0, 1e-300),
+                Vector3::new(-2.5, 0.5, 3.0),
+            ])
             .unwrap(),
         ))
         .unwrap();
     geometry
         .set_forces(Some(
-            Forces::from_vec(Quantity::new(
-                vec![
-                    Vector3::new(-1.0, 0.5, 0.0),
-                    Vector3::new(f64::MIN_POSITIVE, 0.0, 7.0),
-                ],
-                kekule::units::KILOJOULE_PER_MOLE_PER_NANOMETER,
-            ))
+            Forces::new(vec![
+                Vector3::new(-1.0, 0.5, 0.0),
+                Vector3::new(f64::MIN_POSITIVE, 0.0, 7.0),
+            ])
             .unwrap(),
         ))
         .unwrap();
@@ -1745,11 +1712,7 @@ fn million_atom_structure() -> Structure {
             Point3::new(index * 0.001, (index * 0.37).sin(), (index * 0.11).cos())
         })
         .collect::<Vec<_>>();
-    Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
+    Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap()
 }
 
 #[test]

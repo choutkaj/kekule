@@ -38,7 +38,7 @@ fn at(i: usize) -> TopologyAtomIndex {
 }
 
 fn positions(points: Vec<Point3>) -> Positions {
-    Positions::new(Quantity::new(points, NANOMETER)).unwrap()
+    Positions::from_nm(points).unwrap()
 }
 
 /// Helium atoms, for interactions without chemistry.
@@ -301,7 +301,7 @@ fn deposited(name: &str) -> Structure {
 /// present lengths; exclusions and scaled 1-4 pairs from the graph.
 fn parameterized(structure: &Structure) -> MmSystem {
     let topology = structure.topology();
-    let x = structure.positions().values().into_value();
+    let x = structure.positions().values();
     let neighbors: Vec<Vec<usize>> = topology
         .atoms()
         .map(|atom| atom.neighbors().map(|b| b.index().index()).collect())
@@ -422,7 +422,7 @@ impl Potential for Plain {
     ) -> Result<Energy, EvaluationError> {
         let bonded = self.bonded.evaluate(structure)?;
         let mut gradient = bonded.gradient().into_value().to_vec();
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         let system = &self.system;
         let sigma = system.sigma().unwrap().into_value();
         let epsilon = system.epsilon().unwrap().into_value();
@@ -661,7 +661,7 @@ fn a_cutoff_beyond_every_pair_changes_nothing() {
 fn a_kept_list_follows_moving_atoms() {
     let structure = deposited("1IRO.cif");
     let system = with_cutoffs(parameterized(&structure), 0.8);
-    let start = structure.positions().values().into_value().to_vec();
+    let start = structure.positions().values().to_vec();
     let plain = Plain::new(&system);
     let potential = MmPotential::new(system);
     let two = threads(2);
@@ -729,7 +729,7 @@ fn a_gradient_differentiates_the_energy_across_list_rebuilds() {
     let system = with_cutoffs(parameterized(&structure), 0.6);
     // The skin is used up by a third of the way along the line.
     let potential = MmPotential::new(system).with_list_skin(nm(0.02)).unwrap();
-    let start = structure.positions().values().into_value().to_vec();
+    let start = structure.positions().values().to_vec();
     let end = jittered(&start, 0.03, 5);
     let mut workspace = Workspace::new();
     let mut at = |t: f64| {
@@ -768,7 +768,7 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
         .unwrap();
     let start = moved(
         &structure,
-        jittered(structure.positions().values().into_value(), 0.01, 1),
+        jittered(structure.positions().values(), 0.01, 1),
     );
     let view = start.as_structure_view();
     let expected = minimize(&Plain::new(&system), view, &options).unwrap();
@@ -788,8 +788,8 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
         "the minimizer passes its executor on"
     );
     // The atoms moved farther than the default list serves.
-    let final_points = expected.positions().values().into_value();
-    let points = view.positions().values().into_value();
+    let final_points = expected.positions().values();
+    let points = view.positions().values();
     let farthest = points
         .iter()
         .zip(final_points)
@@ -836,7 +836,7 @@ fn fixed_atoms_leave_out_a_constant() {
             assert_same((&energy, gradient), &expected, "fixed atoms on two threads");
             (whole.evaluate(view).unwrap(), expected)
         };
-        let start = structure.positions().values().into_value().to_vec();
+        let start = structure.positions().values().to_vec();
         let mut end = jittered(&start, 0.01, 3);
         for &i in &fixed {
             end[i] = start[i];
@@ -873,7 +873,7 @@ fn fixed_atoms_leave_out_a_constant() {
 fn threads_name_the_first_coincident_pair() {
     let structure = deposited("1IRO.cif");
     let system = parameterized(&structure);
-    let mut points = structure.positions().values().into_value().to_vec();
+    let mut points = structure.positions().values().to_vec();
     let n = points.len();
     // Two pairs in different work items; the first in order is (40, n - 1).
     points[n - 1] = points[40];

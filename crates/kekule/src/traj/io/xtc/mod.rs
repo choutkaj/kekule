@@ -37,7 +37,7 @@
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
 //! let mut frame = FrameBuffer::new(Arc::clone(&topology));
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
-//! frame.geometry_mut().set_positions(Quantity::new(points, NANOMETER))?;
+//! frame.geometry_mut().set_positions(&points)?;
 //! frame.set_step(Some(100));
 //! frame.set_time(Some(Time::from_ps(0.5)))?;
 //!
@@ -54,7 +54,7 @@
 //! assert_eq!(buffer.step(), Some(100));
 //! assert_eq!(buffer.time().unwrap().as_ps(), 0.5);
 //! assert!(buffer.cell().is_none());
-//! let position = buffer.positions().get(0).unwrap().value_in(NANOMETER)?;
+//! let position = buffer.positions().get(0).unwrap();
 //! assert_eq!(position, Point3::new(0.25, 0.5, 0.0));
 //! assert!(!reader.read_next(&mut buffer)?);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -73,7 +73,6 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::{Quantity, NANOMETER};
 
 use super::cell::{gromacs_cell, standard_orientation};
 use super::codec::{

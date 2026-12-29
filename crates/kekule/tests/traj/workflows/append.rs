@@ -26,7 +26,7 @@ use kekule::traj::{
     FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
 };
-use kekule::units::{Quantity, Time, DIMENSIONLESS, NANOMETER};
+use kekule::units::{Time, DIMENSIONLESS};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
@@ -89,13 +89,8 @@ fn frame_with(index: u64, shift: f64) -> Frame {
             )
         })
         .collect::<Vec<_>>();
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(3.0, 3.5, 4.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
-    let mut frame =
-        Frame::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap()).with_cell(cell);
+    let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.5, 4.0), [true; 3]).unwrap();
+    let mut frame = Frame::new(Positions::from_nm(points).unwrap()).with_cell(cell);
     let step = index * INTERVAL;
     frame.set_step(Some(step));
     frame
@@ -426,8 +421,8 @@ fn a_reader_following_the_file_sees_the_cut_and_then_the_appended_frames() {
             .collect::<Vec<_>>();
         for (index, expected) in expected.iter().enumerate() {
             reader.read_frame(index, &mut buffer).unwrap();
-            let read = buffer.frame_view().positions().values().value()[3];
-            let written = expected.positions().values().value()[3];
+            let read = buffer.frame_view().positions().values()[3];
+            let written = expected.positions().values()[3];
             assert!(
                 (read - written).norm() < 2e-3,
                 "{format} frame {index}: {read:?} != {written:?}"

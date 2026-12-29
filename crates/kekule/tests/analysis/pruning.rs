@@ -45,7 +45,7 @@ fn moved(points: &[Point3]) -> Vec<Point3> {
             Vector3::new(-1.0, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
         ),
-        Quantity::new(Vector3::new(4.0, -2.0, 1.0), ANGSTROM),
+        (Vector3::new(4.0, -2.0, 1.0)) * Length::from_angstrom(1.0).as_nm(),
     )
     .unwrap();
     points
@@ -65,7 +65,7 @@ fn moved(points: &[Point3]) -> Vec<Point3> {
 fn structure(topology: &Arc<Topology>, points: &[Point3]) -> Structure {
     Structure::new(
         Arc::clone(topology),
-        Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
+        Positions::from_angstrom(points).unwrap(),
     )
     .unwrap()
 }

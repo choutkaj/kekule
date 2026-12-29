@@ -63,7 +63,7 @@ use crate::workspace::Workspace;
 ///         workspace: &mut Workspace,
 ///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
-///         let points = structure.positions().values().into_value();
+///         let points = structure.positions().values();
 ///         let energy = points.iter().map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z)).sum();
 ///         for (g, p) in workspace.begin(points.len()).iter_mut().zip(points) {
 ///             *g = Vector3::new(p.x, p.y, p.z);
@@ -93,7 +93,7 @@ use crate::workspace::Workspace;
 ///
 /// let topology = smiles::to_topology("[H][H]")?;
 /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0)];
-/// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+/// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 ///
 /// let tether = ComponentKey::new("example.tether")?;
 /// let offset = ComponentKey::new("example.offset")?;

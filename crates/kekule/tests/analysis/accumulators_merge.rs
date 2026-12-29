@@ -12,7 +12,7 @@ use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::structure::{Geometry, MergeMismatch, ObservationError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
-use kekule::units::{Length, Quantity, NANOMETER};
+use kekule::units::Length;
 
 const ATOMS: usize = 8;
 const OBSERVATIONS: usize = 240;
@@ -56,9 +56,7 @@ fn weighted_frames(top: &Arc<Topology>, offset: f64) -> (StructureSet, Vec<f64>)
                 )
             })
             .collect::<Vec<_>>();
-        frames.push(Geometry::new(
-            Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-        ));
+        frames.push(Geometry::new(Positions::from_nm(points).unwrap()));
         weights.push(0.25 + 3.75 * numbers.next());
     }
     (
@@ -146,10 +144,7 @@ fn merged_rmsf_depends_on_the_split_alone_and_matches_serial_observation() {
                 })
                 .collect::<Vec<_>>();
             for result in &results {
-                assert_eq!(
-                    bits(result.values().value()),
-                    bits(results[0].values().value())
-                );
+                assert_eq!(bits(result.values()), bits(results[0].values()));
                 assert_eq!(
                     result.total_weight().to_bits(),
                     results[0].total_weight().to_bits()
@@ -161,7 +156,7 @@ fn merged_rmsf_depends_on_the_split_alone_and_matches_serial_observation() {
                 (result.total_weight() - serial.total_weight()).abs()
                     <= 1e-12 * serial.total_weight()
             );
-            for (merged, serial) in result.values().value().iter().zip(serial.values().value()) {
+            for (merged, serial) in result.values().iter().zip(serial.values()) {
                 assert!(*serial > 0.1, "fluctuating atoms");
                 assert!(
                     (merged - serial).abs() <= bound * serial,
@@ -278,11 +273,7 @@ fn contacts_near_the_cutoff_follow_the_distance() {
                 let b = Point3::new(x * scale, y * scale, z * scale);
                 let delta = b - Point3::new(0.0, 0.0, 0.0);
                 let expected = delta.x.hypot(delta.y).hypot(delta.z) <= cutoff;
-                let positions = Positions::new(Quantity::new(
-                    vec![Point3::new(0.0, 0.0, 0.0), b],
-                    NANOMETER,
-                ))
-                .unwrap();
+                let positions = Positions::from_nm(vec![Point3::new(0.0, 0.0, 0.0), b]).unwrap();
                 let frame =
                     StructureSet::from_geometries(Arc::clone(&top), [Geometry::new(positions)])
                         .unwrap();
@@ -303,9 +294,7 @@ fn frame(top: &Arc<Topology>, x: [f64; ATOMS]) -> StructureSet {
     let points = x.map(|x| Point3::new(x, 0.0, 0.0));
     StructureSet::from_geometries(
         Arc::clone(top),
-        [Geometry::new(
-            Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-        )],
+        [Geometry::new(Positions::from_nm(points).unwrap())],
     )
     .unwrap()
 }
@@ -345,7 +334,7 @@ fn rmsf_state(rmsf: &RmsfAccumulator) -> (usize, u64, Vec<u64>) {
     (
         rmsf.observation_count(),
         rmsf.total_weight().to_bits(),
-        bits(rmsf.clone().finish().unwrap().values().value()),
+        bits(rmsf.clone().finish().unwrap().values()),
     )
 }
 
@@ -534,11 +523,10 @@ fn moments_near_overflow_agree_with_moments_far_from_it() {
                 let points = frame
                     .positions()
                     .values()
-                    .value()
                     .iter()
                     .map(|p| Point3::new(p.x * scale, p.y * scale, p.z * scale))
                     .collect::<Vec<_>>();
-                Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+                Geometry::new(Positions::from_nm(points).unwrap())
             }),
         )
         .unwrap()
@@ -565,11 +553,10 @@ fn moments_near_overflow_agree_with_moments_far_from_it() {
         let near = reduce(&near, &ranges);
         let unscaled = near
             .values()
-            .value()
             .iter()
             .map(|value| value / scale)
             .collect::<Vec<_>>();
-        assert_eq!(bits(&unscaled), bits(far.values().value()));
+        assert_eq!(bits(&unscaled), bits(far.values()));
     }
 }
 

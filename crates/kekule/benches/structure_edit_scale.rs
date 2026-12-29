@@ -29,7 +29,7 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;
 use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 const COPIES: usize = 66;
 const ROUNDS: usize = 15;
@@ -185,10 +185,10 @@ fn add_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Bo
     let near = editor
         .position(handle)
         .ok_or("no source position")?
-        .value_in(ANGSTROM)?;
+        .scaled(Length::from_nm(1.0).as_angstrom());
     let added = editor.add_atom(
         Atom::new(Element::from_symbol("C").ok_or("no carbon")?),
-        Quantity::new(Point3::new(near.x + 1.5, near.y, near.z), ANGSTROM),
+        (Point3::new(near.x + 1.5, near.y, near.z)).scaled(Length::from_angstrom(1.0).as_nm()),
     )?;
     editor.add_bond(handle, added, BondOrder::Single)?;
     Ok(())

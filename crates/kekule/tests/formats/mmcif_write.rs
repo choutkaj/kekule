@@ -11,7 +11,6 @@ use kekule::sdf;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
 use kekule::structure::{Positions, Structure, StructureSet};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, ANGSTROM};
 
 /// A 3D glucoside with five stereocenters and the chiral flag set.
 const GLUCOSIDE: &str = "
@@ -161,9 +160,8 @@ fn omitted_stereo_reads_back_from_the_coordinates() {
     for (written, read) in structure
         .positions()
         .values()
-        .value()
         .iter()
-        .zip(read.positions().values().value().iter())
+        .zip(read.positions().values().iter())
     {
         assert!((*written - *read).norm() < 1e-9, "{written:?} {read:?}");
     }
@@ -261,7 +259,7 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
     editor.add_bond(ions[0], ions[1], BondOrder::Zero).unwrap();
     let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
     let positions = [Point3::new(0.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)];
-    let positions = Positions::new(Quantity::new(positions.to_vec(), ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(positions.to_vec()).unwrap();
     let pair = Structure::new(topology, positions).unwrap();
     assert!(matches!(
         issue(mmcif::write([&pair], MmcifWriteOptions::default())),
@@ -286,7 +284,7 @@ fn carbon_pair(order: BondOrder) -> (Structure, MmcifEntityClassifications) {
     editor.add_bond(left, right, order).unwrap();
     let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
     let positions = [Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
-    let positions = Positions::new(Quantity::new(positions.to_vec(), ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(positions.to_vec()).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
     let mut classifications = MmcifEntityClassifications::new();
     for instance in structure.topology().instances() {

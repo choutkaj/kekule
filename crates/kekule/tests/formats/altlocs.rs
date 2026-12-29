@@ -83,8 +83,7 @@ fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
             .collect::<Vec<_>>(),
         [Some("A"), Some("A"), None]
     );
-    let values = result.structure().positions().values();
-    let points = values.value();
+    let points = result.structure().positions().values();
     assert!((points[1].x - 0.12).abs() < 1e-12);
     let report = &result.report().alternate_locations()[0];
     assert_eq!(report.selected_source_lines().len(), 3);

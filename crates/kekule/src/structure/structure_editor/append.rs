@@ -47,8 +47,7 @@ impl StructureEditor {
     /// use kekule::{smiles, structure::{Structure, Positions}, math::Point3,
     ///     units::{Quantity, ANGSTROM}};
     /// let molecule = smiles::to_molecules("CO")?.pop().unwrap();
-    /// let ligand = Structure::from_molecule(molecule, &Positions::new(Quantity::new(
-    ///     vec![Point3::origin(), Point3::new(1.4, 0.0, 0.0)], ANGSTROM))?)?;
+    /// let ligand = Structure::from_molecule(molecule, &Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.4, 0.0, 0.0)])?)?;
     /// let mut editor = ligand.to_editor();
     /// let appended = editor.append_structure(&ligand)?;
     /// let source_atom = ligand.topology().atom_ids()[0];
@@ -114,7 +113,7 @@ impl StructureEditor {
     }
 
     /// Appends a copy of `source` whose positions are moved by `rotation`,
-    /// then `translation` in the canonical length unit, and whose chains take
+    /// then `translation` in nm, and whose chains take
     /// the identifiers `chain_ids` gives them, as [`Self::append_structure`]
     /// appends but without its cell or staging. A failure leaves the draft
     /// part-way, so only an owner that discards a failed draft calls it; it
@@ -130,7 +129,7 @@ impl StructureEditor {
         let moved = atom_rows
             .iter()
             .copied()
-            .zip(source.positions().values().value().iter())
+            .zip(source.positions().values().iter())
             .map(|(row, point)| {
                 let turned = rotation.transform_vector(Vector3::new(point.x, point.y, point.z));
                 (
@@ -229,8 +228,8 @@ fn compatible_cells(left: PeriodicCell, right: PeriodicCell) -> bool {
     if left.periodic_axes() != right.periodic_axes() {
         return false;
     }
-    let left = left.vectors().into_value();
-    let right = right.vectors().into_value();
+    let left = left.vectors();
+    let right = right.vectors();
     let scale = left
         .iter()
         .chain(&right)

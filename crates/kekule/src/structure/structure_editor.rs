@@ -22,7 +22,7 @@ use crate::topology::{
     AtomSiteMetadata, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass,
     TopologyAtomIndex,
 };
-use crate::units::{Area, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Area;
 use std::sync::Arc;
 
 /// Detached structural editing for one geometry-bearing molecular system.
@@ -45,12 +45,13 @@ use std::sync::Arc;
 ///
 /// ```
 /// use kekule::{molecule::{Atom, Element, BondOrder}, math::Point3,
-///     structure::StructureEditor, units::{Quantity, ANGSTROM}};
+///     structure::StructureEditor};
 /// let mut editor = StructureEditor::new();
+/// // Positions are in nm.
 /// let c = editor.add_atom(Atom::new(Element::from_symbol("C").unwrap()),
-///     Quantity::new(Point3::origin(), ANGSTROM))?;
+///     Point3::origin())?;
 /// let o = editor.add_atom(Atom::new(Element::from_symbol("O").unwrap()),
-///     Quantity::new(Point3::new(1.4, 0.0, 0.0), ANGSTROM))?;
+///     Point3::new(0.14, 0.0, 0.0))?;
 /// editor.add_bond(c, o, BondOrder::Single)?;
 /// let structure = editor.finish()?;
 /// assert_eq!(structure.topology().instance_count(), 1);
@@ -183,29 +184,22 @@ impl StructureEditor {
         self.structural(|topology| topology.replace_source_instance_stereo(instance, molecule))
     }
 
-    /// Adds an isolated atom at `position`, accepting any length unit.
+    /// Adds an isolated atom at `position`, in nm.
     ///
     /// Bond it to an existing atom or publish it as a new molecule instance; see
     /// [`TopologyEditor::add_atom`].
     ///
     /// # Errors
     ///
-    /// Returns [`StructureError::Positions`] when the unit is not a length,
-    /// [`StructureError::NonFinitePosition`] when the converted position is not
+    /// Returns [`StructureError::NonFinitePosition`] when the position is not
     /// finite, and [`StructureError::CapacityExceeded`] when capacity is exhausted. The
     /// draft is unchanged on error.
-    pub fn add_atom(
-        &mut self,
-        atom: Atom,
-        position: Quantity<Point3>,
-    ) -> Result<EditAtomId, StructureError> {
+    pub fn add_atom(&mut self, atom: Atom, position: Point3) -> Result<EditAtomId, StructureError> {
         let point = checked_point(position, None)?;
         self.slots.try_reserve_atoms(1)?;
         let id = self.structural(|topology| topology.add_atom(atom))?;
         let slot = self.topology.atom_slot(id)?;
-        self.slots
-            .positions
-            .set(slot, Quantity::new(point, CANONICAL_LENGTH_UNIT))?;
+        self.slots.positions.set(slot, point)?;
         Ok(id)
     }
     /// Adds a complete molecule instance with positions in the molecule's atom
@@ -234,7 +228,7 @@ impl StructureEditor {
         let first = self.topology.atom_slot_count();
         let added = self.structural(|topology| topology.add_molecule(molecule))?;
         let staged = (first..)
-            .zip(positions.values().value().iter().copied())
+            .zip(positions.values().iter().copied())
             .collect::<Vec<_>>();
         self.slots.positions.set_canonical_batch(&staged)?;
         Ok(added)
@@ -272,7 +266,7 @@ impl StructureEditor {
         let first = self.topology.atom_slot_count();
         let added = self.structural(|topology| topology.add_instance(definition))?;
         let staged = (first..)
-            .zip(positions.values().value().iter().copied())
+            .zip(positions.values().iter().copied())
             .collect::<Vec<_>>();
         self.slots.positions.set_canonical_batch(&staged)?;
         Ok(added)
@@ -372,30 +366,22 @@ impl StructureEditor {
             .expect("live atoms have position slots")
     }
     /// The draft position of one atom, or `None` when `id` names no live atom.
-    pub fn position(&self, id: EditAtomId) -> Option<Quantity<Point3>> {
+    pub fn position(&self, id: EditAtomId) -> Option<Point3> {
         self.slots.positions.get(self.topology.atom_slot(id).ok()?)
     }
-    /// Replaces the draft position of one atom, accepting any length unit.
+    /// Replaces the draft position of one atom, in nm.
     ///
     /// # Errors
     ///
     /// Returns [`StructureError::Topology`] when `id` names no live atom and
-    /// [`StructureError::Unit`] or [`StructureError::Positions`] when the unit is not
-    /// a length or the converted position is not finite.
-    pub fn set_position(
-        &mut self,
-        id: EditAtomId,
-        position: Quantity<Point3>,
-    ) -> Result<(), StructureError> {
+    /// [`StructureError::NonFinitePosition`] when the position is not finite.
+    pub fn set_position(&mut self, id: EditAtomId, position: Point3) -> Result<(), StructureError> {
         let slot = self.topology.atom_slot(id)?;
         Ok(self.slots.positions.set(slot, position)?)
     }
     /// Replaces all live positions transactionally in [`TopologyEditor::atom_ids`] order.
-    pub fn set_positions<T: AsRef<[Point3]>>(
-        &mut self,
-        positions: Quantity<T>,
-    ) -> Result<(), StructureError> {
-        let positions = Positions::new(positions)?;
+    pub fn set_positions(&mut self, positions: &[Point3]) -> Result<(), StructureError> {
+        let positions = Positions::from_nm(positions)?;
         if positions.len() != self.topology.atom_count() {
             return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
                 Countable::Row,
@@ -407,14 +393,14 @@ impl StructureEditor {
         let staged = self
             .atom_slots()
             .into_iter()
-            .zip(positions.values().value().iter().copied())
+            .zip(positions.values().iter().copied())
             .collect::<Vec<_>>();
         Ok(self.slots.positions.set_canonical_batch(&staged)?)
     }
     /// Checked sparse coordinate batch; repeated handles are applied in input order.
     pub fn set_atom_positions(
         &mut self,
-        values: impl IntoIterator<Item = (EditAtomId, Quantity<Point3>)>,
+        values: impl IntoIterator<Item = (EditAtomId, Point3)>,
     ) -> Result<(), StructureError> {
         let staged = values
             .into_iter()
@@ -763,14 +749,8 @@ impl StructureEditorPropertiesMut<'_> {
 
 /// A canonical finite point for editor atom `atom`, or for an atom being
 /// added when `atom` is `None`.
-fn checked_point(
-    position: Quantity<Point3>,
-    atom: Option<EditAtomId>,
-) -> Result<Point3, StructureError> {
-    let point = position
-        .into_unit(CANONICAL_LENGTH_UNIT)
-        .map_err(DenseArrayError::from)?
-        .into_value();
+fn checked_point(position: Point3, atom: Option<EditAtomId>) -> Result<Point3, StructureError> {
+    let point = position;
     if !point.is_finite() {
         return Err(StructureError::NonFinitePosition { atom });
     }

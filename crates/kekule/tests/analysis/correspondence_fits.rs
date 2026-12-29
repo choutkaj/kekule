@@ -7,7 +7,6 @@ use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, NANOMETER};
 
 fn structure(points: &[Point3]) -> Structure {
     let mut editor = MoleculeEditor::new();
@@ -23,7 +22,7 @@ fn structure(points: &[Point3]) -> Structure {
     }
     Structure::new(
         Topology::from_molecule(editor.finish().unwrap().clone()).unwrap(),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
+        Positions::from_nm(points).unwrap(),
     )
     .unwrap()
 }

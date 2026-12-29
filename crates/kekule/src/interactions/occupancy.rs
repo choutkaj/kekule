@@ -120,7 +120,7 @@ impl Scope {
 /// // Bonded at 2.9 Å with weight 3, apart at 5 Å with weight 1.
 /// for (index, (x, weight)) in [(2.9, 3.0), (5.0, 1.0)].into_iter().enumerate() {
 ///     let points = [Point3::new(0.0, 0.0, 0.0), Point3::new(x, 0.0, 0.0)];
-///     let structure = Structure::new(topology.clone(), Positions::new(Quantity::new(points, ANGSTROM))?)?;
+///     let structure = Structure::new(topology.clone(), Positions::from_angstrom(points)?)?;
 ///     let found = find_interactions_within(&features, &structure, &all, &all, &criteria)?;
 ///     accumulator.observe(index, &found, weight)?;
 /// }

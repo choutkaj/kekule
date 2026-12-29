@@ -15,7 +15,7 @@ use kekule::parallel::{Executor, ScopedThreads};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Length, Quantity, NANOMETER};
+use kekule::units::Length;
 
 const ATOMS: usize = 100_000;
 const FRAMES: usize = 96;
@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let started = Instant::now();
         for frame in &frames {
             let mut sum = 0.0;
-            for point in frame.positions().values().value().iter() {
+            for point in frame.positions().values().iter() {
                 sum += point.x + point.y + point.z;
             }
             black_box(sum);
@@ -195,7 +195,7 @@ fn frames(topology: &Arc<Topology>) -> Result<Vec<Structure>, Box<dyn Error>> {
                     )
                 })
                 .collect::<Vec<_>>();
-            let positions = Positions::new(Quantity::new(points, NANOMETER))?;
+            let positions = Positions::from_nm(points)?;
             Ok(Structure::new(Arc::clone(topology), positions)?)
         })
         .collect()

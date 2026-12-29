@@ -10,7 +10,7 @@ use kekule::structure::placement::{
 };
 use kekule::structure::StructureEditor;
 use kekule::topology::edit::{EditAtomId, EditBondId};
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 const TETRAHEDRAL: f64 = 109.471_220_634_490_7;
 /// Lengths agree with the ideal ones within this, in Å.
@@ -26,9 +26,7 @@ fn point(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
     editor
         .position(atom)
         .unwrap()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value()
+        .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
 fn distance(editor: &StructureEditor, a: EditAtomId, b: EditAtomId) -> f64 {
@@ -81,7 +79,7 @@ fn built(symbol: &str) -> (StructureEditor, EditAtomId) {
     let atom = editor
         .place_atom(
             Atom::new(element(symbol)),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor.settle_atoms([atom]).unwrap();
@@ -326,7 +324,7 @@ fn ring_atoms_report_angles_they_cannot_take() {
     let placed = editor
         .place_fragment(
             fragment("benzene").unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     let carbon = placed
@@ -595,7 +593,10 @@ fn pyramids_keep_their_face_and_lone_atoms_their_frame() {
     let offset = point(&editor, hydrogen) - center;
     let mirrored = center + (offset - normal * (2.0 * offset.dot(normal)));
     editor
-        .set_position(hydrogen, Quantity::new(mirrored, ANGSTROM))
+        .set_position(
+            hydrogen,
+            mirrored.scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     let report = editor.settle_atoms([nitrogen]).unwrap();
     assert!(report.atoms()[0].moved_hydrogens().is_empty());
@@ -741,7 +742,7 @@ fn opening_a_ring_settles_both_atoms() {
     let placed = editor
         .place_fragment(
             fragment("benzene").unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     let carbons = placed
@@ -813,10 +814,8 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
     let other = editor
         .place_atom(
             Atom::new(Element::C),
-            Quantity::new(
-                point(&editor, middle) + Vector3::new(0.4, 0.3, 2.6),
-                ANGSTROM,
-            ),
+            (point(&editor, middle) + Vector3::new(0.4, 0.3, 2.6))
+                .scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor.settle_atoms([other]).unwrap();
@@ -877,7 +876,7 @@ fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
     let placed = editor
         .place_fragment(
             fragment("cyclohexane").unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     let carbon = placed
@@ -894,10 +893,8 @@ fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
     let start = editor
         .place_atom(
             Atom::new(Element::C),
-            Quantity::new(
-                point(&editor, carbon) + (along * 0.5 + across * 0.75_f64.sqrt()) * 1.6,
-                ANGSTROM,
-            ),
+            (point(&editor, carbon) + (along * 0.5 + across * 0.75_f64.sqrt()) * 1.6)
+                .scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor.settle_atoms([start]).unwrap();
@@ -920,7 +917,7 @@ fn settling_rejects_states_outside_the_builder_and_changes_nothing() {
     let extra = editor
         .add_atom(
             Atom::new(Element::C),
-            Quantity::new(Point3::new(0.0, 0.0, 3.0), ANGSTROM),
+            (Point3::new(0.0, 0.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor
@@ -1074,7 +1071,7 @@ fn a_ring_holds_a_hypervalent_angle_and_says_so() {
     let placed = editor
         .place_fragment(
             fragment("cyclopentane").unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     let atom = placed
@@ -1253,7 +1250,7 @@ fn benzene() -> (StructureEditor, Vec<EditAtomId>) {
     let placed = editor
         .place_fragment(
             fragment("benzene").unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     let carbons = placed
@@ -1341,7 +1338,7 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
         editor
             .place_fragment(
                 fragment(name).unwrap(),
-                Quantity::new(Point3::origin(), ANGSTROM),
+                Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
             )
             .unwrap();
         for step in 0..12 {

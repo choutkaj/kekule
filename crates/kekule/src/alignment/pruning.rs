@@ -134,7 +134,7 @@ impl PrunedAlignment {
 /// let mut moved = points;
 /// moved[4].z += 5.0;
 /// let structure = |points: [Point3; 5]| {
-///     Structure::new(topology.clone(), Positions::new(Quantity::new(points, ANGSTROM))?)
+///     Structure::new(topology.clone(), Positions::from_angstrom(points)?)
 /// };
 /// let (moving, reference) = (structure(points)?, structure(moved)?);
 /// let pairs = AtomCorrespondence::from_same_layout(topology.clone(), topology.clone())?;

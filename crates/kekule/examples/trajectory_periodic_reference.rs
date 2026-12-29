@@ -13,7 +13,6 @@ use kekule::traj::{
 use kekule::{
     molecule::{Atom, BondOrder, Element, MoleculeEditor},
     topology::{AtomSelection, Topology},
-    units::NANOMETER,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -107,7 +106,7 @@ fn compare(actual: &StructureSet, path: &Path) -> Result<f64, Box<dyn Error>> {
     }
     let coordinates = actual
         .iter()
-        .flat_map(|frame| frame.positions().values().value().to_vec())
+        .flat_map(|frame| frame.positions().values().to_vec())
         .flat_map(|point| [point.x, point.y, point.z]);
     let mut maximum = 0.0_f64;
     for (a, b) in coordinates.zip(reference) {
@@ -181,7 +180,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             assert_eq!(output.velocities(), frame.velocities());
             assert_eq!(output.forces(), frame.forces());
             assert_eq!(output.place(), frame.place());
-            assert_eq!(output.positions().values().unit(), NANOMETER);
         }
     }
     let mut errors = serde_json::Map::new();

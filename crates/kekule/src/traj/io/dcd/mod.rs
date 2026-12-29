@@ -30,7 +30,7 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::math::Point3;
-//! use kekule::units::{Quantity, ANGSTROM};
+//! use kekule::units::Length;
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::dcd::{DcdReadOptions, DcdReader, DcdWriteOptions, DcdWriter};
 //! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
@@ -45,8 +45,8 @@
 //! let mut frame = FrameBuffer::new(Arc::clone(&topology));
 //! for step in [10, 20] {
 //!     let x = step as f64;
-//!     let points = vec![Point3::new(x, 0.0, 0.0)];
-//!     frame.geometry_mut().set_positions(Quantity::new(points, ANGSTROM))?;
+//!     let points = [Point3::new(x, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm())];
+//!     frame.geometry_mut().set_positions(&points)?;
 //!     frame.set_step(Some(step));
 //!     writer.write_frame(frame.frame_view())?;
 //! }
@@ -61,7 +61,7 @@
 //! assert!(reader.read_next(&mut frame)?);
 //! assert_eq!(frame.step(), Some(20));
 //! // DCD stores f32 angstrom; compare at that precision.
-//! let position = frame.positions().get(0).unwrap().value_in(ANGSTROM)?;
+//! let position = frame.positions().get(0).unwrap().scaled(Length::from_nm(1.0).as_angstrom());
 //! assert_eq!([position.x as f32, position.y as f32, position.z as f32], [20.0, 0.0, 0.0]);
 //! assert!(!reader.read_next(&mut frame)?);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -80,7 +80,7 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT};
+use crate::units::{ANGSTROM, CANONICAL_LENGTH_UNIT};
 
 use super::cell::standard_orientation;
 use super::codec::{

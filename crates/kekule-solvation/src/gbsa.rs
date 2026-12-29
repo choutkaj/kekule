@@ -109,7 +109,7 @@ const SURFACE_TENSION: f64 = 2.259_36;
 ///     Point3::new(0.0, 0.0, 0.0),
 ///     Point3::new(-0.1033, 0.1032, 0.0),
 /// ];
-/// let positions = Positions::new(Quantity::new(points, NANOMETER))?;
+/// let positions = Positions::from_nm(points)?;
 /// let structure = Structure::new(topology.clone(), positions)?;
 ///
 /// let water = GbsaPotential::new(&assign(&EeqGraph, topology)?)?;
@@ -182,7 +182,7 @@ impl GbsaPotential {
             }
         }
         Ok(Self {
-            charge: charges.to_quantity().into_value(),
+            charge: charges.charges().to_vec(),
             topology,
             born,
             approximated,
@@ -251,7 +251,7 @@ impl GbsaPotential {
         scratch: &mut Scratch,
         gradients: Gradients<'_>,
     ) -> Result<[f64; TERMS], EvaluationError> {
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         let Scratch { state, adjoint } = scratch;
         let keep_pairs = !matches!(gradients, Gradients::None);
         born::radii(x, &self.born, keep_pairs, state)

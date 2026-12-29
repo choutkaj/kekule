@@ -15,7 +15,7 @@ use kekule::topology::{
     AtomSiteMetadata, AtomView, ChainId, InstanceAtomId, ResidueId, Topology, TopologyAtomIndex,
     TopologyBondIndex,
 };
-use kekule::units::{Area, Quantity, ANGSTROM};
+use kekule::units::{Area, Length};
 
 /// Ethanol, benzene, two waters and a sodium ion, each a residue; the first
 /// three in chain A, the rest in chain B.
@@ -281,12 +281,11 @@ fn unedited_and_sourceless_drafts_report_identity_and_empty_maps() {
 #[test]
 fn structure_edits_remap_columns_through_the_dense_maps() {
     let source = system();
-    let positions = Positions::new(Quantity::new(
+    let positions = Positions::from_angstrom(
         (0..source.atom_count())
             .map(|index| Point3::new(index as f64, 0.0, 0.0))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap();
     let structure = Structure::new(Arc::clone(&source), positions).unwrap();
     let mut editor: StructureEditor = structure.to_editor();
@@ -296,7 +295,7 @@ fn structure_edits_remap_columns_through_the_dense_maps() {
     let added = editor
         .add_atom(
             Atom::new(Element::from_symbol("N").unwrap()),
-            Quantity::new(Point3::new(-1.0, 0.0, 0.0), ANGSTROM),
+            (Point3::new(-1.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor.add_bond(ethanol, added, BondOrder::Single).unwrap();
@@ -308,12 +307,12 @@ fn structure_edits_remap_columns_through_the_dense_maps() {
             .unwrap();
         let expected = match source_index {
             Some(source_index) => structure.position(source.atom_ids()[source_index.index()]),
-            None => Some(Quantity::new(Point3::new(-1.0, 0.0, 0.0), ANGSTROM)),
+            None => Some(Point3::new(-1.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm())),
         }
         .unwrap();
         let (got, want) = (
-            position.value_in(ANGSTROM).unwrap(),
-            expected.value_in(ANGSTROM).unwrap(),
+            position.scaled(Length::from_nm(1.0).as_angstrom()),
+            expected.scaled(Length::from_nm(1.0).as_angstrom()),
         );
         assert!((got - want).norm() < 1e-12);
     }
@@ -420,7 +419,7 @@ fn describe(structure: &Structure) -> String {
             atom.atom(),
             structure
                 .position(atom.id())
-                .map(|p| p.value_in(ANGSTROM).unwrap()),
+                .map(|p| p.scaled(Length::from_nm(1.0).as_angstrom())),
             view.occupancy(atom.index()),
             view.b_factor(atom.index()).map(|b| b.as_angstrom2()),
         )
@@ -459,12 +458,11 @@ fn describe(structure: &Structure) -> String {
 #[test]
 fn edits_through_shared_state_leave_the_source_structure_unchanged() {
     let source = system();
-    let positions = Positions::new(Quantity::new(
+    let positions = Positions::from_angstrom(
         (0..source.atom_count())
             .map(|index| Point3::new(index as f64, 1.0, 2.0))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap();
     let mut seeded = Structure::new(Arc::clone(&source), positions)
         .unwrap()
@@ -494,7 +492,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             let added = editor
                 .add_atom(
                     Atom::new(Element::from_symbol("C").unwrap()),
-                    Quantity::new(Point3::new(9.0, 9.0, 9.0), ANGSTROM),
+                    (Point3::new(9.0, 9.0, 9.0)).scaled(Length::from_angstrom(1.0).as_nm()),
                 )
                 .unwrap();
             editor.add_bond(anchor, added, BondOrder::Single).unwrap();
@@ -522,7 +520,10 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
         ("move an atom and change its annotations", |editor, atom| {
             let handle = atom(editor, 5);
             editor
-                .set_position(handle, Quantity::new(Point3::new(-5.0, 0.0, 0.0), ANGSTROM))
+                .set_position(
+                    handle,
+                    (Point3::new(-5.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+                )
                 .unwrap();
             editor.set_occupancy(handle, None).unwrap();
             editor
@@ -984,7 +985,10 @@ fn drafted_atom(editor: &StructureEditor, atom: EditAtomId) -> String {
             site.metadata()
         )
     });
-    let position = editor.position(atom).unwrap().value_in(ANGSTROM).unwrap();
+    let position = editor
+        .position(atom)
+        .unwrap()
+        .scaled(Length::from_nm(1.0).as_angstrom());
     format!("{:?} {position:?} {site:?}", topology.atom(atom).unwrap())
 }
 
@@ -1007,8 +1011,7 @@ fn published_atom(structure: &Structure, index: usize) -> String {
     let position = structure
         .position(atom.id())
         .unwrap()
-        .value_in(ANGSTROM)
-        .unwrap();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     format!("{:?} {position:?} {site:?}", atom.atom())
 }
 
@@ -1107,7 +1110,7 @@ fn attach_carbon(editor: &mut StructureEditor, parent: EditAtomId) -> EditAtomId
 /// Adds a carbon at `x` Å as a molecule and residue of its own.
 fn place_carbon(editor: &mut StructureEditor, x: f64) -> EditAtomId {
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
-    let point = Quantity::new(Point3::new(x, 50.0, 50.0), ANGSTROM);
+    let point = (Point3::new(x, 50.0, 50.0)).scaled(Length::from_angstrom(1.0).as_nm());
     editor.place_atom(carbon, point).unwrap()
 }
 
@@ -1189,7 +1192,7 @@ type KrasEdit = fn(&mut StructureEditor, &[EditAtomId; 12]);
 /// across residues.
 const KRAS_EDITS: [(&str, KrasEdit); 17] = [
     ("move an atom", |editor, atoms| {
-        let point = Quantity::new(Point3::new(1.0, 2.0, 3.0), ANGSTROM);
+        let point = (Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm());
         editor.set_position(atoms[PHE_RING], point).unwrap();
     }),
     ("delete the inhibitor's end", |editor, atoms| {
@@ -1199,7 +1202,7 @@ const KRAS_EDITS: [(&str, KrasEdit); 17] = [
         editor.delete_atom(atoms[CA_40]).unwrap();
     }),
     ("add an atom without a site", |editor, atoms| {
-        let point = Quantity::new(Point3::new(9.0, 9.0, 9.0), ANGSTROM);
+        let point = (Point3::new(9.0, 9.0, 9.0)).scaled(Length::from_angstrom(1.0).as_nm());
         let carbon = Atom::new(Element::from_symbol("C").unwrap());
         let added = editor.add_atom(carbon, point).unwrap();
         editor

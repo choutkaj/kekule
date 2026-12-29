@@ -9,7 +9,6 @@ use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::AtomId;
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
-use kekule::units::{Quantity, NANOMETER};
 use kekule_potentials::{
     ComponentKey, EvaluationError, Potential, SingularGeometry, Sum, TermKey, Workspace,
 };
@@ -237,7 +236,7 @@ fn unsupported_structures_are_rejected() {
     }
 
     let mut periodic = structure;
-    let edges = Quantity::new(Vector3::new(5.0, 5.0, 5.0), NANOMETER);
+    let edges = Vector3::new(5.0, 5.0, 5.0);
     let cell = PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
     periodic.geometry_mut().set_cell(Some(cell));
     assert!(matches!(

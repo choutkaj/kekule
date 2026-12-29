@@ -21,12 +21,7 @@ fn molfile_projections_retain_the_interpreted_structure_and_reports() {
         .interpret(Default::default())
         .unwrap();
     let topology = interpretation.structure().shared_topology();
-    let positions = interpretation
-        .structure()
-        .positions()
-        .values()
-        .value()
-        .as_ptr();
+    let positions = interpretation.structure().positions().values().as_ptr();
     let reports = interpretation.reports().to_vec();
     assert!(std::ptr::eq(interpretation.topology(), topology.as_ref()));
     assert!(std::sync::Arc::ptr_eq(
@@ -43,7 +38,7 @@ fn molfile_projections_retain_the_interpreted_structure_and_reports() {
         &structure.shared_topology(),
         &topology
     ));
-    assert_eq!(structure.positions().values().value().as_ptr(), positions);
+    assert_eq!(structure.positions().values().as_ptr(), positions);
     assert_eq!(moved_reports, reports);
     assert_eq!(
         moved_reports
@@ -88,7 +83,7 @@ fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry(
         .unwrap()
         .into_structure();
     let original = structure.clone();
-    let positions_ptr = structure.positions().values().value().as_ptr();
+    let positions_ptr = structure.positions().values().as_ptr();
     assert!(structure_molecules(&structure)
         .iter()
         .all(|m| m.perception() == &Perception::default()));
@@ -105,10 +100,7 @@ fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry(
         hierarchy_record(original.topology())
     );
     assert_eq!(structure.positions(), original.positions());
-    assert_eq!(
-        structure.positions().values().value().as_ptr(),
-        positions_ptr
-    );
+    assert_eq!(structure.positions().values().as_ptr(), positions_ptr);
     for (perceived, source) in structure_molecules(&structure)
         .into_iter()
         .zip(structure_molecules(&original))
@@ -209,8 +201,7 @@ fn molfile_document_structure_retains_published_component_geometry() {
                 .structure()
                 .positions()
                 .get(position_index.index())
-                .expect("mapped source coordinate")
-                .into_value(),
+                .expect("mapped source coordinate"),
             expected,
         );
     }
@@ -236,7 +227,7 @@ fn molfile_document_structure_retains_published_component_geometry() {
         molecules.iter().collect::<Vec<_>>()
     );
     assert_points_close(
-        structure.positions().values().value(),
+        structure.positions().values(),
         &[
             Point3::new(0.125, 0.25, 0.375),
             Point3::new(-0.4, 0.55, -0.625),
@@ -312,7 +303,7 @@ fn molfile_structure_keeps_interleaved_source_atom_order() {
         .collect::<Vec<_>>();
     assert_eq!(instances, [0, 1, 0, 2]);
     assert_points_close(
-        structure.positions().values().value(),
+        structure.positions().values(),
         &[
             Point3::new(1.0, 1.1, 1.2),
             Point3::new(2.0, 2.1, 2.2),
@@ -354,11 +345,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         .topology()
         .same_layout(first_interpretation.structure().topology()));
     assert_points_close(
-        first_interpretation
-            .structure()
-            .positions()
-            .values()
-            .value(),
+        first_interpretation.structure().positions().values(),
         &[
             Point3::new(0.125, 0.25, 0.375),
             Point3::new(-0.4, 0.55, -0.625),
@@ -402,7 +389,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         first_molecules.iter().collect::<Vec<_>>()
     );
     assert_points_close(
-        first_structure.positions().values().value(),
+        first_structure.positions().values(),
         &[
             Point3::new(0.125, 0.25, 0.375),
             Point3::new(-0.4, 0.55, -0.625),
@@ -412,7 +399,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
     assert_eq!(second_molecules.len(), 1);
     assert_eq!(second_structure.topology().instance_count(), 1);
     assert_points_close(
-        second_structure.positions().values().value(),
+        second_structure.positions().values(),
         &[Point3::new(0.9, 0.8, 0.7)],
     );
     assert!(first_molecules
@@ -453,7 +440,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         .expect("written record interprets");
     assert_eq!(round_trip.title(), "second");
     assert_points_close(
-        round_trip.structure().positions().values().value(),
+        round_trip.structure().positions().values(),
         &[Point3::new(0.9, 0.8, 0.7)],
     );
 }

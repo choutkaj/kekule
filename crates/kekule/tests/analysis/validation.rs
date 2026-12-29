@@ -11,14 +11,14 @@ use kekule::structure::validation::{
 };
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
-use kekule::units::{Angle, Length, Quantity, ANGSTROM};
+use kekule::units::{Angle, Length};
 
 fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
     let points = points
         .iter()
         .map(|&[x, y, z]| Point3::new(x, y, z))
         .collect::<Vec<_>>();
-    let positions = Positions::new(Quantity::new(points, ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(points).unwrap();
     Structure::new(smiles::to_topology(smiles).unwrap(), positions).unwrap()
 }
 
@@ -217,11 +217,8 @@ fn valences_and_charges_outside_the_builder_table_are_reported() {
             .unwrap()
     });
     editor.add_bond(a, b, BondOrder::Single).unwrap();
-    let positions = Positions::new(Quantity::new(
-        vec![Point3::origin(), Point3::new(1.54, 0.0, 0.0)],
-        ANGSTROM,
-    ))
-    .unwrap();
+    let positions =
+        Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.54, 0.0, 0.0)]).unwrap();
     let ethyl = Structure::from_molecule(editor.finish().unwrap(), &positions).unwrap();
     assert_eq!(
         issues(&ethyl, None),

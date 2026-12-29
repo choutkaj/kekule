@@ -7,16 +7,12 @@ use kekule::structure::{Forces, Positions, StructureSet, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::traj::{FrameBuffer, FrameView};
-use kekule::units::{Quantity, Time, NANOMETER};
+use kekule::units::Time;
 
 use crate::support::{self, time_ordered, topology, Frame};
 
 fn cubic() -> PeriodicCell {
-    PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap()
+    PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap()
 }
 
 fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Frame {
@@ -25,7 +21,7 @@ fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Frame
         .map(|p| Point3::new(p[0], p[1], p[2]))
         .collect();
     let count = points.len();
-    let mut frame = Frame::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap());
+    let mut frame = Frame::new(Positions::from_nm(points).unwrap());
     frame.set_cell(cell);
     frame.set_time(Some(Time::from_ps(index as f64))).unwrap();
     frame.set_step(Some(index as u64 * 10));
@@ -45,7 +41,7 @@ fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Frame
 }
 
 fn points(buffer: &FrameBuffer) -> Vec<Point3> {
-    buffer.positions().values().value().to_vec()
+    buffer.positions().values().to_vec()
 }
 
 fn close(actual: &[Point3], expected: &[[f64; 3]]) {
@@ -126,11 +122,11 @@ fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_i
     periodic::image_onto(&mut loaded, &reference).unwrap();
     // Frame 0 is the reference itself and stays; frame 1 continues past x = 1.
     close(
-        loaded.get(0).unwrap().positions().values().value(),
+        loaded.get(0).unwrap().positions().values(),
         &[[0.9, 0.5, 0.5], [1.05, 0.5, 0.5], [0.5, 0.5, 0.5]],
     );
     close(
-        loaded.get(1).unwrap().positions().values().value(),
+        loaded.get(1).unwrap().positions().values(),
         &[[1.0, 0.5, 0.5], [1.15, 0.5, 0.5], [0.5, 0.5, 0.5]],
     );
     for (imaged, original) in loaded.iter().zip(set.iter()) {
@@ -172,7 +168,7 @@ fn triclinic_and_partially_periodic_cells_use_exact_lattice_images() {
     let a = Vector3::new(1.0, 0.0, 0.0);
     let b = Vector3::new(0.5, 0.9, 0.0);
     let c = Vector3::new(0.2, 0.1, 1.0);
-    let cell = |axes| PeriodicCell::new(Quantity::new([a, b, c], NANOMETER), axes).unwrap();
+    let cell = |axes| PeriodicCell::new([a, b, c], axes).unwrap();
     let topology = topology(&["O"], &[]);
     let near = Point3::new(0.15, 0.12, 0.5);
     let shifted = near + b - a + c;

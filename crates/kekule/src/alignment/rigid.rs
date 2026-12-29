@@ -174,7 +174,7 @@ pub fn fit<'a>(
 /// which pairs then index.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Coordinates<'a> {
-    /// Positions in the canonical length unit.
+    /// Positions in nm.
     pub(crate) points: &'a [Point3],
     /// Whether the structure has a periodic cell.
     pub(crate) periodic: bool,
@@ -183,7 +183,7 @@ pub(crate) struct Coordinates<'a> {
 impl<'a> From<StructureView<'a>> for Coordinates<'a> {
     fn from(view: StructureView<'a>) -> Self {
         Self {
-            points: *view.payload().positions().values().value(),
+            points: view.payload().positions().values(),
             periodic: view.cell().is_some(),
         }
     }
@@ -345,7 +345,7 @@ pub(super) fn kabsch_pairs(
     let rotation = proper_rotation(moments.cross_covariance)?;
     let translation =
         moments.reference_centroid - rotation.transform_vector(moments.moving_centroid);
-    let transform = RigidTransform::from_canonical(rotation, translation)
+    let transform = RigidTransform::new(rotation, translation)
         .map_err(AlignmentError::InvalidRigidTransform)?;
 
     let mut weighted_squared_residual = CompensatedSum::default();

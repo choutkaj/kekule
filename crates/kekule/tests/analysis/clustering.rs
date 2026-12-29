@@ -16,7 +16,7 @@ use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, LogWeightError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Length, Quantity, UnitError, KELVIN, NANOMETER};
+use kekule::units::Length;
 
 /// One optional natural-log weight per geometry.
 type Weights = Vec<Option<f64>>;
@@ -28,7 +28,7 @@ fn quarter_turn() -> RigidTransform {
             Vector3::new(-1.0, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
         ),
-        Quantity::new(Vector3::new(4.0, -2.0, 1.0), kekule::units::NANOMETER),
+        Vector3::new(4.0, -2.0, 1.0),
     )
     .unwrap()
 }
@@ -55,7 +55,7 @@ fn shape(mirror: bool, moved: bool) -> Vec<Point3> {
 }
 
 fn geometry(points: Vec<Point3>) -> Geometry {
-    Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+    Geometry::new(Positions::from_nm(points).unwrap())
 }
 
 /// A set of geometries at `members` and weights of their linear weights.
@@ -480,7 +480,7 @@ fn line_distances(points: &[f64]) -> DistanceMatrix {
             values.push((second - first).abs());
         }
     }
-    DistanceMatrix::from_condensed(points.len(), Quantity::new(values, NANOMETER)).unwrap()
+    DistanceMatrix::from_condensed(points.len(), values).unwrap()
 }
 
 /// Points at 0, 1, 4, 10, and 11.5 nm: two tight pairs and a point nearer
@@ -492,8 +492,7 @@ fn five_points() -> DistanceMatrix {
 /// Three members whose summed distances exceed `f64::MAX` nm: 2.3e308 from
 /// member 0, 2.1e308 from member 1, and 2.0e308 from member 2.
 fn huge_distances() -> DistanceMatrix {
-    DistanceMatrix::from_condensed(3, Quantity::new(vec![1.2e308, 1.1e308, 0.9e308], NANOMETER))
-        .unwrap()
+    DistanceMatrix::from_condensed(3, vec![1.2e308, 1.1e308, 0.9e308]).unwrap()
 }
 
 /// Each merge as (clusters, height in nm, size).
@@ -507,13 +506,9 @@ fn merges(dendrogram: &Dendrogram) -> Vec<([usize; 2], f64, usize)> {
 
 #[test]
 fn distance_matrices_store_each_unordered_pair_once() {
-    let matrix =
-        DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0, 2.0, 3.0], NANOMETER)).unwrap();
+    let matrix = DistanceMatrix::from_condensed(3, vec![1.0, 2.0, 3.0]).unwrap();
     assert_eq!(matrix.member_count(), 3);
-    assert_eq!(
-        matrix.condensed(),
-        Quantity::new(&[1.0, 2.0, 3.0][..], NANOMETER)
-    );
+    assert_eq!(matrix.condensed(), &[1.0, 2.0, 3.0][..]);
     for (first, second, expected) in [
         (0, 1, 1.0),
         (1, 0, 1.0),
@@ -526,7 +521,7 @@ fn distance_matrices_store_each_unordered_pair_once() {
     assert_eq!(matrix.get(3, 0), None);
 
     assert_eq!(
-        DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0, 2.0], NANOMETER)),
+        DistanceMatrix::from_condensed(3, vec![1.0, 2.0]),
         Err(ClusteringError::CondensedLength {
             members: 3,
             expected: 3,
@@ -535,28 +530,18 @@ fn distance_matrices_store_each_unordered_pair_once() {
     );
     for invalid in [-1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0, invalid, 3.0], NANOMETER)),
+            DistanceMatrix::from_condensed(3, vec![1.0, invalid, 3.0]),
             Err(ClusteringError::InvalidDistance { index: 1 })
         );
     }
     assert_eq!(
-        DistanceMatrix::from_condensed(2, Quantity::new(vec![1.0], KELVIN)),
-        Err(ClusteringError::Unit(Box::new(
-            UnitError::IncompatibleUnits {
-                from: KELVIN,
-                to: NANOMETER,
-            }
-        )))
-    );
-    assert_eq!(
-        DistanceMatrix::from_condensed(usize::MAX, Quantity::new(Vec::new(), NANOMETER)),
+        DistanceMatrix::from_condensed(usize::MAX, Vec::new()),
         Err(ClusteringError::MatrixTooLarge {
             members: usize::MAX
         })
     );
     for members in [0, 1] {
-        let trivial =
-            DistanceMatrix::from_condensed(members, Quantity::new(Vec::new(), NANOMETER)).unwrap();
+        let trivial = DistanceMatrix::from_condensed(members, Vec::new()).unwrap();
         assert_eq!(trivial.dendrogram(Linkage::Average).merges().len(), 0);
     }
 }
@@ -606,8 +591,7 @@ fn dendrograms_merge_the_closest_clusters_under_each_linkage() {
 fn average_linkage_heights_stay_finite_for_the_largest_finite_distances() {
     // The mean of equal distances is that distance, however close to
     // `f64::MAX`.
-    let matrix =
-        DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0e308; 3], NANOMETER)).unwrap();
+    let matrix = DistanceMatrix::from_condensed(3, vec![1.0e308; 3]).unwrap();
     let dendrogram = matrix.dendrogram(Linkage::Average);
     assert_eq!(
         merges(&dendrogram),
@@ -647,7 +631,7 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
         assert_eq!(height(invalid), Err(ClusteringError::InvalidHeight));
     }
 
-    let empty = DistanceMatrix::from_condensed(0, Quantity::new(Vec::new(), NANOMETER))
+    let empty = DistanceMatrix::from_condensed(0, Vec::new())
         .unwrap()
         .dendrogram(Linkage::Single);
     assert_eq!(empty.cut(Cut::Count(0)).unwrap(), Vec::<usize>::new());
@@ -936,7 +920,7 @@ fn k_medoids_keeps_each_medoid_in_its_own_cluster() {
         kekule::smiles::to_topology("CCCC").unwrap(),
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
-    let zeros = DistanceMatrix::from_condensed(3, Quantity::new(vec![0.0; 3], NANOMETER)).unwrap();
+    let zeros = DistanceMatrix::from_condensed(3, vec![0.0; 3]).unwrap();
     assert_eq!(
         identical
             .cluster_k_medoids(&zeros, Some(&weights), 2)
@@ -966,7 +950,7 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
         })
     );
     let empty = StructureSet::new(kekule::smiles::to_topology("CCCC").unwrap());
-    let none = DistanceMatrix::from_condensed(0, Quantity::new(Vec::new(), NANOMETER)).unwrap();
+    let none = DistanceMatrix::from_condensed(0, Vec::new()).unwrap();
     assert_eq!(
         empty.cluster_k_medoids(&none, None, 0).unwrap(),
         clustering(&[], &[])

@@ -6,7 +6,6 @@ use super::{
     ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, ChargeSystem, ComputedCharges,
     DefinitionCharges,
 };
-use crate::units::{Quantity, ELEMENTARY_CHARGE};
 
 /// The charge model `kekule.formal`: every atom's partial charge is its
 /// formal charge.
@@ -20,7 +19,7 @@ use crate::units::{Quantity, ELEMENTARY_CHARGE};
 ///
 /// let topology = kekule::smiles::to_topology("[Na+].[Cl-]")?;
 /// let charges = charges::assign(&FormalCharges, topology)?;
-/// assert_eq!(charges.charges().value(), &[1.0, -1.0]);
+/// assert_eq!(charges.charges(), &[1.0, -1.0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,7 +42,7 @@ impl ChargeModel for FormalCharges {
                 .map(|(_, atom)| f64::from(atom.formal_charge()))
                 .collect();
             Ok::<_, Infallible>(DefinitionCharges::new(
-                Quantity::new(charges, ELEMENTARY_CHARGE),
+                charges,
                 ChargeOrigin::new(Self::NAME),
             ))
         })

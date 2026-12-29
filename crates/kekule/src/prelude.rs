@@ -20,10 +20,7 @@
 //! assert_eq!(bond.order(), BondOrder::Single);
 //!
 //! let topology = Topology::from_molecule(molecule.clone())?;
-//! let positions = Positions::new(Quantity::new(
-//!     vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.43, 0.0, 0.0)],
-//!     ANGSTROM,
-//! ))?;
+//! let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.43, 0.0, 0.0)])?;
 //! let structure = Structure::from_molecule(molecule, &positions)?;
 //! assert_eq!(structure.atom_count(), topology.atom_count());
 //! # Ok::<(), Box<dyn std::error::Error>>(())

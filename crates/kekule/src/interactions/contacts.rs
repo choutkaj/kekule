@@ -50,8 +50,7 @@ impl ContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::Unit`] when `cutoff` is not a length,
-    /// [`ObservationError::InvalidCutoff`] when it is not finite and
+    /// Returns [`ObservationError::InvalidCutoff`] when `cutoff` is not finite and
     /// nonnegative, [`ObservationError::EmptySelection`] for no pairs,
     /// [`ObservationError::Selection`] for an atom not in `topology`,
     /// [`ObservationError::SelfPair`] for a pair naming one atom twice, and
@@ -123,7 +122,6 @@ impl ContactOccupancyAccumulator {
             ));
         }
         let positions = structure.positions().values();
-        let positions = *positions.value();
         let cutoff = self.cutoff.as_nm();
         // Squared distances decide pairs clearly inside or outside the
         // cutoff; a pair near it, or whose square is not a normal number, is
@@ -341,7 +339,7 @@ const DIRECT_PAIRS: usize = 256;
 ///     topology.clone(),
 ///     frames.iter().map(|xs| {
 ///         let points = xs.map(|x| Point3::new(x, 0.0, 0.0));
-///         Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+///         Geometry::new(Positions::from_nm(points).unwrap())
 ///     }),
 /// )?;
 /// let cutoff = Length::from_nm(0.2);
@@ -451,8 +449,7 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::Unit`] when `cutoff` is not a length,
-    /// [`ObservationError::InvalidCutoff`] when it is not finite and
+    /// Returns [`ObservationError::InvalidCutoff`] when `cutoff` is not finite and
     /// nonnegative, [`ObservationError::Selection`] for a group whose topology
     /// does not share `topology`'s layout, [`ObservationError::EmptyGroup`] for
     /// a group with no atom, [`ObservationError::EmptySelection`] for no pairs,
@@ -565,7 +562,6 @@ impl GroupContactOccupancyAccumulator {
             ));
         }
         let positions = structure.positions().values();
-        let positions = positions.value();
         let cutoff = self.cutoff.as_nm();
         let scratch = &mut self.scratch;
         scratch.points.clear();
@@ -782,7 +778,7 @@ impl StructureSet {
     /// let mut set = StructureSet::new(topology.clone());
     /// for x in [0.0, 1.0] {
     ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::new(Quantity::new(points, NANOMETER))?), None)?;
+    ///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
     /// }
     /// // The pair is within 0.2 nm only in the first geometry, carrying 3/4
     /// // of the weight.

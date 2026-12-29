@@ -10,6 +10,7 @@ use crate::test_fixtures::{
     read_sdf_molecules, read_sdf_molecules_with_options, read_sdf_records, read_smiles,
     test_structure, FailureStage, MolfileInterpretationTestExt, SdfRecordTestExt,
 };
+use crate::units::Length;
 use crate::{molfile, sdf};
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -28,8 +29,7 @@ fn v2000_touching_coordinates_preserve_precision_and_atom_fields() {
             .positions()
             .get(0)
             .unwrap()
-            .value_in(crate::units::ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         assert!((point.x + 1.1945).abs() < 1.0e-12);
         assert!((point.y + 2.2790).abs() < 1.0e-12);
         assert!((point.z - z).abs() < 1.0e-10);

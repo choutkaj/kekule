@@ -6,9 +6,9 @@ use kekule::traj::{
     FrameBuffer, FrameData, FrameView, SeekableTrajectoryReader, TrajectoryIoError,
     TrajectoryIoErrorKind, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, ANGSTROM};
 
 use crate::support;
+use kekule::structure::Positions;
 use support::topology as build_topology;
 
 fn topology() -> Arc<Topology> {
@@ -99,7 +99,9 @@ fn companion_crate_can_publish_frames_and_implement_all_streaming_traits() {
     let points = [Point3::new(1.0, 2.0, 3.0)];
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
     buffer
-        .replace_from_data(FrameData::new(Quantity::new(&points[..], ANGSTROM)))
+        .replace_from_data(FrameData::new(
+            &Positions::from_angstrom(points).unwrap().into_values(),
+        ))
         .unwrap();
 
     let mut sequential = CompanionSequential {

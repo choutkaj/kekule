@@ -7,7 +7,7 @@ use super::*;
 use crate::math::{Point3, Vector3};
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use crate::units::{Angle, Length, Quantity, ANGSTROM, NANOMETER};
+use crate::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
 const INSIDE: f64 = 1.0 - 1e-9;
@@ -22,7 +22,7 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
         points.len(),
         "one point per atom of {smiles}"
     );
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).expect("finite");
+    let positions = Positions::from_angstrom(points.to_vec()).expect("finite");
     let structure = Structure::new(Arc::clone(&topology), positions).expect("bound");
     (topology, structure)
 }
@@ -206,7 +206,6 @@ fn ring_center_and_normal() {
         .unwrap()
         .center_and_normal(&structure)
         .unwrap();
-    let center = center.value_in(NANOMETER).unwrap();
     assert!((center - p(0.1, 0.2, 0.3)).norm() < 1e-12);
     assert!((normal.z.abs() - 1.0).abs() < 1e-12);
 }
@@ -360,7 +359,10 @@ fn salt_bridge_distance() {
         if let Some(bridge) = bridges.first() {
             assert_eq!(bridge.first().role(), InteractionRole::Anion);
             assert_eq!(bridge.first().atoms().len(), 3);
-            let center = bridge.first().center().value_in(ANGSTROM).unwrap();
+            let center = bridge
+                .first()
+                .center()
+                .scaled(Length::from_nm(1.0).as_angstrom());
             assert!((center - p(0.6, 0.0, 0.0)).norm() < 1e-9);
         }
     }

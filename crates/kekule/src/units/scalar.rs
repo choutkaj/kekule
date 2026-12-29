@@ -232,3 +232,8 @@ scalar! {
 
 const ELEMENTARY_CHARGE: f64 = 1.0;
 const KELVIN: f64 = 1.0;
+
+/// Ångström in one nm, for converting coordinates written in ångström.
+pub(crate) const ANGSTROM_PER_NM: f64 = Length::from_nm(1.0).as_angstrom();
+/// nm in one ångström, for converting coordinates read in ångström.
+pub(crate) const NM_PER_ANGSTROM: f64 = Length::from_angstrom(1.0).as_nm();

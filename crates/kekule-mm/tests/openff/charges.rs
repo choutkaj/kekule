@@ -38,7 +38,7 @@ fn native_charges_match_external_reference() {
         assert!((p.charges().value().iter().sum::<f64>() - m.formal_charge() as f64).abs() < 1e-10);
         // The same charges pass Kekule's charge contract unchanged.
         let checked = p.to_partial_charges().unwrap();
-        assert_eq!(*checked.charges().value(), p.charges().value().as_slice());
+        assert_eq!(checked.charges(), p.charges().value().as_slice());
         let origin = &checked.origins()[0];
         // NAGL charges carry the same ID and detail as `kekule-nagl` gives.
         assert_eq!(origin.model().as_str(), "openff.nagl");

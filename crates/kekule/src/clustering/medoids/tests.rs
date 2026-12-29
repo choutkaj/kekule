@@ -1,5 +1,4 @@
 use super::*;
-use crate::units::{Quantity, NANOMETER};
 
 /// Deterministic values in `[low, low + 1)` from a linear congruential
 /// generator.
@@ -50,11 +49,7 @@ fn fast_swaps_reach_the_same_medoids_as_naive_pam() {
     let mut swapped = false;
     for (members, clusters, seed) in [(6, 2, 1), (12, 3, 2), (25, 4, 3), (40, 7, 4)] {
         let pairs = members * (members - 1) / 2;
-        let matrix = DistanceMatrix::from_condensed(
-            members,
-            Quantity::new(sequence(pairs, seed, 0.5), NANOMETER),
-        )
-        .unwrap();
+        let matrix = DistanceMatrix::from_condensed(members, sequence(pairs, seed, 0.5)).unwrap();
         let distances = ObjectiveDistances::new(&matrix);
         let weights = sequence(members, seed + 100, 0.1);
         let start = build(distances, &weights, clusters);

@@ -8,7 +8,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::ObservationError;
 use crate::topology::{SelectionError, Topology, TopologyAtomIndex};
-use crate::units::{Angle, Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 #[cfg(doc)]
 use super::{find_interactions_within, CationPiCriteria, PiStackingCriteria};
@@ -218,8 +218,8 @@ impl InteractionEnd {
     /// The point to draw the interaction to: the atom's position, a ring's
     /// center, or a charged group's charge center, in the canonical length
     /// unit (nm).
-    pub fn center(&self) -> Quantity<Point3> {
-        Quantity::new(self.center, CANONICAL_LENGTH_UNIT)
+    pub fn center(&self) -> Point3 {
+        self.center
     }
 
     /// A ring's unit normal; `None` for other ends.
@@ -257,7 +257,7 @@ impl Interaction {
         &self.second
     }
 
-    /// The distance between the ends' centers in the canonical length unit
+    /// The distance between the ends' centers in nm
     /// (nm): donor to acceptor, halogen to acceptor, metal to ligand, atom to
     /// atom, or between charge and ring centers.
     pub const fn distance(&self) -> Length {

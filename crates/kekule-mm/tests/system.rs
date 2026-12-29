@@ -34,11 +34,7 @@ fn structure(topology: &Arc<Topology>, points: &[[f64; 3]]) -> Structure {
         .iter()
         .map(|&[x, y, z]| Point3::new(x, y, z))
         .collect::<Vec<_>>();
-    Structure::new(
-        Arc::clone(topology),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
+    Structure::new(Arc::clone(topology), Positions::from_nm(points).unwrap()).unwrap()
 }
 
 fn energy(potential: &MmPotential, structure: &Structure, key: &ComponentKey) -> f64 {
@@ -583,11 +579,7 @@ fn components_follow_the_charges() {
     assert_eq!(energy.components().len(), 5);
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap(),
     ));
     assert_eq!(
         neutral.evaluate(periodic.as_structure_view()),
@@ -637,7 +629,7 @@ impl Potential for Tether {
         workspace: &mut Workspace,
         _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        let points = structure.positions().values().into_value();
+        let points = structure.positions().values();
         let energy = points
             .iter()
             .map(|p| 0.5 * (p.x * p.x + p.y * p.y + p.z * p.z))

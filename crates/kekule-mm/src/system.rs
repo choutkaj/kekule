@@ -299,8 +299,8 @@ impl MmSystem {
     /// them as [`ScaledPair`]s.
     ///
     /// The charges may come from any `kekule::charges::ChargeModel`, as
-    /// [`PartialCharges::to_quantity`](kekule::charges::PartialCharges::to_quantity)
-    /// returns them. Charges are not checked against formal charges.
+    /// [`PartialCharges::charges`](kekule::charges::PartialCharges::charges)
+    /// returns them in e. Charges are not checked against formal charges.
     ///
     /// A force field that defines no electrostatics, such as UFF, is not
     /// validated with any charge model: pairing it with one, for example
@@ -320,7 +320,7 @@ impl MmSystem {
     /// // Two ions 1 nm apart, with no terms of their own.
     /// let topology = smiles::to_topology("[Na+].[Cl-]")?;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
-    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     /// let system = MmSystem::builder(structure.shared_topology())
     ///     .build()?
     ///     .with_electrostatics(Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE))?;

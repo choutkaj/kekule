@@ -21,7 +21,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::parallel::{Progress, Run};
-use crate::units::{Quantity, CANONICAL_TIME_UNIT};
 
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
@@ -555,7 +554,7 @@ impl<'a> IndexBuildControl<'a> {
 }
 
 /// The time and step a frame records, where its format has them; the time is
-/// in the canonical time unit.
+/// in ps.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct FrameStamp {
     pub(crate) time: Option<f64>,
@@ -568,7 +567,7 @@ pub(crate) struct FrameStamp {
 pub(crate) struct FrameOffsets {
     starts: Vec<u64>,
     end: u64,
-    /// Finite, in the canonical time unit; as long as `starts` when present.
+    /// Finite, in ps; as long as `starts` when present.
     times: Option<Vec<f64>>,
     /// As long as `starts` when present.
     steps: Option<Vec<u64>>,
@@ -1032,7 +1031,7 @@ impl TrajectoryFrameIndex {
         self.offsets.starts()
     }
 
-    /// Each frame's time in the canonical time unit, in frame order, or
+    /// Each frame's time in ps, in frame order, or
     /// `None` when the frames record none.
     ///
     /// TRR and XTC frames record their time. DCD times are the header
@@ -1043,10 +1042,8 @@ impl TrajectoryFrameIndex {
     /// increasing.
     ///
     /// [`DcdTimePolicy::HeaderDelta`]: super::dcd::DcdTimePolicy::HeaderDelta
-    pub fn times(&self) -> Option<Quantity<&[f64]>> {
-        self.offsets
-            .times()
-            .map(|times| Quantity::new(times, CANONICAL_TIME_UNIT))
+    pub fn times(&self) -> Option<&[f64]> {
+        self.offsets.times()
     }
 
     /// Each frame's integration step, in frame order, or `None` when the

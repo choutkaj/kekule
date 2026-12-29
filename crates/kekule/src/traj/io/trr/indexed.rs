@@ -320,16 +320,11 @@ impl<R: Read + Seek> IndexedCodec for TrrReader<R> {
         let forces = std::mem::take(&mut self.forces);
         let decoded = read?;
         Ok(DecodedGeometry {
-            positions: Quantity::new(positions, NANOMETER),
+            positions,
+            position_scale: 1.0,
             cell: decoded.cell,
-            velocities: decoded
-                .header
-                .has_velocities()
-                .then(|| Quantity::new(velocities, NANOMETER_PER_PICOSECOND)),
-            forces: decoded
-                .header
-                .has_forces()
-                .then(|| Quantity::new(forces, KILOJOULE_PER_MOLE_PER_NANOMETER)),
+            velocities: decoded.header.has_velocities().then_some(velocities),
+            forces: decoded.header.has_forces().then_some(forces),
             owner: Some(self.properties.clone()),
         })
     }

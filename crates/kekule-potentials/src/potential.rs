@@ -98,7 +98,7 @@ use crate::workspace::{check_gradient, Workspace};
 ///         workspace: &mut Workspace,
 ///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
-///         let points = structure.positions().values().into_value();
+///         let points = structure.positions().values();
 ///         let gradient = workspace.begin(points.len());
 ///         let mut energy = 0.0;
 ///         for (p, g) in points.iter().zip(gradient) {

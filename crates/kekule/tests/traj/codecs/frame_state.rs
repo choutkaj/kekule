@@ -24,10 +24,7 @@ use kekule::traj::io::{
 use kekule::traj::{
     FrameView, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryWriter,
 };
-use kekule::units::{
-    Quantity, Time, ANGSTROM, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS,
-    NANOMETER, SQUARE_ANGSTROM,
-};
+use kekule::units::{Area, Time, DIMENSIONLESS};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support;
@@ -54,14 +51,11 @@ fn view(frame: &Frame) -> FrameView<'_> {
 fn bare_frame(index: usize) -> Frame {
     let shift = index as f64;
     Frame::new(
-        Positions::new(Quantity::new(
-            [
-                Point3::new(shift, 1.0, 2.0),
-                Point3::new(3.0, 4.0 + shift, 5.0),
-                Point3::new(6.0, 7.0, 8.0 + shift),
-            ],
-            ANGSTROM,
-        ))
+        Positions::from_angstrom([
+            Point3::new(shift, 1.0, 2.0),
+            Point3::new(3.0, 4.0 + shift, 5.0),
+            Point3::new(6.0, 7.0, 8.0 + shift),
+        ])
         .unwrap(),
     )
 }
@@ -69,24 +63,14 @@ fn bare_frame(index: usize) -> Frame {
 fn set_velocities(frame: &mut Frame) {
     frame
         .set_velocities(Some(
-            Velocities::new(Quantity::new(
-                [Vector3::new(1.0, 2.0, 3.0); 3],
-                CANONICAL_VELOCITY_UNIT,
-            ))
-            .unwrap(),
+            Velocities::new([Vector3::new(1.0, 2.0, 3.0); 3]).unwrap(),
         ))
         .unwrap();
 }
 
 fn set_forces(frame: &mut Frame) {
     frame
-        .set_forces(Some(
-            Forces::new(Quantity::new(
-                [Vector3::new(4.0, 5.0, 6.0); 3],
-                CANONICAL_FORCE_UNIT,
-            ))
-            .unwrap(),
-        ))
+        .set_forces(Some(Forces::new([Vector3::new(4.0, 5.0, 6.0); 3]).unwrap()))
         .unwrap();
 }
 
@@ -130,11 +114,7 @@ fn time(picoseconds: f64) -> Option<Time> {
 }
 
 fn xtc_cell() -> PeriodicCell {
-    PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap()
+    PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap()
 }
 
 fn omitted(field: GeometryField, geometries: usize) -> WriteOmission {
@@ -483,7 +463,7 @@ fn xtc_writes_a_placed_cell_from_the_coordinate_origin_and_reports_it() {
     let plain = trajectory((0..2).map(boxed));
     let placed = trajectory((0..2).map(|index| {
         let mut frame = boxed(index);
-        let origin = Quantity::new(Point3::new(1.5, -0.5, 2.0), NANOMETER);
+        let origin = Point3::new(1.5, -0.5, 2.0);
         frame.set_cell(Some(xtc_cell().with_origin(origin).unwrap()));
         frame
     }));
@@ -848,10 +828,12 @@ fn set_occupancies(frame: &mut Frame) {
 
 fn set_b_factors(frame: &mut Frame) {
     frame
-        .set_b_factors(Some(Quantity::new(
-            vec![Some(20.0), None, None],
-            SQUARE_ANGSTROM,
-        )))
+        .set_b_factors(Some(
+            vec![Some(20.0), None, None]
+                .into_iter()
+                .map(|b| b.map(|b| Area::from_angstrom2(b).as_nm2()))
+                .collect(),
+        ))
         .unwrap();
 }
 

@@ -84,7 +84,7 @@ impl ParameterizedTopology {
     /// let topology = smiles::to_topology("[H]O[H]")?;
     /// let points = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 2.0, 0.0]];
     /// let points = points.map(|[x, y, z]| Point3::new(x, y, z)).to_vec();
-    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
     /// let parameters = force_field.parameterize(structure.shared_topology(), ChargeMethod::LibraryOnly)?;
     /// let potential = MmPotential::new(parameters.to_mm_system()?);

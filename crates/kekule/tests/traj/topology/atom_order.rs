@@ -8,7 +8,6 @@ use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::structure::Positions;
 use kekule::traj::io::{read_structure_set, write_structure_set};
-use kekule::units::{Quantity, ANGSTROM};
 
 use crate::support::{time_ordered, Frame};
 
@@ -93,7 +92,7 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
         ROW_ELEMENTS
     );
     assert_eq!(
-        row_x(interpretation.structure().positions().values().value()),
+        row_x(interpretation.structure().positions().values()),
         ROW_X
     );
 
@@ -101,7 +100,7 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
     // carries no atom identity, so write it through an unrelated topology.
     let external = kekule::smiles::to_topology("C.O.C").unwrap();
     let rows = ROW_X.map(|x| Point3::new(x, 0.0, 0.0)).to_vec();
-    let mut frame = Frame::new(Positions::new(Quantity::new(rows, ANGSTROM)).unwrap());
+    let mut frame = Frame::new(Positions::from_angstrom(rows).unwrap());
     frame.set_step(Some(0));
     let path = TemporaryPath(
         std::env::temp_dir().join(format!("kekule-atom-order-{}.dcd", std::process::id())),
@@ -115,7 +114,7 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
 
     let loaded = read_structure_set(&path.0, Arc::clone(&topology), Default::default()).unwrap();
     let frame = loaded.get(0).unwrap().as_structure_view();
-    assert_eq!(row_x(frame.positions().values().value()), ROW_X);
+    assert_eq!(row_x(frame.positions().values()), ROW_X);
     for (atom, element) in topology.atom_ids().iter().zip(ROW_ELEMENTS) {
         assert_eq!(
             frame.topology().atom(*atom).unwrap().element().symbol(),

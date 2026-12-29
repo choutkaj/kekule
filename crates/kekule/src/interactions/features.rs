@@ -13,7 +13,6 @@ use crate::math::{self, Point3, Vector3};
 use crate::molecule::{AtomId, BondOrder, Element, Molecule};
 use crate::structure::AsStructureView;
 use crate::topology::{InstanceAtomId, MoleculeDefinitionId, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::InteractionError;
 
@@ -433,8 +432,8 @@ impl<'a> AromaticRing<'a> {
         self.atoms
     }
 
-    /// The ring's center, the centroid of its atoms, and its unit normal in
-    /// `structure`.
+    /// The ring's center in nm, the centroid of its atoms, and its unit
+    /// normal in `structure`.
     ///
     /// # Errors
     ///
@@ -445,7 +444,7 @@ impl<'a> AromaticRing<'a> {
     pub fn center_and_normal(
         &self,
         structure: &(impl AsStructureView + ?Sized),
-    ) -> Result<(Quantity<Point3>, Vector3), InteractionError> {
+    ) -> Result<(Point3, Vector3), InteractionError> {
         let structure = structure.as_structure_view();
         if !structure.topology().shares_layout(self.topology) {
             return Err(InteractionError::TopologyMismatch(
@@ -454,8 +453,8 @@ impl<'a> AromaticRing<'a> {
         }
         let positions = structure.positions().values();
         let (center, normal) =
-            ring_geometry(self.atoms, positions.value()).ok_or(InteractionError::DegenerateRing)?;
-        Ok((Quantity::new(center, CANONICAL_LENGTH_UNIT), normal))
+            ring_geometry(self.atoms, positions).ok_or(InteractionError::DegenerateRing)?;
+        Ok((center, normal))
     }
 }
 

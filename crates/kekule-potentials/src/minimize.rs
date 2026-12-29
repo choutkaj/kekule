@@ -538,7 +538,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
             TopologyMismatch::Selection,
         ));
     }
-    let objective = Objective::new(scope, structure.positions().values().into_value());
+    let objective = Objective::new(scope, structure.positions().values());
     run.report(Progress::new(0, steps(options.max_iterations)));
     run.check()?;
     let mut workspace = Workspace::new();
@@ -769,7 +769,7 @@ impl Objective {
         energy: Energy,
         workspace: &Workspace,
     ) -> Result<Point, EvaluationError> {
-        let points = positions.values().into_value();
+        let points = positions.values();
         let full = workspace.gradient().into_value();
         let mut x = Vec::with_capacity(3 * self.moving.len());
         let mut gradient = Vec::with_capacity(3 * self.moving.len());
@@ -891,10 +891,7 @@ impl<P: Potential + ?Sized> Search<'_, P> {
         if x == from.x {
             return Ok(None);
         }
-        let positions = Positions::from_vec(Quantity::new(
-            self.objective.positions(&x),
-            CANONICAL_LENGTH_UNIT,
-        ))?;
+        let positions = Positions::from_nm(self.objective.positions(&x))?;
         self.trial
             .geometry_mut()
             .set_positions(positions.values())?;

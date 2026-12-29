@@ -8,7 +8,7 @@ use crate::math::{bounding_box, Point3, PointGrid};
 use crate::parallel::{map_ranges, Run};
 use crate::structure::{Positions, Structure};
 use crate::topology::{Topology, TopologyAtomIndex};
-use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 use super::lattice::Placement;
 use super::{Crystal, CrystalError, SymmetryCopy};
@@ -82,7 +82,7 @@ impl SymmetryMates {
 
     /// The mates, in order.
     pub fn mates(&self) -> impl ExactSizeIterator<Item = SymmetryMate> + '_ {
-        let positions = self.positions.values().into_value();
+        let positions = self.positions.values();
         self.atoms.iter().zip(&self.atom_copies).zip(positions).map(
             |((&atom, &copy), &position)| SymmetryMate {
                 atom,
@@ -124,8 +124,8 @@ impl SymmetryMate {
     }
 
     /// Where the mate is.
-    pub fn position(&self) -> Quantity<Point3> {
-        Quantity::new(self.position, CANONICAL_LENGTH_UNIT)
+    pub fn position(&self) -> Point3 {
+        self.position
     }
 }
 
@@ -188,7 +188,7 @@ pub fn symmetry_mates_with(
     if !cutoff.is_finite() || cutoff <= 0.0 {
         return Err(CrystalError::Distance);
     }
-    let points = structure.positions().values().into_value();
+    let points = structure.positions().values();
     let found = search(points, crystal, cutoff, run, MIN_ATOMS_PER_THREAD)?;
     let mut copies = Vec::new();
     let mut atoms = Vec::new();
@@ -228,7 +228,7 @@ pub fn symmetry_mates_with(
             copies.push(copy.copy);
         }
     }
-    let positions = Positions::from_vec(Quantity::new(positions, CANONICAL_LENGTH_UNIT))
+    let positions = Positions::from_nm(positions)
         .expect("images of finite positions within a distance are finite");
     Ok(SymmetryMates {
         topology: structure.shared_topology(),
@@ -269,7 +269,7 @@ pub(super) fn search(
         .iter()
         .map(|&point| {
             lattice
-                .fractional_point_canonical(point)
+                .fractional_point(point)
                 .expect("finite positions have finite fractional coordinates")
         })
         .collect::<Vec<_>>();
@@ -333,7 +333,7 @@ pub(super) fn search(
             Cancellation::poll(cancellation).map_err(CrystalError::Cancelled)?;
         }
         let cells = copy.translation().map(f64::from);
-        let placement = placements[copy.operation()].shifted(lattice.cartesian_canonical(cells));
+        let placement = placements[copy.operation()].shifted(lattice.cartesian(cells));
         let (image_low, image_high) =
             bounding_box(corners.iter().map(|&corner| placement.place(corner)));
         if image_low.x <= box_high.x

@@ -1,6 +1,7 @@
 use kekule::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule::formats;
 use kekule::mmcif;
+use kekule::units::Length;
 
 const MINIMAL_MMCIF: &str = r#"
 data_demo
@@ -48,9 +49,7 @@ fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<String>) {
         assert_eq!(cell.periodic_axes(), [true; 3]);
         let [a, b, c] = cell
             .vectors()
-            .into_unit(kekule::units::ANGSTROM)
-            .unwrap()
-            .into_value();
+            .map(|vector| vector.scaled(Length::from_nm(1.0).as_angstrom()));
         [a.x, b.y, c.z]
     });
     (cell, omissions)
@@ -258,8 +257,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         positions
             .get(index)
             .unwrap()
-            .value_in(kekule::units::ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
     };
     assert_eq!(x(0).x, 0.0);
     assert!((x(1).x - 1.0).abs() <= 1e-12);

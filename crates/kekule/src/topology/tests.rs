@@ -1206,7 +1206,6 @@ fn sparse_subset_retains_only_selected_component_storage() {
 fn compact_subset_projects_properties_bonds_and_structure_positions() {
     use crate::math::Point3;
     use crate::structure::{Positions, Structure};
-    use crate::units::{Quantity, NANOMETER};
 
     let (molecule, carbon, oxygen, bond) = edited_molecule();
     let mut editor = molecule.to_editor();
@@ -1310,12 +1309,11 @@ fn compact_subset_projects_properties_bonds_and_structure_positions() {
         );
         assert!(target.properties().owner().is_empty());
     }
-    let positions = Positions::new(Quantity::new(
+    let positions = Positions::from_nm(
         (0..6)
             .map(|index| Point3::new(index as f64, 0.0, 0.0))
             .collect::<Vec<_>>(),
-        NANOMETER,
-    ))
+    )
     .unwrap();
     let structure = Structure::new(source, positions).unwrap();
     let sliced = structure.subset(&selection).unwrap();
@@ -1323,7 +1321,6 @@ fn compact_subset_projects_properties_bonds_and_structure_positions() {
         sliced
             .positions()
             .values()
-            .value()
             .iter()
             .map(|point| point.x)
             .collect::<Vec<_>>(),

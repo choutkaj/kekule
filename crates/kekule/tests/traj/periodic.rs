@@ -6,16 +6,12 @@ use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, OrderPlace, Positions, StructureSet, Velocities};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::periodic::{self, PeriodicError};
-use kekule::units::{Quantity, Time, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, NANOMETER};
+use kekule::units::Time;
 
 use crate::support::{linear_carbon_topology, time_ordered, topology, Frame};
 
 fn cell(length: f64) -> PeriodicCell {
-    PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(length, length, length), NANOMETER),
-        [true; 3],
-    )
-    .unwrap()
+    PeriodicCell::orthorhombic(Vector3::new(length, length, length), [true; 3]).unwrap()
 }
 
 fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Frame {
@@ -23,18 +19,13 @@ fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Frame {
         .iter()
         .map(|p| Point3::new(p[0], p[1], p[2]))
         .collect::<Vec<_>>();
-    let mut frame = Frame::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap());
+    let mut frame = Frame::new(Positions::from_nm(points).unwrap());
     frame.set_cell(cell);
     frame
 }
 
 fn xyz(set: &StructureSet, frame: usize) -> Vec<Point3> {
-    set.get(frame)
-        .unwrap()
-        .positions()
-        .values()
-        .value()
-        .to_vec()
+    set.get(frame).unwrap().positions().values().to_vec()
 }
 
 /// Asserts that `copy` has the geometries of `set` with only their positions
@@ -88,21 +79,11 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     source_frame.set_step(Some(25));
     source_frame
         .set_velocities(Some(
-            Velocities::new(Quantity::new(
-                [Vector3::new(1.0, 2.0, 3.0); 2],
-                CANONICAL_VELOCITY_UNIT,
-            ))
-            .unwrap(),
+            Velocities::new([Vector3::new(1.0, 2.0, 3.0); 2]).unwrap(),
         ))
         .unwrap();
     source_frame
-        .set_forces(Some(
-            Forces::new(Quantity::new(
-                [Vector3::new(4.0, 5.0, 6.0); 2],
-                CANONICAL_FORCE_UNIT,
-            ))
-            .unwrap(),
-        ))
+        .set_forces(Some(Forces::new([Vector3::new(4.0, 5.0, 6.0); 2]).unwrap()))
         .unwrap();
     source_frame
         .properties_mut()
@@ -161,7 +142,6 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
         .velocities()
         .unwrap()
         .values()
-        .value()
         .as_ptr();
     periodic::make_molecules_whole(&mut source).unwrap();
     assert_eq!(format!("{source:?}"), format!("{whole:?}"));
@@ -172,7 +152,6 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
             .velocities()
             .unwrap()
             .values()
-            .value()
             .as_ptr(),
         velocity_pointer
     );
@@ -199,7 +178,7 @@ fn making_whole_uses_true_shortest_images_for_skewed_rotated_and_partial_cells()
                 Vector3::new(0.0, 0.0, 1.0),
             ]
             .map(rotate_vector);
-            let cell = PeriodicCell::new(Quantity::new(basis, NANOMETER), axes).unwrap();
+            let cell = PeriodicCell::new(basis, axes).unwrap();
             let delta = rotate_vector(Vector3::new(0.931, 0.098, 0.0));
             let set = time_ordered(
                 topology.clone(),
@@ -242,11 +221,7 @@ fn reconstruction_checks_ring_closures_and_rolls_back_late_failures() {
 #[test]
 fn ring_closure_validation_is_independent_of_cell_aspect_ratio() {
     let topology = topology(&["C", "C", "C"], &[(0, 1), (1, 2), (2, 0)]);
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0e-10, 10.0, 10.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(1.0e-10, 10.0, 10.0), [true; 3]).unwrap();
     let set = time_ordered(
         topology,
         [frame(
@@ -268,14 +243,11 @@ fn ring_closure_validation_is_independent_of_cell_aspect_ratio() {
 fn reconstruction_reuses_bond_image_ties_when_traversal_reverses_an_edge() {
     let topology = topology(&["C", "C", "C"], &[(0, 2), (1, 2)]);
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(1.0, 0.0, 0.0),
-                Vector3::new(0.9, 0.2, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.9, 0.2, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ],
         [true; 3],
     )
     .unwrap();
@@ -345,11 +317,8 @@ fn imaging_expands_anchor_atoms_to_molecules_and_centers_complete_groups() {
 #[test]
 fn imaging_rejects_empty_or_foreign_anchors_and_preserves_nonperiodic_coordinates() {
     let topology = linear_carbon_topology(2);
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-        [true, false, false],
-    )
-    .unwrap();
+    let cell =
+        PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true, false, false]).unwrap();
     let set = time_ordered(
         topology.clone(),
         [frame(&[[0.9, 2.0, 3.0], [0.1, 2.1, 3.2]], Some(cell))],
@@ -390,26 +359,20 @@ fn unwrapping_tracks_multiple_crossings_and_preserves_the_first_frame() {
 fn unwrapping_uses_current_triclinic_cells_and_only_periodic_fractional_axes() {
     let topology = linear_carbon_topology(1);
     let first = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(1.0, 0.0, 0.0),
-                Vector3::new(0.4, 1.0, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.4, 1.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ],
         [true, false, true],
     )
     .unwrap();
     let second = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(2.0, 0.0, 0.0),
-                Vector3::new(0.6, 1.5, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(2.0, 0.0, 0.0),
+            Vector3::new(0.6, 1.5, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ],
         [true, false, true],
     )
     .unwrap();
@@ -472,11 +435,8 @@ fn periodic_failures_are_transactional_and_include_frame_context() {
     ));
     assert_eq!(format!("{ambiguous:?}"), before);
 
-    let partial = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-        [true, false, false],
-    )
-    .unwrap();
+    let partial =
+        PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true, false, false]).unwrap();
     let changed = time_ordered(
         topology,
         [

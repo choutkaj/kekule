@@ -14,7 +14,7 @@ use crate::structure::{
     Velocities,
 };
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
-use crate::units::{Area, Quantity};
+use crate::units::Area;
 
 use super::{
     Geometry, OrderPlace, RowView, SetContext, StructureSet, StructureSetRead,
@@ -255,10 +255,7 @@ impl SetGeometryMut<'_> {
     }
 
     /// Replaces every position; see [`Geometry::set_positions`].
-    pub fn set_positions<T: AsRef<[Point3]>>(
-        &mut self,
-        positions: Quantity<T>,
-    ) -> Result<(), StructureError> {
+    pub fn set_positions(&mut self, positions: &[Point3]) -> Result<(), StructureError> {
         self.geometry.set_positions(positions)
     }
 
@@ -266,7 +263,7 @@ impl SetGeometryMut<'_> {
     pub fn set_position_at(
         &mut self,
         atom: TopologyAtomIndex,
-        position: Quantity<Point3>,
+        position: Point3,
     ) -> Result<(), StructureError> {
         self.geometry.set_position_at(atom, position)
     }
@@ -317,7 +314,7 @@ impl SetGeometryMut<'_> {
     /// Replaces or clears every B-factor; see [`Geometry::set_b_factors`].
     pub fn set_b_factors(
         &mut self,
-        values: Option<Quantity<Vec<Option<f64>>>>,
+        values: Option<Vec<Option<f64>>>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factors(values)
     }

@@ -3,7 +3,6 @@ use crate::math::PeriodicCell;
 use crate::molecule::{Atom, BondOrder, Element};
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, Topology, TopologyBuilder};
-use crate::units::{Quantity, NANOMETER};
 use std::sync::Arc;
 
 fn topology(atom_count: usize) -> Arc<Topology> {
@@ -26,7 +25,7 @@ fn topology(atom_count: usize) -> Arc<Topology> {
 }
 
 fn structure(topology: &Arc<Topology>, points: &[Point3]) -> Structure {
-    let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+    let positions = Positions::from_nm(points).unwrap();
     Structure::new(Arc::clone(topology), positions).unwrap()
 }
 
@@ -76,7 +75,7 @@ fn non_axis_transform() -> RigidTransform {
             cosine + axis.z * axis.z * one_minus_cosine,
         ),
     );
-    RigidTransform::from_canonical(rotation, Vector3::new(2.3, -4.1, 0.8)).unwrap()
+    RigidTransform::new(rotation, Vector3::new(2.3, -4.1, 0.8)).unwrap()
 }
 
 fn transform_points(points: &[Point3], transform: RigidTransform) -> Vec<Point3> {
@@ -111,8 +110,8 @@ fn assert_transform_close(left: RigidTransform, right: RigidTransform, tolerance
         assert_close(left.y, right.y, tolerance);
         assert_close(left.z, right.z, tolerance);
     }
-    let left = left.translation().into_value();
-    let right = right.translation().into_value();
+    let left = left.translation();
+    let right = right.translation();
     assert_close(left.x, right.x, tolerance);
     assert_close(left.y, right.y, tolerance);
     assert_close(left.z, right.z, tolerance);
@@ -123,8 +122,8 @@ fn identity_fit_reports_canonical_units_and_preserves_inputs() {
     let points = fixture_points();
     let (topology, moving, reference) = structures(&points, &points);
     let selection = all(&topology);
-    let moving_before = moving.positions().values().value().to_vec();
-    let reference_before = reference.positions().values().value().to_vec();
+    let moving_before = moving.positions().values().to_vec();
+    let reference_before = reference.positions().values().to_vec();
     let selection_before = selection.clone();
 
     let result = crate::alignment::fit(
@@ -138,22 +137,15 @@ fn identity_fit_reports_canonical_units_and_preserves_inputs() {
     assert_transform_close(result.transform(), RigidTransform::identity(), 1.0e-12);
     assert_close(result.rmsd().as_nm(), 0.0, 1.0e-14);
     assert_eq!(result.selected_atom_count(), points.len());
-    assert_eq!(
-        moving.positions().values().into_value(),
-        moving_before.as_slice()
-    );
-    assert_eq!(
-        reference.positions().values().into_value(),
-        reference_before.as_slice()
-    );
+    assert_eq!(moving.positions().values(), moving_before.as_slice());
+    assert_eq!(reference.positions().values(), reference_before.as_slice());
     assert_eq!(selection, selection_before);
 }
 
 #[test]
 fn translation_fit_maps_moving_to_reference_not_the_inverse() {
     let moving = fixture_points();
-    let expected =
-        RigidTransform::from_canonical(Matrix3::identity(), Vector3::new(3.2, -1.7, 4.4)).unwrap();
+    let expected = RigidTransform::new(Matrix3::identity(), Vector3::new(3.2, -1.7, 4.4)).unwrap();
     let reference = transform_points(&moving, expected);
     let (topology, moving_structure, reference_structure) = structures(&moving, &reference);
 
@@ -388,7 +380,7 @@ fn weighted_noisy_fit_matches_high_precision_svd_golden() {
     // weighted centroids/cross-covariance and its general SVD, followed by
     // V * diag(1, 1, det(V * U^T)) * U^T. The 3e-12 transform and 5e-14
     // RMSD tolerances cover only f64 rounding relative to that reference.
-    let expected = RigidTransform::from_canonical(
+    let expected = RigidTransform::new(
         Matrix3::from_columns(
             Vector3::new(
                 -0.23369675064066617,
@@ -689,15 +681,11 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
     let expected = non_axis_transform();
     let reference_points = transform_points(&moving_points, expected);
     let (topology, mut moving, mut reference) = structures(&moving_points, &reference_points);
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(3.0, 4.0, 5.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 4.0, 5.0), [true; 3]).unwrap();
     moving.geometry_mut().set_cell(Some(cell));
     reference.geometry_mut().set_cell(Some(cell));
     let selection = all(&topology);
-    let moving_before = moving.positions().values().value().to_vec();
+    let moving_before = moving.positions().values().to_vec();
 
     assert_eq!(
         crate::alignment::fit(
@@ -724,10 +712,7 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
     assert_transform_close(result.transform(), expected, 3.0e-12);
     assert_eq!(moving.cell(), Some(&cell));
     assert_eq!(reference.cell(), Some(&cell));
-    assert_eq!(
-        moving.positions().values().into_value(),
-        moving_before.as_slice()
-    );
+    assert_eq!(moving.positions().values(), moving_before.as_slice());
 }
 
 #[test]
@@ -735,8 +720,7 @@ fn large_coordinate_offsets_retain_small_internal_geometry() {
     let offset = Vector3::new(1.0e12, -2.0e12, 3.0e12);
     let moving = fixture_points().map(|point| point + offset);
     let rotation = non_axis_transform().rotation();
-    let expected =
-        RigidTransform::from_canonical(rotation, Vector3::new(-4.0e11, 7.0e11, 2.0e11)).unwrap();
+    let expected = RigidTransform::new(rotation, Vector3::new(-4.0e11, 7.0e11, 2.0e11)).unwrap();
     let reference = transform_points(&moving, expected);
     let (topology, moving, reference_structure) = structures(&moving, &reference);
 
@@ -749,7 +733,7 @@ fn large_coordinate_offsets_retain_small_internal_geometry() {
     .unwrap();
 
     assert_close(result.transform().rotation().determinant(), 1.0, 1.0e-12);
-    for (moving, reference) in moving.positions().values().value().iter().zip(reference) {
+    for (moving, reference) in moving.positions().values().iter().zip(reference) {
         assert_point_close(
             result.transform().transform_point(*moving),
             reference,

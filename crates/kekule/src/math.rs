@@ -6,7 +6,7 @@
 //! proper rotation plus translation, [`PeriodicCell`] a validated simulation
 //! cell, and [`Lattice`] its prepared basis for fractional coordinates and
 //! exact nearest-image searches. Cell and lattice outputs use
-//! the canonical length unit (nm).
+//! nm.
 //!
 //! The point kernels work in whatever length unit the points share:
 //! [`angle`] and [`dihedral`] measure angles in radians, [`centroid`] and
@@ -26,13 +26,13 @@
 //! assert_eq!(b - a, Vector3::new(1.25, 0.0, 0.0));
 //!
 //! let cell = PeriodicCell::orthorhombic(
-//!     Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
+//!     Vector3::new(2.0, 2.0, 2.0),
 //!     [true; 3],
 //! )?;
 //! let lattice = Lattice::new(cell)?;
-//! let (image, shift) = lattice.nearest_image(Quantity::new(b - a, NANOMETER))?;
+//! let (image, shift) = lattice.nearest_image(b - a)?;
 //! assert_eq!(shift, [1, 0, 0]);
-//! assert_eq!(image, Quantity::new(Vector3::new(-0.75, 0.0, 0.0), NANOMETER));
+//! assert_eq!(image, Vector3::new(-0.75, 0.0, 0.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

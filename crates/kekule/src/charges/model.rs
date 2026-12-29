@@ -11,7 +11,6 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use crate::properties::{NamespacedName, NamespacedNameError};
 use crate::structure::StructureView;
 use crate::topology::{MoleculeDefinition, Topology};
-use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 
 /// A model that assigns partial charges to the atoms of a topology.
 ///
@@ -32,12 +31,12 @@ use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 ///   [`ChargeSystem::structure`] is always `Some`; [`assign`](super::assign)
 ///   fails with [`ChargeError::GeometryRequired`] before calling it.
 /// - [`Self::compute`] returns one charge per atom of
-///   [`ChargeSystem::topology`] in dense atom order, in any unit of charge,
+///   [`ChargeSystem::topology`] in dense atom order, in e,
 ///   and one [`ChargeOrigin`] per molecule instance in instance order.
 ///   [`ComputedCharges::per_definition`] builds both for a model that charges
 ///   each reusable definition on its own.
-/// - The model does not need to check its result: Kekule checks the unit,
-///   the count, finiteness, the origins, and every instance's charge sum
+/// - The model does not need to check its result: Kekule checks the count,
+///   finiteness, the origins, and every instance's charge sum
 ///   against its formal charge, and fails rather than correct anything. A
 ///   model that wants another sum must correct it itself, before returning.
 /// - The model reports its own failures as [`ChargeError::Model`], keeping
@@ -107,14 +106,14 @@ impl<'a> ChargeSystem<'a> {
 /// The charges a [`ChargeModel`] computed, before Kekule checks them.
 #[derive(Debug, Clone)]
 pub struct ComputedCharges {
-    pub(crate) charges: Quantity<Vec<f64>>,
+    pub(crate) charges: Vec<f64>,
     pub(crate) origins: Vec<ChargeOrigin>,
 }
 
 impl ComputedCharges {
     /// One charge per topology atom in dense atom order, and one origin per
     /// molecule instance in instance order.
-    pub fn new(charges: Quantity<Vec<f64>>, origins: Vec<ChargeOrigin>) -> Self {
+    pub fn new(charges: Vec<f64>, origins: Vec<ChargeOrigin>) -> Self {
         Self { charges, origins }
     }
 
@@ -148,11 +147,7 @@ impl ComputedCharges {
         let mut definitions = Vec::with_capacity(topology.definition_count());
         for definition in topology.definitions() {
             let charges = charge(definition).map_err(|e| model(definition, Arc::new(e)))?;
-            let values = charges
-                .charges
-                .into_unit(CANONICAL_CHARGE_UNIT)
-                .map_err(|e| model(definition, Arc::new(e)))?
-                .into_value();
+            let values = charges.charges;
             let atoms = definition.molecule().atom_count();
             if values.len() != atoms {
                 let mismatch = LengthMismatch::new(Countable::PartialCharge, atoms, values.len());
@@ -169,7 +164,7 @@ impl ComputedCharges {
             .map(|instance| definitions[instance.definition_id().index()].1.clone())
             .collect();
         Ok(Self {
-            charges: Quantity::new(values, CANONICAL_CHARGE_UNIT),
+            charges: values,
             origins,
         })
     }
@@ -182,14 +177,14 @@ pub(crate) type ErrorSource = dyn std::error::Error + Send + Sync;
 /// [`ComputedCharges::per_definition`] gives each of its instances.
 #[derive(Debug, Clone)]
 pub struct DefinitionCharges {
-    charges: Quantity<Vec<f64>>,
+    charges: Vec<f64>,
     origin: ChargeOrigin,
 }
 
 impl DefinitionCharges {
     /// One charge per atom of the definition, in atom ID order, and where
     /// they came from.
-    pub fn new(charges: Quantity<Vec<f64>>, origin: ChargeOrigin) -> Self {
+    pub fn new(charges: Vec<f64>, origin: ChargeOrigin) -> Self {
         Self { charges, origin }
     }
 }

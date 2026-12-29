@@ -38,9 +38,9 @@
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
 //! let mut frame = FrameBuffer::new(Arc::clone(&topology));
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
-//! frame.geometry_mut().set_positions(Quantity::new(points, NANOMETER))?;
+//! frame.geometry_mut().set_positions(&points)?;
 //! let velocity = Vector3::new(1.0, 0.0, 0.0);
-//! frame.set_velocities(Some(Quantity::new([velocity], NANOMETER_PER_PICOSECOND)))?;
+//! frame.set_velocities(Some(&[velocity]))?;
 //! frame.set_step(Some(500));
 //! frame.set_time(Some(Time::from_ps(1.0)))?;
 //!
@@ -56,10 +56,10 @@
 //! assert!(reader.read_next(&mut buffer)?);
 //! assert_eq!(buffer.step(), Some(500));
 //! assert_eq!(buffer.time().unwrap().as_ps(), 1.0);
-//! let position = buffer.positions().get(0).unwrap().value_in(NANOMETER)?;
+//! let position = buffer.positions().get(0).unwrap();
 //! assert_eq!(position, Point3::new(0.25, 0.5, 0.0));
 //! let read_velocities = buffer.velocities().unwrap().clone().into_values();
-//! let read_velocities = read_velocities.into_unit(NANOMETER_PER_PICOSECOND)?.into_value();
+//! let read_velocities = read_velocities;
 //! assert_eq!(read_velocities, [velocity]);
 //! assert!(buffer.forces().is_none());
 //! assert!(!reader.read_next(&mut buffer)?);
@@ -84,10 +84,7 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::{
-    Quantity, CANONICAL_LENGTH_UNIT, DIMENSIONLESS, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
-    NANOMETER_PER_PICOSECOND,
-};
+use crate::units::DIMENSIONLESS;
 use std::borrow::Cow;
 
 use super::cell::{gromacs_cell, standard_orientation};
@@ -121,7 +118,7 @@ use fields::FORMAT;
 pub(crate) use header::TrrFrameHeader;
 use header::{TRR_MAGIC, TRR_VERSION};
 pub use indexed::IndexedTrrReader;
-use options::{trr_lambda_key, writer_unit};
+use options::trr_lambda_key;
 pub use options::{
     TrrLambdaPolicy, TrrReadOptions, TrrScalarPrecision, TrrWriteOptions, TRR_LAMBDA_PROPERTY,
 };

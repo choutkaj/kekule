@@ -23,13 +23,13 @@ use super::{GeometryIndex, Order, Periods, StructureSet, StructureSetError};
 /// use kekule::units::{Quantity, PICOSECOND};
 ///
 /// let topology = kekule::smiles::to_topology("O")?;
-/// let times = Quantity::new(vec![0.0, 2.0, 4.0], PICOSECOND);
+/// let times = vec![0.0, 2.0, 4.0];
 /// let description = StructureSetDescription::new(topology, 3)
 ///     .with_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
 /// assert_eq!(description.geometry_count(), 3);
 ///
 /// // The file grew by a frame.
-/// let times = Quantity::new(vec![0.0, 2.0, 4.0, 6.0], PICOSECOND);
+/// let times = vec![0.0, 2.0, 4.0, 6.0];
 /// let order = Order::Time(TimeAxis::new(Some(times), None)?);
 /// let grown = description.extended_to(4, Some(order))?;
 /// assert_eq!(grown.geometry_count(), 4);
