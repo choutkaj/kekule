@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
-use kekule::math::{PeriodicCell, Point3, RigidTransform, Vector3};
+use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::smiles;
 use kekule::structure::{
@@ -510,5 +510,155 @@ fn geometry_edits_work_in_oblique_frames_and_at_different_length_scales() {
             (point(&structure, c) - point(&structure, d)).norm() / scale,
             2.0_f64.sqrt(),
         );
+    }
+}
+
+#[test]
+fn preparation_validates_references_connectivity_and_selections() {
+    let structure = chain();
+    let [a, b, c, d] = ids(&structure);
+    let topology = structure.shared_topology();
+    assert_eq!(
+        DistanceEdit::new(topology.clone(), [a, a]).unwrap_err(),
+        CoordinateError::RepeatedAtom(a)
+    );
+    assert_eq!(
+        AngleEdit::new(topology.clone(), [a, c, d]).unwrap_err(),
+        CoordinateError::MissingBond { a, b: c }
+    );
+    assert_eq!(
+        DihedralEdit::new(topology.clone(), [a, b, d, c]).unwrap_err(),
+        CoordinateError::MissingBond { a: b, b: d }
+    );
+    let larger = fixture("CCCCC", &[Point3::origin(); 5]);
+    let invalid = larger.topology().atom_ids()[4];
+    assert_eq!(
+        DistanceEdit::new(topology.clone(), [a, invalid]).unwrap_err(),
+        CoordinateError::InvalidAtomId(invalid)
+    );
+    for selected in [vec![], vec![a, d], vec![b, c]] {
+        let moving = AtomSelection::from_atoms(topology.clone(), selected).unwrap();
+        assert_eq!(
+            DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &moving).unwrap_err(),
+            CoordinateError::InvalidMovingSelection
+        );
+    }
+    let different = chain();
+    let foreign = AtomSelection::all(different.shared_topology());
+    assert_eq!(
+        DistanceEdit::with_moving_atoms(topology.clone(), [a, b], &foreign).unwrap_err(),
+        CoordinateError::TopologyMismatch(TopologyMismatch::Selection)
+    );
+    // Consecutive bonds need not be single or chemically rotatable.
+    let unsaturated = fixture("C=CC#N", structure.positions().values());
+    assert!(DihedralEdit::new(unsaturated.shared_topology(), ids(&unsaturated)).is_ok());
+}
+
+#[test]
+fn numerical_failures_in_late_atoms_do_not_publish_earlier_atoms() {
+    let mut structure = chain();
+    let [a, b, c, d] = ids(&structure);
+    structure
+        .set_position(d, Point3::new(f64::MAX, 0.0, 0.0))
+        .unwrap();
+    let baseline = structure.clone();
+    assert_eq!(
+        structure.set_distance(b, c, Length::from_nm(f64::MAX)),
+        Err(CoordinateError::NumericalFailure)
+    );
+    assert_eq!(structure, baseline);
+    let all = AtomSelection::all(structure.shared_topology());
+    assert_eq!(
+        structure.translate(&all, Vector3::new(f64::MAX, 0.0, 0.0)),
+        Err(CoordinateError::NumericalFailure)
+    );
+    assert_eq!(structure, baseline);
+    let transform =
+        RigidTransform::new(Matrix3::identity(), Vector3::new(f64::MAX, 0.0, 0.0)).unwrap();
+    assert_eq!(
+        structure.transform_atoms(&all, &transform),
+        Err(CoordinateError::NumericalFailure)
+    );
+    assert_eq!(structure, baseline);
+    structure
+        .set_position(a, Point3::new(-f64::MAX, 0.0, 0.0))
+        .unwrap();
+    let baseline = structure.clone();
+    assert_eq!(
+        structure.rotate(
+            &all,
+            Point3::new(f64::MAX, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Angle::from_degrees(90.0)
+        ),
+        Err(CoordinateError::NumericalFailure)
+    );
+    assert_eq!(structure, baseline);
+}
+
+#[test]
+fn rigid_operations_use_units_right_handed_rotation_and_exact_selection() {
+    let mut structure = chain();
+    let [a, b, c, d] = ids(&structure);
+    let baseline = structure.clone();
+    let selected = AtomSelection::from_atoms(structure.shared_topology(), [c, d]).unwrap();
+    structure
+        .translate(
+            &selected,
+            Vector3::new(10.0, 20.0, 30.0).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
+        .unwrap();
+    close_point(point(&structure, c), Point3::new(2.0, 2.0, 3.0));
+    structure
+        .rotate(
+            &selected,
+            Point3::new(10.0, 20.0, 30.0).scaled(Length::from_angstrom(1.0).as_nm()),
+            Vector3::new(0.0, 0.0, 8.0),
+            Angle::from_degrees(90.0),
+        )
+        .unwrap();
+    close_point(point(&structure, c), Point3::new(1.0, 3.0, 3.0));
+    close_point(point(&structure, d), Point3::new(0.0, 3.0, 4.0));
+    for atom in [a, b] {
+        assert_eq!(point(&structure, atom), point(&baseline, atom));
+    }
+    let transform = RigidTransform::new(Matrix3::identity(), Vector3::new(1.0, 0.0, 0.0)).unwrap();
+    structure.transform_atoms(&selected, &transform).unwrap();
+    close_point(point(&structure, c), Point3::new(2.0, 3.0, 3.0));
+    // Both huge and subnormal finite axes are accepted.
+    for scale in [f64::MAX, f64::from_bits(1)] {
+        let mut rotated = baseline.clone();
+        rotated
+            .rotate(
+                &selected,
+                Point3::origin(),
+                Vector3::new(0.0, 0.0, scale),
+                Angle::from_degrees(90.0),
+            )
+            .unwrap();
+        close_point(point(&rotated, c), Point3::new(0.0, 1.0, 0.0));
+    }
+}
+
+#[test]
+fn transform_atoms_uses_rotation_and_translation_together() {
+    let mut structure = chain();
+    let baseline = structure.clone();
+    let [a, b, c, d] = ids(&structure);
+    let selected = AtomSelection::from_atoms(structure.shared_topology(), [c, d]).unwrap();
+    let transform = RigidTransform::new(
+        Matrix3::from_columns(
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(-1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ),
+        Vector3::new(2.0, 3.0, 4.0),
+    )
+    .unwrap();
+    structure.transform_atoms(&selected, &transform).unwrap();
+    close_point(point(&structure, c), Point3::new(2.0, 4.0, 4.0));
+    close_point(point(&structure, d), Point3::new(1.0, 4.0, 5.0));
+    for atom in [a, b] {
+        assert_eq!(point(&structure, atom), point(&baseline, atom));
     }
 }

@@ -3,7 +3,7 @@ use kekule::diagnostics::IndexOutOfRange;
 use std::error::Error;
 
 use kekule::math::Point3;
-use kekule::molecule::MoleculeEditor;
+use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::properties::{
     PropertyColumn, PropertyError, PropertyKey, PropertyValue, PropertyValueRef,
 };
@@ -11,8 +11,38 @@ use kekule::smiles;
 use kekule::structure::{
     DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
 };
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyAtomIndex};
 use kekule::units::{Length, Quantity, ANGSTROM, NANOMETER};
+
+fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
+    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let carbon = Element::from_symbol("C").unwrap();
+    let a = graph
+        .add_atom(Atom::new(carbon))
+        .expect("atom identifier capacity");
+    let tombstone = graph
+        .add_atom(Atom::new(carbon))
+        .expect("atom identifier capacity");
+    graph.delete_atom(tombstone).unwrap();
+    let b = graph
+        .add_atom(Atom::new(carbon))
+        .expect("atom identifier capacity");
+    let bond = graph.add_bond(a, b, BondOrder::Single).unwrap();
+    let positions =
+        Positions::from_angstrom([Point3::origin(), Point3::new(distance, 0.0, 0.0)]).unwrap();
+    let (molecule, ids) = graph
+        .finish_with_correspondence()
+        .expect("connected test molecule");
+    // Publication drops the deleted slot and renumbers later atoms densely.
+    assert_eq!(ids.atom(tombstone), None);
+    (
+        molecule,
+        positions,
+        ids.atom(a).unwrap(),
+        ids.atom(b).unwrap(),
+        ids.bond(bond).unwrap(),
+    )
+}
 
 #[test]
 fn bulk_positions_copy_the_exact_slice_that_was_validated() {
@@ -249,4 +279,63 @@ fn failed_publication_returns_the_editor_by_ownership_transfer() {
         .append_molecule(&smiles::to_molecules("C").unwrap().pop().unwrap())
         .unwrap();
     assert_eq!(editor.finish().unwrap().atom_count(), 1);
+}
+
+#[test]
+fn positions_convert_source_units_before_structure_construction() {
+    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let atom = graph
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .expect("atom identifier capacity");
+    let source = [Point3::new(0.15, 0.0, 0.0)];
+    let positions = Positions::from_nm(source).unwrap();
+    let small = graph.finish().unwrap();
+
+    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let qualified = InstanceAtomId::new(MoleculeInstanceId::new(0), atom);
+    assert_eq!(structure.position(qualified).unwrap().x, 0.15);
+    assert_eq!(source[0].x, 0.15);
+}
+
+#[test]
+fn topology_allocation_is_shared_only_by_structure_clones() {
+    let (small, positions, _, b, _) = two_atom_small(1.5);
+    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let mut cloned = structure.clone();
+    cloned
+        .set_position(
+            InstanceAtomId::new(MoleculeInstanceId::new(0), b),
+            (Point3::new(2.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
+        .unwrap();
+    let rebuilt = Structure::from_molecule(small.clone(), &positions).unwrap();
+
+    assert!(std::sync::Arc::ptr_eq(
+        &structure.shared_topology(),
+        &cloned.shared_topology()
+    ));
+    assert!(!std::sync::Arc::ptr_eq(
+        &structure.shared_topology(),
+        &rebuilt.shared_topology()
+    ));
+    assert!(structure.topology().same_layout(rebuilt.topology()));
+    assert_ne!(structure, cloned);
+    assert_ne!(structure, rebuilt);
+}
+
+#[test]
+fn construction_copies_positions_and_preserves_sources() {
+    let (small, positions, _a, _, _) = two_atom_small(1.0);
+    let source = small.clone();
+    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let atom = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(0));
+    structure
+        .set_position(
+            atom,
+            (Point3::new(3.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
+        .unwrap();
+    assert_eq!(small, source);
+    assert_eq!(positions.get(0).unwrap(), Point3::new(0.0, 0.0, 0.0));
+    assert_eq!(structure.topology().definition_count(), 1);
 }

@@ -3,10 +3,9 @@
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
-use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
+use crate::structure::{Positions, StructureBuilder, StructureError};
 use crate::topology::AtomSiteMetadata;
-use crate::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuildError};
-use crate::units::Length;
+use crate::topology::{InstanceAtomId, TopologyBuildError};
 
 fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
     let mut graph = crate::molecule::MoleculeEditor::new();
@@ -71,48 +70,6 @@ fn structure_uses_compact_local_ids_and_dense_round_trips() {
 }
 
 #[test]
-fn positions_convert_source_units_before_structure_construction() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
-    let atom = graph
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-        .expect("atom identifier capacity");
-    let source = [Point3::new(0.15, 0.0, 0.0)];
-    let positions = Positions::from_nm(source).unwrap();
-    let small = graph.finish().unwrap();
-
-    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let qualified = InstanceAtomId::new(MoleculeInstanceId::new(0), atom);
-    assert_eq!(structure.position(qualified).unwrap().x, 0.15);
-    assert_eq!(source[0].x, 0.15);
-}
-
-#[test]
-fn topology_allocation_is_shared_only_by_structure_clones() {
-    let (small, positions, _, b, _) = two_atom_small(1.5);
-    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let mut cloned = structure.clone();
-    cloned
-        .set_position(
-            InstanceAtomId::new(MoleculeInstanceId::new(0), b),
-            (Point3::new(2.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-        )
-        .unwrap();
-    let rebuilt = Structure::from_molecule(small.clone(), &positions).unwrap();
-
-    assert!(std::sync::Arc::ptr_eq(
-        &structure.shared_topology(),
-        &cloned.shared_topology()
-    ));
-    assert!(!std::sync::Arc::ptr_eq(
-        &structure.shared_topology(),
-        &rebuilt.shared_topology()
-    ));
-    assert!(structure.topology().same_layout(rebuilt.topology()));
-    assert_ne!(structure, cloned);
-    assert_ne!(structure, rebuilt);
-}
-
-#[test]
 fn mixed_instances_and_hierarchy_use_qualified_ids() {
     let (small, small_positions, _, _, _) = two_atom_small(1.0);
     let (macromolecule, macro_positions, atom) = one_atom_macro();
@@ -172,23 +129,6 @@ fn repeated_molecules_get_distinct_instance_ids() {
         InstanceAtomId::new(second, atom)
     );
     assert_eq!(structure.topology().instance_count(), 2);
-}
-
-#[test]
-fn construction_copies_positions_and_preserves_sources() {
-    let (small, positions, _a, _, _) = two_atom_small(1.0);
-    let source = small.clone();
-    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let atom = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(0));
-    structure
-        .set_position(
-            atom,
-            (Point3::new(3.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-        )
-        .unwrap();
-    assert_eq!(small, source);
-    assert_eq!(positions.get(0).unwrap(), Point3::new(0.0, 0.0, 0.0));
-    assert_eq!(structure.topology().definition_count(), 1);
 }
 
 #[test]

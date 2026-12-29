@@ -1176,3 +1176,91 @@ fn structures_reject_rows_of_other_dimensions() {
         )))
     );
 }
+
+#[test]
+fn structure_view_materialization_clones_geometry_and_shares_topology() {
+    let mut source = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
+    let topology = source.shared_topology();
+    let score = key("score");
+    let atom = topology.atom_ids()[0];
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(4)))
+        .unwrap();
+    let owned = source.as_structure_view().to_structure();
+
+    assert!(Arc::ptr_eq(&owned.shared_topology(), &topology));
+    assert_eq!(owned, source);
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(8)))
+        .unwrap();
+    source
+        .set_position(atom, Point3::new(9.0, 0.0, 0.0))
+        .unwrap();
+    assert_eq!(
+        owned.properties().atoms().value(&score, ATOM0).unwrap(),
+        Some(PropertyValue::Int(4))
+    );
+    assert_eq!(owned.position(atom).unwrap().x, 1.0);
+}
+
+#[test]
+fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
+    use kekule::math::{Matrix3, RigidTransform};
+    let topology = Arc::new(single_atom_topology());
+    let box_cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 2.0, 3.0), [true; 3]).unwrap();
+    let mut structure = Structure::new(Arc::clone(&topology), single_position(1.0)).unwrap();
+    structure.geometry_mut().set_cell(Some(box_cell));
+    // A quarter turn about z followed by a 2 nm shift along x.
+    let turn = Matrix3::from_columns(
+        Vector3::new(0.0, 1.0, 0.0),
+        Vector3::new(-1.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+    );
+    let transform = RigidTransform::new(turn, Vector3::new(2.0, 0.0, 0.0)).unwrap();
+    let mut members = StructureSet::from_structures([structure.clone()]).unwrap();
+    let mut trajectory = StructureSet::from_geometries(
+        Arc::clone(&topology),
+        [Geometry::new(single_position(1.0)).with_cell(box_cell)],
+    )
+    .unwrap();
+    trajectory
+        .set_order(Some(Order::Time(TimeAxis::default())))
+        .unwrap();
+
+    structure
+        .geometry_mut()
+        .apply_rigid_transform(&transform)
+        .unwrap();
+    for set in [&mut members, &mut trajectory] {
+        set.get_mut(0)
+            .unwrap()
+            .apply_rigid_transform(&transform)
+            .unwrap();
+    }
+
+    assert_eq!(
+        structure.positions().values(),
+        &[Point3::new(2.0, 1.0, 0.0)]
+    );
+    assert_eq!(
+        structure.cell().unwrap().vectors(),
+        [
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(-2.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 3.0),
+        ]
+    );
+    for view in [
+        members.get(0).unwrap().as_structure_view(),
+        trajectory.get(0).unwrap().as_structure_view(),
+    ] {
+        assert_eq!(view.positions(), structure.positions());
+        assert_eq!(view.cell(), structure.cell());
+    }
+}
