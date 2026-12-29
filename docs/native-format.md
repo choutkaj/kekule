@@ -8,7 +8,7 @@ the number of its geometries, kept elsewhere, which makes it a
 `StructureSetDescription`. Analysis results, such as weights and clusterings,
 are not native objects: the host that computes them persists them. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
 interchange formats, not native persistence; see
-[Identity and reconstruction](../SPEC.md#identity-and-reconstruction). The
+[Formats](../SPEC.md#formats). The
 API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
 [`io/native`](../crates/kekule/src/io/native/mod.rs).
 
