@@ -1,11 +1,9 @@
 use kekule::diagnostics::Countable;
 use kekule::diagnostics::IndexOutOfRange;
-use std::cell::Cell;
 use std::error::Error;
 
 use kekule::math::Point3;
-use kekule::math::{PeriodicCell, Vector3};
-use kekule::molecule::MoleculeEditor;
+use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::properties::{
     PropertyColumn, PropertyError, PropertyKey, PropertyValue, PropertyValueRef,
 };
@@ -13,68 +11,57 @@ use kekule::smiles;
 use kekule::structure::{
     DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
 };
-use kekule::topology::TopologyAtomIndex;
-use kekule::units::{
-    Quantity, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT, DIMENSIONLESS, NANOMETER,
-};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyAtomIndex};
+use kekule::units::{Length, Quantity, ANGSTROM, NANOMETER};
 
-struct Alternating<'a> {
-    calls: &'a Cell<usize>,
-    first: &'a [Point3],
-    later: &'a [Point3],
-}
-
-impl AsRef<[Point3]> for Alternating<'_> {
-    fn as_ref(&self) -> &[Point3] {
-        let call = self.calls.get();
-        self.calls.set(call + 1);
-        if call == 0 {
-            self.first
-        } else {
-            self.later
-        }
-    }
+fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
+    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let carbon = Element::from_symbol("C").unwrap();
+    let a = graph
+        .add_atom(Atom::new(carbon))
+        .expect("atom identifier capacity");
+    let tombstone = graph
+        .add_atom(Atom::new(carbon))
+        .expect("atom identifier capacity");
+    graph.delete_atom(tombstone).unwrap();
+    let b = graph
+        .add_atom(Atom::new(carbon))
+        .expect("atom identifier capacity");
+    let bond = graph.add_bond(a, b, BondOrder::Single).unwrap();
+    let positions =
+        Positions::from_angstrom([Point3::origin(), Point3::new(distance, 0.0, 0.0)]).unwrap();
+    let (molecule, ids) = graph
+        .finish_with_correspondence()
+        .expect("connected test molecule");
+    // Publication drops the deleted slot and renumbers later atoms densely.
+    assert_eq!(ids.atom(tombstone), None);
+    (
+        molecule,
+        positions,
+        ids.atom(a).unwrap(),
+        ids.atom(b).unwrap(),
+        ids.bond(bond).unwrap(),
+    )
 }
 
 #[test]
 fn bulk_positions_copy_the_exact_slice_that_was_validated() {
     let finite = [Point3::new(1.0, 2.0, 3.0)];
     let invalid = [Point3::new(f64::NAN, 0.0, 0.0)];
-    let calls = Cell::new(0);
     let mut structure = Structure::new(
         kekule::smiles::to_topology("C").unwrap(),
         Positions::zeros(1),
     )
     .unwrap();
-    structure
-        .geometry_mut()
-        .set_positions(Quantity::new(
-            Alternating {
-                calls: &calls,
-                first: &finite,
-                later: &invalid,
-            },
-            CANONICAL_LENGTH_UNIT,
-        ))
-        .unwrap();
-    assert_eq!(calls.get(), 1);
-    assert_eq!(structure.positions().values().value(), &finite);
+    structure.geometry_mut().set_positions(&finite).unwrap();
+    assert_eq!(structure.positions().values(), &finite);
 
-    calls.set(0);
     let before = structure.positions().clone();
     assert!(matches!(
-        structure.geometry_mut().set_positions(Quantity::new(
-            Alternating {
-                calls: &calls,
-                first: &invalid,
-                later: &finite
-            },
-            CANONICAL_LENGTH_UNIT
-        )),
+        structure.geometry_mut().set_positions(&invalid),
         Err(StructureError::Positions(error))
             if matches!(*error, DenseArrayError::NonFinite { index: 0 })
     ));
-    assert_eq!(calls.get(), 1);
     assert_eq!(structure.positions(), &before);
 }
 
@@ -84,39 +71,26 @@ fn position_vectors_transfer_their_allocation_and_convert_units() {
     values.extend([Point3::new(10.0, 20.0, -30.0), Point3::origin()]);
     let pointer = values.as_ptr();
     let capacity = values.capacity();
-    let positions = Positions::from_vec(Quantity::new(values, ANGSTROM)).unwrap();
-    assert_eq!(positions.values().value().as_ptr(), pointer);
+    let positions = Positions::from_angstrom(values).unwrap();
+    assert_eq!(positions.values().as_ptr(), pointer);
     let values = positions.into_values();
-    assert_eq!(values.unit(), CANONICAL_LENGTH_UNIT);
-    assert_eq!(values.value().as_ptr(), pointer);
-    assert_eq!(values.value().capacity(), capacity);
-    assert!((values.value()[0].x - 1.0).abs() < 1.0e-14);
-    assert!((values.value()[0].y - 2.0).abs() < 1.0e-14);
-    assert!((values.value()[0].z + 3.0).abs() < 1.0e-14);
-    assert_eq!(values.value()[1], Point3::origin());
+    assert_eq!(values.as_ptr(), pointer);
+    assert_eq!(values.capacity(), capacity);
+    assert!((values[0].x - 1.0).abs() < 1.0e-14);
+    assert!((values[0].y - 2.0).abs() < 1.0e-14);
+    assert!((values[0].z + 3.0).abs() < 1.0e-14);
+    assert_eq!(values[1], Point3::origin());
 }
 
 #[test]
-fn owned_positions_reject_invalid_units_and_nonfinite_conversions() {
+fn owned_positions_reject_nonfinite_values() {
     assert!(matches!(
-        Positions::from_vec(Quantity::new(vec![Point3::origin()], DIMENSIONLESS)),
-        Err(DenseArrayError::Unit(_))
-    ));
-    assert!(matches!(
-        Positions::from_vec(Quantity::new(
-            vec![Point3::new(f64::INFINITY, 0.0, 0.0)],
-            ANGSTROM
-        )),
+        Positions::from_angstrom(vec![Point3::new(f64::INFINITY, 0.0, 0.0)]),
         Err(DenseArrayError::NonFinite { index: 0 })
     ));
-    let huge_unit =
-        kekule::units::Unit::new(CANONICAL_LENGTH_UNIT.dimension(), 1.0e200, None).unwrap();
     assert!(matches!(
-        Positions::from_vec(Quantity::new(
-            vec![Point3::new(1.0e300, 0.0, 0.0)],
-            huge_unit
-        )),
-        Err(DenseArrayError::NonFinite { index: 0 })
+        Positions::from_nm(vec![Point3::origin(), Point3::new(0.0, f64::NAN, 0.0)]),
+        Err(DenseArrayError::NonFinite { index: 1 })
     ));
 }
 
@@ -194,26 +168,17 @@ fn scalar_and_column_views_preserve_each_property_kind() {
 }
 
 #[test]
-fn structural_error_chains_retain_the_underlying_unit_failure() {
-    let position_error =
-        Positions::new(Quantity::new([Point3::origin()], DIMENSIONLESS)).unwrap_err();
-    assert!(position_error.source().unwrap().is::<UnitError>());
+fn structural_error_chains_wrap_the_array_error() {
+    let position_error = Positions::from_nm([Point3::new(f64::NAN, 0.0, 0.0)]).unwrap_err();
     let error = StructureSetError::from(StructureError::from(position_error.clone()));
     let geometry = error.source().unwrap();
     assert!(geometry.is::<StructureError>());
     // Geometry state wraps its array error transparently: it displays the
     // array error and continues with the array error's own source.
     assert_eq!(geometry.to_string(), position_error.to_string());
-    assert!(geometry.source().unwrap().is::<UnitError>());
+    assert!(geometry.source().is_none());
     let error = StructureError::from(position_error.clone());
     assert_eq!(error.to_string(), position_error.to_string());
-    assert!(error.source().unwrap().is::<UnitError>());
-    let cell_error = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 1.0, 1.0), DIMENSIONLESS),
-        [true; 3],
-    )
-    .unwrap_err();
-    assert!(cell_error.source().unwrap().is::<UnitError>());
 }
 
 #[test]
@@ -221,7 +186,6 @@ fn borrowed_quantity_conversion_retains_the_source() {
     let source = Quantity::new(vec![1.0, 2.0], NANOMETER);
     let converted = source.to_unit(ANGSTROM).unwrap();
     assert_eq!(source.value(), &[1.0, 2.0]);
-    assert_eq!(source.unit(), NANOMETER);
     assert_eq!(converted.value(), &[10.0, 20.0]);
     assert_eq!(converted.unit(), ANGSTROM);
     assert_eq!(source.value_in(ANGSTROM).unwrap(), converted.into_value());
@@ -274,11 +238,7 @@ fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
     let molecule = smiles::to_molecules("CC").unwrap().pop().unwrap();
     let source = Structure::from_molecule(
         molecule.clone(),
-        &Positions::new(Quantity::new(
-            vec![Point3::origin(), Point3::new(1.5, 0.0, 0.0)],
-            ANGSTROM,
-        ))
-        .unwrap(),
+        &Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.5, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     let view = source.as_structure_view();
@@ -290,16 +250,19 @@ fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
     ));
     // Geometry is shared until written, then the copy owns its own.
     assert_eq!(
-        owned.positions().values().value().as_ptr(),
-        source.positions().values().value().as_ptr()
+        owned.positions().values().as_ptr(),
+        source.positions().values().as_ptr()
     );
     let atom = source.topology().atom_ids()[0];
     owned
-        .set_position(atom, Quantity::new(Point3::new(9.0, 0.0, 0.0), ANGSTROM))
+        .set_position(
+            atom,
+            (Point3::new(9.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     assert_ne!(
-        owned.positions().values().value().as_ptr(),
-        source.positions().values().value().as_ptr()
+        owned.positions().values().as_ptr(),
+        source.positions().values().as_ptr()
     );
     assert_eq!(view.position(atom).unwrap(), source.position(atom).unwrap());
     assert_ne!(
@@ -316,4 +279,63 @@ fn failed_publication_returns_the_editor_by_ownership_transfer() {
         .append_molecule(&smiles::to_molecules("C").unwrap().pop().unwrap())
         .unwrap();
     assert_eq!(editor.finish().unwrap().atom_count(), 1);
+}
+
+#[test]
+fn positions_convert_source_units_before_structure_construction() {
+    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let atom = graph
+        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+        .expect("atom identifier capacity");
+    let source = [Point3::new(0.15, 0.0, 0.0)];
+    let positions = Positions::from_nm(source).unwrap();
+    let small = graph.finish().unwrap();
+
+    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let qualified = InstanceAtomId::new(MoleculeInstanceId::new(0), atom);
+    assert_eq!(structure.position(qualified).unwrap().x, 0.15);
+    assert_eq!(source[0].x, 0.15);
+}
+
+#[test]
+fn topology_allocation_is_shared_only_by_structure_clones() {
+    let (small, positions, _, b, _) = two_atom_small(1.5);
+    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let mut cloned = structure.clone();
+    cloned
+        .set_position(
+            InstanceAtomId::new(MoleculeInstanceId::new(0), b),
+            (Point3::new(2.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
+        .unwrap();
+    let rebuilt = Structure::from_molecule(small.clone(), &positions).unwrap();
+
+    assert!(std::sync::Arc::ptr_eq(
+        &structure.shared_topology(),
+        &cloned.shared_topology()
+    ));
+    assert!(!std::sync::Arc::ptr_eq(
+        &structure.shared_topology(),
+        &rebuilt.shared_topology()
+    ));
+    assert!(structure.topology().same_layout(rebuilt.topology()));
+    assert_ne!(structure, cloned);
+    assert_ne!(structure, rebuilt);
+}
+
+#[test]
+fn construction_copies_positions_and_preserves_sources() {
+    let (small, positions, _a, _, _) = two_atom_small(1.0);
+    let source = small.clone();
+    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let atom = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(0));
+    structure
+        .set_position(
+            atom,
+            (Point3::new(3.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
+        .unwrap();
+    assert_eq!(small, source);
+    assert_eq!(positions.get(0).unwrap(), Point3::new(0.0, 0.0, 0.0));
+    assert_eq!(structure.topology().definition_count(), 1);
 }

@@ -4,6 +4,7 @@ use kekule::diagnostics::{
 };
 use kekule::math::Point3;
 use kekule::properties::PropertyKey;
+use kekule::units::Length;
 use kekule::{
     molecule::{Element, Molecule},
     perception::Perception,
@@ -21,12 +22,7 @@ fn molfile_projections_retain_the_interpreted_structure_and_reports() {
         .interpret(Default::default())
         .unwrap();
     let topology = interpretation.structure().shared_topology();
-    let positions = interpretation
-        .structure()
-        .positions()
-        .values()
-        .value()
-        .as_ptr();
+    let positions = interpretation.structure().positions().values().as_ptr();
     let reports = interpretation.reports().to_vec();
     assert!(std::ptr::eq(interpretation.topology(), topology.as_ref()));
     assert!(std::sync::Arc::ptr_eq(
@@ -43,7 +39,7 @@ fn molfile_projections_retain_the_interpreted_structure_and_reports() {
         &structure.shared_topology(),
         &topology
     ));
-    assert_eq!(structure.positions().values().value().as_ptr(), positions);
+    assert_eq!(structure.positions().values().as_ptr(), positions);
     assert_eq!(moved_reports, reports);
     assert_eq!(
         moved_reports
@@ -88,7 +84,7 @@ fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry(
         .unwrap()
         .into_structure();
     let original = structure.clone();
-    let positions_ptr = structure.positions().values().value().as_ptr();
+    let positions_ptr = structure.positions().values().as_ptr();
     assert!(structure_molecules(&structure)
         .iter()
         .all(|m| m.perception() == &Perception::default()));
@@ -105,10 +101,7 @@ fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry(
         hierarchy_record(original.topology())
     );
     assert_eq!(structure.positions(), original.positions());
-    assert_eq!(
-        structure.positions().values().value().as_ptr(),
-        positions_ptr
-    );
+    assert_eq!(structure.positions().values().as_ptr(), positions_ptr);
     for (perceived, source) in structure_molecules(&structure)
         .into_iter()
         .zip(structure_molecules(&original))
@@ -209,8 +202,7 @@ fn molfile_document_structure_retains_published_component_geometry() {
                 .structure()
                 .positions()
                 .get(position_index.index())
-                .expect("mapped source coordinate")
-                .into_value(),
+                .expect("mapped source coordinate"),
             expected,
         );
     }
@@ -236,7 +228,7 @@ fn molfile_document_structure_retains_published_component_geometry() {
         molecules.iter().collect::<Vec<_>>()
     );
     assert_points_close(
-        structure.positions().values().value(),
+        structure.positions().values(),
         &[
             Point3::new(0.125, 0.25, 0.375),
             Point3::new(-0.4, 0.55, -0.625),
@@ -312,7 +304,7 @@ fn molfile_structure_keeps_interleaved_source_atom_order() {
         .collect::<Vec<_>>();
     assert_eq!(instances, [0, 1, 0, 2]);
     assert_points_close(
-        structure.positions().values().value(),
+        structure.positions().values(),
         &[
             Point3::new(1.0, 1.1, 1.2),
             Point3::new(2.0, 2.1, 2.2),
@@ -354,11 +346,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         .topology()
         .same_layout(first_interpretation.structure().topology()));
     assert_points_close(
-        first_interpretation
-            .structure()
-            .positions()
-            .values()
-            .value(),
+        first_interpretation.structure().positions().values(),
         &[
             Point3::new(0.125, 0.25, 0.375),
             Point3::new(-0.4, 0.55, -0.625),
@@ -402,7 +390,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         first_molecules.iter().collect::<Vec<_>>()
     );
     assert_points_close(
-        first_structure.positions().values().value(),
+        first_structure.positions().values(),
         &[
             Point3::new(0.125, 0.25, 0.375),
             Point3::new(-0.4, 0.55, -0.625),
@@ -412,7 +400,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
     assert_eq!(second_molecules.len(), 1);
     assert_eq!(second_structure.topology().instance_count(), 1);
     assert_points_close(
-        second_structure.positions().values().value(),
+        second_structure.positions().values(),
         &[Point3::new(0.9, 0.8, 0.7)],
     );
     assert!(first_molecules
@@ -453,7 +441,7 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         .expect("written record interprets");
     assert_eq!(round_trip.title(), "second");
     assert_points_close(
-        round_trip.structure().positions().values().value(),
+        round_trip.structure().positions().values(),
         &[Point3::new(0.9, 0.8, 0.7)],
     );
 }
@@ -1085,4 +1073,107 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
         .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
         .is_none());
     assert_eq!(record.report().omitted(), unsupported);
+}
+
+#[test]
+fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
+    let source = "precision\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0.709510123456789 -0.242001234567891 0.000000123456789 1000\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n";
+    let document = molfile::parse_str(source, Default::default()).unwrap();
+    let interpreted = document.interpret(Default::default()).unwrap();
+    let structure = interpreted.structure();
+    let expected = structure
+        .position(structure.topology().atom_ids()[0])
+        .unwrap()
+        .scaled(Length::from_nm(1.0).as_angstrom());
+    let check = |actual: &kekule::structure::Structure| {
+        let point = actual
+            .position(actual.topology().atom_ids()[0])
+            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom());
+        for (actual, expected) in [
+            (point.x, expected.x),
+            (point.y, expected.y),
+            (point.z, expected.z),
+        ] {
+            assert!(
+                (actual - expected).abs() <= 16.0 * f64::EPSILON * expected.abs(),
+                "{actual} != {expected}"
+            );
+        }
+    };
+    // The map exceeds the V2000 limit, so Auto must use fresh V3000 geometry.
+    assert!(molfile::write(
+        structure,
+        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000)
+    )
+    .is_err());
+    let direct = molfile::write(
+        structure,
+        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+    )
+    .unwrap()
+    .0;
+    let parsed = molfile::parse_str(&direct, Default::default()).unwrap();
+    check(parsed.interpret(Default::default()).unwrap().structure());
+    for version in [
+        molfile::MolfileWriteVersion::V3000,
+        molfile::MolfileWriteVersion::Auto,
+    ] {
+        let options = molfile::MolfileWriteOptions::default().with_version(version);
+        let text = molfile::write(structure, options).unwrap().0;
+        assert!(text.lines().nth(3).unwrap().ends_with("V3000"));
+        let mut sink = Vec::new();
+        molfile::write_to(&mut sink, structure, options).unwrap();
+        assert_eq!(sink, text.as_bytes());
+        let parsed = molfile::parse_str(&text, Default::default()).unwrap();
+        check(parsed.interpret(Default::default()).unwrap().structure());
+        let text = sdf::write(
+            [structure],
+            sdf::SdfWriteOptions::from(
+                molfile::MolfileWriteOptions::default().with_version(version),
+            ),
+        )
+        .unwrap()
+        .0;
+        let parsed = sdf::parse_str(&text, Default::default()).unwrap();
+        check(
+            parsed.records()[0]
+                .interpret(Default::default())
+                .unwrap()
+                .structure(),
+        );
+    }
+}
+
+#[test]
+fn sdf_v3000_record_interpretation_retains_structure_geometry() {
+    let input = "\
+v3000 geometry
+kekule
+
+  0  0  0  0  0  0            999 V3000
+M  V30 BEGIN CTAB
+M  V30 COUNTS 1 0 0 0 0
+M  V30 BEGIN ATOM
+M  V30 1 C 1.2500 -2.5000 3.7500 0
+M  V30 END ATOM
+M  V30 BEGIN BOND
+M  V30 END BOND
+M  V30 END CTAB
+M  END
+$$$$
+";
+    let document = sdf::parse_str(input, Default::default()).expect("V3000 SDF parses");
+    let interpretation = document.records()[0]
+        .interpret(Default::default())
+        .expect("V3000 SDF interprets");
+    assert_eq!(interpretation.molecules().count(), 1);
+    assert_eq!(interpretation.report().molfile_components().len(), 1);
+    let point = interpretation.structure().positions().values()[0];
+    assert!((point.x - 0.125).abs() < 1.0e-15);
+    assert!((point.y + 0.25).abs() < 1.0e-15);
+    assert!((point.z - 0.375).abs() < 1.0e-15);
+    assert!(interpretation
+        .topology()
+        .same_layout(interpretation.structure().topology()));
 }

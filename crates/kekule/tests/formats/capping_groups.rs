@@ -12,8 +12,8 @@ use kekule::components::{
     Component, ComponentCoordinates, ComponentDictionary, ComponentDictionaryEntry,
     ComponentLibrary,
 };
-use kekule::macromolecular::{ConnectivityOptions, StructureInterpretation};
-use kekule::units::ANGSTROM;
+use kekule::formats::{ConnectivityOptions, StructureInterpretation};
+use kekule::units::Length;
 
 use crate::component_dictionary::{
     document, excess, file, heavy_atoms, hetatm, name_of, open, read_pdb, NamedExcess,
@@ -165,8 +165,7 @@ fn a_methyl_group_given_as_a_residue_keeps_three_hydrogens() {
         .unwrap()
         .position(ComponentCoordinates::Model)
         .unwrap()
-        .value_in(ANGSTROM)
-        .unwrap();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     let atoms = [("C".to_owned(), "C".to_owned(), [point.x, point.y, point.z])];
     let read = read_pdb(&bound_to_glycine(component, &atoms, "C", "N"), with_caps());
     assert_eq!(excess(&read), Vec::<NamedExcess>::new());

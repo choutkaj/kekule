@@ -39,6 +39,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.improper_torsions().len()
     );
     println!("Charge origin: {:?}", p.charge_origins());
-    println!("Charges (e): {:?}", p.charges().value());
+    println!("Charges (e): {:?}", p.charges());
     Ok(())
 }

@@ -5,8 +5,8 @@ use std::fmt;
 #[cfg(doc)]
 use crate::{
     diagnostics::{DiagnosticKind, FormatError},
-    macromolecular::{SourcedStructure, SourcedStructureSet},
     molecule::Molecule,
+    provenance::{SourcedStructure, SourcedStructureSet},
     structure::{Structure, StructureSet, StructureSetDescription},
     topology::Topology,
 };

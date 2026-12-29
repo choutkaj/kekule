@@ -9,19 +9,15 @@ fn equivalent_unit_spellings_and_parentheses() {
         "2.*(kilocalories/moles)*angstrom**(-2)",
         "+2 * kilocalorie_per_mole / angstrom ** 2",
     ] {
-        let value = parse_quantity(text, CANONICAL_FORCE_CONSTANT_UNIT).unwrap();
-        assert!((*value.value() - 836.8).abs() < 1e-10, "{text}");
+        let value = parse_quantity(text, KJ_PER_MOL_NM2).unwrap();
+        assert!((value - 836.8).abs() < 1e-10, "{text}");
     }
     assert_eq!(
-        *parse_quantity("-2**2 * elementary_charge", ELEMENTARY_CHARGE)
-            .unwrap()
-            .value(),
+        parse_quantity("-2**2 * elementary_charge", E_CHARGE).unwrap(),
         -4.0
     );
     assert_eq!(
-        *parse_quantity("(-2)**2 * elementary_charge", ELEMENTARY_CHARGE)
-            .unwrap()
-            .value(),
+        parse_quantity("(-2)**2 * elementary_charge", E_CHARGE).unwrap(),
         4.0
     );
 }
@@ -49,13 +45,9 @@ fn invalid_or_unbounded_expressions_are_rejected() {
         "1*nm*",
         "1*Å",
     ] {
-        assert!(parse_quantity(text, NANOMETER).is_err(), "{text}");
+        assert!(parse_quantity(text, NM).is_err(), "{text}");
     }
-    assert!(parse_quantity(
-        &format!("{}nm{}", "(".repeat(34), ")".repeat(34)),
-        NANOMETER
-    )
-    .is_err());
-    assert!(parse_quantity(&" ".repeat(4097), NANOMETER).is_err());
-    assert!(parse_quantity("1*kJ/mol", NANOMETER).is_err());
+    assert!(parse_quantity(&format!("{}nm{}", "(".repeat(34), ")".repeat(34)), NM).is_err());
+    assert!(parse_quantity(&" ".repeat(4097), NM).is_err());
+    assert!(parse_quantity("1*kJ/mol", NM).is_err());
 }

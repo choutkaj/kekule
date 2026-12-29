@@ -9,8 +9,8 @@
 //! properties at every scope with units, coordinates as exact bits, and every
 //! structure, geometry, order, and column field. A structure or structure
 //! set may carry its source's provenance: write a
-//! [`StructureInterpretation`](crate::macromolecular::StructureInterpretation)
-//! or [`StructureSetInterpretation`](crate::macromolecular::StructureSetInterpretation),
+//! [`StructureInterpretation`](crate::formats::StructureInterpretation)
+//! or [`StructureSetInterpretation`](crate::formats::StructureSetInterpretation),
 //! whose reports are not stored, or pair a structure or set with provenance
 //! held apart through [`NativeSource::sourced_structure`]
 //! and [`NativeSource::sourced_structure_set`],

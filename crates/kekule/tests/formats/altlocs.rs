@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::support::{error_detail, geometry_atoms, has_issue, issue_containing};
 use kekule::diagnostics::{FormatError, FormatErrorDetail};
-use kekule::macromolecular::*;
+use kekule::formats::*;
 use kekule::mmcif::*;
 
 fn document(rows: &str) -> MmcifDocument {
@@ -83,8 +83,7 @@ fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
             .collect::<Vec<_>>(),
         [Some("A"), Some("A"), None]
     );
-    let values = result.structure().positions().values();
-    let points = values.value();
+    let points = result.structure().positions().values();
     assert!((points[1].x - 0.12).abs() < 1e-12);
     let report = &result.report().alternate_locations()[0];
     assert_eq!(report.selected_source_lines().len(), 3);

@@ -28,9 +28,9 @@
 //! let topology = kekule::topology::Topology::from_molecule(ethanol)?;
 //!
 //! let charges = charges::assign(&Gasteiger::default(), topology)?;
-//! assert_eq!(charges.charges().value().len(), 9);
+//! assert_eq!(charges.charges().len(), 9);
 //! assert_eq!(charges.origins()[0].model().as_str(), "kekule.gasteiger");
-//! let total: f64 = charges.charges().value().iter().sum();
+//! let total: f64 = charges.charges().iter().sum();
 //! assert!(total.abs() < 1e-12);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

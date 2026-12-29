@@ -38,12 +38,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let potential = MmPotential::new(parameters.to_mm_system()?);
 
     let energy = potential.energy(structure.as_structure_view())?;
-    println!("initial energy: {:.4} kJ/mol", energy.total().into_value());
+    println!(
+        "initial energy: {:.4} kJ/mol",
+        energy.total().as_kj_per_mol()
+    );
     for component in energy.components() {
         println!(
             "  {:<18} {:>12.4}",
             component.key(),
-            component.energy().into_value()
+            component.energy().as_kj_per_mol()
         );
     }
 
@@ -52,7 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         structure.as_structure_view(),
         &MinimizeOptions::default(),
     )?;
-    let final_energy = result.final_evaluation().energy().total().into_value();
+    let final_energy = result.final_evaluation().energy().total().as_kj_per_mol();
     println!(
         "minimized energy: {final_energy:.4} kJ/mol after {} iterations ({:?})",
         result.iterations(),

@@ -8,7 +8,6 @@ use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER};
 use kekule_mm::uff::UffParameters;
 use kekule_mm::MmPotential;
 use kekule_potentials::{
@@ -46,11 +45,7 @@ fn structure(topology: &Arc<Topology>) -> Structure {
             Point3::new(x, y + 0.01 * (i / 7) as f64, z + 0.42 * (i / 7) as f64)
         })
         .collect::<Vec<_>>();
-    Structure::new(
-        Arc::clone(topology),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
+    Structure::new(Arc::clone(topology), Positions::from_nm(points).unwrap()).unwrap()
 }
 
 fn parameterize(structure: &Structure) -> UffParameters {
@@ -79,18 +74,18 @@ fn norm(a: [f64; 3]) -> f64 {
 /// formulas: acos angles, the IUPAC signed dihedral, the out-of-plane angle
 /// as an asin, and an explicit pair loop over all atoms.
 fn reference_energy(p: &UffParameters, structure: &Structure) -> [f64; 5] {
-    let x = |atom| structure.position(atom).unwrap().into_value();
+    let x = |atom| structure.position(atom).unwrap();
     let mut e = [0.0; 5];
     for b in p.bonds() {
         let r = norm(sub(x(b.atoms()[0]), x(b.atoms()[1])));
-        e[0] += 0.5 * b.k().into_value() * (r - b.length().into_value()).powi(2);
+        e[0] += 0.5 * b.k() * (r - b.length().as_nm()).powi(2);
     }
     for a in p.angles() {
         let u = sub(x(a.atoms()[0]), x(a.atoms()[1]));
         let v = sub(x(a.atoms()[2]), x(a.atoms()[1]));
         let theta = (dot(u, v) / (norm(u) * norm(v))).acos();
-        let theta0 = a.angle().into_value();
-        let k = a.k().into_value();
+        let theta0 = a.angle().as_radians();
+        let k = a.k().as_kj_per_mol();
         e[1] += match a.periodicity() {
             None => {
                 let c2 = 1.0 / (4.0 * theta0.sin().powi(2));
@@ -117,7 +112,7 @@ fn reference_energy(p: &UffParameters, structure: &Structure) -> [f64; 5] {
         let unit = b2.map(|v| v / norm(b2));
         let phi = dot(unit, cross(n1, n2)).atan2(dot(n1, n2));
         let n = f64::from(t.periodicity());
-        e[2] += t.k().into_value() * (1.0 + (n * phi - t.phase().into_value()).cos());
+        e[2] += t.k().as_kj_per_mol() * (1.0 + (n * phi - t.phase().as_radians()).cos());
     }
     for i in p.inversions() {
         let [a, center, c, d] = i.atoms().map(x);
@@ -125,7 +120,7 @@ fn reference_energy(p: &UffParameters, structure: &Structure) -> [f64; 5] {
         let bond = sub(d, center);
         let omega = (dot(normal, bond) / (norm(normal) * norm(bond))).asin();
         let [c0, c1, c2] = i.coefficients();
-        e[3] += i.k().into_value() * (c0 + c1 * omega.cos() + c2 * (2.0 * omega).cos());
+        e[3] += i.k().as_kj_per_mol() * (c0 + c1 * omega.cos() + c2 * (2.0 * omega).cos());
     }
     let ids = p.topology().atom_ids();
     let types = p.atom_types();
@@ -139,10 +134,9 @@ fn reference_energy(p: &UffParameters, structure: &Structure) -> [f64; 5] {
                 continue;
             }
             let r = norm(sub(x(ids[i]), x(ids[j])));
-            let xij = (types[i].vdw_distance().into_value() * types[j].vdw_distance().into_value())
+            let xij = (types[i].vdw_distance().as_nm() * types[j].vdw_distance().as_nm()).sqrt();
+            let dij = (types[i].vdw_depth().as_kj_per_mol() * types[j].vdw_depth().as_kj_per_mol())
                 .sqrt();
-            let dij =
-                (types[i].vdw_depth().into_value() * types[j].vdw_depth().into_value()).sqrt();
             e[4] += dij * ((xij / r).powi(12) - 2.0 * (xij / r).powi(6));
         }
     }
@@ -185,7 +179,7 @@ fn energy_components_match_an_independent_uff_reference() {
         keys
     );
     for (key, expected) in keys.iter().zip(reference) {
-        let actual = energy.component(key).unwrap().into_value();
+        let actual = energy.component(key).unwrap().as_kj_per_mol();
         assert!(
             (actual - expected).abs() <= 1e-10 * (1.0 + expected.abs()),
             "{key:?}: {actual} != {expected}"
@@ -201,19 +195,16 @@ fn gradient_differentiates_energy_and_components_add_up() {
     let structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
-    let gradient = evaluation.gradient().into_value();
-    let points = structure.positions().values().into_value().to_vec();
+    let gradient = evaluation.gradient();
+    let points = structure.positions().values().to_vec();
     let energy_at = |points: &[Point3]| {
         let mut moved = structure.clone();
-        moved
-            .geometry_mut()
-            .set_positions(Quantity::new(points, NANOMETER))
-            .unwrap();
+        moved.geometry_mut().set_positions(points).unwrap();
         potential
             .energy(moved.as_structure_view())
             .unwrap()
             .total()
-            .into_value()
+            .as_kj_per_mol()
     };
     for atom in 0..points.len() {
         for axis in 0..3 {
@@ -241,7 +232,7 @@ fn gradient_differentiates_energy_and_components_add_up() {
         .unwrap();
     for (atom, total) in gradient.iter().enumerate() {
         let sum = components.iter().fold(Vector3::zero(), |sum, c| {
-            let g = c.gradient().value()[atom];
+            let g = c.gradient()[atom];
             Vector3::new(sum.x + g.x, sum.y + g.y, sum.z + g.z)
         });
         assert!((sum - *total).norm() < 1e-9);
@@ -260,7 +251,6 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let reference = potential.evaluate(structure.as_structure_view()).unwrap();
     let net = reference
         .gradient()
-        .into_value()
         .iter()
         .fold([0.0; 3], |n, g| [n[0] + g.x, n[1] + g.y, n[2] + g.z]);
     assert!(norm(net) < 1e-9, "net gradient {net:?}");
@@ -269,21 +259,17 @@ fn energy_is_rigid_motion_invariant_and_gradient_has_no_net_force() {
     let moved = structure
         .positions()
         .values()
-        .into_value()
         .iter()
         .map(|p| Point3::new(c * p.x - s * p.y + 1.7, s * p.x + c * p.y - 0.4, p.z + 2.2))
         .collect::<Vec<_>>();
     let mut transformed = structure.clone();
-    transformed
-        .geometry_mut()
-        .set_positions(Quantity::new(moved, NANOMETER))
-        .unwrap();
+    transformed.geometry_mut().set_positions(&moved).unwrap();
     let total = |m: &Structure| {
         potential
             .energy(m.as_structure_view())
             .unwrap()
             .total()
-            .into_value()
+            .as_kj_per_mol()
     };
     assert!(
         (total(&transformed) - total(&structure)).abs() < 1e-10 * total(&structure).abs().max(1.0)
@@ -303,11 +289,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
             TopologyMismatch::Structure
         ))
     );
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap();
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(cell));
     assert_eq!(
@@ -344,10 +326,9 @@ fn singular_coordinates_name_the_qualified_atoms() {
     // Folding the carbonyl carbon's substituents onto a line leaves its
     // out-of-plane angles undefined.
     let mut flat = self::structure(&topology);
-    let [c, o] = [4, 6].map(|i| flat.position(ids[i]).unwrap().into_value());
+    let [c, o] = [4, 6].map(|i| flat.position(ids[i]).unwrap());
     let along = c + (c - o);
-    flat.set_position(ids[5], Quantity::new(along, NANOMETER))
-        .unwrap();
+    flat.set_position(ids[5], along).unwrap();
     let error = potential.energy(flat.as_structure_view()).unwrap_err();
     let mut workspace = Workspace::new();
     assert_eq!(
@@ -378,25 +359,22 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
     let parameters = parameterize(&structure);
     let potential = MmPotential::new(parameters.to_mm_system().unwrap());
     let options = MinimizeOptions::default()
-        .with_gradient_tolerance(Quantity::new(1e-3, KILOJOULE_PER_MOLE_PER_NANOMETER))
+        .with_gradient_tolerance(1e-3)
         .unwrap()
         .with_max_iterations(5_000);
     let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     assert!(
-        result.final_evaluation().energy().total().into_value()
-            < result.initial_energy().total().into_value()
+        result.final_evaluation().energy().total().as_kj_per_mol()
+            < result.initial_energy().total().as_kj_per_mol()
     );
     let minimized = result.to_structure(structure.as_structure_view()).unwrap();
     for b in parameters.bonds() {
         let r = norm(sub(
-            minimized.position(b.atoms()[0]).unwrap().into_value(),
-            minimized.position(b.atoms()[1]).unwrap().into_value(),
+            minimized.position(b.atoms()[0]).unwrap(),
+            minimized.position(b.atoms()[1]).unwrap(),
         ));
-        assert!(
-            (r - b.length().into_value()).abs() < 0.002,
-            "bond length {r}"
-        );
+        assert!((r - b.length().as_nm()).abs() < 0.002, "bond length {r}");
     }
 }
 
@@ -421,11 +399,8 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let other_potential = MmPotential::new(parameterize(&other).to_mm_system().unwrap());
     let mut displaced = structure.clone();
     let ids = displaced.topology().atom_ids().to_vec();
-    let shifted =
-        displaced.position(ids[4]).unwrap().into_value() + Vector3::new(0.01, -0.02, 0.005);
-    displaced
-        .set_position(ids[4], Quantity::new(shifted, NANOMETER))
-        .unwrap();
+    let shifted = displaced.position(ids[4]).unwrap() + Vector3::new(0.01, -0.02, 0.005);
+    displaced.set_position(ids[4], shifted).unwrap();
     // One workspace serves both potentials and every structure, in any order.
     let mut workspace = Workspace::new();
     for (potential, structure) in [
@@ -444,11 +419,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     // Failures are those of `evaluate`.
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(3.0, 3.0, 3.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap(),
     ));
     assert_eq!(
         potential.evaluate_into(periodic.as_structure_view(), &mut workspace),
@@ -487,7 +458,7 @@ fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
         .iter()
         .flat_map(|&y| [-0.207, 0.0, 0.207].map(|x| Point3::new(x + y / 2.0, y, 0.0)))
         .collect::<Vec<_>>();
-    let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+    let positions = Positions::from_nm(points).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
     let view = structure.as_structure_view();
 
@@ -496,12 +467,12 @@ fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
         .unwrap()
         .to_mm_system()
         .unwrap()
-        .with_electrostatics(q.to_quantity())
+        .with_electrostatics(q.charges().to_vec())
         .unwrap();
     let energy = MmPotential::new(system).energy(view).unwrap();
     // Each zinc lies nearest a chlorine of the other molecule.
     let coulomb = energy.component(&ComponentKey::ELECTROSTATICS).unwrap();
-    assert!(coulomb.into_value() < 0.0);
+    assert!(coulomb.as_kj_per_mol() < 0.0);
 }
 
 #[test]
@@ -515,7 +486,10 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     let parameters = parameterize(&structure);
     let q = charges::assign(&Gasteiger::default(), Arc::clone(&topology)).unwrap();
     let plain = parameters.to_mm_system().unwrap();
-    let system = plain.clone().with_electrostatics(q.to_quantity()).unwrap();
+    let system = plain
+        .clone()
+        .with_electrostatics(q.charges().to_vec())
+        .unwrap();
     assert_eq!(system.exclusions(), plain.exclusions());
     assert!(system.scaled_pairs().is_empty());
     let potential = MmPotential::new(system.clone());
@@ -527,8 +501,8 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
         .iter()
         .map(|pair| (pair[0].index(), pair[1].index()))
         .collect();
-    let points = structure.positions().values().into_value();
-    let q = q.charges().into_value();
+    let points = structure.positions().values();
+    let q = q.charges();
     let mut expected = 0.0;
     let mut pairs = 0;
     for i in 0..topology.atom_count() {
@@ -546,7 +520,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
     let actual = energy
         .component(&ComponentKey::ELECTROSTATICS)
         .unwrap()
-        .into_value();
+        .as_kj_per_mol();
     assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");
     // The other components are those of the system without charges.
     let neutral = MmPotential::new(plain)
@@ -572,11 +546,8 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
             Point3::new(separation, 0.0, 0.0),
             Point3::new(separation, 0.074, 0.0),
         ];
-        let structure = Structure::new(
-            Arc::clone(&topology),
-            Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-        )
-        .unwrap();
+        let structure =
+            Structure::new(Arc::clone(&topology), Positions::from_nm(points).unwrap()).unwrap();
         let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
         let components = potential
             .evaluate_components(structure.as_structure_view())
@@ -585,7 +556,7 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
             .iter()
             .find(|c| *c.key() == ComponentKey::VAN_DER_WAALS)
             .unwrap();
-        (vdw.energy().into_value(), vdw.gradient().value()[2].norm())
+        (vdw.energy().as_kj_per_mol(), vdw.gradient()[2].norm())
     };
     // Within the cutoff all four pairs attract weakly.
     let (inside, gradient) = vdw(2.8);
@@ -658,22 +629,18 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
             Point3::new(x, y, z)
         })
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let parameters = parameterize(&structure);
     let potential = MmPotential::new(parameters.to_mm_system().unwrap());
     let options = MinimizeOptions::default()
-        .with_gradient_tolerance(Quantity::new(1e-3, KILOJOULE_PER_MOLE_PER_NANOMETER))
+        .with_gradient_tolerance(1e-3)
         .unwrap()
         .with_max_iterations(5_000);
     let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
     assert!(
-        result.final_evaluation().energy().total().into_value()
-            < result.initial_energy().total().into_value()
+        result.final_evaluation().energy().total().as_kj_per_mol()
+            < result.initial_energy().total().as_kj_per_mol()
     );
     let minimized = result.to_structure(structure.as_structure_view()).unwrap();
     (parameters, minimized)
@@ -685,7 +652,7 @@ fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 /// The angle at the second atom, in degrees.
 fn degrees(structure: &Structure, atoms: [kekule::topology::InstanceAtomId; 3]) -> f64 {
-    let [a, b, c] = atoms.map(|atom| structure.position(atom).unwrap().into_value());
+    let [a, b, c] = atoms.map(|atom| structure.position(atom).unwrap());
     let (u, v) = (sub(a, b), sub(c, b));
     (dot(u, v) / (norm(u) * norm(v)))
         .clamp(-1.0, 1.0)
@@ -791,7 +758,7 @@ fn lowering_keeps_the_order_of_every_term_list() {
             }
             (CosineAngleForm::General { coefficients }, None) => {
                 // The form has its minimum at the natural angle.
-                let theta0 = angle.angle().into_value();
+                let theta0 = angle.angle().as_radians();
                 let [c0, c1, c2] = coefficients;
                 let slope = -c1 * theta0.sin() - 2.0 * c2 * (2.0 * theta0).sin();
                 assert!(slope.abs() < 1e-9 * (1.0 + c0.abs()), "{slope}");
@@ -842,17 +809,17 @@ fn lowering_keeps_the_order_of_every_term_list() {
     assert!(
         matches!(system.vdw_cutoff(), VdwCutoff::SigmaMultiple(m) if (m - 11.2246).abs() < 1e-4)
     );
-    let sigma = system.sigma().unwrap().into_value();
-    let epsilon = system.epsilon().unwrap().into_value();
+    let sigma = system.sigma().unwrap();
+    let epsilon = system.epsilon().unwrap();
     for ((s, e), kind) in sigma.iter().zip(epsilon).zip(parameters.atom_types()) {
-        let minimum = kind.vdw_distance().into_value();
+        let minimum = kind.vdw_distance().as_nm();
         assert!((s * 2f64.powf(1.0 / 6.0) - minimum).abs() < 1e-15);
-        assert_eq!(*e, kind.vdw_depth().into_value());
+        assert_eq!(*e, kind.vdw_depth().as_kj_per_mol());
     }
     // No charges, so no electrostatics: UFF keeps five components.
     assert!(system.charges().is_none());
     assert_eq!(MmPotential::new(system.clone()).component_keys().len(), 5);
-    let masses = system.masses().unwrap().into_value();
+    let masses = system.masses().unwrap();
     assert_eq!(masses.len(), topology.atom_count());
     assert!((masses[1] - 12.011).abs() < 1e-3, "carbon {}", masses[1]);
 }

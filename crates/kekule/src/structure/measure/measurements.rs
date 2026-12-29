@@ -4,7 +4,7 @@
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{self, Point3, Vector3};
 use crate::topology::{AtomSelection, InstanceAtomId};
-use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 use crate::structure::{CoordinateError, StructureView};
 
@@ -30,7 +30,7 @@ fn point(view: StructureView<'_>, atom: InstanceAtomId) -> Result<Point3, Coordi
         .topology()
         .atom_index(atom)
         .ok_or(CoordinateError::InvalidAtomId(atom))?;
-    Ok(view.positions().values().value()[index.index()])
+    Ok(view.positions().values()[index.index()])
 }
 
 fn check_connectivity(
@@ -93,12 +93,9 @@ pub fn distance(
     a: InstanceAtomId,
     b: InstanceAtomId,
     connectivity: ConnectivityCheck,
-) -> Result<Quantity<f64>, CoordinateError> {
+) -> Result<Length, CoordinateError> {
     check_connectivity(view, &[a, b], connectivity)?;
-    Ok(Quantity::new(
-        norm(point(view, b)? - point(view, a)?)?,
-        CANONICAL_LENGTH_UNIT,
-    ))
+    Ok(Length::from_nm(norm(point(view, b)? - point(view, a)?)?))
 }
 
 /// Measures the angle A-B-C, with B as vertex, in [0, pi] radians, by
@@ -112,12 +109,13 @@ pub fn angle(
     b: InstanceAtomId,
     c: InstanceAtomId,
     connectivity: ConnectivityCheck,
-) -> Result<Quantity<f64>, CoordinateError> {
+) -> Result<Angle, CoordinateError> {
     check_connectivity(view, &[a, b, c], connectivity)?;
-    Ok(Quantity::new(
-        angle_points(point(view, a)?, point(view, b)?, point(view, c)?)?,
-        CANONICAL_ANGLE_UNIT,
-    ))
+    Ok(Angle::from_radians(angle_points(
+        point(view, a)?,
+        point(view, b)?,
+        point(view, c)?,
+    )?))
 }
 
 pub(in crate::structure) fn angle_points(
@@ -126,7 +124,7 @@ pub(in crate::structure) fn angle_points(
     c: Point3,
 ) -> Result<f64, CoordinateError> {
     math::angle(a, b, c)
-        .map(Quantity::into_value)
+        .map(Angle::as_radians)
         .ok_or_else(|| no_direction(&[a - b, c - b]))
 }
 
@@ -143,7 +141,7 @@ pub fn dihedral(
     c: InstanceAtomId,
     d: InstanceAtomId,
     connectivity: ConnectivityCheck,
-) -> Result<Quantity<f64>, CoordinateError> {
+) -> Result<Angle, CoordinateError> {
     check_connectivity(view, &[a, b, c, d], connectivity)?;
     let [a, b, c, d] = [
         point(view, a)?,
@@ -151,10 +149,7 @@ pub fn dihedral(
         point(view, c)?,
         point(view, d)?,
     ];
-    Ok(Quantity::new(
-        dihedral_points(a, b, c, d)?,
-        CANONICAL_ANGLE_UNIT,
-    ))
+    Ok(Angle::from_radians(dihedral_points(a, b, c, d)?))
 }
 
 pub(in crate::structure) fn dihedral_points(
@@ -164,7 +159,7 @@ pub(in crate::structure) fn dihedral_points(
     d: Point3,
 ) -> Result<f64, CoordinateError> {
     math::dihedral(a, b, c, d)
-        .map(Quantity::into_value)
+        .map(Angle::as_radians)
         .ok_or_else(|| no_direction(&[b - a, c - b, d - c]))
 }
 
@@ -181,7 +176,7 @@ pub fn within(
     view: StructureView<'_>,
     candidates: &AtomSelection,
     reference: &AtomSelection,
-    cutoff: Quantity<f64>,
+    cutoff: Length,
 ) -> Result<AtomSelection, CoordinateError> {
     let topology = view.shared_topology();
     for selection in [candidates, reference] {
@@ -189,9 +184,7 @@ pub fn within(
             .ensure_compatible(&topology)
             .map_err(|_| CoordinateError::TopologyMismatch(TopologyMismatch::Selection))?;
     }
-    let cutoff = cutoff
-        .value_in(CANONICAL_LENGTH_UNIT)
-        .map_err(CoordinateError::Unit)?;
+    let cutoff = cutoff.as_nm();
     if !cutoff.is_finite() || cutoff < 0.0 {
         return Err(CoordinateError::InvalidCutoff);
     }

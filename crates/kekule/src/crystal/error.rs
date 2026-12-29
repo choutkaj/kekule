@@ -6,7 +6,6 @@ use crate::diagnostics::{Cancelled, LimitExceeded, TopologyMismatch};
 use crate::math::PeriodicCellError;
 use crate::structure::StructureError;
 use crate::topology::SelectionError;
-use crate::units::UnitError;
 
 /// Failure to name a space group, to read a symmetry operation, to describe
 /// a crystal, or to find or build its symmetry mates.
@@ -55,10 +54,8 @@ pub enum CrystalError {
         /// The text, cut at 64 characters.
         text: String,
     },
-    /// The distance is not a length, or not positive and finite.
-    Distance(Option<UnitError>),
-    /// A point is not a length.
-    Point(UnitError),
+    /// The distance is not positive and finite.
+    Distance,
     /// More copies of the structure lie within the distance than the bound
     /// of one million, as for a cell far smaller than the distance.
     CopyLimit(LimitExceeded),
@@ -114,8 +111,7 @@ impl fmt::Display for CrystalError {
                     "{text:?} is not a symmetry copy such as \"2_655\"."
                 )
             }
-            Self::Distance(_) => formatter.write_str("The distance is not a positive length."),
-            Self::Point(_) => formatter.write_str("The point is not a length."),
+            Self::Distance => formatter.write_str("The distance is not a positive length."),
             Self::CopyLimit(_) => {
                 formatter.write_str("Too many copies of the structure lie within the distance.")
             }
@@ -136,7 +132,6 @@ impl std::error::Error for CrystalError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Cell(Some(error)) => Some(error),
-            Self::Distance(Some(error)) | Self::Point(error) => Some(error),
             Self::CopyLimit(error) => Some(error),
             Self::Selection(error) => Some(error),
             Self::Structure(error) => Some(error.as_ref()),
@@ -149,7 +144,7 @@ impl std::error::Error for CrystalError {
             | Self::CellContradictsSpaceGroup { .. }
             | Self::UnknownOperation { .. }
             | Self::InvalidCopy { .. }
-            | Self::Distance(None)
+            | Self::Distance
             | Self::TopologyMismatch(_)
             | Self::ImproperCopy { .. } => None,
         }

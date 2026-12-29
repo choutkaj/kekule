@@ -11,7 +11,7 @@ use crate::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
     topology::{HierarchyError, InstanceAtomId, Topology},
-    units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT, MOLAR, NANOMETER},
+    units::{Length, UnitError},
 };
 use std::{fmt, sync::Arc};
 
@@ -106,21 +106,18 @@ pub struct SoluteRadii {
     radii: Vec<f64>,
 }
 impl SoluteRadii {
-    /// Binds one radius per atom, in `topology`'s dense atom order, accepting
-    /// any length unit.
+    /// Binds one radius per atom in nm, in `topology`'s dense atom order.
     ///
     /// # Errors
     ///
-    /// Returns [`SystemBuildError::Unit`] when the unit is not a length,
-    /// [`SystemBuildError::RadiusCountMismatch`] when the count differs from the
+    /// Returns [`SystemBuildError::RadiusCountMismatch`] when the count differs from the
     /// atom count, and [`SystemBuildError::InvalidRadius`] for a negative or
     /// non-finite radius.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
-        radii: Quantity<Vec<f64>>,
+        radii: Vec<f64>,
     ) -> Result<Self, SystemBuildError> {
         let topology = topology.into();
-        let radii = radii.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         if radii.len() != topology.atom_count() {
             return Err(SystemBuildError::RadiusCountMismatch(LengthMismatch::new(
                 Countable::SoluteRadius,
@@ -135,7 +132,7 @@ impl SoluteRadii {
     }
 }
 
-/// Solvation controls. All concentration and distance inputs accept compatible units.
+/// Solvation controls.
 ///
 /// Existing waters and ions are retained. Salt is additional, not a target inferred
 /// from existing ions. No protonation or missing-atom reconstruction is performed.
@@ -146,11 +143,11 @@ impl SoluteRadii {
 pub struct SolventOptions {
     water_model: WaterModel,
     neutralize: bool,
-    ionic_strength: Quantity<f64>,
+    ionic_strength: f64,
     positive_ion: PositiveIon,
     negative_ion: NegativeIon,
     seed: u64,
-    ion_separation: Quantity<f64>,
+    ion_separation: Length,
     solute_radii: Option<SoluteRadii>,
     net_charge: Option<i64>,
     max_candidates: usize,
@@ -181,15 +178,15 @@ impl SolventOptions {
         self
     }
 
-    /// Additional salt concentration of monovalent ion pairs; default 0 M. Any
-    /// concentration unit is accepted; [`solvate`] converts to mol/L.
-    pub const fn ionic_strength(&self) -> Quantity<f64> {
+    /// Additional salt concentration of monovalent ion pairs, in mol/L;
+    /// default 0.
+    pub const fn ionic_strength(&self) -> f64 {
         self.ionic_strength
     }
 
     /// Sets [`Self::ionic_strength`].
     #[must_use]
-    pub fn with_ionic_strength(mut self, ionic_strength: Quantity<f64>) -> Self {
+    pub fn with_ionic_strength(mut self, ionic_strength: f64) -> Self {
         self.ionic_strength = ionic_strength;
         self
     }
@@ -231,13 +228,13 @@ impl SolventOptions {
     }
 
     /// Minimum periodic distance between added ions and other added/existing monatomic ions.
-    pub const fn ion_separation(&self) -> Quantity<f64> {
+    pub const fn ion_separation(&self) -> Length {
         self.ion_separation
     }
 
     /// Sets [`Self::ion_separation`].
     #[must_use]
-    pub fn with_ion_separation(mut self, ion_separation: Quantity<f64>) -> Self {
+    pub fn with_ion_separation(mut self, ion_separation: Length) -> Self {
         self.ion_separation = ion_separation;
         self
     }
@@ -289,11 +286,11 @@ impl Default for SolventOptions {
         Self {
             water_model: WaterModel::Tip3p,
             neutralize: true,
-            ionic_strength: Quantity::new(0.0, MOLAR),
+            ionic_strength: 0.0,
             positive_ion: PositiveIon::Sodium,
             negative_ion: NegativeIon::Chloride,
             seed: 0,
-            ion_separation: Quantity::new(0.5, NANOMETER),
+            ion_separation: Length::from_nm(0.5),
             solute_radii: None,
             net_charge: None,
             max_candidates: Self::DEFAULT_MAX_CANDIDATES,
@@ -527,7 +524,7 @@ impl From<HierarchyError> for SystemBuildError {
 /// ([`SystemBuildError::MissingCell`]) and be periodic along all three axes
 /// ([`SystemBuildError::NotFullyPeriodic`]). Invalid options return
 /// [`SystemBuildError::InvalidIonicStrength`], [`SystemBuildError::InvalidIonSeparation`],
-/// [`SystemBuildError::Unit`] or [`SystemBuildError::TopologyMismatch`];
+/// or [`SystemBuildError::TopologyMismatch`];
 /// a solute element without a reference radius returns
 /// [`SystemBuildError::MissingElementRadius`]. A cell with no room for water returns
 /// [`SystemBuildError::NoSolventSpace`], too few separated sites for the ions
@@ -537,15 +534,15 @@ impl From<HierarchyError> for SystemBuildError {
 ///
 /// ```
 /// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},
-///     structure::{Structure, Positions}, units::{Quantity, NANOMETER, MOLAR}};
+///     structure::{Structure, Positions}, units::Length};
 /// let mut structure = Structure::from_molecule(smiles::to_molecules("[Na+]")?.remove(0),
 ///     &Positions::zeros(1))?;
 /// build::add_periodic_box(&mut structure, &BoxSizing::Padding {
-///     padding: Quantity::new(1.0, NANOMETER), shape: BoxShape::Cube,
+///     padding: Length::from_nm(1.0), shape: BoxShape::Cube,
 /// })?;
 /// build::solvate(
 ///     &mut structure,
-///     &SolventOptions::default().with_ionic_strength(Quantity::new(0.15, MOLAR)),
+///     &SolventOptions::default().with_ionic_strength(0.15),
 /// )?; // The successful report can simply be discarded.
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

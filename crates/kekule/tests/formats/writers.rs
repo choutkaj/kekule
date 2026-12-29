@@ -7,11 +7,11 @@ use kekule::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage, GeometryField,
     UnrepresentablePolicy, WriteOmission,
 };
-use kekule::macromolecular::EntityKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::pdb::{self, PdbWriteOptions};
+use kekule::provenance::EntityKind;
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles::{self, SmilesWriteMode, SmilesWriteOptions};
 use kekule::structure::{
@@ -20,10 +20,7 @@ use kekule::structure::{
 };
 use kekule::topology::Topology;
 use kekule::traj::FrameView;
-use kekule::units::{
-    Quantity, ANGSTROM, KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
-    NANOMETER_PER_PICOSECOND, PICOSECOND,
-};
+use kekule::units::{Length, Quantity, Time, ANGSTROM, KILOJOULE_PER_MOLE};
 
 fn molecule(source: &str) -> kekule::molecule::Molecule {
     let mut molecules = smiles::to_molecules(source).expect("SMILES interprets");
@@ -33,13 +30,12 @@ fn molecule(source: &str) -> kekule::molecule::Molecule {
 
 fn structure(source: &str, points: &[[f64; 3]]) -> Structure {
     let topology = smiles::to_topology(source).expect("topology interprets");
-    let positions = Positions::new(Quantity::new(
+    let positions = Positions::from_angstrom(
         points
             .iter()
             .map(|point| Point3::new(point[0], point[1], point[2]))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap();
     Structure::new(topology, positions).unwrap()
 }
@@ -296,8 +292,7 @@ fn molfile_v3000_continues_records_past_80_columns() {
         .positions()
         .get(0)
         .unwrap()
-        .value_in(ANGSTROM)
-        .unwrap();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     let atom_block = text
         .lines()
         .skip_while(|line| *line != "M  V30 BEGIN ATOM")
@@ -418,8 +413,7 @@ fn molfile_structure_flattens_disconnected_topology_and_preserves_coordinates() 
             .positions()
             .get(index)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         assert!((actual.x - expected.x).abs() <= 1e-4);
         assert!((actual.y - expected.y).abs() <= 1e-4);
         assert!((actual.z - expected.z).abs() <= 1e-4);
@@ -569,7 +563,7 @@ fn molfile_writes_a_marked_flat_drawing_on_the_z_zero_plane() {
         let z = (0..written.atom_count())
             .map(|atom| {
                 let position = written.positions().get(atom).unwrap();
-                position.value_in(ANGSTROM).unwrap().z
+                position.scaled(Length::from_nm(1.0).as_angstrom()).z
             })
             .collect::<Vec<_>>();
         assert_eq!(z, [0.0; 4], "{version:?}\n{text}");
@@ -625,7 +619,7 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
     let shared = first.shared_topology();
     let later = Structure::new(
         shared,
-        Positions::new(Quantity::new([Point3::new(9.0, 0.0, 0.0)], ANGSTROM)).unwrap(),
+        Positions::from_angstrom([Point3::new(9.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     let set = StructureSet::from_structures([first, later]).unwrap();
@@ -641,8 +635,7 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
             .positions()
             .get(0)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
             .x
             - 1.0)
             .abs()
@@ -654,8 +647,7 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
             .positions()
             .get(0)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
             .x
             - 9.0)
             .abs()
@@ -668,7 +660,7 @@ fn conformer_set() -> StructureSet {
     let first = structure("C", &[[1.0, 0.0, 0.0]]);
     let later = Structure::new(
         first.shared_topology(),
-        Positions::new(Quantity::new([Point3::new(9.0, 0.0, 0.0)], ANGSTROM)).unwrap(),
+        Positions::from_angstrom([Point3::new(9.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     StructureSet::from_structures([first, later]).unwrap()
@@ -1070,11 +1062,9 @@ impl StatefulFrames {
         let topology = structure("C", &[[0.0; 3]]).shared_topology();
         let mut geometries = vec![Geometry::new(Positions::zeros(1)); 5];
         let zero = || vec![Vector3::new(0.0, 0.0, 0.0)];
-        let velocities =
-            Velocities::from_vec(Quantity::new(zero(), NANOMETER_PER_PICOSECOND)).unwrap();
+        let velocities = Velocities::new(zero()).unwrap();
         geometries[3].set_velocities(Some(velocities)).unwrap();
-        let forces =
-            Forces::from_vec(Quantity::new(zero(), KILOJOULE_PER_MOLE_PER_NANOMETER)).unwrap();
+        let forces = Forces::new(zero()).unwrap();
         geometries[4].set_forces(Some(forces)).unwrap();
         Self {
             topology,
@@ -1088,7 +1078,7 @@ impl StatefulFrames {
             .iter()
             .enumerate()
             .map(|(index, geometry)| {
-                let time = (index == 1).then(|| Quantity::new(2.0, PICOSECOND));
+                let time = (index == 1).then(|| Time::from_ps(2.0));
                 let step = (index == 2).then_some(7);
                 FrameView::new(&self.topology, geometry, time, step).unwrap()
             })
@@ -1411,11 +1401,7 @@ fn single_structure_writers_fail_on_a_geometry_place_unless_told_to_omit_it() {
 fn boxed_structure(periodic: [bool; 3]) -> Structure {
     let mut structure = structure("C", &[[1.0, 2.0, 3.0]]);
     structure.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(2.0, 3.0, 4.0), NANOMETER),
-            periodic,
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(2.0, 3.0, 4.0), periodic).unwrap(),
     ));
     structure
 }
@@ -1481,7 +1467,7 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
     let reread = cell_of(&text).unwrap();
     assert!(reread.is_orthorhombic());
     let lengths = |cell: PeriodicCell| {
-        let [a, b, c] = cell.vectors().into_unit(NANOMETER).unwrap().into_value();
+        let [a, b, c] = cell.vectors();
         [a.x, b.y, c.z]
     };
     for (actual, expected) in lengths(reread).into_iter().zip([2.0, 3.0, 4.0]) {
@@ -1782,11 +1768,8 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
     let shared = first.shared_topology();
     let second = Structure::new(
         Arc::clone(&shared),
-        Positions::new(Quantity::new(
-            [Point3::new(10.0, 0.0, 0.0), Point3::new(20.0, 0.0, 0.0)],
-            ANGSTROM,
-        ))
-        .unwrap(),
+        Positions::from_angstrom([Point3::new(10.0, 0.0, 0.0), Point3::new(20.0, 0.0, 0.0)])
+            .unwrap(),
     )
     .unwrap();
     let set = StructureSet::from_structures([first.clone(), second]).unwrap();
@@ -1845,8 +1828,7 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
             .positions()
             .get(0)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
             .x
             - 1.0)
             .abs()
@@ -1860,8 +1842,7 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
             .positions()
             .get(0)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
             .x
             - 10.0)
             .abs()
@@ -1933,12 +1914,11 @@ fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() 
             )
             .unwrap();
     }
-    let positions = Positions::new(Quantity::new(
+    let positions = Positions::from_angstrom(
         (0..4)
             .map(|i| Point3::new(i as f64 + 1.0, 0.0, 0.0))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap();
     let mut structure = Structure::new(editor.finish().unwrap(), positions).unwrap();
     for index in 0..3 {
@@ -2003,7 +1983,6 @@ fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() 
             .structure()
             .positions()
             .values()
-            .value()
             .iter()
             .map(|point| (point.x * 10.0).round())
             .collect::<Vec<_>>(),
@@ -2077,11 +2056,15 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
         let appended = editor.append_structure(&source).unwrap();
         for &atom in source.topology().atom_ids() {
             let draft = appended.atom(atom).unwrap();
-            let point = source.position(atom).unwrap().value_in(ANGSTROM).unwrap();
+            let point = source
+                .position(atom)
+                .unwrap()
+                .scaled(Length::from_nm(1.0).as_angstrom());
             editor
                 .set_position(
                     draft,
-                    Quantity::new(point + Vector3::new(20.0 * copy as f64, 0.0, 0.0), ANGSTROM),
+                    (point + Vector3::new(20.0 * copy as f64, 0.0, 0.0))
+                        .scaled(Length::from_angstrom(1.0).as_nm()),
                 )
                 .unwrap();
         }
@@ -2156,9 +2139,8 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
     for (written, read) in merged
         .positions()
         .values()
-        .value()
         .iter()
-        .zip(reread.positions().values().value().iter())
+        .zip(reread.positions().values().iter())
     {
         assert!((*written - *read).norm() < 1e-3, "{written:?} {read:?}");
     }
@@ -2239,11 +2221,8 @@ fn mmcif_streaming_matches_string_output_for_structures_and_a_structure_set() {
 
     let second = Structure::new(
         first.shared_topology(),
-        Positions::new(Quantity::new(
-            [Point3::new(10.0, 0.0, 0.0), Point3::new(20.0, 0.0, 0.0)],
-            ANGSTROM,
-        ))
-        .unwrap(),
+        Positions::from_angstrom([Point3::new(10.0, 0.0, 0.0), Point3::new(20.0, 0.0, 0.0)])
+            .unwrap(),
     )
     .unwrap();
     let set = StructureSet::from_structures([first.clone(), second]).unwrap();
@@ -2289,7 +2268,7 @@ fn mmcif_report_count_mismatch_is_context_neutral() {
     let first = structure("C", &[[1.0, 0.0, 0.0]]);
     let second = Structure::new(
         first.shared_topology(),
-        Positions::new(Quantity::new([Point3::new(2.0, 0.0, 0.0)], ANGSTROM)).unwrap(),
+        Positions::from_angstrom([Point3::new(2.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
 
@@ -2652,19 +2631,11 @@ fn geometry_and_frame_views_write_their_state_or_fail_on_it() {
 fn timed_set() -> StructureSet {
     let topology = structure("C", &[[0.0; 3]]).shared_topology();
     let mut geometries = vec![Geometry::new(Positions::zeros(1)); 2];
-    let velocities = Velocities::from_vec(Quantity::new(
-        vec![Vector3::new(0.0, 0.0, 0.0)],
-        NANOMETER_PER_PICOSECOND,
-    ))
-    .unwrap();
+    let velocities = Velocities::new(vec![Vector3::new(0.0, 0.0, 0.0)]).unwrap();
     geometries[1].set_velocities(Some(velocities)).unwrap();
     let mut set = StructureSet::from_geometries(topology, geometries).unwrap();
     set.set_order(Some(Order::Time(
-        TimeAxis::new(
-            Some(Quantity::new(vec![0.0, 1.0], PICOSECOND)),
-            Some(vec![0, 10]),
-        )
-        .unwrap(),
+        TimeAxis::new(Some(vec![0.0, 1.0]), Some(vec![0, 10])).unwrap(),
     )))
     .unwrap();
     set
@@ -2675,7 +2646,7 @@ fn plain_structures() -> [Structure; 2] {
     let first = structure("C", &[[1.0, 0.0, 0.0]]);
     let second = Structure::new(
         first.shared_topology(),
-        Positions::new(Quantity::new([Point3::new(2.0, 0.0, 0.0)], ANGSTROM)).unwrap(),
+        Positions::from_angstrom([Point3::new(2.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     [first, second]
@@ -3173,11 +3144,7 @@ fn methane_set(count: usize) -> StructureSet {
     let structures = (0..count).map(|index| {
         Structure::new(
             first.shared_topology(),
-            Positions::new(Quantity::new(
-                [Point3::new(index as f64, 0.0, 0.0)],
-                ANGSTROM,
-            ))
-            .unwrap(),
+            Positions::from_angstrom([Point3::new(index as f64, 0.0, 0.0)]).unwrap(),
         )
         .unwrap()
     });
@@ -3190,7 +3157,6 @@ fn methane_set(count: usize) -> StructureSet {
 fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmission)> {
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::topology::{TopologyAtomIndex, TopologyBondIndex};
-    use kekule::units::SQUARE_NANOMETER;
 
     let base = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
     let key = || PropertyKey::new("note").unwrap();
@@ -3206,7 +3172,7 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
     let mut b_factors = base.clone();
     b_factors
         .geometry_mut()
-        .set_b_factors(Some(Quantity::new(vec![None, Some(0.2)], SQUARE_NANOMETER)))
+        .set_b_factors(Some(vec![None, Some(0.2)]))
         .unwrap();
     let mut atoms = base.clone();
     atoms

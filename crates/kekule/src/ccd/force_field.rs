@@ -12,6 +12,19 @@
 use super::{Component, ComponentAtom, ComponentBond, ComponentBondOrder, ComponentLibrary};
 use crate::molecule::Element;
 
+/// The residue names of cysteines that can form a disulfide: the dictionary's
+/// and the AMBER name of a cysteine in one. A thiolate, such as AMBER `CYM`,
+/// is not one.
+const CYSTEINES: [&str; 2] = ["CYS", "CYX"];
+
+/// Whether a residue named `component` is a cysteine that can form a
+/// disulfide ([`CYSTEINES`]), in any case.
+pub(crate) fn is_cysteine(component: &str) -> bool {
+    CYSTEINES
+        .iter()
+        .any(|name| component.eq_ignore_ascii_case(name))
+}
+
 /// Amino acids AMBER defines N- and C-terminal residues for, as `NALA` and
 /// `CALA`.
 const AMBER_TERMINAL: &[&str] = &[

@@ -1,5 +1,5 @@
 use crate::diagnostics::{LimitExceeded, Resource};
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
@@ -184,16 +184,20 @@ pub(super) fn reserve_scratch<T>(
             .is_some_and(|bytes| bytes <= limit)
     };
     if !fits(values.capacity().max(required_capacity)) {
-        return Err(error(Reason::BuffersWouldExceed(limit)));
+        return Err(error(Reason::owned(format!(
+            "The buffers would exceed their limit of {limit} bytes."
+        ))));
     }
     if values.capacity() < required_capacity {
         values
             .try_reserve_exact(required_capacity - values.len())
-            .map_err(|_| error(Reason::Allocation(Part::Buffers)))?;
+            .map_err(|_| error(Reason::new("Cannot allocate the buffers.")))?;
         // Vec permits an allocator to provide more capacity than requested.
         if !fits(values.capacity()) {
             *values = Vec::new();
-            return Err(error(Reason::AllocatedBuffersExceed(limit)));
+            return Err(error(Reason::owned(format!(
+                "The allocated buffers exceed their limit of {limit} bytes."
+            ))));
         }
     }
     Ok(())
@@ -304,7 +308,9 @@ pub(crate) fn reserve_index_for_push(
         )
         .with_source_label(source_label)
         .with_frame(frame)
-        .with_reason(Reason::IndexFull(hard_capacity)));
+        .with_reason(Reason::owned(format!(
+            "The frame index is full at {hard_capacity} frames."
+        ))));
     };
     offsets
         .try_reserve_exact(target_capacity.saturating_sub(offsets.len()))
@@ -316,7 +322,7 @@ pub(crate) fn reserve_index_for_push(
             )
             .with_source_label(source_label)
             .with_frame(frame)
-            .with_reason(Reason::Allocation(Part::FrameIndex))
+            .with_reason(Reason::new("Cannot allocate the frame index."))
         })
 }
 

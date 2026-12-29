@@ -1,6 +1,6 @@
 //! Geometry-bearing structures of coordinate-free topologies.
 //!
-//! - Dense per-atom arrays: [`Positions`] (canonical length unit, nm),
+//! - Dense per-atom arrays: [`Positions`] (nm),
 //!   [`Velocities`] (nm/ps) and [`Forces`] (kJ/(mol·nm)). They carry no atom
 //!   identity and are validated against a topology by their owner.
 //! - [`Geometry`]: the one owned coordinate payload, one arrangement of a
@@ -74,14 +74,12 @@
 //! use kekule::{math::Point3, smiles, units::{Quantity, NANOMETER}};
 //! use kekule::structure::{Structure, Positions};
 //!
-//! let positions = Positions::new(Quantity::new(
-//!     [Point3::origin(), Point3::new(0.125, 0.0, 0.0)], NANOMETER,
-//! ))?;
+//! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
 //! let structure = Structure::new(smiles::to_topology("CO")?, positions)?;
 //! assert_eq!(structure.atom_count(), 2);
 //! let oxygen = structure.topology().atom_ids()[1];
-//! let position = structure.position(oxygen).unwrap().into_unit(NANOMETER)?;
-//! assert_eq!(position.into_value(), Point3::new(0.125, 0.0, 0.0));
+//! let position = structure.position(oxygen).unwrap();
+//! assert_eq!(position, Point3::new(0.125, 0.0, 0.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -92,19 +90,19 @@
 //! [`AngleEdit`]) once for repeated absolute targets on the same topology:
 //! ```
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
-//!     units::{Quantity, ANGSTROM, DEGREE}};
+//!     units::{Angle, Length, Quantity, ANGSTROM}};
 //! let topology = smiles::to_topology("CCCC")?;
-//! let positions = Positions::new(Quantity::new([
+//! let positions = Positions::from_angstrom([
 //!     Point3::new(0.0, 1.0, 0.0), Point3::origin(),
 //!     Point3::new(1.5, 0.0, 0.0), Point3::new(1.5, 1.0, 1.0),
-//! ], ANGSTROM))?;
+//! ])?;
 //! let mut structure = Structure::new(topology, positions)?;
 //! let [a, b, c, d] = structure.topology().atom_ids().try_into().unwrap();
-//! structure.set_distance(b, c, Quantity::new(1.6, ANGSTROM))?;
+//! structure.set_distance(b, c, Length::from_angstrom(1.6))?;
 //! let edit = DihedralEdit::new(structure.shared_topology(), [a, b, c, d])?;
 //! for degrees in [-180.0, -60.0, 60.0, 180.0] {
 //!     let mut scanned = structure.clone();
-//!     edit.apply(&mut scanned, Quantity::new(degrees, DEGREE))?;
+//!     edit.apply(&mut scanned, Angle::from_degrees(degrees))?;
 //!     // Evaluate or collect scanned; structure remains the scan baseline.
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -113,13 +111,13 @@
 //! Explicit selections can intentionally deform rings or boundary bonds:
 //! ```
 //! use kekule::{structure::{AngleEdit, Structure}, topology::AtomSelection,
-//!     units::{Quantity, DEGREE}};
+//!     units::{Angle, Quantity}};
 //! # fn example(structure: &mut Structure) -> Result<(), Box<dyn std::error::Error>> {
 //! let [a, b, c] = structure.topology().atom_ids()[..3].try_into().unwrap();
 //! let topology = structure.shared_topology();
 //! let moving = AtomSelection::from_atoms(topology.clone(), [c])?;
 //! let edit = AngleEdit::with_moving_atoms(topology.clone(), [a, b, c], &moving)?;
-//! edit.apply(structure, Quantity::new(120.0, DEGREE))?;
+//! edit.apply(structure, Angle::from_degrees(120.0))?;
 //! // Only C moves; bonds to other unselected neighbors can deform.
 //! # Ok(())
 //! # }

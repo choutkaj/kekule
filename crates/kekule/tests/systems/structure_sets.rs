@@ -18,9 +18,7 @@ use kekule::topology::{
     InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
     TopologyBondIndex,
 };
-use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND, SQUARE_ANGSTROM,
-};
+use kekule::units::{Area, Length, Quantity, Time, ANGSTROM, DEGREE, NANOMETER, PICOSECOND};
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
@@ -41,11 +39,7 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
     let instance = MoleculeInstanceId::new(0);
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-        NANOMETER,
-    ))
-    .unwrap();
+    let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
         InstanceAtomId::new(instance, carbon),
@@ -62,7 +56,7 @@ fn single_atom_topology() -> Topology {
 }
 
 fn single_position(x: f64) -> Positions {
-    Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], NANOMETER)).unwrap()
+    Positions::from_nm([Point3::new(x, 0.0, 0.0)]).unwrap()
 }
 
 /// Geometries of a one-atom topology at these x positions, unordered.
@@ -75,7 +69,7 @@ fn set_at(xs: &[f64]) -> StructureSet {
 }
 
 fn x(set: &StructureSet, geometry: usize) -> f64 {
-    set.get(geometry).unwrap().positions().values().value()[0].x
+    set.get(geometry).unwrap().positions().values()[0].x
 }
 
 fn xs(set: &StructureSet) -> Vec<f64> {
@@ -83,16 +77,12 @@ fn xs(set: &StructureSet) -> Vec<f64> {
 }
 
 fn velocities(x: f64) -> Velocities {
-    Velocities::new(Quantity::new(
-        [Vector3::new(x, 0.0, 0.0)],
-        CANONICAL_VELOCITY_UNIT,
-    ))
-    .unwrap()
+    Velocities::new([Vector3::new(x, 0.0, 0.0)]).unwrap()
 }
 
 fn cell() -> PeriodicCell {
     PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(10.0, 10.0, 10.0), ANGSTROM),
+        (Vector3::new(10.0, 10.0, 10.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap()
@@ -159,11 +149,11 @@ fn any_geometry_may_carry_site_fields_and_dynamics() {
         Vector3::new(-1.0, 0.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
     );
-    let transform = RigidTransform::new(turn, Quantity::new(Vector3::zero(), NANOMETER)).unwrap();
+    let transform = RigidTransform::new(turn, Vector3::zero()).unwrap();
     let mut geometry = set.get_mut(0).unwrap();
     geometry.apply_rigid_transform(&transform).unwrap();
     assert_eq!(
-        geometry.velocities().unwrap().values().value(),
+        geometry.velocities().unwrap().values(),
         &[Vector3::new(0.0, 1.0, 0.0)]
     );
     assert!(set.get_mut(0).unwrap().take_velocities().is_some());
@@ -497,11 +487,7 @@ fn sets_read_chosen_geometries_of_another_set_without_consuming_it() {
     let (structure, carbon, _) = carbon_monoxide();
     let frames = (0..5).map(|index| {
         let mut geometry = Geometry::new(
-            Positions::new(Quantity::new(
-                [Point3::new(index as f64, 0.0, 0.0), Point3::origin()],
-                NANOMETER,
-            ))
-            .unwrap(),
+            Positions::from_nm([Point3::new(index as f64, 0.0, 0.0), Point3::origin()]).unwrap(),
         );
         geometry.set_velocities(Some(Velocities::zeros(2))).unwrap();
         geometry
@@ -525,7 +511,7 @@ fn sets_read_chosen_geometries_of_another_set_without_consuming_it() {
     assert_eq!(trajectory.len(), 5);
     let geometries = sampled
         .iter()
-        .map(|geometry| geometry.positions().values().value()[0].x)
+        .map(|geometry| geometry.positions().values()[0].x)
         .collect::<Vec<_>>();
     assert_eq!(geometries, [1.0, 3.0]);
     assert!(sampled
@@ -556,14 +542,14 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
     )
     .unwrap();
     let mut copy = original.clone();
-    let moved = Quantity::new(Point3::new(5.0, 0.0, 0.0), NANOMETER);
+    let moved = Point3::new(5.0, 0.0, 0.0);
     copy.get_mut(1)
         .unwrap()
         .set_position_at(ATOM0, moved)
         .unwrap();
     copy.get_mut(2)
         .unwrap()
-        .set_b_factor(ATOM0, Some(Quantity::new(1.0, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(1.0)))
         .unwrap();
 
     assert_eq!(x(&copy, 1), 5.0);
@@ -583,11 +569,7 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
 
     // Transforms and position replacement leave the original unchanged.
     let mut transformed = original.clone();
-    let shift = RigidTransform::new(
-        Matrix3::identity(),
-        Quantity::new(Vector3::new(2.0, 0.0, 0.0), NANOMETER),
-    )
-    .unwrap();
+    let shift = RigidTransform::new(Matrix3::identity(), Vector3::new(2.0, 0.0, 0.0)).unwrap();
     transformed
         .get_mut(0)
         .unwrap()
@@ -611,7 +593,7 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
     assert!(failed
         .get_mut(0)
         .unwrap()
-        .set_positions(Quantity::new([Point3::origin(); 2], NANOMETER))
+        .set_positions(&[Point3::origin(); 2])
         .is_err());
     assert_eq!(
         failed.get(0).unwrap().payload(),
@@ -633,37 +615,26 @@ fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
         Point3::new(1.2, 1.3, 1.4),
     ];
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(2.0, 0.0, 0.0),
-                Vector3::new(0.4, 1.8, 0.0),
-                Vector3::new(-0.3, 0.5, 2.2),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(2.0, 0.0, 0.0),
+            Vector3::new(0.4, 1.8, 0.0),
+            Vector3::new(-0.3, 0.5, 2.2),
+        ],
         [true; 3],
     )
     .unwrap()
-    .with_origin(Quantity::new(Point3::new(0.5, -1.0, 0.25), NANOMETER))
+    .with_origin(Point3::new(0.5, -1.0, 0.25))
     .unwrap();
-    let mut structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points.clone(), NANOMETER)).unwrap(),
-    )
-    .unwrap()
-    .with_cell(cell);
+    let mut structure = Structure::new(topology, Positions::from_nm(points.clone()).unwrap())
+        .unwrap()
+        .with_cell(cell);
     let fractional = |structure: &Structure| {
         let lattice = Lattice::new(*structure.cell().unwrap()).unwrap();
         structure
             .positions()
             .values()
-            .value()
             .iter()
-            .map(|point| {
-                lattice
-                    .fractional_point(Quantity::new(*point, NANOMETER))
-                    .unwrap()
-            })
+            .map(|point| lattice.fractional_point(*point).unwrap())
             .collect::<Vec<_>>()
     };
     let before = fractional(&structure);
@@ -674,7 +645,7 @@ fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
             Vector3::new(0.0, cos, sin),
             Vector3::new(0.0, -sin, cos),
         ),
-        Quantity::new(Vector3::new(-3.0, 1.25, 4.5), NANOMETER),
+        Vector3::new(-3.0, 1.25, 4.5),
     )
     .unwrap();
     structure
@@ -683,7 +654,7 @@ fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
         .unwrap();
     let moved = *structure.cell().unwrap();
     let origin = transform.transform_point(Point3::new(0.5, -1.0, 0.25));
-    assert!((moved.origin().into_value() - origin).norm() < 1e-12);
+    assert!((moved.origin() - origin).norm() < 1e-12);
     for (after, before) in fractional(&structure).iter().zip(&before) {
         for axis in 0..3 {
             assert!(
@@ -694,8 +665,8 @@ fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
     }
 }
 
-fn ps(value: f64) -> Quantity<f64> {
-    Quantity::new(value, PICOSECOND)
+fn ps(value: f64) -> Time {
+    Time::from_ps(value)
 }
 
 fn timed(time: f64, step: u64) -> Option<OrderPlace> {
@@ -706,7 +677,7 @@ fn timed(time: f64, step: u64) -> Option<OrderPlace> {
 }
 
 fn time_axis(times: Vec<f64>, steps: Vec<u64>) -> Order {
-    Order::Time(TimeAxis::new(Some(Quantity::new(times, PICOSECOND)), Some(steps)).unwrap())
+    Order::Time(TimeAxis::new(Some(times), Some(steps)).unwrap())
 }
 
 #[test]
@@ -729,19 +700,11 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     );
     assert_eq!(set.order(), None);
     assert_eq!(
-        TimeAxis::new(Some(Quantity::new(vec![0.0], PICOSECOND)), Some(vec![0, 1])),
+        TimeAxis::new(Some(vec![0.0]), Some(vec![0, 1])),
         Err(StructureSetError::TimeAxisMismatch { times: 1, steps: 2 })
     );
-    // Times convert to picoseconds.
-    let axis = TimeAxis::new(
-        Some(Quantity::new(
-            vec![1000.0, 2000.0],
-            kekule::units::FEMTOSECOND,
-        )),
-        None,
-    )
-    .unwrap();
-    assert_eq!(axis.times().unwrap().value(), &[1.0, 2.0]);
+    let axis = TimeAxis::new(Some(vec![1.0, 2.0]), None).unwrap();
+    assert_eq!(axis.times().unwrap(), &[1.0, 2.0]);
     assert_eq!(axis.step(0), None);
     set.set_order(Some(Order::Time(axis))).unwrap();
     assert_eq!(
@@ -945,11 +908,7 @@ impl DecodingReader {
 
     fn decode(index: usize) -> Geometry {
         let mut geometry = Geometry::new(
-            Positions::new(Quantity::new(
-                [Point3::new(index as f64, 0.0, 0.0), Point3::origin()],
-                NANOMETER,
-            ))
-            .unwrap(),
+            Positions::from_nm([Point3::new(index as f64, 0.0, 0.0), Point3::origin()]).unwrap(),
         );
         geometry.set_velocities(Some(Velocities::zeros(2))).unwrap();
         geometry
@@ -1003,8 +962,8 @@ fn sets_read_from_a_reader_are_faithful_copies_reading_each_geometry_once() {
         assert!(set.get(index).unwrap().shares_storage_with(&first));
     }
     assert!(!set.get(1).unwrap().shares_storage_with(&first));
-    assert_eq!(first.positions().values().value()[0].x, 2.0);
-    assert_eq!(set.get(1).unwrap().positions().values().value()[0].x, 0.0);
+    assert_eq!(first.positions().values()[0].x, 2.0);
+    assert_eq!(set.get(1).unwrap().positions().values()[0].x, 0.0);
     assert!(first.velocities().is_some());
     assert_eq!(first.occupancies(), Some([Some(0.5), None].as_slice()));
 
@@ -1026,12 +985,12 @@ fn sets_read_from_a_reader_are_faithful_copies_reading_each_geometry_once() {
     let mut timed = StructureSet::new(StructureSetRead::topology(&reader.set).clone());
     timed
         .set_order(Some(Order::Time(
-            TimeAxis::new(Some(Quantity::new(Vec::new(), PICOSECOND)), None).unwrap(),
+            TimeAxis::new(Some(Vec::new()), None).unwrap(),
         )))
         .unwrap();
     for index in 0..2 {
         let place = OrderPlace::Time {
-            time: Some(Quantity::new(index as f64, PICOSECOND)),
+            time: Some(Time::from_ps(index as f64)),
             step: None,
         };
         timed
@@ -1150,23 +1109,15 @@ fn constructors_refuse_mismatched_geometries_and_layouts() {
 fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
     let shared = Geometry::new(single_position(0.0)).with_cell(cell());
     let mut geometry = shared.clone();
+    assert!(geometry.set_positions(&[Point3::origin(); 2]).is_err());
     assert!(geometry
-        .set_positions(Quantity::new(vec![Point3::origin(); 2], NANOMETER))
-        .is_err());
-    assert!(geometry
-        .set_position_at(
-            TopologyAtomIndex::new(1),
-            Quantity::new(Point3::origin(), NANOMETER)
-        )
+        .set_position_at(TopologyAtomIndex::new(1), Point3::origin())
         .is_err());
     assert!(geometry
         .set_occupancy(TopologyAtomIndex::new(1), Some(0.5))
         .is_err());
     assert!(geometry
         .set_occupancies(Some(vec![Some(f64::NAN)]))
-        .is_err());
-    assert!(geometry
-        .set_b_factors(Some(Quantity::new(vec![Some(1.0)], NANOMETER)))
         .is_err());
     assert!(geometry.set_velocities(Some(Velocities::zeros(2))).is_err());
     geometry.set_velocities(None).unwrap();
@@ -1195,14 +1146,10 @@ fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
 fn structures_reject_rows_of_other_dimensions() {
     let structure = Structure::new(
         kekule::smiles::to_topology("CO").unwrap(),
-        Positions::new(Quantity::new(
-            [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-            NANOMETER,
-        ))
-        .unwrap(),
+        Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
-    let one_row = Positions::new(Quantity::new([Point3::new(1.0, 0.0, 0.0)], NANOMETER)).unwrap();
+    let one_row = Positions::from_nm([Point3::new(1.0, 0.0, 0.0)]).unwrap();
     assert_eq!(
         Structure::new(structure.shared_topology(), one_row).unwrap_err(),
         StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
@@ -1228,4 +1175,92 @@ fn structures_reject_rows_of_other_dimensions() {
             1
         )))
     );
+}
+
+#[test]
+fn structure_view_materialization_clones_geometry_and_shares_topology() {
+    let mut source = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
+    let topology = source.shared_topology();
+    let score = key("score");
+    let atom = topology.atom_ids()[0];
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(4)))
+        .unwrap();
+    let owned = source.as_structure_view().to_structure();
+
+    assert!(Arc::ptr_eq(&owned.shared_topology(), &topology));
+    assert_eq!(owned, source);
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .set_value(score.clone(), ATOM0, Some(PropertyValue::Int(8)))
+        .unwrap();
+    source
+        .set_position(atom, Point3::new(9.0, 0.0, 0.0))
+        .unwrap();
+    assert_eq!(
+        owned.properties().atoms().value(&score, ATOM0).unwrap(),
+        Some(PropertyValue::Int(4))
+    );
+    assert_eq!(owned.position(atom).unwrap().x, 1.0);
+}
+
+#[test]
+fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
+    use kekule::math::{Matrix3, RigidTransform};
+    let topology = Arc::new(single_atom_topology());
+    let box_cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 2.0, 3.0), [true; 3]).unwrap();
+    let mut structure = Structure::new(Arc::clone(&topology), single_position(1.0)).unwrap();
+    structure.geometry_mut().set_cell(Some(box_cell));
+    // A quarter turn about z followed by a 2 nm shift along x.
+    let turn = Matrix3::from_columns(
+        Vector3::new(0.0, 1.0, 0.0),
+        Vector3::new(-1.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+    );
+    let transform = RigidTransform::new(turn, Vector3::new(2.0, 0.0, 0.0)).unwrap();
+    let mut members = StructureSet::from_structures([structure.clone()]).unwrap();
+    let mut trajectory = StructureSet::from_geometries(
+        Arc::clone(&topology),
+        [Geometry::new(single_position(1.0)).with_cell(box_cell)],
+    )
+    .unwrap();
+    trajectory
+        .set_order(Some(Order::Time(TimeAxis::default())))
+        .unwrap();
+
+    structure
+        .geometry_mut()
+        .apply_rigid_transform(&transform)
+        .unwrap();
+    for set in [&mut members, &mut trajectory] {
+        set.get_mut(0)
+            .unwrap()
+            .apply_rigid_transform(&transform)
+            .unwrap();
+    }
+
+    assert_eq!(
+        structure.positions().values(),
+        &[Point3::new(2.0, 1.0, 0.0)]
+    );
+    assert_eq!(
+        structure.cell().unwrap().vectors(),
+        [
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(-2.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 3.0),
+        ]
+    );
+    for view in [
+        members.get(0).unwrap().as_structure_view(),
+        trajectory.get(0).unwrap().as_structure_view(),
+    ] {
+        assert_eq!(view.positions(), structure.positions());
+        assert_eq!(view.cell(), structure.cell());
+    }
 }

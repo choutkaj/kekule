@@ -39,6 +39,7 @@ mod dimension;
 mod error;
 mod named;
 mod quantity;
+mod scalar;
 mod si_constants;
 mod unit;
 
@@ -60,6 +61,8 @@ pub use named::{
 };
 pub(crate) use quantity::sealed;
 pub use quantity::{Quantity, ScaleValue};
+pub use scalar::{Angle, Area, Charge, Length, MolarEnergy, Temperature, Time};
+pub(crate) use scalar::{ANGSTROM_PER_NM, NM_PER_ANGSTROM};
 pub use unit::Unit;
 
 /// Exact physical constants of the 2019 SI, as quantities.

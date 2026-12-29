@@ -12,7 +12,7 @@
 //! define them. [`ComponentDictionary`] is a file of the complete dictionary
 //! whose entries are read when they are needed; readers and writers take one
 //! beside a library (`with_dictionary` of
-//! [`ConnectivityOptions`](crate::macromolecular::ConnectivityOptions) and the
+//! [`ConnectivityOptions`](crate::formats::ConnectivityOptions) and the
 //! write options). [`DictionaryCharges`] holds the formal charges of the complete
 //! dictionary, which readers give residues of components without a template.
 //!

@@ -6,10 +6,6 @@ use std::sync::Arc;
 use kekule::descriptors::atomic_mass;
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::topology::{Topology, TopologyAtomIndex};
-use kekule::units::{
-    Quantity, CANONICAL_CHARGE_UNIT, CANONICAL_ENERGY_UNIT, CANONICAL_LENGTH_UNIT,
-    CANONICAL_MOLAR_MASS_UNIT,
-};
 
 use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError};
 use crate::{
@@ -26,8 +22,8 @@ use crate::{
 /// neither list.
 pub(crate) type PairTable = Vec<Vec<(usize, f64, f64)>>;
 
-/// Sigma, epsilon and mixing as given to the builder.
-type LennardJonesInput = (Quantity<Vec<f64>>, Quantity<Vec<f64>>, SigmaMixing);
+/// Sigma in nm, epsilon in kJ/mol and mixing as given to the builder.
+type LennardJonesInput = (Vec<f64>, Vec<f64>, SigmaMixing);
 
 #[derive(Debug, Clone, PartialEq)]
 struct LennardJones {
@@ -138,18 +134,14 @@ impl MmSystem {
 
     /// The Lennard-Jones sigma of each atom in nm, or `None` without
     /// Lennard-Jones interactions.
-    pub fn sigma(&self) -> Option<Quantity<&[f64]>> {
-        self.lennard_jones
-            .as_ref()
-            .map(|lj| Quantity::new(lj.sigma.as_slice(), CANONICAL_LENGTH_UNIT))
+    pub fn sigma(&self) -> Option<&[f64]> {
+        self.lennard_jones.as_ref().map(|lj| lj.sigma.as_slice())
     }
 
     /// The Lennard-Jones epsilon of each atom in kJ/mol, or `None` without
     /// Lennard-Jones interactions.
-    pub fn epsilon(&self) -> Option<Quantity<&[f64]>> {
-        self.lennard_jones
-            .as_ref()
-            .map(|lj| Quantity::new(lj.epsilon.as_slice(), CANONICAL_ENERGY_UNIT))
+    pub fn epsilon(&self) -> Option<&[f64]> {
+        self.lennard_jones.as_ref().map(|lj| lj.epsilon.as_slice())
     }
 
     /// How sigma combines, or `None` without Lennard-Jones interactions.
@@ -164,10 +156,8 @@ impl MmSystem {
 
     /// The partial charge of each atom in e, or `None` for a system without
     /// electrostatics.
-    pub fn charges(&self) -> Option<Quantity<&[f64]>> {
-        self.charges
-            .as_ref()
-            .map(|charges| Quantity::new(charges.as_slice(), CANONICAL_CHARGE_UNIT))
+    pub fn charges(&self) -> Option<&[f64]> {
+        self.charges.as_deref()
     }
 
     /// Which Coulomb pairs are evaluated, and how their energy ends. It
@@ -199,13 +189,11 @@ impl MmSystem {
 
     /// The mass of each atom in Da, or `None` when they were not given and
     /// an atom's element has no standard atomic weight.
-    pub fn masses(&self) -> Option<Quantity<&[f64]>> {
-        self.masses
-            .as_ref()
-            .map(|masses| Quantity::new(masses.as_slice(), CANONICAL_MOLAR_MASS_UNIT))
+    pub fn masses(&self) -> Option<&[f64]> {
+        self.masses.as_deref()
     }
 
-    /// Replaces the partial charges, in dense topology atom order.
+    /// Replaces the partial charges, in e and dense topology atom order.
     ///
     /// Use this to evaluate the same valence and van der Waals parameters
     /// with charges from another source. Charges are not checked against
@@ -214,11 +202,10 @@ impl MmSystem {
     /// # Errors
     ///
     /// - [`MmSystemError::NoElectrostatics`] if the system has no charges.
-    /// - [`MmSystemError::Unit`] if `charges` are not charges.
     /// - [`MmSystemError::ParameterCountMismatch`] unless there is one per
     ///   atom.
     /// - [`MmSystemError::InvalidParameter`] for a charge that is not finite.
-    pub fn with_charges(mut self, charges: Quantity<Vec<f64>>) -> Result<Self, MmSystemError> {
+    pub fn with_charges(mut self, charges: Vec<f64>) -> Result<Self, MmSystemError> {
         if self.charges.is_none() {
             return Err(MmSystemError::NoElectrostatics);
         }
@@ -231,16 +218,16 @@ impl MmSystem {
     ///
     /// ```
     /// use kekule::smiles;
-    /// use kekule::units::{Quantity, NANOMETER};
+    /// use kekule::units::Length;
     /// use kekule_mm::{CoulombCutoff, Dielectric, MmSystem, VdwCutoff};
     ///
     /// let system = MmSystem::builder(smiles::to_topology("[Na+].[Cl-]")?).build()?;
     /// let system = system
     ///     .with_vdw_cutoff(VdwCutoff::Switched {
-    ///         start: Quantity::new(1.0, NANOMETER),
-    ///         end: Quantity::new(1.2, NANOMETER),
+    ///         start: Length::from_nm(1.0),
+    ///         end: Length::from_nm(1.2),
     ///     })?
-    ///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(Quantity::new(1.2, NANOMETER)))?
+    ///     .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(Length::from_nm(1.2)))?
     ///     .with_dielectric(Dielectric::Constant(4.0))?;
     /// assert_eq!(system.dielectric(), Dielectric::Constant(4.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -248,7 +235,6 @@ impl MmSystem {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::Unit`] for a distance that is not a length.
     /// - [`MmSystemError::InvalidParameter`] for a distance or multiple that
     ///   is not finite and positive.
     /// - [`MmSystemError::SwitchBeyondCutoff`] for a switch that does not
@@ -274,18 +260,16 @@ impl MmSystem {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::Unit`] for a dielectric per distance that is not an
-    ///   inverse length.
-    /// - [`MmSystemError::InvalidParameter`] for a dielectric that is not
-    ///   finite and positive.
+    /// [`MmSystemError::InvalidParameter`] for a dielectric that is not
+    /// finite and positive.
     pub fn with_dielectric(mut self, dielectric: Dielectric) -> Result<Self, MmSystemError> {
         dielectric.value()?;
         self.dielectric = dielectric;
         Ok(self)
     }
 
-    /// Adds Coulomb electrostatics with these partial charges, in dense
-    /// topology atom order, to a system built without charges.
+    /// Adds Coulomb electrostatics with these partial charges, in e and
+    /// dense topology atom order, to a system built without charges.
     ///
     /// The pair lists stay as they are: an
     /// [exclusion](Self::exclusions) has no Coulomb interaction, a
@@ -299,8 +283,8 @@ impl MmSystem {
     /// them as [`ScaledPair`]s.
     ///
     /// The charges may come from any `kekule::charges::ChargeModel`, as
-    /// [`PartialCharges::to_quantity`](kekule::charges::PartialCharges::to_quantity)
-    /// returns them. Charges are not checked against formal charges.
+    /// [`PartialCharges::charges`](kekule::charges::PartialCharges::charges)
+    /// returns them in e. Charges are not checked against formal charges.
     ///
     /// A force field that defines no electrostatics, such as UFF, is not
     /// validated with any charge model: pairing it with one, for example
@@ -313,22 +297,21 @@ impl MmSystem {
     /// use kekule::smiles;
     /// use kekule::structure::{Positions, Structure};
     /// use kekule::topology::TopologyAtomIndex;
-    /// use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
     /// use kekule_mm::{MmPotential, MmSystem};
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
     /// // Two ions 1 nm apart, with no terms of their own.
     /// let topology = smiles::to_topology("[Na+].[Cl-]")?;
     /// let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
-    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     /// let system = MmSystem::builder(structure.shared_topology())
     ///     .build()?
-    ///     .with_electrostatics(Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE))?;
+    ///     .with_electrostatics(vec![1.0, -1.0])?;
     /// let potential = MmPotential::new(system);
     /// let energy = potential.energy(structure.as_structure_view())?;
     /// let coulomb = energy.component(&ComponentKey::ELECTROSTATICS).unwrap();
     /// // -k_e e^2 / (1 nm), with k_e = 138.935... kJ nm / (mol e^2).
-    /// assert!((coulomb.into_value() + 138.935).abs() < 1e-3);
+    /// assert!((coulomb.as_kj_per_mol() + 138.935).abs() < 1e-3);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -336,14 +319,10 @@ impl MmSystem {
     ///
     /// - [`MmSystemError::ElectrostaticsPresent`] if the system already has
     ///   charges; replace them with [`Self::with_charges`].
-    /// - [`MmSystemError::Unit`] if `charges` are not charges.
     /// - [`MmSystemError::ParameterCountMismatch`] unless there is one per
     ///   atom.
     /// - [`MmSystemError::InvalidParameter`] for a charge that is not finite.
-    pub fn with_electrostatics(
-        mut self,
-        charges: Quantity<Vec<f64>>,
-    ) -> Result<Self, MmSystemError> {
+    pub fn with_electrostatics(mut self, charges: Vec<f64>) -> Result<Self, MmSystemError> {
         if self.charges.is_some() {
             return Err(MmSystemError::ElectrostaticsPresent);
         }
@@ -372,13 +351,13 @@ pub struct MmSystemBuilder {
     inversions: Vec<Inversion>,
     lennard_jones: Option<LennardJonesInput>,
     vdw_cutoff: VdwCutoff,
-    charges: Option<Quantity<Vec<f64>>>,
+    charges: Option<Vec<f64>>,
     coulomb_cutoff: CoulombCutoff,
     dielectric: Dielectric,
     exclusions: Vec<[TopologyAtomIndex; 2]>,
     scaled_pairs: Vec<ScaledPair>,
     constraints: Vec<DistanceConstraint>,
-    masses: Option<Quantity<Vec<f64>>>,
+    masses: Option<Vec<f64>>,
 }
 
 impl MmSystemBuilder {
@@ -418,12 +397,12 @@ impl MmSystemBuilder {
         self
     }
 
-    /// Gives every atom a Lennard-Jones sigma and epsilon, in dense atom
-    /// order, combined by `mixing`.
+    /// Gives every atom a Lennard-Jones sigma in nm and epsilon in kJ/mol,
+    /// in dense atom order, combined by `mixing`.
     pub fn with_lennard_jones(
         mut self,
-        sigma: Quantity<Vec<f64>>,
-        epsilon: Quantity<Vec<f64>>,
+        sigma: Vec<f64>,
+        epsilon: Vec<f64>,
         mixing: SigmaMixing,
     ) -> Self {
         self.lennard_jones = Some((sigma, epsilon, mixing));
@@ -437,9 +416,9 @@ impl MmSystemBuilder {
         self
     }
 
-    /// Gives every atom a partial charge, in dense atom order, which adds
-    /// Coulomb electrostatics.
-    pub fn with_charges(mut self, charges: Quantity<Vec<f64>>) -> Self {
+    /// Gives every atom a partial charge in e, in dense atom order, which
+    /// adds Coulomb electrostatics.
+    pub fn with_charges(mut self, charges: Vec<f64>) -> Self {
         self.charges = Some(charges);
         self
     }
@@ -476,9 +455,9 @@ impl MmSystemBuilder {
         self
     }
 
-    /// Sets every atom's mass, in dense atom order, in place of the standard
-    /// atomic weights or isotope masses of the topology's atoms.
-    pub fn with_masses(mut self, masses: Quantity<Vec<f64>>) -> Self {
+    /// Sets every atom's mass in Da, in dense atom order, in place of the
+    /// standard atomic weights or isotope masses of the topology's atoms.
+    pub fn with_masses(mut self, masses: Vec<f64>) -> Self {
         self.masses = Some(masses);
         self
     }
@@ -487,8 +466,6 @@ impl MmSystemBuilder {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::Unit`] for a per-atom array, cutoff distance or
-    ///   dielectric in the wrong unit.
     /// - [`MmSystemError::ParameterCountMismatch`] for a per-atom array
     ///   without one entry per topology atom.
     /// - [`MmSystemError::InvalidParameter`] for a charge that is not
@@ -508,8 +485,6 @@ impl MmSystemBuilder {
         let lennard_jones =
             match self.lennard_jones {
                 Some((sigma, epsilon, mixing)) => {
-                    let sigma = sigma.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
-                    let epsilon = epsilon.into_unit(CANONICAL_ENERGY_UNIT)?.into_value();
                     for values in [&sigma, &epsilon] {
                         if values.len() != n {
                             return Err(MmSystemError::ParameterCountMismatch(
@@ -538,7 +513,6 @@ impl MmSystemBuilder {
             .transpose()?;
         let masses = match self.masses {
             Some(masses) => {
-                let masses = masses.into_unit(CANONICAL_MOLAR_MASS_UNIT)?.into_value();
                 if masses.len() != n {
                     return Err(MmSystemError::ParameterCountMismatch(LengthMismatch::new(
                         Countable::Mass,
@@ -631,8 +605,7 @@ fn pair_table(
 }
 
 /// Charges in e after checking their count and values.
-fn checked_charges(n: usize, charges: Quantity<Vec<f64>>) -> Result<Vec<f64>, MmSystemError> {
-    let charges = charges.into_unit(CANONICAL_CHARGE_UNIT)?.into_value();
+fn checked_charges(n: usize, charges: Vec<f64>) -> Result<Vec<f64>, MmSystemError> {
     if charges.len() != n {
         return Err(MmSystemError::ParameterCountMismatch(LengthMismatch::new(
             Countable::PartialCharge,
@@ -650,10 +623,7 @@ fn checked_charges(n: usize, charges: Quantity<Vec<f64>>) -> Result<Vec<f64>, Mm
 fn topology_masses(topology: &Topology) -> Option<Vec<f64>> {
     topology
         .atoms()
-        .map(|atom| {
-            atomic_mass(atom.element(), atom.isotope().map(NonZeroU16::get))
-                .and_then(|mass| mass.value_in(CANONICAL_MOLAR_MASS_UNIT).ok())
-        })
+        .map(|atom| atomic_mass(atom.element(), atom.isotope().map(NonZeroU16::get)))
         .collect()
 }
 

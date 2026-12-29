@@ -530,11 +530,20 @@ frame's potential energy, bias, or collective variable, are the set's
 columns, and nothing else: a geometry a set in memory holds has no owner
 values.
 
-Kekule uses one runtime unit system. Every public value with a physical
-dimension, accepted or returned, is a `Quantity` in a compatible unit; internal
-state uses the library-wide canonical units. Mass and amount are distinct
-dimensions. Unit conversion rejects unrepresentable dimensions or scales, and
-checked numerical storage rejects nonfinite values. See
+A single physical value in kekule's API is a typed scalar: `Length`, `Area`,
+`Angle`, `Time`, `MolarEnergy`, `Charge` or `Temperature`. Each holds one `f64`
+in the fixed unit of its kind (nm, nm², rad, ps, kJ/mol, e, K) and converts
+only through named constructors and readers, so a value of the wrong kind does
+not compile. Quantities without a scalar type are plain `f64` in a unit their
+documentation states: masses in Da, concentrations in mol/L, volumes in nm³,
+polarizabilities in nm³ and XTC precision in 1/nm. Bulk values are raw `f64`
+arrays and vectors in the same fixed units: positions, cell vectors and
+translations in nm, velocities in nm/ps, forces in kJ/(mol·nm), times in ps,
+charges in e and B-factors in nm². Positions read from another length unit
+through named constructors (`Positions::from_angstrom`, `from_bohr`), and
+`CellParameters` keep the Å and degrees crystallographic formats state, so they
+round-trip exactly. Property columns are still `Quantity` in a compatible unit.
+Checked numerical storage rejects nonfinite values. See
 [units](crates/kekule/src/units.rs) and
 [properties](crates/kekule/src/properties.rs).
 
@@ -775,8 +784,9 @@ file written in a structure file's row order addresses the same atoms through
 that file's topology.
 
 A trajectory failure is one `TrajectoryIoError`: its kind classifies it, its
-accessors give typed payloads, and its message is written from a typed reason,
-never stored text. An opened reader's report notes the conventions it applied
+accessors give the facts a caller can act on (operation, format, frame, byte
+offset, counts, limit, field), and a sentence of text states the rest of what
+went wrong. An opened reader's report notes the conventions it applied
 as typed `TrajectoryOpenNote`s.
 
 An indexed reader never returns a frame it has not verified. A file that only
@@ -923,7 +933,7 @@ classifies one topology's interaction features once per reusable definition
 and is reused for every structure sharing that layout; it never changes the
 topology. A search reads one structure or two and returns a snapshot of
 interactions addressed by dense indices of each side's topology, with criteria
-as a plain options value in `Quantity` units. Hydrogen-bond occupancy is a
+as a plain options value of typed lengths and angles. Hydrogen-bond occupancy is a
 weighted, mergeable accumulator with the rules of the weighted reductions. See
 [interactions](crates/kekule/src/interactions/mod.rs).
 
@@ -1201,8 +1211,9 @@ CHARMM, template of that name, as AMBER `CYX` names a cysteine in a
 disulfide. The report says so. Writers state the bonds a reader cannot
 derive by these same rules: reader and writers call one set of functions over
 the atoms and bonds a source shows, and no writer repeats a rule. See
-[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs),
-[what readers infer](crates/kekule/src/io/macromolecular/connectivity/inference.rs),
+[the shared residue-bond rules](crates/kekule/src/io/residue_bonds.rs),
+[what readers infer](crates/kekule/src/io/residue_bonds/inference.rs),
+[mmCIF and PDB bond resolution](crates/kekule/src/io/macromolecular/connectivity.rs),
 and [structure interpretation](crates/kekule/src/io/macromolecular/mod.rs).
 
 Interpretations own format reports, metadata, and source correspondence.
@@ -1354,9 +1365,9 @@ The public modules of `kekule`, by domain:
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
 | Standard forms | `tautomers`, `standardization` |
-| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
+| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal`, `assembly`, `provenance` |
 | Analysis | `alignment`, `clustering`, `dssp`, `interactions` |
-| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
+| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`) |
 
 The top-level modules, private ones included, form layers, and a module uses
@@ -1370,8 +1381,9 @@ only layers below its own. From the bottom:
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `clustering`,
-   `charges`, `crystal`, `dssp`, `interactions`, `select`; and `build`,
-   whose fragment library is a table that reads no format.
+   `charges`, `crystal`, `assembly`, `dssp`, `interactions`, `select`; and
+   `build`, whose fragment library is a table that reads no format; then
+   `provenance`, which holds a structure's crystal and assemblies.
 5. `io`, and above it the format modules and `formats`, `traj` and
    `prelude`, and
    `tautomers` and `standardization`, which compare molecules by their canonical
@@ -1396,8 +1408,8 @@ details without changing `diagnostics`.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
-results in `descriptors`, interpretation types shared by mmCIF and PDB in
-`macromolecular`, and the shared failure vocabulary in `diagnostics`. Format
+results in `descriptors`, the reader options and reports that mmCIF and PDB
+share in `formats`, and the shared failure vocabulary in `diagnostics`. Format
 modules stay at the crate root, except the trajectory codecs, which live in
 `traj::io` beside the streaming contracts they implement. `structure` depends
 on neither `traj` nor `alignment`: codec frame state stays in `traj`, and a
@@ -1420,7 +1432,8 @@ crate has no optional features.
   what they do in the standard library. Counts are `*_count()`; `len()`
   belongs only to collection types.
 - **Properties.** Use full `properties` names.
-- **Units.** No public name carries a unit (`_angstrom`, `_degrees`).
+- **Units.** No public name carries a unit (`_angstrom`, `_degrees`), except
+  the constructors and readers of the typed scalars (`Length::from_angstrom`).
 - **Identifiers.** Semantic IDs and dense indices are distinct types; dense atom
   and bond indices are `TopologyAtomIndex` and `TopologyBondIndex`. A method
   taking a dense index is named `*_at` when a twin takes the semantic ID
@@ -1503,8 +1516,12 @@ Every operation has exactly one home.
   means. A lookup that cannot fail does not return `Result`.
 
 **Errors.**
-- Each functional area has one error type with typed payloads, never
-  `&'static str` reasons or stringified causes.
+- Each functional area has one error type. Its variants or kind classify
+  what a caller can act on, and payloads type the facts a caller reads, such
+  as indexes, counts, and limits. What only explains a malformed input to a
+  person, such as which field of a corrupt record is wrong, is the text of
+  its message: no type names a fact that no caller matches on. A cause is
+  never stringified; it stays the typed source.
 - `source()` returns the underlying cause, and `Display` does not repeat it.
   A wrapper keeps its cause as a typed value, never as text. A variant that
   adds nothing to its cause is transparent: it displays the cause and returns
@@ -1516,12 +1533,9 @@ Every operation has exactly one home.
   `Countable` names what is counted. An area error holds the payload in a
   tuple variant and displays it unchanged. Writers name what they cannot
   write with the shared `GeometryField`, `AtomField`, and `CellReason`.
-- An error is at most 120 bytes, so a `Result` that carries it stays under
-  the 128-byte `clippy::result_large_err` threshold, in Kekule and in
-  callers. An error keeps at most one large payload inline and boxes the
-  others; a variant whose fields would pass the limit boxes its payload;
-  recursive payloads are boxed. Nothing else is boxed. `clippy.toml`
-  sets `large-error-threshold` so clippy enforces the bound.
+- An error is at most 120 bytes, the `large-error-threshold` that
+  `clippy.toml` sets; a variant whose payload would pass it boxes the
+  payload.
 - "Issue" names only a non-fatal entry of a report. The entries of a failure
   that lists several problems are violations or failures, and a writer's
   fatal problems are its `*WriteErrorKind`.
@@ -1552,23 +1566,15 @@ Every operation has exactly one home.
   `DraftError<D, E>`, which returns the draft with the error. It is the only
   generic error wrapper.
 
-**Error messages.** Applications show `Display` texts to their users.
-- A message is one or two short plain sentences, each with a capital letter
-  and a full stop. The fact comes first: what failed and why, then the one
-  action if there is an obvious one. `Atom 7 has no coordinates. Add them
-  before measuring.`
-- It names its objects: atoms, bonds, residues, records, lines, files, and
-  numbers with their units. Text taken from the input is in double quotes.
-- It states facts, not mechanisms. No relative clause explains how Kekule
-  works, no rule follows the fact, nothing hedges, and no Rust API is named.
-  The variant's documentation explains the cause and names the API that
-  avoids it.
-- A wrapper's sentence says what failed at its level, `Cannot build the
-  solvated structure.`, so that its cause reads as the next sentence.
-- A `FormatError`'s first sentence names the stage, the format, and the
-  place, `Cannot parse the PDB input at line 12.`, and its message follows.
-- Identifiers display as lowercase noun phrases, such as `atom 3`, for use
-  inside sentences.
+**Error messages.** Applications show `Display` texts to their users. A
+message is one or two short plain sentences. It states the fact first, then
+the one action if there is an obvious one: `Atom 7 has no coordinates. Add
+them before measuring.` It names its objects with their numbers and units,
+quotes text taken from the input, and names no Rust API. A wrapper's sentence
+says what failed at its level, `Cannot build the solvated structure.`, so that
+its cause reads as the next sentence, and a `FormatError`'s first sentence
+names the stage, the format, and the place: `Cannot parse the PDB input at
+line 12.` Identifiers display as lowercase noun phrases, such as `atom 3`.
 
 **Panics.** Public functions do not panic on any input their types allow.
 Internal invariants may use `expect`, and the message names the invariant;
@@ -1582,12 +1588,11 @@ twin takes text known only at run time.
 ### Units, topology handles, and traits
 
 **Units.** Every public value with a physical dimension, input or output, is a
-`Quantity` (see Properties and units). One implementor-side buffer is the
-exception: `kekule_potentials::Workspace::begin` and `begin_split` lend a
-potential its gradient buffer as a bare slice in the canonical gradient unit,
-kJ/(mol nm),
-so repeated evaluations write in place; callers read the result back as a
-`Quantity`.
+typed scalar, a raw value or array in a documented fixed unit, or a `Quantity`
+(see Properties and units). Gradients are raw: `kekule_potentials::Workspace::begin`
+and `begin_split` lend a potential its gradient buffer as a bare slice in
+kJ/(mol nm), so repeated evaluations write in place, and callers read the
+result back as the same slice.
 
 **Topology handles.**
 - Owners and views expose `topology() -> &Topology` and
@@ -1675,7 +1680,7 @@ the foundational crate owns no potential, and this crate owns no force field.
 A prepared `Potential` binds one topology layout, does not change during
 evaluation, and accepts any `StructureView` sharing that layout; an
 independently equal topology is incompatible. Energies and gradients are
-separate result objects in canonical units, not geometry properties. The
+separate result objects in fixed units, not geometry properties. The
 contract is open to potentials in other crates: energy components and
 singular terms are named by validated, namespaced `ComponentKey`s and
 `TermKey`s beside a fixed set of well-known ones, a potential declares its
@@ -1707,7 +1712,7 @@ The crate depends only on `kekule`. See the
 the force fields that lower to them: OpenFF in `kekule_mm::openff` and UFF in
 `kekule_mm::uff`. An `MmSystem` is a validated, immutable description of one
 topology snapshot's terms, nonbonded parameters, exclusions and scaled pairs,
-constraints, and masses, in canonical units and dense atom indices, keeping
+constraints, and masses, in fixed units and dense atom indices, keeping
 the caller's `Arc<Topology>`; it knows no force-field rules and holds no rule
 provenance. Force fields lower to it, preserving the order of every term list
 so that provenance stays readable by index in their own results, and
@@ -1730,7 +1735,7 @@ Both force fields type a private copy of each molecule definition from
 `perception::prepare` and expand per-definition results to instance-qualified
 atoms with `Topology::expand_definition_values`, without mutating the
 topology or adding hydrogens. Their results keep the caller's
-`Arc<Topology>`, carry canonical units, and keep complete force-field state
+`Arc<Topology>`, carry fixed units, and keep complete force-field state
 rather than molecule properties. Each failure is one typed error naming the
 failing molecule definition and every atom it concerns.
 

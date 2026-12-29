@@ -14,7 +14,7 @@ use kekule::structure::placement::{
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
 use kekule::topology::AtomSiteMetadata;
-use kekule::units::{Quantity, ANGSTROM, NANOMETER};
+use kekule::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -28,9 +28,7 @@ fn point(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
     editor
         .position(atom)
         .unwrap()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value()
+        .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
 fn distance(editor: &StructureEditor, a: EditAtomId, b: EditAtomId) -> f64 {
@@ -46,11 +44,7 @@ fn angle(editor: &StructureEditor, a: EditAtomId, center: EditAtomId, b: EditAto
 }
 
 fn ideal(a: Element, b: Element, order: BondOrder) -> f64 {
-    ideal_bond_length(a, b, order)
-        .unwrap()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value()
+    ideal_bond_length(a, b, order).unwrap().as_angstrom()
 }
 
 fn element_of(editor: &StructureEditor, atom: EditAtomId) -> Element {
@@ -224,7 +218,7 @@ fn completed(symbol: &str, charge: i8) -> (StructureEditor, EditAtomId, Vec<Edit
     let atom = editor
         .place_atom(
             Atom::new(element(symbol)).with_formal_charge(charge),
-            Quantity::new(Point3::origin(), NANOMETER),
+            Point3::origin(),
         )
         .unwrap();
     let report = editor
@@ -330,7 +324,7 @@ fn carbenes_and_nitrenes_are_bent() {
         let atom = editor
             .place_atom(
                 Atom::new(element(symbol)).with_radical(radical),
-                Quantity::new(Point3::origin(), NANOMETER),
+                Point3::origin(),
             )
             .unwrap();
         let report = editor
@@ -360,10 +354,7 @@ fn carbenes_and_nitrenes_are_bent() {
 fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
     let mut editor = StructureEditor::new();
     let c1 = editor
-        .place_atom(
-            Atom::new(element("C")),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_atom(Atom::new(element("C")), Point3::origin())
         .unwrap();
     let toward = Vector3::new(1.0, 0.0, 0.0);
     let c2 = editor
@@ -415,10 +406,7 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
     // Ethylene: a double bond leaves three trigonal sites in one plane.
     let mut editor = StructureEditor::new();
     let a = editor
-        .place_atom(
-            Atom::new(element("C")),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_atom(Atom::new(element("C")), Point3::origin())
         .unwrap();
     let b = editor
         .attach_atom(
@@ -461,10 +449,7 @@ fn chains_grow_anti_and_multiple_bonds_set_the_shape() {
     // Acetylene: linear.
     let mut editor = StructureEditor::new();
     let a = editor
-        .place_atom(
-            Atom::new(element("C")),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_atom(Atom::new(element("C")), Point3::origin())
         .unwrap();
     let b = editor
         .attach_atom(
@@ -493,12 +478,9 @@ fn star(smiles_text: &str, directions: &[Vector3]) -> StructureEditor {
     for direction in directions {
         points.push(Point3::origin() + *direction * 0.16);
     }
-    Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
-    .into_editor()
+    Structure::new(topology, Positions::from_nm(points).unwrap())
+        .unwrap()
+        .into_editor()
 }
 
 #[test]
@@ -576,7 +558,7 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
     assert_eq!(atoms, ideal_positions.len());
     let mut editor = Structure::new(
         topology,
-        Positions::new(Quantity::new(ideal_positions.to_vec(), NANOMETER)).unwrap(),
+        Positions::from_nm(ideal_positions.to_vec()).unwrap(),
     )
     .unwrap()
     .into_editor();
@@ -649,11 +631,7 @@ fn fixed_counts_are_materialized_and_restored() {
     let topology = smiles::to_topology("[CH3][NH2]").unwrap();
     let mut editor = Structure::new(
         topology,
-        Positions::new(Quantity::new(
-            vec![Point3::origin(), Point3::new(0.147, 0.0, 0.0)],
-            NANOMETER,
-        ))
-        .unwrap(),
+        Positions::from_nm(vec![Point3::origin(), Point3::new(0.147, 0.0, 0.0)]).unwrap(),
     )
     .unwrap()
     .into_editor();
@@ -733,11 +711,8 @@ fn large_structure(single: &Structure) -> Structure {
     let mut offset = 0.0;
     while large.topology().atom_count() < 100_000 {
         let mut copy = single.clone();
-        let shift = RigidTransform::new(
-            Matrix3::default(),
-            Quantity::new(Vector3::new(offset, 0.0, 0.0), NANOMETER),
-        )
-        .unwrap();
+        let shift =
+            RigidTransform::new(Matrix3::default(), Vector3::new(offset, 0.0, 0.0)).unwrap();
         copy.geometry_mut().apply_rigid_transform(&shift).unwrap();
         large.append_structure(&copy).unwrap();
         offset += 10.0;
@@ -890,9 +865,7 @@ fn every_fragment_places_alone_with_its_ideal_geometry() {
     for fragment in fragments() {
         let mut editor = StructureEditor::new();
         let target = Point3::new(1.0, 2.0, 3.0);
-        let placed = editor
-            .place_fragment(fragment, Quantity::new(target, NANOMETER))
-            .unwrap();
+        let placed = editor.place_fragment(fragment, target).unwrap();
         let molecule = fragment.molecule();
         assert_eq!(
             placed.atoms().len(),
@@ -903,8 +876,8 @@ fn every_fragment_places_alone_with_its_ideal_geometry() {
         let handles = placed.atoms().iter().copied().collect::<BTreeMap<_, _>>();
         // Bonds keep the library lengths; the atoms are centered on the point.
         for (_, bond) in molecule.bonds() {
-            let library = (fragment.position(bond.a()).unwrap().into_value()
-                - fragment.position(bond.b()).unwrap().into_value())
+            let library = (fragment.position(bond.a()).unwrap()
+                - fragment.position(bond.b()).unwrap())
             .norm()
                 * 10.0;
             let found = distance(&editor, handles[&bond.a()], handles[&bond.b()]);
@@ -946,7 +919,7 @@ fn every_fragment_places_alone_with_its_ideal_geometry() {
             .unwrap();
         cycle.push(next);
     }
-    let p = |atom| ring.position(atom).unwrap().into_value();
+    let p = |atom| ring.position(atom).unwrap();
     let mut signs = Vec::new();
     for i in 0..6 {
         let [a, b, c, d] = [0, 1, 2, 3].map(|k| p(cycle[(i + k) % 6]));
@@ -968,9 +941,7 @@ fn every_fragment_attaches_to_every_other_without_clashes() {
     for host in fragments() {
         for guest in fragments() {
             let mut editor = StructureEditor::new();
-            let placed = editor
-                .place_fragment(host, Quantity::new(Point3::origin(), NANOMETER))
-                .unwrap();
+            let placed = editor.place_fragment(host, Point3::origin()).unwrap();
             let handles = placed.atoms().iter().copied().collect::<BTreeMap<_, _>>();
             // The guest takes the place of the host's leaving atom: in place
             // of a leaving hydrogen, or toward where a leaving branch was.
@@ -1029,10 +1000,7 @@ fn every_fragment_attaches_to_every_other_without_clashes() {
 fn fragments_attach_toward_directions_and_through_other_atoms() {
     let mut editor = StructureEditor::new();
     let carbon = editor
-        .place_atom(
-            Atom::new(element("C")),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_atom(Atom::new(element("C")), Point3::origin())
         .unwrap();
     let phenyl = fragment("Phenyl").unwrap();
     assert_eq!(phenyl.kind(), FragmentKind::Group);
@@ -1092,9 +1060,7 @@ fn cyclopentadiene_attaches_through_its_sp3_carbon() {
     assert_eq!(cyclopentadiene.attachment_order(), BondOrder::Single);
     let benzene = fragment("benzene").unwrap();
     let mut editor = StructureEditor::new();
-    let placed = editor
-        .place_fragment(benzene, Quantity::new(Point3::origin(), NANOMETER))
-        .unwrap();
+    let placed = editor.place_fragment(benzene, Point3::origin()).unwrap();
     let handles = placed.atoms().iter().copied().collect::<BTreeMap<_, _>>();
     let parent = handles[&benzene.attachment_atom()];
     let hydrogen = handles[&benzene.leaving_atom()];
@@ -1194,10 +1160,7 @@ fn fragments_on_linear_parents_turn_clear_of_their_surroundings() {
     // the ring's first torsion would put one of its carbons.
     let mut editor = StructureEditor::new();
     let placed = editor
-        .place_fragment(
-            fragment("ethynyl").unwrap(),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_fragment(fragment("ethynyl").unwrap(), Point3::origin())
         .unwrap();
     let ethynyl = fragment("ethynyl").unwrap();
     let handles = placed.atoms().iter().copied().collect::<BTreeMap<_, _>>();
@@ -1227,7 +1190,7 @@ fn fragments_on_linear_parents_turn_clear_of_their_surroundings() {
     let axis = (end - start) / (end - start).norm();
     let foot = start + axis * (carbon - start).dot(axis);
     let outward = (carbon - foot) / (carbon - foot).norm();
-    let obstacle_point = Quantity::new(carbon + outward, ANGSTROM);
+    let obstacle_point = (carbon + outward).scaled(Length::from_angstrom(1.0).as_nm());
     let obstacle = editor
         .place_atom(Atom::new(element("Ar")), obstacle_point)
         .unwrap();
@@ -1360,10 +1323,7 @@ fn ring_fragments_follow_their_numbering() {
     // Placed benzene is named around its ring: C1 and C4 are para.
     let mut editor = StructureEditor::new();
     let placed = editor
-        .place_fragment(
-            fragment("benzene").unwrap(),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_fragment(fragment("benzene").unwrap(), Point3::origin())
         .unwrap();
     let name = |atom: EditAtomId| {
         let site = editor.topology().atom_site_for_atom(atom).unwrap().unwrap();
@@ -1420,9 +1380,7 @@ fn fragments_placed_alone_are_named_by_locant() {
         .filter(|f| f.kind() == FragmentKind::Ring)
     {
         let mut editor = StructureEditor::new();
-        let placed = editor
-            .place_fragment(fragment, Quantity::new(Point3::origin(), NANOMETER))
-            .unwrap();
+        let placed = editor.place_fragment(fragment, Point3::origin()).unwrap();
         let names = residue_names(&editor, placed.atoms().iter().map(|(_, atom)| *atom));
         for ((local, atom), name) in placed.atoms().iter().zip(&names) {
             let element = element_of(&editor, *atom);
@@ -1449,10 +1407,7 @@ fn fragments_placed_alone_are_named_by_locant() {
     }
     let mut editor = StructureEditor::new();
     let placed = editor
-        .place_fragment(
-            fragment("pyridine").unwrap(),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_fragment(fragment("pyridine").unwrap(), Point3::origin())
         .unwrap();
     assert_eq!(
         residue_names(&editor, placed.atoms().iter().map(|(_, atom)| *atom)),
@@ -1467,10 +1422,7 @@ fn fragments_attached_into_a_residue_take_free_names() {
     for host in ["pyridine", "naphthalene", "indole", "piperidine"] {
         let mut editor = StructureEditor::new();
         let placed = editor
-            .place_fragment(
-                fragment(host).unwrap(),
-                Quantity::new(Point3::origin(), NANOMETER),
-            )
+            .place_fragment(fragment(host).unwrap(), Point3::origin())
             .unwrap();
         let (parent, hydrogen) = placed
             .atoms()
@@ -1668,7 +1620,7 @@ fn added_hydrogens_take_the_names_of_a_supplied_template() {
     let library = ComponentLibrary::from_mmcif(&document).unwrap();
     let protonate = |components: Option<Arc<ComponentLibrary>>| {
         let mut editor = StructureEditor::new();
-        let position = |x| Quantity::new(Point3::new(x, 0.0, 0.0), ANGSTROM);
+        let position = |x| Point3::new(x, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm());
         let nitrogen = Atom::new(element("N")).with_formal_charge(1);
         let carbon = editor
             .add_atom(Atom::new(element("C")), position(0.0))

@@ -68,11 +68,11 @@
 //! ));
 //! let moving = Structure::new(
 //!     topology.clone(),
-//!     Positions::new(Quantity::new(moving_points, ANGSTROM))?,
+//!     Positions::from_angstrom(moving_points)?,
 //! )?;
 //! let reference = Structure::new(
 //!     topology.clone(),
-//!     Positions::new(Quantity::new(reference_points, ANGSTROM))?,
+//!     Positions::from_angstrom(reference_points)?,
 //! )?;
 //! let selection = AtomSelection::all(topology.clone());
 //!
@@ -82,11 +82,11 @@
 //!     &selection,
 //!     Default::default(),
 //! )?;
-//! let canonical_moving = moving.positions().get(1).expect("atom 1").into_value();
-//! let canonical_reference = reference.positions().get(1).expect("atom 1").into_value();
+//! let canonical_moving = moving.positions().get(1).expect("atom 1");
+//! let canonical_reference = reference.positions().get(1).expect("atom 1");
 //! let aligned = result.transform().transform_point(canonical_moving);
 //! assert!((aligned.x - canonical_reference.x).abs() < 1.0e-12);
-//! assert!(result.rmsd().into_value() < 1.0e-12);
+//! assert!(result.rmsd().as_nm() < 1.0e-12);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

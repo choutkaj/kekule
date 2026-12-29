@@ -40,9 +40,9 @@ fn rows_keep_rdkits_values_and_units() {
         109.47 * std::f64::consts::PI / 180.0
     );
     let kind = UffAtomType { parameters: carbon };
-    assert_eq!(kind.bond_radius().into_value(), 0.757 * 0.1);
-    assert_eq!(kind.vdw_distance().into_value(), 3.851 * 0.1);
-    assert_eq!(kind.vdw_depth().into_value(), 0.105 * 4.184);
+    assert_eq!(kind.bond_radius().as_nm(), 0.757 * 0.1);
+    assert_eq!(kind.vdw_distance().as_nm(), 3.851 * 0.1);
+    assert_eq!(kind.vdw_depth().as_kj_per_mol(), 0.105 * 4.184);
     assert_eq!(table::TABLE.first().unwrap().label, "H_");
 }
 

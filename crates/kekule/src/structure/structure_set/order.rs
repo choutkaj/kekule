@@ -2,7 +2,7 @@
 //! geometry's place in it.
 
 use crate::diagnostics::{Countable, LengthMismatch};
-use crate::units::{Quantity, Unit, CANONICAL_TIME_UNIT};
+use crate::units::{Quantity, Time, Unit};
 
 use super::StructureSetError;
 
@@ -19,12 +19,9 @@ use super::StructureSetError;
 ///
 /// ```
 /// use kekule::structure::{Order, TimeAxis};
-/// use kekule::units::{Quantity, DEGREE, PICOSECOND};
-/// // A trajectory's frame times, an optimization's steps, a dihedral scan.
-/// let time = Order::Time(TimeAxis::new(
-///     Some(Quantity::new(vec![0.0, 2.0, 4.0], PICOSECOND)),
-///     None,
-/// )?);
+/// use kekule::units::DEGREE;
+/// // A trajectory's frame times in ps, an optimization's steps, a dihedral scan.
+/// let time = Order::Time(TimeAxis::new(Some(vec![0.0, 2.0, 4.0]), None)?);
 /// let steps = Order::Step(vec![0, 1, 2]);
 /// let scan = Order::Coordinate { unit: DEGREE, values: vec![-60.0, 0.0, 60.0] };
 /// assert_ne!(steps, scan);
@@ -58,43 +55,29 @@ pub enum Order {
 /// were taken.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TimeAxis {
-    /// Finite times in [`CANONICAL_TIME_UNIT`].
+    /// Finite times, in ps.
     times: Option<Vec<f64>>,
     steps: Option<Vec<u64>>,
 }
 
 impl TimeAxis {
-    /// An axis with the given columns. Times are converted to the canonical
-    /// time unit (ps).
+    /// An axis with the given columns, times in ps.
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::Unit`] when the times are not times,
     /// [`StructureSetError::NonFiniteOrderValue`] for the first time that is
     /// not finite, and [`StructureSetError::TimeAxisMismatch`] when the columns
     /// have different lengths.
     pub fn new(
-        times: Option<Quantity<Vec<f64>>>,
+        times: Option<Vec<f64>>,
         steps: Option<Vec<u64>>,
     ) -> Result<Self, StructureSetError> {
-        let times = times
-            .map(|times| {
-                let factor = times.unit().conversion_factor_to(CANONICAL_TIME_UNIT)?;
-                times
-                    .into_value()
-                    .into_iter()
-                    .enumerate()
-                    .map(|(geometry, time)| {
-                        let time = time * factor;
-                        if time.is_finite() {
-                            Ok(time)
-                        } else {
-                            Err(StructureSetError::NonFiniteOrderValue { geometry })
-                        }
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()?;
+        if let Some(geometry) = times
+            .as_ref()
+            .and_then(|times| times.iter().position(|time| !time.is_finite()))
+        {
+            return Err(StructureSetError::NonFiniteOrderValue { geometry });
+        }
         if let (Some(times), Some(steps)) = (&times, &steps) {
             if times.len() != steps.len() {
                 return Err(StructureSetError::TimeAxisMismatch {
@@ -111,12 +94,9 @@ impl TimeAxis {
         Self { times, steps }
     }
 
-    /// Every geometry's time in [`CANONICAL_TIME_UNIT`], or `None` when the
-    /// axis has no times.
-    pub fn times(&self) -> Option<Quantity<&[f64]>> {
-        self.times
-            .as_deref()
-            .map(|times| Quantity::new(times, CANONICAL_TIME_UNIT))
+    /// Every geometry's time in ps, or `None` when the axis has no times.
+    pub fn times(&self) -> Option<&[f64]> {
+        self.times.as_deref()
     }
 
     /// Every geometry's MD step, or `None` when the axis has no steps.
@@ -125,9 +105,9 @@ impl TimeAxis {
     }
 
     /// One geometry's time, or `None` without times or out of range.
-    pub fn time(&self, geometry: usize) -> Option<Quantity<f64>> {
+    pub fn time(&self, geometry: usize) -> Option<Time> {
         let time = *self.times.as_ref()?.get(geometry)?;
-        Some(Quantity::new(time, CANONICAL_TIME_UNIT))
+        Some(Time::from_ps(time))
     }
 
     /// One geometry's MD step, or `None` without steps or out of range.
@@ -152,7 +132,7 @@ pub enum OrderPlace {
     /// exactly when the axis has that column.
     Time {
         /// The geometry's time.
-        time: Option<Quantity<f64>>,
+        time: Option<Time>,
         /// The geometry's MD step.
         step: Option<u64>,
     },
@@ -221,7 +201,7 @@ impl Order {
             (Self::Time(axis), Some(OrderPlace::Time { time, step })) => {
                 let time = match (axis.times.is_some(), time) {
                     (true, Some(time)) => {
-                        let time = time.value_in(CANONICAL_TIME_UNIT)?;
+                        let time = time.as_ps();
                         if !time.is_finite() {
                             return Err(StructureSetError::NonFiniteOrderValue { geometry });
                         }

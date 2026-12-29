@@ -5,7 +5,7 @@ use super::lengths;
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::topology::AtomView;
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::Length;
 
 /// The ideal length of a bond of `order` between atoms of elements `a` and
 /// `b`: a typical length for common pairs (C–H 1.09 Å, C=O 1.22 Å, …), and
@@ -17,14 +17,13 @@ use crate::units::{Quantity, ANGSTROM};
 ///
 /// ```
 /// use kekule::{molecule::{BondOrder, Element}, structure::placement::ideal_bond_length};
-/// use kekule::units::ANGSTROM;
+/// use kekule::units::Length;
 /// let carbon = Element::from_symbol("C").unwrap();
-/// let length = ideal_bond_length(carbon, carbon, BondOrder::Double).unwrap();
-/// assert_eq!(length.into_unit(ANGSTROM)?.into_value(), 1.34);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// let length = ideal_bond_length(carbon, carbon, BondOrder::Double);
+/// assert_eq!(length, Some(Length::from_angstrom(1.34)));
 /// ```
-pub fn ideal_bond_length(a: Element, b: Element, order: BondOrder) -> Option<Quantity<f64>> {
-    lengths::ideal_length_angstrom(a, b, order).map(|length| Quantity::new(length, ANGSTROM))
+pub fn ideal_bond_length(a: Element, b: Element, order: BondOrder) -> Option<Length> {
+    lengths::ideal_length_angstrom(a, b, order).map(Length::from_angstrom)
 }
 
 /// The arrangement of an atom's electron domains.

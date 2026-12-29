@@ -104,7 +104,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
         RandomAccessCapability::Indexed
     );
     indexed.read_frame(0, &mut destination).unwrap();
-    assert!((destination.positions().values().value()[0].x - 0.1).abs() < 1.0e-15);
+    assert!((destination.positions().values()[0].x - 0.1).abs() < 1.0e-15);
 
     let owned_topology = Arc::try_unwrap(build_topology(&["C"], &[])).unwrap();
     let mut default_sequential =

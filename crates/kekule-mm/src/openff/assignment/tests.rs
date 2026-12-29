@@ -69,7 +69,7 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
         .definition_charges(ChargeMethod::Model(&Unreachable), &ion, &assigned)
         .unwrap()
         .unwrap();
-    assert_eq!(charges.charges.value(), &[1.0]);
+    assert_eq!(charges.charges, [1.0]);
     assert_eq!(charges.origin.model().as_str(), "openff.library");
     let methanol = smiles::to_molecules("[H]C([H])([H])O[H]")
         .unwrap()

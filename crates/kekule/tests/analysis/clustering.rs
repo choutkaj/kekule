@@ -16,7 +16,7 @@ use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, LogWeightError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, UnitError, KELVIN, NANOMETER};
+use kekule::units::Length;
 
 /// One optional natural-log weight per geometry.
 type Weights = Vec<Option<f64>>;
@@ -28,7 +28,7 @@ fn quarter_turn() -> RigidTransform {
             Vector3::new(-1.0, 0.0, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
         ),
-        Quantity::new(Vector3::new(4.0, -2.0, 1.0), kekule::units::NANOMETER),
+        Vector3::new(4.0, -2.0, 1.0),
     )
     .unwrap()
 }
@@ -55,7 +55,7 @@ fn shape(mirror: bool, moved: bool) -> Vec<Point3> {
 }
 
 fn geometry(points: Vec<Point3>) -> Geometry {
-    Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+    Geometry::new(Positions::from_nm(points).unwrap())
 }
 
 /// A set of geometries at `members` and weights of their linear weights.
@@ -131,7 +131,7 @@ fn shape_distance(set: &StructureSet, atoms: &AtomSelection) -> f64 {
     )
     .unwrap()
     .rmsd()
-    .into_value()
+    .as_nm()
 }
 
 /// A clustering of every geometry.
@@ -148,7 +148,7 @@ fn radius_clustering_groups_members_around_the_heaviest_leaders() {
     let (topology, set, weights) = two_shapes();
     let atoms = AtomSelection::all(Arc::clone(&topology));
     let distance = shape_distance(&set, &atoms);
-    let radius = |factor: f64| Quantity::new(distance * factor, NANOMETER);
+    let radius = |factor: f64| Length::from_nm(distance * factor);
 
     // By descending weight the moved A (3) leads, then B (2) founds its own
     // cluster; the remaining members join the cluster of their shape.
@@ -215,30 +215,11 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
     let weights = Some(weights.as_slice());
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            set.cluster_by_radius(
-                Quantity::new(value, NANOMETER),
-                &atoms,
-                weights,
-                Default::default()
-            ),
+            set.cluster_by_radius(Length::from_nm(value), &atoms, weights, Default::default()),
             Err(ClusteringError::InvalidRadius)
         );
     }
-    assert_eq!(
-        set.cluster_by_radius(
-            Quantity::new(1.0, KELVIN),
-            &atoms,
-            weights,
-            Default::default()
-        ),
-        Err(ClusteringError::Unit(Box::new(
-            UnitError::IncompatibleUnits {
-                from: KELVIN,
-                to: NANOMETER,
-            }
-        )))
-    );
-    let radius = Quantity::new(0.1, NANOMETER);
+    let radius = Length::from_nm(0.1);
     let two_atoms = AtomSelection::from_atoms(
         Arc::clone(&topology),
         topology.atom_ids()[..2].iter().copied(),
@@ -291,7 +272,7 @@ fn symmetric_radius_clustering_merges_rotamers() {
         [(acetate(0.11, -0.11), 1.0), (acetate(-0.11, 0.11), 1.0)],
     );
     let all = AtomSelection::all(Arc::clone(&topology));
-    let radius = Quantity::new(0.01, NANOMETER);
+    let radius = Length::from_nm(0.01);
     assert_eq!(
         set.cluster_by_radius(radius, &all, Some(&weights), Default::default())
             .unwrap(),
@@ -499,7 +480,7 @@ fn line_distances(points: &[f64]) -> DistanceMatrix {
             values.push((second - first).abs());
         }
     }
-    DistanceMatrix::from_condensed(points.len(), Quantity::new(values, NANOMETER)).unwrap()
+    DistanceMatrix::from_condensed(points.len(), values).unwrap()
 }
 
 /// Points at 0, 1, 4, 10, and 11.5 nm: two tight pairs and a point nearer
@@ -511,8 +492,7 @@ fn five_points() -> DistanceMatrix {
 /// Three members whose summed distances exceed `f64::MAX` nm: 2.3e308 from
 /// member 0, 2.1e308 from member 1, and 2.0e308 from member 2.
 fn huge_distances() -> DistanceMatrix {
-    DistanceMatrix::from_condensed(3, Quantity::new(vec![1.2e308, 1.1e308, 0.9e308], NANOMETER))
-        .unwrap()
+    DistanceMatrix::from_condensed(3, vec![1.2e308, 1.1e308, 0.9e308]).unwrap()
 }
 
 /// Each merge as (clusters, height in nm, size).
@@ -520,19 +500,15 @@ fn merges(dendrogram: &Dendrogram) -> Vec<([usize; 2], f64, usize)> {
     dendrogram
         .merges()
         .iter()
-        .map(|merge| (merge.clusters(), merge.height().into_value(), merge.size()))
+        .map(|merge| (merge.clusters(), merge.height().as_nm(), merge.size()))
         .collect()
 }
 
 #[test]
 fn distance_matrices_store_each_unordered_pair_once() {
-    let matrix =
-        DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0, 2.0, 3.0], NANOMETER)).unwrap();
+    let matrix = DistanceMatrix::from_condensed(3, vec![1.0, 2.0, 3.0]).unwrap();
     assert_eq!(matrix.member_count(), 3);
-    assert_eq!(
-        matrix.condensed(),
-        Quantity::new(&[1.0, 2.0, 3.0][..], NANOMETER)
-    );
+    assert_eq!(matrix.condensed(), &[1.0, 2.0, 3.0][..]);
     for (first, second, expected) in [
         (0, 1, 1.0),
         (1, 0, 1.0),
@@ -540,15 +516,12 @@ fn distance_matrices_store_each_unordered_pair_once() {
         (2, 1, 3.0),
         (2, 2, 0.0),
     ] {
-        assert_eq!(
-            matrix.get(first, second),
-            Some(Quantity::new(expected, NANOMETER))
-        );
+        assert_eq!(matrix.get(first, second), Some(Length::from_nm(expected)));
     }
     assert_eq!(matrix.get(3, 0), None);
 
     assert_eq!(
-        DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0, 2.0], NANOMETER)),
+        DistanceMatrix::from_condensed(3, vec![1.0, 2.0]),
         Err(ClusteringError::CondensedLength {
             members: 3,
             expected: 3,
@@ -557,28 +530,18 @@ fn distance_matrices_store_each_unordered_pair_once() {
     );
     for invalid in [-1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0, invalid, 3.0], NANOMETER)),
+            DistanceMatrix::from_condensed(3, vec![1.0, invalid, 3.0]),
             Err(ClusteringError::InvalidDistance { index: 1 })
         );
     }
     assert_eq!(
-        DistanceMatrix::from_condensed(2, Quantity::new(vec![1.0], KELVIN)),
-        Err(ClusteringError::Unit(Box::new(
-            UnitError::IncompatibleUnits {
-                from: KELVIN,
-                to: NANOMETER,
-            }
-        )))
-    );
-    assert_eq!(
-        DistanceMatrix::from_condensed(usize::MAX, Quantity::new(Vec::new(), NANOMETER)),
+        DistanceMatrix::from_condensed(usize::MAX, Vec::new()),
         Err(ClusteringError::MatrixTooLarge {
             members: usize::MAX
         })
     );
     for members in [0, 1] {
-        let trivial =
-            DistanceMatrix::from_condensed(members, Quantity::new(Vec::new(), NANOMETER)).unwrap();
+        let trivial = DistanceMatrix::from_condensed(members, Vec::new()).unwrap();
         assert_eq!(trivial.dendrogram(Linkage::Average).merges().len(), 0);
     }
 }
@@ -617,7 +580,7 @@ fn dendrograms_merge_the_closest_clusters_under_each_linkage() {
     // 54.5 / 6 = 109 / 12.
     let last = average.merges()[3];
     assert_eq!((last.clusters(), last.size()), ([6, 7], 5));
-    assert!((last.height().into_value() - 109.0 / 12.0).abs() <= 1.0e-12);
+    assert!((last.height().as_nm() - 109.0 / 12.0).abs() <= 1.0e-12);
 
     // Equal distances merge deterministically, keeping the earlier pair.
     let even = line_distances(&[0.0, 1.0, 2.0]).dendrogram(Linkage::Single);
@@ -628,8 +591,7 @@ fn dendrograms_merge_the_closest_clusters_under_each_linkage() {
 fn average_linkage_heights_stay_finite_for_the_largest_finite_distances() {
     // The mean of equal distances is that distance, however close to
     // `f64::MAX`.
-    let matrix =
-        DistanceMatrix::from_condensed(3, Quantity::new(vec![1.0e308; 3], NANOMETER)).unwrap();
+    let matrix = DistanceMatrix::from_condensed(3, vec![1.0e308; 3]).unwrap();
     let dendrogram = matrix.dendrogram(Linkage::Average);
     assert_eq!(
         merges(&dendrogram),
@@ -637,7 +599,7 @@ fn average_linkage_heights_stay_finite_for_the_largest_finite_distances() {
     );
     assert_eq!(
         dendrogram
-            .cut(Cut::Height(Quantity::new(1.1e308, NANOMETER)))
+            .cut(Cut::Height(Length::from_nm(1.1e308)))
             .unwrap(),
         [0, 0, 0]
     );
@@ -661,7 +623,7 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
         );
     }
     // Height cuts are inclusive.
-    let height = |value| dendrogram.cut(Cut::Height(Quantity::new(value, NANOMETER)));
+    let height = |value| dendrogram.cut(Cut::Height(Length::from_nm(value)));
     assert_eq!(height(1.5).unwrap(), [0, 0, 1, 2, 2]);
     assert_eq!(height(0.5).unwrap(), [0, 1, 2, 3, 4]);
     assert_eq!(height(100.0).unwrap(), [0, 0, 0, 0, 0]);
@@ -669,7 +631,7 @@ fn dendrogram_cuts_apply_merges_by_height_or_cluster_count() {
         assert_eq!(height(invalid), Err(ClusteringError::InvalidHeight));
     }
 
-    let empty = DistanceMatrix::from_condensed(0, Quantity::new(Vec::new(), NANOMETER))
+    let empty = DistanceMatrix::from_condensed(0, Vec::new())
         .unwrap()
         .dendrogram(Linkage::Single);
     assert_eq!(empty.cut(Cut::Count(0)).unwrap(), Vec::<usize>::new());
@@ -842,7 +804,7 @@ fn hierarchical_clusters_are_represented_by_weighted_medoids() {
             &matrix,
             Some(&weights),
             Linkage::Complete,
-            Cut::Height(Quantity::new(distance / 2.0, NANOMETER)),
+            Cut::Height(Length::from_nm(distance / 2.0)),
         )
         .unwrap();
     assert_eq!(clusters, clustering(&[0, 0, 1, 1], &[1, 2]));
@@ -859,8 +821,8 @@ fn member_distances_do_not_depend_on_member_order() {
         let backward = fitted_rmsd(AllPairs::new(&reversed), atoms, Default::default()).unwrap();
         for first in 0..4 {
             for second in 0..4 {
-                let a = forward.get(first, second).unwrap().into_value();
-                let b = backward.get(3 - first, 3 - second).unwrap().into_value();
+                let a = forward.get(first, second).unwrap().as_nm();
+                let b = backward.get(3 - first, 3 - second).unwrap().as_nm();
                 // Fitting either member onto the other gives the same RMSD up
                 // to rounding.
                 assert!((a - b).abs() <= 1.0e-12, "{first} {second}: {a} != {b}");
@@ -886,12 +848,7 @@ fn member_distances_do_not_depend_on_member_order() {
         Err(ClusteringError::DirectedCorrespondence)
     );
     assert_eq!(
-        set.cluster_by_radius(
-            Quantity::new(0.1, NANOMETER),
-            &exchanged,
-            None,
-            Default::default()
-        ),
+        set.cluster_by_radius(Length::from_nm(0.1), &exchanged, None, Default::default()),
         Err(ClusteringError::DirectedCorrespondence)
     );
     // The pairing is rejected before members are examined.
@@ -963,7 +920,7 @@ fn k_medoids_keeps_each_medoid_in_its_own_cluster() {
         kekule::smiles::to_topology("CCCC").unwrap(),
         [1.0; 3].map(|weight| (shape(false, false), weight)),
     );
-    let zeros = DistanceMatrix::from_condensed(3, Quantity::new(vec![0.0; 3], NANOMETER)).unwrap();
+    let zeros = DistanceMatrix::from_condensed(3, vec![0.0; 3]).unwrap();
     assert_eq!(
         identical
             .cluster_k_medoids(&zeros, Some(&weights), 2)
@@ -993,7 +950,7 @@ fn k_medoids_rejects_invalid_cluster_counts_and_matrices() {
         })
     );
     let empty = StructureSet::new(kekule::smiles::to_topology("CCCC").unwrap());
-    let none = DistanceMatrix::from_condensed(0, Quantity::new(Vec::new(), NANOMETER)).unwrap();
+    let none = DistanceMatrix::from_condensed(0, Vec::new()).unwrap();
     assert_eq!(
         empty.cluster_k_medoids(&none, None, 0).unwrap(),
         clustering(&[], &[])

@@ -9,7 +9,7 @@ use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 /// The topology of the complete `instances`, as a whole-instance subset.
 fn instance_subset(
@@ -34,12 +34,11 @@ fn molecule(source: &str) -> kekule::molecule::Molecule {
 }
 
 fn positions(xs: &[f64]) -> Positions {
-    Positions::new(Quantity::new(
+    Positions::from_angstrom(
         xs.iter()
             .map(|&x| Point3::new(x, 0.0, 0.0))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap()
 }
 
@@ -47,7 +46,6 @@ fn xs(structure: &Structure) -> Vec<f64> {
     structure
         .positions()
         .values()
-        .value()
         .iter()
         .map(|point| (point.x * 10.0).round())
         .collect()
@@ -83,10 +81,7 @@ fn an_explicit_order_maps_ids_rows_and_positions_both_ways() {
     assert_eq!(topology.bond_ids()[0].instance(), order[0].instance());
     assert_eq!(xs(&structure), [0.0, 1.0, 2.0]);
     for (atom, x) in order.into_iter().zip([0.0, 1.0, 2.0]) {
-        assert_eq!(
-            (structure.position(atom).unwrap().value().x * 10.0).round(),
-            x
-        );
+        assert_eq!((structure.position(atom).unwrap().x * 10.0).round(), x);
     }
 
     // Appending a molecule keeps the explicit order.
@@ -134,7 +129,7 @@ fn editors_keep_surviving_atoms_in_source_order_and_append_new_atoms() {
     let added = editor
         .add_atom(
             Atom::new(Element::from_symbol("N").unwrap()),
-            Quantity::new(Point3::new(3.0, 0.0, 0.0), ANGSTROM),
+            (Point3::new(3.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor.add_bond(carbon, added, BondOrder::Single).unwrap();

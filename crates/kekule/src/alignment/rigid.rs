@@ -9,7 +9,7 @@ use std::fmt;
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
 use crate::structure::{SetRequirement, StructureError, StructureSetReadError, StructureView};
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 use super::{
     AmbiguousLabel, AtomCorrespondence, CorrespondenceSide, LabelCorrespondence,
@@ -141,7 +141,7 @@ fn check_selection(
 /// `options` selects the weights, which follow pair order, and the periodic
 /// policy; the default weights are uniform. The result maps moving coordinates
 /// into the reference coordinate system, and its RMSD is the weighted post-fit
-/// value in [`CANONICAL_LENGTH_UNIT`].
+/// value.
 ///
 /// # Errors
 ///
@@ -174,7 +174,7 @@ pub fn fit<'a>(
 /// which pairs then index.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Coordinates<'a> {
-    /// Positions in the canonical length unit.
+    /// Positions in nm.
     pub(crate) points: &'a [Point3],
     /// Whether the structure has a periodic cell.
     pub(crate) periodic: bool,
@@ -183,7 +183,7 @@ pub(crate) struct Coordinates<'a> {
 impl<'a> From<StructureView<'a>> for Coordinates<'a> {
     fn from(view: StructureView<'a>) -> Self {
         Self {
-            points: *view.payload().positions().values().value(),
+            points: view.payload().positions().values(),
             periodic: view.cell().is_some(),
         }
     }
@@ -217,7 +217,7 @@ fn best_coordinates_kabsch(
         let alignment = kabsch_pairs(moving, reference, pairs, weights, policy)?;
         if best
             .as_ref()
-            .is_none_or(|best| alignment.rmsd.value() < best.rmsd.value())
+            .is_none_or(|best| alignment.rmsd.as_nm() < best.rmsd.as_nm())
         {
             best = Some(alignment);
         }
@@ -345,7 +345,7 @@ pub(super) fn kabsch_pairs(
     let rotation = proper_rotation(moments.cross_covariance)?;
     let translation =
         moments.reference_centroid - rotation.transform_vector(moments.moving_centroid);
-    let transform = RigidTransform::from_canonical(rotation, translation)
+    let transform = RigidTransform::new(rotation, translation)
         .map_err(AlignmentError::InvalidRigidTransform)?;
 
     let mut weighted_squared_residual = CompensatedSum::default();
@@ -364,7 +364,7 @@ pub(super) fn kabsch_pairs(
 
     Ok(RigidAlignment {
         transform,
-        rmsd: Quantity::new(mean_squared_residual.sqrt(), CANONICAL_LENGTH_UNIT),
+        rmsd: Length::from_nm(mean_squared_residual.sqrt()),
         selected_atom_count,
     })
 }
@@ -431,7 +431,7 @@ pub enum PeriodicPolicy {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RigidAlignment {
     transform: RigidTransform,
-    rmsd: Quantity<f64>,
+    rmsd: Length,
     selected_atom_count: usize,
 }
 
@@ -442,8 +442,8 @@ impl RigidAlignment {
         self.transform
     }
 
-    /// Returns post-fit weighted RMSD in [`CANONICAL_LENGTH_UNIT`].
-    pub const fn rmsd(&self) -> Quantity<f64> {
+    /// Returns post-fit weighted RMSD.
+    pub const fn rmsd(&self) -> Length {
         self.rmsd
     }
 

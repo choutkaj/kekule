@@ -10,7 +10,7 @@ use kekule::structure::{Forces, OrderPlace, Positions, Structure, StructureSet, 
 use kekule::topology::AtomSelection;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError, TrajectoryUnwrapper};
 use kekule::traj::{FrameBuffer, FrameView};
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
 
@@ -24,26 +24,17 @@ fn source() -> StructureSet {
     let mut frames = Vec::new();
     for (index, x) in XS.into_iter().enumerate() {
         let mut frame = Frame::new(
-            Positions::new(Quantity::new(
-                [
-                    Point3::new(x, 0.2, 0.2),
-                    Point3::new((x + 0.2) % 1.0, 0.2, 0.2),
-                    Point3::new(x, 0.4, 0.2),
-                ],
-                NANOMETER,
-            ))
+            Positions::from_nm([
+                Point3::new(x, 0.2, 0.2),
+                Point3::new((x + 0.2) % 1.0, 0.2, 0.2),
+                Point3::new(x, 0.4, 0.2),
+            ])
             .unwrap(),
         );
         frame.set_cell(Some(
-            PeriodicCell::orthorhombic(
-                Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-                [true; 3],
-            )
-            .unwrap(),
+            PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap(),
         ));
-        frame
-            .set_time(Some(Quantity::new(index as f64, PICOSECOND)))
-            .unwrap();
+        frame.set_time(Some(Time::from_ps(index as f64))).unwrap();
         frame.set_step(Some(index as u64 * 10));
         frame.set_velocities(Some(Velocities::zeros(3))).unwrap();
         frame.set_forces(Some(Forces::zeros(3))).unwrap();
@@ -66,7 +57,7 @@ fn assert_positions(set: &StructureSet, expected: impl Fn(usize) -> [[f64; 3]; 3
     assert_eq!(set.len(), XS.len());
     for (index, geometry) in set.iter().enumerate() {
         let positions = geometry.positions().values();
-        for (atom, (a, e)) in positions.value().iter().zip(expected(index)).enumerate() {
+        for (atom, (a, e)) in positions.iter().zip(expected(index)).enumerate() {
             let e = Point3::new(e[0], e[1], e[2]);
             assert!(
                 (*a - e).norm() < 1.0e-12,
@@ -85,7 +76,7 @@ const Z: Vector3 = Vector3::new(0.0, 0.0, 1.0);
 /// Asserts that geometry `index` of `set` has a cell of these vectors.
 fn assert_cell(set: &StructureSet, index: usize, expected: [Vector3; 3]) {
     let vectors = set.get(index).unwrap().cell().unwrap().vectors();
-    for (actual, expected) in vectors.value().iter().zip(expected) {
+    for (actual, expected) in vectors.iter().zip(expected) {
         assert!(
             (*actual - expected).norm() < 1.0e-12,
             "geometry {index}: {actual:?} != {expected:?}"
@@ -225,7 +216,7 @@ fn unwrapping_checks_that_time_increases_transactionally() {
     set.set_place(
         2,
         Some(OrderPlace::Time {
-            time: Some(Quantity::new(-1.0, PICOSECOND)),
+            time: Some(Time::from_ps(-1.0)),
             step: Some(20),
         }),
     )
@@ -247,12 +238,9 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     buffer.copy_from(frame_of(&set, 0)).unwrap();
     unwrapper.unwrap(0, &mut buffer).unwrap();
     buffer.copy_from(frame_of(&set, 1)).unwrap();
-    let mut points = buffer.positions().values().value().to_vec();
+    let mut points = buffer.positions().values().to_vec();
     points[0].x = 1.4; // Half a cell from the previous x = 0.9.
-    buffer
-        .geometry_mut()
-        .set_positions(Quantity::new(points, NANOMETER))
-        .unwrap();
+    buffer.geometry_mut().set_positions(&points).unwrap();
     let before = (*buffer).clone();
     assert!(matches!(
         unwrapper.unwrap(1, &mut buffer),
@@ -266,11 +254,7 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     assert_eq!(unwrapper.last_frame_index(), Some(0));
     buffer.copy_from(frame_of(&set, 1)).unwrap();
     buffer.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-            [true, true, false],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true, true, false]).unwrap(),
     ));
     let before = (*buffer).clone();
     assert_eq!(
@@ -309,7 +293,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffe
         [[x, 0.2, 0.2], [x + 0.2, 0.2, 0.2], [x, 0.4, 0.2]]
     });
     for index in 0..expected.len() {
-        assert!(reports.alignment(index).unwrap().rmsd().into_value() < 1.0e-12);
+        assert!(reports.alignment(index).unwrap().rmsd().as_nm() < 1.0e-12);
         // The fitted rotation is the identity to rounding, so the cell is
         // the unit cube still.
         assert_cell(&expected, index, [X, Y, Z]);
@@ -327,7 +311,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffe
     }
     buffer
         .geometry_mut()
-        .set_positions(Quantity::new([Point3::origin(); 3], NANOMETER))
+        .set_positions(&[Point3::origin(); 3])
         .unwrap();
     let before = format!("{buffer:?}");
     assert!(matches!(
@@ -341,20 +325,17 @@ fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffe
 fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffers() {
     let set = whole(&source());
     let moving = set.shared_topology();
-    let first = set.get(0).unwrap().positions().values().value().to_vec();
+    let first = set.get(0).unwrap().positions().values().to_vec();
     let turn = |p: Point3| Point3::new(-p.y + 2.0, p.x - 3.0, p.z + 1.0);
     // An independent reference with permuted atoms and an unpaired extra atom.
     let reference = Structure::new(
         support::linear_carbon_topology(4),
-        Positions::new(Quantity::new(
-            [
-                turn(first[2]),
-                turn(first[0]),
-                Point3::new(9.0, 9.0, 9.0),
-                turn(first[1]),
-            ],
-            NANOMETER,
-        ))
+        Positions::from_nm([
+            turn(first[2]),
+            turn(first[0]),
+            Point3::new(9.0, 9.0, 9.0),
+            turn(first[1]),
+        ])
         .unwrap(),
     )
     .unwrap();
@@ -393,7 +374,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
         index += 1;
     }
     assert_eq!(index, set.len());
-    for (actual, expected) in loaded.get(0).unwrap().positions().values().value()[..2]
+    for (actual, expected) in loaded.get(0).unwrap().positions().values()[..2]
         .iter()
         .zip([turn(first[0]), turn(first[1])])
     {

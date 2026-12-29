@@ -8,18 +8,20 @@ use std::sync::Arc;
 use kekule::components::ComponentLibrary;
 use kekule::diagnostics::DiagnosticKind;
 use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
-use kekule::macromolecular::{
-    ConnectivityOptions, EntityKind, ModelSelection, SourceResidueId, SourceResiduePosition,
+use kekule::formats::{
+    ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{PdbWriteErrorKind, PdbWriteOptions};
+use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{ResidueClass, TopologyAtomIndex};
 use kekule::{mmcif, pdb, smiles};
 
 use crate::support::{issue_containing, issue_messages};
+use kekule::units::Length;
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns: `name` fills
 /// columns 13-16 as written.
@@ -655,8 +657,7 @@ HETATM 2 CL CL CL B 2 . 15.000 0.000(12) 0.000 1- 1
         .positions()
         .get(0)
         .unwrap()
-        .value_in(kekule::units::ANGSTROM)
-        .unwrap()
+        .scaled(Length::from_nm(1.0).as_angstrom())
         .x;
     assert!((x - 12.345).abs() < 1e-9);
 }

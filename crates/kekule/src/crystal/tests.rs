@@ -8,7 +8,6 @@ use super::mates::search;
 use super::{Crystal, SpaceGroup, SymmetryOperation};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::parallel::{Run, ScopedThreads};
-use crate::units::{Quantity, NANOMETER};
 
 fn settings() -> Vec<SpaceGroup> {
     SpaceGroup::tabulated_settings().collect()
@@ -140,14 +139,11 @@ fn every_operation_is_written_as_it_is_read() {
 #[test]
 fn the_search_is_the_same_however_threads_share_the_copies() {
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(3.0, 0.0, 0.0),
-                Vector3::new(0.0, 4.0, 0.0),
-                Vector3::new(0.0, 0.0, 5.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(3.0, 0.0, 0.0),
+            Vector3::new(0.0, 4.0, 0.0),
+            Vector3::new(0.0, 0.0, 5.0),
+        ],
         [true; 3],
     )
     .unwrap();

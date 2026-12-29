@@ -54,7 +54,7 @@
 //! // in heavy-atom mode (hydrogens implicit).
 //! let topology = kekule::smiles::to_topology("O.O")?;
 //! let points = [Point3::new(0.0, 0.0, 0.0), Point3::new(2.9, 0.0, 0.0)];
-//! let positions = Positions::new(Quantity::new(points, ANGSTROM))?;
+//! let positions = Positions::from_angstrom(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;
 //!
 //! let features = InteractionFeatures::new(topology.clone());
@@ -69,7 +69,7 @@
 //! )?;
 //! let bond = &found.interactions()[0];
 //! assert_eq!(bond.kind(), InteractionKind::HydrogenBond);
-//! assert!((bond.distance().value_in(ANGSTROM)? - 2.9).abs() < 1e-9);
+//! assert!((bond.distance().as_angstrom() - 2.9).abs() < 1e-9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

@@ -12,7 +12,7 @@ use std::sync::{
 use crate::diagnostics::{GeometryField, UnrepresentablePolicy, WriteReport};
 use crate::io::write_policy::{geometries_with_cells, set_fields};
 use crate::topology::Topology;
-use crate::units::Quantity;
+use crate::units::Time;
 
 use crate::structure::{Order, StructureSet};
 use crate::traj::{
@@ -212,10 +212,7 @@ impl TrajectoryWriteOptions {
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
     /// `interval` is not a finite, nonnegative time.
-    pub fn with_frame_interval(
-        mut self,
-        interval: Quantity<f64>,
-    ) -> Result<Self, TrajectoryIoError> {
+    pub fn with_frame_interval(mut self, interval: Time) -> Result<Self, TrajectoryIoError> {
         self.trr = self.trr.with_frame_interval(interval)?;
         self.xtc = self.xtc.with_frame_interval(interval)?;
         Ok(self)
@@ -407,7 +404,7 @@ impl<W: Write + Seek> TrajectoryStreamWriter<W> {
                 TrajectoryIoOperation::Finish,
                 Some(self.format),
                 &self.source_label,
-                Reason::EarlierFrameFailed,
+                Reason::new("An earlier frame failed to write. The trajectory is incomplete."),
             ));
         }
         self.inner.finish()
@@ -437,7 +434,7 @@ impl<W: Write + Seek> TrajectoryStreamWriter<W> {
             operation,
             Some(self.format),
             &self.source_label,
-            Reason::EarlierFrameFailed,
+            Reason::new("An earlier frame failed to write. The trajectory is incomplete."),
         )
     }
 }
@@ -522,7 +519,7 @@ impl FileTrajectoryWriter {
                 TrajectoryIoOperation::Finish,
                 Some(self.format),
                 &label,
-                Reason::EarlierFrameFailed,
+                Reason::new("An earlier frame failed to write. The trajectory is incomplete."),
             ));
         }
         if let Some(inner) = self.inner.take() {
@@ -692,16 +689,16 @@ pub fn write_structure_set(
 /// # use std::io::Cursor;
 /// # use kekule::math::Point3;
 /// # use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-/// # use kekule::units::{Quantity, ANGSTROM, PICOSECOND};
+/// # use kekule::units::{Quantity, Time, ANGSTROM, PICOSECOND};
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
 /// use kekule::traj::TrajectoryFormat;
 /// # let topology = kekule::smiles::to_topology("[He]")?;
 /// # let points = vec![Point3::new(1.5, 0.0, 0.0)];
-/// # let geometry = Geometry::new(Positions::from_vec(Quantity::new(points, ANGSTROM))?);
+/// # let geometry = Geometry::new(Positions::from_angstrom(points)?);
 /// # let mut set = StructureSet::new(topology);
-/// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Quantity::new(Vec::new(), PICOSECOND)), Some(Vec::new()))?)))?;
-/// # set.push(geometry, Some(OrderPlace::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: Some(0) }))?;
+/// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Vec::new()), Some(Vec::new()))?)))?;
+/// # set.push(geometry, Some(OrderPlace::Time { time: Some(Time::from_ps(0.0)), step: Some(0) }))?;
 ///
 /// // A frame with a time, as read from XTC, written as DCD without it.
 /// let mut stream = Cursor::new(Vec::new());
@@ -799,7 +796,7 @@ pub fn create_trajectory_stream_writer<W: Write + Seek>(
             TrajectoryIoOperation::Open,
             None,
             options.source_label().unwrap_or("trajectory stream"),
-            Reason::StreamNeedsFormat,
+            Reason::new("A stream has no extension. Choose the format explicitly."),
         )
     })?;
     let source_label = options.stream_label(format);
@@ -878,7 +875,10 @@ pub(super) fn resolve_format(
                 TrajectoryIoOperation::Open,
                 None,
                 &options.path_label(path),
-                Reason::UnknownExtension,
+                Reason::new(
+                    "The destination's extension names no supported format. Choose the \
+                    format explicitly.",
+                ),
             )
         }),
     }
@@ -933,7 +933,10 @@ pub fn create_trajectory_writer(
                 TrajectoryIoOperation::Open,
                 Some(format),
                 &label,
-                Reason::NoHardLinks,
+                Reason::new(
+                    "The destination's file system has no hard links. Writing without \
+                    overwriting needs them.",
+                ),
             )
             .with_source(error));
         }
@@ -985,7 +988,7 @@ fn create_temporary_sibling(
         TrajectoryIoOperation::Open,
         Some(format),
         label,
-        Reason::NoTemporaryName,
+        Reason::new("Cannot find a free name for the temporary file."),
     ))
 }
 

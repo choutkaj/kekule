@@ -16,7 +16,6 @@ use kekule::stereo::{
 };
 use kekule::structure::Positions;
 use kekule::topology::InstanceAtomId;
-use kekule::units::{Quantity, ANGSTROM};
 
 type V = [f64; 3];
 
@@ -57,13 +56,12 @@ fn smiles(text: &str) -> Molecule {
 }
 
 fn positions(points: &[V]) -> Positions {
-    Positions::from_vec(Quantity::new(
+    Positions::from_angstrom(
         points
             .iter()
             .map(|p| Point3::new(p[0], p[1], p[2]))
-            .collect(),
-        ANGSTROM,
-    ))
+            .collect::<Vec<_>>(),
+    )
     .unwrap()
 }
 
@@ -228,8 +226,7 @@ fn component(id: &str) -> (Molecule, Vec<V>) {
         .map(|atom| {
             let p = structure
                 .position(InstanceAtomId::new(instance.id(), atom))
-                .unwrap()
-                .into_value();
+                .unwrap();
             [p.x, p.y, p.z]
         })
         .collect();
@@ -262,8 +259,7 @@ fn sdf(text: &str) -> (Molecule, Vec<V>) {
         .map(|atom| {
             let p = structure
                 .position(InstanceAtomId::new(instance.id(), atom))
-                .unwrap()
-                .into_value();
+                .unwrap();
             [p.x, p.y, p.z]
         })
         .collect();

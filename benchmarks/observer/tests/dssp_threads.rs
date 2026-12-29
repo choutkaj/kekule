@@ -11,7 +11,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use kekule::dssp::{self, DsspOptions, DsspPlan};
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 use kekule::parallel::{Run, ScopedThreads};
 

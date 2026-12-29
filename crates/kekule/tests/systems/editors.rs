@@ -11,7 +11,7 @@ use kekule::topology::{
     edit::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor},
     AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, Topology,
 };
-use kekule::units::{Quantity, ANGSTROM, BOHR, NANOMETER};
+use kekule::units::{Length, ANGSTROM, NANOMETER};
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
@@ -31,12 +31,11 @@ fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 fn positions(xs: &[f64]) -> Positions {
-    Positions::new(Quantity::new(
+    Positions::from_angstrom(
         xs.iter()
             .map(|&x| Point3::new(x, 0.0, 0.0))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap()
 }
 fn structure(text: &str) -> Structure {
@@ -310,9 +309,7 @@ fn no_op_and_geometry_only_keep_exact_source_topology() {
     editor
         .replace_atom(id, editor.topology().atom(id).unwrap().clone())
         .unwrap();
-    editor
-        .set_position(id, Quantity::new(Point3::new(3.0, 0.0, 0.0), NANOMETER))
-        .unwrap();
+    editor.set_position(id, Point3::new(3.0, 0.0, 0.0)).unwrap();
     let result = editor.finish().unwrap();
     assert!(Arc::ptr_eq(&result.shared_topology(), &topology));
     assert_eq!(
@@ -320,11 +317,7 @@ fn no_op_and_geometry_only_keep_exact_source_topology() {
         source.properties().owner().get(&key("label"))
     );
     assert_eq!(
-        result
-            .position(source.topology().atom_ids()[0])
-            .unwrap()
-            .value()
-            .x,
+        result.position(source.topology().atom_ids()[0]).unwrap().x,
         3.0
     );
     assert_ne!(result.positions(), source.positions());
@@ -368,7 +361,7 @@ fn deletion_prunes_hierarchy_and_projects_properties_and_coordinates() {
     editor
         .add_atom(
             atom("O"),
-            Quantity::new(Point3::new(5.0, 0.0, 0.0), ANGSTROM),
+            (Point3::new(5.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor
@@ -500,7 +493,10 @@ fn failures_are_atomic_and_empty_publication_is_recoverable() {
     let handles = editor.topology().atom_ids().collect::<Vec<_>>();
     let mut foreign = StructureEditor::new();
     let invalid = foreign
-        .add_atom(atom("O"), Quantity::new(Point3::origin(), ANGSTROM))
+        .add_atom(
+            atom("O"),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     let before = format!("{editor:?}");
     assert!(editor.delete_atoms([handles[0], invalid]).is_err());
@@ -510,13 +506,19 @@ fn failures_are_atomic_and_empty_publication_is_recoverable() {
     assert!(editor
         .add_atom(
             atom("O"),
-            Quantity::new(Point3::new(f64::NAN, 0.0, 0.0), ANGSTROM)
+            (Point3::new(f64::NAN, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm())
         )
         .is_err());
     assert!(editor
         .set_atom_positions([
-            (handles[0], Quantity::new(Point3::origin(), ANGSTROM)),
-            (invalid, Quantity::new(Point3::origin(), ANGSTROM))
+            (
+                handles[0],
+                Point3::origin().scaled(Length::from_angstrom(1.0).as_nm())
+            ),
+            (
+                invalid,
+                Point3::origin().scaled(Length::from_angstrom(1.0).as_nm())
+            )
         ])
         .is_err());
     assert_eq!(format!("{editor:?}"), before);
@@ -526,7 +528,10 @@ fn failures_are_atomic_and_empty_publication_is_recoverable() {
     assert_eq!(format!("{:?}", failure.draft()), before);
     let mut editor = failure.into_draft();
     editor
-        .add_atom(atom("O"), Quantity::new(Point3::origin(), ANGSTROM))
+        .add_atom(
+            atom("O"),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     assert_eq!(editor.finish().unwrap().atom_count(), 1);
 }
@@ -1056,15 +1061,13 @@ fn recovery_keeps_editor_handles() {
     let row = source.topology().atom_index(id).unwrap();
     source.geometry_mut().set_occupancy(row, Some(0.5)).unwrap();
     source
-        .set_atom_positions([(id, Quantity::new(Point3::new(0.4, 0.0, 0.0), NANOMETER))])
+        .set_atom_positions([(id, Point3::new(0.4, 0.0, 0.0))])
         .unwrap();
     assert_eq!(
         source
             .position(id)
             .unwrap()
-            .into_unit(ANGSTROM)
-            .unwrap()
-            .value()
+            .scaled(Length::from_nm(1.0).as_angstrom())
             .x,
         4.0
     );
@@ -1086,7 +1089,10 @@ fn recovery_keeps_editor_handles() {
     assert_eq!(failed.to_string(), failed.error().to_string());
     let mut editor = failed.into_draft();
     let replacement = editor
-        .add_atom(atom("N"), Quantity::new(Point3::origin(), ANGSTROM))
+        .add_atom(
+            atom("N"),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     assert_ne!(handle, replacement);
     assert!(editor.topology().atom(handle).is_none());
@@ -1194,8 +1200,8 @@ fn resumed_structure_editing_retains_entity_state_and_extends_missing_rows() {
         source.topology().bond_ids()
     );
     assert_eq!(
-        result.positions().values().value()[..4],
-        source.positions().values().value()[..]
+        result.positions().values()[..4],
+        source.positions().values()[..]
     );
     assert_eq!(
         hierarchy_record(result.topology()),
@@ -1241,10 +1247,13 @@ fn sparse_batches_are_atomic_and_deleted_rows_do_not_poison_new_values() {
     let before = source.positions().clone();
     assert!(source
         .set_atom_positions([
-            (ids[0], Quantity::new(Point3::new(4.0, 0.0, 0.0), ANGSTROM)),
+            (
+                ids[0],
+                Point3::new(4.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm())
+            ),
             (
                 ids[1],
-                Quantity::new(Point3::new(f64::NAN, 0.0, 0.0), ANGSTROM)
+                Point3::new(f64::NAN, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm())
             ),
         ])
         .is_err());
@@ -1290,8 +1299,14 @@ fn sparse_batches_are_atomic_and_deleted_rows_do_not_poison_new_values() {
     let snapshot = editor.positions();
     assert!(editor
         .set_atom_positions([
-            (handles[1], Quantity::new(Point3::origin(), ANGSTROM)),
-            (handles[0], Quantity::new(Point3::origin(), ANGSTROM)),
+            (
+                handles[1],
+                Point3::origin().scaled(Length::from_angstrom(1.0).as_nm())
+            ),
+            (
+                handles[0],
+                Point3::origin().scaled(Length::from_angstrom(1.0).as_nm())
+            ),
         ])
         .is_err());
     assert_eq!(editor.positions(), snapshot);
@@ -1401,16 +1416,25 @@ fn independently_created_or_cleared_drafts_never_accept_foreign_handles() {
     assert!(second.delete_atom(a).is_err());
     let mut branch = first.clone();
     let c = first
-        .add_atom(atom("O"), Quantity::new(Point3::origin(), ANGSTROM))
+        .add_atom(
+            atom("O"),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     let d = branch
-        .add_atom(atom("N"), Quantity::new(Point3::origin(), ANGSTROM))
+        .add_atom(
+            atom("N"),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     assert_ne!(c, d);
     assert!(branch.topology().atom(c).is_none());
     first.clear();
     let e = first
-        .add_atom(atom("C"), Quantity::new(Point3::origin(), ANGSTROM))
+        .add_atom(
+            atom("C"),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
+        )
         .unwrap();
     assert_ne!(a, e);
     assert!(first.topology().atom(a).is_none());
@@ -1420,16 +1444,28 @@ fn independently_created_or_cleared_drafts_never_accept_foreign_handles() {
 fn publication_correspondence_tracks_reordering_deletion_and_bonds() {
     let mut editor = StructureEditor::new();
     let a = editor
-        .add_atom(bare_atom(6), Quantity::new(Point3::new(1., 0., 0.), BOHR))
+        .add_atom(
+            bare_atom(6),
+            Point3::new(1., 0., 0.).scaled(Length::from_bohr(1.0).as_nm()),
+        )
         .unwrap();
     let b = editor
-        .add_atom(bare_atom(8), Quantity::new(Point3::new(2., 0., 0.), BOHR))
+        .add_atom(
+            bare_atom(8),
+            Point3::new(2., 0., 0.).scaled(Length::from_bohr(1.0).as_nm()),
+        )
         .unwrap();
     let c = editor
-        .add_atom(bare_atom(7), Quantity::new(Point3::new(3., 0., 0.), BOHR))
+        .add_atom(
+            bare_atom(7),
+            Point3::new(3., 0., 0.).scaled(Length::from_bohr(1.0).as_nm()),
+        )
         .unwrap();
     let removed = editor
-        .add_atom(bare_atom(1), Quantity::new(Point3::new(4., 0., 0.), BOHR))
+        .add_atom(
+            bare_atom(1),
+            Point3::new(4., 0., 0.).scaled(Length::from_bohr(1.0).as_nm()),
+        )
         .unwrap();
     editor.delete_atom(removed).unwrap();
     let bond = editor.add_bond(a, c, BondOrder::Single).unwrap();
@@ -1438,7 +1474,16 @@ fn publication_correspondence_tracks_reordering_deletion_and_bonds() {
     for (handle, x) in [(a, 1.), (b, 2.), (c, 3.)] {
         let (id, index) = map.atom(handle).unwrap();
         assert_eq!(structure.topology().atom_ids()[index.index()], id);
-        assert!((structure.position(id).unwrap().value_in(BOHR).unwrap().x - x).abs() < 1e-12);
+        assert!(
+            (structure
+                .position(id)
+                .unwrap()
+                .scaled(Length::from_nm(1.0).as_bohr())
+                .x
+                - x)
+                .abs()
+                < 1e-12
+        );
     }
     let (id, index) = map.bond(bond).unwrap();
     assert_eq!(structure.topology().bond_ids()[index.index()], id);
@@ -1453,8 +1498,11 @@ fn publication_correspondence_tracks_reordering_deletion_and_bonds() {
 #[test]
 fn no_op_publication_retains_snapshot_and_foreign_handles_do_not_map() {
     let mut e = StructureEditor::new();
-    e.add_atom(bare_atom(2), Quantity::new(Point3::origin(), BOHR))
-        .unwrap();
+    e.add_atom(
+        bare_atom(2),
+        Point3::origin().scaled(Length::from_bohr(1.0).as_nm()),
+    )
+    .unwrap();
     let structure = e.finish().unwrap();
     let source = structure.shared_topology();
     let edit = TopologyEditor::from_topology(source.clone());
@@ -1836,7 +1884,7 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
             )
         })
         .collect::<Vec<_>>();
-    let positions = Positions::new(Quantity::new(points, ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(points).unwrap();
     let mut editor = StructureEditor::new();
     editor.add_molecule(molecule.clone(), &positions).unwrap();
     editor.add_molecule(molecule, &positions).unwrap();
@@ -2022,7 +2070,10 @@ fn instances_of_a_source_definition_reuse_it_and_shared_molecules_stay_shared() 
         .unwrap();
     let first = *added.atoms().values().next().unwrap();
     assert_eq!(
-        editor.position(first).unwrap().value_in(ANGSTROM).unwrap(),
+        editor
+            .position(first)
+            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom()),
         Point3::new(7.0, 0.0, 0.0)
     );
     let extended = editor.finish().unwrap();

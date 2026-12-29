@@ -33,16 +33,16 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-//! use kekule::units::{Quantity, PICOSECOND};
+//! use kekule::units::Time;
 //! use kekule::{smiles, topology::Topology};
 //!
 //! let molecule = smiles::to_molecules("CC")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
 //!
 //! let mut trajectory = StructureSet::new(Arc::clone(&topology));
-//! let times = Quantity::new(Vec::new(), PICOSECOND);
+//! let times: Vec<f64> = Vec::new();
 //! trajectory.set_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
-//! let place = OrderPlace::Time { time: Some(Quantity::new(0.0, PICOSECOND)), step: None };
+//! let place = OrderPlace::Time { time: Some(Time::from_ps(0.0)), step: None };
 //! trajectory.push(Geometry::new(Positions::zeros(topology.atom_count())), Some(place))?;
 //! assert_eq!(trajectory.len(), 1);
 //! assert_eq!(trajectory.get(0).unwrap().as_structure_view().atom_count(), 2);
@@ -65,7 +65,7 @@
 //!     periodic,
 //! };
 //! use kekule::alignment::{rmsd, superpose, Geometries};
-//! use kekule::{mmcif, topology::AtomSelection, units::ANGSTROM};
+//! use kekule::{mmcif, topology::AtomSelection, units::Length};
 //!
 //! let document = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?;
 //! let topology = document.interpret(Default::default())?.into_topology();
@@ -80,8 +80,9 @@
 //! let fit = AtomSelection::all(topology.clone());
 //! superpose(&mut trajectory, 0, &fit, Default::default())?;
 //! let fitted = rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?;
-//! for (index, value) in fitted.value_in(ANGSTROM)?.iter().enumerate() {
-//!     println!("Frame {index}: fitted RMSD = {value:.3} A");
+//! for (index, value) in fitted.iter().enumerate() {
+//!     let angstrom = Length::from_nm(*value).as_angstrom();
+//!     println!("Frame {index}: fitted RMSD = {angstrom:.3} A");
 //! }
 //!
 //! // Selection keeps each frame's time and simulation step.

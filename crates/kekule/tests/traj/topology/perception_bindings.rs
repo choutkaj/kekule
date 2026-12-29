@@ -13,7 +13,6 @@ use kekule::traj::io::{open_trajectory, write_structure_set};
 use kekule::traj::{
     FrameBuffer, FrameView, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryReader,
 };
-use kekule::units::{Quantity, ANGSTROM};
 
 use crate::support::{time_ordered, Frame};
 
@@ -32,7 +31,7 @@ fn ring_frame(offset: f64) -> Frame {
             Point3::new(1.4 * angle.cos() + offset, 1.4 * angle.sin(), 0.1 * offset)
         })
         .collect::<Vec<_>>();
-    Frame::new(Positions::new(Quantity::new(points, ANGSTROM)).unwrap())
+    Frame::new(Positions::from_angstrom(points).unwrap())
 }
 
 #[test]

@@ -12,7 +12,6 @@ use kekule::perception::PreparationError;
 use kekule::topology::{
     InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, ELEMENTARY_CHARGE};
 use kekule_nagl::{ModelIdentity, NaglModel, NaglOrigin, NaglSource};
 use kekule_potentials::Potential;
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential, SolvationErrorKind};
@@ -99,7 +98,7 @@ fn the_eeq_graph_set_names_an_element_it_lacks() {
 
 /// The same water charges, said to come from `origin`.
 fn water_from(origin: ChargeOrigin) -> PartialCharges {
-    let values = Quantity::new(vec![-0.8, 0.4, 0.4], ELEMENTARY_CHARGE);
+    let values = vec![-0.8, 0.4, 0.4];
     PartialCharges::from_values(topology("O", true), values, origin).unwrap()
 }
 
@@ -166,7 +165,7 @@ fn charges_from_the_model_reproduce_the_reference() {
         let structure = structure(&topology, golden.points.clone());
         let energy = potential.energy(structure.as_structure_view()).unwrap();
         let expected: f64 = golden.energies.iter().sum();
-        let found = energy.total().into_value();
+        let found = energy.total().as_kj_per_mol();
         // Inference is single precision.
         assert!(
             (found - expected).abs() < 1e-2,
@@ -186,7 +185,7 @@ fn eeq_graph_charges_reproduce_the_reference() {
         let structure = structure(&topology, golden.points.clone());
         let energy = potential.energy(structure.as_structure_view()).unwrap();
         let expected: f64 = golden.energies.iter().sum();
-        assert_close(energy.total().into_value(), expected, 1e-10, &golden.id);
+        assert_close(energy.total().as_kj_per_mol(), expected, 1e-10, &golden.id);
     }
 }
 

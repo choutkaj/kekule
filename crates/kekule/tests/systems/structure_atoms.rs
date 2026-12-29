@@ -10,7 +10,7 @@ use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, NANOMETER, SQUARE_ANGSTROM};
+use kekule::units::Area;
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 
@@ -30,11 +30,7 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
     let instance = MoleculeInstanceId::new(0);
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-        NANOMETER,
-    ))
-    .unwrap();
+    let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
         InstanceAtomId::new(instance, carbon),
@@ -51,7 +47,7 @@ fn structure_atom_views_join_topology_identity_with_geometry_state() {
         .unwrap();
     structure
         .geometry_mut()
-        .set_b_factor(ATOM0, Some(Quantity::new(20.0, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(20.0)))
         .unwrap();
     structure
         .geometry_mut()
@@ -64,9 +60,9 @@ fn structure_atom_views_join_topology_identity_with_geometry_state() {
     assert_eq!(atom.id(), carbon);
     assert_eq!(atom.index(), ATOM0);
     assert_eq!(atom.element().symbol(), "C");
-    assert_eq!(atom.position().into_value(), Point3::origin());
+    assert_eq!(atom.position(), Point3::origin());
     assert_eq!(atom.occupancy(), Some(0.5));
-    let b_factor = atom.b_factor().unwrap().value_in(SQUARE_ANGSTROM).unwrap();
+    let b_factor = atom.b_factor().unwrap().as_angstrom2();
     assert!((b_factor - 20.0).abs() < 1.0e-12);
     assert_eq!(
         atom.geometry_property(&key("charge")),

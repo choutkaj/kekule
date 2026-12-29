@@ -1,11 +1,11 @@
 //! The failures specific to the mmCIF writer.
+use crate::provenance::EntityKind;
 use std::fmt;
 
 use crate::diagnostics::{
     bond_order_name, unrepresentable_state, AtomField, Capitalized, CellReason, DiagnosticKind,
     GeometryField, LengthMismatch, Signed,
 };
-use crate::io::macromolecular::EntityKind;
 use crate::molecule::BondOrder;
 use crate::topology::{InstanceAtomId, InstanceBondId, MoleculeClass, MoleculeInstanceId};
 #[cfg(doc)]

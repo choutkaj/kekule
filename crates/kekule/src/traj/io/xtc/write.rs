@@ -1,5 +1,5 @@
 use super::*;
-use crate::traj::trajectory::reason::{AtomRange, Datum, Field32, Need, Part, Reason, UnitOf};
+use crate::traj::trajectory::reason::Reason;
 
 /// Strict XTC writer using explicit lossy precision.
 pub struct XtcWriter<W> {
@@ -70,7 +70,10 @@ impl<W: Write> XtcWriter<W> {
                 TrajectoryIoOperation::ReadHeader,
                 &source_label,
                 None,
-                Reason::AtomCountOutOfRange(topology.atom_count(), AtomRange::Xtc),
+                Reason::owned(format!(
+                    "The topology has {} atoms. XTC holds 1 to 2,147,483,647.",
+                    topology.atom_count()
+                )),
             ));
         }
         if options.magic == XtcMagic::Xtc1995 && topology.atom_count() > XTC_1995_MAX_ATOMS {
@@ -79,7 +82,10 @@ impl<W: Write> XtcWriter<W> {
                 TrajectoryIoOperation::ReadHeader,
                 &source_label,
                 None,
-                Reason::AtomCountOutOfRange(topology.atom_count(), AtomRange::Xtc1995),
+                Reason::owned(format!(
+                    "The topology has {} atoms. XTC 1995 holds at most 298,261,617. Use XTC 2023.",
+                    topology.atom_count()
+                )),
             ));
         }
         Ok(Self {
@@ -193,7 +199,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::FrameLacks(Datum::Step, Need::Format(FORMAT)),
+                Reason::new("The frame has no step. XTC frames need one."),
             )
         })?;
         // The field holds the step as an unsigned 32-bit number, written as
@@ -204,7 +210,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::Exceeds32Bit(Part::FrameStep, Field32::StepField),
+                Reason::new("The frame's step exceeds the 32-bit step field."),
             )
         })?;
         let time = time.ok_or_else(|| {
@@ -213,20 +219,11 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::FrameLacks(Datum::Time, Need::Format(FORMAT)),
+                Reason::new("The frame has no time. XTC frames need one."),
             )
         })?;
-        let time = time.value_in(PICOSECOND).map_err(|error| {
-            codec_context(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::WriteFrame,
-                Some(FORMAT),
-                &self.source_label,
-                Reason::IncompatibleUnit(Some(FORMAT), UnitOf::Of(Datum::Time)),
-            )
-            .with_source(error)
-        })?;
-        let time = finite_f32(time, &self.source_label, Datum::Time)?;
+        let time = time.as_ps();
+        let time = finite_f32(time, &self.source_label, "time")?;
         let mut boxvec = [0.0_f32; 9];
         match (frame.cell().copied(), self.options.zero_box) {
             (None, ZeroBoxPolicy::NoCell) => {}
@@ -236,7 +233,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                     TrajectoryIoOperation::WriteFrame,
                     Some(FORMAT),
                     &self.source_label,
-                    Reason::FrameLacks(Datum::Cell, Need::Format(FORMAT)),
+                    Reason::new("The frame has no periodic cell. XTC frames need one."),
                 ))
             }
             (Some(cell), _) => {
@@ -246,26 +243,20 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                         TrajectoryIoOperation::WriteFrame,
                         Some(FORMAT),
                         &self.source_label,
-                        Reason::NotFullyPeriodic(FORMAT),
+                        Reason::new(
+                            "The cell is not periodic along all three axes. XTC stores \
+                            only fully periodic cells.",
+                        ),
                     ));
                 }
-                let vectors = cell.vectors().value_in(NANOMETER).map_err(|error| {
-                    codec_context(
-                        TrajectoryIoErrorKind::InconsistentMetadata,
-                        TrajectoryIoOperation::WriteFrame,
-                        Some(FORMAT),
-                        &self.source_label,
-                        Reason::IncompatibleUnit(Some(FORMAT), UnitOf::Of(Datum::Cell)),
-                    )
-                    .with_source(error)
-                })?;
+                let vectors = cell.vectors();
                 let vectors = standard_orientation(vectors, FORMAT, &self.source_label)?;
                 for (target, value) in boxvec.iter_mut().zip(
                     vectors
                         .into_iter()
                         .flat_map(|vector| [vector.x, vector.y, vector.z]),
                 ) {
-                    *target = finite_f32(value, &self.source_label, Datum::Box)?;
+                    *target = finite_f32(value, &self.source_label, "box")?;
                 }
                 // Scalar finiteness alone cannot ensure the narrowed matrix still spans
                 // three dimensions. Validate the representation the reader will receive.
@@ -281,27 +272,14 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                         TrajectoryIoOperation::WriteFrame,
                         Some(FORMAT),
                         &self.source_label,
-                        Reason::DoesNotFitSingle(Part::Cell),
+                        Reason::new("The cell does not fit single precision."),
                     )
                     .with_source(validation_cause(error))
                 })?;
             }
         }
         let positions = frame.positions().values();
-        let factor = positions
-            .unit()
-            .conversion_factor_to(NANOMETER)
-            .map_err(|error| {
-                codec_context(
-                    TrajectoryIoErrorKind::InconsistentMetadata,
-                    TrajectoryIoOperation::WriteFrame,
-                    Some(FORMAT),
-                    &self.source_label,
-                    Reason::IncompatibleUnit(Some(FORMAT), UnitOf::Of(Datum::Position)),
-                )
-                .with_source(error)
-            })?;
-        let atom_count = positions.value().len();
+        let atom_count = positions.len();
         // Compressed frames store coordinates as integers relative to each
         // axis's minimum, so both the scaled values and their per-axis spans
         // must stay within GROMACS's range.
@@ -312,7 +290,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source_label,
                 Some(self.frame_count),
-                Reason::Allocation(Part::CoordinateBuffer),
+                Reason::new("Cannot allocate the coordinate buffer."),
             )
         };
         self.positions.clear();
@@ -324,7 +302,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                     TrajectoryIoOperation::ReadFrame,
                     &self.source_label,
                     Some(self.frame_count),
-                    Reason::AddressRange(Part::CoordinateCount),
+                    Reason::new("The coordinate count exceeds this platform's address range."),
                 )
             })?)
             .map_err(reserve_error)?;
@@ -333,12 +311,9 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
         }
         let mut minimum = [i64::MAX; 3];
         let mut maximum = [i64::MIN; 3];
-        for point in *positions.value() {
-            for (axis, value) in [point.x * factor, point.y * factor, point.z * factor]
-                .into_iter()
-                .enumerate()
-            {
-                let value = finite_f32(value, &self.source_label, Datum::Position)?;
+        for point in positions {
+            for (axis, value) in [point.x, point.y, point.z].into_iter().enumerate() {
+                let value = finite_f32(value, &self.source_label, "position")?;
                 if compressed {
                     // GROMACS scales in f32 and rounds half away from zero.
                     let scaled = (value * self.options.precision).round();
@@ -348,7 +323,9 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                             TrajectoryIoOperation::WriteFrame,
                             Some(FORMAT),
                             &self.source_label,
-                            Reason::CoordinateOutOfIntegerRange,
+                            Reason::new(
+                                "A coordinate exceeds the integer range of the selected precision.",
+                            ),
                         ));
                     }
                     let scaled = scaled as i32;
@@ -369,7 +346,10 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::WriteFrame,
                 Some(FORMAT),
                 &self.source_label,
-                Reason::SpanOutOfIntegerRange,
+                Reason::new(
+                    "The coordinates span more along one axis than the integer range of \
+                    the selected precision holds.",
+                ),
             ));
         }
         let atom_count = i32::try_from(atom_count).map_err(|_| {
@@ -378,7 +358,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source_label,
                 Some(self.frame_count),
-                Reason::Exceeds32Bit(Part::AtomCount, Field32::AtomCountField),
+                Reason::new("The atom count exceeds the 32-bit atom-count field."),
             )
         })?;
         self.bytes.clear();
@@ -430,7 +410,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 TrajectoryIoOperation::ReadHeader,
                 &self.source_label,
                 None,
-                Reason::AddressRange(Part::FrameCount),
+                Reason::new("The frame count exceeds this platform's address range."),
             )
         })?;
         record(&mut self.report, omitted);
@@ -479,18 +459,20 @@ pub(crate) fn check_append_frames(
         )
     };
     if first.magic != options.magic {
-        return Err(differs(Reason::AppendXtcMagic {
-            file: first.magic.number(),
-            options: options.magic.number(),
-        }));
+        return Err(differs(Reason::owned(format!(
+            "The file's XTC frames use magic {} and the \
+            write options {}. Append with the options the file was written with.",
+            first.magic.number(),
+            options.magic.number()
+        ))));
     }
     match first.precision {
-        Some(precision) if precision != options.precision => {
-            Err(differs(Reason::AppendXtcPrecision {
-                file: precision,
-                options: options.precision,
-            }))
-        }
+        Some(precision) if precision != options.precision => Err(differs(Reason::owned(format!(
+            "The file's XTC frames have precision {precision} \
+                per nm and the write options {} per nm. Append with the options the file was \
+                written with.",
+            options.precision
+        )))),
         _ => Ok(()),
     }
 }

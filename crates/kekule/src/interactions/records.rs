@@ -8,7 +8,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::ObservationError;
 use crate::topology::{SelectionError, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 #[cfg(doc)]
 use super::{find_interactions_within, CationPiCriteria, PiStackingCriteria};
@@ -218,8 +218,8 @@ impl InteractionEnd {
     /// The point to draw the interaction to: the atom's position, a ring's
     /// center, or a charged group's charge center, in the canonical length
     /// unit (nm).
-    pub fn center(&self) -> Quantity<Point3> {
-        Quantity::new(self.center, CANONICAL_LENGTH_UNIT)
+    pub fn center(&self) -> Point3 {
+        self.center
     }
 
     /// A ring's unit normal; `None` for other ends.
@@ -257,33 +257,31 @@ impl Interaction {
         &self.second
     }
 
-    /// The distance between the ends' centers in the canonical length unit
+    /// The distance between the ends' centers in nm
     /// (nm): donor to acceptor, halogen to acceptor, metal to ligand, atom to
     /// atom, or between charge and ring centers.
-    pub fn distance(&self) -> Quantity<f64> {
-        Quantity::new(self.distance, CANONICAL_LENGTH_UNIT)
+    pub const fn distance(&self) -> Length {
+        Length::from_nm(self.distance)
     }
 
     /// The hydrogen–acceptor distance of a hydrogen bond with an explicit
     /// hydrogen.
-    pub fn hydrogen_distance(&self) -> Option<Quantity<f64>> {
-        self.hydrogen_distance
-            .map(|distance| Quantity::new(distance, CANONICAL_LENGTH_UNIT))
+    pub fn hydrogen_distance(&self) -> Option<Length> {
+        self.hydrogen_distance.map(Length::from_nm)
     }
 
     /// The offset of π stacking or cation–π; see [`PiStackingCriteria`] and
     /// [`CationPiCriteria`].
-    pub fn offset(&self) -> Option<Quantity<f64>> {
-        self.offset
-            .map(|offset| Quantity::new(offset, CANONICAL_LENGTH_UNIT))
+    pub fn offset(&self) -> Option<Length> {
+        self.offset.map(Length::from_nm)
     }
 
     /// The angles the interaction's criteria test, one per neighbor where
     /// they concern neighbors, in the canonical angle unit (rad).
-    pub fn angles(&self) -> impl ExactSizeIterator<Item = (InteractionAngle, Quantity<f64>)> + '_ {
+    pub fn angles(&self) -> impl ExactSizeIterator<Item = (InteractionAngle, Angle)> + '_ {
         self.angles
             .iter()
-            .map(|&(angle, value)| (angle, Quantity::new(value, CANONICAL_ANGLE_UNIT)))
+            .map(|&(angle, value)| (angle, Angle::from_radians(value)))
     }
 }
 

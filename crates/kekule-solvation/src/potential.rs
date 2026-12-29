@@ -9,7 +9,7 @@ use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, Ar
 use kekule::perception::{prepare, PreparationError, PreparationPolicy};
 use kekule::structure::StructureView;
 use kekule::topology::{MoleculeDefinition, Topology, TopologyAtomIndex};
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
+use kekule::units::MolarEnergy;
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
     Potential, SingularGeometry, TermKey, Workspace,
@@ -134,11 +134,7 @@ impl AlpbPotential {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let model = Model::new(
-            charges.to_quantity().into_value(),
-            &values,
-            parameters.globals(),
-        );
+        let model = Model::new(charges.charges().to_vec(), &values, parameters.globals());
         Ok(Self {
             topology,
             parameters: parameters.clone(),
@@ -193,8 +189,8 @@ impl AlpbPotential {
                 ComponentEvaluation::new(
                     structure,
                     key.clone(),
-                    Quantity::new(energy, CANONICAL_ENERGY_UNIT),
-                    Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+                    MolarEnergy::from_kj_per_mol(energy),
+                    gradient,
                 )
             })
             .collect()
@@ -206,7 +202,7 @@ impl AlpbPotential {
         scratch: &mut Scratch,
         gradients: &mut Gradients<'_>,
     ) -> Result<[f64; TERMS], EvaluationError> {
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         self.model
             .evaluate(x, scratch, gradients)
             .map_err(|atoms| coincident(&self.topology, atoms))
@@ -224,7 +220,7 @@ pub(crate) fn coincident(topology: &Topology, atoms: [usize; 2]) -> EvaluationEr
 
 fn energy_from(energies: [f64; TERMS]) -> Result<Energy, EvaluationError> {
     Energy::from_components(KEYS.iter().zip(energies).map(|(key, energy)| {
-        EnergyComponent::new(key.clone(), Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+        EnergyComponent::new(key.clone(), MolarEnergy::from_kj_per_mol(energy))
     }))
 }
 

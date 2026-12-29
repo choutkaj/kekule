@@ -10,7 +10,7 @@ use crate::topology::{
     AtomSiteMetadata, ChainId, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueId,
     ResidueLabels, Topology,
 };
-use crate::units::ANGSTROM;
+use crate::units::ANGSTROM_PER_NM;
 
 use super::*;
 use crate::parallel::{map_ranges, map_weighted_ranges, Executor, Progress, Run};
@@ -600,8 +600,7 @@ fn read_backbone<'p>(
                     positions
                         .get(atom)
                         .expect("hierarchy atoms have structure positions")
-                        .value_in(ANGSTROM)
-                        .expect("positions are lengths"),
+                        .scaled(ANGSTROM_PER_NM),
                 )
             })
         })

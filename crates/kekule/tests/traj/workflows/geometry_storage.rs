@@ -34,7 +34,7 @@ use kekule::traj::{
     FrameView, Processed, ProcessingSteps, SeekableTrajectoryReader, TrajectoryFormat,
     TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND};
+use kekule::units::{Length, Time, KILOJOULE_PER_MOLE};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{
@@ -105,17 +105,10 @@ fn chain(topology: &Arc<Topology>, count: u64) -> StructureSet {
                 )
             })
             .collect::<Vec<_>>();
-        let cell = PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(3.0, 3.5, 4.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap();
-        let mut frame = Frame::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap())
-            .with_cell(cell);
+        let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.5, 4.0), [true; 3]).unwrap();
+        let mut frame = Frame::new(Positions::from_nm(points).unwrap()).with_cell(cell);
         frame.set_step(Some(10 * step));
-        frame
-            .set_time(Some(Quantity::new(0.5 * shift, PICOSECOND)))
-            .unwrap();
+        frame.set_time(Some(Time::from_ps(0.5 * shift))).unwrap();
         frame
     });
     time_ordered(Arc::clone(topology), frames)
@@ -154,9 +147,8 @@ fn assert_frame(set: &impl StructureSetRead, index: usize, geometry: &Geometry, 
         panic!("a file's geometries are in time order");
     };
     assert_eq!(
-        axis.time(index)
-            .map(|time| time.value_in(PICOSECOND).unwrap()),
-        frame.time().map(|time| time.value_in(PICOSECOND).unwrap()),
+        axis.time(index).map(|time| time.as_ps()),
+        frame.time().map(|time| time.as_ps()),
         "geometry {index}"
     );
     assert_eq!(axis.step(index), frame.step(), "geometry {index}");
@@ -213,7 +205,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
     let [first, second, ..] = topology.atom_ids() else {
         panic!("the fixture has atoms");
     };
-    let cutoff = Quantity::new(0.5, NANOMETER);
+    let cutoff = Length::from_nm(0.5);
     let contacts = |set: &StructureSet| {
         debug(
             &set.contact_occupancy([(*first, *second)], cutoff, None)
@@ -234,7 +226,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
     let rmsd =
         |set: &StructureSet| rmsd(Geometries::new(set, 0), &all, Default::default()).unwrap();
     assert_eq!(rmsd(&set), rmsd(&loaded));
-    assert_eq!(rmsd(&set).value().len(), set.len());
+    assert_eq!(rmsd(&set).len(), set.len());
     let aligned = |set: &StructureSet| {
         aligned_rmsd(Geometries::new(set, 0), &all, &all, Default::default()).unwrap()
     };
@@ -245,7 +237,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
         debug(&fitted_rmsd(AllPairs::new(&loaded), &all, Default::default()).unwrap())
     );
     let radius = |set: &StructureSet| {
-        let radius = Quantity::new(0.01, NANOMETER);
+        let radius = Length::from_nm(0.01);
         debug(
             &set.cluster_by_radius(radius, &all, None, Default::default())
                 .unwrap(),
@@ -918,11 +910,7 @@ fn a_set_in_memory_lends_what_a_file_reads() {
 /// `set` with every atom moved by `dx` nanometres along x.
 fn shifted(set: &StructureSet, dx: f64) -> StructureSet {
     let mut shifted = set.clone();
-    let transform = RigidTransform::new(
-        Matrix3::identity(),
-        Quantity::new(Vector3::new(dx, 0.0, 0.0), NANOMETER),
-    )
-    .unwrap();
+    let transform = RigidTransform::new(Matrix3::identity(), Vector3::new(dx, 0.0, 0.0)).unwrap();
     for index in 0..shifted.len() {
         shifted
             .get_mut(index)
@@ -1101,7 +1089,7 @@ fn a_dcd_with_fixed_atoms_reads_whole_frames_through_a_set() {
     for index in [1, 0, 1] {
         assert_frame(&set, index, &set.read(index).unwrap(), &frames[index]);
     }
-    let points = set.read(1).unwrap().positions().values().value().to_vec();
+    let points = set.read(1).unwrap().positions().values().to_vec();
     let expected = [
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(1.0, 1.1, 1.2),
@@ -1269,16 +1257,11 @@ fn uneven(topology: &Arc<Topology>) -> StructureSet {
                 }
             })
             .collect::<Vec<_>>();
-        let cell = PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(3.0, 3.5, 4.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap();
-        let mut frame = Frame::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap())
-            .with_cell(cell);
+        let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.5, 4.0), [true; 3]).unwrap();
+        let mut frame = Frame::new(Positions::from_nm(points).unwrap()).with_cell(cell);
         frame.set_step(Some(10 * u64::from(step)));
         frame
-            .set_time(Some(Quantity::new(f64::from(step), PICOSECOND)))
+            .set_time(Some(Time::from_ps(f64::from(step))))
             .unwrap();
         frame
     });

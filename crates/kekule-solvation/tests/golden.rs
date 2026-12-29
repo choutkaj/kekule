@@ -35,9 +35,9 @@ fn assert_reproduced(molecules: &[Golden], parameters: &AlpbParameters) {
         assert_eq!(components.len(), golden.energies.len());
         for (component, &energy) in components.iter().zip(&golden.energies) {
             let what = format!("{id} {}", component.key());
-            assert_close(component.energy().into_value(), energy, TOLERANCE, &what);
+            assert_close(component.energy().as_kj_per_mol(), energy, TOLERANCE, &what);
         }
-        let gradient = evaluation.gradient().into_value();
+        let gradient = evaluation.gradient();
         assert_eq!(gradient.len(), golden.gradient.len());
         let differences = gradient.iter().zip(&golden.gradient);
         let difference: Vec<Vector3> = differences.map(|(&a, &b)| a - b).collect();

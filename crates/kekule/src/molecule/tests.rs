@@ -11,7 +11,6 @@ use crate::test_fixtures::{
     assert_draft_stale, carbon, coordinate_axis_graph, element_atom, mark_all_fresh, oxygen,
     perceive, read_smiles, ring_molecule,
 };
-use crate::units::{Quantity, ANGSTROM};
 use crate::{stereo as stereo_api, stereo::StereoViolation};
 use std::num::NonZeroU32;
 
@@ -68,28 +67,6 @@ fn element_symbol_and_display_are_canonical() {
 
     assert_eq!(iron.symbol(), "Fe");
     assert_eq!(iron.to_string(), "Fe");
-}
-
-#[test]
-fn element_exposes_foundational_covalent_radii() {
-    let hydrogen = Element::from_symbol("H").expect("hydrogen");
-    let carbon = Element::from_symbol("C").expect("carbon");
-    let curium = Element::from_symbol("Cm").expect("curium");
-    let oganesson = Element::from_symbol("Og").expect("oganesson");
-
-    assert_eq!(
-        hydrogen.covalent_radius(),
-        Some(Quantity::new(0.31, ANGSTROM))
-    );
-    assert_eq!(
-        carbon.covalent_radius(),
-        Some(Quantity::new(0.76, ANGSTROM))
-    );
-    assert_eq!(
-        curium.covalent_radius(),
-        Some(Quantity::new(1.69, ANGSTROM))
-    );
-    assert_eq!(oganesson.covalent_radius(), None);
 }
 
 #[test]

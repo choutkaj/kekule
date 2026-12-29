@@ -4,7 +4,7 @@ use kekule::diagnostics::{
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{ANGSTROM, BOHR, KELVIN};
+use kekule::units::{Length, BOHR, KELVIN};
 use kekule::xyz::{self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions};
 
 use crate::support::{issue_containing, issue_messages};
@@ -74,13 +74,10 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
     }
     let bond = report.inferred_bonds()[0];
     assert_eq!(bond.atoms(), [index(0), index(1)]);
-    assert!((bond.distance().value_in(ANGSTROM).unwrap() - 1.39).abs() < 1e-3);
-    assert!((bond.cutoff().value_in(ANGSTROM).unwrap() - (0.76 + 0.76 + 0.45)).abs() < 1e-12);
-    assert_eq!(report.bond_tolerance().value_in(ANGSTROM).unwrap(), 0.3);
-    assert_eq!(
-        report.long_bond_tolerance().value_in(ANGSTROM).unwrap(),
-        0.45
-    );
+    assert!((bond.distance().as_angstrom() - 1.39).abs() < 1e-3);
+    assert!((bond.cutoff().as_angstrom() - (0.76 + 0.76 + 0.45)).abs() < 1e-12);
+    assert_eq!(report.bond_tolerance(), Length::from_angstrom(0.3));
+    assert_eq!(report.long_bond_tolerance(), Length::from_angstrom(0.45));
 }
 
 #[test]
@@ -97,7 +94,13 @@ fn interleaved_molecules_keep_atom_line_order() {
     assert_eq!(instance_of(1), instance_of(3));
     assert_ne!(instance_of(0), instance_of(1));
     let positions = interpretation.structure().positions();
-    let x = |row: usize| positions.get(row).unwrap().value_in(ANGSTROM).unwrap().x;
+    let x = |row: usize| {
+        positions
+            .get(row)
+            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
+            .x
+    };
     assert!((x(1) - 3.0).abs() < 1e-12 && (x(3) - 3.96).abs() < 1e-12);
     assert_eq!(topology.residues().count(), 2);
     assert!(topology.residues().all(|residue| residue.name() == "UNL"));
@@ -128,11 +131,8 @@ fn elements_without_a_covalent_radius_use_the_reported_fallback() {
     let interpretation = interpret("2\n\nEs 0 0 0\nEs 9 0 0\n", Default::default());
     let report = interpretation.report();
     assert_eq!(
-        report
-            .fallback_covalent_radius()
-            .value_in(ANGSTROM)
-            .unwrap(),
-        0.77
+        report.fallback_covalent_radius(),
+        Length::from_angstrom(0.77)
     );
     assert_eq!(
         issue_messages(report.issues()),
@@ -257,7 +257,7 @@ fn frames_of_the_same_connectivity_form_a_structure_set() {
     assert_eq!(interpretation.reports().len(), 2);
     assert_eq!(interpretation.reports()[1].comment(), "stretched");
     let x = set.get(1).unwrap().positions().get(1).unwrap();
-    assert!((x.value_in(ANGSTROM).unwrap().x - 1.0).abs() < 1e-12);
+    assert!((x.scaled(Length::from_nm(1.0).as_angstrom()).x - 1.0).abs() < 1e-12);
     // An XYZ file states no order; each frame's coordinates are its
     // geometry's.
     assert_eq!(set.order(), None);
@@ -339,9 +339,9 @@ fn length_units_scale_bond_inference() {
     );
     assert_eq!(interpretation.report().inferred_bonds().len(), 1);
     let distance = interpretation.report().inferred_bonds()[0].distance();
-    assert!((distance.value_in(BOHR).unwrap() - 1.4).abs() < 1e-9);
+    assert!((distance.as_bohr() - 1.4).abs() < 1e-9);
     let position = interpretation.structure().positions().get(1).unwrap();
-    assert!((position.value_in(BOHR).unwrap().x - 1.4).abs() < 1e-9);
+    assert!((position.scaled(Length::from_nm(1.0).as_bohr()).x - 1.4).abs() < 1e-9);
     // Read as angstrom, the same numbers are too far apart to bond.
     assert!(interpret(bohr, Default::default())
         .report()
@@ -654,7 +654,6 @@ fn built_documents_fail_as_parsing_would_reject_them() {
 fn a_structure_writes_as_one_frame_under_the_set_rules() {
     use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
     use kekule::math::{PeriodicCell, Vector3};
-    use kekule::units::{Quantity, NANOMETER};
 
     let options = || {
         xyz::XyzWriteOptions::default()
@@ -682,11 +681,7 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
     );
 
     // A cell fails unless the cell policy omits it.
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     structure.geometry_mut().set_cell(Some(cell));
     let mut written = Vec::new();
     let error = xyz::write_to(&mut written, &structure, options()).unwrap_err();
@@ -719,7 +714,10 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
 fn assert_points(positions: &kekule::structure::Positions, expected: [[f64; 3]; 3]) {
     assert_eq!(positions.len(), expected.len());
     for (index, expected) in expected.into_iter().enumerate() {
-        let point = positions.get(index).unwrap().value_in(ANGSTROM).unwrap();
+        let point = positions
+            .get(index)
+            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom());
         for (actual, expected) in [point.x, point.y, point.z].into_iter().zip(expected) {
             assert!((actual - expected).abs() <= 1e-12, "{actual} != {expected}");
         }

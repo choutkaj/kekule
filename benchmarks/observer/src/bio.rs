@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use kekule::alignment::{aligned_rmsd, Geometries};
 use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
-use kekule::macromolecular::{self, ModelSelection, StructureInterpretOptions};
+use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
 use kekule::topology::{AtomSelection, InstanceAtomId, ResidueClass, ResidueId};
-use kekule::units::{ANGSTROM, DEGREE, KILOCALORIE_PER_MOLE, SQUARE_ANGSTROM};
+use kekule::units::Length;
 use serde_json::{json, Value};
 
 use crate::{Facts, Failure};
@@ -94,18 +94,14 @@ fn syntax(document: &MmcifDocument) -> Result<Facts, Failure> {
     Ok(facts)
 }
 
-fn first_model(
-    document: &MmcifDocument,
-) -> Result<macromolecular::StructureInterpretation, Failure> {
+fn first_model(document: &MmcifDocument) -> Result<formats::StructureInterpretation, Failure> {
     document
         .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
         .map_err(|e| Failure::new("interpret", e))
 }
 
 /// Site identity for every atom an interpretation kept.
-fn site_ids(
-    interpretation: &macromolecular::StructureInterpretation,
-) -> BTreeMap<InstanceAtomId, String> {
+fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<InstanceAtomId, String> {
     interpretation
         .provenance()
         .instances()
@@ -126,15 +122,8 @@ fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
             let view = structure
                 .atom(atom.atom())
                 .ok_or_else(|| Failure::new("interpret", "reported atom missing from structure"))?;
-            let point = view
-                .position()
-                .value_in(ANGSTROM)
-                .map_err(|e| Failure::new("units", e))?;
-            let b_factor = view
-                .b_factor()
-                .map(|b| b.value_in(SQUARE_ANGSTROM))
-                .transpose()
-                .map_err(|e| Failure::new("units", e))?;
+            let point = view.position().scaled(Length::from_nm(1.0).as_angstrom());
+            let b_factor = view.b_factor().map(|b| b.as_angstrom2());
             facts.push(json!([
                 "site",
                 atom.atom_site_id().unwrap_or("?"),
@@ -256,7 +245,7 @@ fn partner(
                         .label_sequence_id()
                         .map_or("?".to_owned(), |s| s.to_string())
                 )),
-                json!(bond.energy().value_in(KILOCALORIE_PER_MOLE).ok()),
+                json!(bond.energy().as_kcal_per_mol()),
             )
         }
         None => (Value::Null, Value::Null),
@@ -292,14 +281,10 @@ fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
                 } else {
                     code.to_string()
                 },
-                residue.phi().and_then(|angle| angle.value_in(DEGREE).ok()),
-                residue.psi().and_then(|angle| angle.value_in(DEGREE).ok()),
-                residue
-                    .kappa()
-                    .and_then(|angle| angle.value_in(DEGREE).ok()),
-                residue
-                    .alpha()
-                    .and_then(|angle| angle.value_in(DEGREE).ok()),
+                residue.phi().map(|angle| angle.as_degrees()),
+                residue.psi().map(|angle| angle.as_degrees()),
+                residue.kappa().map(|angle| angle.as_degrees()),
+                residue.alpha().map(|angle| angle.as_degrees()),
                 residue.tco(),
                 acceptor_1.0,
                 acceptor_1.1,
@@ -345,8 +330,9 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
         Default::default(),
     )
     .map_err(|e| Failure::new("superposition", e))?
-    .value_in(ANGSTROM)
-    .map_err(|e| Failure::new("units", e))?;
+    .into_iter()
+    .map(|value| Length::from_nm(value).as_angstrom())
+    .collect::<Vec<_>>();
     let mut facts = vec![json!(["alpha", "count", count])];
     for (provenance, value) in interpretation.provenance().iter().zip(rmsd) {
         // compare.py matches facts by their full keys and keys the RMSD

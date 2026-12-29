@@ -1,7 +1,7 @@
-use crate::macromolecular::{EntityKind, InstanceProvenance, StructureProvenance};
 use crate::math::Point3;
 use crate::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
 use crate::molecule::{Atom, BondOrder, Element};
+use crate::provenance::{EntityKind, InstanceProvenance, StructureProvenance};
 
 use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::test_fixtures::{mmcif_issue, test_positions};

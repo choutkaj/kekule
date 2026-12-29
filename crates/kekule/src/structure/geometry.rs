@@ -11,12 +11,10 @@ use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
 use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
 use crate::structure::{GeometryProperties, GeometryPropertiesMut, StructureError};
 use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
-use crate::units::Quantity;
+use crate::units::Area;
 
 use super::geometry_validation::check_property_rows;
-use super::scalars::{
-    b_factor_quantities, b_factor_quantity, canonical_b_factor, canonical_b_factors,
-};
+use super::scalars::{b_factor_quantities, b_factor_quantity, canonical_b_factor};
 use super::{
     DenseArrayError, Forces, Positions, Structure, StructureKind, StructureView, Velocities,
 };
@@ -212,13 +210,13 @@ impl Geometry {
 
     /// Isotropic B-factor of one atom; `None` when it was never recorded or
     /// `atom` is out of range.
-    pub fn b_factor(&self, atom: TopologyAtomIndex) -> Option<Quantity<f64>> {
+    pub fn b_factor(&self, atom: TopologyAtomIndex) -> Option<Area> {
         b_factor_quantity(self.data.b_factors.get(atom))
     }
 
     /// Every B-factor in dense atom order and square nanometres, or `None`
     /// when none was recorded.
-    pub fn b_factors(&self) -> Option<Quantity<&[Option<f64>]>> {
+    pub fn b_factors(&self) -> Option<&[Option<f64>]> {
         b_factor_quantities(&self.data.b_factors)
     }
 
@@ -275,16 +273,11 @@ impl Geometry {
         Arc::make_mut(&mut self.data).forces.take()
     }
 
-    /// Replaces every position without changing the atom count. Units,
-    /// dimensions, and finite values are checked before mutation.
-    pub fn set_positions<T: AsRef<[Point3]>>(
-        &mut self,
-        positions: Quantity<T>,
-    ) -> Result<(), StructureError> {
-        // Borrow the caller's slice once, so that the slice validated is the
-        // slice copied, and no shared array is copied for a failing edit.
-        let positions = Quantity::new(positions.value().as_ref(), positions.unit());
-        self.data.positions.validate_all(&positions)?;
+    /// Replaces every position, in nm, without changing the atom count. The
+    /// count and finite values are checked before mutation.
+    pub fn set_positions(&mut self, positions: &[Point3]) -> Result<(), StructureError> {
+        // Validate first, so that no shared array is copied for a failing edit.
+        self.data.positions.validate_all(positions)?;
         self.edit(|data| Ok(data.positions.set_all(positions)?))
     }
 
@@ -292,7 +285,7 @@ impl Geometry {
     pub fn set_position_at(
         &mut self,
         atom: TopologyAtomIndex,
-        position: Quantity<Point3>,
+        position: Point3,
     ) -> Result<(), StructureError> {
         self.edit(|data| Ok(data.positions.set(atom.index(), position)?))
     }
@@ -347,26 +340,25 @@ impl Geometry {
         })
     }
 
-    /// Sets or clears one isotropic B-factor, converting it to square
-    /// nanometres.
+    /// Sets or clears one isotropic B-factor.
     pub fn set_b_factor(
         &mut self,
         atom: TopologyAtomIndex,
-        value: Option<Quantity<f64>>,
+        value: Option<Area>,
     ) -> Result<(), StructureError> {
-        let value = canonical_b_factor(value)?;
+        let value = canonical_b_factor(value);
         self.edit(|data| {
             let len = data.positions.len();
             data.b_factors.set(atom, len, value)
         })
     }
 
-    /// Replaces every B-factor in dense atom order, or clears them all.
+    /// Replaces every B-factor in dense atom order, in nm², or clears them
+    /// all.
     pub fn set_b_factors(
         &mut self,
-        values: Option<Quantity<Vec<Option<f64>>>>,
+        values: Option<Vec<Option<f64>>>,
     ) -> Result<(), StructureError> {
-        let values = canonical_b_factors(values)?;
         self.edit(|data| {
             let len = data.positions.len();
             data.b_factors.replace(len, values)
@@ -512,10 +504,7 @@ impl GeometryMut<'_> {
     }
 
     /// Replaces every position; see [`Geometry::set_positions`].
-    pub fn set_positions<T: AsRef<[Point3]>>(
-        &mut self,
-        positions: Quantity<T>,
-    ) -> Result<(), StructureError> {
+    pub fn set_positions(&mut self, positions: &[Point3]) -> Result<(), StructureError> {
         self.geometry.set_positions(positions)
     }
 
@@ -523,7 +512,7 @@ impl GeometryMut<'_> {
     pub fn set_position_at(
         &mut self,
         atom: TopologyAtomIndex,
-        position: Quantity<Point3>,
+        position: Point3,
     ) -> Result<(), StructureError> {
         self.geometry.set_position_at(atom, position)
     }
@@ -565,7 +554,7 @@ impl GeometryMut<'_> {
     pub fn set_b_factor(
         &mut self,
         atom: TopologyAtomIndex,
-        value: Option<Quantity<f64>>,
+        value: Option<Area>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)
     }
@@ -573,7 +562,7 @@ impl GeometryMut<'_> {
     /// Replaces or clears every B-factor; see [`Geometry::set_b_factors`].
     pub fn set_b_factors(
         &mut self,
-        values: Option<Quantity<Vec<Option<f64>>>>,
+        values: Option<Vec<Option<f64>>>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factors(values)
     }

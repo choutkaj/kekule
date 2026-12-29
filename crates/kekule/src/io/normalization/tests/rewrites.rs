@@ -381,13 +381,12 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
-    let positions = crate::structure::Positions::new(crate::units::Quantity::new(
+    let positions = crate::structure::Positions::from_angstrom(
         molecule
             .atom_ids()
             .map(|atom_id| Point3::new(atom_id.index() as f64, 0.0, 0.0))
             .collect::<Vec<_>>(),
-        crate::units::ANGSTROM,
-    ))
+    )
     .expect("valid positions");
     assert!(molecule.stereo_elements().next().is_some());
     assert_eq!(positions.len(), molecule.atom_count());

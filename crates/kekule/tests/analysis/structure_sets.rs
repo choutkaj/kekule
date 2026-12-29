@@ -25,7 +25,7 @@ use kekule::structure::{
     StructureView, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
-use kekule::units::{Quantity, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND};
+use kekule::units::{Length, DEGREE};
 
 const ATOMS: usize = 6;
 
@@ -66,11 +66,7 @@ fn motion(angle: f64) -> RigidTransform {
         Vector3::new(minus, diagonal, plus),
         Vector3::new(plus, minus, diagonal),
     );
-    RigidTransform::new(
-        rotation,
-        Quantity::new(Vector3::new(angle, -2.0 * angle, 0.5), NANOMETER),
-    )
-    .unwrap()
+    RigidTransform::new(rotation, Vector3::new(angle, -2.0 * angle, 0.5)).unwrap()
 }
 
 /// Structure `index`: one of two zig-zag shapes by parity, jittered by a
@@ -94,7 +90,7 @@ fn points(index: usize) -> Vec<Point3> {
 }
 
 fn positions(points: Vec<Point3>) -> Positions {
-    Positions::new(Quantity::new(points, NANOMETER)).unwrap()
+    Positions::from_nm(points).unwrap()
 }
 
 /// The velocity of `atom` in frame `index` of [`trajectory`].
@@ -167,15 +163,13 @@ fn trajectory() -> StructureSet {
             .map(|atom| velocity(index, atom))
             .collect::<Vec<_>>();
         geometry
-            .set_velocities(Some(
-                Velocities::new(Quantity::new(velocities, CANONICAL_VELOCITY_UNIT)).unwrap(),
-            ))
+            .set_velocities(Some(Velocities::new(velocities).unwrap()))
             .unwrap();
         geometry
     });
     let mut set = StructureSet::from_geometries(topology(), geometries).unwrap();
     let times = (0..8).map(|index| 2.0 * index as f64).collect::<Vec<_>>();
-    let axis = TimeAxis::new(Some(Quantity::new(times, PICOSECOND)), None).unwrap();
+    let axis = TimeAxis::new(Some(times), None).unwrap();
     set.set_order(Some(Order::Time(axis))).unwrap();
     set
 }
@@ -196,16 +190,14 @@ fn series() -> StructureSet {
 fn nanometers(set: &StructureSet, index: usize) -> Vec<Point3> {
     let geometry = set.get(index).unwrap();
     let positions = geometry.positions().values();
-    assert_eq!(positions.unit(), NANOMETER);
-    positions.value().to_vec()
+    positions.to_vec()
 }
 
 /// The velocities of geometry `index` of `set`, in the canonical unit.
 fn velocities(set: &StructureSet, index: usize) -> Vec<Vector3> {
     let geometry = set.get(index).unwrap();
     let velocities = geometry.velocities().unwrap().values();
-    assert_eq!(velocities.unit(), CANONICAL_VELOCITY_UNIT);
-    velocities.value().to_vec()
+    velocities.to_vec()
 }
 
 fn assert_close(actual: f64, expected: f64, tolerance: f64) {
@@ -251,8 +243,7 @@ fn fixtures_hold_their_geometries_order_and_weights() {
         panic!("{:?}", trajectory.order());
     };
     let times = axis.times().unwrap();
-    assert_eq!(times.unit(), PICOSECOND);
-    assert_eq!(*times.value(), [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
+    assert_eq!(times, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
     for index in 0..8 {
         let expected = (0..ATOMS)
             .map(|atom| velocity(index, atom))
@@ -297,8 +288,7 @@ fn bits(values: &[f64]) -> Vec<u64> {
 /// The values of an RMSF result, apart from the selection it was asked for.
 fn rmsf_values(result: &RmsfResult) -> impl Debug + PartialEq {
     (
-        bits(result.values().value()),
-        result.values().unit(),
+        bits(result.values()),
         result.observation_count(),
         result.total_weight().to_bits(),
     )
@@ -365,7 +355,7 @@ impl Statistics {
     /// probabilities, without every geometry with weight one.
     fn of(set: &StructureSet, weights: Option<&[Option<f64>]>) -> Self {
         let topology = set.shared_topology();
-        let cutoff = Quantity::new(CUTOFF, NANOMETER);
+        let cutoff = Length::from_nm(CUTOFF);
         let (groups, pairs) = contact_groups(&topology);
         Self {
             rmsf: [
@@ -406,9 +396,8 @@ impl Statistics {
         {
             assert_eq!(result.observation_count(), observed.len());
             assert_close(result.total_weight(), total, 1.0e-12 * total);
-            assert_eq!(result.values().unit(), NANOMETER);
-            assert_eq!(result.values().value().len(), atoms.len());
-            for (value, atom_index) in result.values().value().iter().zip(atoms) {
+            assert_eq!(result.values().len(), atoms.len());
+            for (value, atom_index) in result.values().iter().zip(atoms) {
                 // The weighted mean position, then the weighted mean squared
                 // deviation from it.
                 let mean =
@@ -433,7 +422,7 @@ impl Statistics {
 
         assert_eq!(self.contacts.observation_count(), observed.len());
         assert_close(self.contacts.total_weight(), total, 1.0e-12 * total);
-        assert_eq!(self.contacts.cutoff(), Quantity::new(CUTOFF, NANOMETER));
+        assert_eq!(self.contacts.cutoff(), Length::from_nm(CUTOFF));
         assert_eq!(self.contacts.pairs(), contact_pairs(set.topology()));
         for (weight, (first, second)) in self.contacts.contact_weights().iter().zip(CONTACT_PAIRS) {
             let expected = observed
@@ -522,7 +511,7 @@ fn direct_rmsd(moving: &[Point3], reference: &[Point3], atoms: &[usize]) -> f64 
 fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &Structure) {
     let topology = fixture.shared_topology();
     let case = AlignmentCase::new(&topology);
-    let reference_points = reference.positions().values().value().to_vec();
+    let reference_points = reference.positions().values().to_vec();
     let mut set = fixture.clone();
     let (rmsd, aligned, report) = match index {
         Some(index) => (
@@ -549,10 +538,8 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         ),
     };
     let view = reference.as_structure_view();
-    assert_eq!(rmsd.unit(), NANOMETER);
-    assert_eq!(aligned.unit(), NANOMETER);
-    assert_eq!(rmsd.value().len(), fixture.len());
-    assert_eq!(aligned.value().len(), fixture.len());
+    assert_eq!(rmsd.len(), fixture.len());
+    assert_eq!(aligned.len(), fixture.len());
     assert_eq!(report.len(), fixture.len());
     assert_eq!(report.reference_index(), index);
     for geometry in 0..fixture.len() {
@@ -561,16 +548,16 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         let moving: StructureView<'_> = moving.as_structure_view();
         // The RMSD is measured as stored, without fitting.
         let direct = direct_rmsd(&before, &reference_points, &[0, 1, 2, 3]);
-        assert_close(rmsd.value()[geometry], direct, 1.0e-12);
+        assert_close(rmsd[geometry], direct, 1.0e-12);
         assert_eq!(
-            rmsd.value()[geometry],
+            rmsd[geometry],
             alignment::rmsd(Pair::new(&moving, &view), &case.fit, case.options())
                 .unwrap()
-                .into_value()
+                .as_nm()
         );
         // The aligned RMSD is the free kernel's, geometry by geometry.
         assert_eq!(
-            aligned.value()[geometry],
+            aligned[geometry],
             alignment::aligned_rmsd(
                 Pair::new(&moving, &view),
                 &case.fit,
@@ -578,7 +565,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
                 case.aligned()
             )
             .unwrap()
-            .into_value()
+            .as_nm()
         );
         // Superposing applies each geometry's own fit.
         let applied = report.alignment(geometry).unwrap();
@@ -594,7 +581,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         // A fit cannot be farther than the stored coordinates, and once
         // applied its RMSD is measured as stored; so is the aligned RMSD
         // over the measured atoms.
-        let fitted = applied.rmsd().into_value();
+        let fitted = applied.rmsd().as_nm();
         assert!(fitted <= direct + 1.0e-12, "{fitted} > {direct}");
         assert_close(
             direct_rmsd(&after, &reference_points, &[0, 1, 2, 3]),
@@ -603,7 +590,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         );
         assert_close(
             direct_rmsd(&after, &reference_points, &[2, 3, 4, 5]),
-            aligned.value()[geometry],
+            aligned[geometry],
             1.0e-12,
         );
         // Velocities rotate with the frames.
@@ -618,10 +605,10 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         }
     }
     if let Some(index) = index {
-        assert_eq!(rmsd.value()[index], 0.0);
-        assert_close(aligned.value()[index], 0.0, 1.0e-12);
+        assert_eq!(rmsd[index], 0.0);
+        assert_close(aligned[index], 0.0, 1.0e-12);
         assert_close(
-            report.alignment(index).unwrap().rmsd().into_value(),
+            report.alignment(index).unwrap().rmsd().as_nm(),
             0.0,
             1.0e-12,
         );
@@ -679,14 +666,14 @@ fn structure_set_alignment_covers_every_geometry_and_keeps_the_order() {
     assert_eq!(report.len(), 8);
     assert_eq!(set.order().cloned(), order);
     let rmsd = rmsd(Geometries::new(&set, 0), &atoms, Default::default()).unwrap();
-    assert_eq!(rmsd.value().len(), 8);
+    assert_eq!(rmsd.len(), 8);
 
     // A geometry no fit succeeds to fails the fit and changes nothing.
     let mut broken = set.clone();
     broken
         .get_mut(6)
         .unwrap()
-        .set_positions(Quantity::new(collinear(), NANOMETER))
+        .set_positions(&collinear())
         .unwrap();
     let before = geometries(&broken);
     assert_eq!(
@@ -794,7 +781,7 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
     moved
         .get_mut(0)
         .unwrap()
-        .set_positions(Quantity::new(collinear(), NANOMETER))
+        .set_positions(&collinear())
         .unwrap();
     moved
         .get_mut(4)
@@ -808,7 +795,7 @@ fn statistics_over_part_of_a_time_ordered_set_observe_its_samples_alone() {
     let topology = set.shared_topology();
     let rmsf = set.rmsf(&all(Arc::clone(&topology)), Some(&equal)).unwrap();
     assert!((rmsf.total_weight() - 1.0).abs() < 1.0e-15);
-    let cutoff = Quantity::new(CUTOFF, NANOMETER);
+    let cutoff = Length::from_nm(CUTOFF);
     let contacts = set
         .contact_occupancy(contact_pairs(&topology), cutoff, Some(&equal))
         .unwrap();
@@ -909,7 +896,7 @@ impl Clustered<'_> {
     fn by_radius(&self, radius: f64, atoms: &AtomSelection) -> Result<Grouped, ClusteringError> {
         self.set
             .cluster_by_radius(
-                Quantity::new(radius, NANOMETER),
+                Length::from_nm(radius),
                 atoms,
                 self.weights,
                 Default::default(),
@@ -955,7 +942,7 @@ fn fitted(set: &StructureSet, moving: usize, reference: usize, atoms: &AtomSelec
     )
     .unwrap()
     .rmsd()
-    .into_value()
+    .as_nm()
 }
 
 /// Leader clustering as documented, one fit at a time: members in
@@ -1014,7 +1001,7 @@ fn weighted_cost(
 ) -> f64 {
     cluster
         .iter()
-        .map(|other| weights[*other] * matrix.get(candidate, *other).unwrap().into_value())
+        .map(|other| weights[*other] * matrix.get(candidate, *other).unwrap().as_nm())
         .sum()
 }
 
@@ -1068,7 +1055,7 @@ fn clusterings(
     let matrix = subject.matrix(&atoms);
     assert_eq!(matrix.member_count(), count);
     for first in 0..count {
-        assert_eq!(matrix.get(first, first).unwrap().into_value(), 0.0);
+        assert_eq!(matrix.get(first, first).unwrap().as_nm(), 0.0);
         for second in first + 1..count {
             let fit = alignment::fit(
                 subject.set.get(members[first]).unwrap().as_structure_view(),
@@ -1109,7 +1096,7 @@ fn clusterings(
         let dendrogram = matrix.dendrogram(linkage);
         let cuts = (1..=count)
             .map(Cut::Count)
-            .chain([Cut::Height(Quantity::new(0.06, NANOMETER))]);
+            .chain([Cut::Height(Length::from_nm(0.06))]);
         for cut in cuts {
             let partition = subject.hierarchical(&matrix, linkage, cut);
             // The dendrogram's cut, each cluster represented by its weighted
@@ -1139,12 +1126,8 @@ fn clusterings(
             // Each member joins its nearest medoid, and each medoid is the
             // weighted medoid of its cluster.
             for (member, state) in partition.assignments().iter().enumerate() {
-                let distance = |state: usize| {
-                    matrix
-                        .get(member, representatives[state])
-                        .unwrap()
-                        .into_value()
-                };
+                let distance =
+                    |state: usize| matrix.get(member, representatives[state]).unwrap().as_nm();
                 assert!((0..clusters).all(|other| distance(*state) <= distance(other)));
             }
             for (cluster, representative) in clusters_of(&partition).iter().zip(representatives) {
@@ -1215,7 +1198,7 @@ fn structure_set_clusterings_follow_their_definitions() {
         mismatch.unwrap_err().to_string(),
         "The distance matrix covers 8 members, but there are 3 to cluster."
     );
-    let radius = Quantity::new(0.1, NANOMETER);
+    let radius = Length::from_nm(0.1);
     let refusal = smaller
         .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
         .unwrap_err();
@@ -1274,8 +1257,8 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
         Default::default(),
     )
     .unwrap();
-    let distance = matrix.get(0, 1).unwrap().into_value();
-    assert!((distance - fit.rmsd().into_value()).abs() < 1.0e-12);
+    let distance = matrix.get(0, 1).unwrap().as_nm();
+    assert!((distance - fit.rmsd().as_nm()).abs() < 1.0e-12);
 
     // Even and odd geometries have different shapes: two medoids group the
     // samples by shape; the other geometries are in no cluster.
@@ -1311,7 +1294,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
             broken
                 .get_mut(*geometry)
                 .unwrap()
-                .set_positions(Quantity::new(collinear(), NANOMETER))
+                .set_positions(&collinear())
                 .unwrap();
         }
         broken
@@ -1354,7 +1337,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     // to fit onto it.
     assert_eq!(
         broken.cluster_by_radius(
-            Quantity::new(0.05, NANOMETER),
+            Length::from_nm(0.05),
             &atoms,
             Some(&weights),
             Default::default()
@@ -1400,7 +1383,7 @@ fn weighted_clustering_runs_on_threads_report_progress_and_cancel() {
     );
     // Five samples make ten pairs.
     assert_eq!(fitted.load(Ordering::Relaxed), 10);
-    let radius = Quantity::new(0.08, NANOMETER);
+    let radius = Length::from_nm(0.08);
     assert_eq!(
         set.cluster_by_radius_with(radius, &atoms, weights, Default::default(), run)
             .unwrap(),

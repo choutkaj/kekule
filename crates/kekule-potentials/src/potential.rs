@@ -5,8 +5,8 @@
 //! implement it. A prepared potential binds one topology layout and evaluates
 //! any [`StructureView`] sharing it, including perceived snapshots: a
 //! [`kekule::structure::Structure`], a geometry, or a trajectory frame.
-//! Results are validated at this boundary and stored in Kekule's canonical
-//! units (kJ/mol and kJ/mol/nm).
+//! Results are validated at this boundary: energies are [`MolarEnergy`]
+//! values, and gradients raw vectors in kJ/(mol nm).
 
 use std::fmt;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology};
-use kekule::units::{Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT};
+use kekule::units::MolarEnergy;
 
 use crate::key::{ComponentKey, TermKey};
 use crate::workspace::{check_gradient, Workspace};
@@ -52,15 +52,15 @@ use crate::workspace::{check_gradient, Workspace};
 /// - [`Self::compute`] and [`Self::compute_energy`] are called only with a
 ///   view that shares that layout and has no periodic cell.
 /// - [`Self::compute`] starts its gradient with [`Workspace::begin`] or
-///   [`Workspace::begin_split`], writes it there in the canonical gradient
-///   unit, and returns the energy. On failure, the workspace's contents are
+///   [`Workspace::begin_split`], writes it there in kJ/(mol nm), and returns
+///   the energy. On failure, the workspace's contents are
 ///   unspecified.
 /// - Results never depend on what the workspace held before: it may be
 ///   fresh, or have served another structure or another potential, even one
 ///   of the same type. Scratch such as a neighbor list checks itself against
 ///   the potential and the coordinates, or is rebuilt.
-/// - Energies are built with [`Energy`], so they are finite and in canonical
-///   units; gradients are exact derivatives.
+/// - Energies are built with [`Energy`], so they are finite; gradients are
+///   exact derivatives.
 /// - Every returned [`Energy`] has exactly the components of
 ///   [`Self::component_keys`], in that order, or none when that list is
 ///   empty.
@@ -78,7 +78,7 @@ use crate::workspace::{check_gradient, Workspace};
 /// use kekule::parallel::Run;
 /// use kekule::structure::StructureView;
 /// use kekule::topology::Topology;
-/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
+/// use kekule::units::MolarEnergy;
 /// use kekule_potentials::{Energy, EvaluationError, Potential, Workspace};
 ///
 /// /// `k |x|^2` summed over atoms.
@@ -98,7 +98,7 @@ use crate::workspace::{check_gradient, Workspace};
 ///         workspace: &mut Workspace,
 ///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
-///         let points = structure.positions().values().into_value();
+///         let points = structure.positions().values();
 ///         let gradient = workspace.begin(points.len());
 ///         let mut energy = 0.0;
 ///         for (p, g) in points.iter().zip(gradient) {
@@ -106,7 +106,7 @@ use crate::workspace::{check_gradient, Workspace};
 ///             energy += self.k * r.norm_squared();
 ///             *g = r * (2.0 * self.k);
 ///         }
-///         Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+///         Energy::new(MolarEnergy::from_kj_per_mol(energy))
 ///     }
 /// }
 /// ```
@@ -221,7 +221,7 @@ pub trait Potential: Send + Sync {
         check_structure(self.topology(), structure)?;
         run.check()?;
         let energy = self.compute(structure, workspace, run)?;
-        check_gradient(structure, workspace.gradient().into_value())?;
+        check_gradient(structure, workspace.gradient())?;
         Ok(energy)
     }
 }
@@ -291,13 +291,13 @@ forward_potential!(Box);
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnergyComponent {
     key: ComponentKey,
-    energy: Quantity<f64>,
+    energy: MolarEnergy,
 }
 
 impl EnergyComponent {
     /// A component of `energy` named `key`, for [`Energy::from_components`],
     /// which checks it.
-    pub fn new(key: ComponentKey, energy: Quantity<f64>) -> Self {
+    pub fn new(key: ComponentKey, energy: MolarEnergy) -> Self {
         Self { key, energy }
     }
 
@@ -306,9 +306,8 @@ impl EnergyComponent {
         &self.key
     }
 
-    /// The contribution's energy, finite and in kJ/mol when part of an
-    /// [`Energy`].
-    pub const fn energy(&self) -> Quantity<f64> {
+    /// The contribution's energy, finite when part of an [`Energy`].
+    pub const fn energy(&self) -> MolarEnergy {
         self.energy
     }
 }
@@ -319,7 +318,7 @@ impl EnergyComponent {
 /// Potentials without a meaningful decomposition report no components.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Energy {
-    total: Quantity<f64>,
+    total: MolarEnergy,
     components: Vec<EnergyComponent>,
 }
 
@@ -328,11 +327,9 @@ impl Energy {
     ///
     /// # Errors
     ///
-    /// [`EvaluationError::Unit`] if `total` is not an energy, and
-    /// [`EvaluationError::NonFiniteEnergy`] if it is not finite.
-    pub fn new(total: Quantity<f64>) -> Result<Self, EvaluationError> {
-        let total = total.into_unit(CANONICAL_ENERGY_UNIT)?;
-        if !total.value().is_finite() {
+    /// [`EvaluationError::NonFiniteEnergy`] if `total` is not finite.
+    pub fn new(total: MolarEnergy) -> Result<Self, EvaluationError> {
+        if !total.is_finite() {
             return Err(EvaluationError::NonFiniteEnergy);
         }
         Ok(Self {
@@ -345,7 +342,6 @@ impl Energy {
     ///
     /// # Errors
     ///
-    /// [`EvaluationError::Unit`] if a component is not an energy,
     /// [`EvaluationError::NonFiniteEnergy`] if a component or the total is not
     /// finite, and [`EvaluationError::DuplicateComponent`] if a key repeats.
     pub fn from_components(
@@ -355,39 +351,38 @@ impl Energy {
         let mut total = 0.0;
         let mut checked: Vec<EnergyComponent> = Vec::with_capacity(components.size_hint().0);
         for EnergyComponent { key, energy } in components {
-            let energy = energy.into_unit(CANONICAL_ENERGY_UNIT)?;
-            if !energy.value().is_finite() {
+            if !energy.is_finite() {
                 return Err(EvaluationError::NonFiniteEnergy);
             }
             if checked.iter().any(|c| c.key == key) {
                 return Err(EvaluationError::DuplicateComponent(key));
             }
-            total += energy.value();
+            total += energy.as_kj_per_mol();
             checked.push(EnergyComponent { key, energy });
         }
         if !total.is_finite() {
             return Err(EvaluationError::NonFiniteEnergy);
         }
         Ok(Self {
-            total: Quantity::new(total, CANONICAL_ENERGY_UNIT),
+            total: MolarEnergy::from_kj_per_mol(total),
             components: checked,
         })
     }
 
-    /// The finite total energy in kJ/mol.
-    pub fn total(&self) -> Quantity<f64> {
+    /// The finite total energy.
+    pub fn total(&self) -> MolarEnergy {
         self.total
     }
 
-    /// The decomposition in the order given, each in kJ/mol; empty when the
-    /// potential reports none.
+    /// The decomposition in the order given; empty when the potential
+    /// reports none.
     pub fn components(&self) -> &[EnergyComponent] {
         &self.components
     }
 
-    /// The energy of one component in kJ/mol, or `None` if the decomposition
-    /// does not contain `key`.
-    pub fn component(&self, key: &ComponentKey) -> Option<Quantity<f64>> {
+    /// The energy of one component, or `None` if the decomposition does not
+    /// contain `key`.
+    pub fn component(&self, key: &ComponentKey) -> Option<MolarEnergy> {
         self.components
             .iter()
             .find(|c| c.key == *key)
@@ -417,13 +412,13 @@ impl PartialEq for Evaluation {
 impl Evaluation {
     /// Validates a result for `structure`, which it binds by snapshot.
     ///
-    /// `gradient` holds one vector per topology atom in dense order.
+    /// `gradient` holds one vector per topology atom in dense order, in
+    /// kJ/(mol nm).
     pub(crate) fn new(
         structure: StructureView<'_>,
         energy: Energy,
-        gradient: Quantity<Vec<Vector3>>,
+        gradient: Vec<Vector3>,
     ) -> Result<Self, EvaluationError> {
-        let gradient = gradient.into_unit(CANONICAL_GRADIENT_UNIT)?.into_value();
         check_gradient(structure, &gradient)?;
         Ok(Self {
             topology: structure.shared_topology(),
@@ -455,8 +450,8 @@ impl Evaluation {
 
     /// The finite gradient `dE/dx` in kJ/(mol nm), one vector per topology atom
     /// in dense order.
-    pub fn gradient(&self) -> Quantity<&[Vector3]> {
-        Quantity::new(self.gradient.as_slice(), CANONICAL_GRADIENT_UNIT)
+    pub fn gradient(&self) -> &[Vector3] {
+        &self.gradient
     }
 
     /// The gradient of one atom in kJ/(mol nm), or `None` if `structure` does not
@@ -465,19 +460,18 @@ impl Evaluation {
         &self,
         structure: StructureView<'_>,
         atom: InstanceAtomId,
-    ) -> Option<Quantity<Vector3>> {
+    ) -> Option<Vector3> {
         if !self.topology.shares_layout(structure.topology()) {
             return None;
         }
         let index = structure.topology().atom_index(atom)?;
-        self.gradient
-            .get(index.index())
-            .map(|g| Quantity::new(*g, CANONICAL_GRADIENT_UNIT))
+        self.gradient.get(index.index()).copied()
     }
 
-    /// The largest per-atom gradient norm, the usual convergence measure.
-    pub fn max_gradient_norm(&self) -> Quantity<f64> {
-        Quantity::new(max_norm(&self.gradient), CANONICAL_GRADIENT_UNIT)
+    /// The largest per-atom gradient norm in kJ/(mol nm), the usual
+    /// convergence measure.
+    pub fn max_gradient_norm(&self) -> f64 {
+        max_norm(&self.gradient)
     }
 }
 
@@ -553,9 +547,6 @@ pub enum EvaluationError {
         /// The atom whose gradient is not finite.
         atom: InstanceAtomId,
     },
-    /// A quantity could not be converted to the canonical unit; see the
-    /// source.
-    Unit(UnitError),
     /// The cancellation of the run given to
     /// [`Potential::evaluate_into_with`] stopped the evaluation.
     Cancelled(Cancelled),
@@ -589,7 +580,6 @@ impl PartialEq for EvaluationError {
             (Self::NonFiniteGradient { atom }, Self::NonFiniteGradient { atom: other }) => {
                 atom == other
             }
-            (Self::Unit(error), Self::Unit(other)) => error == other,
             (Self::Backend(error), Self::Backend(other)) => {
                 Arc::ptr_eq(error, other) || error.to_string() == other.to_string()
             }
@@ -641,7 +631,6 @@ impl fmt::Display for EvaluationError {
             Self::NonFiniteGradient { atom } => {
                 write!(f, "The gradient on {atom} is not finite.")
             }
-            Self::Unit(_) => f.write_str("Cannot convert a quantity to its canonical unit."),
             Self::Cancelled(_) => f.write_str("The evaluation stopped."),
             Self::Backend(_) => f.write_str("The potential backend failed."),
         }
@@ -651,7 +640,6 @@ impl fmt::Display for EvaluationError {
 impl std::error::Error for EvaluationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Unit(error) => Some(error),
             Self::Cancelled(cancelled) => Some(cancelled),
             Self::Backend(error) => Some(error.as_ref()),
             _ => None,
@@ -665,29 +653,22 @@ impl From<Cancelled> for EvaluationError {
     }
 }
 
-impl From<UnitError> for EvaluationError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
-    }
-}
-
 /// The energy and gradient of one component of a decomposed potential.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentEvaluation {
     key: ComponentKey,
-    energy: Quantity<f64>,
-    gradient: Quantity<Vec<Vector3>>,
+    energy: MolarEnergy,
+    gradient: Vec<Vector3>,
 }
 
 impl ComponentEvaluation {
     /// Validates one component's energy and gradient for `structure`.
     ///
-    /// `gradient` holds one vector per topology atom in dense order.
+    /// `gradient` holds one vector per topology atom in dense order, in
+    /// kJ/(mol nm).
     ///
     /// # Errors
     ///
-    /// - [`EvaluationError::Unit`] if `energy` is not an energy or
-    ///   `gradient` is not an energy per length.
     /// - [`EvaluationError::NonFiniteEnergy`] if `energy` is not finite.
     /// - [`EvaluationError::GradientCountMismatch`] if `gradient` does not
     ///   have one vector per atom of `structure`.
@@ -696,15 +677,13 @@ impl ComponentEvaluation {
     pub fn new(
         structure: StructureView<'_>,
         key: ComponentKey,
-        energy: Quantity<f64>,
-        gradient: Quantity<Vec<Vector3>>,
+        energy: MolarEnergy,
+        gradient: Vec<Vector3>,
     ) -> Result<Self, EvaluationError> {
-        let energy = energy.into_unit(CANONICAL_ENERGY_UNIT)?;
-        if !energy.value().is_finite() {
+        if !energy.is_finite() {
             return Err(EvaluationError::NonFiniteEnergy);
         }
-        let gradient = gradient.into_unit(CANONICAL_GRADIENT_UNIT)?;
-        check_gradient(structure, gradient.value())?;
+        check_gradient(structure, &gradient)?;
         Ok(Self {
             key,
             energy,
@@ -717,14 +696,14 @@ impl ComponentEvaluation {
         &self.key
     }
 
-    /// The component's finite energy in kJ/mol.
-    pub const fn energy(&self) -> Quantity<f64> {
+    /// The component's finite energy.
+    pub const fn energy(&self) -> MolarEnergy {
         self.energy
     }
 
     /// The component's finite gradient in kJ/(mol nm), one vector per topology
     /// atom in dense order.
-    pub fn gradient(&self) -> &Quantity<Vec<Vector3>> {
+    pub fn gradient(&self) -> &[Vector3] {
         &self.gradient
     }
 }

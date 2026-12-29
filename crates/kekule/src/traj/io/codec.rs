@@ -1,6 +1,6 @@
 //! Errors and checks every codec shares; each takes the codec's format.
 
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use std::io::{self, Read};
 
 use crate::diagnostics::{LimitExceeded, Resource};
@@ -117,12 +117,12 @@ pub(super) fn validate_atom_count(
         )
     };
     if count == 0 {
-        return Err(error(Some(Reason::NoAtomsDeclared)));
+        return Err(error(Some(Reason::new("The header declares no atoms."))));
     }
     let limit = limits.max_atoms().min(ceiling);
     if count > limit {
         return Err(error(None).exceeding(
-            Part::AtomCount,
+            "The atom count exceeds",
             LimitExceeded::new(Resource::Atoms, limit, count),
         ));
     }

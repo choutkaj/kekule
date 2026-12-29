@@ -3,14 +3,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::math::Point3;
-use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
-/// A dense numerical coordinate array in Kekule's canonical length unit.
+/// A dense numerical coordinate array, in nm.
 ///
 /// `Positions` has no topology context. Structural owners such as [`super::Structure`]
 /// validate its length and translate semantic atom identifiers to dense indices.
-/// Construction accepts any compatible length [`crate::units::Unit`] and
-/// converts values once to the library-wide canonical unit. Non-finite values
+/// Construction takes nm, ångström or bohr and stores nm. Non-finite values
 /// are rejected.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Positions {
@@ -69,52 +68,35 @@ impl Positions {
         }
     }
 
-    /// Copies numerical coordinates into canonical storage.
-    ///
-    /// Use [`Self::from_vec`] to transfer an owned vector without allocating a
-    /// second coordinate array.
-    pub fn new<T>(positions: Quantity<T>) -> Result<Self, DenseArrayError>
-    where
-        T: AsRef<[Point3]>,
-    {
-        let factor = positions
-            .unit()
-            .conversion_factor_to(CANONICAL_LENGTH_UNIT)?;
-        let source = positions.value().as_ref();
-        let values = source
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(index, point)| {
-                let point = Point3::new(point.x * factor, point.y * factor, point.z * factor);
-                if !point.is_finite() {
-                    return Err(DenseArrayError::NonFinite { index });
-                }
-                Ok(point)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+    /// Takes coordinates in nm, checking that every one is finite. A `Vec`
+    /// keeps its allocation.
+    pub fn from_nm(positions: impl Into<Vec<Point3>>) -> Result<Self, DenseArrayError> {
+        let values = positions.into();
+        if let Some(index) = values.iter().position(|point| !point.is_finite()) {
+            return Err(DenseArrayError::NonFinite { index });
+        }
         Ok(Self {
             values: Arc::new(values),
         })
     }
 
-    /// Consumes a coordinate vector, converting and validating it in place.
-    ///
-    /// The vector's allocation and capacity are retained, and coordinates in
-    /// the canonical unit are only checked. An incompatible unit or
-    /// non-finite converted coordinate returns an error.
-    pub fn from_vec(positions: Quantity<Vec<Point3>>) -> Result<Self, DenseArrayError> {
-        let factor = positions
-            .unit()
-            .conversion_factor_to(CANONICAL_LENGTH_UNIT)?;
-        let mut values = positions.into_value();
+    /// Takes coordinates in ångström, converting them to nm.
+    pub fn from_angstrom(positions: impl Into<Vec<Point3>>) -> Result<Self, DenseArrayError> {
+        Self::from_scaled(positions.into(), Length::from_angstrom(1.0).as_nm())
+    }
+
+    /// Takes coordinates in bohr, converting them to nm.
+    pub fn from_bohr(positions: impl Into<Vec<Point3>>) -> Result<Self, DenseArrayError> {
+        Self::from_scaled(positions.into(), Length::from_bohr(1.0).as_nm())
+    }
+
+    /// Takes coordinates in a unit that `factor` converts to nm.
+    pub(crate) fn from_scaled(
+        mut values: Vec<Point3>,
+        factor: f64,
+    ) -> Result<Self, DenseArrayError> {
         if factor == 1.0 {
-            if let Some(index) = values.iter().position(|point| !point.is_finite()) {
-                return Err(DenseArrayError::NonFinite { index });
-            }
-            return Ok(Self {
-                values: Arc::new(values),
-            });
+            return Self::from_nm(values);
         }
         for (index, point) in values.iter_mut().enumerate() {
             *point = Point3::new(point.x * factor, point.y * factor, point.z * factor);
@@ -127,9 +109,9 @@ impl Positions {
         })
     }
 
-    /// Transfers the coordinate vector in its canonical length unit.
-    pub fn into_values(self) -> Quantity<Vec<Point3>> {
-        Quantity::new(Arc::unwrap_or_clone(self.values), CANONICAL_LENGTH_UNIT)
+    /// Transfers the coordinate vector, in nm.
+    pub fn into_values(self) -> Vec<Point3> {
+        Arc::unwrap_or_clone(self.values)
     }
 
     /// Constructs a zero-filled coordinate array with `len` entries.
@@ -149,9 +131,9 @@ impl Positions {
         self.values.is_empty()
     }
 
-    /// Borrows all coordinates in the canonical length unit (nm).
-    pub fn values(&self) -> Quantity<&[Point3]> {
-        Quantity::new(self.values.as_slice(), CANONICAL_LENGTH_UNIT)
+    /// Borrows all coordinates, in nm.
+    pub fn values(&self) -> &[Point3] {
+        self.values.as_slice()
     }
 
     /// Copies a deterministic dense projection in the requested index order.
@@ -174,17 +156,13 @@ impl Positions {
         })
     }
 
-    /// One position, or `None` when `index` is out of range.
-    pub fn get(&self, index: usize) -> Option<Quantity<Point3>> {
-        self.values
-            .get(index)
-            .copied()
-            .map(|point| Quantity::new(point, CANONICAL_LENGTH_UNIT))
+    /// One position in nm, or `None` when `index` is out of range.
+    pub fn get(&self, index: usize) -> Option<Point3> {
+        self.values.get(index).copied()
     }
 
-    /// Replaces one position after checking its unit and finiteness.
-    pub fn set(&mut self, index: usize, position: Quantity<Point3>) -> Result<(), DenseArrayError> {
-        let point = position.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+    /// Replaces one position, in nm, after checking that it is finite.
+    pub fn set(&mut self, index: usize, point: Point3) -> Result<(), DenseArrayError> {
         if !point.is_finite() {
             return Err(DenseArrayError::NonFinite { index });
         }
@@ -200,36 +178,26 @@ impl Positions {
         Ok(())
     }
 
-    /// Replaces all positions transactionally while reusing the current
-    /// allocation when the capacity permits.
-    pub fn set_all<T>(&mut self, positions: Quantity<T>) -> Result<(), DenseArrayError>
-    where
-        T: AsRef<[Point3]>,
-    {
-        // AsRef is user-implementable and can return a different slice on each
-        // call. Validate and copy the same borrow, not two separate conversions.
-        let source = positions.value().as_ref();
-        let factor = self.validate_replacement(&Quantity::new(source, positions.unit()))?;
-        self.copy_from_validated(source, factor);
+    /// Replaces all positions, in nm, transactionally while reusing the
+    /// current allocation when the capacity permits.
+    pub fn set_all(&mut self, positions: &[Point3]) -> Result<(), DenseArrayError> {
+        self.validate_all(positions)?;
+        self.copy_from_validated(positions, 1.0);
         Ok(())
     }
 
-    /// Validates a complete replacement without changing this array.
-    pub fn validate_all<T>(&self, positions: &Quantity<T>) -> Result<(), DenseArrayError>
-    where
-        T: AsRef<[Point3]>,
-    {
-        self.validate_replacement(positions).map(drop)
+    /// Validates a complete replacement, in nm, without changing this array.
+    pub fn validate_all(&self, positions: &[Point3]) -> Result<(), DenseArrayError> {
+        self.validate_scaled(positions, 1.0)
     }
 
-    fn validate_replacement<T>(&self, positions: &Quantity<T>) -> Result<f64, DenseArrayError>
-    where
-        T: AsRef<[Point3]>,
-    {
-        let factor = positions
-            .unit()
-            .conversion_factor_to(CANONICAL_LENGTH_UNIT)?;
-        let source = positions.value().as_ref();
+    /// Validates a complete replacement in a unit that `factor` converts
+    /// to nm.
+    pub(crate) fn validate_scaled(
+        &self,
+        source: &[Point3],
+        factor: f64,
+    ) -> Result<(), DenseArrayError> {
         if source.len() != self.len() {
             return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
                 Countable::Row,
@@ -243,7 +211,7 @@ impl Positions {
                 return Err(DenseArrayError::NonFinite { index });
             }
         }
-        Ok(factor)
+        Ok(())
     }
 
     /// The coordinates for writing in place, copied first when a clone
@@ -275,8 +243,6 @@ pub enum DenseArrayError {
         /// The row.
         index: usize,
     },
-    /// The values have a unit of the wrong dimension; see the source.
-    Unit(UnitError),
 }
 
 impl fmt::Display for DenseArrayError {
@@ -287,22 +253,8 @@ impl fmt::Display for DenseArrayError {
             Self::NonFinite { index } => {
                 write!(formatter, "The value in row {index} is not finite.")
             }
-            Self::Unit(_) => formatter.write_str("The values have a unit of the wrong dimension."),
         }
     }
 }
 
-impl std::error::Error for DenseArrayError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<UnitError> for DenseArrayError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
-    }
-}
+impl std::error::Error for DenseArrayError {}

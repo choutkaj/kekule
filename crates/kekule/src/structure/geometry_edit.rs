@@ -18,7 +18,7 @@ use std::{
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, RigidTransform, Vector3};
 use crate::topology::{AtomSelection, InstanceAtomId, Topology};
-use crate::units::{Quantity, Unit, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 use super::{measure, CoordinateError, Structure, StructureView};
 
@@ -113,7 +113,7 @@ impl<const N: usize> Prepared<N> {
 
     fn points(&self, structure: StructureView<'_>) -> [Point3; N] {
         let values = structure.positions().values();
-        self.indices.map(|i| values.value()[i])
+        self.indices.map(|i| values[i])
     }
 
     fn value(points: [Point3; N]) -> Result<f64, CoordinateError> {
@@ -125,29 +125,14 @@ impl<const N: usize> Prepared<N> {
         })
     }
 
-    fn unit() -> Unit {
-        if N == 2 {
-            CANONICAL_LENGTH_UNIT
-        } else {
-            CANONICAL_ANGLE_UNIT
-        }
-    }
-
-    fn measure(&self, structure: StructureView<'_>) -> Result<Quantity<f64>, CoordinateError> {
+    /// The value in nm for a distance, in radians for an angle.
+    fn measure(&self, structure: StructureView<'_>) -> Result<f64, CoordinateError> {
         self.ensure_compatible(structure)?;
-        Ok(Quantity::new(
-            Self::value(self.points(structure))?,
-            Self::unit(),
-        ))
+        Self::value(self.points(structure))
     }
 
-    fn apply(
-        &self,
-        structure: &mut Structure,
-        target: Quantity<f64>,
-    ) -> Result<(), CoordinateError> {
+    fn apply(&self, structure: &mut Structure, mut target: f64) -> Result<(), CoordinateError> {
         self.ensure_compatible(structure.as_structure_view())?;
-        let mut target = target.into_unit(Self::unit())?.into_value();
         if !target.is_finite()
             || (N == 2 && target <= 0.0)
             || (N == 3 && !(0.0..=PI).contains(&target))
@@ -207,7 +192,7 @@ impl<const N: usize> Prepared<N> {
 }
 
 macro_rules! prepared_edit {
-    ($name:ident, $n:literal, $docs:literal) => {
+    ($name:ident, $n:literal, $value:ident, $from:ident, $as:ident, $docs:literal) => {
         #[doc = $docs]
         ///
         /// References and moving atoms bind to one topology layout. Each
@@ -249,24 +234,21 @@ macro_rules! prepared_edit {
                 &self.0.moving
             }
 
-            /// Measures the current geometry in canonical units.
-            pub fn measure(
-                &self,
-                structure: StructureView<'_>,
-            ) -> Result<Quantity<f64>, CoordinateError> {
-                self.0.measure(structure)
+            /// Measures the current geometry.
+            pub fn measure(&self, structure: StructureView<'_>) -> Result<$value, CoordinateError> {
+                self.0.measure(structure).map($value::$from)
             }
 
-            /// Sets an absolute target atomically. Accepts compatible units.
+            /// Sets an absolute target atomically.
             /// Finite staged coordinates must achieve the target within 1e-10
             /// relative error for distances or 1e-10 radians for angles.
             /// Otherwise returns `NumericalFailure` without changing the structure.
             pub fn apply(
                 &self,
                 structure: &mut Structure,
-                target: Quantity<f64>,
+                target: $value,
             ) -> Result<(), CoordinateError> {
-                self.0.apply(structure, target)
+                self.0.apply(structure, target.$as())
             }
         }
     };
@@ -275,6 +257,9 @@ macro_rules! prepared_edit {
 prepared_edit!(
     DistanceEdit,
     2,
+    Length,
+    from_nm,
+    as_nm,
     "An A–B distance edit: translate B's fragment along A→B, keeping A fixed.
 
 Automatic movement cuts A–B. Targets must be finite and positive. A coincident
@@ -283,6 +268,9 @@ starting pair has no direction and is rejected."
 prepared_edit!(
     AngleEdit,
     3,
+    Angle,
+    from_radians,
+    as_radians,
     "An A–B–C angle edit: rotate C's fragment around B in the current plane.
 
 Automatic movement cuts B–C. A and B stay fixed, including selected B. Targets
@@ -292,6 +280,9 @@ defined rotation plane. Zero-length arms are always rejected."
 prepared_edit!(
     DihedralEdit,
     4,
+    Angle,
+    from_radians,
+    as_radians,
     "An A–B–C–D dihedral edit: rotate C's fragment around the B→C axis.
 
 Automatic movement cuts B–C. A, B, and C stay fixed, including selected pivots.
@@ -368,7 +359,7 @@ fn stage(
         .map(|index| index.index())
         .filter(|index| !pivots.contains(index))
         .map(|index| {
-            let point = transform(values.value()[index]);
+            let point = transform(values[index]);
             if !point.is_finite() {
                 return Err(CoordinateError::NumericalFailure);
             }
@@ -399,7 +390,7 @@ impl Structure {
         &mut self,
         a: InstanceAtomId,
         b: InstanceAtomId,
-        target: Quantity<f64>,
+        target: Length,
     ) -> Result<(), CoordinateError> {
         DistanceEdit::new(self.shared_topology(), [a, b])?.apply(self, target)
     }
@@ -410,7 +401,7 @@ impl Structure {
         a: InstanceAtomId,
         b: InstanceAtomId,
         c: InstanceAtomId,
-        target: Quantity<f64>,
+        target: Angle,
     ) -> Result<(), CoordinateError> {
         AngleEdit::new(self.shared_topology(), [a, b, c])?.apply(self, target)
     }
@@ -422,7 +413,7 @@ impl Structure {
         b: InstanceAtomId,
         c: InstanceAtomId,
         d: InstanceAtomId,
-        target: Quantity<f64>,
+        target: Angle,
     ) -> Result<(), CoordinateError> {
         DihedralEdit::new(self.shared_topology(), [a, b, c, d])?.apply(self, target)
     }
@@ -432,9 +423,8 @@ impl Structure {
     pub fn translate(
         &mut self,
         selection: &AtomSelection,
-        displacement: Quantity<Vector3>,
+        displacement: Vector3,
     ) -> Result<(), CoordinateError> {
-        let displacement = displacement.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         if !displacement.is_finite() {
             return Err(CoordinateError::NonFiniteInput);
         }
@@ -448,12 +438,11 @@ impl Structure {
     pub fn rotate(
         &mut self,
         selection: &AtomSelection,
-        origin: Quantity<Point3>,
+        origin: Point3,
         axis: Vector3,
-        angle: Quantity<f64>,
+        angle: Angle,
     ) -> Result<(), CoordinateError> {
-        let origin = origin.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
-        let angle = angle.into_unit(CANONICAL_ANGLE_UNIT)?.into_value();
+        let angle = angle.as_radians();
         if !origin.is_finite() || !axis.is_finite() {
             return Err(CoordinateError::NonFiniteInput);
         }
@@ -473,7 +462,7 @@ impl Structure {
     }
 
     /// Applies a validated rigid transform atomically to a selection's atoms.
-    /// Translation is in canonical length units, as in [`RigidTransform`]. The
+    /// Translation is in nm, as in [`RigidTransform`]. The
     /// cell, topology, properties, velocities, and forces are preserved,
     /// including for an all-atom selection;
     /// [`GeometryMut::apply_rigid_transform`](super::GeometryMut::apply_rigid_transform)

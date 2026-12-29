@@ -20,7 +20,7 @@ use kekule::traj::{
     FrameBuffer, FrameView, MemoryTrajectoryWriter, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND, SQUARE_NANOMETER};
+use kekule::units::Time;
 
 use crate::support;
 
@@ -45,7 +45,7 @@ fn decoded_frames_leave_and_return_to_a_buffer_without_copying() {
     .unwrap();
     let mut buffer = reader.frame_buffer();
     assert!(reader.read_next(&mut buffer).unwrap());
-    let decoded = buffer.positions().values().value().as_ptr();
+    let decoded = buffer.positions().values().as_ptr();
 
     // The frame leaves the buffer bound, with the storage it was decoded into.
     let (geometry, place) = buffer.into_geometry();
@@ -56,7 +56,7 @@ fn decoded_frames_leave_and_return_to_a_buffer_without_copying() {
             step: None
         }
     );
-    assert_eq!(geometry.positions().values().value().as_ptr(), decoded);
+    assert_eq!(geometry.positions().values().as_ptr(), decoded);
     assert_eq!(geometry.properties().bonds().len(), topology.bond_count());
     let frame = FrameView::new(&topology, &geometry, None, None).unwrap();
     let view = frame.as_structure_view();
@@ -65,14 +65,14 @@ fn decoded_frames_leave_and_return_to_a_buffer_without_copying() {
         StructureKind::InSet(context)
             if matches!(context.place(), Some(OrderPlace::Time { .. }))
     ));
-    assert!((view.positions().values().value()[1].x - 0.3).abs() < 1.0e-12);
+    assert!((view.positions().values()[1].x - 0.3).abs() < 1.0e-12);
 
     // Storage no longer needed becomes a buffer again; the next frame
     // decodes into the same allocation.
     let mut buffer = FrameBuffer::from_geometry(Arc::clone(&topology), geometry).unwrap();
-    assert_eq!(buffer.positions().values().value().as_ptr(), decoded);
+    assert_eq!(buffer.positions().values().as_ptr(), decoded);
     assert!(reader.read_next(&mut buffer).unwrap());
-    assert_eq!(buffer.positions().values().value().as_ptr(), decoded);
+    assert_eq!(buffer.positions().values().as_ptr(), decoded);
     let xs = support::x_coordinates(&buffer);
     assert!((xs[0] - 0.1).abs() < 1.0e-12 && (xs[1] - 0.4).abs() < 1.0e-12);
 }
@@ -131,9 +131,7 @@ fn a_memory_writer_refuses_frames_whose_time_or_step_columns_differ() {
     let topology = support::topology(&["C", "H"], &[(0, 1)]);
     let mut writer = MemoryTrajectoryWriter::new(Arc::clone(&topology));
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    buffer
-        .set_time(Some(Quantity::new(1.0, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(Some(Time::from_ps(1.0))).unwrap();
     writer.write_frame(buffer.frame_view()).unwrap();
 
     buffer.set_time(None).unwrap();
@@ -152,9 +150,7 @@ fn a_memory_writer_refuses_frames_whose_time_or_step_columns_differ() {
          lacks, or lacks one it has."
     );
 
-    buffer
-        .set_time(Some(Quantity::new(2.0, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(Some(Time::from_ps(2.0))).unwrap();
     buffer.set_step(Some(2));
     let error = writer.write_frame(buffer.frame_view()).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InconsistentMetadata);
@@ -175,13 +171,11 @@ fn buffers_keep_no_stale_occupancies_or_b_factors() {
     let topology = support::topology(&["C", "H"], &[(0, 1)]);
     let mut sited = Geometry::new(Positions::zeros(2));
     sited.set_occupancies(Some(vec![Some(0.5), None])).unwrap();
-    sited
-        .set_b_factors(Some(Quantity::new(vec![None, Some(0.2)], SQUARE_NANOMETER)))
-        .unwrap();
+    sited.set_b_factors(Some(vec![None, Some(0.2)])).unwrap();
     let sites = |buffer: &FrameBuffer| {
         (
             buffer.occupancies().map(<[_]>::to_vec),
-            buffer.b_factors().map(|values| values.value().to_vec()),
+            buffer.b_factors().map(|values| values.to_vec()),
         )
     };
     let none = (None, None);
@@ -202,9 +196,7 @@ fn buffers_keep_no_stale_occupancies_or_b_factors() {
     // A reset clears those set through the geometry editor.
     let mut geometry = buffer.geometry_mut();
     geometry.set_occupancies(Some(vec![Some(1.0); 2])).unwrap();
-    geometry
-        .set_b_factors(Some(Quantity::new(vec![Some(0.1); 2], SQUARE_NANOMETER)))
-        .unwrap();
+    geometry.set_b_factors(Some(vec![Some(0.1); 2])).unwrap();
     buffer.reset_dynamic_state();
     assert_eq!(sites(&buffer), none);
 
@@ -236,8 +228,7 @@ fn buffers_from_geometries_validate_them_against_the_topology() {
 
 #[test]
 fn errors_retain_nested_causes() {
-    let position_error =
-        Positions::new(Quantity::new([Point3::new(f64::NAN, 0.0, 0.0)], NANOMETER)).unwrap_err();
+    let position_error = Positions::from_nm([Point3::new(f64::NAN, 0.0, 0.0)]).unwrap_err();
     let frame_error = StructureError::from(position_error);
     let trajectory_error = TrajectoryIoError::from(frame_error.clone());
     assert_eq!(

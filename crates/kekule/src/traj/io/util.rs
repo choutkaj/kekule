@@ -60,7 +60,9 @@ pub(crate) fn require_nonempty_writer(
             TrajectoryIoOperation::Finish,
             Some(format),
             source_label,
-            Reason::NoFrames(format),
+            Reason::owned(format!(
+                "The {format} trajectory has no frame. It needs at least one."
+            )),
         ));
     }
     Ok(())
@@ -81,7 +83,9 @@ pub(crate) fn require_no_partial_frame(
             operation,
             Some(format),
             source_label,
-            Reason::PartialWrite(format),
+            Reason::owned(format!(
+                "An earlier {format} write failed partway. The stream is incomplete."
+            )),
         ));
     }
     Ok(())

@@ -14,10 +14,11 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, ANGSTROM, PICOSECOND};
+use kekule::units::{Length, Time, ANGSTROM};
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use kekule::structure::Positions;
 use support::{
     buffer_snapshot, codec_error, codec_kind, fixed_atom_fixture, seen, topology as build_topology,
     x_coordinates as xs, Frame, GuardedCursor, NoBackwardSeekCursor, RestoreSeekFailure,
@@ -44,15 +45,14 @@ fn set_frame(
 ) {
     buffer
         .geometry_mut()
-        .set_positions(Quantity::new(
-            coordinates.map(|[x, y, z]| Point3::new(x, y, z)),
-            ANGSTROM,
-        ))
+        .set_positions(
+            &Positions::from_angstrom(coordinates.map(|[x, y, z]| Point3::new(x, y, z)))
+                .unwrap()
+                .into_values(),
+        )
         .unwrap();
     buffer.set_step(Some(step));
-    buffer
-        .set_time(time.map(|value| Quantity::new(value, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(time.map(Time::from_ps)).unwrap();
     buffer.geometry_mut().set_cell(cell);
 }
 
@@ -79,14 +79,12 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
             let cy = (cosine - cosine * cosine) / sine;
             let cz = (1.0 - cosine * cosine - cy * cy).sqrt();
             let cell = PeriodicCell::new(
-                Quantity::new(
-                    [
-                        Vector3::new(10.0, 0.0, 0.0),
-                        Vector3::new(10.0 * cosine, 10.0 * sine, 0.0),
-                        Vector3::new(10.0 * cosine, 10.0 * cy, 10.0 * cz),
-                    ],
-                    ANGSTROM,
-                ),
+                ([
+                    Vector3::new(10.0, 0.0, 0.0),
+                    Vector3::new(10.0 * cosine, 10.0 * sine, 0.0),
+                    Vector3::new(10.0 * cosine, 10.0 * cy, 10.0 * cz),
+                ])
+                .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
                 [true; 3],
             )
             .unwrap();
@@ -98,14 +96,12 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
         // storage. That representation must fail before appending frame bytes.
         let before = writer.writer().clone();
         let unrepresentable = PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(1.0, 0.0, 0.0),
-                    Vector3::new(1.0, 1e-10, 0.0),
-                    Vector3::new(0.0, 0.0, 1.0),
-                ],
-                ANGSTROM,
-            ),
+            ([
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(1.0, 1e-10, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+            ])
+            .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
             [true; 3],
         )
         .unwrap();
@@ -138,9 +134,8 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
                 .cell()
                 .unwrap()
                 .vectors()
-                .value()
                 .iter()
-                .zip(expected.vectors().value())
+                .zip(expected.vectors())
             {
                 assert!((actual.x - expected.x).abs() < 1e-11);
                 assert!((actual.y - expected.y).abs() < 1e-11);
@@ -305,14 +300,12 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
     )
     .unwrap();
     let canonical = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(10.0, 0.0, 0.0),
-                Vector3::new(-2.0, 20.0, 0.0),
-                Vector3::new(1.0, -3.0, 30.0),
-            ],
-            ANGSTROM,
-        ),
+        ([
+            Vector3::new(10.0, 0.0, 0.0),
+            Vector3::new(-2.0, 20.0, 0.0),
+            Vector3::new(1.0, -3.0, 30.0),
+        ])
+        .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
         [true; 3],
     )
     .unwrap();
@@ -352,7 +345,11 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
         ],
     ] {
         frame.geometry_mut().set_cell(Some(
-            PeriodicCell::new(Quantity::new(vectors, ANGSTROM), [true; 3]).unwrap(),
+            PeriodicCell::new(
+                vectors.map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
+                [true; 3],
+            )
+            .unwrap(),
         ));
         assert_eq!(
             writer.write_frame(frame.frame_view()).map_err(seen),
@@ -384,9 +381,8 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
             .cell()
             .unwrap()
             .vectors()
-            .value()
             .iter()
-            .zip(canonical.vectors().value())
+            .zip(canonical.vectors())
         {
             assert!((actual.x - expected.x).abs() < 1.0e-12);
             assert!((actual.y - expected.y).abs() < 1.0e-12);
@@ -407,8 +403,10 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
             .with_step_sequence(10, 2)
             .unwrap()
             .with_header_delta(
-                Quantity::new(0.5, PICOSECOND),
-                DcdTimePolicy::HeaderDelta { unit: PICOSECOND },
+                Time::from_ps(0.5),
+                DcdTimePolicy::HeaderDelta {
+                    unit: Time::from_ps(1.0),
+                },
             )
             .unwrap();
         let mut writer = DcdWriter::new(
@@ -418,14 +416,12 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         )
         .unwrap();
         let cell = PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(10.0, 0.0, 0.0),
-                    Vector3::new(2.0, 11.0, 0.0),
-                    Vector3::new(1.0, 3.0, 12.0),
-                ],
-                ANGSTROM,
-            ),
+            ([
+                Vector3::new(10.0, 0.0, 0.0),
+                Vector3::new(2.0, 11.0, 0.0),
+                Vector3::new(1.0, 3.0, 12.0),
+            ])
+            .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
             [true; 3],
         )
         .unwrap();
@@ -449,7 +445,9 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         let bytes = writer.finish().unwrap().into_inner();
 
         let options = DcdReadOptions::default()
-            .with_time_policy(DcdTimePolicy::HeaderDelta { unit: PICOSECOND })
+            .with_time_policy(DcdTimePolicy::HeaderDelta {
+                unit: Time::from_ps(1.0),
+            })
             .unwrap();
         let mut reader = DcdReader::new(
             Cursor::new(bytes.clone()),
@@ -464,7 +462,7 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.0, 0.3, 0.6]);
         assert_eq!(destination.frame_view().step(), Some(10));
-        assert_eq!(destination.frame_view().time().unwrap().value(), &5.0);
+        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 5.0);
         assert!(destination.cell().is_some());
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.1, 0.4, 0.7]);
@@ -892,7 +890,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
     .unwrap();
     let header_bytes = writer.writer().get_ref().len();
     let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), ANGSTROM),
+        (Vector3::new(2.0, 2.0, 2.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap();
@@ -990,7 +988,9 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     // 0.0020000000949949026 ps in the file. Frame times built from the f64
     // timestep differ from step × DELTA by that rounding, about 5e-8 relative.
     const TIMESTEP: f64 = 0.002;
-    let time_policy = DcdTimePolicy::HeaderDelta { unit: PICOSECOND };
+    let time_policy = DcdTimePolicy::HeaderDelta {
+        unit: Time::from_ps(1.0),
+    };
     let topology = topology();
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
@@ -999,7 +999,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
             DcdWriteOptions::default()
                 .with_step_sequence(0, 1000)
                 .unwrap()
-                .with_header_delta(Quantity::new(TIMESTEP, PICOSECOND), time_policy)
+                .with_header_delta(Time::from_ps(TIMESTEP), time_policy)
                 .unwrap(),
         )
         .with_source_label("timestep.dcd"),
@@ -1050,7 +1050,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     let mut read = Vec::new();
     while reader.read_next(&mut destination).unwrap() {
         let frame = destination.frame_view();
-        read.push((frame.step(), frame.time().map(|time| *time.value())));
+        read.push((frame.step(), frame.time().map(|time| time.as_ps())));
     }
     let stored = f64::from(TIMESTEP as f32);
     assert_eq!(
@@ -1095,11 +1095,13 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
     let largest = i32::MAX as u64;
     assert!(options.with_step_sequence(largest, largest).is_ok());
 
-    let policy = DcdTimePolicy::HeaderDelta { unit: PICOSECOND };
+    let policy = DcdTimePolicy::HeaderDelta {
+        unit: Time::from_ps(1.0),
+    };
     for (delta, shown) in [(-1.0, "-1"), (f64::NAN, "NaN"), (1e300, "inf")] {
         assert_eq!(
             options
-                .with_header_delta(Quantity::new(delta, PICOSECOND), policy)
+                .with_header_delta(Time::from_ps(delta), policy)
                 .map(|_| ())
                 .map_err(seen),
             Err(writer_error(&format!(
@@ -1108,14 +1110,14 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
         );
     }
     assert!(options
-        .with_header_delta(Quantity::new(0.0, PICOSECOND), policy)
+        .with_header_delta(Time::from_ps(0.0), policy)
         .is_ok());
 
-    // A length is not a time, even when DELTA has the policy's unit.
+    // A policy unit must be a finite, positive time.
     let error = options
         .with_header_delta(
-            Quantity::new(1.0, ANGSTROM),
-            DcdTimePolicy::HeaderDelta { unit: ANGSTROM },
+            Time::from_ps(1.0),
+            DcdTimePolicy::HeaderDelta { unit: Time::ZERO },
         )
         .unwrap_err();
     assert_eq!(
@@ -1123,20 +1125,22 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
         (
             TrajectoryIoErrorKind::InconsistentMetadata,
             Some("DCD writer options"),
-            "Cannot open the DCD trajectory \"DCD writer options\". The DCD time-policy unit is incompatible."
+            "Cannot open the DCD trajectory \"DCD writer options\". The DCD time-policy unit is not a finite, positive time."
                 .to_owned()
         )
     );
 
     let error = DcdReadOptions::default()
-        .with_time_policy(DcdTimePolicy::HeaderDelta { unit: ANGSTROM })
+        .with_time_policy(DcdTimePolicy::HeaderDelta {
+            unit: Time::from_ps(f64::NAN),
+        })
         .unwrap_err();
     assert_eq!(
         (error.kind(), error.source_label(), error.to_string()),
         (
             TrajectoryIoErrorKind::InconsistentMetadata,
             Some("DCD reader options"),
-            "Cannot open the DCD trajectory \"DCD reader options\". The DCD time-policy unit is incompatible."
+            "Cannot open the DCD trajectory \"DCD reader options\". The DCD time-policy unit is not a finite, positive time."
                 .to_owned()
         )
     );

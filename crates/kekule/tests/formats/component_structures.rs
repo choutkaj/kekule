@@ -9,7 +9,7 @@ use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
 use kekule::stereo::{cip, StereoDescriptor, StereoElementKind};
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 /// The text of a bundled dictionary entry, as downloaded from the RCSB
 /// (`https://files.rcsb.org/ligands/download/<ID>.cif`); tools/components
@@ -25,9 +25,9 @@ fn component(text: &str) -> Component {
 }
 
 /// Asserts two positions agree to rounding, in any length unit.
-fn assert_close(left: Option<Quantity<Point3>>, right: Option<Quantity<Point3>>) {
+fn assert_close(left: Option<Point3>, right: Option<Point3>) {
     let [left, right] = [left, right].map(|point| {
-        let point = point.unwrap().into_unit(ANGSTROM).unwrap().into_value();
+        let point = point.unwrap().scaled(Length::from_nm(1.0).as_angstrom());
         [point.x, point.y, point.z]
     });
     for (left, right) in left.into_iter().zip(right) {

@@ -1,6 +1,8 @@
 //! Topologies, hierarchies, structures, structure sets, selections, their
-//! editors, and system building.
+//! editors, system building, and biological assemblies.
 
+mod assemblies;
+mod assembly_bonds;
 mod atom_order;
 mod build;
 mod charges;
@@ -13,6 +15,7 @@ mod dense_storage;
 mod edit_chemistry;
 mod edit_scale;
 mod editors;
+mod fragment_edits;
 mod geometry_edits;
 mod hierarchy;
 mod inversion;

@@ -5,7 +5,7 @@ use crate::structure::{
     Structure, StructureKind, StructureSetError, StructureView, StructureViewSealed,
 };
 use crate::topology::Topology;
-use crate::units::{Quantity, CANONICAL_TIME_UNIT};
+use crate::units::Time;
 
 use super::TrajectoryIoError;
 use crate::diagnostics::GeometryField;
@@ -28,13 +28,13 @@ use crate::diagnostics::GeometryField;
 /// ```
 /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 /// use kekule::traj::{FrameView, MemoryTrajectoryWriter, TrajectoryWriter};
-/// use kekule::units::{Quantity, PICOSECOND};
+/// use kekule::units::{Quantity, Time, PICOSECOND};
 ///
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let mut set = StructureSet::new(topology.clone());
-/// let times = Quantity::new(Vec::new(), PICOSECOND);
+/// let times = Vec::new();
 /// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), Some(Vec::new()))?)))?;
-/// let place = OrderPlace::Time { time: Some(Quantity::new(2.0, PICOSECOND)), step: Some(1000) };
+/// let place = OrderPlace::Time { time: Some(Time::from_ps(2.0)), step: Some(1000) };
 /// set.push(Geometry::new(Positions::zeros(topology.atom_count())), Some(place))?;
 ///
 /// let mut writer = MemoryTrajectoryWriter::new(topology);
@@ -48,7 +48,7 @@ use crate::diagnostics::GeometryField;
 pub struct FrameView<'a> {
     topology: &'a Arc<Topology>,
     geometry: &'a Geometry,
-    time: Option<Quantity<f64>>,
+    time: Option<Time>,
     step: Option<u64>,
     row: Option<RowView<'a>>,
 }
@@ -74,12 +74,11 @@ impl<'a> FrameView<'a> {
     /// position per atom and a property row per atom and bond of `topology`,
     /// such as an unbound geometry of a topology with bonds
     /// ([`StructureError::BondCountMismatch`](crate::structure::StructureError::BondCountMismatch)),
-    /// and [`StructureSetError::NonFiniteTime`] or [`StructureSetError::Unit`]
-    /// for an invalid time.
+    /// and [`StructureSetError::NonFiniteTime`] for a time that is not finite.
     pub fn new(
         topology: &'a Arc<Topology>,
         geometry: &'a Geometry,
-        time: Option<Quantity<f64>>,
+        time: Option<Time>,
         step: Option<u64>,
     ) -> Result<Self, StructureSetError> {
         check_bound(topology, geometry)?;
@@ -90,7 +89,7 @@ impl<'a> FrameView<'a> {
     pub(crate) const fn bound(
         topology: &'a Arc<Topology>,
         geometry: &'a Geometry,
-        time: Option<Quantity<f64>>,
+        time: Option<Time>,
         step: Option<u64>,
     ) -> Self {
         Self {
@@ -147,8 +146,8 @@ impl<'a> FrameView<'a> {
         self.geometry
     }
 
-    /// The simulation time in [`CANONICAL_TIME_UNIT`], when known.
-    pub const fn time(self) -> Option<Quantity<f64>> {
+    /// The simulation time, when known.
+    pub const fn time(self) -> Option<Time> {
         self.time
     }
 
@@ -189,13 +188,10 @@ impl<'a> FrameView<'a> {
     }
 }
 
-/// `time` in [`CANONICAL_TIME_UNIT`], checked finite.
-pub(super) fn canonical_time(
-    time: Option<Quantity<f64>>,
-) -> Result<Option<Quantity<f64>>, StructureSetError> {
+/// `time` in ps, checked finite.
+pub(super) fn canonical_time(time: Option<Time>) -> Result<Option<Time>, StructureSetError> {
     time.map(|time| {
-        let time = time.into_unit(CANONICAL_TIME_UNIT)?;
-        if !time.value().is_finite() {
+        if !time.is_finite() {
             return Err(StructureSetError::NonFiniteTime);
         }
         Ok(time)

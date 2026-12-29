@@ -43,7 +43,6 @@ fn only_whole_p1_unit_cells_are_stated_cells() {
                 cell.to_parameters()
                     .unwrap()
                     .lengths
-                    .into_value()
                     .map(|value| (value * 1e9).round() / 1e9)
             });
         assert_eq!(

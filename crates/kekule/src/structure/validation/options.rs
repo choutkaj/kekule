@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::diagnostics::TopologyMismatch;
-use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 /// The thresholds [`validate`](super::validate) holds a structure to.
 ///
@@ -31,11 +31,11 @@ use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT};
 ///
 /// ```
 /// use kekule::structure::validation::ValidationOptions;
-/// use kekule::units::{Quantity, DEGREE};
+/// use kekule::units::Angle;
 ///
 /// let strict = ValidationOptions::default()
 ///     .with_bond_tolerance(0.1)?
-///     .with_angle_tolerance(Quantity::new(15.0, DEGREE))?;
+///     .with_angle_tolerance(Angle::from_degrees(15.0))?;
 /// assert_eq!(strict.bond_tolerance(), 0.1);
 /// assert_eq!(strict.clash_fraction(), 0.6);
 /// # Ok::<(), kekule::structure::validation::ValidationError>(())
@@ -48,7 +48,7 @@ pub struct ValidationOptions {
     /// In the canonical angle unit.
     angle_tolerance: f64,
     open_polymer_valences_reported: bool,
-    /// In the canonical length unit.
+    /// In nm.
     hydrogen_bond_allowance: Option<f64>,
 }
 
@@ -118,24 +118,20 @@ impl ValidationOptions {
     }
 
     /// An angle is reported when it differs from the nearest ideal angle of
-    /// its centre's shape by more than this, in the canonical angle unit;
-    /// default 25°.
-    pub fn angle_tolerance(&self) -> Quantity<f64> {
-        Quantity::new(self.angle_tolerance, CANONICAL_ANGLE_UNIT)
+    /// its centre's shape by more than this; default 25°.
+    pub const fn angle_tolerance(&self) -> Angle {
+        Angle::from_radians(self.angle_tolerance)
     }
 
-    /// Sets [`Self::angle_tolerance`]; any angle unit.
+    /// Sets [`Self::angle_tolerance`].
     ///
     /// # Errors
     ///
-    /// [`ValidationError::InvalidOption`] for a tolerance that is not an
-    /// angle from 0° to 180°.
-    pub fn with_angle_tolerance(
-        mut self,
-        tolerance: Quantity<f64>,
-    ) -> Result<Self, ValidationError> {
-        self.angle_tolerance = match tolerance.value_in(CANONICAL_ANGLE_UNIT) {
-            Ok(value) if (0.0..=std::f64::consts::PI).contains(&value) => value,
+    /// [`ValidationError::InvalidOption`] for a tolerance that is not from 0°
+    /// to 180°.
+    pub fn with_angle_tolerance(mut self, tolerance: Angle) -> Result<Self, ValidationError> {
+        self.angle_tolerance = match tolerance.as_radians() {
+            value if (0.0..=std::f64::consts::PI).contains(&value) => value,
             _ => {
                 return Err(ValidationError::InvalidOption(
                     ValidationOption::AngleTolerance,
@@ -189,19 +185,17 @@ impl ValidationOptions {
     }
 
     /// How much closer than its least distance a hydrogen-bond donor and
-    /// acceptor may come before they clash, in the canonical length unit;
+    /// acceptor may come before they clash, in nm;
     /// default `None`, no allowance.
-    pub fn hydrogen_bond_allowance(&self) -> Option<Quantity<f64>> {
-        self.hydrogen_bond_allowance
-            .map(|allowance| Quantity::new(allowance, CANONICAL_LENGTH_UNIT))
+    pub fn hydrogen_bond_allowance(&self) -> Option<Length> {
+        self.hydrogen_bond_allowance.map(Length::from_nm)
     }
 
     pub(super) const fn hydrogen_bond_allowance_nanometers(&self) -> Option<f64> {
         self.hydrogen_bond_allowance
     }
 
-    /// Sets [`Self::hydrogen_bond_allowance`]; any length unit, or `None`
-    /// for no allowance.
+    /// Sets [`Self::hydrogen_bond_allowance`], or `None` for no allowance.
     ///
     /// With an allowance, a pair of atoms that a hydrogen bond may join
     /// clashes only closer than its least distance less the allowance (and
@@ -235,23 +229,23 @@ impl ValidationOptions {
     ///
     /// ```
     /// use kekule::structure::validation::ValidationOptions;
-    /// use kekule::units::{Quantity, ANGSTROM};
+    /// use kekule::units::Length;
     ///
     /// let options = ValidationOptions::default()
-    ///     .with_hydrogen_bond_allowance(Some(Quantity::new(0.6, ANGSTROM)))?;
+    ///     .with_hydrogen_bond_allowance(Some(Length::from_angstrom(0.6)))?;
     /// let allowance = options.hydrogen_bond_allowance().unwrap();
-    /// assert!((allowance.value_in(ANGSTROM)? - 0.6).abs() < 1e-12);
+    /// assert!((allowance.as_angstrom() - 0.6).abs() < 1e-12);
     /// assert_eq!(ValidationOptions::default().hydrogen_bond_allowance(), None);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_hydrogen_bond_allowance(
         mut self,
-        allowance: Option<Quantity<f64>>,
+        allowance: Option<Length>,
     ) -> Result<Self, ValidationError> {
         self.hydrogen_bond_allowance = match allowance {
             None => None,
-            Some(allowance) => match allowance.value_in(CANONICAL_LENGTH_UNIT) {
-                Ok(value) if value.is_finite() && value >= 0.0 => Some(value),
+            Some(allowance) => match allowance.as_nm() {
+                value if value.is_finite() && value >= 0.0 => Some(value),
                 _ => {
                     return Err(ValidationError::InvalidOption(
                         ValidationOption::HydrogenBondAllowance,

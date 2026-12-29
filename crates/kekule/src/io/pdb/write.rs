@@ -18,8 +18,10 @@
 //! A chain identifier longer than the one-character chain column, such as
 //! the `SOL1` and `ION1` chains [`crate::build::solvate`] adds, is
 //! written as a segment identifier under [`PdbChainIdPolicy::SegmentId`].
+use crate::algorithms::within_bonding_distance;
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
+use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::io::Write;
@@ -33,24 +35,20 @@ use crate::ccd::{
 };
 use crate::diagnostics::{AtomField, CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
-use crate::io::macromolecular::connectivity::inference::{
-    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
-    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
-};
-use crate::io::macromolecular::connectivity::{
-    is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
-    standard_link, true_ends, within_bonding_distance, writer_templates, Protonation,
-    ResidueEvidence, StandardLink,
-};
-use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::io::macromolecular::pdb::{
     place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
 };
-use crate::io::macromolecular::{
-    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretation,
-};
+use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::io::mmcif::write::cell_values;
+use crate::io::residue_bonds::inference::{
+    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
+    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
+};
+use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
+use crate::io::residue_bonds::{
+    is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
+    standard_link, true_ends, writer_templates, Protonation, ResidueEvidence, StandardLink,
+};
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
@@ -62,7 +60,7 @@ use crate::topology::{
     is_water, ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId,
     Topology, TopologyAtomIndex,
 };
-use crate::units::{ANGSTROM, SQUARE_ANGSTROM};
+use crate::units::{Area, ANGSTROM_PER_NM};
 
 /// PDB carries occupancies and B factors, and a cell when [`entry_cell`]
 /// can write it.
@@ -242,7 +240,7 @@ impl PdbWriteOptions {
     }
 
     /// The templates readers of the entry consult before the bundled ones,
-    /// as [`ConnectivityOptions::components`](crate::macromolecular::ConnectivityOptions::components)
+    /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen
     /// counts that reading with them gives back, and checks residue bonds
     /// against them. `None` by default: readers use the bundled templates.
@@ -258,7 +256,7 @@ impl PdbWriteOptions {
     }
 
     /// The component dictionary readers of the entry consult, as
-    /// [`ConnectivityOptions::dictionary`](crate::macromolecular::ConnectivityOptions::dictionary)
+    /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
     /// gives it. Without it, a reader cannot tell the bonds the writer
     /// leaves out, so set it only when readers have the dictionary. `None`
     /// by default.
@@ -532,9 +530,8 @@ fn entry_cell<'a>(
 ) -> Result<Option<[f64; 6]>, FormatError> {
     // The format states no origin, so cells that differ only in origin are
     // one cell; each geometry's origin is reported on its own.
-    let lattice = |cell: Option<&PeriodicCell>| {
-        cell.map(|cell| (cell.vectors().into_value(), cell.periodic_axes()))
-    };
+    let lattice =
+        |cell: Option<&PeriodicCell>| cell.map(|cell| (cell.vectors(), cell.periodic_axes()));
     let mut cells = cells.into_iter();
     let first = cells.next().flatten();
     let parameters = if cells.any(|cell| lattice(cell) != lattice(first)) {
@@ -2560,14 +2557,12 @@ fn written_positions(view: StructureView<'_>) -> Vec<Option<Point3>> {
     let positions = view.positions();
     (0..positions.len())
         .map(|index| {
-            let position = positions.get(index)?;
-            position.value_in(ANGSTROM).ok().map(|position| {
-                Point3::new(
-                    rounded(position.x, 3),
-                    rounded(position.y, 3),
-                    rounded(position.z, 3),
-                )
-            })
+            let position = positions.get(index)?.scaled(ANGSTROM_PER_NM);
+            Some(Point3::new(
+                rounded(position.x, 3),
+                rounded(position.y, 3),
+                rounded(position.z, 3),
+            ))
         })
         .collect()
 }
@@ -2591,7 +2586,7 @@ fn adjacent(
 /// One structure's coordinates, occupancies, and B factors in dense order,
 /// each checked against its columns after rounding.
 fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValues>, FormatError> {
-    let invalid = |what: &'static str, atom: InstanceAtomId| {
+    let _invalid = |what: &'static str, atom: InstanceAtomId| {
         move |error: crate::units::UnitError| {
             FormatError::write(
                 Format::Pdb,
@@ -2611,8 +2606,7 @@ fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValu
             .positions()
             .get(index)
             .expect("a structure has one position per topology atom")
-            .value_in(ANGSTROM)
-            .map_err(invalid("position", record.atom))?;
+            .scaled(ANGSTROM_PER_NM);
         if ![position.x, position.y, position.z]
             .into_iter()
             .all(|value| fits(value, -999.999, 9999.999, 3))
@@ -2627,11 +2621,7 @@ fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValu
                 atom: record.atom,
             }));
         }
-        let b_factor = view
-            .b_factor(dense)
-            .map(|value| value.value_in(SQUARE_ANGSTROM))
-            .transpose()
-            .map_err(invalid("B factor", record.atom))?;
+        let b_factor = view.b_factor(dense).map(Area::as_angstrom2);
         if b_factor.is_some_and(|value| !fits(value, -99.99, 999.99, 2)) {
             return Err(fail(PdbWriteErrorKind::BFactorOutOfRange {
                 atom: record.atom,

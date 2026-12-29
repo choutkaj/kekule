@@ -11,9 +11,7 @@ use kekule::topology::Topology;
 use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
-use kekule::units::{
-    Quantity, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER, PICOSECOND,
-};
+use kekule::units::{Time, DIMENSIONLESS};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let output = std::env::args_os()
@@ -36,44 +34,32 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float32));
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(2.0, 0.0, 0.0),
-                Vector3::new(0.1, 2.1, 0.0),
-                Vector3::new(0.2, 0.3, 2.2),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(2.0, 0.0, 0.0),
+            Vector3::new(0.1, 2.1, 0.0),
+            Vector3::new(0.2, 0.3, 2.2),
+        ],
         [true; 3],
     )?;
     let mut frame = FrameBuffer::new(topology);
     for (step, shift) in [(0, 0.0), (1, 0.1)] {
-        frame.geometry_mut().set_positions(Quantity::new(
-            [
-                Point3::new(0.0 + shift, 0.1, 0.2),
-                Point3::new(0.3 + shift, 0.4, 0.5),
-                Point3::new(0.6 + shift, 0.7, 0.8),
-            ],
-            NANOMETER,
-        ))?;
+        frame.geometry_mut().set_positions(&[
+            Point3::new(0.0 + shift, 0.1, 0.2),
+            Point3::new(0.3 + shift, 0.4, 0.5),
+            Point3::new(0.6 + shift, 0.7, 0.8),
+        ])?;
         frame.geometry_mut().set_cell(Some(cell));
-        frame.set_velocities(Some(Quantity::new(
-            [
-                Vector3::new(1.0, 2.0, 3.0),
-                Vector3::new(4.0, 5.0, 6.0),
-                Vector3::new(7.0, 8.0, 9.0),
-            ],
-            CANONICAL_VELOCITY_UNIT,
-        )))?;
-        frame.set_forces(Some(Quantity::new(
-            [
-                Vector3::new(10.0, 20.0, 30.0),
-                Vector3::new(40.0, 50.0, 60.0),
-                Vector3::new(70.0, 80.0, 90.0),
-            ],
-            CANONICAL_FORCE_UNIT,
-        )))?;
-        frame.set_time(Some(Quantity::new(step as f64 * 0.25, PICOSECOND)))?;
+        frame.set_velocities(Some(&[
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(4.0, 5.0, 6.0),
+            Vector3::new(7.0, 8.0, 9.0),
+        ]))?;
+        frame.set_forces(Some(&[
+            Vector3::new(10.0, 20.0, 30.0),
+            Vector3::new(40.0, 50.0, 60.0),
+            Vector3::new(70.0, 80.0, 90.0),
+        ]))?;
+        frame.set_time(Some(Time::from_ps(step as f64 * 0.25)))?;
         frame.set_step(Some(step));
         frame.geometry_mut().properties_mut().owner_mut().clear();
         frame.geometry_mut().properties_mut().owner_mut().insert(

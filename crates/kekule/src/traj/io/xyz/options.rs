@@ -20,7 +20,7 @@ pub(super) fn validate_length_unit(
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 source_label,
-                Reason::XyzLengthUnitNotLength,
+                Reason::new("The XYZ length unit is not a length."),
             )
             .with_source(error)
         })
@@ -57,9 +57,16 @@ impl XyzReadOptions {
     }
 
     /// The length unit of file coordinates; angstrom by default. Positions are
-    /// converted to the canonical length unit on publication.
+    /// converted to nm on publication.
     pub const fn length_unit(&self) -> Unit {
         self.length_unit
+    }
+
+    /// The factor that converts coordinates in [`Self::length_unit`] to nm.
+    pub(super) fn length_unit_scale(&self) -> f64 {
+        self.length_unit
+            .conversion_factor_to(CANONICAL_LENGTH_UNIT)
+            .expect("the length unit was checked")
     }
 
     /// Sets [`Self::extra_columns`].

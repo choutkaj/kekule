@@ -34,7 +34,7 @@ fn set_with_dihedral() -> StructureSet {
     let topology = water();
     let geometries = (0..3).map(|index| {
         let points = vec![Point3::new(f64::from(index), 0.0, 0.0); topology.atom_count()];
-        Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+        Geometry::new(Positions::from_nm(points).unwrap())
     });
     let mut set = StructureSet::from_geometries(Arc::clone(&topology), geometries).unwrap();
     let mut columns = set.columns_mut();
@@ -178,7 +178,7 @@ fn a_periodic_column_stays_real_numbers_of_its_dimension() {
 
     // A geometry entering the set cannot bring another type either.
     let points = vec![Point3::new(0.0, 0.0, 0.0); set.topology().atom_count()];
-    let mut geometry = Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap());
+    let mut geometry = Geometry::new(Positions::from_nm(points).unwrap());
     geometry
         .properties_mut()
         .owner_mut()

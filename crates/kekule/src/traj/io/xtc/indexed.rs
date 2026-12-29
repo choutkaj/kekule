@@ -213,7 +213,8 @@ impl<R: Read + Seek> IndexedCodec for XtcReader<R> {
         let positions = std::mem::take(&mut self.positions);
         let info = read?;
         Ok(DecodedGeometry {
-            positions: Quantity::new(positions, NANOMETER),
+            positions,
+            position_scale: 1.0,
             cell: info.cell,
             velocities: None,
             forces: None,

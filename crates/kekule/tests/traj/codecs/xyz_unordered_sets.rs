@@ -12,7 +12,7 @@ use kekule::structure::{GeometryIndex, Order, StructureSet, TimeAxis, Velocities
 use kekule::traj::io::xyz::XyzWriter;
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::TrajectoryWriter;
-use kekule::units::{Quantity, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND};
+use kekule::units::Area;
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{self, Frame};
@@ -114,18 +114,14 @@ fn a_set_writes_one_frame_per_geometry_and_reads_back() {
     for (written, read) in set.iter().zip(&read) {
         let written = written.positions().values();
         let read = read.positions().values();
-        for (a, b) in written.value().iter().zip(read.value().iter()) {
+        for (a, b) in written.iter().zip(read.iter()) {
             assert!((*a - *b).norm() < 1e-12);
         }
     }
 }
 
 fn cell() -> PeriodicCell {
-    PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap()
+    PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap()
 }
 
 #[test]
@@ -192,10 +188,12 @@ fn occupancies_and_b_factors_are_always_omitted_with_a_report() {
         .set_occupancies(Some(vec![Some(1.0), Some(0.5), None]))
         .unwrap();
     geometry
-        .set_b_factors(Some(Quantity::new(
-            vec![Some(10.0), None, None],
-            kekule::units::SQUARE_ANGSTROM,
-        )))
+        .set_b_factors(Some(
+            vec![Some(10.0), None, None]
+                .into_iter()
+                .map(|b| b.map(|b| Area::from_angstrom2(b).as_nm2()))
+                .collect(),
+        ))
         .unwrap();
     set.get_mut(1)
         .unwrap()
@@ -265,11 +263,7 @@ fn with_velocities(mut set: StructureSet, index: usize) -> StructureSet {
     set.get_mut(index)
         .unwrap()
         .set_velocities(Some(
-            Velocities::from_vec(Quantity::new(
-                vec![Vector3::new(0.0, 0.0, 0.0); 3],
-                NANOMETER_PER_PICOSECOND,
-            ))
-            .unwrap(),
+            Velocities::new(vec![Vector3::new(0.0, 0.0, 0.0); 3]).unwrap(),
         ))
         .unwrap();
     set
@@ -388,7 +382,7 @@ fn geometry_state_xyz_cannot_hold_is_rejected_or_omitted_with_a_report() {
     let mut timed = waters();
     timed
         .set_order(Some(Order::Time(
-            TimeAxis::new(Some(Quantity::new(vec![0.0, 1.0, 2.0], PICOSECOND)), None).unwrap(),
+            TimeAxis::new(Some(vec![0.0, 1.0, 2.0]), None).unwrap(),
         )))
         .unwrap();
     assert_rejects(&timed, options(), GeometryField::Time, Some(1));

@@ -7,25 +7,21 @@ use kekule::crystal::{
     symmetry_mates, symmetry_mates_with, Crystal, CrystalError, MateScope, SpaceGroup,
     SymmetryCopy, SymmetryMates, SymmetryOperation,
 };
+use kekule::formats::StructureInterpretOptions;
 use kekule::interactions::{
     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
 };
-use kekule::macromolecular::StructureInterpretOptions;
 use kekule::math::{CellParameters, PeriodicCell, Point3};
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
-use kekule::units::{Quantity, ANGSTROM, DEGREE};
+use kekule::units::Length;
 
 fn operation(text: &str) -> SymmetryOperation {
     text.parse().unwrap()
 }
 
 fn cell(lengths: [f64; 3], angles: [f64; 3]) -> PeriodicCell {
-    PeriodicCell::from_parameters(CellParameters {
-        lengths: Quantity::new(lengths, ANGSTROM),
-        angles: Quantity::new(angles, DEGREE),
-    })
-    .unwrap()
+    PeriodicCell::from_parameters(CellParameters { lengths, angles }).unwrap()
 }
 
 fn crystal_of(lengths: [f64; 3], angles: [f64; 3], group: &str) -> Crystal {
@@ -57,7 +53,6 @@ fn angstroms(structure: &Structure) -> Vec<Point3> {
     structure
         .positions()
         .values()
-        .into_value()
         .iter()
         .map(|point| Point3::new(point.x * 10.0, point.y * 10.0, point.z * 10.0))
         .collect()
@@ -282,14 +277,14 @@ fn the_identity_may_be_listed_anywhere() {
     // atoms at the same places under other names.
     let structure = small_model();
     let lattice = cell([10.0, 12.0, 14.0], [90.0, 105.0, 90.0]);
-    let distance = Quantity::new(6.0, ANGSTROM);
+    let distance = Length::from_angstrom(6.0);
     let search = |group: SpaceGroup| {
         let crystal = Crystal::new(lattice, group).unwrap();
         let mates = symmetry_mates(&structure, &crystal, distance).unwrap();
         let mut places = mates
             .mates()
             .map(|mate| {
-                let point = mate.position().value_in(ANGSTROM).unwrap();
+                let point = mate.position().scaled(Length::from_nm(1.0).as_angstrom());
                 (
                     mate.atom().index(),
                     [point.x, point.y, point.z].map(|value| (value * 1e6).round() as i64),
@@ -341,11 +336,11 @@ fn an_image_is_the_operation_then_the_cells() {
         let image = crystal
             .image(
                 copy.parse().unwrap(),
-                Quantity::new(Point3::new(point[0], point[1], point[2]), ANGSTROM),
+                (Point3::new(point[0], point[1], point[2]))
+                    .scaled(Length::from_angstrom(1.0).as_nm()),
             )
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         [image.x, image.y, image.z].map(|value| (value * 1e9).round() / 1e9)
     };
     assert_eq!(image("1_555", [1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]);
@@ -356,7 +351,7 @@ fn an_image_is_the_operation_then_the_cells() {
     let error = crystal
         .image(
             "5_555".parse().unwrap(),
-            Quantity::new(Point3::origin(), ANGSTROM),
+            Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap_err();
     assert_eq!(
@@ -368,12 +363,12 @@ fn an_image_is_the_operation_then_the_cells() {
     );
     // An oblique cell: the operation acts on fractional coordinates.
     let monoclinic = crystal_of_monoclinic();
-    let point = Quantity::new(Point3::new(3.0, 4.0, 5.0), ANGSTROM);
+    let point = (Point3::new(3.0, 4.0, 5.0)).scaled(Length::from_angstrom(1.0).as_nm());
     let moved = monoclinic.image("2_555".parse().unwrap(), point).unwrap();
     let back = monoclinic.image("2_545".parse().unwrap(), moved).unwrap();
     let (point, back) = (
-        point.value_in(ANGSTROM).unwrap(),
-        back.value_in(ANGSTROM).unwrap(),
+        point.scaled(Length::from_nm(1.0).as_angstrom()),
+        back.scaled(Length::from_nm(1.0).as_angstrom()),
     );
     assert!((point - back).norm() < 1e-9);
 }
@@ -444,10 +439,9 @@ fn direct_search(
                     }
                     for (atom, &point) in points.iter().enumerate() {
                         let image = crystal
-                            .image(copy, Quantity::new(point, ANGSTROM))
+                            .image(copy, point.scaled(Length::from_angstrom(1.0).as_nm()))
                             .unwrap()
-                            .value_in(ANGSTROM)
-                            .unwrap();
+                            .scaled(Length::from_nm(1.0).as_angstrom());
                         if points.iter().any(|near| (*near - image).norm() <= distance) {
                             found.push((copy, atom, image));
                         }
@@ -466,7 +460,7 @@ fn found(mates: &SymmetryMates) -> Vec<(SymmetryCopy, usize, Point3)> {
             (
                 mate.copy(),
                 mate.atom().index(),
-                mate.position().value_in(ANGSTROM).unwrap(),
+                mate.position().scaled(Length::from_nm(1.0).as_angstrom()),
             )
         })
         .collect()
@@ -487,7 +481,7 @@ fn mates_are_the_images_a_direct_search_finds() {
         let crystal = crystal_of(lengths, angles, group);
         for distance in [3.0, 6.0, 12.5] {
             let mates =
-                symmetry_mates(&structure, &crystal, Quantity::new(distance, ANGSTROM)).unwrap();
+                symmetry_mates(&structure, &crystal, Length::from_angstrom(distance)).unwrap();
             let expected = direct_search(&structure, &crystal, distance);
             let found = found(&mates);
             assert_eq!(found.len(), expected.len(), "{group} at {distance} Å");
@@ -527,7 +521,7 @@ fn an_atom_on_a_symmetry_axis_is_not_its_own_mate() {
         .concat(),
     );
     let crystal = crystal_of([30.0, 31.0, 32.0], [90.0, 100.0, 90.0], "C 1 2 1");
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(5.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(5.0)).unwrap();
     let special = mates
         .special_positions()
         .iter()
@@ -545,7 +539,7 @@ fn an_atom_on_a_symmetry_axis_is_not_its_own_mate() {
     // them are the ion, and a farther copy comes back once, not four times.
     let ion = read_structure(&hetatm(1, "NA", " NA", 1, [0.05, 0.05, 0.0]));
     let orthorhombic = crystal_of([4.0, 30.0, 30.0], [90.0; 3], "P 2 2 2");
-    let mates = symmetry_mates(&ion, &orthorhombic, Quantity::new(4.5, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&ion, &orthorhombic, Length::from_angstrom(4.5)).unwrap();
     assert_eq!(mates.special_positions().len(), 3);
     let copies = found(&mates)
         .into_iter()
@@ -581,7 +575,7 @@ fn the_search_does_not_depend_on_the_threads() {
     let structure = read_structure(&records);
     assert_eq!(structure.atom_count(), 6000);
     let crystal = crystal_of([64.0, 64.0, 49.0], [90.0, 90.0, 120.0], "P 61 2 2");
-    let distance = Quantity::new(8.0, ANGSTROM);
+    let distance = Length::from_angstrom(8.0);
     let single = symmetry_mates(&structure, &crystal, distance).unwrap();
     assert!(single.atom_count() > 1000);
     for threads in [1, 2, 12] {
@@ -619,14 +613,10 @@ fn a_search_needs_a_positive_distance() {
     let crystal = crystal_of_monoclinic();
     for distance in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let error =
-            symmetry_mates(&structure, &crystal, Quantity::new(distance, ANGSTROM)).unwrap_err();
-        assert_eq!(error, CrystalError::Distance(None));
+            symmetry_mates(&structure, &crystal, Length::from_angstrom(distance)).unwrap_err();
+        assert_eq!(error, CrystalError::Distance);
         assert_eq!(error.to_string(), "The distance is not a positive length.");
     }
-    assert!(matches!(
-        symmetry_mates(&structure, &crystal, Quantity::new(5.0, DEGREE)),
-        Err(CrystalError::Distance(Some(_)))
-    ));
 }
 
 /// Two waters with hydrogens. Water 2 donates to the copy of water 1 under
@@ -654,7 +644,7 @@ fn waters() -> (Structure, Crystal) {
 fn the_environment_is_the_model_then_the_residues_of_its_mates() {
     let (structure, crystal) = waters();
     assert_eq!(structure.atom_count(), 6);
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(3.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(3.0)).unwrap();
     // Water 1 under 2_555 lies near water 2, and water 2 under 2_545 near
     // water 1, but for its second hydrogen, 3.2 Å away.
     let listed = mates
@@ -719,11 +709,11 @@ fn the_environment_is_the_model_then_the_residues_of_its_mates() {
         let image = crystal
             .image(
                 copy,
-                Quantity::new(source[environment.sources()[atom].index()], ANGSTROM),
+                (source[environment.sources()[atom].index()])
+                    .scaled(Length::from_angstrom(1.0).as_nm()),
             )
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         assert!((placed[atom] - image).norm() < 1e-9, "atom {atom}");
     }
     // A copy's chains carry its name.
@@ -770,7 +760,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
     .unwrap();
     assert!(within.interactions().is_empty());
 
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(6.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(6.0)).unwrap();
     let environment = mates.to_structure(&structure, MateScope::Residues).unwrap();
     let built = environment.structure();
     let features = InteractionFeatures::new(built.shared_topology());
@@ -815,7 +805,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
 #[test]
 fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
     let (structure, crystal) = waters();
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(3.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(3.0)).unwrap();
     let molecules = mates
         .to_structure(&structure, MateScope::Molecules)
         .unwrap();
@@ -832,7 +822,7 @@ fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
         SpaceGroup::from_name("P -1").unwrap(),
     )
     .unwrap();
-    let mates = symmetry_mates(&structure, &centred, Quantity::new(6.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &centred, Length::from_angstrom(6.0)).unwrap();
     assert!(mates.atom_count() > 0);
     let error = mates
         .to_structure(&structure, MateScope::Residues)

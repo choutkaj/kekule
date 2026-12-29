@@ -9,7 +9,7 @@ use kekule::structure::{
     DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
 };
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{Quantity, ANGSTROM, KELVIN, NANOMETER, SQUARE_ANGSTROM, SQUARE_NANOMETER};
+use kekule::units::Area;
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 
@@ -27,11 +27,7 @@ fn carbon_monoxide() -> Structure {
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-        NANOMETER,
-    ))
-    .unwrap();
+    let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     Structure::from_molecule(editor.finish().unwrap(), &positions).unwrap()
 }
 
@@ -42,11 +38,8 @@ fn ethane_skeleton() -> (Molecule, Positions) {
     let a = editor.add_atom(Atom::new(carbon)).unwrap();
     let b = editor.add_atom(Atom::new(carbon)).unwrap();
     editor.add_bond(a, b, BondOrder::Single).unwrap();
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-        ANGSTROM,
-    ))
-    .unwrap();
+    let positions =
+        Positions::from_angstrom([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (editor.finish().unwrap(), positions)
 }
 
@@ -89,7 +82,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
         .unwrap();
     structure
         .geometry_mut()
-        .set_b_factor(ATOM0, Some(Quantity::new(12.5, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(12.5)))
         .unwrap();
     // No reserved names: a generic property may use the same key.
     structure
@@ -101,8 +94,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
     assert_eq!(structure.occupancy(ATOM0), Some(0.75));
     assert_eq!(structure.occupancies(), Some([Some(0.75), None].as_slice()));
     let b_factor = structure.b_factor(ATOM0).unwrap();
-    assert_eq!(b_factor.unit(), SQUARE_NANOMETER);
-    assert!((b_factor.into_value() - 0.125).abs() < 1.0e-12);
+    assert!((b_factor.as_nm2() - 0.125).abs() < 1.0e-12);
     assert_eq!(
         structure
             .properties()
@@ -121,12 +113,6 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
             DenseArrayError::NonFinite { index: 0 }
         )))
     );
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_b_factor(ATOM0, Some(Quantity::new(1.0, KELVIN))),
-        Err(StructureError::Unit(_))
-    ));
     assert_eq!(
         structure
             .geometry_mut()
@@ -156,28 +142,22 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
 fn position_updates_are_complete_finite_and_transactional() {
     let (small, positions) = ethane_skeleton();
     let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let original = structure.positions().values().value().to_vec();
+    let original = structure.positions().values().to_vec();
     assert!(matches!(
         structure
             .geometry_mut()
-            .set_positions(Quantity::new(&[Point3::default()], ANGSTROM)),
+            .set_positions(&Positions::from_angstrom([Point3::default()]).unwrap().into_values()),
         Err(StructureError::Positions(error)) if matches!(*error, DenseArrayError::CountMismatch { .. })
     ));
-    assert_eq!(
-        structure.positions().values().into_value(),
-        original.as_slice()
-    );
+    assert_eq!(structure.positions().values(), original.as_slice());
     let mut invalid = original.clone();
     invalid[0] = Point3::new(f64::INFINITY, 0.0, 0.0);
     assert!(matches!(
         structure
             .geometry_mut()
-            .set_positions(Quantity::new(&invalid, ANGSTROM)),
+            .set_positions(&invalid),
         Err(StructureError::Positions(error))
             if matches!(*error, DenseArrayError::NonFinite { index: 0 })
     ));
-    assert_eq!(
-        structure.positions().values().into_value(),
-        original.as_slice()
-    );
+    assert_eq!(structure.positions().values(), original.as_slice());
 }

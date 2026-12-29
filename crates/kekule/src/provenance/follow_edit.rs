@@ -1,10 +1,9 @@
 //! Provenance re-keyed to structures edited from their source.
 use std::collections::BTreeMap;
 
-use super::crystal::SymmetryLink;
-use super::sequences::follow_polymer_entities;
-use super::types::{
-    AtomProvenance, CoordinationProvenance, InstanceProvenance, StructureProvenance,
+use super::entities::follow_polymer_entities;
+use super::{
+    AtomProvenance, CoordinationProvenance, InstanceProvenance, StructureProvenance, SymmetryLink,
 };
 use crate::structure::StructureAppend;
 use crate::topology::edit::EditCorrespondence;

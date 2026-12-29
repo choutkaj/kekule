@@ -8,7 +8,6 @@ use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, ELEMENTARY_CHARGE, NANOMETER};
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential};
 use serde_json::Value;
 
@@ -139,12 +138,11 @@ impl Golden {
 pub fn charges(topology: &Arc<Topology>, values: Vec<f64>, name: &str) -> PartialCharges {
     let origin = ChargeOrigin::new(ChargeModelName::new(name.to_owned()).unwrap());
     let origins = vec![origin; topology.instance_count()];
-    let values = Quantity::new(values, ELEMENTARY_CHARGE);
     PartialCharges::from_instances(Arc::clone(topology), values, origins).unwrap()
 }
 
 pub fn structure(topology: &Arc<Topology>, points: Vec<Point3>) -> Structure {
-    let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+    let positions = Positions::from_nm(points).unwrap();
     Structure::new(Arc::clone(topology), positions).unwrap()
 }
 

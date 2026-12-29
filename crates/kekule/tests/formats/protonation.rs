@@ -3,10 +3,10 @@
 //! difference from the template or the source is reported.
 
 use kekule::components::{ComponentBondOrder, ComponentLibrary};
-use kekule::hydrogens::AddHydrogensOptions;
-use kekule::macromolecular::{
+use kekule::formats::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
 };
+use kekule::hydrogens::AddHydrogensOptions;
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
 use kekule::structure::Structure;
@@ -1469,9 +1469,8 @@ fn writers_take_the_component_library_readers_use() {
     for row in &mut rows {
         row.component = "XAL".to_owned();
     }
-    let options = kekule::macromolecular::StructureInterpretOptions::default().with_connectivity(
-        kekule::macromolecular::ConnectivityOptions::default()
-            .with_components(Some(library.clone())),
+    let options = kekule::formats::StructureInterpretOptions::default().with_connectivity(
+        kekule::formats::ConnectivityOptions::default().with_components(Some(library.clone())),
     );
     let result = mmcif::parse_str(&block(&rows, ""), Default::default())
         .unwrap()
@@ -1766,8 +1765,8 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
     for row in &mut rows {
         row.component = "XHS".to_owned();
     }
-    let options = kekule::macromolecular::StructureInterpretOptions::default().with_connectivity(
-        kekule::macromolecular::ConnectivityOptions::default().with_components(Some(library)),
+    let options = kekule::formats::StructureInterpretOptions::default().with_connectivity(
+        kekule::formats::ConnectivityOptions::default().with_components(Some(library)),
     );
     let result = mmcif::parse_str(&block(&rows, ""), Default::default())
         .unwrap()
@@ -2744,8 +2743,8 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
     for row in &mut rows {
         row.component = "XRG".to_owned();
     }
-    let options = kekule::macromolecular::StructureInterpretOptions::default().with_connectivity(
-        kekule::macromolecular::ConnectivityOptions::default()
+    let options = kekule::formats::StructureInterpretOptions::default().with_connectivity(
+        kekule::formats::ConnectivityOptions::default()
             .with_components(Some(std::sync::Arc::new(library))),
     );
     let result = mmcif::parse_str(&block(&rows, ""), Default::default())

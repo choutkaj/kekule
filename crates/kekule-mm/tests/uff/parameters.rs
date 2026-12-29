@@ -14,7 +14,6 @@ use kekule::molecule::{AtomId, BondOrder, Molecule};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
-use kekule::units::{Quantity, NANOMETER};
 use kekule_mm::uff::UffParameters;
 
 const KCAL: f64 = 4.184;
@@ -54,11 +53,7 @@ fn parameterize_molecule(
             None => Point3::new(0.0, 0.0, 0.0),
         })
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     kekule_mm::uff::parameterize(structure.as_structure_view()).unwrap()
 }
 
@@ -74,19 +69,19 @@ fn bond_rest_lengths_and_force_constants_follow_uff() {
     let bond = &p.bonds()[0];
     assert_eq!(bond.atoms(), [atom(0, 0), atom(0, 1)]);
     assert_eq!(bond.order(), 1.0);
-    close(bond.length().into_value(), 0.1514);
+    close(bond.length().as_nm(), 0.1514);
     let k = 2.0 * 332.06 * 1.912 * 1.912 / 1.514_f64.powi(3);
-    close(bond.k().into_value(), k * KCAL * 100.0);
+    close(bond.k(), k * KCAL * 100.0);
     // C-H: the bond-order and electronegativity corrections of UFF's eq. 2-4.
     let (ri, rj, chi_i, chi_j) = (0.757_f64, 0.354_f64, 5.343_f64, 4.528_f64);
     let r_en = ri * rj * (chi_i.sqrt() - chi_j.sqrt()).powi(2) / (chi_i * ri + chi_j * rj);
-    close(p.bonds()[1].length().into_value(), (ri + rj - r_en) / 10.0);
+    close(p.bonds()[1].length().as_nm(), (ri + rj - r_en) / 10.0);
     // Benzene's aromatic bonds have order 1.5: r_BO = -0.1332 (2 ri) ln 1.5.
     let p = parameterize("c1ccccc1", 1, None);
     let ring = &p.bonds()[0];
     assert_eq!(ring.order(), 1.5);
     close(
-        ring.length().into_value(),
+        ring.length().as_nm(),
         (2.0 * 0.729 - 0.1332 * 1.458 * 1.5_f64.ln()) / 10.0,
     );
 }
@@ -96,14 +91,14 @@ fn angle_forms_follow_the_central_atoms_geometry() {
     // Ethane: general form about sp3 carbon at 109.47 degrees.
     let p = parameterize("CC", 1, None);
     assert!(p.angles().iter().all(|a| a.periodicity().is_none()));
-    close(p.angles()[0].angle().into_value(), 109.47_f64.to_radians());
+    close(p.angles()[0].angle().as_radians(), 109.47_f64.to_radians());
     // Formaldehyde: trigonal carbon, periodicity 3.
     let p = parameterize("C=O", 1, None);
     assert!(p.angles().iter().all(|a| a.periodicity() == Some(3)));
     // Acetylene: linear carbon, periodicity 1.
     let p = parameterize("C#C", 1, None);
     assert!(p.angles().iter().all(|a| a.periodicity() == Some(1)));
-    close(p.angles()[0].angle().into_value(), PI);
+    close(p.angles()[0].angle().as_radians(), PI);
 }
 
 #[test]
@@ -120,10 +115,10 @@ fn sp2_atoms_in_small_rings_use_fixed_angles() {
     };
     let ring = at([1, 0, 2]);
     assert_eq!(ring.periodicity(), None);
-    close(ring.angle().into_value(), 60_f64.to_radians());
-    close(ring.k().into_value(), 1_472.701_055_808_008_5 * KCAL);
-    close(at([1, 0, 3]).angle().into_value(), 150_f64.to_radians());
-    close(at([1, 2, 0]).angle().into_value(), 109.47_f64.to_radians());
+    close(ring.angle().as_radians(), 60_f64.to_radians());
+    close(ring.k().as_kj_per_mol(), 1_472.701_055_808_008_5 * KCAL);
+    close(at([1, 0, 3]).angle().as_radians(), 150_f64.to_radians());
+    close(at([1, 2, 0]).angle().as_radians(), 109.47_f64.to_radians());
 }
 
 #[test]
@@ -176,9 +171,9 @@ fn torsion_barriers_follow_the_central_bonds_hybridization() {
             .iter()
             .find(|t| t.atoms() == atoms.map(|i| atom(0, i)))
             .unwrap_or_else(|| panic!("{text}: no torsion {atoms:?}"));
-        close(torsion.k().into_value(), k * KCAL);
+        close(torsion.k().as_kj_per_mol(), k * KCAL);
         assert_eq!(
-            (torsion.periodicity(), torsion.phase().into_value()),
+            (torsion.periodicity(), torsion.phase().as_radians()),
             (n, phase),
             "{text}"
         );
@@ -201,12 +196,12 @@ fn inversions_hold_trigonal_centers_planar() {
     let carbon = center(1);
     assert_eq!(carbon.len(), 3);
     for term in &carbon {
-        close(term.k().into_value(), 50.0 / 3.0 * KCAL);
+        close(term.k().as_kj_per_mol(), 50.0 / 3.0 * KCAL);
         assert_eq!(term.coefficients(), [1.0, -1.0, 0.0]);
     }
     let nitrogen = center(2);
     assert_eq!(nitrogen.len(), 3);
-    close(nitrogen[0].k().into_value(), 2.0 * KCAL);
+    close(nitrogen[0].k().as_kj_per_mol(), 2.0 * KCAL);
     // Phosphine's pyramidal phosphorus: w0 = 84.4339 degrees and
     // K = 22 / (C0 + C1 + C2).
     let p = parameterize("CP(C)C", 1, None);
@@ -218,7 +213,10 @@ fn inversions_hold_trigonal_centers_planar() {
     close(a, c0);
     close(b, c1);
     close(c, 1.0);
-    close(term.k().into_value(), 22.0 / (c0 + c1 + 1.0) / 3.0 * KCAL);
+    close(
+        term.k().as_kj_per_mol(),
+        22.0 / (c0 + c1 + 1.0) / 3.0 * KCAL,
+    );
     // Saturated centers have none.
     assert!(parameterize("CC", 1, None).inversions().is_empty());
 }
@@ -260,12 +258,12 @@ fn atom_types_carry_van_der_waals_parameters() {
     let p = parameterize("C", 1, None);
     let [carbon, hydrogen] = [&p.atom_types()[0], &p.atom_types()[1]];
     assert_eq!((carbon.label(), hydrogen.label()), ("C_3", "H_"));
-    close(carbon.vdw_distance().into_value(), 0.3851);
-    close(carbon.vdw_depth().into_value(), 0.105 * KCAL);
-    close(hydrogen.vdw_distance().into_value(), 0.2886);
-    close(hydrogen.vdw_depth().into_value(), 0.044 * KCAL);
-    close(carbon.bond_radius().into_value(), 0.0757);
-    close(carbon.angle().into_value(), 109.47_f64.to_radians());
+    close(carbon.vdw_distance().as_nm(), 0.3851);
+    close(carbon.vdw_depth().as_kj_per_mol(), 0.105 * KCAL);
+    close(hydrogen.vdw_distance().as_nm(), 0.2886);
+    close(hydrogen.vdw_depth().as_kj_per_mol(), 0.044 * KCAL);
+    close(carbon.bond_radius().as_nm(), 0.0757);
+    close(carbon.angle().as_radians(), 109.47_f64.to_radians());
 }
 
 #[test]
@@ -294,7 +292,7 @@ fn angles_at(p: &UffParameters, center: u32) -> Vec<(i64, Option<u8>, usize)> {
     let mut counts = std::collections::BTreeMap::new();
     for angle in p.angles() {
         if angle.atoms()[1] == atom(0, center) {
-            let degrees = angle.angle().into_value().to_degrees().round() as i64;
+            let degrees = angle.angle().as_radians().to_degrees().round() as i64;
             *counts.entry((degrees, angle.periodicity())).or_default() += 1;
         }
     }
@@ -410,7 +408,7 @@ fn bismuth_inversions_have_no_cosine_residue() {
     assert_eq!(p.inversions().len(), 3);
     for inversion in p.inversions() {
         assert_eq!(inversion.coefficients(), [1.0, 0.0, 1.0]);
-        close(inversion.k().into_value(), 22.0 / 2.0 / 3.0 * KCAL);
+        close(inversion.k().as_kj_per_mol(), 22.0 / 2.0 / 3.0 * KCAL);
     }
 }
 

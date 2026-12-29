@@ -246,7 +246,6 @@ fn flat_coordinates_leave_stored_stereo_as_it_is() {
     let flat = support::positions(
         positions
             .values()
-            .value()
             .iter()
             .map(|point| Point3::new(point.x, point.y, 0.0))
             .collect(),

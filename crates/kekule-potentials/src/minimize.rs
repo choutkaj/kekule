@@ -37,10 +37,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureView};
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
-use kekule::units::{
-    Quantity, UnitError, CANONICAL_ENERGY_UNIT, CANONICAL_FORCE_CONSTANT_UNIT,
-    CANONICAL_GRADIENT_UNIT, CANONICAL_LENGTH_UNIT, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
-};
+use kekule::units::{Length, MolarEnergy};
 
 use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
 
@@ -53,8 +50,8 @@ const CURVATURE: f64 = 0.9;
 pub struct MinimizeOptions {
     scope: Option<MinimizationScope>,
     max_iterations: usize,
-    gradient_tolerance: Quantity<f64>,
-    max_step: Quantity<f64>,
+    gradient_tolerance: f64,
+    max_step: Length,
     memory: usize,
     max_line_search_evaluations: usize,
 }
@@ -86,24 +83,23 @@ impl MinimizeOptions {
         self
     }
 
-    /// Convergence threshold for the largest per-atom gradient norm.
-    pub const fn gradient_tolerance(&self) -> Quantity<f64> {
+    /// Convergence threshold for the largest per-atom gradient norm, in
+    /// kJ/(mol nm).
+    pub const fn gradient_tolerance(&self) -> f64 {
         self.gradient_tolerance
     }
 
-    /// Sets [`Self::gradient_tolerance`].
+    /// Sets [`Self::gradient_tolerance`], in kJ/(mol nm).
     ///
     /// # Errors
     ///
-    /// [`MinimizationError::Unit`] for an incompatible unit and
     /// [`MinimizationError::InvalidOptions`] unless the value is finite and
     /// positive.
     pub fn with_gradient_tolerance(
         mut self,
-        gradient_tolerance: Quantity<f64>,
+        gradient_tolerance: f64,
     ) -> Result<Self, MinimizationError> {
-        let value = gradient_tolerance.value_in(CANONICAL_GRADIENT_UNIT)?;
-        if !(value.is_finite() && value > 0.0) {
+        if !(gradient_tolerance.is_finite() && gradient_tolerance > 0.0) {
             return Err(MinimizationError::InvalidOptions(
                 MinimizeOption::GradientTolerance,
             ));
@@ -113,7 +109,7 @@ impl MinimizeOptions {
     }
 
     /// Largest displacement of any atom in one line search.
-    pub const fn max_step(&self) -> Quantity<f64> {
+    pub const fn max_step(&self) -> Length {
         self.max_step
     }
 
@@ -121,12 +117,10 @@ impl MinimizeOptions {
     ///
     /// # Errors
     ///
-    /// [`MinimizationError::Unit`] for an incompatible unit and
     /// [`MinimizationError::InvalidOptions`] unless the value is finite and
     /// positive.
-    pub fn with_max_step(mut self, max_step: Quantity<f64>) -> Result<Self, MinimizationError> {
-        let value = max_step.value_in(CANONICAL_LENGTH_UNIT)?;
-        if !(value.is_finite() && value > 0.0) {
+    pub fn with_max_step(mut self, max_step: Length) -> Result<Self, MinimizationError> {
+        if !(max_step.is_finite() && max_step > Length::ZERO) {
             return Err(MinimizationError::InvalidOptions(MinimizeOption::MaxStep));
         }
         self.max_step = max_step;
@@ -180,8 +174,8 @@ impl Default for MinimizeOptions {
         Self {
             scope: None,
             max_iterations: 1_000,
-            gradient_tolerance: Quantity::new(1.0, KILOJOULE_PER_MOLE_PER_NANOMETER),
-            max_step: Quantity::new(0.03, NANOMETER),
+            gradient_tolerance: 1.0,
+            max_step: Length::from_nm(0.03),
             memory: 10,
             max_line_search_evaluations: 20,
         }
@@ -200,7 +194,6 @@ impl Default for MinimizeOptions {
 /// use kekule::math::Point3;
 /// use kekule::smiles;
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER};
 /// use kekule_potentials::MinimizationScope;
 ///
 /// let topology = smiles::to_topology("CCO")?;
@@ -208,8 +201,8 @@ impl Default for MinimizeOptions {
 /// let scope = MinimizationScope::moving(AtomSelection::from_atoms(topology, [oxygen])?)
 ///     .with_position_restraint(
 ///         oxygen,
-///         Quantity::new(Point3::new(0.1, 0.0, 0.0), NANOMETER),
-///         Quantity::new(1_000.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
+///         Point3::new(0.1, 0.0, 0.0),
+///         1_000.0,
 ///     )?;
 /// assert_eq!(scope.moving_atoms().len(), 1);
 /// assert_eq!(scope.position_restraints().len(), 1);
@@ -242,25 +235,23 @@ impl MinimizationScope {
         }
     }
 
-    /// Adds a harmonic restraint `k/2 |r - reference|^2` on `atom`.
+    /// Adds a harmonic restraint `k/2 |r - reference|^2` on `atom`, with
+    /// `reference` in nm and `force_constant` in kJ/(mol nm²).
     ///
     /// Restraints on the same atom add up. A restraint on a fixed atom adds a
     /// constant energy and no force.
     ///
     /// # Errors
     ///
-    /// [`MinimizationError::Unit`] for an incompatible unit, and
     /// [`MinimizationError::InvalidRestraint`] if `atom` is not in the scope's
     /// topology, `reference` is not finite, or `force_constant` is not finite
     /// and non-negative.
     pub fn with_position_restraint(
         mut self,
         atom: InstanceAtomId,
-        reference: Quantity<Point3>,
-        force_constant: Quantity<f64>,
+        reference: Point3,
+        force_constant: f64,
     ) -> Result<Self, MinimizationError> {
-        let reference = reference.value_in(CANONICAL_LENGTH_UNIT)?;
-        let force_constant = force_constant.value_in(CANONICAL_FORCE_CONSTANT_UNIT)?;
         let invalid = |problem| MinimizationError::InvalidRestraint { atom, problem };
         let index = self
             .moving
@@ -311,13 +302,13 @@ impl PositionRestraint {
     }
 
     /// The point the atom is held near, in nm.
-    pub const fn reference(&self) -> Quantity<Point3> {
-        Quantity::new(self.reference, CANONICAL_LENGTH_UNIT)
+    pub const fn reference(&self) -> Point3 {
+        self.reference
     }
 
     /// The force constant `k`, in kJ/(mol nm^2).
-    pub const fn force_constant(&self) -> Quantity<f64> {
-        Quantity::new(self.force_constant, CANONICAL_FORCE_CONSTANT_UNIT)
+    pub const fn force_constant(&self) -> f64 {
+        self.force_constant
     }
 }
 
@@ -343,7 +334,7 @@ pub struct MinimizationStep<'a> {
     pub(crate) iteration: usize,
     pub(crate) energy: &'a Energy,
     pub(crate) restraint_energy: f64,
-    pub(crate) max_gradient: Quantity<f64>,
+    pub(crate) max_gradient: f64,
     pub(crate) positions: &'a Positions,
 }
 
@@ -358,16 +349,15 @@ impl<'a> MinimizationStep<'a> {
         self.energy
     }
 
-    /// Position-restraint energy at the accepted coordinates, in kJ/mol; zero
-    /// without restraints. The minimized energy is the potential energy plus
-    /// this.
-    pub const fn restraint_energy(&self) -> Quantity<f64> {
-        Quantity::new(self.restraint_energy, CANONICAL_ENERGY_UNIT)
+    /// Position-restraint energy at the accepted coordinates; zero without
+    /// restraints. The minimized energy is the potential energy plus this.
+    pub const fn restraint_energy(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.restraint_energy)
     }
 
     /// Largest per-atom norm, over the moving atoms, of the minimized energy's
     /// gradient at the accepted coordinates, in kJ/(mol nm).
-    pub const fn max_gradient(&self) -> Quantity<f64> {
+    pub const fn max_gradient(&self) -> f64 {
         self.max_gradient
     }
 
@@ -412,18 +402,18 @@ impl Minimization {
         &self.evaluation
     }
 
-    /// Position-restraint energy at the final coordinates, in kJ/mol; zero
-    /// without restraints.
-    pub fn restraint_energy(&self) -> Quantity<f64> {
-        Quantity::new(self.restraint_energy, CANONICAL_ENERGY_UNIT)
+    /// Position-restraint energy at the final coordinates; zero without
+    /// restraints.
+    pub fn restraint_energy(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.restraint_energy)
     }
 
     /// Largest per-atom norm, over the moving atoms, of the minimized energy's
     /// gradient at the final coordinates, in kJ/(mol nm): the convergence
     /// measure. Without fixed atoms or restraints it equals
     /// [`Evaluation::max_gradient_norm`] of [`Self::final_evaluation`].
-    pub fn max_gradient(&self) -> Quantity<f64> {
-        Quantity::new(self.max_gradient, CANONICAL_GRADIENT_UNIT)
+    pub fn max_gradient(&self) -> f64 {
+        self.max_gradient
     }
 
     /// Number of accepted steps.
@@ -476,8 +466,7 @@ impl Minimization {
 ///
 /// # Errors
 ///
-/// - [`MinimizationError::InvalidOptions`] or [`MinimizationError::Unit`] if
-///   `options` are unusable, and [`MinimizationError::TopologyMismatch`] if
+/// - [`MinimizationError::InvalidOptions`] if `options` are unusable, and [`MinimizationError::TopologyMismatch`] if
 ///   their scope does not share the layout of `structure`.
 /// - [`MinimizationError::Evaluation`] if the initial evaluation fails, or a
 ///   trial fails for a reason other than singular geometry.
@@ -538,7 +527,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
             TopologyMismatch::Selection,
         ));
     }
-    let objective = Objective::new(scope, structure.positions().values().into_value());
+    let objective = Objective::new(scope, structure.positions().values());
     run.report(Progress::new(0, steps(options.max_iterations)));
     run.check()?;
     let mut workspace = Workspace::new();
@@ -641,7 +630,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
             iteration: iterations,
             energy: &current.energy,
             restraint_energy: current.restraint_energy,
-            max_gradient: Quantity::new(max_atom_norm(&current.gradient), CANONICAL_GRADIENT_UNIT),
+            max_gradient: max_atom_norm(&current.gradient),
             positions: &current.positions,
         };
         if observer(&step).is_break() {
@@ -649,11 +638,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
         }
     };
 
-    let evaluation = Evaluation::new(
-        structure,
-        current.energy,
-        Quantity::new(current.full_gradient, CANONICAL_GRADIENT_UNIT),
-    )?;
+    let evaluation = Evaluation::new(structure, current.energy, current.full_gradient)?;
     Ok(Minimization {
         max_gradient: max_atom_norm(&current.gradient),
         restraint_energy: current.restraint_energy,
@@ -687,10 +672,8 @@ struct Limits {
 }
 
 fn validate(options: &MinimizeOptions) -> Result<Limits, MinimizationError> {
-    let gradient_tolerance = options
-        .gradient_tolerance
-        .value_in(CANONICAL_GRADIENT_UNIT)?;
-    let max_step = options.max_step.value_in(CANONICAL_LENGTH_UNIT)?;
+    let gradient_tolerance = options.gradient_tolerance;
+    let max_step = options.max_step.as_nm();
     if !(gradient_tolerance.is_finite() && gradient_tolerance > 0.0) {
         return Err(MinimizationError::InvalidOptions(
             MinimizeOption::GradientTolerance,
@@ -714,7 +697,7 @@ fn validate(options: &MinimizeOptions) -> Result<Limits, MinimizationError> {
 }
 
 /// The minimized function: the potential plus position restraints, over the
-/// flattened canonical coordinates of the moving atoms only.
+/// flattened coordinates in nm of the moving atoms only.
 struct Objective {
     /// Input coordinates; fixed atoms are always copied from here.
     base: Vec<Point3>,
@@ -769,8 +752,8 @@ impl Objective {
         energy: Energy,
         workspace: &Workspace,
     ) -> Result<Point, EvaluationError> {
-        let points = positions.values().into_value();
-        let full = workspace.gradient().into_value();
+        let points = positions.values();
+        let full = workspace.gradient();
         let mut x = Vec::with_capacity(3 * self.moving.len());
         let mut gradient = Vec::with_capacity(3 * self.moving.len());
         for &index in &self.moving {
@@ -789,7 +772,7 @@ impl Objective {
                 gradient[3 * slot + 2] += g.z;
             }
         }
-        let objective = energy.total().into_value() + restraint_energy;
+        let objective = energy.total().as_kj_per_mol() + restraint_energy;
         if !objective.is_finite() {
             return Err(EvaluationError::NonFiniteEnergy);
         }
@@ -806,7 +789,7 @@ impl Objective {
 }
 
 /// One accepted or trial configuration. `x` and `gradient` hold the
-/// flattened canonical coordinates and minimized-energy gradient of the moving
+/// flattened coordinates (nm) and minimized-energy gradient of the moving
 /// atoms; `positions`, the potential's `energy`, and its `full_gradient` cover
 /// every atom.
 struct Point {
@@ -891,10 +874,7 @@ impl<P: Potential + ?Sized> Search<'_, P> {
         if x == from.x {
             return Ok(None);
         }
-        let positions = Positions::from_vec(Quantity::new(
-            self.objective.positions(&x),
-            CANONICAL_LENGTH_UNIT,
-        ))?;
+        let positions = Positions::from_nm(self.objective.positions(&x))?;
         self.trial
             .geometry_mut()
             .set_positions(positions.values())?;
@@ -1136,9 +1116,6 @@ pub enum MinimizationError {
     Geometry(StructureError),
     /// The positions could not be updated; see the source.
     Position(Box<DenseArrayError>),
-    /// An option could not be converted to the canonical unit; see the
-    /// source.
-    Unit(Box<UnitError>),
     /// The run's [`Cancellation`](kekule::diagnostics::Cancellation) stopped
     /// [`minimize_with`].
     Cancelled(Cancelled),
@@ -1158,9 +1135,6 @@ impl fmt::Display for MinimizationError {
             Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
             Self::Geometry(_) => f.write_str("Cannot build the minimized structure."),
             Self::Position(_) => f.write_str("Cannot update the positions."),
-            Self::Unit(_) => {
-                f.write_str("Cannot convert a minimization quantity to its canonical unit.")
-            }
             Self::Cancelled(_) => f.write_str("The minimization stopped."),
         }
     }
@@ -1172,7 +1146,6 @@ impl std::error::Error for MinimizationError {
             Self::Evaluation(error) => Some(error.as_ref()),
             Self::Geometry(error) => Some(error),
             Self::Position(error) => Some(error.as_ref()),
-            Self::Unit(error) => Some(error.as_ref()),
             Self::Cancelled(cancelled) => Some(cancelled),
             Self::InvalidOptions(_)
             | Self::InvalidRestraint { .. }
@@ -1200,12 +1173,6 @@ impl From<StructureError> for MinimizationError {
 impl From<DenseArrayError> for MinimizationError {
     fn from(error: DenseArrayError) -> Self {
         Self::Position(Box::new(error))
-    }
-}
-
-impl From<UnitError> for MinimizationError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(Box::new(error))
     }
 }
 

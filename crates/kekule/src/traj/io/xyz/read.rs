@@ -3,7 +3,7 @@ use crate::io::xyz::atom_line::AtomLine;
 use crate::io::xyz::frame::{
     read_frame, read_tail, FrameError, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 
 /// Sequential XYZ reader over a caller-supplied buffered stream.
 pub struct XyzReader<R> {
@@ -76,7 +76,7 @@ impl<R: BufRead> XyzReader<R> {
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 source_label,
-                Reason::Allocation(Part::PositionBuffer),
+                Reason::new("Cannot allocate the position buffer."),
             )
         })?;
         Ok(Self {
@@ -124,7 +124,7 @@ impl<R: BufRead> XyzReader<R> {
                 None,
             )
             .exceeding(
-                Part::Trajectory,
+                "The trajectory exceeds",
                 LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames()),
             ));
         }
@@ -223,10 +223,10 @@ impl<R: BufRead> XyzReader<R> {
 
     pub(super) fn publish(&self, destination: &mut FrameBuffer) -> Result<(), TrajectoryIoError> {
         destination
-            .replace_from_data(FrameData::new(Quantity::new(
+            .replace_from_data(FrameData::scaled(
                 self.positions.as_slice(),
-                self.options.length_unit,
-            )))
+                self.options.length_unit_scale(),
+            ))
             .map_err(Into::into)
     }
 }
@@ -375,7 +375,7 @@ impl FrameSink for StreamFrame<'_> {
                 (InvalidFrame, XyzFault::ContentAfterBlank.at(None))
             }
         };
-        self.error(kind, Reason::Xyz(Box::new(fault)))
+        self.error(kind, Reason::owned(fault.to_string()))
     }
 
     fn count(&mut self, count: usize) -> Result<(), TrajectoryIoError> {
@@ -417,26 +417,28 @@ impl FrameSink for StreamFrame<'_> {
         let element = element_of_token(parsed.element).ok_or_else(|| {
             self.error(
                 TrajectoryIoErrorKind::InvalidFrame,
-                Reason::Xyz(Box::new(
-                    XyzFault::UnknownElement(parsed.element.into()).at(Some(atom + 1)),
-                )),
+                Reason::owned(
+                    XyzFault::UnknownElement(parsed.element.into())
+                        .at(Some(atom + 1))
+                        .to_string(),
+                ),
             )
         })?;
         if element != expected {
             return Err(self.error(
                 TrajectoryIoErrorKind::InconsistentMetadata,
-                Reason::ElementMismatch {
-                    atom,
-                    found: element,
-                    expected,
-                },
+                Reason::owned(format!(
+                    "Atom {atom} is {}. The topology has {} there.",
+                    element.symbol(),
+                    expected.symbol()
+                )),
             ));
         }
         if parsed.extra.is_some() {
             if self.options.extra_columns != UnsupportedContent::Report {
                 return Err(self.error(
                     TrajectoryIoErrorKind::UnsupportedVariant,
-                    Reason::Xyz(Box::new(XyzFault::ExtraColumns.at(Some(atom + 1)))),
+                    Reason::owned(XyzFault::ExtraColumns.at(Some(atom + 1)).to_string()),
                 ));
             }
             *self.extra_columns = true;
@@ -474,7 +476,7 @@ impl<R: BufRead> TrajectoryReader for XyzReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source.label,
                 self.frame_cursor,
-                Reason::AddressRange(Part::FrameNumber),
+                Reason::new("The frame number exceeds this platform's address range."),
             )
         })?;
         Ok(true)
@@ -516,7 +518,7 @@ impl<R: BufRead + Seek> XyzReader<R> {
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 &self.source.label,
-                Reason::FileHoldsNoFrame,
+                Reason::new("The file holds no frame."),
             ));
         }
         Ok(())
@@ -547,7 +549,7 @@ pub(super) fn validate_atom_limit(
             None,
         )
         .exceeding(
-            Part::AtomCount,
+            "The atom count exceeds",
             LimitExceeded::new(Resource::Atoms, limits.max_atoms(), atom_count),
         ));
     }
@@ -559,7 +561,7 @@ pub(super) fn validate_atom_limit(
                 TrajectoryIoOperation::ReadHeader,
                 Some(FORMAT),
                 source_label,
-                Reason::AddressRange(Part::PositionBuffer),
+                Reason::new("The position buffer exceeds this platform's address range."),
             )
         })?;
     if scratch_bytes > limits.max_scratch_bytes() {
@@ -571,7 +573,7 @@ pub(super) fn validate_atom_limit(
             None,
         )
         .exceeding(
-            Part::PositionBuffer,
+            "The position buffer exceeds",
             LimitExceeded::new(
                 Resource::BufferBytes,
                 limits.max_scratch_bytes(),
@@ -599,7 +601,7 @@ pub(super) fn validate_frame_bytes(
             None,
         )
         .exceeding(
-            Part::Frame,
+            "The frame exceeds",
             exceeded_bytes(limits.max_frame_bytes(), frame_bytes),
         ));
     }
@@ -624,7 +626,7 @@ pub(super) fn checked_frame_add(
                 operation,
                 source_label,
                 frame,
-                Reason::Range64(Part::FrameSize),
+                Reason::new("The frame's size exceeds the 64-bit range."),
             )
         })
 }
@@ -660,7 +662,7 @@ pub(super) fn read_line<'a, R: BufRead>(
             None,
         )
         .exceeding(
-            Part::Line,
+            "A line exceeds",
             LimitExceeded::new(Resource::RecordBytes, limit, needed),
         )
     };
@@ -719,7 +721,7 @@ pub(super) fn read_line<'a, R: BufRead>(
                         operation,
                         source_label,
                         frame,
-                        Reason::LineBufferGrowth(Box::new(reason)),
+                        Reason::owned(format!("The line buffer cannot grow. {reason}")),
                     )
                 },
             )?;
@@ -766,7 +768,7 @@ pub(super) fn read_line<'a, R: BufRead>(
             operation,
             source_label,
             frame,
-            Reason::NoLineBreak,
+            Reason::new("The last line has no line break yet."),
         ));
     }
     let mut content = line.as_slice();

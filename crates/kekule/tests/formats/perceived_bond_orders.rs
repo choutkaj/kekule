@@ -1,9 +1,7 @@
 //! Bond orders of mmCIF and PDB residues without a template, perceived from
 //! their coordinates when the caller asks for it.
 use kekule::diagnostics::Issue;
-use kekule::macromolecular::{
-    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::formats::{ConnectivityOptions, StructureInterpretOptions, StructureInterpretation};
 use kekule::mmcif;
 use kekule::molecule::{BondOrder, Element};
 

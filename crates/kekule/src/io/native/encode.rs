@@ -1,6 +1,7 @@
 //! Native encoder: one object to a `Write` sink, chunk by chunk, through a
 //! bounded staging buffer.
 
+use crate::provenance::StructureProvenance;
 use std::io::Write;
 
 use super::chunks::{
@@ -12,7 +13,6 @@ use super::{
 };
 use crate::crc32::Crc32;
 use crate::diagnostics::{counted, DiagnosticKind, Format, FormatError};
-use crate::io::StructureProvenance;
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AtomRadical, AxisOrientation, BondOrder, CipPerception, DoubleBondOrientation,
@@ -930,7 +930,7 @@ impl<W: Write> Encoder<'_, W> {
             return self.u8(0);
         };
         self.u8(1)?;
-        self.vectors(cell.vectors().value())?;
+        self.vectors(&cell.vectors())?;
         let axes = cell.periodic_axes();
         self.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))
     }
@@ -959,28 +959,28 @@ impl<W: Write> Encoder<'_, W> {
     /// velocities, forces, and its cell's origin when that is not the
     /// coordinate origin.
     fn geometry(&mut self, geometry: &Geometry) -> Result {
-        self.points(geometry.positions().values().value())?;
+        self.points(geometry.positions().values())?;
         self.cell(geometry.cell())?;
         self.scalars(geometry.occupancies())?;
-        self.scalars(geometry.b_factors().map(|values| *values.value()))?;
+        self.scalars(geometry.b_factors())?;
         self.geometry_properties(geometry.properties())?;
         match geometry.velocities() {
             None => self.u8(0)?,
             Some(velocities) => {
                 self.u8(1)?;
-                self.vectors(velocities.values().value())?;
+                self.vectors(velocities.values())?;
             }
         }
         match geometry.forces() {
             None => self.u8(0)?,
             Some(forces) => {
                 self.u8(1)?;
-                self.vectors(forces.values().value())?;
+                self.vectors(forces.values())?;
             }
         }
         // A trailing field, left out for a cell at the coordinate origin so
         // that such a geometry encodes as before the field existed.
-        match geometry.cell().map(|cell| cell.origin().into_value()) {
+        match geometry.cell().map(|cell| cell.origin()) {
             Some(origin)
                 if [origin.x, origin.y, origin.z]
                     .iter()
@@ -1019,7 +1019,7 @@ impl<W: Write> Encoder<'_, W> {
                     None => self.u8(0)?,
                     Some(times) => {
                         self.u8(1)?;
-                        self.f64s(times.value())?;
+                        self.f64s(times)?;
                     }
                 }
                 match axis.steps() {

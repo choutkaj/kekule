@@ -13,11 +13,7 @@ use kekule::molecule::Element;
 use kekule::parallel::{Executor, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{
-    Quantity, CANONICAL_ENERGY_UNIT, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
-    KILOJOULE_PER_MOLE_PER_NANOMETER, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER,
-    PER_NANOMETER, RADIAN,
-};
+use kekule::units::{Length, MolarEnergy};
 use kekule_mm::{
     CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemError,
     ScaledPair, SigmaMixing, VdwCutoff,
@@ -29,8 +25,8 @@ use kekule_potentials::{
 
 const COULOMB: f64 = 138.935_457_644_381_98;
 
-fn nm(value: f64) -> Quantity<f64> {
-    Quantity::new(value, NANOMETER)
+fn nm(value: f64) -> Length {
+    Length::from_nm(value)
 }
 
 fn at(i: usize) -> TopologyAtomIndex {
@@ -38,7 +34,7 @@ fn at(i: usize) -> TopologyAtomIndex {
 }
 
 fn positions(points: Vec<Point3>) -> Positions {
-    Positions::new(Quantity::new(points, NANOMETER)).unwrap()
+    Positions::from_nm(points).unwrap()
 }
 
 /// Helium atoms, for interactions without chemistry.
@@ -61,12 +57,8 @@ fn pair(
 ) -> (MmPotential, impl Fn(f64) -> Structure) {
     let structure = helium(&[[0.0; 3], [1.0, 0.0, 0.0]]);
     let system = MmSystem::builder(structure.shared_topology())
-        .with_lennard_jones(
-            Quantity::new(vec![0.3, 0.34], NANOMETER),
-            Quantity::new(vec![0.5, 0.2], KILOJOULE_PER_MOLE),
-            SigmaMixing::Arithmetic,
-        )
-        .with_charges(Quantity::new(vec![0.5, -0.25], ELEMENTARY_CHARGE))
+        .with_lennard_jones(vec![0.3, 0.34], vec![0.5, 0.2], SigmaMixing::Arithmetic)
+        .with_charges(vec![0.5, -0.25])
         .with_vdw_cutoff(vdw)
         .with_coulomb_cutoff(coulomb)
         .with_dielectric(dielectric)
@@ -79,8 +71,11 @@ fn pair(
 /// The van der Waals and electrostatics energies.
 fn energies(potential: &MmPotential, structure: &Structure) -> [f64; 2] {
     let energy = potential.energy(structure.as_structure_view()).unwrap();
-    [ComponentKey::VAN_DER_WAALS, ComponentKey::ELECTROSTATICS]
-        .map(|key| energy.component(&key).map_or(0.0, Quantity::into_value))
+    [ComponentKey::VAN_DER_WAALS, ComponentKey::ELECTROSTATICS].map(|key| {
+        energy
+            .component(&key)
+            .map_or(0.0, MolarEnergy::as_kj_per_mol)
+    })
 }
 
 fn lennard_jones(sigma: f64, epsilon: f64, r: f64) -> f64 {
@@ -98,12 +93,8 @@ fn switch(r: f64, start: f64, end: f64) -> f64 {
 fn scaled_pairs_match_the_closed_forms() {
     let structure = helium(&[[0.0; 3], [0.4, 0.0, 0.0]]);
     let builder = MmSystem::builder(structure.shared_topology())
-        .with_lennard_jones(
-            Quantity::new(vec![0.3, 0.34], NANOMETER),
-            Quantity::new(vec![0.5, 0.2], KILOJOULE_PER_MOLE),
-            SigmaMixing::Arithmetic,
-        )
-        .with_charges(Quantity::new(vec![0.5, -0.25], ELEMENTARY_CHARGE));
+        .with_lennard_jones(vec![0.3, 0.34], vec![0.5, 0.2], SigmaMixing::Arithmetic)
+        .with_charges(vec![0.5, -0.25]);
     // The pair may name its atoms in either order.
     for atoms in [[at(0), at(1)], [at(1), at(0)]] {
         let scaled = ScaledPair::new(atoms, 0.5, 0.25).unwrap();
@@ -123,8 +114,8 @@ fn geometric_mixing_reproduces_uffs_lennard_jones_form() {
     let structure = helium(&[[0.0; 3], [0.31, 0.12, -0.05]]);
     let system = MmSystem::builder(structure.shared_topology())
         .with_lennard_jones(
-            Quantity::new(vec![x1 * to_sigma, x2 * to_sigma], NANOMETER),
-            Quantity::new(vec![d1, d2], KILOJOULE_PER_MOLE),
+            vec![x1 * to_sigma, x2 * to_sigma],
+            vec![d1, d2],
             SigmaMixing::Geometric,
         )
         .build()
@@ -146,8 +137,8 @@ fn coincident_atoms_fail_only_when_they_interact() {
     let structure = helium(&[[0.1; 3], [0.1; 3], [0.5, 0.0, 0.0]]);
     let atoms = structure.topology().atom_ids()[..2].to_vec();
     let builder = MmSystem::builder(structure.shared_topology()).with_lennard_jones(
-        Quantity::new(vec![0.3; 3], NANOMETER),
-        Quantity::new(vec![0.1; 3], KILOJOULE_PER_MOLE),
+        vec![0.3; 3],
+        vec![0.1; 3],
         SigmaMixing::Arithmetic,
     );
     let interacting = MmPotential::new(builder.clone().build().unwrap());
@@ -168,7 +159,7 @@ fn coincident_atoms_fail_only_when_they_interact() {
     // Neither are atoms without an interaction.
     let inert = MmPotential::new(
         MmSystem::builder(structure.shared_topology())
-            .with_charges(Quantity::new(vec![0.0, 1.0, 1.0], ELEMENTARY_CHARGE))
+            .with_charges(vec![0.0, 1.0, 1.0])
             .build()
             .unwrap(),
     );
@@ -180,7 +171,7 @@ fn coincident_atoms_fail_only_when_they_interact() {
 fn cutoffs_and_dielectrics_match_their_closed_forms() {
     let (start, end) = (0.9, 1.2);
     let epsilon = 0.1_f64.sqrt();
-    let four_r = Dielectric::ProportionalToDistance(Quantity::new(40.0, PER_NANOMETER));
+    let four_r = Dielectric::ProportionalToDistance(40.0);
     type Bare = fn(f64) -> f64;
     let dielectrics: [(Dielectric, Bare, Bare); 3] = [
         (Dielectric::default(), |r| 1.0 / r, |r| -1.0 / (r * r)),
@@ -233,7 +224,7 @@ fn place_points(r: f64) -> Vec<Point3> {
 /// The gradient along the pair's axis, on the second atom.
 fn pull(potential: &MmPotential, structure: &Structure) -> f64 {
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
-    let g = evaluation.gradient().into_value();
+    let g = evaluation.gradient();
     assert_eq!((g[0].x, g[0].z), (-g[1].x, -g[1].z));
     0.6 * g[1].x + 0.8 * g[1].z
 }
@@ -251,7 +242,7 @@ fn gradients_differentiate_every_cutoff_and_stay_continuous() {
     ];
     let dielectrics = [
         Dielectric::Constant(2.0),
-        Dielectric::ProportionalToDistance(Quantity::new(10.0, PER_NANOMETER)),
+        Dielectric::ProportionalToDistance(10.0),
     ];
     for coulomb in coulombs {
         for dielectric in dielectrics {
@@ -301,7 +292,7 @@ fn deposited(name: &str) -> Structure {
 /// present lengths; exclusions and scaled 1-4 pairs from the graph.
 fn parameterized(structure: &Structure) -> MmSystem {
     let topology = structure.topology();
-    let x = structure.positions().values().into_value();
+    let x = structure.positions().values();
     let neighbors: Vec<Vec<usize>> = topology
         .atoms()
         .map(|atom| atom.neighbors().map(|b| b.index().index()).collect())
@@ -327,7 +318,7 @@ fn parameterized(structure: &Structure) -> MmSystem {
                 scaled.push(ScaledPair::new([at(i), at(j)], 0.5, 1.0 / 1.2).unwrap());
             }
             if d == 1 {
-                let k = Quantity::new(2.5e5, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER);
+                let k = 2.5e5;
                 bonds.push(HarmonicBond::new([at(i), at(j)], k, nm((x[i] - x[j]).norm())).unwrap());
             }
         }
@@ -352,12 +343,8 @@ fn parameterized(structure: &Structure) -> MmSystem {
         .with_bonds(bonds)
         .with_exclusions(exclusions)
         .with_scaled_pairs(scaled)
-        .with_lennard_jones(
-            Quantity::new(sigma, NANOMETER),
-            Quantity::new(epsilon, KILOJOULE_PER_MOLE),
-            SigmaMixing::Arithmetic,
-        )
-        .with_charges(Quantity::new(charge, ELEMENTARY_CHARGE))
+        .with_lennard_jones(sigma, epsilon, SigmaMixing::Arithmetic)
+        .with_charges(charge)
         .build()
         .unwrap()
 }
@@ -421,12 +408,12 @@ impl Potential for Plain {
         _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let bonded = self.bonded.evaluate(structure)?;
-        let mut gradient = bonded.gradient().into_value().to_vec();
-        let x = structure.positions().values().into_value();
+        let mut gradient = bonded.gradient().to_vec();
+        let x = structure.positions().values();
         let system = &self.system;
-        let sigma = system.sigma().unwrap().into_value();
-        let epsilon = system.epsilon().unwrap().into_value();
-        let charge = system.charges().unwrap().into_value();
+        let sigma = system.sigma().unwrap();
+        let epsilon = system.epsilon().unwrap();
+        let charge = system.charges().unwrap();
         let (mut vdw, mut coulomb) = (0.0, 0.0);
         let mut scales = vec![[1.0; 2]; x.len()];
         for i in 0..x.len() {
@@ -454,7 +441,7 @@ impl Potential for Plain {
                         VdwCutoff::SigmaMultiple(m) if s2 * m * m < 1.0 => (0.0, 0.0),
                         VdwCutoff::SigmaMultiple(_) => (energy, scale),
                         VdwCutoff::Switched { start, end } => {
-                            switched(r2, energy, scale, start.into_value(), end.into_value())
+                            switched(r2, energy, scale, start.as_nm(), end.as_nm())
                         }
                         other => panic!("{other:?} is not in this test"),
                     };
@@ -472,7 +459,7 @@ impl Potential for Plain {
                     let (energy, scale) = match system.coulomb_cutoff() {
                         CoulombCutoff::None => (energy, scale),
                         CoulombCutoff::ShiftedForce(end) => {
-                            let end = end.into_value();
+                            let end = end.as_nm();
                             if r2 < end * end {
                                 let (value, r) = (1.0 / end, r2.sqrt());
                                 let slope = value / end;
@@ -497,8 +484,8 @@ impl Potential for Plain {
             .iter()
             .map(EnergyComponent::energy);
         let mut energies: Vec<_> = energies.collect();
-        energies[4] = Quantity::new(vdw, CANONICAL_ENERGY_UNIT);
-        energies.push(Quantity::new(coulomb, CANONICAL_ENERGY_UNIT));
+        energies[4] = MolarEnergy::from_kj_per_mol(vdw);
+        energies.push(MolarEnergy::from_kj_per_mol(coulomb));
         let keys = self.component_keys().iter().cloned();
         let components = keys
             .zip(energies)
@@ -527,7 +514,7 @@ fn assert_same(found: (&Energy, &[Vector3]), expected: &Evaluation, what: &str) 
         assert_eq!(found, expected, "{what}");
     }
     assert_eq!(found.0, expected.energy(), "{what}");
-    let gradient = expected.gradient().into_value();
+    let gradient = expected.gradient();
     assert_eq!(found.1.len(), gradient.len());
     for (atom, (found, expected)) in found.1.iter().zip(gradient).enumerate() {
         assert_eq!(found, expected, "{what}: the gradient of atom {atom}");
@@ -590,7 +577,7 @@ fn lists_and_threads_reproduce_the_plain_sum_bit_for_bit() {
         let expected = Plain::new(&system).evaluate(view).unwrap();
         let potential = MmPotential::new(system);
         let evaluation = potential.evaluate(view).unwrap();
-        let gradient = evaluation.gradient().into_value();
+        let gradient = evaluation.gradient();
         assert_same((evaluation.energy(), gradient), &expected, what);
         assert_eq!(
             &potential.energy(view).unwrap(),
@@ -606,11 +593,7 @@ fn lists_and_threads_reproduce_the_plain_sum_bit_for_bit() {
                     .evaluate_into_with(view, &mut workspace, run)
                     .unwrap();
                 let what = format!("{what}, {count} threads, {turn}");
-                assert_same(
-                    (&energy, workspace.gradient().into_value()),
-                    &expected,
-                    &what,
-                );
+                assert_same((&energy, workspace.gradient()), &expected, &what);
             }
         }
     }
@@ -627,11 +610,11 @@ fn components_have_the_sums_of_the_total() {
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, energy) in components.iter().zip(total.energy().components()) {
         assert_eq!(component.energy(), energy.energy());
-        for (sum, g) in sum.iter_mut().zip(component.gradient().value()) {
+        for (sum, g) in sum.iter_mut().zip(component.gradient()) {
             *sum += *g;
         }
     }
-    for (sum, g) in sum.iter().zip(total.gradient().into_value()) {
+    for (sum, g) in sum.iter().zip(total.gradient()) {
         assert!((*sum - *g).norm() < 1e-9 * (1.0 + g.norm()));
     }
 }
@@ -661,7 +644,7 @@ fn a_cutoff_beyond_every_pair_changes_nothing() {
 fn a_kept_list_follows_moving_atoms() {
     let structure = deposited("1IRO.cif");
     let system = with_cutoffs(parameterized(&structure), 0.8);
-    let start = structure.positions().values().into_value().to_vec();
+    let start = structure.positions().values().to_vec();
     let plain = Plain::new(&system);
     let potential = MmPotential::new(system);
     let two = threads(2);
@@ -689,11 +672,7 @@ fn a_kept_list_follows_moving_atoms() {
         for (skin, potential, workspace) in &mut kept {
             let energy = potential.evaluate_into_with(view, workspace, run).unwrap();
             let what = format!("a skin of {skin} nm at step {step}");
-            assert_same(
-                (&energy, workspace.gradient().into_value()),
-                &expected,
-                &what,
-            );
+            assert_same((&energy, workspace.gradient()), &expected, &what);
         }
     }
 }
@@ -717,7 +696,7 @@ fn a_workspace_serves_different_potentials_in_turn() {
         for potential in &potentials {
             let energy = potential.evaluate_into(view, &mut workspace).unwrap();
             let expected = potential.evaluate(view).unwrap();
-            let gradient = workspace.gradient().into_value();
+            let gradient = workspace.gradient();
             assert_same((&energy, gradient), &expected, "a shared workspace");
         }
     }
@@ -729,7 +708,7 @@ fn a_gradient_differentiates_the_energy_across_list_rebuilds() {
     let system = with_cutoffs(parameterized(&structure), 0.6);
     // The skin is used up by a third of the way along the line.
     let potential = MmPotential::new(system).with_list_skin(nm(0.02)).unwrap();
-    let start = structure.positions().values().into_value().to_vec();
+    let start = structure.positions().values().to_vec();
     let end = jittered(&start, 0.03, 5);
     let mut workspace = Workspace::new();
     let mut at = |t: f64| {
@@ -737,12 +716,12 @@ fn a_gradient_differentiates_the_energy_across_list_rebuilds() {
         let structure = moved(&structure, points.collect());
         let view = structure.as_structure_view();
         let energy = potential.evaluate_into(view, &mut workspace).unwrap();
-        let gradient = workspace.gradient().into_value().iter();
+        let gradient = workspace.gradient().iter();
         let slope = gradient
             .zip(start.iter().zip(&end))
             .map(|(g, (a, b))| g.dot(*b - *a))
             .sum::<f64>();
-        (energy.total().into_value(), slope)
+        (energy.total().as_kj_per_mol(), slope)
     };
     let h = 1e-4;
     for step in 0..=20 {
@@ -764,11 +743,11 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
     let system = with_cutoffs(parameterized(&structure), 0.8);
     let options = MinimizeOptions::default()
         .with_max_iterations(40)
-        .with_gradient_tolerance(Quantity::new(10.0, KILOJOULE_PER_MOLE_PER_NANOMETER))
+        .with_gradient_tolerance(10.0)
         .unwrap();
     let start = moved(
         &structure,
-        jittered(structure.positions().values().into_value(), 0.01, 1),
+        jittered(structure.positions().values(), 0.01, 1),
     );
     let view = start.as_structure_view();
     let expected = minimize(&Plain::new(&system), view, &options).unwrap();
@@ -788,8 +767,8 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
         "the minimizer passes its executor on"
     );
     // The atoms moved farther than the default list serves.
-    let final_points = expected.positions().values().into_value();
-    let points = view.positions().values().into_value();
+    let final_points = expected.positions().values();
+    let points = view.positions().values();
     let farthest = points
         .iter()
         .zip(final_points)
@@ -832,25 +811,22 @@ fn fixed_atoms_leave_out_a_constant() {
                 .evaluate_into_with(view, &mut workspace, run)
                 .unwrap();
             let expected = partial.evaluate(view).unwrap();
-            let gradient = workspace.gradient().into_value();
+            let gradient = workspace.gradient();
             assert_same((&energy, gradient), &expected, "fixed atoms on two threads");
             (whole.evaluate(view).unwrap(), expected)
         };
-        let start = structure.positions().values().into_value().to_vec();
+        let start = structure.positions().values().to_vec();
         let mut end = jittered(&start, 0.01, 3);
         for &i in &fixed {
             end[i] = start[i];
         }
         let differences = [start, end].map(|points| {
             let (whole, partial) = evaluate(points);
-            let (a, b) = (
-                whole.gradient().into_value(),
-                partial.gradient().into_value(),
-            );
+            let (a, b) = (whole.gradient(), partial.gradient());
             for i in (0..a.len()).step_by(3) {
                 assert_eq!(a[i], b[i], "the gradient of the moving atom {i}");
             }
-            whole.energy().total().into_value() - partial.energy().total().into_value()
+            whole.energy().total().as_kj_per_mol() - partial.energy().total().as_kj_per_mol()
         });
         assert!(differences[0].abs() > 1.0);
         let scale = 1.0 + differences[0].abs();
@@ -873,7 +849,7 @@ fn fixed_atoms_leave_out_a_constant() {
 fn threads_name_the_first_coincident_pair() {
     let structure = deposited("1IRO.cif");
     let system = parameterized(&structure);
-    let mut points = structure.positions().values().into_value().to_vec();
+    let mut points = structure.positions().values().to_vec();
     let n = points.len();
     // Two pairs in different work items; the first in order is (40, n - 1).
     points[n - 1] = points[40];
@@ -903,11 +879,7 @@ fn threads_name_the_first_coincident_pair() {
             .evaluate_into_with(view, &mut workspace, run)
             .unwrap();
         let expected = potential.evaluate(view).unwrap();
-        assert_same(
-            (&energy, workspace.gradient().into_value()),
-            &expected,
-            "after an error",
-        );
+        assert_same((&energy, workspace.gradient()), &expected, "after an error");
     }
 }
 
@@ -937,7 +909,7 @@ fn a_cancelled_evaluation_stops_and_can_be_repeated() {
             let energy = potential
                 .evaluate_into_with(view, &mut workspace, run)
                 .unwrap();
-            let gradient = workspace.gradient().into_value();
+            let gradient = workspace.gradient();
             assert_same((&energy, gradient), &expected, "after a cancellation");
         }
         // A cancellation inside an evaluation cancels the minimization.
@@ -974,15 +946,8 @@ fn scattered_atoms_are_listed_too() {
     let structure = helium(&points);
     let n = points.len();
     let system = MmSystem::builder(structure.shared_topology())
-        .with_lennard_jones(
-            Quantity::new(vec![0.3; n], NANOMETER),
-            Quantity::new(vec![0.1; n], KILOJOULE_PER_MOLE),
-            SigmaMixing::Arithmetic,
-        )
-        .with_charges(Quantity::new(
-            (0..n).map(|i| if i % 4 < 2 { 0.1 } else { -0.1 }).collect(),
-            ELEMENTARY_CHARGE,
-        ))
+        .with_lennard_jones(vec![0.3; n], vec![0.1; n], SigmaMixing::Arithmetic)
+        .with_charges((0..n).map(|i| if i % 4 < 2 { 0.1 } else { -0.1 }).collect())
         .build()
         .unwrap();
     let system = with_cutoffs(system, 0.9);
@@ -1036,10 +1001,7 @@ fn cutoffs_dielectrics_and_skins_are_checked() {
         (
             system
                 .clone()
-                .with_dielectric(Dielectric::ProportionalToDistance(Quantity::new(
-                    -4.0,
-                    PER_NANOMETER,
-                )))
+                .with_dielectric(Dielectric::ProportionalToDistance(-4.0))
                 .unwrap_err(),
             "A dielectric per distance of -4 1/nm is not positive.",
         ),
@@ -1060,17 +1022,10 @@ fn cutoffs_dielectrics_and_skins_are_checked() {
             .unwrap_err(),
         invalid(MmParameter::VdwCutoffMultiple, 0.0)
     );
-    let angle = Quantity::new(1.0, RADIAN);
-    assert!(matches!(
-        system
-            .clone()
-            .with_coulomb_cutoff(CoulombCutoff::ShiftedForce(angle)),
-        Err(MmSystemError::Unit(_))
-    ));
     // The builder checks the same settings.
     let builder = || MmSystem::builder(system.shared_topology());
     let unusable = [
-        builder().with_coulomb_cutoff(CoulombCutoff::ShiftedForce(angle)),
+        builder().with_coulomb_cutoff(CoulombCutoff::ShiftedForce(nm(-1.0))),
         builder().with_dielectric(Dielectric::Constant(f64::NAN)),
         builder().with_vdw_cutoff(VdwCutoff::Switched {
             start: nm(1.0),

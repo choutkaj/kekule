@@ -259,7 +259,9 @@ impl TrajectoryWriter for MemoryTrajectoryWriter {
                 None,
             )
             .with_frame(index)
-            .with_reason(super::reason::Reason::ColumnMismatch)
+            .with_reason(super::reason::Reason::new(
+                "The frame has a time or step the first frame lacks, or lacks one it has.",
+            ))
             .with_source(error),
         })
     }

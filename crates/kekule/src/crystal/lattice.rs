@@ -4,7 +4,6 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::math::{Lattice, Matrix3, PeriodicCell, Point3, Vector3};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::{CrystalError, SpaceGroup, SymmetryOperation};
 
@@ -25,17 +24,19 @@ const CELL_SYMMETRY_TOLERANCE: f64 = 2.0e-3;
 /// ```
 /// use kekule::crystal::{Crystal, SpaceGroup, SymmetryCopy};
 /// use kekule::math::{CellParameters, PeriodicCell, Point3};
-/// use kekule::units::{Quantity, ANGSTROM, DEGREE};
+/// use kekule::units::Length;
 ///
+/// // Cell parameters are in Å and degrees, as crystallographic files state them.
 /// let cell = PeriodicCell::from_parameters(CellParameters {
-///     lengths: Quantity::new([30.0, 40.0, 50.0], ANGSTROM),
-///     angles: Quantity::new([90.0, 90.0, 90.0], DEGREE),
+///     lengths: [30.0, 40.0, 50.0],
+///     angles: [90.0, 90.0, 90.0],
 /// })?;
 /// let crystal = Crystal::new(cell, SpaceGroup::from_name("P 21 21 21")?)?;
 /// // Operation 2 is -x+1/2,-y,z+1/2; `2_655` adds one cell along a.
 /// let copy: SymmetryCopy = "2_655".parse()?;
-/// let image = crystal.image(copy, Quantity::new(Point3::new(3.0, 4.0, 5.0), ANGSTROM))?;
-/// let image = image.value_in(ANGSTROM)?;
+/// let point = Point3::new(3.0, 4.0, 5.0).scaled(Length::from_angstrom(1.0).as_nm());
+/// let image = crystal.image(copy, point)?;
+/// let image = image.scaled(Length::from_nm(1.0).as_angstrom());
 /// assert!((image.x - 42.0).abs() < 1e-9 && (image.y + 4.0).abs() < 1e-9);
 /// assert!((image.z - 30.0).abs() < 1e-9);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -91,25 +92,17 @@ impl Crystal {
         &self.space_group
     }
 
-    /// Where `copy` places `point`.
+    /// Where `copy` places `point`, in nm.
     ///
     /// # Errors
     ///
     /// [`CrystalError::UnknownOperation`] when the space group has no such
-    /// operation, and [`CrystalError::Point`] when `point` is not a length.
-    pub fn image(
-        &self,
-        copy: SymmetryCopy,
-        point: Quantity<Point3>,
-    ) -> Result<Quantity<Point3>, CrystalError> {
-        let point = point
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .map_err(CrystalError::Point)?;
-        let placement = self.placement(copy)?;
-        Ok(Quantity::new(placement.place(point), CANONICAL_LENGTH_UNIT))
+    /// operation.
+    pub fn image(&self, copy: SymmetryCopy, point: Point3) -> Result<Point3, CrystalError> {
+        Ok(self.placement(copy)?.place(point))
     }
 
-    /// The Cartesian map of `copy`, in the canonical length unit.
+    /// The Cartesian map of `copy`, in nm.
     pub(crate) fn placement(&self, copy: SymmetryCopy) -> Result<Placement, CrystalError> {
         let operations = self.space_group.operations();
         let operation = operations
@@ -137,14 +130,14 @@ fn cartesian_matrix(lattice: &Lattice, operation: &SymmetryOperation) -> Matrix3
     let rotation = operation.rotation();
     let column = |axis: Vector3| {
         let fractional = lattice
-            .fractional_canonical(axis)
+            .fractional(axis)
             .expect("unit vectors have finite fractional coordinates");
         let turned = std::array::from_fn(|row| {
             (0..3)
                 .map(|k| f64::from(rotation[row][k]) * fractional[k])
                 .sum()
         });
-        lattice.cartesian_canonical(turned)
+        lattice.cartesian(turned)
     };
     Matrix3::from_columns(
         column(Vector3::new(1.0, 0.0, 0.0)),
@@ -153,7 +146,7 @@ fn cartesian_matrix(lattice: &Lattice, operation: &SymmetryOperation) -> Matrix3
     )
 }
 
-/// A symmetry operation as a Cartesian map, in the canonical length unit:
+/// A symmetry operation as a Cartesian map, in nm:
 /// a matrix, then a shift.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Placement {
@@ -168,11 +161,11 @@ impl Placement {
         // x' = A(R·A⁻¹(x − o) + t) + o = M·x + (A·t + o − M·o), where o is
         // the cell's origin: the point whose fractional coordinates vanish.
         let at_zero = lattice
-            .fractional_point_canonical(Point3::origin())
+            .fractional_point(Point3::origin())
             .expect("the coordinate origin has finite fractional coordinates");
-        let origin = Vector3::zero() - lattice.cartesian_canonical(at_zero);
-        let shift = lattice.cartesian_canonical(operation.translation()) + origin
-            - matrix.transform_vector(origin);
+        let origin = Vector3::zero() - lattice.cartesian(at_zero);
+        let shift =
+            lattice.cartesian(operation.translation()) + origin - matrix.transform_vector(origin);
         Self { matrix, shift }
     }
 

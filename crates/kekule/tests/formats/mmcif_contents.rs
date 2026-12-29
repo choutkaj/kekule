@@ -8,17 +8,16 @@ use crate::support::{
 use kekule::diagnostics::{
     FormatErrorDetail, GeometryField, Issue, Severity, UnrepresentablePolicy, WriteOmission,
 };
-use kekule::macromolecular::{
-    self, AltLocPolicy, EntityKind, ModelSelection, StructureInterpretOptions,
-};
+use kekule::formats::{self, AltLocPolicy, ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey};
+use kekule::provenance::EntityKind;
 use kekule::structure::Structure;
 
 use kekule::topology::{MoleculeInstanceId, TopologyAtomIndex};
-use kekule::units::{Quantity, DIMENSIONLESS, SQUARE_NANOMETER};
+use kekule::units::{Area, DIMENSIONLESS};
 
 const MIXED: &str = r#"
 data_mixed
@@ -334,7 +333,7 @@ fn connection_input(atom_sites: &str, tags: &str, values: &str) -> String {
 }
 
 fn connection_atom(
-    interpretation: &macromolecular::StructureInterpretation,
+    interpretation: &formats::StructureInterpretation,
     atom_name: &str,
     label_sequence_id: Option<i32>,
     insertion_code: Option<&str>,
@@ -358,7 +357,7 @@ fn connection_atom(
 }
 
 fn assert_declared_bond(
-    interpretation: &macromolecular::StructureInterpretation,
+    interpretation: &formats::StructureInterpretation,
     left: kekule::topology::InstanceAtomId,
     right: kekule::topology::InstanceAtomId,
     order: BondOrder,
@@ -467,8 +466,8 @@ fn sibling_blocks_are_interpreted_independently() {
     assert_eq!(second.structure().atom_count(), 2);
     assert_eq!(first.structure().topology().instance_count(), 1);
     assert_eq!(second.structure().topology().instance_count(), 2);
-    assert_eq!(first.structure().positions().values().value()[0].x, 0.0);
-    assert!((second.structure().positions().values().value()[0].x - 0.5).abs() < 1.0e-15);
+    assert_eq!(first.structure().positions().values()[0].x, 0.0);
+    assert!((second.structure().positions().values()[0].x - 0.5).abs() < 1.0e-15);
 }
 
 #[test]
@@ -625,7 +624,6 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     assert!(structure
         .positions()
         .values()
-        .value()
         .iter()
         .all(|point| point.x.is_finite()));
     let topology = structure.topology();
@@ -704,7 +702,7 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     assert_eq!(structure.topology().bonds().count(), 1);
     assert_eq!(
         interpreted.report().bonds()[0].evidence(),
-        &macromolecular::BondEvidence::Template {
+        &formats::BondEvidence::Template {
             component_id: "GLY".to_owned(),
             variant: None,
         }
@@ -1097,7 +1095,7 @@ fn multiple_coordinate_models_require_explicit_selection() {
         .unwrap();
     assert_eq!(selected.provenance().selected_model(), Some("2"));
     assert_eq!(selected.structure().atom_count(), 1);
-    assert!((selected.structure().positions().values().value()[0].x - 0.8).abs() < 1.0e-15);
+    assert!((selected.structure().positions().values()[0].x - 0.8).abs() < 1.0e-15);
     assert_eq!(selected.provenance().ignored_coordinate_models(), vec!["1"]);
 
     let first = document
@@ -1108,8 +1106,7 @@ fn multiple_coordinate_models_require_explicit_selection() {
 
 #[test]
 fn structure_set_options_reject_an_empty_explicit_model_selection() {
-    let result =
-        macromolecular::StructureSetInterpretOptions::default().with_model_ids(Some(Vec::new()));
+    let result = formats::StructureSetInterpretOptions::default().with_model_ids(Some(Vec::new()));
     assert_eq!(
         result.err().and_then(|error| error.detail().cloned()),
         Some(FormatErrorDetail::EmptyModelSelection)
@@ -1151,7 +1148,7 @@ fn structure_set_block_interpretation_matches_exactly_one_document_helper() {
         .interpret_structure_set(Default::default())
         .expect("default block method interprets");
     let method_explicit = document.blocks()[0]
-        .interpret_structure_set(macromolecular::StructureSetInterpretOptions::default())
+        .interpret_structure_set(formats::StructureSetInterpretOptions::default())
         .expect("explicit block method interprets");
     let document_method = document
         .interpret_structure_set(Default::default())
@@ -1211,7 +1208,7 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
     }));
     let first_positions = set
         .iter()
-        .map(|member| member.positions().values().value()[0].x)
+        .map(|member| member.positions().values()[0].x)
         .collect::<Vec<_>>();
     assert!((first_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((first_positions[1] - 0.5).abs() < 1.0e-15);
@@ -1227,8 +1224,7 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
             let atom = TopologyAtomIndex::new(index as u32);
             assert_eq!(member.occupancy(atom), Some(expected_occupancies[index]));
             let b_factor = member.b_factor(atom).expect("B-factor");
-            assert_eq!(b_factor.unit(), SQUARE_NANOMETER);
-            assert!((b_factor.into_value() - expected_b_factors[index]).abs() < 1.0e-15);
+            assert!((b_factor.as_nm2() - expected_b_factors[index]).abs() < 1.0e-15);
         }
     }
 }
@@ -1244,7 +1240,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
     ] {
         let interpreted = document
             .interpret_structure_set(
-                macromolecular::StructureSetInterpretOptions::default()
+                formats::StructureSetInterpretOptions::default()
                     .with_model_ids(Some(model_ids.iter().map(|id| (*id).to_owned()).collect()))
                     .unwrap(),
             )
@@ -1299,7 +1295,7 @@ fn structure_set_preparation_rejects_changed_chemistry_and_invalid_omitted_rows(
     let invalid = MULTI_MODEL.replace("HETATM 3 C C1", "HETATM 3 Xx C1");
     let error = (parse(&invalid))
         .interpret_structure_set(
-            macromolecular::StructureSetInterpretOptions::default()
+            formats::StructureSetInterpretOptions::default()
                 .with_model_ids(Some(vec!["1".into()]))
                 .unwrap(),
         )
@@ -1487,7 +1483,7 @@ ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
     assert_eq!(set.topology().atom_count(), 1);
     let selected_positions = set
         .iter()
-        .map(|member| member.positions().values().value()[0].x)
+        .map(|member| member.positions().values()[0].x)
         .collect::<Vec<_>>();
     assert!((selected_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((selected_positions[1] - 1.1).abs() < 1.0e-15);
@@ -1531,7 +1527,7 @@ fn alternate_location_policy_is_explicit_and_reported() {
         .replace(" 3.0 0.0 0.0 1", " . 1.0 3.0 0.0 0.0 1");
     let document = parse(&input);
     let result = document.interpret(Default::default()).unwrap();
-    assert!((result.structure().positions().values().value()[0].x - 0.5).abs() < 1.0e-15);
+    assert!((result.structure().positions().values()[0].x - 0.5).abs() < 1.0e-15);
     // The row of label A, the less occupied, is left out.
     let omitted = issue_containing(result.report().issues(), " of other alternate locations ");
     assert_eq!(
@@ -2019,7 +2015,7 @@ covale A N 1 A CA 1 doub
         .unwrap();
     original
         .geometry_mut()
-        .set_b_factor(first_atom, Some(Quantity::new(0.125, SQUARE_NANOMETER)))
+        .set_b_factor(first_atom, Some(Area::from_nm2(0.125)))
         .unwrap();
     original
         .geometry_mut()

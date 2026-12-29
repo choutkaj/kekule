@@ -1,8 +1,8 @@
 //! Structures edited after reading keep their hierarchy identifiers, atom
 //! order, and connection records consistent for the writers.
 use kekule::diagnostics::UnrepresentablePolicy;
+use kekule::formats::StructureInterpretation;
 use kekule::hydrogens::AddHydrogensOptions;
-use kekule::macromolecular::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
@@ -10,7 +10,7 @@ use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::structure::StructureEditor;
 use kekule::topology::edit::EditAtomId;
 use kekule::topology::InstanceAtomId;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 /// A `HETATM` record of atom `name` of residue `residue` `sequence` of chain
 /// `chain` at `x` Å.
@@ -208,17 +208,16 @@ fn a_column_in_editor_order_follows_its_atoms_through_publication() {
 fn positions_keep_handle_order_when_an_added_atom_joins_a_residue() {
     let mut editor = two_waters();
     let positions = editor.positions();
-    let unit = positions.values().unit();
-    let before = positions.values().value().to_vec();
+    let before = positions.values().to_vec();
     let oxygen = atom(&editor, 0);
     editor
         .add_hydrogens([oxygen], AddHydrogensOptions::default())
         .unwrap();
     let mut points = before.clone();
     points.extend([Point3::new(0.09, 0.0, 0.0), Point3::new(-0.02, 0.09, 0.0)]);
-    editor.set_positions(Quantity::new(points, unit)).unwrap();
+    editor.set_positions(&points).unwrap();
     let second = atom(&editor, 1);
-    let at = editor.position(second).unwrap().value_in(unit).unwrap();
+    let at = editor.position(second).unwrap();
     assert_eq!(at, before[1]);
 }
 
@@ -375,7 +374,7 @@ fn with_hydrogens(
     source: &StructureInterpretation,
 ) -> (
     kekule::structure::Structure,
-    kekule::macromolecular::StructureProvenance,
+    kekule::provenance::StructureProvenance,
 ) {
     let mut editor = source.structure().to_editor();
     let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
@@ -535,7 +534,10 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
                 })
                 .map(|(_, site)| site.atom())
                 .unwrap();
-            editor.position(atom).unwrap().value_in(ANGSTROM).unwrap()
+            editor
+                .position(atom)
+                .unwrap()
+                .scaled(Length::from_nm(1.0).as_angstrom())
         };
         let (nitrogen, carbon, at) = (
             point(&editor, "N"),
@@ -565,7 +567,8 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
         editor
             .set_position(
                 hydrogen,
-                Quantity::new(Point3::new(moved[0], moved[1], moved[2]), ANGSTROM),
+                (Point3::new(moved[0], moved[1], moved[2]))
+                    .scaled(Length::from_angstrom(1.0).as_nm()),
             )
             .unwrap();
     }

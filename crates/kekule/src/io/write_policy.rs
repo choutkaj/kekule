@@ -248,7 +248,7 @@ fn site_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
         ),
         (
             view.b_factors()
-                .is_some_and(|values| values.value().iter().any(Option::is_some)),
+                .is_some_and(|values| values.iter().any(Option::is_some)),
             GeometryField::BFactors,
         ),
     ]

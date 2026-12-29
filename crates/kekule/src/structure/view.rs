@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::math::Point3;
 use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::Quantity;
+use crate::units::Area;
 
 use super::geometry_validation::is_bound;
 use super::{Geometry, SetContext, Structure};
@@ -137,7 +137,7 @@ impl<'a> StructureView<'a> {
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.
-    pub fn position(self, atom: InstanceAtomId) -> Option<Quantity<Point3>> {
+    pub fn position(self, atom: InstanceAtomId) -> Option<Point3> {
         self.geometry
             .positions()
             .get(self.topology.atom_index(atom)?.index())
@@ -194,7 +194,7 @@ impl<'a> StructureView<'a> {
 /// let structure = Structure::new(smiles::to_topology("CO")?, Positions::zeros(2))?;
 /// let oxygen = structure.atoms().find(|atom| atom.element().symbol() == "O").unwrap();
 /// assert_eq!(oxygen.occupancy(), None);
-/// assert_eq!(oxygen.position().into_value(), kekule::math::Point3::origin());
+/// assert_eq!(oxygen.position(), kekule::math::Point3::origin());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
@@ -217,8 +217,8 @@ impl<'a> StructureAtomView<'a> {
         self.atom
     }
 
-    /// The atom's stored position in the canonical length unit (nm).
-    pub fn position(self) -> Quantity<Point3> {
+    /// The atom's stored position, in nm.
+    pub fn position(self) -> Point3 {
         self.structure
             .payload()
             .positions()
@@ -231,9 +231,8 @@ impl<'a> StructureAtomView<'a> {
         self.structure.occupancy(self.atom.index())
     }
 
-    /// The atom's isotropic B-factor in nm², or `None` when it was never
-    /// recorded.
-    pub fn b_factor(self) -> Option<Quantity<f64>> {
+    /// The atom's isotropic B-factor, or `None` when it was never recorded.
+    pub fn b_factor(self) -> Option<Area> {
         self.structure.b_factor(self.atom.index())
     }
 

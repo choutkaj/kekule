@@ -3,16 +3,13 @@ use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
-use crate::io::macromolecular::EntityKind;
-use crate::io::macromolecular::{
-    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretation,
-};
+use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
 };
 use crate::math::{PeriodicCell, PeriodicCellError};
+use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
 use crate::topology::MoleculeInstanceId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -221,7 +218,7 @@ impl MmcifWriteOptions {
     }
 
     /// The templates readers of the block consult before the bundled ones,
-    /// as [`ConnectivityOptions::components`](crate::macromolecular::ConnectivityOptions::components)
+    /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen
     /// counts that reading with them gives back. `None` by default: readers
     /// use the bundled templates.
@@ -237,7 +234,7 @@ impl MmcifWriteOptions {
     }
 
     /// The component dictionary readers of the block consult, as
-    /// [`ConnectivityOptions::dictionary`](crate::macromolecular::ConnectivityOptions::dictionary)
+    /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
     /// gives it. Without it, a reader cannot tell the bonds the writer
     /// leaves out, so set it only when readers have the dictionary. `None`
     /// by default.
@@ -712,8 +709,8 @@ fn write_model_block_to(
 /// The lengths in angstroms and angles in degrees of `cell`.
 pub(in crate::io) fn cell_values(cell: PeriodicCell) -> Result<[f64; 6], PeriodicCellError> {
     let parameters = cell.to_parameters()?;
-    let [a, b, c] = *parameters.lengths.value();
-    let [alpha, beta, gamma] = *parameters.angles.value();
+    let [a, b, c] = parameters.lengths;
+    let [alpha, beta, gamma] = parameters.angles;
     Ok([a, b, c, alpha, beta, gamma])
 }
 
@@ -725,9 +722,8 @@ fn block_cell<'a>(
 ) -> Result<Option<[f64; 6]>, FormatError> {
     // The format states no origin, so cells that differ only in origin are
     // one cell; each geometry's origin is reported on its own.
-    let lattice = |cell: Option<&PeriodicCell>| {
-        cell.map(|cell| (cell.vectors().into_value(), cell.periodic_axes()))
-    };
+    let lattice =
+        |cell: Option<&PeriodicCell>| cell.map(|cell| (cell.vectors(), cell.periodic_axes()));
     let mut cells = cells.into_iter();
     let first = cells.next().flatten();
     let parameters = if cells.any(|cell| lattice(cell) != lattice(first)) {

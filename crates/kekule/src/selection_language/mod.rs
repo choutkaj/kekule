@@ -432,7 +432,7 @@ impl ReferencePoints {
         }
     }
 
-    /// The points, in canonical length units.
+    /// The points, in nm.
     pub fn positions(&self) -> &Positions {
         &self.shared.positions
     }
@@ -448,7 +448,7 @@ impl ReferencePoints {
     }
 
     fn points(&self) -> &[Point3] {
-        self.shared.positions.values().value()
+        self.shared.positions.values()
     }
 
     /// The grid of the points for `cutoff` (canonical units), built on

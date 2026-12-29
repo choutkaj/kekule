@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::topology::{InstanceAtomId, ResidueView, Topology};
 use kekule::{mmcif, pdb};
 

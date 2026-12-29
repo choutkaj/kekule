@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 use crate::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use crate::structure::placement::{default_fusion_bond, Fragment, FragmentKind, PlacementError};
 use crate::structure::Positions;
-use crate::units::{Quantity, ANGSTROM};
 
 mod library;
 
@@ -91,11 +90,10 @@ fn fragment_of(record: &Record) -> Fragment {
         .atoms
         .iter()
         .map(|&(_, _, [x, y, z])| crate::math::Point3::new(x, y, z));
-    // Stored positions are in the canonical length unit.
-    let positions = Positions::from_vec(Quantity::new(points.collect(), ANGSTROM))
+    // Stored positions are in nm.
+    let positions = Positions::from_angstrom(points.collect::<Vec<_>>())
         .expect("bundled positions are finite")
         .values()
-        .value()
         .to_vec();
     let mut locants = vec![None; record.atoms.len()];
     for (slot, locant) in locants.iter_mut().zip(record.locants) {

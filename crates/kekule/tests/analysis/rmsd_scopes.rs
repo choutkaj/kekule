@@ -11,7 +11,6 @@ use kekule::math::Point3;
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
-use kekule::units::{Quantity, ANGSTROM};
 
 /// Five geometries of one pentanol backbone, each turned, moved and bent
 /// differently, so no two are related by a rigid motion.
@@ -40,7 +39,7 @@ fn set() -> StructureSet {
                 )
             })
             .collect::<Vec<_>>();
-        let positions = Positions::new(Quantity::new(points, ANGSTROM)).unwrap();
+        let positions = Positions::from_angstrom(points).unwrap();
         set.push(Geometry::new(positions), None).unwrap();
     }
     set
@@ -82,26 +81,23 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
         let moving = views[index].as_structure_view();
         let reference = views[2].as_structure_view();
         let pair = Pair::new(&views[index], &views[2]);
-        assert_eq!(
-            direct.value()[index],
-            rmsd(pair, &all, options).unwrap().into_value()
-        );
+        assert_eq!(direct[index], rmsd(pair, &all, options).unwrap().as_nm());
         // The fitted RMSD is the post-fit RMSD of the fit, bit for bit.
         let expected = fit(moving, reference, &backbone, options).unwrap();
-        assert_eq!(fitted.value()[index], expected.rmsd().into_value());
+        assert_eq!(fitted[index], expected.rmsd().as_nm());
         assert_eq!(
-            fitted.value()[index],
-            fitted_rmsd(pair, &backbone, options).unwrap().into_value()
+            fitted[index],
+            fitted_rmsd(pair, &backbone, options).unwrap().as_nm()
         );
         assert_eq!(
-            moved.value()[index],
+            moved[index],
             aligned_rmsd(pair, &backbone, &hydroxyl, aligned)
                 .unwrap()
-                .into_value()
+                .as_nm()
         );
     }
-    assert_eq!(direct.value()[2], 0.0);
-    assert!(fitted.value()[0] > 0.0 && moved.value()[0] > 0.0);
+    assert_eq!(direct[2], 0.0);
+    assert!(fitted[0] > 0.0 && moved[0] > 0.0);
 
     // Every pair of listed geometries, lower member moving.
     let listed = [4, 0, 3];
@@ -116,25 +112,25 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
         for second in first + 1..listed.len() {
             let (moving, reference) = (listed[first], listed[second]);
             let value = |matrix: &kekule::clustering::DistanceMatrix| {
-                matrix.get(first, second).unwrap().into_value()
+                matrix.get(first, second).unwrap().as_nm()
             };
             assert_eq!(
                 value(&direct),
                 rmsd(pair(moving, reference), &all, options)
                     .unwrap()
-                    .into_value()
+                    .as_nm()
             );
             assert_eq!(
                 value(&fitted),
                 fitted_rmsd(pair(moving, reference), &backbone, options)
                     .unwrap()
-                    .into_value()
+                    .as_nm()
             );
             assert_eq!(
                 value(&moved),
                 aligned_rmsd(pair(moving, reference), &backbone, &hydroxyl, aligned)
                     .unwrap()
-                    .into_value()
+                    .as_nm()
             );
         }
     }

@@ -8,14 +8,14 @@ use crate::alignment::{
 use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::structure::{StructureSet, StructureSetRead};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 use super::driver::{undirected, Clustered, FittedAtoms};
 use super::run::Tracker;
 use super::{Clustering, ClusteringError};
 
 /// Symmetric pairwise distances between the members of one clustering,
-/// stored once per unordered pair in [`CANONICAL_LENGTH_UNIT`].
+/// stored once per unordered pair in nm.
 ///
 /// Members are numbered by member position, from zero. The condensed order
 /// lists the pairs `(i, j)` with `i < j` row by row:
@@ -38,16 +38,12 @@ impl DistanceMatrix {
     /// # Errors
     ///
     /// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows.
-    /// - [`ClusteringError::Unit`] when `distances` are not lengths.
     /// - [`ClusteringError::CondensedLength`] for the wrong number of
     ///   distances, and [`ClusteringError::InvalidDistance`] naming the first
     ///   negative or non-finite one.
-    pub fn from_condensed(
-        members: usize,
-        distances: Quantity<Vec<f64>>,
-    ) -> Result<Self, ClusteringError> {
+    pub fn from_condensed(members: usize, distances: Vec<f64>) -> Result<Self, ClusteringError> {
         let expected = condensed_len(members)?;
-        let values = distances.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+        let values = distances;
         if values.len() != expected {
             return Err(ClusteringError::CondensedLength {
                 members,
@@ -76,16 +72,16 @@ impl DistanceMatrix {
 
     /// The distance between two members in either order; zero for a member
     /// and itself, and `None` outside the matrix.
-    pub fn get(&self, first: usize, second: usize) -> Option<Quantity<f64>> {
+    pub fn get(&self, first: usize, second: usize) -> Option<Length> {
         if first >= self.members || second >= self.members {
             return None;
         }
-        Some(Quantity::new(self.at(first, second), CANONICAL_LENGTH_UNIT))
+        Some(Length::from_nm(self.at(first, second)))
     }
 
     /// Every distance in condensed order.
-    pub fn condensed(&self) -> Quantity<&[f64]> {
-        Quantity::new(self.values.as_slice(), CANONICAL_LENGTH_UNIT)
+    pub fn condensed(&self) -> &[f64] {
+        self.values.as_slice()
     }
 
     /// Agglomerative clustering of the members under `linkage`.
@@ -170,7 +166,7 @@ pub enum Linkage {
 #[non_exhaustive]
 pub enum Cut {
     /// Apply every merge at most this finite, nonnegative height.
-    Height(Quantity<f64>),
+    Height(Length),
     /// Apply merges in order until this many clusters remain, from one to
     /// the member count (zero only for no members).
     Count(usize),
@@ -203,9 +199,9 @@ impl DendrogramMerge {
         self.clusters
     }
 
-    /// The linkage distance between them in [`CANONICAL_LENGTH_UNIT`].
-    pub fn height(&self) -> Quantity<f64> {
-        Quantity::new(self.height, CANONICAL_LENGTH_UNIT)
+    /// The linkage distance between them.
+    pub const fn height(&self) -> Length {
+        Length::from_nm(self.height)
     }
 
     /// The number of members in the merged cluster.
@@ -230,15 +226,14 @@ impl Dendrogram {
     ///
     /// # Errors
     ///
-    /// For [`Cut::Height`], [`ClusteringError::Unit`] when the height is not a
-    /// length and [`ClusteringError::InvalidHeight`] when it is negative or not
-    /// finite; for [`Cut::Count`], [`ClusteringError::InvalidClusterCount`]
+    /// For [`Cut::Height`], [`ClusteringError::InvalidHeight`] when the height
+    /// is negative or not finite; for [`Cut::Count`], [`ClusteringError::InvalidClusterCount`]
     /// when the count is outside one to the member count (zero only for no
     /// members).
     pub fn cut(&self, cut: Cut) -> Result<Vec<usize>, ClusteringError> {
         let applied = match cut {
             Cut::Height(height) => {
-                let height = height.value_in(CANONICAL_LENGTH_UNIT)?;
+                let height = height.as_nm();
                 if !(height.is_finite() && height >= 0.0) {
                     return Err(ClusteringError::InvalidHeight);
                 }
@@ -398,7 +393,7 @@ impl PairFits<'_, '_> {
             PairKernel::Fitted { sets, weights } => {
                 Ok(best_kabsch(moving, reference, sets, weights, self.policy)?
                     .rmsd()
-                    .into_value())
+                    .as_nm())
             }
             PairKernel::Aligned {
                 fit_sets,
@@ -517,7 +512,7 @@ impl PairFits<'_, '_> {
 /// use kekule::parallel::{Progress, Run, ScopedThreads};
 /// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, ANGSTROM};
+/// use kekule::units::{Length, Quantity, ANGSTROM};
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
@@ -527,7 +522,7 @@ impl PairFits<'_, '_> {
 ///         Point3::new(1.5 * stretch, 0.0, 0.0),
 ///         Point3::new(2.0, 1.2, 0.0),
 ///     ];
-///     set.push(Geometry::new(Positions::new(Quantity::new(points, ANGSTROM))?), None)?;
+///     set.push(Geometry::new(Positions::from_angstrom(points)?), None)?;
 /// }
 /// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
 /// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
@@ -537,7 +532,7 @@ impl PairFits<'_, '_> {
 /// let pairs = AllPairs::new(&set).indices(weighted);
 /// let matrix = fitted_rmsd(pairs.clone(), &atoms, Default::default())?;
 /// assert_eq!(matrix.member_count(), 4);
-/// let cut = Cut::Height(Quantity::new(0.1, ANGSTROM));
+/// let cut = Cut::Height(Length::from_angstrom(0.1));
 /// let clustering =
 ///     set.cluster_hierarchical(&matrix, Some(&log_weights), Linkage::Complete, cut)?;
 /// // By geometry: geometries 1 and 2, then 3 and 4.

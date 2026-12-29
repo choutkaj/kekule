@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::structure::Positions;
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let output = std::env::args_os()
@@ -37,26 +38,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(10.0, 0.0, 0.0),
-                Vector3::new(1.0, 11.0, 0.0),
-                Vector3::new(2.0, 3.0, 12.0),
-            ],
-            ANGSTROM,
-        ),
+        ([
+            Vector3::new(10.0, 0.0, 0.0),
+            Vector3::new(1.0, 11.0, 0.0),
+            Vector3::new(2.0, 3.0, 12.0),
+        ])
+        .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
         [true; 3],
     )?;
     let mut frame = FrameBuffer::new(topology);
     for (step, shift) in [(0, 0.0), (1, 1.0)] {
-        frame.geometry_mut().set_positions(Quantity::new(
-            [
+        frame.geometry_mut().set_positions(
+            &Positions::from_angstrom([
                 Point3::new(0.0 + shift, 1.0, 2.0),
                 Point3::new(3.0 + shift, 4.0, 5.0),
                 Point3::new(6.0 + shift, 7.0, 8.0),
-            ],
-            ANGSTROM,
-        ))?;
+            ])
+            .unwrap()
+            .into_values(),
+        )?;
         frame.geometry_mut().set_cell(Some(cell));
         frame.set_step(Some(step));
         writer.write_frame(frame.frame_view())?;
