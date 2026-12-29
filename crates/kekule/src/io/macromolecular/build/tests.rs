@@ -1,5 +1,5 @@
-use super::super::connectivity::FALLBACK_COVALENT_RADIUS_ANGSTROM;
 use super::*;
+use crate::algorithms::FALLBACK_COVALENT_RADIUS_ANGSTROM;
 use crate::molecule::BondOrder;
 
 /// The grid counts the unbonded close pairs that measuring every pair

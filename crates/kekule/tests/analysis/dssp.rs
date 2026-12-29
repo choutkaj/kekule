@@ -2,7 +2,7 @@ use kekule::diagnostics::{LimitExceeded, Resource, TopologyMismatch};
 use kekule::dssp::{
     self, DsspChainBreak, DsspError, DsspLimits, DsspOptions, DsspSecondaryStructure,
 };
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 use kekule::parallel::Run;
 use kekule::topology::ResidueId;

@@ -29,7 +29,7 @@ const CACHED_ENTRIES: usize = 512;
 ///
 /// Readers and writers take a dictionary beside the caller's own
 /// [`ComponentLibrary`], as
-/// [`ConnectivityOptions::with_dictionary`](crate::macromolecular::ConnectivityOptions::with_dictionary)
+/// [`ConnectivityOptions::with_dictionary`](crate::formats::ConnectivityOptions::with_dictionary)
 /// describes. `tools/components` builds the file from the wwPDB's, and
 /// [`ComponentDictionaryWriter`](super::ComponentDictionaryWriter) from any
 /// templates.
@@ -39,7 +39,7 @@ const CACHED_ENTRIES: usize = 512;
 /// ```no_run
 /// use std::sync::Arc;
 /// use kekule::components::ComponentDictionary;
-/// use kekule::macromolecular::{ConnectivityOptions, StructureInterpretOptions};
+/// use kekule::formats::{ConnectivityOptions, StructureInterpretOptions};
 ///
 /// let dictionary = Arc::new(ComponentDictionary::open("components.kekccd")?);
 /// let imatinib = dictionary.get("STI")?.expect("the dictionary defines STI");

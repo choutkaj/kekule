@@ -2,7 +2,7 @@
 //! charges of the complete Chemical Component Dictionary.
 use kekule::components::DictionaryCharges;
 use kekule::diagnostics::Issue;
-use kekule::macromolecular::StructureInterpretation;
+use kekule::formats::StructureInterpretation;
 use kekule::{mmcif, pdb};
 
 /// The atoms of TRS (tris, the buffer) with the dictionary's ideal

@@ -5,7 +5,7 @@
 //! chain-termination, model, and connection records and keeps every other
 //! record verbatim;
 //! interpretation runs the pipeline [`mmcif`](crate::mmcif) uses and returns the same
-//! [`macromolecular`](crate::macromolecular) reports.
+//! reports, whose types live in [`formats`](crate::formats).
 //!
 //! The format has no entity or label records. A chain's polymer is the run of
 //! residues its `TER` record ends, or, without one, the residues from its first
@@ -19,7 +19,7 @@
 //! to form a disulfide. A `LINK` or `CONECT` between a metal and a
 //! non-metal is coordination: within a residue a dative bond, between
 //! residues no bond but a record of the report
-//! ([`StructureProvenance::coordination`](crate::macromolecular::StructureProvenance::coordination)). Atoms
+//! ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)). Atoms
 //! without an element symbol take the one their name's alignment implies,
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
 //! under the rule mmCIF `_cell` follows; otherwise the report says why not.

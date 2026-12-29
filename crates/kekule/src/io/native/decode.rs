@@ -11,6 +11,7 @@
 //! known chunks and entries, and, when they fail their checks, perception
 //! chunks.
 
+use crate::provenance::{SourcedStructure, SourcedStructureSet};
 use std::io::{ErrorKind, Read};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
@@ -28,7 +29,6 @@ use super::{
 use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::io::{SourcedStructure, SourcedStructureSet};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,

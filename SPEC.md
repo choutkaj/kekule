@@ -1202,8 +1202,9 @@ CHARMM, template of that name, as AMBER `CYX` names a cysteine in a
 disulfide. The report says so. Writers state the bonds a reader cannot
 derive by these same rules: reader and writers call one set of functions over
 the atoms and bonds a source shows, and no writer repeats a rule. See
-[macromolecular connectivity](crates/kekule/src/io/macromolecular/connectivity.rs),
-[what readers infer](crates/kekule/src/io/macromolecular/connectivity/inference.rs),
+[the shared residue-bond rules](crates/kekule/src/io/residue_bonds.rs),
+[what readers infer](crates/kekule/src/io/residue_bonds/inference.rs),
+[mmCIF and PDB bond resolution](crates/kekule/src/io/macromolecular/connectivity.rs),
 and [structure interpretation](crates/kekule/src/io/macromolecular/mod.rs).
 
 Interpretations own format reports, metadata, and source correspondence.
@@ -1355,9 +1356,9 @@ The public modules of `kekule`, by domain:
 | Chemistry | `molecule`, `stereo` (`cip`, `coordinates`, `cleanup`), `perception` (`valence`, `rings`, `aromaticity`, `conjugation`, `resonance`, `hybridization`), `hydrogens`, `descriptors`, `sequence` |
 | Queries | `query`, `smarts`, `substructure`, `select` |
 | Standard forms | `tautomers`, `standardization` |
-| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal` |
+| Systems and structures | `topology` (`edit`, `polymer`), `structure` (`measure`, `placement`, `validation`), `build`, `charges`, `bond_orders`, `crystal`, `assembly`, `provenance` |
 | Analysis | `alignment`, `clustering`, `dssp`, `interactions` |
-| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `macromolecular`, `components`, `native` |
+| Formats | `formats`, `smiles`, `molfile`, `sdf`, `mmcif`, `pdb`, `xyz`, `components`, `native` |
 | Trajectories | `traj` (`io` with `xyz`, `dcd`, `trr`, `xtc`; `periodic`) |
 
 The top-level modules, private ones included, form layers, and a module uses
@@ -1371,8 +1372,9 @@ only layers below its own. From the bottom:
 3. `diagnostics`, `substructure`, `smarts`, `cif`, `ccd`.
 4. `sequence` and `structure`, then what analyzes them: `stereo` and
    `bond_orders` (which infer from coordinates), `alignment`, `clustering`,
-   `charges`, `crystal`, `dssp`, `interactions`, `select`; and `build`,
-   whose fragment library is a table that reads no format.
+   `charges`, `crystal`, `assembly`, `dssp`, `interactions`, `select`; and
+   `build`, whose fragment library is a table that reads no format; then
+   `provenance`, which holds a structure's crystal and assemblies.
 5. `io`, and above it the format modules and `formats`, `traj` and
    `prelude`, and
    `tautomers` and `standardization`, which compare molecules by their canonical
@@ -1397,8 +1399,8 @@ details without changing `diagnostics`.
 
 A type lives in the module of the domain that owns it: perception state with
 its perception step, represented stereo in `stereo`, derived per-molecule
-results in `descriptors`, interpretation types shared by mmCIF and PDB in
-`macromolecular`, and the shared failure vocabulary in `diagnostics`. Format
+results in `descriptors`, the reader options and reports that mmCIF and PDB
+share in `formats`, and the shared failure vocabulary in `diagnostics`. Format
 modules stay at the crate root, except the trajectory codecs, which live in
 `traj::io` beside the streaming contracts they implement. `structure` depends
 on neither `traj` nor `alignment`: codec frame state stays in `traj`, and a

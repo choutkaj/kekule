@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::alignment::{aligned_rmsd, Geometries};
 use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
-use kekule::macromolecular::{self, ModelSelection, StructureInterpretOptions};
+use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
 use kekule::topology::{AtomSelection, InstanceAtomId, ResidueClass, ResidueId};
@@ -94,18 +94,14 @@ fn syntax(document: &MmcifDocument) -> Result<Facts, Failure> {
     Ok(facts)
 }
 
-fn first_model(
-    document: &MmcifDocument,
-) -> Result<macromolecular::StructureInterpretation, Failure> {
+fn first_model(document: &MmcifDocument) -> Result<formats::StructureInterpretation, Failure> {
     document
         .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
         .map_err(|e| Failure::new("interpret", e))
 }
 
 /// Site identity for every atom an interpretation kept.
-fn site_ids(
-    interpretation: &macromolecular::StructureInterpretation,
-) -> BTreeMap<InstanceAtomId, String> {
+fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<InstanceAtomId, String> {
     interpretation
         .provenance()
         .instances()

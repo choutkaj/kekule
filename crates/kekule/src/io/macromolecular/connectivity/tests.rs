@@ -36,11 +36,11 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
 }
 
 use crate::ccd::ComponentLibrary;
-use crate::io::macromolecular::Finding;
-use crate::macromolecular::{
+use crate::formats::{
     BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
+use crate::io::macromolecular::Finding;
 
 /// A minimal block whose `rows` are `type name component asym seq x y z`.
 /// Coordinates of standard residues are the dictionary's ideal ones.
@@ -364,7 +364,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
 
     // Written with its provenance, the coordination is a `metalc` row again;
     // a record naming an atom the structure lacks is left out and reported.
-    let written = |provenance: &crate::macromolecular::StructureProvenance| {
+    let written = |provenance: &crate::provenance::StructureProvenance| {
         crate::mmcif::write(
             [crate::mmcif::MmcifBlockSource::structure(zinc.structure())
                 .with_provenance(std::slice::from_ref(provenance))],

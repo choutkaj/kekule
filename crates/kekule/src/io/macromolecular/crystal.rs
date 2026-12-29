@@ -9,6 +9,7 @@
 //! not the standard one of the cell places the cell. Non-crystallographic
 //! operators whose copies the source leaves out are reported, and those
 //! copies are not made.
+use crate::provenance::InstanceProvenance;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -16,15 +17,14 @@ use crate::cif::MmcifBlock;
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::FormatError;
 use crate::math::{CellParameters, Matrix3, PeriodicCell, Point3, Vector3};
-use crate::topology::InstanceAtomId;
+use crate::provenance::SymmetryLink;
 use crate::units::{Quantity, ANGSTROM, DEGREE};
 
 use super::super::PdbDocument;
 use super::atom_site::{optional, AtomRow};
 use super::connections::DeclaredBond;
 use super::types::{
-    Connection, ConnectionResolutionReason, Finding, InstanceProvenance,
-    StructureInterpretationReport,
+    Connection, ConnectionResolutionReason, Finding, StructureInterpretationReport,
 };
 use super::PLACEHOLDER_CELL;
 
@@ -692,54 +692,6 @@ pub(super) fn document_crystal(document: &PdbDocument, issues: &mut Vec<Finding>
         &StatedSymmetry::of_document(document),
         issues,
     )
-}
-
-/// A connection record between atoms of two symmetry copies of the crystal,
-/// as `_struct_conn` rows with `ptnr1_symmetry` or `ptnr2_symmetry` and PDB
-/// `LINK` and `SSBOND` records with symmetry operators state: a disulfide
-/// across a twofold axis, or a metal that two copies of a chain hold.
-///
-/// It is a crystal contact, never a bond of the structure, so it does not
-/// join molecules. Each partner is an atom of the structure with the copy
-/// that places it; [`Crystal::image`] gives its position.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SymmetryLink {
-    pub(crate) atoms: [InstanceAtomId; 2],
-    pub(crate) copies: [SymmetryCopy; 2],
-    pub(crate) connection_id: Option<String>,
-    pub(crate) connection_type: String,
-    pub(crate) source_line: Option<usize>,
-}
-
-impl SymmetryLink {
-    /// The two partners, in the order the record names them.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
-        self.atoms
-    }
-
-    /// The copy of the crystal each partner is in, numbered by the
-    /// crystal's operations. The model itself is
-    /// [the identity's copy](crate::crystal::SpaceGroup::identity_copy),
-    /// `1_555` in every entry of the archive.
-    pub const fn copies(&self) -> [SymmetryCopy; 2] {
-        self.copies
-    }
-
-    /// The source connection ID, if the record has one.
-    pub fn connection_id(&self) -> Option<&str> {
-        self.connection_id.as_deref()
-    }
-
-    /// The source connection type or record name, such as `disulf` or
-    /// `LINK`.
-    pub fn connection_type(&self) -> &str {
-        &self.connection_type
-    }
-
-    /// The 1-based source line of the record, if known.
-    pub const fn source_line(&self) -> Option<usize> {
-        self.source_line
-    }
 }
 
 /// A link resolved to two rows of the selected model.

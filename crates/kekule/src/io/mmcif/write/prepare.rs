@@ -12,7 +12,7 @@ use crate::ccd::{structure_element_symbol, TemplateSources};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
-use crate::io::macromolecular::connectivity::{link_sides, reads_as_metal_donor, writer_templates};
+use crate::io::residue_bonds::{link_sides, reads_as_metal_donor, writer_templates};
 use crate::math::Point3;
 use crate::molecule::{Atom, AtomId, BondOrder, ImplicitHydrogens};
 use crate::structure::placement::ResidueNames;

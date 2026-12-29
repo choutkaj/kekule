@@ -3,8 +3,7 @@ use super::one_based_serial;
 use super::MmcifWriteErrorKind;
 use super::{fail, invalid_structure, MmcifEntityClassifications};
 use crate::diagnostics::{AtomField, FormatError};
-use crate::io::macromolecular::EntityKind;
-use crate::io::macromolecular::StructureProvenance;
+use crate::provenance::{EntityKind, StructureProvenance};
 use crate::structure::StructureView;
 use crate::topology::{
     AtomSiteView, ChainView, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass,

@@ -18,8 +18,10 @@
 //! A chain identifier longer than the one-character chain column, such as
 //! the `SOL1` and `ION1` chains [`crate::build::solvate`] adds, is
 //! written as a segment identifier under [`PdbChainIdPolicy::SegmentId`].
+use crate::algorithms::within_bonding_distance;
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
+use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::io::Write;
@@ -33,24 +35,20 @@ use crate::ccd::{
 };
 use crate::diagnostics::{AtomField, CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
-use crate::io::macromolecular::connectivity::inference::{
-    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
-    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
-};
-use crate::io::macromolecular::connectivity::{
-    is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
-    standard_link, true_ends, within_bonding_distance, writer_templates, Protonation,
-    ResidueEvidence, StandardLink,
-};
-use crate::io::macromolecular::disulfides::{find_disulfides, DisulfideAtom};
 use crate::io::macromolecular::pdb::{
     place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
 };
-use crate::io::macromolecular::{
-    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretation,
-};
+use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::io::mmcif::write::cell_values;
+use crate::io::residue_bonds::inference::{
+    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
+    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
+};
+use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
+use crate::io::residue_bonds::{
+    is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
+    standard_link, true_ends, writer_templates, Protonation, ResidueEvidence, StandardLink,
+};
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
@@ -242,7 +240,7 @@ impl PdbWriteOptions {
     }
 
     /// The templates readers of the entry consult before the bundled ones,
-    /// as [`ConnectivityOptions::components`](crate::macromolecular::ConnectivityOptions::components)
+    /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen
     /// counts that reading with them gives back, and checks residue bonds
     /// against them. `None` by default: readers use the bundled templates.
@@ -258,7 +256,7 @@ impl PdbWriteOptions {
     }
 
     /// The component dictionary readers of the entry consult, as
-    /// [`ConnectivityOptions::dictionary`](crate::macromolecular::ConnectivityOptions::dictionary)
+    /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
     /// gives it. Without it, a reader cannot tell the bonds the writer
     /// leaves out, so set it only when readers have the dictionary. `None`
     /// by default.

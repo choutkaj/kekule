@@ -13,11 +13,9 @@ mod inspect;
 mod restore;
 
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
-use crate::io::{
-    SourcedStructure, SourcedStructureSet, StructureInterpretation, StructureProvenance,
-    StructureSetInterpretation,
-};
+use crate::io::{StructureInterpretation, StructureSetInterpretation};
 use crate::molecule::Molecule;
+use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{Structure, StructureSet, StructureSetDescription};
 use crate::topology::Topology;
 

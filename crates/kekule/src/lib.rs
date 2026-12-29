@@ -36,9 +36,9 @@
 //! | Chemistry | [`molecule`], [`stereo`] ([`cip`](stereo::cip), [`coordinates`](stereo::coordinates), [`cleanup`](stereo::cleanup)), [`perception`] ([`valence`](perception::valence), [`rings`](perception::rings), [`aromaticity`](perception::aromaticity), [`conjugation`](perception::conjugation), [`resonance`](perception::resonance), [`hybridization`](perception::hybridization)), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
-//! | Systems and structures | [`topology`] ([`edit`](topology::edit), [`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`placement`](structure::placement), [`validation`](structure::validation)), [`build`], [`charges`], [`bond_orders`], [`crystal`] |
+//! | Systems and structures | [`topology`] ([`edit`](topology::edit), [`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`placement`](structure::placement), [`validation`](structure::validation)), [`build`], [`charges`], [`bond_orders`], [`crystal`], [`assembly`], [`provenance`] |
 //! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
-//! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`macromolecular`], [`components`], [`native`] |
+//! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`io`](traj::io), [`periodic`](traj::periodic)) |
 //!
 //! Names in parentheses are submodules of the module before them:
@@ -125,6 +125,7 @@ mod named_enum;
 
 mod algorithms;
 pub mod alignment;
+pub mod assembly;
 pub mod bond_orders;
 pub mod build;
 mod ccd;
@@ -143,7 +144,6 @@ pub mod formats;
 pub mod hydrogens;
 pub mod interactions;
 mod io;
-pub mod macromolecular;
 pub mod math;
 pub mod mmcif;
 pub mod molecule;
@@ -154,6 +154,7 @@ pub mod pdb;
 pub mod perception;
 pub mod prelude;
 pub mod properties;
+pub mod provenance;
 pub mod query;
 pub mod sdf;
 pub mod select;

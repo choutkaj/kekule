@@ -120,7 +120,7 @@ impl StructureEditor {
     /// residue's component gives the hydrogens of the atom it is bonded to.
     /// Without a template it takes a number, `H1`. The caller's template of a
     /// component applies before the bundled one, as in
-    /// [`ConnectivityOptions::with_components`](crate::macromolecular::ConnectivityOptions::with_components).
+    /// [`ConnectivityOptions::with_components`](crate::formats::ConnectivityOptions::with_components).
     ///
     /// For the components of a dictionary, load those the structure names:
     ///

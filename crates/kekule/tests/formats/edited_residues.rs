@@ -1,11 +1,12 @@
 //! Residues inserted, renamed, and capped in read structures, and what the
 //! writers and readers make of them.
 use kekule::diagnostics::UnrepresentablePolicy;
-use kekule::macromolecular::{SequenceSource, StructureInterpretation};
+use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
+use kekule::provenance::SequenceSource;
 use kekule::structure::{Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
 use kekule::topology::AtomSiteMetadata;
@@ -194,7 +195,7 @@ fn fill_cap(
 fn capped() -> (
     StructureInterpretation,
     Structure,
-    kekule::macromolecular::StructureProvenance,
+    kekule::provenance::StructureProvenance,
 ) {
     let source = gap();
     let mut editor = source.structure().to_editor();
@@ -324,7 +325,7 @@ fn an_inserted_residue_keeps_its_place_when_its_neighbour_is_deleted() {
 fn methionine(
     source: &StructureInterpretation,
     author: &str,
-) -> (Structure, kekule::macromolecular::StructureProvenance) {
+) -> (Structure, kekule::provenance::StructureProvenance) {
     let mut editor = source.structure().to_editor();
     let id = residue(&editor, author);
     let selenium = atom(&editor, id, "SE");

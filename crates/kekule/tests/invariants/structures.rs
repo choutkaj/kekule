@@ -1,7 +1,7 @@
 //! Macromolecular structures survive mmCIF output with their analyses intact.
 
 use kekule::dssp::{self, DsspOptions};
-use kekule::macromolecular::{self, ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::structure::Structure;
 
@@ -21,7 +21,7 @@ fn bonds(structure: &Structure) -> Vec<(usize, usize, String)> {
     bonds
 }
 
-fn interpret(text: &str) -> (Structure, macromolecular::StructureProvenance) {
+fn interpret(text: &str) -> (Structure, kekule::provenance::StructureProvenance) {
     let (structure, provenance, _) = (mmcif::parse_str(text, Default::default()).unwrap())
         .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
         .unwrap()

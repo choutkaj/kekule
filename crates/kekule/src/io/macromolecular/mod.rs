@@ -6,11 +6,9 @@ mod assemblies;
 mod atom_site;
 mod build;
 mod connections;
-pub(super) mod connectivity;
+mod connectivity;
 mod crystal;
-pub(super) mod disulfides;
 mod entity;
-mod follow_edit;
 mod issues;
 use crate::algorithms::is_metal;
 mod mmcif;
@@ -18,6 +16,9 @@ pub(super) mod pdb;
 mod sequences;
 mod structure_set;
 mod types;
+
+use crate::assembly::Assembly;
+use crate::provenance::{CoordinationProvenance, PolymerEntity, StructureProvenance};
 
 use crate::cif::structure_error;
 use crate::crystal::Crystal;
@@ -29,40 +30,30 @@ use crate::structure::StructureBuilder;
 use crate::units::{Quantity, ANGSTROM, DEGREE, SQUARE_ANGSTROM, SQUARE_NANOMETER};
 
 use super::definition_reuse::DefinitionReuse;
+use super::residue_bonds::inference::unobserved_hydrogens;
 use altloc::select_alt_locations;
 use atom_site::AtomRow;
 use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
 use connections::{
     resolve_connections, DeclaredBond, DeclaredConnection, InstanceUnion, ResolvedConnections,
 };
-use connectivity::{inference::unobserved_hydrogens, ConnectivityCatalog};
+use connectivity::ConnectivityCatalog;
 
 pub use altloc::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, SourceResidueId, SourceResiduePosition,
 };
-pub use assemblies::{
-    Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
-    AssemblyGenerator, AssemblyOperation, AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
-};
-pub use crystal::SymmetryLink;
-pub use entity::EntityKind;
 pub(crate) use mmcif::{
     alternate_location_inventory, interpret_mmcif, interpret_mmcif_block,
     interpret_mmcif_structure_set, interpret_mmcif_structure_set_block,
 };
 pub(crate) use pdb::{interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations};
-pub use sequences::{
-    EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance, SequencePosition,
-    SequenceSource,
-};
 pub(in crate::io) use types::{poll, poll_every};
 pub use types::{
-    AtomProvenance, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
-    CoordinationProvenance, EntityMetadataPolicy, InstanceProvenance, ModelSelection,
-    SourcedStructure, SourcedStructureError, SourcedStructureSet, StructureInterpretOptions,
-    StructureInterpretation, StructureInterpretationReport, StructureProvenance,
-    StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
+    BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions, EntityMetadataPolicy,
+    ModelSelection, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    UnknownElementPolicy,
 };
 pub(crate) use types::{CellOmissionReason, Finding};
 
@@ -455,7 +446,7 @@ fn publish_structure(
         cancellation,
     )?;
     if catalog.infers_bonds_from_distance() {
-        disulfides::infer_disulfides(
+        connections::infer_disulfides(
             &selected_rows,
             &mut connections,
             &coordination,

@@ -1,7 +1,7 @@
 //! Structure validation: problems made on purpose are reported with their
 //! atoms and values, and crystal structures stay quiet.
 
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 use kekule::smiles;

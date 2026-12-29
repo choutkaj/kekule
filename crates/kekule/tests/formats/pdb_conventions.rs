@@ -8,13 +8,14 @@ use std::sync::Arc;
 use kekule::components::ComponentLibrary;
 use kekule::diagnostics::DiagnosticKind;
 use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
-use kekule::macromolecular::{
-    ConnectivityOptions, EntityKind, ModelSelection, SourceResidueId, SourceResiduePosition,
+use kekule::formats::{
+    ConnectivityOptions, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{PdbWriteErrorKind, PdbWriteOptions};
+use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{ResidueClass, TopologyAtomIndex};
 use kekule::{mmcif, pdb, smiles};

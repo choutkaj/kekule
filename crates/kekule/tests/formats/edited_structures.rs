@@ -1,8 +1,8 @@
 //! Structures edited after reading keep their hierarchy identifiers, atom
 //! order, and connection records consistent for the writers.
 use kekule::diagnostics::UnrepresentablePolicy;
+use kekule::formats::StructureInterpretation;
 use kekule::hydrogens::AddHydrogensOptions;
-use kekule::macromolecular::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
@@ -375,7 +375,7 @@ fn with_hydrogens(
     source: &StructureInterpretation,
 ) -> (
     kekule::structure::Structure,
-    kekule::macromolecular::StructureProvenance,
+    kekule::provenance::StructureProvenance,
 ) {
     let mut editor = source.structure().to_editor();
     let atoms = editor.topology().atom_ids().collect::<Vec<_>>();

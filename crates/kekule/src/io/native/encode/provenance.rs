@@ -1,16 +1,16 @@
 //! Encoding of structure provenance.
 
+use crate::assembly::Assembly;
+use crate::provenance::{
+    AtomProvenance, EntityKind, EntityPolymerType, InstanceProvenance, PolymerEntity,
+    SequenceSource, StructureProvenance, SymmetryLink,
+};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Write;
 
 use super::{Encoder, Result};
 use crate::crystal::Crystal;
-use crate::io::EntityKind;
-use crate::io::{
-    Assembly, AtomProvenance, EntityPolymerType, InstanceProvenance, PolymerEntity, SequenceSource,
-    StructureProvenance, SymmetryLink,
-};
 use crate::math::Vector3;
 use crate::sequence::CodeOrigin;
 use crate::topology::InstanceAtomId;
