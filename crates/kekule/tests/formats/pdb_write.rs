@@ -1238,3 +1238,49 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
         ))
     );
 }
+
+#[test]
+fn writing_grows_linearly_with_a_molecule_s_atoms() {
+    // A per-atom pass over the atom's whole molecule makes four times the
+    // atoms cost sixteen times the time; linear writing costs four. The
+    // chain is one molecule of four-carbon residues, and the best of five
+    // runs keeps scheduling noise out of the ratio.
+    let best = |carbons: usize| {
+        let mut text = String::new();
+        for index in 0..carbons {
+            let name = format!(" C{}", index % 4 + 1);
+            text += &format!(
+                "HETATM{:>5} {name:<4} UNL A{:>4}    {:>8.3}{:>8.3}{:>8.3}  1.00  0.00           C\n",
+                index + 1,
+                index / 4 + 1,
+                (index % 1000) as f64 * 1.5,
+                (index / 1000) as f64 * 1.5,
+                0.0,
+            );
+        }
+        for index in 1..carbons {
+            text += &format!("CONECT{index:>5}{:>5}\n", index + 1);
+        }
+        let read = pdb::parse_str(&text, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        assert_eq!(read.structure().topology().molecule_count(), 1);
+        let options =
+            PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+        (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                pdb::write(read.structure(), options.clone()).unwrap();
+                start.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, large) = (best(1_000), best(4_000));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 10.0,
+        "{small:?} for 1,000 atoms, {large:?} for 4,000"
+    );
+}

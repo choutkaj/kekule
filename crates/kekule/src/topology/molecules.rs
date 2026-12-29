@@ -2,7 +2,7 @@
 //! molecules, the classes of molecules equal up to atom order.
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::{AtomIndex, BondIndex, EditMap, MoleculeClass, Topology};
 use crate::fixed_u32_id::FixedId;
@@ -19,6 +19,9 @@ pub(crate) struct Components {
     bonds: Vec<BondIndex>,
     stereo_starts: Vec<u32>,
     stereo: Vec<StereoElementId>,
+    /// Each molecule's class, derived on first use from the graph and
+    /// hierarchy, which a published topology never changes in place.
+    classes: OnceLock<Vec<MoleculeClass>>,
 }
 
 impl Components {
@@ -67,6 +70,7 @@ impl Components {
             }),
         );
         Self {
+            classes: OnceLock::new(),
             atom_molecules,
             atom_starts,
             atoms,
@@ -266,7 +270,15 @@ impl<'a> Molecule<'a> {
 
     /// This molecule's class, derived from its atoms, bonds, and residues.
     pub fn class(self) -> MoleculeClass {
-        super::classification::molecule_class(self)
+        // Derived for every molecule at once, so a caller that asks for each
+        // atom's molecule class pays for each molecule only once.
+        let topology = self.topology;
+        topology.components().classes.get_or_init(|| {
+            topology
+                .molecules()
+                .map(super::classification::molecule_class)
+                .collect()
+        })[self.index]
     }
 
     /// A copy of this molecule as a topology of its own, with the atoms,
