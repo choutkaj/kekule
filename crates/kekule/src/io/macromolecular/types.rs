@@ -74,8 +74,9 @@ pub enum ModelSelection {
 /// carbon are left to valence.
 ///
 /// Hydrogen bonds, salt bridges, and links to symmetry mates are never bonds.
-/// Formats without residues (XYZ, Molfile, SDF, SMILES) have no
-/// inter-residue coordination, so their dative bonds are bonds.
+/// Metal coordination a record states is a dative bond, also between
+/// residues, so a metal and the residues that coordinate it are one
+/// molecule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectivityOptions {
     components: Option<Arc<ComponentLibrary>>,
@@ -2010,9 +2011,7 @@ pub enum BondEvidence {
     BranchLink,
     /// A connection record: an mmCIF `_struct_conn` row, whose type
     /// `connection_type` names, or a PDB `LINK`, `SSBOND`, or `CONECT` record,
-    /// named by its record type. Metal coordination within one residue
-    /// yields a dative bond; between residues it is no bond but a
-    /// [`CoordinationProvenance`](crate::provenance::CoordinationProvenance).
+    /// named by its record type. Metal coordination is a dative bond.
     Connection {
         /// The source connection ID, if the record has one.
         connection_id: Option<String>,

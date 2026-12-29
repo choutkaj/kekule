@@ -18,17 +18,15 @@ mod structure_set;
 mod types;
 
 use crate::assembly::Assembly;
-use crate::provenance::{CoordinationProvenance, PolymerEntity, StructureProvenance};
+use crate::provenance::{PolymerEntity, StructureProvenance};
 
 use crate::cif::structure_error;
 use crate::crystal::Crystal;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use crate::fixed_u32_id::FixedId;
 use crate::math::{CellParameters, PeriodicCell, PeriodicCellError};
 use crate::structure::{Positions, Structure};
-use crate::topology::AtomIndex;
 use crate::units::Area;
 
 use super::residue_bonds::inference::unobserved_hydrogens;
@@ -434,7 +432,6 @@ fn publish_structure(
     let mut union = InstanceUnion::new(selected_rows.iter().map(|row| row.instance_key.as_str()));
     let ResolvedConnections {
         bonds: mut connections,
-        coordination,
         symmetry_links,
     } = resolve_connections(
         connections,
@@ -450,7 +447,6 @@ fn publish_structure(
         connections::infer_disulfides(
             &selected_rows,
             &mut connections,
-            &coordination,
             &mut union,
             &mut report,
             cancellation,
@@ -477,34 +473,13 @@ fn publish_structure(
             .or_default()
             .push(connection);
     }
-    // Coordination partners by their sites' dense order, which the built
-    // atoms' provenance carries as their source order.
-    let site_orders = if coordination.is_empty() {
-        HashMap::new()
-    } else {
-        let partners = coordination
-            .iter()
-            .flat_map(|record| record.rows)
-            .collect::<HashSet<_>>();
-        selected
-            .iter()
-            .filter(|row| partners.contains(&row.row_index))
-            .map(|row| (row.row_index, row.site_order))
-            .collect::<HashMap<_, _>>()
-    };
     let link_sites = crystal::link_site_orders(&symmetry_links, &selected);
-    let mut coordinated = HashMap::<usize, usize>::new();
-    for record in &coordination {
-        for row in record.rows {
-            *coordinated.entry(site_orders[&row]).or_default() += 1;
-        }
-    }
     let mut finished = Vec::with_capacity(groups.len());
     for group in groups {
         poll(cancellation)?;
         let declared = group_connections.remove(group.root()).unwrap_or_default();
         let mut built = build_molecule(group, &mut selected, &declared, cancellation)?;
-        built.complete_connectivity(catalog, &coordinated, &mut report, cancellation)?;
+        built.complete_connectivity(catalog, &mut report, cancellation)?;
         finished.push(built.finish(cancellation)?);
     }
     poll(cancellation)?;
@@ -518,29 +493,6 @@ fn publish_structure(
     } = assemble_topology(finished, polymer_asym_order, cancellation)?;
     report.bonds.extend(bonds);
     provenance.atoms = atoms;
-    if !coordination.is_empty() {
-        let atoms = provenance
-            .atoms
-            .iter()
-            .enumerate()
-            .filter_map(|(index, atom)| Some((AtomIndex::from_index(index), atom.as_ref()?)))
-            .filter(|(_, atom)| coordinated.contains_key(&atom.source_order))
-            .map(|(index, atom)| (atom.source_order, index))
-            .collect::<HashMap<_, _>>();
-        provenance.coordination = coordination
-            .into_iter()
-            .map(|record| CoordinationProvenance {
-                atoms: record.rows.map(|row| {
-                    *atoms
-                        .get(&site_orders[&row])
-                        .expect("every selected row is an interpreted atom")
-                }),
-                connection_id: record.connection_id,
-                connection_type: record.connection_type,
-                source_line: record.line,
-            })
-            .collect();
-    }
     provenance.symmetry_links =
         crystal::bind_symmetry_links(symmetry_links, &link_sites, &provenance.atoms);
     poll(cancellation)?;

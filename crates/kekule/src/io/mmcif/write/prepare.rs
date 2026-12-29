@@ -2,9 +2,7 @@
 use super::entities::{
     stated_author_id, AssignedEntityKind, AsymRow, AtomEntityAssignment, EntityPlan, EntityRow,
 };
-use super::implied::{
-    mark_implied, residue_key, unstated_disulfides, ComponentTable, Implications, ReadBlock,
-};
+use super::implied::{mark_implied, unstated_disulfides, ComponentTable, Implications, ReadBlock};
 use super::{fail, invalid_structure, MmcifWriteOptions};
 use super::{MmcifSharedCategory, MmcifWriteErrorKind};
 use crate::build::placement::ResidueNames;
@@ -50,8 +48,7 @@ pub(super) struct ConnectionRow {
     pub(super) left: AtomIndex,
     pub(super) right: AtomIndex,
     pub(super) order: BondOrder,
-    /// Perceived aromaticity, `None` before perception and for
-    /// coordination between residues.
+    /// Perceived aromaticity, `None` before perception.
     pub(super) aromatic: Option<bool>,
     /// How the reader derives the bond, or `None` when the block states it.
     pub(super) implied: Option<Implied>,
@@ -82,11 +79,9 @@ pub(super) struct PreparedModel {
     /// The `_chem_comp_bond` tables of components no template covers.
     pub(super) component_tables: Vec<ComponentTable>,
     /// What the rows leave out, in report order: fixed implicit-hydrogen
-    /// counts; the chemistry [`MmcifWriteOptions::chemistry`] omits;
-    /// the provenance's coordination records that no longer match the
-    /// structure; and dative bonds between residues, stated as `metalc` rows
-    /// that readers record as coordination rather than bonds. Kinds with a
-    /// zero count are listed too, and recording drops them.
+    /// counts, the chemistry [`MmcifWriteOptions::chemistry`] omits, residue
+    /// bonds readers rebuild otherwise, and charges they derive otherwise.
+    /// Kinds with a zero count are listed too, and recording drops them.
     pub(super) omissions: Vec<WriteOmission>,
     /// The atoms readers bond from their distance that the structure leaves
     /// unbonded, each pair in row order: geometries count them together
@@ -115,8 +110,6 @@ pub(super) fn prepare_model(
         entities,
         asyms,
         atoms: assignments,
-        coordination,
-        omitted_coordination,
         sequences: known,
     } = plan;
 
@@ -193,7 +186,6 @@ pub(super) fn prepare_model(
             &atoms,
             &elements,
             &connections,
-            &coordination,
             &atom_indexes,
             options.coordinate_precision,
             lengths,
@@ -316,25 +308,6 @@ pub(super) fn prepare_model(
             }));
         }
     }
-    // Readers record coordination between residues rather than bond it, so
-    // a structure's dative bond between residues does not read back as a bond.
-    let coordination_bonds = connections
-        .iter()
-        .filter(|connection| {
-            connection.order == BondOrder::Dative
-                && residue_key(&atoms[atom_indexes[&connection.left]])
-                    != residue_key(&atoms[atom_indexes[&connection.right]])
-        })
-        .count();
-    // Coordination between residues is no bond; the provenance keeps it and the
-    // block states it as `metalc`, which readers record the same way.
-    connections.extend(coordination.into_iter().map(|[left, right]| ConnectionRow {
-        left,
-        right,
-        order: BondOrder::Dative,
-        aromatic: None,
-        implied: None,
-    }));
     // A polymer link another geometry stretches beyond bonding
     // distance is stated after all, so its partners are checked too.
     let selectors = ConnectionSelectors::new(&atoms);
@@ -376,12 +349,6 @@ pub(super) fn prepare_model(
             },
             WriteOmission::Bonds {
                 bonds: omitted.bonds,
-            },
-            WriteOmission::Coordination {
-                records: omitted_coordination,
-            },
-            WriteOmission::CoordinationBonds {
-                bonds: coordination_bonds,
             },
             WriteOmission::DictionaryBonds {
                 residues: missing.len(),

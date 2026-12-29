@@ -341,9 +341,8 @@ fn read_struct_conn(
         if !is_covalent_connection(&kind) {
             continue;
         }
-        // Metal coordination: between residues it is recorded rather than
-        // bonded, and within one residue the dative order keeps it from
-        // counting toward the valence of the ligand atom.
+        // Metal coordination is a dative bond, which counts toward the
+        // valence of neither atom.
         let order = if is_metal_coordination(&kind) {
             DeclaredOrder::Stated(BondOrder::Dative)
         } else {

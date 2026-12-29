@@ -113,24 +113,6 @@ pub enum WriteOmission {
         /// The bonds left out.
         bonds: usize,
     },
-    /// Metal coordination records of the source's provenance, of this many
-    /// records, that the output does not state: records that no longer
-    /// match the written structure, and, in PDB, records that not every
-    /// geometry or item states, that name a chain written as a segment
-    /// identifier, whose partners are not one metal and one non-metal, or
-    /// whose partner identifiers also name another atom. A record that
-    /// several geometries state counts once.
-    Coordination {
-        /// The records left out.
-        records: usize,
-    },
-    /// Dative bonds between residues, of this many bonds, written as metal
-    /// coordination (mmCIF `metalc`, PDB `CONECT`), which macromolecular
-    /// readers record in the provenance rather than as bonds.
-    CoordinationBonds {
-        /// The bonds written so.
-        bonds: usize,
-    },
     /// Residues whose bonds differ from the component dictionary that
     /// readers apply to them, so readers will see the dictionary's bonds.
     DictionaryBonds {
@@ -197,8 +179,6 @@ impl Omissions {
             | O::AtomSites { atoms } => atoms,
             O::Stereo { molecules } => molecules,
             O::Bonds { bonds } => bonds,
-            O::Coordination { records } => records,
-            O::CoordinationBonds { bonds } => bonds,
             O::DictionaryBonds { residues } => residues,
             O::InferredBonds { bonds } => bonds,
             O::ChainIds { chains } => chains,
@@ -236,8 +216,6 @@ impl Omissions {
             | O::AtomSites { atoms } => *atoms += added,
             O::Stereo { molecules } => *molecules += added,
             O::Bonds { bonds } => *bonds += added,
-            O::Coordination { records } => *records += added,
-            O::CoordinationBonds { bonds } => *bonds += added,
             O::DictionaryBonds { residues } => *residues += added,
             O::InferredBonds { bonds } => *bonds += added,
             O::ChainIds { chains } => *chains += added,

@@ -270,11 +270,10 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
             .map(|(name, charge)| (name.to_owned(), charge))
     );
 
-    // A metal-coordination link between residues is recorded, not
-    // bonded: the zinc ion and the cysteine stay separate molecules, and
-    // the ion's charge comes from its template. The cysteine, without
-    // hydrogens, is a thiolate for the zinc and an ammonium at its N
-    // terminus.
+    // A metal-coordination link between residues is a dative bond: the
+    // zinc ion and the cysteine are one molecule, and the ion's charge
+    // comes from its template. The cysteine, without hydrogens, is a
+    // thiolate for the zinc and an ammonium at its N terminus.
     let zinc = interpret(&block(
             "N N CYS A 1 1.585 0.483 -0.081
              C CA CYS A 1 0.141 0.450 0.186
@@ -285,7 +284,11 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
              ZN ZN ZN B . -0.247 0.004 -4.784",
             "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n_struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n_struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\nmetalc1 metalc A SG 1 B ZN .\n",
         ));
-    assert_eq!(zinc.topology().molecule_count(), 2);
+    assert_eq!(zinc.topology().molecule_count(), 1);
+    let metalc = BondEvidence::Connection {
+        connection_id: Some("metalc1".to_owned()),
+        connection_type: "metalc".to_owned(),
+    };
     let cysteine = template("CYS", None);
     let as_strings = |rows: &[(&str, &str, BondOrder, BondEvidence)]| {
         rows.iter()
@@ -302,6 +305,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
             ("CA", "CB", BondOrder::Single, cysteine.clone()),
             ("C", "O", BondOrder::Double, cysteine.clone()),
             ("CB", "SG", BondOrder::Single, cysteine),
+            ("SG", "ZN", BondOrder::Dative, metalc),
         ])
     );
     assert_eq!(
@@ -320,73 +324,15 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
             assumed(&[("CYS", 1)]),
         ])
     );
-    let [record] = zinc.provenance().coordination() else {
-        panic!("one coordination record");
-    };
-    let names = |result: &StructureInterpretation| {
-        let [record] = result.provenance().coordination() else {
-            panic!("one coordination record");
-        };
-        record.atoms().map(|atom| {
-            result
-                .provenance()
-                .atom(atom)
-                .unwrap()
-                .atom_name()
-                .to_owned()
-        })
-    };
-    assert_eq!(names(&zinc), ["SG", "ZN"]);
-    let molecule = |atom| zinc.topology().molecule_of(atom).unwrap().index();
-    assert_ne!(molecule(record.atoms()[0]), molecule(record.atoms()[1]));
-    assert_eq!(
-        (record.connection_id(), record.connection_type()),
-        (Some("metalc1"), "metalc")
-    );
     assert_eq!(zinc.report().applied_connections(), 1);
 
-    // Written with its provenance, the coordination is a `metalc` row again;
-    // a record naming an atom the structure lacks is left out and reported.
-    let written = |provenance: &crate::provenance::StructureProvenance| {
-        crate::mmcif::write(
-            [crate::mmcif::MmcifBlockSource::structure(zinc.structure())
-                .with_provenance(std::slice::from_ref(provenance))],
-            Default::default(),
-        )
-        .unwrap()
-    };
-    let (text, write_report) = written(zinc.provenance());
+    // The dative bond is written as a `metalc` row and reads back as one.
+    let (text, write_report) = crate::mmcif::write([zinc.structure()], Default::default()).unwrap();
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert!(write_report.omissions().is_empty());
     let reread = interpret(&text);
-    assert_eq!(reread.topology().molecule_count(), 2);
-    assert_eq!(names(&reread), ["SG", "ZN"]);
-    let mut dangling = zinc.provenance().clone();
-    dangling.coordination[0].atoms[1] = AtomIndex::from_index(zinc.topology().atom_count());
-    let (text, write_report) = written(&dangling);
-    assert!(!text.contains("metalc"));
-    assert_eq!(
-        write_report.omissions(),
-        [crate::diagnostics::WriteOmission::Coordination { records: 1 }]
-    );
-
-    // A structure's own dative bond between residues is written as
-    // coordination, which reads back as a record, and is reported so.
-    let mut editor = zinc.topology().edit();
-    let [sulfur, ion] = zinc.provenance().coordination()[0].atoms();
-    editor.add_bond(sulfur, ion, BondOrder::Dative).unwrap();
-    let (topology, map) = editor.finish().unwrap();
-    let bonded = zinc.structure().edited(topology, &map, &[]).unwrap();
-    assert_eq!(bonded.topology().molecule_count(), 1);
-    let (text, write_report) = crate::mmcif::write([&bonded], Default::default()).unwrap();
-    assert_eq!(text.matches(" metalc ").count(), 1);
-    assert_eq!(
-        write_report.omissions(),
-        [crate::diagnostics::WriteOmission::CoordinationBonds { bonds: 1 }]
-    );
-    let reread = interpret(&text);
-    assert_eq!(reread.topology().molecule_count(), 2);
-    assert_eq!(names(&reread), ["SG", "ZN"]);
+    assert_eq!(reread.topology().molecule_count(), 1);
+    assert_eq!(order_between(&reread, "SG", "ZN"), BondOrder::Dative);
 }
 
 #[test]

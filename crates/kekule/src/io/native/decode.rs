@@ -63,8 +63,8 @@ pub(crate) fn read_native(
         NativeKind::Structure => {
             let structure = decoder.structure()?;
             if decoder.peek()? == PROV {
-                let atoms = structure.topology().atom_count();
-                let provenance = decoder.chunk(PROV, |decoder| decoder.provenance(atoms))?;
+                let topology = structure.topology();
+                let provenance = decoder.chunk(PROV, |decoder| decoder.provenance(topology))?;
                 NativeObject::SourcedStructure(Box::new(SourcedStructure {
                     structure,
                     provenance,
@@ -1331,10 +1331,9 @@ impl<R: Read> Decoder<'_, R> {
         if !head.provenance {
             return Ok(NativeObject::StructureSet(Box::new(set)));
         }
-        let atoms = set.topology().atom_count();
         let mut provenance = Vec::with_capacity(set.len().min(CHUNK_BYTES));
         for _ in 0..set.len() {
-            provenance.push(self.chunk(PROV, |decoder| decoder.provenance(atoms))?);
+            provenance.push(self.chunk(PROV, |decoder| decoder.provenance(set.topology()))?);
         }
         Ok(NativeObject::SourcedStructureSet(Box::new(
             SourcedStructureSet { set, provenance },

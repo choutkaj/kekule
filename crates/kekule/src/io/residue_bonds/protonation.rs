@@ -55,7 +55,7 @@ pub(in crate::io) struct AtomEvidence {
     /// The valence its bonds to other residues give it (see
     /// [`super::link_valence`]).
     pub(in crate::io) links: usize,
-    /// Metal coordination records between it and other residues.
+    /// Its dative bonds to other residues: metal coordination.
     pub(in crate::io) coordination: usize,
     /// Whether it bonds to a residue its polymer lacks, across a gap in the
     /// model.

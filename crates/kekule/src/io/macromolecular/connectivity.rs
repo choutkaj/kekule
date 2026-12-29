@@ -118,7 +118,6 @@ pub(super) fn complete_editor_connectivity<'a>(
     editor: &mut TopologyEditor,
     atoms: impl IntoIterator<Item = StagedAtomProvenance<'a>>,
     listed: &[ListedBond],
-    coordination: &BTreeMap<AtomIndex, usize>,
     model_id: &str,
     evidence: &mut BondEvidenceMap,
     issues: &mut Vec<raw::Finding>,
@@ -131,7 +130,6 @@ pub(super) fn complete_editor_connectivity<'a>(
         source_aromatic_bonds: &mut source_aromatic_bonds,
         evidence,
         issues,
-        coordination,
         model_id,
         cancellation,
         unstated_metal_bonds: Vec::new(),
@@ -642,8 +640,6 @@ struct Resolver<'r, 'g> {
     source_aromatic_bonds: &'g mut BTreeSet<crate::topology::BondIndex>,
     evidence: &'g mut BondEvidenceMap,
     issues: &'g mut Vec<raw::Finding>,
-    /// Metal coordination records between residues, counted per atom.
-    coordination: &'r BTreeMap<AtomIndex, usize>,
     model_id: &'r str,
     cancellation: Option<&'r Cancellation>,
     /// Single bonds between a metal and a non-metal of one residue whose
@@ -2523,8 +2519,7 @@ impl<'r> Resolver<'r, '_> {
                     .map(|site| self.hydrogen_site(site));
                 BondedAtom::new(inside.is_some(), bond.order(), hydrogen)
             });
-        let coordination = self.coordination.get(&site.atom).copied().unwrap_or(0);
-        Ok(atom_evidence(bonded, coordination, site.stated_charge))
+        Ok(atom_evidence(bonded, site.stated_charge))
     }
 
     /// The hydrogens of each heavy atom of a residue, by name: those nearest

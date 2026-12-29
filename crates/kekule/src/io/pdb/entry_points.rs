@@ -70,20 +70,11 @@ pub fn parse_reader(
 /// Bonds within standard residues the dictionary covers, polymer
 /// linkage within bonding distance, and bonds within water are derived by
 /// readers and not listed. Readers take a listing between a metal and a
-/// non-metal of different residues for coordination, and any other listing
+/// non-metal of different residues for a dative bond, and any other listing
 /// for a covalent bond, except that a metal bond within one residue reads
 /// as covalent or dative by its non-metal's other bonds. Such a bond is
 /// listed only when that reading gives its order back; otherwise
 /// `CONECT` cannot state it.
-///
-/// Metal coordination between residues is no bond of the structure: the
-/// source's provenance keeps it
-/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
-/// An entry written with its provenance states it as `LINK` records before
-/// the coordinates ([`PdbSource::with_provenance`]); an entry written from
-/// a structure alone has none. Records the entry cannot state are
-/// counted as
-/// [`WriteOmission::Coordination`](crate::diagnostics::WriteOmission::Coordination).
 ///
 /// # Errors
 ///
@@ -123,7 +114,7 @@ pub fn parse_reader(
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// An interpretation keeps its provenance, and so its coordination; a
+/// An interpretation keeps its provenance, and so its sequences; a
 /// structure or a structure set takes provenance from [`PdbSource::with_provenance`]:
 ///
 /// ```no_run

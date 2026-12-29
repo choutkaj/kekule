@@ -1,48 +1,7 @@
-//! Connection records a source states that are no bonds of the structure:
-//! metal coordination between residues, and links to symmetry mates.
+//! Links to symmetry mates: connection records a source states that are no
+//! bonds of the structure.
 use crate::crystal::SymmetryCopy;
 use crate::topology::AtomIndex;
-
-/// Metal coordination a connection record states between atoms of different
-/// residues, such as an mmCIF `metalc` row or a PDB `LINK` from a metal to a
-/// non-metal.
-///
-/// Coordination between residues is source connection metadata, not a bond:
-/// covalent connectedness alone decides molecule boundaries, so a metal ion,
-/// its ligands, and the protein that coordinates it stay separate molecules.
-/// The mmCIF and PDB writers state these records again, as `metalc` rows
-/// and `LINK` records, when they are given the provenance. Coordination within
-/// one residue, such as heme's Fe-N bonds, stays a dative bond.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoordinationProvenance {
-    pub(crate) atoms: [AtomIndex; 2],
-    pub(crate) connection_id: Option<String>,
-    pub(crate) connection_type: String,
-    pub(crate) source_line: Option<usize>,
-}
-
-impl CoordinationProvenance {
-    /// The two partners, in the order the record names them.
-    pub const fn atoms(&self) -> [AtomIndex; 2] {
-        self.atoms
-    }
-
-    /// The source connection ID, if the record has one.
-    pub fn connection_id(&self) -> Option<&str> {
-        self.connection_id.as_deref()
-    }
-
-    /// The source connection type, such as `metalc`, or the record name, such
-    /// as `LINK` or `CONECT`.
-    pub fn connection_type(&self) -> &str {
-        &self.connection_type
-    }
-
-    /// The 1-based source line of the record, if known.
-    pub const fn source_line(&self) -> Option<usize> {
-        self.source_line
-    }
-}
 
 /// A connection record between atoms of two symmetry copies of the crystal,
 /// as `_struct_conn` rows with `ptnr1_symmetry` or `ptnr2_symmetry` and PDB

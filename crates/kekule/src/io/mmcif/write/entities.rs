@@ -82,12 +82,6 @@ pub(super) struct EntityPlan {
     pub(super) entities: Vec<EntityRow>,
     pub(super) asyms: Vec<AsymRow>,
     pub(super) atoms: BTreeMap<AtomIndex, AtomEntityAssignment>,
-    /// The provenance's metal coordination between residues, written as
-    /// `metalc` rows: the records that still match the structure.
-    pub(super) coordination: Vec<[AtomIndex; 2]>,
-    /// The provenance's coordination records left out because they no longer
-    /// match the structure.
-    pub(super) omitted_coordination: usize,
     /// The provenance's polymer sequences by entity ID: each monomer's
     /// component by its number.
     pub(super) sequences: BTreeMap<String, BTreeMap<i32, String>>,
@@ -387,8 +381,6 @@ pub(super) fn generic_entity_plan(
         entities,
         asyms,
         atoms,
-        coordination: Vec::new(),
-        omitted_coordination: 0,
         sequences: BTreeMap::new(),
     })
 }
@@ -649,14 +641,10 @@ fn source_entity_plan(
             &author,
         );
     }
-    let coordination = source.coordination_in(topology);
-
     Ok(EntityPlan {
         entities,
         asyms,
         atoms,
-        coordination: coordination.records,
-        omitted_coordination: coordination.unmatched,
         sequences,
     })
 }

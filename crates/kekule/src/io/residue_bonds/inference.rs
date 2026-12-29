@@ -15,12 +15,6 @@ use super::{
     hydrogen_sites, is_hydrogen, link_valence, HydrogenSite, PolymerLink, SourceBondOrder,
 };
 
-/// Whether readers record a bond of `order` between atoms of different
-/// residues as metal coordination, connection metadata rather than a bond.
-pub(in crate::io) fn is_coordination(order: BondOrder) -> bool {
-    order == BondOrder::Dative
-}
-
 /// An atom bonded to a heavy atom of a templated residue, as readers count
 /// it toward the atom's protonation.
 #[derive(Debug, Clone, Copy)]
@@ -48,15 +42,13 @@ impl<'a> BondedAtom<'a> {
     }
 }
 
-/// What the atoms bonded to a heavy atom, `coordination` records between it
-/// and other residues, and the charge the source states show about it.
+/// What the atoms bonded to a heavy atom and the charge the source states
+/// show about it. A dative bond to another residue is metal coordination.
 pub(in crate::io) fn atom_evidence<'a>(
     bonded: impl IntoIterator<Item = BondedAtom<'a>>,
-    coordination: usize,
     stated: Option<i8>,
 ) -> AtomEvidence {
     let mut evidence = AtomEvidence {
-        coordination,
         stated,
         ..AtomEvidence::default()
     };
@@ -65,7 +57,7 @@ pub(in crate::io) fn atom_evidence<'a>(
         match atom {
             BondedAtom::Hydrogen(site) => sites.push(site),
             BondedAtom::Inside => {}
-            BondedAtom::Outside(order) if is_coordination(order) => evidence.coordination += 1,
+            BondedAtom::Outside(BondOrder::Dative) => evidence.coordination += 1,
             BondedAtom::Outside(order) => evidence.links += link_valence(order),
         }
     }

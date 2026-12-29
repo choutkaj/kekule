@@ -12,9 +12,8 @@ use crate::algorithms::is_metal;
 use crate::algorithms::within_bonding_distance;
 use crate::ccd::{Component, ResidueTemplate, TemplateSources};
 use crate::io::residue_bonds::inference::{
-    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, match_template,
-    polymer_sides, template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, PolymerPlace,
-    TemplateMatch,
+    adjacent_residues, atom_evidence, leaves_out_hydrogen, match_template, polymer_sides,
+    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, PolymerPlace, TemplateMatch,
 };
 use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
 use crate::io::residue_bonds::{
@@ -75,24 +74,22 @@ struct Matched<'c> {
     evidence: ResidueEvidence<'c>,
 }
 
-/// The block's rows and connections as a reader sees them: residues,
-/// neighbours, and coordination.
+/// The block's rows and connections as a reader sees them: residues and
+/// neighbours.
 pub(super) struct ReadBlock<'c> {
     /// The templates readers consult.
     templates: TemplateSources<'c>,
     residues: Vec<ReadResidue<'c>>,
     residue_of: Vec<usize>,
-    /// Each row's partners, with the connection's index or `None` for
-    /// the provenance's coordination.
-    neighbours: Vec<Vec<(usize, Option<usize>)>>,
+    /// Each row's partners, with the connection's index.
+    neighbours: Vec<Vec<(usize, usize)>>,
     /// The rows of hydrogens the reader drops.
     unobserved: Vec<bool>,
 }
 
 impl<'c> ReadBlock<'c> {
     /// Asks the reader's rules for the templates and protonation states of
-    /// the rows, given their elements in row order, the connections, and the provenance's
-    /// metal coordination, which the block states as `metalc` rows, with
+    /// the rows, given their elements in row order and the connections, with
     /// coordinates written to `precision` decimal places and polymer
     /// entities of `lengths` monomers, by entity ID. `templates` are
     /// those readers consult.
@@ -102,7 +99,6 @@ impl<'c> ReadBlock<'c> {
         rows: &[AtomRow],
         elements: &[Element],
         connections: &[ConnectionRow],
-        coordination: &[[AtomIndex; 2]],
         row_of: &BTreeMap<AtomIndex, usize>,
         precision: usize,
         lengths: &BTreeMap<String, i32>,
@@ -121,28 +117,19 @@ impl<'c> ReadBlock<'c> {
         let mut neighbours = vec![Vec::new(); rows.len()];
         for (index, connection) in connections.iter().enumerate() {
             let (left, right) = (row_of[&connection.left], row_of[&connection.right]);
-            neighbours[left].push((right, Some(index)));
-            neighbours[right].push((left, Some(index)));
-        }
-        for [left, right] in coordination {
-            let (left, right) = (row_of[left], row_of[right]);
-            neighbours[left].push((right, None));
-            neighbours[right].push((left, None));
+            neighbours[left].push((right, index));
+            neighbours[right].push((left, index));
         }
         let hydrogen = |row: usize| elements[row].atomic_number() == 1;
         let unobserved = unobserved_hydrogens(
             (0..rows.len()).map(|row| (residue_of[row], elements[row], rows[row].occupancy)),
         );
         let evidence_of = |row: usize| {
-            let coordination = neighbours[row]
-                .iter()
-                .filter(|(_, connection)| connection.is_none())
-                .count();
             let bonded = neighbours[row]
                 .iter()
                 .filter(|&&(other, _)| !unobserved[other])
-                .filter_map(|&(other, connection)| {
-                    let order = connections[connection?].order;
+                .map(|&(other, connection)| {
+                    let order = connections[connection].order;
                     let site = hydrogen(other).then(|| {
                         (
                             rows[other].type_symbol == "D",
@@ -151,13 +138,9 @@ impl<'c> ReadBlock<'c> {
                             Some(written(rows[other].position, precision)),
                         )
                     });
-                    Some(BondedAtom::new(
-                        residue_of[other] == residue_of[row],
-                        order,
-                        site,
-                    ))
+                    BondedAtom::new(residue_of[other] == residue_of[row], order, site)
                 });
-            atom_evidence(bonded, coordination, Some(rows[row].formal_charge))
+            atom_evidence(bonded, Some(rows[row].formal_charge))
         };
         let matches = grouped
             .iter()
@@ -274,10 +257,8 @@ impl<'c> ReadBlock<'c> {
                 };
                 let explicit = self.neighbours[row]
                     .iter()
-                    .filter(|&&(other, connection)| {
-                        connection.is_some()
-                            && elements[other].atomic_number() == 1
-                            && !self.unobserved[other]
+                    .filter(|&&(other, _)| {
+                        elements[other].atomic_number() == 1 && !self.unobserved[other]
                     })
                     .count();
                 if let Some(count) = atom.fixed_hydrogens(explicit) {
@@ -316,9 +297,6 @@ impl<'c> ReadBlock<'c> {
             let mut stated = Vec::new();
             for &row in &residue.members {
                 for &(other, connection) in &self.neighbours[row] {
-                    let Some(connection) = connection else {
-                        continue;
-                    };
                     if other <= row
                         || self.residue_of[other] != index
                         || connections[connection].implied.is_some()
@@ -410,10 +388,8 @@ impl<'c> ReadBlock<'c> {
         let mut actual = BTreeMap::new();
         for &row in &residue.members {
             for &(other, connection) in &self.neighbours[row] {
-                if let Some(connection) = connection {
-                    if row < other && in_residue.contains(&other) {
-                        actual.insert((row, other), connections[connection].order);
-                    }
+                if row < other && in_residue.contains(&other) {
+                    actual.insert((row, other), connections[connection].order);
                 }
             }
         }
@@ -514,10 +490,8 @@ pub(super) fn mark_implied(
         }
         for &row in &residue.members {
             for &(other, connection) in &block.neighbours[row] {
-                if let Some(connection) = connection {
-                    if residue_of[other] == residue_of[row] {
-                        connections[connection].implied = Some(Implied::Template);
-                    }
+                if residue_of[other] == residue_of[row] {
+                    connections[connection].implied = Some(Implied::Template);
                 }
             }
         }
@@ -548,7 +522,7 @@ pub(super) fn mark_implied(
         for &residue in &of_component {
             for &row in residues[residue] {
                 for &(other, connection) in &block.neighbours[row] {
-                    if let (Some(connection), true) = (connection, residue_of[other] == residue) {
+                    if residue_of[other] == residue {
                         connections[connection].implied = Some(Implied::ComponentTable);
                     }
                 }
@@ -570,7 +544,7 @@ pub(super) fn mark_implied(
     for [left, right] in polymer_links(block, rows, elements, connections, precision, polymer) {
         let stated = block.neighbours[left]
             .iter()
-            .find_map(|&(other, connection)| connection.filter(|_| other == right));
+            .find_map(|&(other, connection)| (other == right).then_some(connection));
         match stated {
             Some(index) => {
                 connections[index].implied = Some(Implied::PolymerLink);
@@ -637,9 +611,7 @@ fn polymer_links(
                 Ok::<_, Infallible>(block.neighbours[atom].iter().any(|&(other, connection)| {
                     other != partner
                         && residue_of[other] != residue_of[atom]
-                        && connection.is_some_and(|connection| {
-                            !is_coordination(connections[connection].order)
-                        })
+                        && connections[connection].order != BondOrder::Dative
                 }))
             },
             |left, right| {
@@ -671,8 +643,7 @@ pub(super) fn unstated_disulfides(
     let residue_of = &block.residue_of;
     let joined = |row: usize| {
         block.neighbours[row].iter().any(|&(other, connection)| {
-            residue_of[other] != residue_of[row]
-                && connection.is_none_or(|connection| connections[connection].implied.is_none())
+            residue_of[other] != residue_of[row] && connections[connection].implied.is_none()
         })
     };
     let atoms = rows
@@ -693,7 +664,7 @@ pub(super) fn unstated_disulfides(
         .filter(|&[left, right]| {
             !block.neighbours[left]
                 .iter()
-                .any(|&(other, connection)| other == right && connection.is_some())
+                .any(|&(other, _)| other == right)
         })
         .collect()
 }
@@ -711,7 +682,7 @@ fn component_table(
     rows: &[AtomRow],
     elements: &[Element],
     connections: &[ConnectionRow],
-    neighbours: &[Vec<(usize, Option<usize>)>],
+    neighbours: &[Vec<(usize, usize)>],
 ) -> Option<Vec<ComponentTableBond>> {
     let mut table = BTreeMap::<[&str; 2], (BondOrder, Option<bool>)>::new();
     for &residue in of_component {
@@ -721,9 +692,6 @@ fn component_table(
                 return None;
             }
             for &(other, connection) in &neighbours[row] {
-                let Some(connection) = connection else {
-                    continue;
-                };
                 if residue_of[other] != residue || other < row {
                     continue;
                 }
@@ -755,10 +723,7 @@ fn component_table(
             let (Some(&left), Some(&right)) = (named.get(left), named.get(right)) else {
                 continue;
             };
-            if !neighbours[left]
-                .iter()
-                .any(|&(other, connection)| other == right && connection.is_some())
-            {
+            if !neighbours[left].iter().any(|&(other, _)| other == right) {
                 return None;
             }
         }
@@ -781,7 +746,7 @@ fn missing_template_bond(
     component: &Component,
     members: &[usize],
     rows: &[AtomRow],
-    neighbours: &[Vec<(usize, Option<usize>)>],
+    neighbours: &[Vec<(usize, usize)>],
 ) -> Option<[usize; 2]> {
     let row_of = |name: &str| {
         members
@@ -795,10 +760,7 @@ fn missing_template_bond(
             return None;
         }
         let (left, right) = (row_of(a.name())?, row_of(b.name())?);
-        (!neighbours[left]
-            .iter()
-            .any(|&(other, connection)| other == right && connection.is_some()))
-        .then_some([left, right])
+        (!neighbours[left].iter().any(|&(other, _)| other == right)).then_some([left, right])
     })
 }
 
