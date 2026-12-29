@@ -10,6 +10,8 @@ use super::{
     axis_candidate, cumulene_candidate, double_bond_endpoint_carriers,
     double_bond_geometry_is_supported, stereogenic_axis_candidates,
 };
+use std::collections::BTreeMap;
+
 use crate::molecule::*;
 use crate::topology::Topology;
 
@@ -41,8 +43,8 @@ pub(crate) enum Standing {
 /// An element is [`Standing::Unrepresentable`] when its implicit-hydrogen
 /// carriers do not match their atoms' implicit hydrogens, else
 /// [`Standing::OutsideValence`] when a focus atom is outside its allowed
-/// valences, else [`Standing::Undecided`] when the valence of `mol` cannot be
-/// perceived. Otherwise it is
+/// valences, else [`Standing::Undecided`] when the valence of its molecule
+/// cannot be perceived. Otherwise it is
 /// [`Standing::Degenerate`] when the local candidate rules no longer admit it
 /// with its own carriers: a tetrahedral element needs its center's local
 /// carriers ([`tetrahedral_carriers`]: ligand directions, at most one
@@ -61,7 +63,57 @@ pub(crate) enum Standing {
 /// analysis with the axis as a candidate) finds its focus degenerate.
 /// Centers outside the tetrahedral model and elements whose analysis exceeds
 /// its default bounds are [`Standing::Stereogenic`].
+///
+/// Each molecule is judged on its own, so a molecule whose valence cannot be
+/// perceived leaves the elements of the others decided.
 pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
+    if mol.molecule_count() <= 1 {
+        return molecule_standing(mol, elements);
+    }
+    let mut standing = vec![Standing::Undecided; elements.len()];
+    let mut by_molecule = BTreeMap::<usize, Vec<usize>>::new();
+    for (position, &id) in elements.iter().enumerate() {
+        let Some(element) = mol.stereo_element(id) else {
+            continue;
+        };
+        let atom = match element.kind.focus() {
+            StereoFocus::Atom(atom) => atom,
+            StereoFocus::Bond(bond) => mol.bond(bond).expect("a live focus bond").a(),
+        };
+        let molecule = mol.molecule_of(atom).expect("a live focus atom").index();
+        by_molecule.entry(molecule).or_default().push(position);
+    }
+    for (molecule, positions) in by_molecule {
+        let (copy, map) = mol
+            .molecule(molecule)
+            .expect("a molecule of the topology")
+            .to_topology();
+        let by_focus = copy
+            .stereo_elements()
+            .map(|(id, element)| (element.kind.focus(), id))
+            .collect::<BTreeMap<_, _>>();
+        let local = positions
+            .iter()
+            .map(|&position| {
+                let element = mol
+                    .stereo_element(elements[position])
+                    .expect("a live element");
+                let focus = match element.kind.focus() {
+                    StereoFocus::Atom(atom) => StereoFocus::Atom(map.atom(atom).expect("kept")),
+                    StereoFocus::Bond(bond) => StereoFocus::Bond(map.bond(bond).expect("kept")),
+                };
+                by_focus[&focus]
+            })
+            .collect::<Vec<_>>();
+        for (&position, value) in positions.iter().zip(molecule_standing(&copy, &local)) {
+            standing[position] = value;
+        }
+    }
+    standing
+}
+
+/// [`stereo_standing`] within one molecule.
+fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
     let mut standing = elements
         .iter()
         .map(|&id| match mol.stereo_element(id) {

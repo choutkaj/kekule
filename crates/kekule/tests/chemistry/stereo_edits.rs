@@ -543,38 +543,53 @@ fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
 
     // A failed finish hands back the draft as it was; once repaired, its
     // check prunes the center.
-    let mut editor = source.edit();
-    ketone(&mut editor);
-    // An unnormalized chloric acid fails publication.
-    let chlorine = editor
-        .add_atom(Atom::new(Element::from_symbol("Cl").unwrap()))
-        .unwrap();
-    for order in [BondOrder::Double, BondOrder::Single] {
-        let oxygen = editor
-            .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+    for attached in [false, true] {
+        let mut editor = source.edit();
+        ketone(&mut editor);
+        // An unnormalized chloric acid fails publication.
+        let chlorine = editor
+            .add_atom(Atom::new(Element::from_symbol("Cl").unwrap()))
             .unwrap();
-        editor.add_bond(chlorine, oxygen, order).unwrap();
+        let mut oxygen = chlorine;
+        for order in [BondOrder::Double, BondOrder::Single] {
+            oxygen = editor
+                .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+                .unwrap();
+            editor.add_bond(chlorine, oxygen, order).unwrap();
+        }
+        if attached {
+            // Its hydroxyl oxygen bonds to the ketone's ethyl end.
+            editor
+                .add_bond(AtomIndex::new(4), oxygen, BondOrder::Single)
+                .unwrap();
+        }
+        let before = editor.clone();
+        let error = editor.finish().unwrap_err();
+        assert!(matches!(
+            error.error(),
+            TopologyEditError::UnnormalizedOxohalogen { .. }
+        ));
+        assert_eq!(format!("{:#?}", error.draft()), format!("{before:#?}"));
+        assert_eq!(error.draft(), &before);
+        let mut draft = error.into_draft();
+        // While the center's molecule cannot be perceived, its check judges
+        // nothing and the center stays; another molecule's valence does not
+        // hold it.
+        let mut unrepaired = draft.clone();
+        let expected = if attached {
+            Vec::new()
+        } else {
+            pruned(&source, [StereoElementId::new(0)])
+        };
+        assert_eq!(unrepaired.take_pruned_stereo(), expected, "{attached}");
+        assert_eq!(draft.normalize_oxohalogens(), [chlorine]);
+        assert_eq!(
+            draft.take_pruned_stereo(),
+            pruned(&source, [StereoElementId::new(0)]),
+            "{attached}"
+        );
+        assert_eq!(draft.finish().unwrap().0.stereo_elements().count(), 0);
     }
-    let before = editor.clone();
-    let error = editor.finish().unwrap_err();
-    assert!(matches!(
-        error.error(),
-        TopologyEditError::UnnormalizedOxohalogen { .. }
-    ));
-    assert_eq!(format!("{:#?}", error.draft()), format!("{before:#?}"));
-    assert_eq!(error.draft(), &before);
-    let mut draft = error.into_draft();
-    // While the draft's valence cannot be perceived, its check judges
-    // nothing and the center stays.
-    let mut unrepaired = draft.clone();
-    assert_eq!(unrepaired.take_pruned_stereo(), []);
-    assert_eq!(unrepaired.stereo_elements().count(), 1);
-    assert_eq!(draft.normalize_oxohalogens(), [chlorine]);
-    assert_eq!(
-        draft.take_pruned_stereo(),
-        pruned(&source, [StereoElementId::new(0)])
-    );
-    assert_eq!(draft.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
 #[test]

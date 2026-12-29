@@ -275,8 +275,9 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// multiplicities remain unsupported.
 ///
 /// A topology writes each molecule as one component, joined with `.`;
-/// canonical mode sorts the components, other modes keep molecule order. Enhanced groups share one CX extension with record-global atom
-/// indices.
+/// canonical mode sorts the components, other modes keep molecule order.
+/// Enhanced groups share one CX extension with record-global atom indices,
+/// and a group that spans molecules is written as one group.
 ///
 /// # Errors
 ///
@@ -356,9 +357,9 @@ fn write_molecules<'a>(
 ) -> Result<String, FormatError> {
     let mut parts = molecules
         .map(|molecule| {
-            let copy = molecule_for_writing(molecule);
+            let (copy, groups) = molecule_for_writing(molecule);
             let copy = copy.as_ref();
-            match mode {
+            let mut part = match mode {
                 SmilesWriteMode::Canonical => write_canonical_emission(copy),
                 SmilesWriteMode::Isomeric => write_source_order_emission(
                     copy,
@@ -370,9 +371,11 @@ fn write_molecules<'a>(
                     StereoWriteMode::Reject,
                     CanonicalAtomStyle::Aromatic,
                 ),
-            }
+            }?;
+            part.rename_groups(|id| groups[&id]);
+            Ok(part)
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, FormatError>>()?;
     if mode == SmilesWriteMode::Canonical {
         let mut keyed = parts
             .into_iter()

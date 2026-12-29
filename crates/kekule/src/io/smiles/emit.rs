@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::{StereoElementKind, StereoGroupKind};
+use crate::molecule::{StereoElementKind, StereoGroupId, StereoGroupKind};
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
@@ -11,7 +11,9 @@ use crate::topology::Topology;
 pub(super) struct Emission {
     pub text: String,
     pub atoms: usize,
-    groups: Vec<(StereoGroupKind, Vec<usize>)>,
+    /// Each stereo group's members, keyed by the group, so that joining the
+    /// parts of one topology rejoins a group that spans molecules.
+    groups: Vec<(StereoGroupId, StereoGroupKind, Vec<usize>)>,
     ungrouped: Vec<usize>,
     radicals: Vec<(u8, usize)>,
 }
@@ -32,14 +34,14 @@ impl Emission {
             .collect();
         let groups = mol
             .stereo_groups()
-            .filter_map(|(_, g)| {
+            .filter_map(|(id, g)| {
                 let mut members: Vec<_> = g
                     .members
                     .iter()
                     .filter_map(|id| centers.get(id).copied())
                     .collect();
                 members.sort_unstable();
-                (!members.is_empty()).then_some((g.kind, members))
+                (!members.is_empty()).then_some((id, g.kind, members))
             })
             .collect();
         let ungrouped = mol
@@ -74,22 +76,31 @@ impl Emission {
         }
     }
 
+    /// Renames each group by `source`, the group it belongs to in the
+    /// topology the emitted molecule was copied from.
+    pub(crate) fn rename_groups(&mut self, source: impl Fn(StereoGroupId) -> StereoGroupId) {
+        for (id, ..) in &mut self.groups {
+            *id = source(*id);
+        }
+    }
+
     pub(crate) fn join(parts: Vec<Self>) -> Self {
         let mut result = Self::default();
-        for mut part in parts {
+        for part in parts {
             if !result.text.is_empty() {
                 result.text.push('.');
             }
             result.text.push_str(&part.text);
-            for (_, members) in &mut part.groups {
-                for member in members {
-                    *member += result.atoms;
+            for (id, kind, members) in part.groups {
+                let members = members.into_iter().map(|member| member + result.atoms);
+                match result.groups.iter_mut().find(|(other, ..)| *other == id) {
+                    Some((_, _, joined)) => joined.extend(members),
+                    None => result.groups.push((id, kind, members.collect())),
                 }
             }
             result
                 .ungrouped
                 .extend(part.ungrouped.into_iter().map(|i| i + result.atoms));
-            result.groups.extend(part.groups);
             result.radicals.extend(
                 part.radicals
                     .into_iter()
@@ -105,7 +116,7 @@ impl Emission {
         let mut and = Vec::new();
         let mut or = Vec::new();
         let mut relative = 0;
-        for (kind, members) in &self.groups {
+        for (_, kind, members) in &self.groups {
             match kind {
                 StereoGroupKind::Absolute => absolute.extend(members.iter().copied()),
                 StereoGroupKind::And => and.push(members.clone()),

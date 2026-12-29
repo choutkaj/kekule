@@ -246,29 +246,24 @@ impl StructureSet {
         })
     }
 
-    /// Installs default perception through one new shared topology snapshot.
-    ///
-    /// Delegates to [`Topology::perceived`] once and keeps every geometry and
-    /// the set properties without copying. Failure leaves the set unchanged.
-    /// The new snapshot shares the original layout, so selections, buffers,
-    /// and prepared potentials stay usable.
+    /// Installs default perception ([`Topology::perceive`]) on the shared
+    /// topology, in place when the set alone holds it and otherwise on a new
+    /// snapshot of the same layout, so selections, buffers, and prepared
+    /// potentials stay usable. Failure leaves the set unchanged.
     pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived()?);
-        Ok(())
+        self.perceive_with(Run::default())
     }
 
-    /// [`Self::perceive`] under a [`Run`], through
-    /// [`Topology::perceived_with`].
+    /// [`Self::perceive`] under a [`Run`], as [`Topology::perceive_with`].
     ///
     /// # Errors
     ///
-    /// As [`Topology::perceived_with`].
+    /// As [`Topology::perceive_with`].
     pub fn perceive_with(
         &mut self,
         run: Run<'_>,
     ) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived_with(run)?);
-        Ok(())
+        crate::topology::perceive_shared(&mut self.topology, run)
     }
 
     /// Length-preserving mutable access to the shared topology's static

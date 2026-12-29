@@ -880,3 +880,54 @@ fn enhanced_groups_lose_the_centers_that_are_no_stereocenters() {
     assert_eq!(topology.stereo_elements().count(), 1);
     assert_eq!(topology.stereo_groups().count(), 1);
 }
+
+#[test]
+fn cxsmiles_stereo_groups_name_source_atoms_and_may_span_molecules() {
+    let source = "F(.O)[C@H:17](Cl)Br |o1:2|";
+    let topology = molecule(source);
+    let groups = topology.stereo_groups().collect::<Vec<_>>();
+    assert_eq!(groups.len(), 1);
+    let StereoElementKind::Tetrahedral(stereo) = &topology
+        .stereo_element(groups[0].1.members[0])
+        .unwrap()
+        .kind
+    else {
+        panic!("tetrahedral member")
+    };
+    assert_eq!(stereo.center.index(), 2);
+    assert_eq!(
+        topology.atom(stereo.center).unwrap().atom_map(),
+        NonZeroU32::new(17)
+    );
+    // Atom 2 follows the water in source order, yet is the fluorine's.
+    assert!(topology.molecule(0).unwrap().contains(stereo.center));
+
+    let base = "F[C@H](Cl)Br.F[C@H](Cl)I";
+    for (field, kind) in [
+        ("a:1,5", stereo::StereoGroupKind::Absolute),
+        ("&1:1,5", stereo::StereoGroupKind::And),
+        ("o1:1,5", stereo::StereoGroupKind::Or),
+        ("r", stereo::StereoGroupKind::Relative),
+    ] {
+        let topology = molecule(&format!("{base} |{field}|"));
+        assert_eq!(topology.molecule_count(), 2, "{field}");
+        // One group holds the centers of both molecules.
+        let groups = topology.stereo_groups().collect::<Vec<_>>();
+        assert_eq!(groups.len(), 1, "{field}");
+        assert_eq!(groups[0].1.kind, kind, "{field}");
+        assert_eq!(groups[0].1.members.len(), 2, "{field}");
+        // The writer states it as one group, and it reads back as one.
+        let (written, _) =
+            smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        assert_eq!(written, format!("{base} |{field}|"));
+        let again = molecule(&written);
+        let groups = again.stereo_groups().collect::<Vec<_>>();
+        assert_eq!(groups.len(), 1, "{field}");
+        assert_eq!(groups[0].1.members.len(), 2, "{field}");
+    }
+    // Groups confined to one molecule each stay apart.
+    let topology = molecule(&format!("{base} |&1:1,o1:5|"));
+    assert_eq!(topology.stereo_groups().count(), 2);
+    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    assert_eq!(written, format!("{base} |o1:5,&1:1|"));
+}

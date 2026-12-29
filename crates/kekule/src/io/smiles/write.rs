@@ -17,13 +17,33 @@ use super::parse::SmilesDirectionToken;
 
 /// `molecule` as a connected topology of its own for the writers: the
 /// topology itself when it is that one molecule, otherwise a copy carrying
-/// the installed valence and aromaticity perception the writers read.
-pub(super) fn molecule_for_writing(molecule: Molecule<'_>) -> Cow<'_, Topology> {
+/// the installed valence and aromaticity perception the writers read, with
+/// the topology's group of each of the copy's stereo groups.
+pub(super) fn molecule_for_writing(
+    molecule: Molecule<'_>,
+) -> (Cow<'_, Topology>, BTreeMap<StereoGroupId, StereoGroupId>) {
     let topology = molecule.topology();
     if topology.is_connected() {
-        return Cow::Borrowed(topology);
+        let groups = topology.stereo_groups().map(|(id, _)| (id, id)).collect();
+        return (Cow::Borrowed(topology), groups);
     }
     let (mut copy, map) = molecule.to_topology();
+    let copied = copy
+        .stereo_elements()
+        .map(|(_, element)| (element.kind.focus(), element.group))
+        .collect::<BTreeMap<_, _>>();
+    let groups = molecule
+        .stereo_ids()
+        .iter()
+        .filter_map(|&id| {
+            let element = topology.stereo_element(id)?;
+            let focus = match element.kind.focus() {
+                StereoFocus::Atom(atom) => StereoFocus::Atom(map.atom(atom)?),
+                StereoFocus::Bond(bond) => StereoFocus::Bond(map.bond(bond)?),
+            };
+            Some(((*copied.get(&focus)?)?, element.group?))
+        })
+        .collect();
     let perception = topology.perception();
     if let Some(valence) = perception.valence() {
         let inferred = valence
@@ -41,7 +61,7 @@ pub(super) fn molecule_for_writing(molecule: Molecule<'_>) -> Cow<'_, Topology> 
             copy.set_bond_aromatic(bond, true);
         }
     }
-    Cow::Owned(copy)
+    (Cow::Owned(copy), groups)
 }
 
 pub(super) fn write_source_order_emission(
