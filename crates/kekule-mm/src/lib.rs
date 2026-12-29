@@ -16,9 +16,11 @@
 //! a force field's parameters lower to it, as
 //! [`openff::ParameterizedTopology::to_mm_system`] and
 //! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are dense
-//! [`TopologyAtomIndex`](kekule::topology::TopologyAtomIndex)es and every
-//! value carries canonical units: nm, kJ/mol, radians, elementary charges
-//! and daltons.
+//! [`TopologyAtomIndex`](kekule::topology::TopologyAtomIndex)es. Single
+//! values are typed scalars ([`kekule::units::Length`], [`kekule::units::Angle`],
+//! [`kekule::units::MolarEnergy`]); force constants and per-atom arrays are
+//! raw `f64` in the fixed units their documentation states: nm, kJ/mol,
+//! radians, elementary charges and daltons.
 //!
 //! [`MmPotential`] prepares a system once and evaluates it as a
 //! [`kekule_potentials::Potential`], so it minimizes with
@@ -87,7 +89,7 @@
 //! ```
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
 //! use kekule::topology::TopologyAtomIndex;
-//! use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER};
+//! use kekule::units::Length;
 //! use kekule_mm::{HarmonicBond, MmPotential, MmSystem};
 //! use kekule_potentials::{ComponentKey, Potential};
 //!
@@ -98,8 +100,8 @@
 //! let atoms = [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)];
 //! let bond = HarmonicBond::new(
 //!     atoms,
-//!     Quantity::new(2.0e5, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
-//!     Quantity::new(0.074, NANOMETER),
+//!     2.0e5,
+//!     Length::from_nm(0.074),
 //! )?;
 //! let system = MmSystem::builder(structure.shared_topology())
 //!     .with_bonds(vec![bond])
@@ -108,9 +110,9 @@
 //!
 //! let energy = potential.energy(structure.as_structure_view())?;
 //! let expected = 0.5 * 2.0e5 * (0.1_f64 - 0.074).powi(2);
-//! assert!((energy.total().into_value() - expected).abs() < 1e-9);
+//! assert!((energy.total().as_kj_per_mol() - expected).abs() < 1e-9);
 //! assert_eq!(potential.component_keys().len(), 5); // no charges, no electrostatics
-//! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
+//! assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

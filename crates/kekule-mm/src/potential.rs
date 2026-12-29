@@ -6,9 +6,7 @@ use kekule::diagnostics::TopologyMismatch;
 use kekule::parallel::Run;
 use kekule::structure::StructureView;
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{
-    Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, CANONICAL_LENGTH_UNIT,
-};
+use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
     Potential, TermKey, Workspace,
@@ -66,22 +64,22 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 /// ```
 /// use std::ops::ControlFlow;
 /// use kekule::parallel::{Run, ScopedThreads};
-/// use kekule::units::{Quantity, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE, NANOMETER};
+/// use kekule::units::Length;
 /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
 /// use kekule_mm::{CoulombCutoff, MmPotential, MmSystem, SigmaMixing, VdwCutoff};
 /// use kekule_potentials::{minimize_with, MinimizationStatus, MinimizeOptions};
 ///
-/// let nm = |value| Quantity::new(value, NANOMETER);
+/// let nm = Length::from_nm;
 /// # let topology = smiles::to_topology("[Na+].[Cl-]")?;
 /// # let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.4, 0.0, 0.0)];
 /// # let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 /// # let system = MmSystem::builder(structure.shared_topology())
 /// #     .with_lennard_jones(
-/// #         Quantity::new(vec![0.26, 0.41], NANOMETER),
-/// #         Quantity::new(vec![0.13, 2.7], KILOJOULE_PER_MOLE),
+/// #         vec![0.26, 0.41],
+/// #         vec![0.13, 2.7],
 /// #         SigmaMixing::Arithmetic,
 /// #     )
-/// #     .with_charges(Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE))
+/// #     .with_charges(vec![1.0, -1.0])
 /// #     .build()?;
 /// // `structure`, and its `system` from a force field's `to_mm_system`.
 /// let system = system
@@ -153,7 +151,7 @@ impl MmPotential {
                     }
                     CosineAngleForm::Periodic { n, theta0 } => kernels::CosineAngleForm::Periodic {
                         n,
-                        theta0: theta0.into_value(),
+                        theta0: theta0.as_radians(),
                     },
                 },
             })
@@ -189,8 +187,8 @@ impl MmPotential {
                 coefficients: term.coefficients(),
             })
             .collect();
-        let values = |quantity: Option<Quantity<&[f64]>>| match quantity {
-            Some(quantity) => quantity.into_value().to_vec(),
+        let values = |values: Option<&[f64]>| match values {
+            Some(values) => values.to_vec(),
             None => vec![0.0; n],
         };
         let mut exceptions = vec![Vec::new(); n];
@@ -279,11 +277,10 @@ impl MmPotential {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::Unit`] for a skin that is not a length, and
-    /// [`MmSystemError::InvalidParameter`] for one that is negative or not
-    /// finite.
-    pub fn with_list_skin(mut self, skin: Quantity<f64>) -> Result<Self, MmSystemError> {
-        let skin = non_negative(MmParameter::ListSkin, skin.value_in(CANONICAL_LENGTH_UNIT)?)?;
+    /// [`MmSystemError::InvalidParameter`] for a skin that is negative or
+    /// not finite.
+    pub fn with_list_skin(mut self, skin: Length) -> Result<Self, MmSystemError> {
+        let skin = non_negative(MmParameter::ListSkin, skin.as_nm())?;
         Arc::make_mut(&mut self.nonbonded).skin = skin;
         Ok(self)
     }
@@ -326,8 +323,8 @@ impl MmPotential {
                 ComponentEvaluation::new(
                     structure,
                     key.clone(),
-                    Quantity::new(energy, CANONICAL_ENERGY_UNIT),
-                    Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+                    MolarEnergy::from_kj_per_mol(energy),
+                    gradient,
                 )
             })
             .collect()
@@ -386,7 +383,7 @@ impl MmPotential {
 
     fn energy_from(&self, energies: [f64; kernels::COMPONENTS]) -> Result<Energy, EvaluationError> {
         Energy::from_components(self.keys.iter().zip(energies).map(|(key, energy)| {
-            EnergyComponent::new(key.clone(), Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+            EnergyComponent::new(key.clone(), MolarEnergy::from_kj_per_mol(energy))
         }))
     }
 }

@@ -6,7 +6,6 @@ use std::sync::Arc;
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
 use kekule::parallel::Run;
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
 use kekule_potentials::{
     minimize, ComponentKey, EnergyComponent, EvaluationError, KeyError, MinimizationStatus,
     MinimizeOptions, Potential, SingularGeometry, Sum, SumError, TermKey, Workspace, MAX_KEY_LEN,
@@ -20,7 +19,7 @@ use crate::support::{
 fn energies(components: &[EnergyComponent]) -> Vec<(ComponentKey, f64)> {
     components
         .iter()
-        .map(|c| (c.key().clone(), c.energy().into_value()))
+        .map(|c| (c.key().clone(), c.energy().as_kj_per_mol()))
         .collect()
 }
 
@@ -38,7 +37,7 @@ fn an_undecomposed_part_collapses_to_its_label() {
     let energy = sum.energy(view).unwrap();
     assert_eq!(
         energies(energy.components()),
-        [(key("test.bowl"), expected.energy().total().into_value())]
+        [(key("test.bowl"), expected.energy().total().as_kj_per_mol())]
     );
     assert_eq!(energy.total(), expected.energy().total());
     let evaluation = sum.evaluate(view).unwrap();
@@ -63,14 +62,14 @@ fn decomposed_parts_pass_their_components_through() {
     );
     let energy = sum.energy(view).unwrap();
     let mut expected = energies(split.energy().components());
-    expected.push((key("test.bowl"), bowl.energy().total().into_value()));
+    expected.push((key("test.bowl"), bowl.energy().total().as_kj_per_mol()));
     assert_eq!(energies(energy.components()), expected);
     let total: f64 = energy
         .components()
         .iter()
-        .map(|c| c.energy().into_value())
+        .map(|c| c.energy().as_kj_per_mol())
         .sum();
-    assert_eq!(energy.total().into_value(), total);
+    assert_eq!(energy.total().as_kj_per_mol(), total);
     assert_eq!(sum.evaluate(view).unwrap().energy(), &energy);
 
     let labels = sum
@@ -291,7 +290,7 @@ fn energy_asks_parts_only_for_energies() {
         energy
             .component(&key("test.constant"))
             .unwrap()
-            .into_value(),
+            .as_kj_per_mol(),
         3.0
     );
     assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 1);
@@ -322,24 +321,24 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
     let mut expected = vec![Vector3::zero(); 3];
     for potential in &parts {
         let evaluation = potential.evaluate(view).unwrap();
-        for (total, g) in expected.iter_mut().zip(evaluation.gradient().into_value()) {
+        for (total, g) in expected.iter_mut().zip(evaluation.gradient()) {
             *total += *g;
         }
     }
     calls.compute.store(0, Ordering::Relaxed);
     let mut workspace = Workspace::new();
     let energy = sum.evaluate_into(view, &mut workspace).unwrap();
-    assert_eq!(workspace.gradient().into_value(), expected);
+    assert_eq!(workspace.gradient(), expected);
     assert_eq!(calls.compute.load(Ordering::Relaxed), 1);
     assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 0);
     // Each part kept its own child workspace.
-    assert_eq!(workspace.part(2).gradient().into_value().len(), 3);
+    assert_eq!(workspace.part(2).gradient().len(), 3);
     assert_eq!(
-        energy.total().into_value(),
+        energy.total().as_kj_per_mol(),
         energy
             .components()
             .iter()
-            .map(|c| c.energy().into_value())
+            .map(|c| c.energy().as_kj_per_mol())
             .sum::<f64>()
     );
     // Its parts are given the sum's run.
@@ -347,7 +346,7 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
     let run = Run::new().with_executor(&Claimed(7));
     let again = sum.evaluate_into_with(view, &mut workspace, run).unwrap();
     assert_eq!(again, energy);
-    assert_eq!(workspace.gradient().into_value(), expected);
+    assert_eq!(workspace.gradient(), expected);
     assert_eq!(*calls.threads.lock().unwrap(), [7]);
     assert_into_matches(&sum, view, &mut workspace);
     assert_into_matches(
@@ -430,16 +429,16 @@ fn sums_nest_and_minimize() {
     assert_eq!(result.status(), MinimizationStatus::Converged);
     let final_energy = result.final_evaluation().energy();
     assert_eq!(final_energy.components().len(), 4);
-    assert!(final_energy.total().into_value() < outer.energy(view).unwrap().total().into_value());
+    assert!(
+        final_energy.total().as_kj_per_mol() < outer.energy(view).unwrap().total().as_kj_per_mol()
+    );
     assert_eq!(
         result.initial_energy().component(&key("test.cached")),
-        Some(Quantity::new(
+        Some(
             Cached(Quadratic::new(&structure, 3.0))
                 .energy(view)
                 .unwrap()
                 .total()
-                .into_value(),
-            CANONICAL_ENERGY_UNIT
-        ))
+        )
     );
 }

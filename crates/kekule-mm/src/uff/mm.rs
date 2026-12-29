@@ -5,7 +5,6 @@ use crate::{
     PeriodicTorsion, SigmaMixing, VdwCutoff,
 };
 use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_LENGTH_UNIT};
 
 use crate::uff::UffParameters;
 
@@ -49,7 +48,6 @@ impl UffParameters {
     /// ```
     /// use kekule::charges::{self, Gasteiger};
     /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-    /// use kekule::units::{Quantity, ELEMENTARY_CHARGE};
     /// use kekule_mm::MmPotential;
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
@@ -60,12 +58,12 @@ impl UffParameters {
     ///
     /// let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())?;
     /// let q = charges::assign(&Gasteiger::default(), structure.shared_topology())?;
-    /// let system = parameters.to_mm_system()?.with_electrostatics(Quantity::new(q.charges().to_vec(), ELEMENTARY_CHARGE))?;
+    /// let system = parameters.to_mm_system()?.with_electrostatics(q.charges().to_vec())?;
     /// let potential = MmPotential::new(system);
     /// assert_eq!(potential.component_keys().len(), 6);
     /// // The one pair is bonded, so excluded: no Coulomb energy.
     /// let energy = potential.energy(structure.as_structure_view())?;
-    /// assert_eq!(energy.component(&ComponentKey::ELECTROSTATICS).unwrap().into_value(), 0.0);
+    /// assert_eq!(energy.component(&ComponentKey::ELECTROSTATICS).unwrap().as_kj_per_mol(), 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -80,7 +78,6 @@ impl UffParameters {
     ///
     /// ```
     /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-    /// use kekule::units::{Quantity, NANOMETER};
     /// use kekule_mm::MmPotential;
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
@@ -93,10 +90,10 @@ impl UffParameters {
     /// let energy = potential.energy(structure.as_structure_view())?;
     ///
     /// let bond = &parameters.bonds()[0];
-    /// let stretch = 0.1 - bond.length().into_value();
-    /// let expected = bond.k().into_value() / 2.0 * stretch * stretch;
-    /// assert!((energy.total().into_value() - expected).abs() < 1e-9);
-    /// assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
+    /// let stretch = 0.1 - bond.length().as_nm();
+    /// let expected = bond.k() / 2.0 * stretch * stretch;
+    /// assert!((energy.total().as_kj_per_mol() - expected).abs() < 1e-9);
+    /// assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
     /// assert_eq!(potential.component_keys().len(), 5);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -117,7 +114,7 @@ impl UffParameters {
                         theta0: angle.angle(),
                     },
                     None => {
-                        let theta0 = angle.angle().into_value();
+                        let theta0 = angle.angle().as_radians();
                         let (sin, cos) = theta0.sin_cos();
                         let c2 = 1.0 / (4.0 * (sin * sin).max(1e-8));
                         let c1 = -4.0 * c2 * cos;
@@ -171,19 +168,18 @@ impl UffParameters {
         let types = self.atom_types();
         let sigma = types
             .iter()
-            .map(|t| t.vdw_distance().into_value() * SIGMA_PER_MINIMUM)
+            .map(|t| t.vdw_distance().as_nm() * SIGMA_PER_MINIMUM)
             .collect();
-        let epsilon = types.iter().map(|t| t.vdw_depth().into_value()).collect();
+        let epsilon = types
+            .iter()
+            .map(|t| t.vdw_depth().as_kj_per_mol())
+            .collect();
         MmSystem::builder(self.shared_topology())
             .with_bonds(bonds)
             .with_cosine_angles(angles)
             .with_proper_torsions(torsions)
             .with_inversions(inversions)
-            .with_lennard_jones(
-                Quantity::new(sigma, CANONICAL_LENGTH_UNIT),
-                Quantity::new(epsilon, CANONICAL_ENERGY_UNIT),
-                SigmaMixing::Geometric,
-            )
+            .with_lennard_jones(sigma, epsilon, SigmaMixing::Geometric)
             .with_vdw_cutoff(VdwCutoff::SigmaMultiple(VDW_CUTOFF / SIGMA_PER_MINIMUM))
             .with_exclusions(exclusions)
             .build()

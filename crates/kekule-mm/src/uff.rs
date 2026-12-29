@@ -11,7 +11,6 @@
 //!
 //! ```
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-//! use kekule::units::{Quantity, NANOMETER};
 //!
 //! let topology = smiles::to_topology("[H]C([H])=O")?;
 //! let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];

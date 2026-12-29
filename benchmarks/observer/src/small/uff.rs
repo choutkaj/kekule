@@ -55,8 +55,8 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
             source(*atom),
             "uff.vdw",
             [
-                kind.vdw_distance().into_value() * ANGSTROMS_PER_NM,
-                kind.vdw_depth().into_value() / KCAL
+                kind.vdw_distance().as_nm() * ANGSTROMS_PER_NM,
+                kind.vdw_depth().as_kj_per_mol() / KCAL
             ]
         ]));
     }
@@ -69,8 +69,8 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
             ends[1],
             "uff.stretch",
             [
-                bond.length().into_value() * ANGSTROMS_PER_NM,
-                bond.k().into_value() / KCAL / (ANGSTROMS_PER_NM * ANGSTROMS_PER_NM)
+                bond.length().as_nm() * ANGSTROMS_PER_NM,
+                bond.k() / KCAL / (ANGSTROMS_PER_NM * ANGSTROMS_PER_NM)
             ]
         ]));
     }
@@ -88,14 +88,14 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     let (mut bonded, mut vdw) = (0.0, 0.0);
     for component in energy.components() {
         if *component.key() == ComponentKey::VAN_DER_WAALS {
-            vdw += component.energy().into_value();
+            vdw += component.energy().as_kj_per_mol();
         } else {
-            bonded += component.energy().into_value();
+            bonded += component.energy().as_kj_per_mol();
         }
     }
     facts.push(json!(["uff", "bonded", bonded / KCAL]));
     facts.push(json!(["uff", "vdw", vdw / KCAL]));
-    let gradient = evaluation.gradient().into_value();
+    let gradient = evaluation.gradient();
     for (atom, g) in topology.atom_ids().iter().zip(gradient) {
         let scale = KCAL * ANGSTROMS_PER_NM;
         facts.push(json!([

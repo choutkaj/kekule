@@ -17,7 +17,7 @@
 //! let atoms = molecule.atom_count();
 //! let model = NaglModel::ash()?;
 //! let parameters = ForceField::rosemary()?.parameterize_molecule(molecule, &model)?;
-//! assert_eq!(parameters.charges().value().len(), atoms);
+//! assert_eq!(parameters.charges().len(), atoms);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -32,8 +32,8 @@
 //! copies with [`kekule::perception::prepare`] as OpenFF NAGL reads a
 //! molecule that RDKit sanitized, perceives them with MDL aromaticity, and
 //! never changes the input topology. Results retain the exact topology
-//! snapshot and use Kekule's canonical units: nm, kJ/mol, radians, and
-//! elementary charges. [`ParameterizedTopology::to_mm_system`] lowers a
+//! snapshot and use Kekule's fixed units: nm, kJ/mol, radians, and
+//! elementary charges, as typed scalars or documented raw values. [`ParameterizedTopology::to_mm_system`] lowers a
 //! result to an [`MmSystem`](crate::MmSystem), whose
 //! [`MmPotential`](crate::MmPotential) evaluates energies and gradients for
 //! minimization with `kekule-potentials`.

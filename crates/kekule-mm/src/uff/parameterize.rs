@@ -23,7 +23,6 @@ use crate::uff::typing::Prepared;
 ///
 /// ```
 /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-/// use kekule::units::{Quantity, NANOMETER};
 ///
 /// // Atoms C, O, H, H, H, H: methanol.
 /// let topology = smiles::to_topology("[H]C([H])([H])O[H]")?;

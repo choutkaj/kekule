@@ -86,7 +86,7 @@ fn library_charges_and_parameters_match_interchange() {
         for (i, (_, atom)) in m.atoms().enumerate() {
             let expected = &record["charges"][atom.atom_map().unwrap().get() as usize - 1];
             assert_eq!(
-                p.charges().value()[i],
+                p.charges()[i],
                 expected.as_f64().unwrap(),
                 "{}",
                 record["id"]
@@ -115,7 +115,7 @@ fn library_charges_and_parameters_match_interchange() {
                     .iter()
                     .map(|t| {
                         let v = t.parameter();
-                        let values = [("k", *v.k().value()), ("length", *v.length().value())];
+                        let values = [("k", v.k()), ("length", v.length().as_nm())];
                         (maps(&t.atoms()), row(&values))
                     })
                     .collect(),
@@ -126,7 +126,7 @@ fn library_charges_and_parameters_match_interchange() {
                     .iter()
                     .map(|t| {
                         let v = t.parameter();
-                        let values = [("k", *v.k().value()), ("angle", *v.angle().value())];
+                        let values = [("k", v.k()), ("angle", v.angle().as_radians())];
                         (maps(&t.atoms()), row(&values))
                     })
                     .collect(),
@@ -136,7 +136,7 @@ fn library_charges_and_parameters_match_interchange() {
                 p.constraints()
                     .iter()
                     .map(|t| {
-                        let distance = *t.parameter().distance().value();
+                        let distance = t.parameter().distance().as_nm();
                         (maps(&t.atoms()), row(&[("distance", distance)]))
                     })
                     .collect(),
@@ -147,8 +147,8 @@ fn library_charges_and_parameters_match_interchange() {
                     .zip(p.vdw())
                     .map(|((id, _), v)| {
                         let values = [
-                            ("sigma", *v.sigma().value()),
-                            ("epsilon", *v.epsilon().value()),
+                            ("sigma", v.sigma().as_nm()),
+                            ("epsilon", v.epsilon().as_kj_per_mol()),
                         ];
                         (vec![map(&m, id)], row(&values))
                     })
@@ -213,11 +213,11 @@ fn divalent_ions_have_their_published_parameters() {
         assert!((curve - depth).abs() < 1e-8, "{element}: {curve}");
         let ion = smiles::to_topology(&format!("[{element}+2]")).unwrap();
         let p = ff.parameterize(ion, ChargeMethod::LibraryOnly).unwrap();
-        assert_eq!(p.charges().value(), &[2.0]);
+        assert_eq!(p.charges(), &[2.0]);
         let vdw = &p.vdw()[0];
         let sigma = 0.2 * rmin_half / 2_f64.powf(1.0 / 6.0);
-        assert!((vdw.sigma().into_value() - sigma).abs() < 1e-12);
-        assert!((vdw.epsilon().into_value() - 4.184 * depth).abs() < 1e-12);
+        assert!((vdw.sigma().as_nm() - sigma).abs() < 1e-12);
+        assert!((vdw.epsilon().as_kj_per_mol() - 4.184 * depth).abs() < 1e-12);
     }
     // Other ions, and atoms with bonds, keep Rosemary's rules.
     let rosemary = ForceField::rosemary().unwrap();

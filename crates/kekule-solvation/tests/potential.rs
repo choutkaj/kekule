@@ -30,7 +30,7 @@ fn ion() -> &'static Golden {
 fn total(potential: &AlpbPotential, topology: &Arc<Topology>, points: Vec<Point3>) -> f64 {
     let structure = structure(topology, points);
     let energy = potential.energy(structure.as_structure_view()).unwrap();
-    energy.total().into_value()
+    energy.total().as_kj_per_mol()
 }
 
 #[test]
@@ -52,12 +52,12 @@ fn components_have_their_keys_and_sum_to_the_total() {
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
         assert_eq!(component.key(), expected.key());
         assert_eq!(component.energy(), expected.energy());
-        for (sum, &g) in sum.iter_mut().zip(component.gradient().value()) {
+        for (sum, &g) in sum.iter_mut().zip(component.gradient()) {
             *sum += g;
         }
     }
     assert_eq!(components.len(), keys.len());
-    let gradient = evaluation.gradient().into_value();
+    let gradient = evaluation.gradient();
     let difference: Vec<Vector3> = sum.iter().zip(gradient).map(|(&a, &b)| a - b).collect();
     assert!(norm(&difference) < 1e-12 * norm(gradient));
 }
@@ -88,7 +88,7 @@ fn gradients_match_finite_differences() {
     let (potential, structure) = golden.prepare();
     let topology = potential.shared_topology();
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
-    let gradient = evaluation.gradient().into_value();
+    let gradient = evaluation.gradient();
     for (i, &analytic) in gradient.iter().enumerate() {
         let direction = Vector3::new(0.6, -0.64, 0.48);
         let moved = |step: f64| {
@@ -151,7 +151,7 @@ fn instances_form_one_solute() {
         };
         let what = component.key().to_string();
         assert_close(
-            component.energy().into_value(),
+            component.energy().as_kj_per_mol(),
             copies * single,
             1e-8,
             &what,
@@ -179,7 +179,7 @@ fn large_solutes_agree_with_their_parts() {
     let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
     let structure = structure(&topology, points.collect());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
-    let surface = |key: &ComponentKey| evaluation.energy().component(key).unwrap().into_value();
+    let surface = |key: &ComponentKey| evaluation.energy().component(key).unwrap().as_kj_per_mol();
     for (key, single) in [
         (AlpbPotential::GENERALIZED_BORN, golden.energies[0]),
         (AlpbPotential::SURFACE_TENSION, golden.energies[2]),
@@ -189,8 +189,8 @@ fn large_solutes_agree_with_their_parts() {
     }
     let (single, alone) = golden.prepare();
     let expected = single.evaluate(alone.as_structure_view()).unwrap();
-    let expected = expected.gradient().into_value();
-    for chunk in evaluation.gradient().into_value().chunks(n) {
+    let expected = expected.gradient();
+    for chunk in evaluation.gradient().chunks(n) {
         let difference: Vec<_> = chunk.iter().zip(expected).map(|(&a, &b)| a - b).collect();
         assert!(norm(&difference) < 1e-6 * norm(expected));
     }

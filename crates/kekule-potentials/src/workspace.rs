@@ -6,7 +6,6 @@ use std::fmt;
 use kekule::diagnostics::{Countable, LengthMismatch};
 use kekule::math::Vector3;
 use kekule::structure::StructureView;
-use kekule::units::{Quantity, CANONICAL_GRADIENT_UNIT};
 
 use crate::potential::{max_norm, EvaluationError};
 
@@ -50,21 +49,20 @@ impl Workspace {
     /// kJ/(mol nm), one vector per topology atom in dense order.
     ///
     /// After a failed evaluation its contents are unspecified.
-    pub fn gradient(&self) -> Quantity<&[Vector3]> {
-        Quantity::new(self.gradient.as_slice(), CANONICAL_GRADIENT_UNIT)
+    pub fn gradient(&self) -> &[Vector3] {
+        &self.gradient
     }
 
-    /// The largest per-atom norm of [`Self::gradient`], the usual
-    /// convergence measure.
-    pub fn max_gradient_norm(&self) -> Quantity<f64> {
-        Quantity::new(max_norm(&self.gradient), CANONICAL_GRADIENT_UNIT)
+    /// The largest per-atom norm of [`Self::gradient`] in kJ/(mol nm), the
+    /// usual convergence measure.
+    pub fn max_gradient_norm(&self) -> f64 {
+        max_norm(&self.gradient)
     }
 
     /// Starts an evaluation: resizes the gradient to `atom_count` zero
     /// vectors and returns it for the potential to fill.
     ///
-    /// The buffer is a bare slice in the canonical gradient unit, kJ/(mol nm).
-    /// A potential that computes in other units converts before writing.
+    /// The buffer is a bare slice in kJ/(mol nm). A potential that computes in other units converts before writing.
     pub fn begin(&mut self, atom_count: usize) -> &mut [Vector3] {
         self.gradient.clear();
         self.gradient.resize(atom_count, Vector3::zero());
@@ -102,7 +100,7 @@ impl Workspace {
     /// *workspace.scratch::<Vec<Vector3>>() = vec![Vector3::new(1.0, 0.0, 0.0); 2];
     /// let parts = workspace.begin_split::<Vec<Vector3>>(2);
     /// parts.gradient.copy_from_slice(parts.scratch);
-    /// assert_eq!(workspace.gradient().into_value()[1].x, 1.0);
+    /// assert_eq!(workspace.gradient()[1].x, 1.0);
     /// ```
     pub fn begin_split<T: Default + Send + 'static>(
         &mut self,
@@ -129,8 +127,7 @@ impl Workspace {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct WorkspaceParts<'a, T> {
-    /// The gradient buffer, zeroed, in the canonical gradient unit,
-    /// kJ/(mol nm), as [`Workspace::begin`] returns it.
+    /// The gradient buffer, zeroed, in kJ/(mol nm), as [`Workspace::begin`] returns it.
     pub gradient: &'a mut [Vector3],
     /// The typed scratch, as [`Workspace::scratch`] returns it.
     pub scratch: &'a mut T,

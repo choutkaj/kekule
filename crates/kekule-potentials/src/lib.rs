@@ -30,8 +30,8 @@
 //!   optionally with position restraints, while the others stay fixed.
 //!
 //! Nothing here parameterizes, perceives, adds hydrogens, or otherwise changes
-//! chemistry. All values use Kekule's canonical units: nm, kJ/mol, kJ/mol/nm,
-//! radians, and elementary charges.
+//! chemistry. Energies are [`kekule::units::MolarEnergy`] values, lengths
+//! [`kekule::units::Length`], and gradients raw vectors in kJ/(mol nm).
 //!
 //! # Singular-geometry policy
 //!
@@ -56,7 +56,7 @@
 //! use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
 //! use kekule::parallel::Run;
 //! use kekule::topology::Topology;
-//! use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
+//! use kekule::units::MolarEnergy;
 //! use kekule_potentials::{
 //!     minimize, Energy, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
 //!     Workspace,
@@ -81,7 +81,7 @@
 //!         for (g, p) in workspace.begin(points.len()).iter_mut().zip(points) {
 //!             *g = Vector3::new(p.x, p.y, p.z);
 //!         }
-//!         Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+//!         Energy::new(MolarEnergy::from_kj_per_mol(energy))
 //!     }
 //! }
 //!
@@ -91,7 +91,7 @@
 //! let potential = Tether(structure.shared_topology());
 //!
 //! let energy = potential.energy(structure.as_structure_view())?;
-//! assert!((energy.total().into_value() - 0.125).abs() < 1e-12);
+//! assert!((energy.total().as_kj_per_mol() - 0.125).abs() < 1e-12);
 //!
 //! let result = minimize(&potential, structure.as_structure_view(), &MinimizeOptions::default())?;
 //! assert_eq!(result.status(), MinimizationStatus::Converged);

@@ -4,7 +4,6 @@ use std::fmt;
 
 use kekule::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::UnitError;
 
 /// A parameter of a molecular-mechanics system that must be finite, and for
 /// some parameters non-negative or positive.
@@ -97,7 +96,7 @@ impl fmt::Display for MmParameter {
 }
 
 impl MmParameter {
-    /// The canonical unit's symbol, or `None` for a dimensionless parameter.
+    /// The fixed unit's symbol, or `None` for a dimensionless parameter.
     const fn unit(self) -> Option<&'static str> {
         match self {
             Self::BondK => Some("kJ/(mol nm²)"),
@@ -145,14 +144,12 @@ impl MmParameter {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum MmSystemError {
-    /// A parameter is not in its unit's dimension; see the source.
-    Unit(UnitError),
     /// A parameter is not finite, or is negative or not positive where
     /// [`MmParameter`] requires it.
     InvalidParameter {
         /// The parameter at fault.
         parameter: MmParameter,
-        /// Its value in the canonical unit.
+        /// Its value in the parameter's fixed unit.
         value: f64,
     },
     /// A switched cutoff does not start before it ends.
@@ -208,7 +205,6 @@ pub enum MmSystemError {
 impl fmt::Display for MmSystemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unit(_) => f.write_str("Cannot convert a parameter to its canonical unit."),
             Self::InvalidParameter { parameter, value } => {
                 let article = if parameter.to_string().starts_with(['a', 'e', 'i', 'o', 'u']) {
                     "An"
@@ -257,20 +253,7 @@ impl fmt::Display for MmSystemError {
     }
 }
 
-impl std::error::Error for MmSystemError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<UnitError> for MmSystemError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
-    }
-}
+impl std::error::Error for MmSystemError {}
 
 /// `value` unless it is not finite.
 pub(crate) fn finite(parameter: MmParameter, value: f64) -> Result<f64, MmSystemError> {

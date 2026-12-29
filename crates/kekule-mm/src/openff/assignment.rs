@@ -14,7 +14,6 @@ use kekule::{
         TaggedQuery, TupleMode,
     },
     topology::{InstanceAtomId, Topology},
-    units::{Quantity, ELEMENTARY_CHARGE},
 };
 
 use std::{
@@ -367,7 +366,7 @@ impl ForceField {
     /// let parameters = force_field.parameterize(topology, ChargeMethod::LibraryOnly)?;
     /// assert_eq!(parameters.bonds().len(), 4);
     /// assert_eq!(parameters.angles().len(), 2);
-    /// assert_eq!(parameters.charges().value(), &[0.5, -1.0, 0.5, 0.5, -1.0, 0.5]);
+    /// assert_eq!(parameters.charges(), &[0.5, -1.0, 0.5, 0.5, -1.0, 0.5]);
     /// for origin in parameters.charge_origins() {
     ///     assert_eq!(origin.detail::<LibraryCharges>().unwrap().parameter_ids(), ["q"]);
     /// }
@@ -492,13 +491,13 @@ impl ForceField {
                 let charges = self.definition_charges(method, definition.molecule(), &assigned)?;
                 if let Some(charges) = charges
                     .as_ref()
-                    .filter(|c| c.charges.value().len() != assigned.molecule.atom_count())
+                    .filter(|c| c.charges.len() != assigned.molecule.atom_count())
                 {
                     return Err(OpenffError::new(
                         OpenffErrorKind::Charges,
                         format!(
                             "The charge assignment has {} for {}.",
-                            counted(charges.charges.value().len(), "charge", "charges"),
+                            counted(charges.charges.len(), "charge", "charges"),
                             counted(assigned.molecule.atom_count(), "atom", "atoms")
                         ),
                     ));
@@ -515,7 +514,7 @@ impl ForceField {
             impropers: vec![],
             constraints: vec![],
             vdw: vec![],
-            charges: Quantity::new(vec![], ELEMENTARY_CHARGE),
+            charges: Vec::new(),
             charge_origins: vec![],
             exceptions: vec![],
             settings: self.settings.clone(),
@@ -658,20 +657,20 @@ impl ForceField {
         }
         result.vdw = atom_vdw.into_iter().flatten().collect();
         if let ChargeMethod::Supplied(supplied) = method {
-            result.charges = Quantity::new(supplied.charges().to_vec(), ELEMENTARY_CHARGE);
+            result.charges = supplied.charges().to_vec();
             result.charge_origins = supplied.origins().to_vec();
         } else {
             let charges: Vec<&[f64]> = topology
                 .definitions()
                 .map(|d| match &definitions[&d.id()].1 {
-                    Some(charges) => charges.charges.value().as_slice(),
+                    Some(charges) => charges.charges.as_slice(),
                     None => unreachable!("every method but supplied charges charges definitions"),
                 })
                 .collect();
             let values = topology
                 .expand_definition_values(&charges)
                 .expect("every definition has one charge per atom");
-            result.charges = Quantity::new(values, ELEMENTARY_CHARGE);
+            result.charges = values;
         }
         Ok((result, unassigned))
     }
@@ -724,7 +723,7 @@ impl ForceField {
             }
         }
         Ok(Some(ChargeAssignment {
-            charges: Quantity::new(charges.charges().to_vec(), ELEMENTARY_CHARGE),
+            charges: charges.charges().to_vec(),
             origin,
         }))
     }
@@ -762,7 +761,7 @@ impl ForceField {
             }
             let parameter_ids = sources.into_values().collect::<BTreeSet<_>>();
             return Ok(Some(ChargeAssignment {
-                charges: Quantity::new(values, ELEMENTARY_CHARGE),
+                charges: values,
                 origin: LibraryCharges::origin(parameter_ids.into_iter().collect()),
             }));
         }

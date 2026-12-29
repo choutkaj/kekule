@@ -1,10 +1,7 @@
 //! Component and term keys, energy components, and component evaluations.
 
 use kekule::math::Vector3;
-use kekule::units::{
-    Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, KILOCALORIE_PER_MOLE,
-    KILOJOULE_PER_MOLE_PER_ANGSTROM, NANOMETER,
-};
+use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError, KeyError,
     SingularGeometry, TermKey, MAX_KEY_LEN,
@@ -253,8 +250,8 @@ fn messages_name_custom_keys() {
         format!("The harmonic bond of {atom} and {atom} has coincident atoms.")
     );
     let repeated = Energy::from_components([
-        EnergyComponent::new(key("test.a"), Quantity::new(1.0, CANONICAL_ENERGY_UNIT)),
-        EnergyComponent::new(key("test.a"), Quantity::new(2.0, CANONICAL_ENERGY_UNIT)),
+        EnergyComponent::new(key("test.a"), MolarEnergy::from_kj_per_mol(1.0)),
+        EnergyComponent::new(key("test.a"), MolarEnergy::from_kj_per_mol(2.0)),
     ])
     .unwrap_err();
     assert_eq!(repeated, EvaluationError::DuplicateComponent(key("test.a")));
@@ -278,53 +275,44 @@ fn messages_name_custom_keys() {
 #[test]
 fn energies_decompose_under_open_keys() {
     let energy = Energy::from_components([
-        EnergyComponent::new(
-            ComponentKey::BONDS,
-            Quantity::new(1.0, CANONICAL_ENERGY_UNIT),
-        ),
-        EnergyComponent::new(key("alpb.polar"), Quantity::new(1.0, KILOCALORIE_PER_MOLE)),
+        EnergyComponent::new(ComponentKey::BONDS, MolarEnergy::from_kj_per_mol(1.0)),
+        EnergyComponent::new(key("alpb.polar"), MolarEnergy::from_kcal_per_mol(1.0)),
     ])
     .unwrap();
     let polar = energy.component(&key("alpb.polar")).unwrap();
-    assert!((polar.into_value() - 4.184).abs() < 1e-12);
-    assert_eq!(energy.total().into_value(), 1.0 + polar.into_value());
+    assert!((polar.as_kj_per_mol() - 4.184).abs() < 1e-12);
+    assert_eq!(energy.total().as_kj_per_mol(), 1.0 + polar.as_kj_per_mol());
     assert_eq!(energy.component(&ComponentKey::ANGLES), None);
     let first = &energy.components()[0];
     assert!(*first.key() == ComponentKey::BONDS);
-    assert_eq!(first.energy().into_value(), 1.0);
+    assert_eq!(first.energy().as_kj_per_mol(), 1.0);
 }
 
 #[test]
 fn component_evaluations_are_validated() {
     let structure = start();
     let view = structure.as_structure_view();
-    let energy = |value| Quantity::new(value, CANONICAL_ENERGY_UNIT);
-    let gradient = |values: Vec<Vector3>| Quantity::new(values, CANONICAL_GRADIENT_UNIT);
+    let energy = MolarEnergy::from_kj_per_mol;
+    let gradient = |values: Vec<Vector3>| values;
     let ones = vec![Vector3::new(1.0, 2.0, 3.0); 3];
 
+    // A gradient in kJ/(mol A), converted to kJ/(mol nm) by the caller.
+    let per_angstrom = Length::from_nm(1.0).as_angstrom();
     let component = ComponentEvaluation::new(
         view,
         key("alpb.polar"),
-        Quantity::new(1.0, KILOCALORIE_PER_MOLE),
-        Quantity::new(ones.clone(), KILOJOULE_PER_MOLE_PER_ANGSTROM),
+        MolarEnergy::from_kcal_per_mol(1.0),
+        ones.iter().map(|g| *g * per_angstrom).collect(),
     )
     .unwrap();
     assert_eq!(component.key(), &key("alpb.polar"));
-    assert!((component.energy().into_value() - 4.184).abs() < 1e-12);
-    for g in component.gradient().value() {
+    assert!((component.energy().as_kj_per_mol() - 4.184).abs() < 1e-12);
+    for g in component.gradient() {
         let expected = Vector3::new(10.0, 20.0, 30.0);
         assert!((*g - expected).norm() < 1e-12, "{g:?}");
     }
 
     let new = |e, g| ComponentEvaluation::new(view, ComponentKey::SOLVATION, e, g);
-    assert!(matches!(
-        new(Quantity::new(1.0, NANOMETER), gradient(ones.clone())),
-        Err(EvaluationError::Unit(_))
-    ));
-    assert!(matches!(
-        new(energy(1.0), Quantity::new(ones.clone(), NANOMETER)),
-        Err(EvaluationError::Unit(_))
-    ));
     assert_eq!(
         new(energy(f64::NAN), gradient(ones.clone())),
         Err(EvaluationError::NonFiniteEnergy)

@@ -46,7 +46,7 @@ use crate::workspace::Workspace;
 /// use kekule::{math::{Point3, Vector3}, smiles, structure::{Positions, Structure, StructureView}};
 /// use kekule::parallel::Run;
 /// use kekule::topology::Topology;
-/// use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
+/// use kekule::units::MolarEnergy;
 /// use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
 ///
 /// /// `1/2 |x|^2` kJ/mol per atom, with `x` in nm.
@@ -68,7 +68,7 @@ use crate::workspace::Workspace;
 ///         for (g, p) in workspace.begin(points.len()).iter_mut().zip(points) {
 ///             *g = Vector3::new(p.x, p.y, p.z);
 ///         }
-///         Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+///         Energy::new(MolarEnergy::from_kj_per_mol(energy))
 ///     }
 /// }
 ///
@@ -87,7 +87,7 @@ use crate::workspace::Workspace;
 ///         _run: Run<'_>,
 ///     ) -> Result<Energy, EvaluationError> {
 ///         workspace.begin(structure.atom_count());
-///         Energy::new(Quantity::new(1.0, CANONICAL_ENERGY_UNIT))
+///         Energy::new(MolarEnergy::from_kj_per_mol(1.0))
 ///     }
 /// }
 ///
@@ -104,9 +104,9 @@ use crate::workspace::Workspace;
 /// assert!(sum.component_keys() == [tether.clone(), offset.clone()]);
 ///
 /// let energy = sum.energy(structure.as_structure_view())?;
-/// assert_eq!(energy.component(&tether).unwrap().into_value(), 2.0);
-/// assert_eq!(energy.component(&offset).unwrap().into_value(), 1.0);
-/// assert_eq!(energy.total().into_value(), 3.0);
+/// assert_eq!(energy.component(&tether).unwrap().as_kj_per_mol(), 2.0);
+/// assert_eq!(energy.component(&offset).unwrap().as_kj_per_mol(), 1.0);
+/// assert_eq!(energy.total().as_kj_per_mol(), 3.0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]
@@ -228,7 +228,7 @@ impl Potential for Sum {
             let child = parts.part(index);
             let energy = part.potential.evaluate_into_with(structure, child, run)?;
             self.collect(part, &energy, &mut components)?;
-            for (total, g) in split.gradient.iter_mut().zip(child.gradient().into_value()) {
+            for (total, g) in split.gradient.iter_mut().zip(child.gradient()) {
                 *total += *g;
             }
         }

@@ -184,8 +184,8 @@ fn free_ions_take_their_elements_row_without_being_approximated() {
         let parameters = parameterize(vec![explicit(text)]).unwrap();
         let kind = parameters.atom_types()[0];
         assert_eq!(kind.label(), row, "{text}");
-        assert_eq!(kind.vdw_distance().into_value(), distance * 0.1, "{text}");
-        assert_eq!(kind.vdw_depth().into_value(), depth * 4.184, "{text}");
+        assert_eq!(kind.vdw_distance().as_nm(), distance * 0.1, "{text}");
+        assert_eq!(kind.vdw_depth().as_kj_per_mol(), depth * 4.184, "{text}");
         // A free ion reads only van der Waals parameters, which every row
         // of its element shares.
         assert_eq!(parameters.approximated_atoms(), [], "{text}");
@@ -202,8 +202,8 @@ fn lawrencium_takes_its_row() {
         let parameters = parameterize(vec![explicit(text)]).unwrap();
         let kind = parameters.atom_types()[0];
         assert_eq!(kind.label(), "Lr6+3", "{text}");
-        assert_eq!(kind.vdw_distance().into_value(), 3.236 * 0.1, "{text}");
-        assert_eq!(kind.vdw_depth().into_value(), 0.011 * 4.184, "{text}");
+        assert_eq!(kind.vdw_distance().as_nm(), 3.236 * 0.1, "{text}");
+        assert_eq!(kind.vdw_depth().as_kj_per_mol(), 0.011 * 4.184, "{text}");
     }
     // Six bonds build the row's own label.
     let parameters = parameterize(vec![explicit("F[Lr](F)(F)(F)(F)F")]).unwrap();

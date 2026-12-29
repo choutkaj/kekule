@@ -12,7 +12,6 @@ use kekule::structure::Structure;
 use kekule::topology::{
     InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex,
 };
-use kekule::units::ANGSTROM;
 use kekule_nagl::NaglModel;
 use kekule_potentials::{EvaluationError, Potential, SingularGeometry, TermKey, Workspace};
 use kekule_solvation::{GbsaPotential, SolvationError, SolvationErrorKind};
@@ -60,7 +59,7 @@ fn energies_and_gradients_match_openmm() {
             (GbsaPotential::GENERALIZED_BORN, "generalized_born"),
             (GbsaPotential::SURFACE, "surface"),
         ] {
-            let found = evaluation.energy().component(&key).unwrap().into_value();
+            let found = evaluation.energy().component(&key).unwrap().as_kj_per_mol();
             let expected = reference["energies_kj_per_mol"][name].as_f64().unwrap();
             assert_close(found, expected, TOLERANCE, &format!("{id} {name}"));
         }
@@ -70,7 +69,7 @@ fn energies_and_gradients_match_openmm() {
             .map(floats)
             .map(|g| Vector3::new(g[0], g[1], g[2]))
             .collect();
-        let gradient = evaluation.gradient().into_value();
+        let gradient = evaluation.gradient();
         assert_eq!(gradient.len(), expected.len());
         let difference: Vec<Vector3> = gradient
             .iter()
@@ -101,7 +100,7 @@ fn charges_of_every_model_are_accepted() {
         let potential = GbsaPotential::new(&charges).unwrap();
         potential.energy(structure.as_structure_view()).unwrap()
     });
-    let part = |i: usize, key| energies[i].component(&key).unwrap().into_value();
+    let part = |i: usize, key| energies[i].component(&key).unwrap().as_kj_per_mol();
     for i in 0..3 {
         assert!(part(i, GbsaPotential::GENERALIZED_BORN) < 0.0);
     }
@@ -134,7 +133,7 @@ fn radii_and_the_atoms_that_only_have_tabulated_ones() {
         let radius = |i| potential.radius_at(TopologyAtomIndex::new(i));
         let found: Vec<f64> = (0..)
             .map_while(radius)
-            .map(|radius| radius.value_in(ANGSTROM).unwrap())
+            .map(|radius| radius.as_angstrom())
             .collect();
         assert_eq!(found.len(), radii.len(), "{smiles}");
         for (found, expected) in found.iter().zip(radii) {
@@ -157,8 +156,8 @@ fn a_lone_ion_has_the_born_energy() {
         .energy()
         .component(&GbsaPotential::GENERALIZED_BORN);
     let expected = -0.5 * 138.935_457_644 * (1.0 - 1.0 / 78.5) * 4.0 / (0.139 - 0.009);
-    assert_close(polar.unwrap().into_value(), expected, 1e-9, "Zn+2");
-    assert_eq!(evaluation.gradient().into_value(), [Vector3::zero()]);
+    assert_close(polar.unwrap().as_kj_per_mol(), expected, 1e-9, "Zn+2");
+    assert_eq!(evaluation.gradient(), [Vector3::zero()]);
 }
 
 #[test]
@@ -217,11 +216,11 @@ fn components_sum_to_the_total_on_every_route() {
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
         assert_eq!(component.energy(), expected.energy());
-        for (sum, &g) in sum.iter_mut().zip(component.gradient().value()) {
+        for (sum, &g) in sum.iter_mut().zip(component.gradient()) {
             *sum += g;
         }
     }
-    let gradient = evaluation.gradient().into_value();
+    let gradient = evaluation.gradient();
     let difference: Vec<Vector3> = sum.iter().zip(gradient).map(|(&a, &b)| a - b).collect();
     assert!(norm(&difference) < 1e-12 * norm(gradient));
 }
@@ -243,14 +242,14 @@ fn gradients_match_finite_differences_with_a_metal() {
     .map(|[x, y, z]| Point3::new(x, y, z));
     let start = structure(&topology, points.to_vec());
     let evaluation = potential.evaluate(start.as_structure_view()).unwrap();
-    for (i, gradient) in evaluation.gradient().into_value().iter().enumerate() {
+    for (i, gradient) in evaluation.gradient().iter().enumerate() {
         let direction = Vector3::new(0.6, -0.64, 0.48);
         let moved = |step: f64| {
             let mut points = points.to_vec();
             points[i] = points[i] + direction * step;
             let moved = structure(&topology, points);
             let energy = potential.energy(moved.as_structure_view()).unwrap();
-            energy.total().into_value()
+            energy.total().as_kj_per_mol()
         };
         let numerical = (moved(STEP) - moved(-STEP)) / (2.0 * STEP);
         assert_close(gradient.dot(direction), numerical, 1e-5, "gradient");

@@ -2,10 +2,7 @@
 use std::sync::Arc;
 
 use kekule::topology::{InstanceAtomId, Topology};
-use kekule::units::{
-    Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_ENERGY_UNIT, CANONICAL_FORCE_CONSTANT_UNIT,
-    CANONICAL_LENGTH_UNIT,
-};
+use kekule::units::{Angle, Length, MolarEnergy};
 
 use crate::uff::atom_types::UffAtomType;
 
@@ -30,15 +27,15 @@ impl UffBond {
         self.order
     }
 
-    /// The rest length in nm, with UFF's bond-order and electronegativity
+    /// The rest length, with UFF's bond-order and electronegativity
     /// corrections.
-    pub fn length(&self) -> Quantity<f64> {
-        Quantity::new(self.length, CANONICAL_LENGTH_UNIT)
+    pub const fn length(&self) -> Length {
+        Length::from_nm(self.length)
     }
 
     /// The force constant in kJ/(mol nm^2).
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_FORCE_CONSTANT_UNIT)
+    pub const fn k(&self) -> f64 {
+        self.k
     }
 }
 
@@ -71,16 +68,16 @@ impl UffAngle {
         self.atoms
     }
 
-    /// The force constant in kJ/mol.
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
+    /// The force constant.
+    pub const fn k(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.k)
     }
 
-    /// The natural angle `theta0` in rad: the central atom type's, the fixed
+    /// The natural angle `theta0`: the central atom type's, the fixed
     /// angle RDKit uses for sp2 centers in three- and four-membered rings, or
     /// that of a coordination geometry (see the crate docs).
-    pub fn angle(&self) -> Quantity<f64> {
-        Quantity::new(self.angle, CANONICAL_ANGLE_UNIT)
+    pub const fn angle(&self) -> Angle {
+        Angle::from_radians(self.angle)
     }
 
     /// The periodicity `n` of a small-periodicity form, or `None` for the
@@ -106,9 +103,9 @@ impl UffTorsion {
         self.atoms
     }
 
-    /// The amplitude `k` in kJ/mol, half this torsion's share of the barrier.
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
+    /// The amplitude `k`, half this torsion's share of the barrier.
+    pub const fn k(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.k)
     }
 
     /// The periodicity `n`: 2, 3 or 6.
@@ -116,9 +113,9 @@ impl UffTorsion {
         self.periodicity
     }
 
-    /// The phase in rad: 0 or pi.
-    pub fn phase(&self) -> Quantity<f64> {
-        Quantity::new(self.phase, CANONICAL_ANGLE_UNIT)
+    /// The phase: 0 or pi rad.
+    pub const fn phase(&self) -> Angle {
+        Angle::from_radians(self.phase)
     }
 }
 
@@ -142,9 +139,9 @@ impl UffInversion {
         self.atoms
     }
 
-    /// The force constant in kJ/mol, a third of the center's.
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
+    /// The force constant, a third of the center's.
+    pub const fn k(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.k)
     }
 
     /// `C0`, `C1` and `C2`.

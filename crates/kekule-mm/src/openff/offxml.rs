@@ -1,11 +1,17 @@
 use crate::openff::DeclaredChargeModel;
 use crate::openff::{parameters::*, OpenffError, OpenffErrorKind, Result};
-use kekule::{query::QueryGraph, smarts, substructure::TaggedQuery, units::*};
+use kekule::{
+    query::QueryGraph,
+    smarts,
+    substructure::TaggedQuery,
+    units::{Angle, Length, MolarEnergy},
+};
 use roxmltree::Node;
 use std::{collections::BTreeSet, path::Path};
 
 mod quantity;
 pub(crate) use quantity::parse_quantity;
+use quantity::{UnitScale, E_CHARGE, KJ_PER_MOL, KJ_PER_MOL_NM2, KJ_PER_MOL_RAD2, NM, RAD};
 
 fn error(detail: impl std::fmt::Display) -> OpenffError {
     OpenffError::new(OpenffErrorKind::ForceField, detail)
@@ -75,7 +81,7 @@ sourced!(
     VdwParameter,
     LibraryCharge
 );
-impl Sourced for (ParameterIdentity, Option<Quantity<f64>>) {
+impl Sourced for (ParameterIdentity, Option<Length>) {
     fn identity(&self) -> &ParameterIdentity {
         &self.0
     }
@@ -101,7 +107,7 @@ pub struct ForceField {
     pub(crate) angles: Vec<Rule<AngleParameter>>,
     pub(crate) propers: Vec<Rule<TorsionParameter>>,
     pub(crate) impropers: Vec<Rule<TorsionParameter>>,
-    pub(crate) constraints: Vec<Rule<(ParameterIdentity, Option<Quantity<f64>>)>>,
+    pub(crate) constraints: Vec<Rule<(ParameterIdentity, Option<Length>)>>,
     pub(crate) vdw: Vec<Rule<VdwParameter>>,
     pub(crate) library: Vec<Rule<LibraryCharge>>,
     pub(crate) settings: NonbondedSettings,
@@ -186,7 +192,7 @@ impl ForceField {
     /// force_field.append(&ForceField::divalent_ions_opc3()?)?;
     /// let zinc = smiles::to_topology("[Zn+2]")?;
     /// let parameters = force_field.parameterize(zinc, ChargeMethod::LibraryOnly)?;
-    /// assert_eq!(parameters.charges().value(), &[2.0]);
+    /// assert_eq!(parameters.charges(), &[2.0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -498,15 +504,10 @@ fn nonbonded_settings(
     let (vdw_periodic_method, vdw_nonperiodic_method) = vdw_methods(vdw)?;
     let electrostatics_periodic_method = electrostatics_method(electrostatics)?;
     let settings = NonbondedSettings {
-        vdw_cutoff: quantity_default(vdw, "cutoff", "9*angstrom", NANOMETER)?,
-        vdw_switch_width: quantity_default(vdw, "switch_width", "1*angstrom", NANOMETER)?,
-        electrostatics_cutoff: quantity_default(electrostatics, "cutoff", "9*angstrom", NANOMETER)?,
-        electrostatics_switch_width: quantity_default(
-            electrostatics,
-            "switch_width",
-            "0*angstrom",
-            NANOMETER,
-        )?,
+        vdw_cutoff: length_default(vdw, "cutoff", "9*angstrom")?,
+        vdw_switch_width: length_default(vdw, "switch_width", "1*angstrom")?,
+        electrostatics_cutoff: length_default(electrostatics, "cutoff", "9*angstrom")?,
+        electrostatics_switch_width: length_default(electrostatics, "switch_width", "0*angstrom")?,
         vdw_scales: scales(vdw, "0.5")?,
         electrostatics_scales: scales(electrostatics, "0.833333")?,
         vdw_periodic_method,
@@ -524,17 +525,13 @@ fn nonbonded_settings(
             &settings.electrostatics_switch_width,
         ),
     ] {
-        if *cutoff.value() <= 0.0 {
-            return Err(error(format!(
-                "The cutoff {} nm is not positive.",
-                cutoff.value()
-            )));
+        let (cutoff, width) = (cutoff.as_nm(), width.as_nm());
+        if cutoff <= 0.0 {
+            return Err(error(format!("The cutoff {cutoff} nm is not positive.")));
         }
-        if *width.value() < 0.0 || width.value() > cutoff.value() {
+        if width < 0.0 || width > cutoff {
             return Err(error(format!(
-                "The switch width {} nm is outside 0 to the cutoff {} nm.",
-                width.value(),
-                cutoff.value()
+                "The switch width {width} nm is outside 0 to the cutoff {cutoff} nm."
             )));
         }
     }
@@ -547,10 +544,10 @@ impl ForceField {
         for n in children(sections.bonds, "Bond")? {
             let p = BondParameter {
                 source: identity(n)?,
-                length: quantity(n, "length", NANOMETER)?,
-                k: quantity(n, "k", CANONICAL_FORCE_CONSTANT_UNIT)?,
+                length: Length::from_nm(quantity(n, "length", NM)?),
+                k: quantity(n, "k", KJ_PER_MOL_NM2)?,
             };
-            if *p.length.value() <= 0.0 || *p.k.value() < 0.0 {
+            if p.length.as_nm() <= 0.0 || p.k < 0.0 {
                 return Err(error(format!(
                     "{} has a nonpositive length or a negative force constant.",
                     subject(n)
@@ -558,16 +555,13 @@ impl ForceField {
             }
             self.bonds.push(rule(n, 2, p)?);
         }
-        let angle_k = KILOJOULE_PER_MOLE
-            .try_div(RADIAN.try_powi(2).expect("rad^2 is a unit"))
-            .expect("kJ/(mol rad^2) is a unit");
         for n in children(sections.angles, "Angle")? {
             let p = AngleParameter {
                 source: identity(n)?,
-                angle: quantity(n, "angle", RADIAN)?,
-                k: quantity(n, "k", angle_k)?,
+                angle: Angle::from_radians(quantity(n, "angle", RAD)?),
+                k: quantity(n, "k", KJ_PER_MOL_RAD2)?,
             };
-            if !(0.0..=std::f64::consts::PI).contains(p.angle.value()) || *p.k.value() < 0.0 {
+            if !(0.0..=std::f64::consts::PI).contains(&p.angle.as_radians()) || p.k < 0.0 {
                 return Err(error(format!(
                     "{} has an angle outside 0 to \u{3c0} rad or a negative force constant.",
                     subject(n)
@@ -578,9 +572,9 @@ impl ForceField {
         for n in optional_children(sections.constraints, "Constraint")? {
             let distance = n
                 .attribute("distance")
-                .map(|_| quantity(n, "distance", NANOMETER))
+                .map(|_| quantity(n, "distance", NM).map(Length::from_nm))
                 .transpose()?;
-            if distance.as_ref().is_some_and(|x| *x.value() <= 0.0) {
+            if distance.is_some_and(|x| x.as_nm() <= 0.0) {
                 return Err(error(format!("{} has a nonpositive distance.", subject(n))));
             }
             self.constraints.push(rule(n, 2, (identity(n)?, distance))?);
@@ -626,10 +620,10 @@ impl ForceField {
                             subject(n)
                         )));
                     }
-                    let phase = quantity(n, &format!("phase{i}"), RADIAN)?;
+                    let phase = Angle::from_radians(quantity(n, &format!("phase{i}"), RAD)?);
                     // The outer-atom orientation is immaterial only for phases
                     // that are integer multiples of pi. Rosemary uses pi.
-                    let turns = *phase.value() / std::f64::consts::PI;
+                    let turns = phase.as_radians() / std::f64::consts::PI;
                     if improper && (turns - turns.round()).abs() > 1e-12 {
                         return Err(error(format!(
                             "The phase{i} of {} is not a multiple of \u{3c0}.",
@@ -640,7 +634,7 @@ impl ForceField {
                         periodicity,
                         idivf,
                         phase,
-                        k: quantity(n, &format!("k{i}"), KILOJOULE_PER_MOLE)?,
+                        k: MolarEnergy::from_kj_per_mol(quantity(n, &format!("k{i}"), KJ_PER_MOL)?),
                     });
                 }
                 if terms.is_empty() {
@@ -695,11 +689,10 @@ impl ForceField {
     fn compile_nonbonded(&mut self, sections: &Sections<'_, '_>) -> Result<()> {
         for n in children(sections.vdw, "Atom")? {
             let sigma = match (n.attribute("sigma"), n.attribute("rmin_half")) {
-                (Some(_), None) => quantity(n, "sigma", NANOMETER)?,
-                (None, Some(_)) => Quantity::new(
-                    *quantity(n, "rmin_half", NANOMETER)?.value() * 2.0 / 2f64.powf(1.0 / 6.0),
-                    NANOMETER,
-                ),
+                (Some(_), None) => Length::from_nm(quantity(n, "sigma", NM)?),
+                (None, Some(_)) => {
+                    Length::from_nm(quantity(n, "rmin_half", NM)? * 2.0 / 2f64.powf(1.0 / 6.0))
+                }
                 _ => {
                     return Err(error(format!(
                         "{} needs exactly one of sigma and rmin_half.",
@@ -707,8 +700,8 @@ impl ForceField {
                     )))
                 }
             };
-            let epsilon = quantity(n, "epsilon", KILOJOULE_PER_MOLE)?;
-            if *sigma.value() <= 0.0 || *epsilon.value() < 0.0 {
+            let epsilon = MolarEnergy::from_kj_per_mol(quantity(n, "epsilon", KJ_PER_MOL)?);
+            if sigma.as_nm() <= 0.0 || epsilon.as_kj_per_mol() < 0.0 {
                 return Err(error(format!(
                     "{} has a nonpositive sigma or a negative epsilon.",
                     subject(n)
@@ -747,9 +740,7 @@ impl ForceField {
                 )));
             }
             let charges = (1..=size)
-                .map(|i| {
-                    quantity(n, &format!("charge{i}"), ELEMENTARY_CHARGE).map(Quantity::into_value)
-                })
+                .map(|i| quantity(n, &format!("charge{i}"), E_CHARGE))
                 .collect::<Result<Vec<_>>>()?;
             self.library.push(rule(
                 n,
@@ -765,9 +756,8 @@ impl ForceField {
 }
 
 fn compatible_settings(a: &NonbondedSettings, b: &NonbondedSettings) -> bool {
-    let length = |x: &Quantity<f64>, y: &Quantity<f64>| {
-        let x = *x.value();
-        let y = *y.value();
+    let length = |x: &Length, y: &Length| {
+        let (x, y) = (x.as_nm(), y.as_nm());
         (x - y).abs() <= 8.0 * f64::EPSILON * x.abs().max(y.abs())
     };
     length(&a.vdw_cutoff, &b.vdw_cutoff)
@@ -1028,15 +1018,16 @@ fn scales(n: Node<'_, '_>, scale14: &str) -> Result<[f64; 4]> {
     }
     Ok(values)
 }
-fn quantity(n: Node<'_, '_>, key: &str, target: Unit) -> Result<Quantity<f64>> {
+/// The value of attribute `key` in `target`.
+fn quantity(n: Node<'_, '_>, key: &str, target: UnitScale) -> Result<f64> {
     quantity_default(n, key, attr(n, key)?, target)
 }
-fn quantity_default(
-    n: Node<'_, '_>,
-    key: &str,
-    default: &str,
-    target: Unit,
-) -> Result<Quantity<f64>> {
+/// The length of attribute `key`, or of `default` without one.
+fn length_default(n: Node<'_, '_>, key: &str, default: &str) -> Result<Length> {
+    quantity_default(n, key, default, NM).map(Length::from_nm)
+}
+/// The value of attribute `key`, or of `default` without one, in `target`.
+fn quantity_default(n: Node<'_, '_>, key: &str, default: &str, target: UnitScale) -> Result<f64> {
     parse_quantity(n.attribute(key).unwrap_or(default), target).map_err(|e| {
         OpenffError::caused(
             OpenffErrorKind::ForceField,

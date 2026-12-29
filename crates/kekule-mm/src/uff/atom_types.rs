@@ -1,12 +1,12 @@
 //! The UFF atomic parameter table and its public atom-type view.
-use kekule::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_ENERGY_UNIT, CANONICAL_LENGTH_UNIT};
+use kekule::units::{Angle, Length, MolarEnergy};
 
 mod table;
 
 /// Kilojoules per kilocalorie: RDKit's UFF energies are in kcal/mol.
 pub(crate) const KCAL: f64 = 4.184;
 /// Nanometres per ångström: RDKit's UFF lengths are in Å.
-pub(crate) const ANGSTROM: f64 = 0.1;
+pub(crate) const NM_PER_ANGSTROM: f64 = 0.1;
 
 /// One row of the UFF parameter table, in RDKit's units: lengths in Å,
 /// `theta0` in degrees, energies in kcal/mol, `xi` in eV.
@@ -114,26 +114,26 @@ impl UffAtomType {
         self.parameters.label
     }
 
-    /// The valence bond radius `r_i`, in nm.
-    pub fn bond_radius(&self) -> Quantity<f64> {
-        Quantity::new(self.parameters.r1 * ANGSTROM, CANONICAL_LENGTH_UNIT)
+    /// The valence bond radius `r_i`.
+    pub fn bond_radius(&self) -> Length {
+        Length::from_nm(self.parameters.r1 * NM_PER_ANGSTROM)
     }
 
-    /// The natural valence angle `theta_0`, in rad.
-    pub fn angle(&self) -> Quantity<f64> {
-        Quantity::new(self.parameters.theta0_radians(), CANONICAL_ANGLE_UNIT)
+    /// The natural valence angle `theta_0`.
+    pub fn angle(&self) -> Angle {
+        Angle::from_radians(self.parameters.theta0_radians())
     }
 
-    /// The nonbonded distance `x_i`, in nm. A pair's Lennard-Jones minimum is
-    /// the geometric mean of its two distances.
-    pub fn vdw_distance(&self) -> Quantity<f64> {
-        Quantity::new(self.parameters.x1 * ANGSTROM, CANONICAL_LENGTH_UNIT)
+    /// The nonbonded distance `x_i`. A pair's Lennard-Jones minimum is the
+    /// geometric mean of its two distances.
+    pub fn vdw_distance(&self) -> Length {
+        Length::from_nm(self.parameters.x1 * NM_PER_ANGSTROM)
     }
 
-    /// The nonbonded well depth `D_i`, in kJ/mol. A pair's well depth is the
-    /// geometric mean of its two depths.
-    pub fn vdw_depth(&self) -> Quantity<f64> {
-        Quantity::new(self.parameters.d1 * KCAL, CANONICAL_ENERGY_UNIT)
+    /// The nonbonded well depth `D_i`. A pair's well depth is the geometric
+    /// mean of its two depths.
+    pub fn vdw_depth(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.parameters.d1 * KCAL)
     }
 }
 

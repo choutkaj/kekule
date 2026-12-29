@@ -1589,12 +1589,10 @@ twin takes text known only at run time.
 
 **Units.** Every public value with a physical dimension, input or output, is a
 typed scalar, a raw value or array in a documented fixed unit, or a `Quantity`
-(see Properties and units). One implementor-side buffer is the
-exception: `kekule_potentials::Workspace::begin` and `begin_split` lend a
-potential its gradient buffer as a bare slice in the canonical gradient unit,
-kJ/(mol nm),
-so repeated evaluations write in place; callers read the result back as a
-`Quantity`.
+(see Properties and units). Gradients are raw: `kekule_potentials::Workspace::begin`
+and `begin_split` lend a potential its gradient buffer as a bare slice in
+kJ/(mol nm), so repeated evaluations write in place, and callers read the
+result back as the same slice.
 
 **Topology handles.**
 - Owners and views expose `topology() -> &Topology` and
@@ -1682,7 +1680,7 @@ the foundational crate owns no potential, and this crate owns no force field.
 A prepared `Potential` binds one topology layout, does not change during
 evaluation, and accepts any `StructureView` sharing that layout; an
 independently equal topology is incompatible. Energies and gradients are
-separate result objects in canonical units, not geometry properties. The
+separate result objects in fixed units, not geometry properties. The
 contract is open to potentials in other crates: energy components and
 singular terms are named by validated, namespaced `ComponentKey`s and
 `TermKey`s beside a fixed set of well-known ones, a potential declares its
@@ -1714,7 +1712,7 @@ The crate depends only on `kekule`. See the
 the force fields that lower to them: OpenFF in `kekule_mm::openff` and UFF in
 `kekule_mm::uff`. An `MmSystem` is a validated, immutable description of one
 topology snapshot's terms, nonbonded parameters, exclusions and scaled pairs,
-constraints, and masses, in canonical units and dense atom indices, keeping
+constraints, and masses, in fixed units and dense atom indices, keeping
 the caller's `Arc<Topology>`; it knows no force-field rules and holds no rule
 provenance. Force fields lower to it, preserving the order of every term list
 so that provenance stays readable by index in their own results, and
@@ -1737,7 +1735,7 @@ Both force fields type a private copy of each molecule definition from
 `perception::prepare` and expand per-definition results to instance-qualified
 atoms with `Topology::expand_definition_values`, without mutating the
 topology or adding hydrogens. Their results keep the caller's
-`Arc<Topology>`, carry canonical units, and keep complete force-field state
+`Arc<Topology>`, carry fixed units, and keep complete force-field state
 rather than molecule properties. Each failure is one typed error naming the
 failing molecule definition and every atom it concerns.
 

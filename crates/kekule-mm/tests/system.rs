@@ -8,11 +8,7 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{Topology, TopologyAtomIndex};
-use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_ENERGY_UNIT, DALTON, DEGREE, ELEMENTARY_CHARGE,
-    KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, NANOMETER,
-    RADIAN,
-};
+use kekule::units::{Angle, Length, MolarEnergy};
 use kekule_mm::{
     CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
     Inversion, MmParameter, MmPotential, MmSystem, MmSystemError, PeriodicTorsion, ScaledPair,
@@ -43,47 +39,29 @@ fn energy(potential: &MmPotential, structure: &Structure, key: &ComponentKey) ->
         .unwrap()
         .component(key)
         .unwrap()
-        .into_value()
+        .as_kj_per_mol()
 }
 
-fn kj(value: f64) -> Quantity<f64> {
-    Quantity::new(value, KILOJOULE_PER_MOLE)
+fn kj(value: f64) -> MolarEnergy {
+    MolarEnergy::from_kj_per_mol(value)
 }
 
 #[test]
-fn terms_convert_to_canonical_units_and_reject_bad_values() {
-    let bond = HarmonicBond::new(
-        [at(0), at(1)],
-        Quantity::new(1.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
-        Quantity::new(1.1, ANGSTROM),
-    )
-    .unwrap();
-    assert!((bond.length().into_value() - 0.11).abs() < 1e-15);
+fn terms_keep_their_values_and_reject_bad_values() {
+    let bond = HarmonicBond::new([at(0), at(1)], 1.0, Length::from_angstrom(1.1)).unwrap();
+    assert!((bond.length().as_nm() - 0.11).abs() < 1e-15);
     assert_eq!(bond.atoms(), [at(0), at(1)]);
     let angle = HarmonicAngle::new(
         [at(0), at(1), at(2)],
-        Quantity::new(
-            1.0,
-            KILOCALORIE_PER_MOLE
-                .try_div(RADIAN.try_powi(2).unwrap())
-                .unwrap(),
-        ),
-        Quantity::new(90.0, DEGREE),
+        // 1 kcal/(mol rad^2).
+        MolarEnergy::from_kcal_per_mol(1.0).as_kj_per_mol(),
+        Angle::from_degrees(90.0),
     )
     .unwrap();
-    assert!((angle.k().into_value() - 4.184).abs() < 1e-12);
-    assert!((angle.angle().into_value() - std::f64::consts::FRAC_PI_2).abs() < 1e-15);
+    assert!((angle.k() - 4.184).abs() < 1e-12);
+    assert!((angle.angle().as_radians() - std::f64::consts::FRAC_PI_2).abs() < 1e-15);
 
-    let error =
-        HarmonicBond::new([at(0), at(1)], kj(1.0), Quantity::new(1.0, NANOMETER)).unwrap_err();
-    assert!(matches!(error, MmSystemError::Unit(_)));
-    assert_eq!(
-        error.to_string(),
-        "Cannot convert a parameter to its canonical unit."
-    );
-    assert!(std::error::Error::source(&error).is_some());
-
-    let error = FourierTerm::new(kj(f64::NAN), 3, Quantity::new(0.0, RADIAN)).unwrap_err();
+    let error = FourierTerm::new(kj(f64::NAN), 3, Angle::from_radians(0.0)).unwrap_err();
     assert!(matches!(
         error,
         MmSystemError::InvalidParameter {
@@ -101,7 +79,7 @@ fn terms_convert_to_canonical_units_and_reject_bad_values() {
         kj(1.0),
         CosineAngleForm::Periodic {
             n: 5,
-            theta0: Quantity::new(0.0, RADIAN),
+            theta0: Angle::from_radians(0.0),
         },
     )
     .unwrap_err();
@@ -128,7 +106,7 @@ fn terms_convert_to_canonical_units_and_reject_bad_values() {
         error.to_string(),
         "An inversion coefficient of NaN is not finite."
     );
-    let error = DistanceConstraint::new([at(0), at(1)], Quantity::new(0.0, NANOMETER)).unwrap_err();
+    let error = DistanceConstraint::new([at(0), at(1)], Length::from_nm(0.0)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "A constraint distance of 0 nm is not positive."
@@ -139,25 +117,13 @@ fn terms_convert_to_canonical_units_and_reject_bad_values() {
         "An electrostatics exception scale of NaN is not finite."
     );
     // Force constants may be negative: no sign is checked.
-    assert!(HarmonicBond::new(
-        [at(0), at(1)],
-        Quantity::new(-1.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
-        Quantity::new(0.1, NANOMETER),
-    )
-    .is_ok());
+    assert!(HarmonicBond::new([at(0), at(1)], -1.0, Length::from_nm(0.1),).is_ok());
 }
 
 #[test]
 fn build_rejects_inconsistent_parts() {
     let topology = topology();
-    let bond = |a, b| {
-        HarmonicBond::new(
-            [at(a), at(b)],
-            Quantity::new(1.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
-            Quantity::new(0.1, NANOMETER),
-        )
-        .unwrap()
-    };
+    let bond = |a, b| HarmonicBond::new([at(a), at(b)], 1.0, Length::from_nm(0.1)).unwrap();
     let build = |builder: kekule_mm::MmSystemBuilder| builder.build().unwrap_err();
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_bonds(vec![bond(0, 4)]));
@@ -177,10 +143,7 @@ fn build_rejects_inconsistent_parts() {
         "A term names atom index 1 more than once."
     );
 
-    let error = build(
-        MmSystem::builder(Arc::clone(&topology))
-            .with_charges(Quantity::new(vec![0.0; 3], ELEMENTARY_CHARGE)),
-    );
+    let error = build(MmSystem::builder(Arc::clone(&topology)).with_charges(vec![0.0; 3]));
     assert_eq!(
         error,
         MmSystemError::ParameterCountMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
@@ -190,25 +153,21 @@ fn build_rejects_inconsistent_parts() {
         "There are 3 partial charges instead of 4."
     );
 
-    let error = build(
-        MmSystem::builder(Arc::clone(&topology)).with_masses(Quantity::new(vec![1.0; 5], DALTON)),
-    );
+    let error = build(MmSystem::builder(Arc::clone(&topology)).with_masses(vec![1.0; 5]));
     assert_eq!(error.to_string(), "There are 5 masses instead of 4.");
-    let error = build(
-        MmSystem::builder(Arc::clone(&topology))
-            .with_masses(Quantity::new(vec![1.0, 12.0, 0.0, 16.0], DALTON)),
-    );
+    let error =
+        build(MmSystem::builder(Arc::clone(&topology)).with_masses(vec![1.0, 12.0, 0.0, 16.0]));
     assert_eq!(error.to_string(), "A mass of 0 Da is not positive.");
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_lennard_jones(
-        Quantity::new(vec![0.3, 0.3, -0.3, 0.3], NANOMETER),
-        Quantity::new(vec![0.1; 4], KILOJOULE_PER_MOLE),
+        vec![0.3, 0.3, -0.3, 0.3],
+        vec![0.1; 4],
         SigmaMixing::Arithmetic,
     ));
     assert_eq!(error.to_string(), "A sigma of -0.3 nm is negative.");
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_lennard_jones(
-        Quantity::new(vec![0.3; 4], NANOMETER),
-        Quantity::new(vec![0.1; 3], KILOJOULE_PER_MOLE),
+        vec![0.3; 4],
+        vec![0.1; 3],
         SigmaMixing::Arithmetic,
     ));
     assert_eq!(
@@ -249,49 +208,35 @@ fn build_rejects_inconsistent_parts() {
 fn masses_default_to_standard_atomic_weights() {
     let topology = topology();
     let system = MmSystem::builder(Arc::clone(&topology)).build().unwrap();
-    let masses = system.masses().unwrap().into_value();
+    let masses = system.masses().unwrap();
     assert_eq!(masses.len(), 4);
     assert!((masses[0] - 1.008).abs() < 1e-3 && (masses[3] - 15.999).abs() < 1e-3);
 
     let given = MmSystem::builder(Arc::clone(&topology))
-        .with_masses(Quantity::new(vec![2.0, 12.0, 2.0, 16.0], DALTON))
+        .with_masses(vec![2.0, 12.0, 2.0, 16.0])
         .build()
         .unwrap();
-    assert_eq!(
-        given.masses().unwrap().into_value(),
-        &[2.0, 12.0, 2.0, 16.0]
-    );
-    let wrong = MmSystem::builder(Arc::clone(&topology))
-        .with_masses(Quantity::new(vec![1.0; 4], NANOMETER))
-        .build();
-    assert!(matches!(wrong, Err(MmSystemError::Unit(_))));
+    assert_eq!(given.masses().unwrap(), &[2.0, 12.0, 2.0, 16.0]);
 
     let isotopic = kekule::smiles::to_topology("[2H]C([2H])=O").unwrap();
     let system = MmSystem::builder(isotopic).build().unwrap();
-    assert!((system.masses().unwrap().into_value()[0] - 2.014).abs() < 1e-3);
+    assert!((system.masses().unwrap()[0] - 2.014).abs() < 1e-3);
 }
 
 #[test]
 fn charges_are_replaced_only_on_a_system_with_electrostatics() {
     let topology = topology();
     let charged = MmSystem::builder(Arc::clone(&topology))
-        .with_charges(Quantity::new(vec![0.1, 0.2, 0.1, -0.4], ELEMENTARY_CHARGE))
+        .with_charges(vec![0.1, 0.2, 0.1, -0.4])
         .build()
         .unwrap();
-    let replaced = charged
-        .clone()
-        .with_charges(Quantity::new(vec![0.0; 4], ELEMENTARY_CHARGE))
-        .unwrap();
-    assert_eq!(replaced.charges().unwrap().into_value(), &[0.0; 4]);
-    assert!(charged
-        .with_charges(Quantity::new(vec![f64::NAN; 4], ELEMENTARY_CHARGE))
-        .is_err());
+    let replaced = charged.clone().with_charges(vec![0.0; 4]).unwrap();
+    assert_eq!(replaced.charges().unwrap(), &[0.0; 4]);
+    assert!(charged.with_charges(vec![f64::NAN; 4]).is_err());
 
     let neutral = MmSystem::builder(Arc::clone(&topology)).build().unwrap();
     assert!(neutral.charges().is_none());
-    let error = neutral
-        .with_charges(Quantity::new(vec![0.0; 4], ELEMENTARY_CHARGE))
-        .unwrap_err();
+    let error = neutral.with_charges(vec![0.0; 4]).unwrap_err();
     assert_eq!(error, MmSystemError::NoElectrostatics);
     assert_eq!(
         error.to_string(),
@@ -321,11 +266,8 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
         .with_scaled_pairs(vec![ScaledPair::new([at(3), at(0)], 0.25, 0.5).unwrap()])
         .build()
         .unwrap();
-    let added = system
-        .clone()
-        .with_electrostatics(Quantity::new(q.to_vec(), ELEMENTARY_CHARGE))
-        .unwrap();
-    assert_eq!(added.charges().unwrap().into_value(), &q);
+    let added = system.clone().with_electrostatics(q.to_vec()).unwrap();
+    assert_eq!(added.charges().unwrap(), &q);
     assert_eq!(added.exclusions(), system.exclusions());
     assert_eq!(added.scaled_pairs(), system.scaled_pairs());
     let potential = MmPotential::new(added.clone());
@@ -354,9 +296,7 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
     assert_eq!(MmPotential::new(system.clone()).component_keys().len(), 5);
 
     // Charges once added are replaced, not added again.
-    let error = added
-        .with_electrostatics(Quantity::new(vec![0.0; 4], ELEMENTARY_CHARGE))
-        .unwrap_err();
+    let error = added.with_electrostatics(vec![0.0; 4]).unwrap_err();
     assert_eq!(error, MmSystemError::ElectrostaticsPresent);
     assert_eq!(
         error.to_string(),
@@ -366,22 +306,16 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
     assert_eq!(
         system
             .clone()
-            .with_electrostatics(Quantity::new(vec![0.0; 3], ELEMENTARY_CHARGE))
+            .with_electrostatics(vec![0.0; 3])
             .unwrap_err(),
         MmSystemError::ParameterCountMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
     );
     assert!(matches!(
-        system
-            .clone()
-            .with_electrostatics(Quantity::new(vec![f64::NAN; 4], ELEMENTARY_CHARGE)),
+        system.clone().with_electrostatics(vec![f64::NAN; 4]),
         Err(MmSystemError::InvalidParameter {
             parameter: MmParameter::Charge,
             ..
         })
-    ));
-    assert!(matches!(
-        system.with_electrostatics(Quantity::new(vec![0.0; 4], NANOMETER)),
-        Err(MmSystemError::Unit(_))
     ));
 }
 
@@ -397,21 +331,11 @@ fn a_hand_built_system_evaluates_every_term() {
         [0.12, 0.0, 0.0],
     ];
     let structure = structure(&topology, &points);
-    let bond = HarmonicBond::new(
-        [at(1), at(3)],
-        Quantity::new(1000.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
-        Quantity::new(0.1, NANOMETER),
-    )
-    .unwrap();
+    let bond = HarmonicBond::new([at(1), at(3)], 1000.0, Length::from_nm(0.1)).unwrap();
     let harmonic = HarmonicAngle::new(
         [at(0), at(1), at(3)],
-        Quantity::new(
-            10.0,
-            KILOJOULE_PER_MOLE
-                .try_div(RADIAN.try_powi(2).unwrap())
-                .unwrap(),
-        ),
-        Quantity::new(std::f64::consts::FRAC_PI_2, RADIAN),
+        10.0,
+        Angle::from_radians(std::f64::consts::FRAC_PI_2),
     )
     .unwrap();
     let cosine = CosineAngle::new(
@@ -424,7 +348,7 @@ fn a_hand_built_system_evaluates_every_term() {
     .unwrap();
     let improper = PeriodicTorsion::new(
         [at(0), at(1), at(2), at(3)],
-        vec![FourierTerm::new(kj(1.5), 2, Quantity::new(0.0, RADIAN)).unwrap()],
+        vec![FourierTerm::new(kj(1.5), 2, Angle::from_radians(0.0)).unwrap()],
     );
     let inversion =
         Inversion::new([at(0), at(1), at(3), at(2)], kj(3.0), [1.0, -1.0, 0.0]).unwrap();
@@ -435,11 +359,11 @@ fn a_hand_built_system_evaluates_every_term() {
         .with_improper_torsions(vec![improper])
         .with_inversions(vec![inversion])
         .with_lennard_jones(
-            Quantity::new(vec![0.25, 0.3, 0.25, 0.3], NANOMETER),
-            Quantity::new(vec![0.05, 0.2, 0.05, 0.2], KILOJOULE_PER_MOLE),
+            vec![0.25, 0.3, 0.25, 0.3],
+            vec![0.05, 0.2, 0.05, 0.2],
             SigmaMixing::Geometric,
         )
-        .with_charges(Quantity::new(vec![0.1, 0.3, 0.1, -0.5], ELEMENTARY_CHARGE))
+        .with_charges(vec![0.1, 0.3, 0.1, -0.5])
         .with_exclusions(vec![[at(0), at(1)], [at(1), at(2)], [at(1), at(3)]])
         .with_scaled_pairs(vec![
             ScaledPair::new([at(0), at(2)], 0.5, 0.0).unwrap(),
@@ -447,7 +371,7 @@ fn a_hand_built_system_evaluates_every_term() {
         ])
         .with_constraints(vec![DistanceConstraint::new(
             [at(1), at(3)],
-            Quantity::new(0.1, NANOMETER),
+            Length::from_nm(0.1),
         )
         .unwrap()])
         .build()
@@ -507,7 +431,7 @@ fn a_hand_built_system_evaluates_every_term() {
     // The gradient differentiates the energy.
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();
     let h = 1e-6;
-    for (atom, g) in evaluation.gradient().into_value().iter().enumerate() {
+    for (atom, g) in evaluation.gradient().iter().enumerate() {
         for axis in 0..3 {
             let shifted = |sign: f64| {
                 let mut moved = points;
@@ -516,7 +440,7 @@ fn a_hand_built_system_evaluates_every_term() {
                     .energy(self::structure(&topology, &moved).as_structure_view())
                     .unwrap()
                     .total()
-                    .into_value()
+                    .as_kj_per_mol()
             };
             let numerical = (shifted(1.0) - shifted(-1.0)) / (2.0 * h);
             let analytic = [g.x, g.y, g.z][axis];
@@ -533,12 +457,12 @@ fn a_hand_built_system_evaluates_every_term() {
     let sum = components
         .iter()
         .fold(vec![Vector3::zero(); 4], |mut sum, c| {
-            for (s, g) in sum.iter_mut().zip(c.gradient().value()) {
+            for (s, g) in sum.iter_mut().zip(c.gradient()) {
                 *s += *g;
             }
             sum
         });
-    for (s, g) in sum.iter().zip(evaluation.gradient().into_value()) {
+    for (s, g) in sum.iter().zip(evaluation.gradient()) {
         assert!((*s - *g).norm_squared() < 1e-20);
     }
 }
@@ -559,7 +483,7 @@ fn components_follow_the_charges() {
     );
     let charged = MmPotential::new(
         MmSystem::builder(Arc::clone(&topology))
-            .with_charges(Quantity::new(vec![0.0; 4], ELEMENTARY_CHARGE))
+            .with_charges(vec![0.0; 4])
             .build()
             .unwrap(),
     );
@@ -593,11 +517,7 @@ fn a_cutoff_drops_distant_lennard_jones_pairs() {
     let system = |cutoff| {
         MmPotential::new(
             MmSystem::builder(Arc::clone(&topology))
-                .with_lennard_jones(
-                    Quantity::new(vec![0.25; 2], NANOMETER),
-                    Quantity::new(vec![0.1; 2], KILOJOULE_PER_MOLE),
-                    SigmaMixing::Arithmetic,
-                )
+                .with_lennard_jones(vec![0.25; 2], vec![0.1; 2], SigmaMixing::Arithmetic)
                 .with_vdw_cutoff(cutoff)
                 .build()
                 .unwrap(),
@@ -638,27 +558,22 @@ impl Potential for Tether {
         for (g, p) in gradient.iter_mut().zip(points) {
             *g = Vector3::new(p.x, p.y, p.z);
         }
-        Energy::new(Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+        Energy::new(MolarEnergy::from_kj_per_mol(energy))
     }
 }
 
 #[test]
 fn a_sum_flattens_the_system_components_and_adds_its_parts() {
     let topology = topology();
-    let bond = HarmonicBond::new(
-        [at(1), at(3)],
-        Quantity::new(1000.0, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER),
-        Quantity::new(0.1, NANOMETER),
-    )
-    .unwrap();
+    let bond = HarmonicBond::new([at(1), at(3)], 1000.0, Length::from_nm(0.1)).unwrap();
     let system = MmSystem::builder(Arc::clone(&topology))
         .with_bonds(vec![bond])
         .with_lennard_jones(
-            Quantity::new(vec![0.25, 0.3, 0.25, 0.3], NANOMETER),
-            Quantity::new(vec![0.05, 0.2, 0.05, 0.2], KILOJOULE_PER_MOLE),
+            vec![0.25, 0.3, 0.25, 0.3],
+            vec![0.05, 0.2, 0.05, 0.2],
             SigmaMixing::Arithmetic,
         )
-        .with_charges(Quantity::new(vec![0.1, 0.3, 0.1, -0.5], ELEMENTARY_CHARGE))
+        .with_charges(vec![0.1, 0.3, 0.1, -0.5])
         .with_exclusions(vec![[at(1), at(3)]])
         .build()
         .unwrap();
@@ -718,18 +633,14 @@ fn a_sum_flattens_the_system_components_and_adds_its_parts() {
             energy.component(&tether_label),
             Some(alone.energy().total())
         );
-        let total = own.energy().total().into_value() + alone.energy().total().into_value();
+        let total = own.energy().total().as_kj_per_mol() + alone.energy().total().as_kj_per_mol();
         assert!(
-            (energy.total().into_value() - total).abs() <= 1e-12 * total.abs(),
+            (energy.total().as_kj_per_mol() - total).abs() <= 1e-12 * total.abs(),
             "{} {total}",
-            energy.total().into_value()
+            energy.total().as_kj_per_mol()
         );
-        let parts = own
-            .gradient()
-            .into_value()
-            .iter()
-            .zip(alone.gradient().into_value());
-        for (g, (a, b)) in evaluation.gradient().into_value().iter().zip(parts) {
+        let parts = own.gradient().iter().zip(alone.gradient());
+        for (g, (a, b)) in evaluation.gradient().iter().zip(parts) {
             for (x, y) in [(g.x, a.x + b.x), (g.y, a.y + b.y), (g.z, a.z + b.z)] {
                 assert!((x - y).abs() <= 1e-12 * (1.0 + y.abs()), "{x} {y}");
             }

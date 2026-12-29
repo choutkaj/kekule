@@ -13,23 +13,23 @@ fn snapshot(ff: &ForceField) -> Value {
         rules.iter().map(|r| {
             let p = &r.parameter;
             json!({"id":p.source.id,"smirks":p.source.smirks,
-                "terms":p.terms.iter().map(|t|json!({"k":t.k.value(),"phase":t.phase.value(),"periodicity":t.periodicity,"idivf":t.idivf})).collect::<Vec<_>>()})
+                "terms":p.terms.iter().map(|t|json!({"k":t.k.as_kj_per_mol(),"phase":t.phase.as_radians(),"periodicity":t.periodicity,"idivf":t.idivf})).collect::<Vec<_>>()})
         }).collect::<Vec<_>>()
     };
     let s = &ff.settings;
     json!({
         "parameters": {
-            "Bonds":ff.bonds.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"length":p.length.value(),"k":p.k.value()})}).collect::<Vec<_>>(),
-            "Angles":ff.angles.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"angle":p.angle.value(),"k":p.k.value()})}).collect::<Vec<_>>(),
+            "Bonds":ff.bonds.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"length":p.length.as_nm(),"k":p.k})}).collect::<Vec<_>>(),
+            "Angles":ff.angles.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"angle":p.angle.as_radians(),"k":p.k})}).collect::<Vec<_>>(),
             "ProperTorsions":torsion(&ff.propers),
             "ImproperTorsions":torsion(&ff.impropers),
-            "Constraints":ff.constraints.iter().map(|r| {let p=&r.parameter;json!({"id":p.0.id,"smirks":p.0.smirks,"distance":p.1.as_ref().map(Quantity::value)})}).collect::<Vec<_>>(),
-            "vdW":ff.vdw.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"sigma":p.sigma.value(),"epsilon":p.epsilon.value()})}).collect::<Vec<_>>(),
+            "Constraints":ff.constraints.iter().map(|r| {let p=&r.parameter;json!({"id":p.0.id,"smirks":p.0.smirks,"distance":p.1.map(Length::as_nm)})}).collect::<Vec<_>>(),
+            "vdW":ff.vdw.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"sigma":p.sigma.as_nm(),"epsilon":p.epsilon.as_kj_per_mol()})}).collect::<Vec<_>>(),
             "LibraryCharges":ff.library.iter().map(|r| {let p=&r.parameter;json!({"id":p.source.id,"smirks":p.source.smirks,"charges":p.charges})}).collect::<Vec<_>>()
         },
         "settings":{
-            "vdw_cutoff":s.vdw_cutoff.value(), "vdw_switch_width":s.vdw_switch_width.value(),
-            "electrostatics_cutoff":s.electrostatics_cutoff.value(),"electrostatics_switch_width":s.electrostatics_switch_width.value(),
+            "vdw_cutoff":s.vdw_cutoff.as_nm(), "vdw_switch_width":s.vdw_switch_width.as_nm(),
+            "electrostatics_cutoff":s.electrostatics_cutoff.as_nm(),"electrostatics_switch_width":s.electrostatics_switch_width.as_nm(),
             "vdw_scales":s.vdw_scales,"electrostatics_scales":s.electrostatics_scales,
             "vdw_periodic_method":s.vdw_periodic_method.smirnoff_name(),"vdw_nonperiodic_method":s.vdw_nonperiodic_method.smirnoff_name(),
             "electrostatics_periodic_method":s.electrostatics_periodic_method.smirnoff_name(),"electrostatics_nonperiodic_method":s.electrostatics_nonperiodic_method.smirnoff_name()

@@ -8,7 +8,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Executor, Run};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT};
+use kekule::units::MolarEnergy;
 use kekule_potentials::{
     ComponentKey, Energy, EnergyComponent, EvaluationError, Potential, Workspace,
 };
@@ -46,8 +46,8 @@ pub(crate) fn moved(structure: &Structure, shift: f64) -> Structure {
     moved
 }
 
-fn joules(value: f64) -> Quantity<f64> {
-    Quantity::new(value, CANONICAL_ENERGY_UNIT)
+fn joules(value: f64) -> MolarEnergy {
+    MolarEnergy::from_kj_per_mol(value)
 }
 
 /// `k sum_i |x_i - c|^2`, undecomposed; only `compute` is implemented.
