@@ -534,7 +534,11 @@ Kekule uses one runtime unit system. Every public value with a physical
 dimension, accepted or returned, is a `Quantity` in a compatible unit; internal
 state uses the library-wide canonical units. Mass and amount are distinct
 dimensions. Unit conversion rejects unrepresentable dimensions or scales, and
-checked numerical storage rejects nonfinite values. See
+checked numerical storage rejects nonfinite values. The typed scalars
+`Length`, `Area`, `Angle`, `Time`, `MolarEnergy`, `Charge` and `Temperature`
+each hold one `f64` in the fixed unit of their kind (nm, nm², rad, ps,
+kJ/mol, e, K), convert only through named constructors and readers, and are
+replacing scalar `Quantity` values in the public API. See
 [units](crates/kekule/src/units.rs) and
 [properties](crates/kekule/src/properties.rs).
 
@@ -1423,7 +1427,8 @@ crate has no optional features.
   what they do in the standard library. Counts are `*_count()`; `len()`
   belongs only to collection types.
 - **Properties.** Use full `properties` names.
-- **Units.** No public name carries a unit (`_angstrom`, `_degrees`).
+- **Units.** No public name carries a unit (`_angstrom`, `_degrees`), except
+  the constructors and readers of the typed scalars (`Length::from_angstrom`).
 - **Identifiers.** Semantic IDs and dense indices are distinct types; dense atom
   and bond indices are `TopologyAtomIndex` and `TopologyBondIndex`. A method
   taking a dense index is named `*_at` when a twin takes the semantic ID
