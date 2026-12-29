@@ -79,12 +79,18 @@ impl TopologyEditor {
             layout,
             components: std::sync::OnceLock::new(),
         };
+        let atom_count = topology.atom_count();
         let mut map = EditMap::new(
             compaction.atoms,
             compaction.bonds,
             self.source.map_or(0, |source| source.atoms),
+            atom_count,
         );
         map.set_hierarchy(hierarchy_map);
+        let [bonds, chains, residues] = self.source.map_or([0; 3], |source| {
+            [source.bonds, source.chains, source.residues]
+        });
+        map.set_source_counts(bonds, chains, residues);
         (topology, map)
     }
 }

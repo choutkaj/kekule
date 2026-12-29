@@ -16,7 +16,8 @@ use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 /// [`TopologyEditor::append`](super::TopologyEditor::append),
 /// [`Topology::subset`](crate::topology::Topology::subset), and
 /// [`Molecule::to_topology`](crate::topology::Molecule::to_topology) return
-/// maps of the same shape.
+/// maps of the same shape. An append map leads into the draft, so only the
+/// appended atoms of its target have an old atom.
 ///
 /// [`Geometry::remap`](crate::structure::Geometry::remap) carries
 /// coordinates through a map.
@@ -27,19 +28,25 @@ pub struct EditMap {
     chains: Vec<Option<ChainIndex>>,
     residues: Vec<Option<ResidueIndex>>,
     source_atoms: usize,
+    /// The source's bonds, chains, and residues; entries past them are
+    /// added ones.
+    source_rest: [usize; 3],
     atom_count: usize,
 }
 
 impl EditMap {
-    /// A map of atoms and bonds whose first `source_atoms` atom entries are
-    /// source atoms; hierarchy entries follow with [`Self::set_hierarchy`].
+    /// A map of atoms and bonds into a target of `atom_count` atoms, whose
+    /// first `source_atoms` atom entries are source atoms; hierarchy entries
+    /// follow with [`Self::set_hierarchy`].
     pub(crate) fn new(
         atoms: Vec<Option<AtomIndex>>,
         bonds: Vec<Option<BondIndex>>,
         source_atoms: usize,
+        atom_count: usize,
     ) -> Self {
-        let atom_count = atoms.iter().flatten().count();
+        debug_assert!(atoms.iter().flatten().all(|atom| atom.index() < atom_count));
         Self {
+            source_rest: [bonds.len(), 0, 0],
             atoms,
             bonds,
             chains: Vec::new(),
@@ -49,11 +56,18 @@ impl EditMap {
         }
     }
 
+    /// Records how many bonds, chains, and residues the source had, when
+    /// the map lists added ones past them.
+    pub(crate) fn set_source_counts(&mut self, bonds: usize, chains: usize, residues: usize) {
+        self.source_rest = [bonds, chains, residues];
+    }
+
     /// The map of a topology to itself.
     pub(crate) fn identity(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
         let mut map = Self::new(
             (0..atoms).map(|i| Some(AtomIndex::from_index(i))).collect(),
             (0..bonds).map(|i| Some(BondIndex::from_index(i))).collect(),
+            atoms,
             atoms,
         );
         map.set_hierarchy((
@@ -77,11 +91,13 @@ impl EditMap {
             compose(&self.atoms, |atom| next.atom(atom)),
             compose(&self.bonds, |bond| next.bond(bond)),
             self.source_atoms,
+            next.atom_count,
         );
         map.set_hierarchy((
             compose(&self.chains, |chain| next.chain(chain)),
             compose(&self.residues, |residue| next.residue(residue)),
         ));
+        map.source_rest = self.source_rest;
         map
     }
 
@@ -89,6 +105,8 @@ impl EditMap {
         &mut self,
         (chains, residues): (Vec<Option<ChainIndex>>, Vec<Option<ResidueIndex>>),
     ) {
+        self.source_rest[1] = chains.len();
+        self.source_rest[2] = residues.len();
         self.chains = chains;
         self.residues = residues;
     }
@@ -143,17 +161,19 @@ impl EditMap {
         self.source_atoms
     }
 
-    /// The number of atoms of the new topology.
+    /// The number of atoms of the target: the new topology, or the draft of
+    /// an append.
     pub fn atom_count(&self) -> usize {
         self.atom_count
     }
 
-    /// The old index of every new atom, in new order.
-    pub fn inverse_atoms(&self) -> Vec<AtomIndex> {
-        let mut inverse = vec![AtomIndex::from_index(0); self.atom_count];
+    /// The old index of every new atom, in new order; `None` for a target
+    /// atom no old atom maps to, such as a draft atom an append did not add.
+    pub fn inverse_atoms(&self) -> Vec<Option<AtomIndex>> {
+        let mut inverse = vec![None; self.atom_count];
         for (old, new) in self.atoms.iter().enumerate() {
             if let Some(new) = new {
-                inverse[new.index()] = AtomIndex::from_index(old);
+                inverse[new.index()] = Some(AtomIndex::from_index(old));
             }
         }
         inverse
@@ -178,6 +198,7 @@ impl EditMap {
                 .all(|(old, new)| new.is_some_and(|new| new.index() == old))
         }
         self.source_atoms == self.atoms.len()
+            && self.source_rest == [self.bonds.len(), self.chains.len(), self.residues.len()]
             && same(&self.atoms)
             && same(&self.bonds)
             && same(&self.residues)

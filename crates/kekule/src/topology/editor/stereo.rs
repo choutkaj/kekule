@@ -147,6 +147,30 @@ impl TopologyEditor {
         Ok(id)
     }
 
+    /// Adds a stereo element copied, with its atoms and bonds, from a
+    /// topology or draft, without validating it: a copy keeps the stereo its
+    /// source holds, even stereo a recheck is about to prune. The caller
+    /// remaps it onto atoms and bonds of this draft.
+    pub(crate) fn copy_stereo_element(
+        &mut self,
+        mut element: StereoElement,
+    ) -> Result<StereoElementId, TopologyEditError> {
+        debug_assert!(
+            element.group.is_none(),
+            "a copied element joins its group later"
+        );
+        self.graph.canonicalize_stereo_element(&mut element);
+        checked_id::<StereoElementId>(
+            self.graph.stereo_elements.slot_count(),
+            Countable::StereoElement,
+        )
+        .map_err(TopologyEditError::CapacityExceeded)?;
+        let id = self.graph.push_stereo_element(element);
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(id)
+    }
+
     /// Replaces a stereo element under the same validation as
     /// [`Self::add_stereo_element`] and returns the previous element. Group
     /// membership cannot change here: the replacement must name the same

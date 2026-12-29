@@ -639,7 +639,12 @@ impl TopologyEditor {
             removed: Vec::new(),
             retained: Vec::new(),
             adjustments: Vec::new(),
-            edit_map: EditMap::new(atoms, bonds, self.graph.atom_slot_count()),
+            edit_map: EditMap::new(
+                atoms,
+                bonds,
+                self.graph.atom_slot_count(),
+                self.graph.atom_slot_count(),
+            ),
         };
         // A selected hydrogen collapsed into its selected parent is reported
         // under that parent only.

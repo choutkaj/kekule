@@ -900,7 +900,10 @@ the main branch migrates by the table under "From the SampleSet API".
     `InstanceAtomId`, `AtomSiteId`, and definition sharing.
   - `TopologyEditor` is the one editor: `topology.edit()` or `into_editor()`,
     and `finish()` returns the topology with an `EditMap` (`None` for removed
-    entities). The owned `Molecule`, `MoleculeEditor`, `StructureEditor`, and
+    entities). `EditMap::inverse_atoms` gives `None` for a target atom
+    without a source atom, as the draft atoms of an append map are, and
+    `EditMap::is_identity` is false once an edit adds a bond, chain, or
+    residue. The owned `Molecule`, `MoleculeEditor`, `StructureEditor`, and
     `StructureBuilder` are removed. A structure follows an edit through
     `Structure::edited` or `Geometry::remap`, and builder placement is
     `build::placement::Placement` on an editor and its positions.
@@ -923,8 +926,8 @@ the main branch migrates by the table under "From the SampleSet API".
     or molecule objects, and version 1 files are no longer read.
   - Fixed implicit-hydrogen counts settle as edits change bond valence, and
     a later change of an atom's charge, element, or radical settles the
-    hydrogens it gained again, so the order of a draft's edits does not
-    decide the count. A failed `finish` returns the draft exactly as it was.
+    hydrogens it gained again, so neither the order nor the batching of a
+    draft's edits decides the count. A failed `finish` returns the draft exactly as it was.
   - The PDB writer writes each residue's atoms as one run, residues in the
     order of their first atom, so residues need not be contiguous in atom
     order; `PdbWriteErrorKind::NonContiguousResidue` is removed.

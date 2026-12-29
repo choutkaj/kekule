@@ -108,6 +108,7 @@ fn publish(
     let points = map
         .inverse_atoms()
         .into_iter()
+        .map(Option::unwrap)
         .filter(|draft| draft.index() >= map.source_atom_count())
         .map(|draft| added[&draft])
         .collect::<Vec<_>>();
@@ -1150,4 +1151,23 @@ fn velocities_and_forces_append_only_when_every_part_has_them() {
     );
     let (still, _) = append(&structure("CC"), &[structure("O").as_structure_view()]);
     assert!(still.velocities().is_none() && still.forces().is_none());
+}
+
+#[test]
+fn an_append_map_leads_into_the_draft() {
+    // Only the appended atoms of the draft have an atom of the source.
+    let mut editor = kekule::smiles::to_topology("O").unwrap().into_editor();
+    let map = editor
+        .append(&kekule::smiles::to_topology("N").unwrap())
+        .unwrap();
+    assert_eq!(map.atoms(), [Some(AtomIndex::new(1))]);
+    assert_eq!(map.atom_count(), 2);
+    assert_eq!(map.inverse_atoms(), [None, Some(AtomIndex::new(0))]);
+    // Composed with the publication, the map leads into the result.
+    let (destination, sources) = (structure("O"), structure("N"));
+    let (_, maps) = destination
+        .appended(&[sources.as_structure_view()])
+        .unwrap();
+    assert_eq!(maps[0].atom_count(), 2);
+    assert_eq!(maps[0].inverse_atoms(), [None, Some(AtomIndex::new(0))]);
 }

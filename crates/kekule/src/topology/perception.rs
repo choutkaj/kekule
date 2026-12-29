@@ -96,16 +96,17 @@ impl Topology {
         run.report(Progress::of(0, total));
         let perceived = self.perceive_classes(&unique, run)?;
         run.report(Progress::of(total, total));
+        // Each molecule's class and membership, found in one pass over the
+        // classes, so expansion stays linear in the number of molecules.
+        let mut members = vec![None; self.molecule_count()];
+        for (class, unique_class) in unique.classes().iter().enumerate() {
+            for member in unique_class.members() {
+                members[member.molecule()] = Some((class, member));
+            }
+        }
         let mut maps = Vec::with_capacity(self.molecule_count());
         for molecule in self.molecules() {
-            let class = unique
-                .class_of(molecule.index())
-                .expect("every molecule has a class");
-            let member = unique.classes()[class]
-                .members()
-                .iter()
-                .find(|member| member.molecule() == molecule.index())
-                .expect("a class lists its members");
+            let (class, member) = members[molecule.index()].expect("every molecule has a class");
             let copy = &perceived[class];
             let atoms = member.atoms().to_vec();
             let bonds = copy

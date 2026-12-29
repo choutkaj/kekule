@@ -166,7 +166,11 @@ pub fn finish(
     }
     let (published, map) = topology.publish().map_err(StructureError::from)?;
     // Draft atoms in the order of the published topology's.
-    let draft = map.inverse_atoms();
+    let draft = map
+        .inverse_atoms()
+        .into_iter()
+        .map(|atom| atom.expect("every published atom has a draft atom"))
+        .collect::<Vec<_>>();
     let source = map.source_atom_count();
     let added = draft
         .iter()

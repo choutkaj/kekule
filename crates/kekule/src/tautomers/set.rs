@@ -334,7 +334,11 @@ impl<'a> Publisher<'a> {
         Self {
             input,
             closure,
-            atoms: map.inverse_atoms(),
+            atoms: map
+                .inverse_atoms()
+                .into_iter()
+                .map(|atom| atom.expect("every published atom has a draft atom"))
+                .collect(),
             bonds: (map.bonds().iter().enumerate())
                 .filter(|(_, new)| new.is_some())
                 .map(|(old, _)| BondIndex::new(old as u32))

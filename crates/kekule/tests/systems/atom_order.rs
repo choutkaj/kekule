@@ -174,7 +174,7 @@ fn subsets_and_molecule_filters_keep_relative_source_order() {
     let selection =
         AtomSelection::from_atoms(Arc::clone(&topology), [oxygen, water_oxygen]).unwrap();
     let (_, map) = topology.subset(&selection).unwrap();
-    assert_eq!(map.inverse_atoms(), [atom(1), atom(2)]);
+    assert_eq!(map.inverse_atoms(), [Some(atom(1)), Some(atom(2))]);
     let sliced = structure.subset(&selection).unwrap();
     assert_eq!(xs(&sliced), [1.0, 2.0]);
 

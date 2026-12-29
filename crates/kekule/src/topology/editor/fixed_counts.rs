@@ -7,9 +7,11 @@
 //! trades a hydrogen as any single bond does, and a dative or zero-order
 //! bond, which coordination is, trades none. A metal's own count never
 //! changes. A loss fills the atom up to the smallest valence its element and
-//! charge allow at or above what remains, counting its hydrogens and radical
-//! electrons, so a sulfoxide that loses its oxygen is a sulfide. A gain takes
-//! a radical electron, then a hydrogen, then fills open valence; past the
+//! charge allow at or above what remains, counting its radical electrons and
+//! the hydrogens it held before any loss filled it, so a sulfoxide that
+//! loses its oxygen is a sulfide, and losing bonds one at a time or all at
+//! once gives the same count. A gain takes a radical electron, then a
+//! hydrogen, those a loss gave first, then fills open valence; past the
 //! atom's largest allowed valence it is owed, later losses pay it back
 //! first, and publication fails while it is owed.
 use super::{AtomIndex, TopologyEditError, TopologyEditor};
@@ -23,12 +25,14 @@ pub(crate) fn bond_valence(order: BondOrder) -> usize {
     usize::from(order.valence())
 }
 
-/// An atom's fixed count, radical, and owed hydrogens after an edit.
+/// An atom's fixed count, radical, and owed hydrogens after an edit, and
+/// how many of its hydrogens losses gave it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Settled {
     pub(crate) count: u8,
     pub(crate) radical: Option<AtomRadical>,
     pub(crate) owed: usize,
+    pub(crate) credit: usize,
 }
 
 fn radical_electrons(atom: &Atom) -> usize {
@@ -52,9 +56,9 @@ fn still_owed(atom: &Atom, owed: usize, total: usize) -> usize {
 }
 
 /// The fixed count, radical, and owed hydrogens of `atom`, owing `owed`,
-/// after its bond valence goes from `before` to `after`; `None` when nothing
-/// changes: the count is inferred, the atom is a metal, or the valence
-/// stays.
+/// with `credit` of its hydrogens given by earlier losses, after its bond
+/// valence goes from `before` to `after`; `None` when nothing changes: the
+/// count is inferred, the atom is a metal, or the valence stays.
 ///
 /// # Errors
 ///
@@ -62,6 +66,7 @@ fn still_owed(atom: &Atom, owed: usize, total: usize) -> usize {
 pub(crate) fn settle(
     atom: &Atom,
     mut owed: usize,
+    mut credit: usize,
     before: usize,
     after: usize,
 ) -> Result<Option<Settled>, usize> {
@@ -73,11 +78,17 @@ pub(crate) fn settle(
     }
     let electrons = radical_electrons(atom);
     let mut count = usize::from(count);
+    credit = credit.min(count);
     let mut remaining = electrons;
     if after < before {
-        let filled = after + count + electrons;
+        // Fill from the hydrogens held before any loss filled the atom, so
+        // the count depends on the bonds that remain, not on the losses'
+        // order or batching.
+        let base = count - credit;
+        let filled = after + base + electrons;
         if let Some(target) = allowed(atom).filter(|&value| value >= filled).min() {
-            count += target - filled;
+            credit = target - filled;
+            count = base + credit;
         }
     } else {
         let mut gain = after - before;
@@ -86,10 +97,11 @@ pub(crate) fn settle(
         gain -= taken;
         let taken = gain.min(count);
         count -= taken;
+        credit = credit.saturating_sub(taken);
         gain -= taken;
         owed += gain;
     }
-    finish(atom, count, remaining, owed, after)
+    finish(atom, count, remaining, owed, credit, after)
 }
 
 fn finish(
@@ -97,6 +109,7 @@ fn finish(
     count: usize,
     electrons: usize,
     owed: usize,
+    credit: usize,
     valence: usize,
 ) -> Result<Option<Settled>, usize> {
     let owed = still_owed(atom, owed, valence + count + electrons);
@@ -112,6 +125,7 @@ fn finish(
         count: u8::try_from(count).map_err(|_| count)?,
         radical,
         owed,
+        credit,
     }))
 }
 
@@ -202,7 +216,8 @@ impl TopologyEditor {
             let before = self.bond_valence(atom)?;
             let after = before.saturating_add_signed(change);
             let owed = self.hydrogen_deficits.get(&atom).copied().unwrap_or(0);
-            let settled = settle(value, owed, before, after)
+            let credit = self.hydrogen_credits.get(&atom).copied().unwrap_or(0);
+            let settled = settle(value, owed, credit, before, after)
                 .map_err(|count| TopologyEditError::HydrogenCountOverflow { atom, count })?;
             if let Some(settled) = settled {
                 counts.push(FixedCount { atom, settled });
@@ -225,23 +240,11 @@ impl TopologyEditor {
                 .graph
                 .atom_mut(atom)
                 .ok_or(TopologyEditError::InvalidAtom(atom))?;
-            let previous = match value.hydrogens {
-                ImplicitHydrogens::Fixed(count) => usize::from(count),
-                ImplicitHydrogens::Inferred => 0,
-            };
             value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
-            let count = usize::from(settled.count);
-            let credit = self.hydrogen_credits.get(&atom).copied().unwrap_or(0);
-            // Hydrogens settling gave go first when the atom gives some up.
-            let credit = if count >= previous {
-                credit + (count - previous)
-            } else {
-                credit.saturating_sub(previous - count)
-            };
-            if credit == 0 {
+            if settled.credit == 0 {
                 self.hydrogen_credits.remove(&atom);
             } else {
-                self.hydrogen_credits.insert(atom, credit);
+                self.hydrogen_credits.insert(atom, settled.credit);
             }
             value.radical = settled.radical;
             if settled.owed == 0 {

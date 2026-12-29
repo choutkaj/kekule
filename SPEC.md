@@ -158,9 +158,10 @@ or inferred by the valence model. Edits keep fixed counts consistent with
 valence: a source atom whose bond valence the edit lowers gains hydrogens and
 one whose bond valence it raises gives them up, and `finish` fails while an
 atom owes a hydrogen it does not have. An atom fills up to the smallest
-valence its element and charge allow at or above what remains; a later change
-of its charge, element, or radical settles the hydrogens it gained again, so
-the order of a draft's edits does not decide the count. This applies to atoms of the source
+valence its element and charge allow at or above what remains, counting the
+hydrogens it held before it gained any; a later change of its charge, element,
+or radical settles the hydrogens it gained again. So neither the order nor the
+batching of a draft's edits decides the count. This applies to atoms of the source
 topology and to atoms a subset cuts bonds from; atoms the edit adds keep the
 counts they were declared with. Adding and removing explicit hydrogens preserves
 composition and stereo.

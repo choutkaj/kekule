@@ -1020,7 +1020,12 @@ impl TopologyEditor {
             }
             self.add_stereo_group(group)?;
         }
-        Ok(EditMap::new(atoms, bonds, source.atom_slot_count()))
+        Ok(EditMap::new(
+            atoms,
+            bonds,
+            source.atom_slot_count(),
+            self.graph.atom_slot_count(),
+        ))
     }
 
     /// Copies the chain and residue properties of an appended `source`.

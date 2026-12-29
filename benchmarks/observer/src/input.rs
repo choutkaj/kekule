@@ -70,7 +70,14 @@ fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
         .molecules()
         .map(|molecule| {
             let (topology, map) = molecule.to_topology();
-            let source = map.inverse_atoms().iter().map(|a| a.index()).collect();
+            let source = map
+                .inverse_atoms()
+                .iter()
+                .map(|atom| {
+                    atom.expect("a copied molecule's atoms have sources")
+                        .index()
+                })
+                .collect();
             Component {
                 topology,
                 source,
@@ -88,7 +95,11 @@ fn from_structure(structure: &Structure) -> Result<Vec<Component>, Failure> {
         .molecules()
         .map(|molecule| {
             let (topology, map) = molecule.to_topology();
-            let sources = map.inverse_atoms();
+            let sources = map
+                .inverse_atoms()
+                .into_iter()
+                .map(|atom| atom.expect("a copied molecule's atoms have sources"))
+                .collect::<Vec<_>>();
             let points = sources
                 .iter()
                 .map(|&atom| {

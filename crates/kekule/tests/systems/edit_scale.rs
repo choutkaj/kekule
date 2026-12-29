@@ -73,7 +73,11 @@ fn assert_maps_agree(source: &Topology, published: &Topology, map: &EditMap) {
             source.residue_of(atom).map(|residue| residue.name())
         );
     }
-    let inverse = map.inverse_atoms();
+    let inverse = map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .collect::<Vec<_>>();
     assert_eq!(inverse.len(), published.atom_count());
     for (new, &old) in inverse.iter().enumerate() {
         assert_eq!(map.atom(old), Some(AtomIndex::new(new as u32)));
@@ -214,7 +218,12 @@ fn unedited_and_sourceless_drafts_report_identity_and_added_maps() {
     assert_eq!(map.atoms(), identity);
     assert_eq!(
         map.inverse_atoms(),
-        identity.iter().flatten().copied().collect::<Vec<_>>()
+        identity
+            .iter()
+            .flatten()
+            .copied()
+            .map(Some)
+            .collect::<Vec<_>>()
     );
 
     // A draft without a source maps only the atoms it added.
@@ -243,7 +252,7 @@ fn unedited_and_sourceless_drafts_report_identity_and_added_maps() {
         vec![None; source.atom_count()]
     );
     assert_eq!(map.atom(added), Some(AtomIndex::new(0)));
-    assert_eq!(map.inverse_atoms(), [added]);
+    assert_eq!(map.inverse_atoms(), [Some(added)]);
 }
 
 #[test]
@@ -268,7 +277,12 @@ fn structure_edits_remap_columns_through_the_edit_map() {
     let placed = Point3::new(-1.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm());
     let published = structure.edited(topology, &map, &[placed]).unwrap();
     // Each published atom's position is its source atom's, read by index.
-    for (index, source_index) in map.inverse_atoms().into_iter().enumerate() {
+    for (index, source_index) in map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .enumerate()
+    {
         let position = published.position(AtomIndex::new(index as u32)).unwrap();
         let expected = if source_index.index() < map.source_atom_count() {
             structure.position(source_index).unwrap()
@@ -938,7 +952,12 @@ fn publish_checked(source: &Structure, draft: Draft, edit: &str) -> Structure {
             "{edit}: slot {slot}"
         );
     }
-    for (new, old) in map.inverse_atoms().into_iter().enumerate() {
+    for (new, old) in map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .enumerate()
+    {
         assert_eq!(
             map.atom(old),
             Some(AtomIndex::new(new as u32)),
@@ -1219,4 +1238,85 @@ fn a_draft_without_a_source_publishes_in_the_documented_order() {
         attach_carbon(&mut draft, parent);
     }
     publish_checked(&empty, draft, "a draft without a source");
+}
+
+/// The rings and resonance groups of `topology` that lie in `molecule`, on
+/// the atoms of its copy by `local`, each sorted.
+fn local_groups(
+    rings: &[Vec<AtomIndex>],
+    groups: &[Vec<AtomIndex>],
+    local: impl Fn(AtomIndex) -> Option<AtomIndex>,
+) -> [BTreeSet<Vec<AtomIndex>>; 2] {
+    [rings, groups].map(|sets| {
+        sets.iter()
+            .filter_map(|set| {
+                let mut local = set
+                    .iter()
+                    .map(|&atom| local(atom))
+                    .collect::<Option<Vec<_>>>()?;
+                local.sort_unstable();
+                Some(local)
+            })
+            .collect()
+    })
+}
+
+fn ring_and_resonance_atoms(topology: &Topology) -> [Vec<Vec<AtomIndex>>; 2] {
+    let perception = topology.perception();
+    let rings = perception.rings().unwrap().basis().unwrap().ring_set();
+    let resonance = perception.resonance().unwrap();
+    [
+        rings
+            .rings()
+            .iter()
+            .map(|ring| ring.atoms().to_vec())
+            .collect(),
+        resonance
+            .groups()
+            .iter()
+            .map(|group| group.atoms().to_vec())
+            .collect(),
+    ]
+}
+
+#[test]
+fn a_member_with_rewired_neighbor_lists_perceives_as_it_does_alone() {
+    // Two phenols; the second's hydroxyl bond and a ring bond each leave
+    // and come back, which appends them to their atoms' neighbors. The
+    // molecules stay one class, and the rewired member perceives as its own
+    // copy does.
+    let source = Arc::new(kekule::smiles::to_topology("Oc1ccccc1.Oc1ccccc1").unwrap());
+    let mut editor = source.edit();
+    let atom = AtomIndex::new;
+    for (bond, [a, b], away) in [(7, [7, 8], 9), (8, [8, 9], 11)] {
+        let bond = BondIndex::new(bond);
+        editor
+            .set_bond_endpoints(bond, atom(a), atom(away))
+            .unwrap();
+        editor.set_bond_endpoints(bond, atom(a), atom(b)).unwrap();
+    }
+    let rewired = editor.neighbors(atom(8)).unwrap().collect::<Vec<_>>();
+    assert_eq!(
+        rewired.last(),
+        Some(&atom(9)),
+        "the ring bond came back last"
+    );
+    let (topology, _) = editor.finish().unwrap();
+    let published = topology.neighbors(atom(8)).unwrap().collect::<Vec<_>>();
+    assert_eq!(published, rewired, "publication keeps adjacency order");
+    assert_eq!(topology.unique_molecules().classes().len(), 1);
+    let topology = topology.perceived().unwrap();
+    assert_perceived_as_molecules(&topology, "rewired phenols");
+    let [rings, groups] = ring_and_resonance_atoms(&topology);
+    for molecule in topology.molecules() {
+        let (alone, map) = molecule.to_topology();
+        let alone = alone.perceived().unwrap();
+        let [alone_rings, alone_groups] = ring_and_resonance_atoms(&alone);
+        assert_eq!(
+            local_groups(&rings, &groups, |atom| map.atom(atom)),
+            local_groups(&alone_rings, &alone_groups, Some),
+            "molecule {}",
+            molecule.index()
+        );
+    }
 }

@@ -264,7 +264,11 @@ impl DraftIndices {
             .map(|(draft, dense)| (dense, draft))
             .collect();
         let indices = Self {
-            atoms: map.inverse_atoms(),
+            atoms: map
+                .inverse_atoms()
+                .into_iter()
+                .map(|atom| atom.expect("every published atom has a draft atom"))
+                .collect(),
             bonds,
             elements,
             groups,

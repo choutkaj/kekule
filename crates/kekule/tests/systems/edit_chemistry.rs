@@ -1075,3 +1075,67 @@ fn remote_topology_edits_keep_bridgehead_nitrogen_stereo() {
     let edited = editor.finish().unwrap().0;
     assert_eq!(edited.stereo_elements().count(), count);
 }
+
+#[test]
+fn a_recheck_beside_another_molecule_prunes_stereo_its_edit_broke() {
+    // A second carbon hydrogen breaks the center; the water beside it makes
+    // the recheck perceive the molecule as a copy, which keeps the broken
+    // element so the recheck can prune it.
+    for text in ["F[C@H](Cl)Br", "F[C@H](Cl)Br.O"] {
+        let source = topology(text);
+        let mut editor = source.edit();
+        editor
+            .atom_mut(AtomIndex::new(1))
+            .unwrap()
+            .set_hydrogens(ImplicitHydrogens::Fixed(2));
+        editor.validate().unwrap();
+        let (published, _) = editor.finish().unwrap();
+        assert_eq!(published.stereo_elements().count(), 0, "{text}");
+    }
+}
+
+#[test]
+fn losing_bonds_one_at_a_time_or_together_settles_the_same_count() {
+    // The dimethyl sulfoxide sulfur keeps its oxygen, and the
+    // pentachlorophosphorane phosphorus three chlorines: what remains
+    // decides the count, not how the bonds went.
+    for (text, deleted, atom, expected) in [
+        ("C[S](=O)C", [0, 3], 1, 0),
+        ("Cl[P](Cl)(Cl)(Cl)Cl", [0, 2], 1, 0),
+    ] {
+        let source = topology(text);
+        let deleted = deleted.map(AtomIndex::new);
+        let mut together = source.edit();
+        together.delete_atoms(deleted).unwrap();
+        let mut apart = source.edit();
+        for atom in deleted {
+            apart.delete_atom(atom).unwrap();
+        }
+        // Only the first deleted atom precedes the kept one.
+        let settled = AtomIndex::new(atom - 1);
+        for editor in [together, apart] {
+            assert_eq!(
+                published(editor).atom(settled).unwrap().hydrogens(),
+                ImplicitHydrogens::Fixed(expected),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_added_bond_makes_an_edit_map_no_identity() {
+    let source = topology("C.C");
+    assert!(source.edit().finish().unwrap().1.is_identity());
+    let mut editor = source.edit();
+    editor
+        .add_bond(AtomIndex::new(0), AtomIndex::new(1), BondOrder::Single)
+        .unwrap();
+    let (_, map) = editor.finish().unwrap();
+    assert!(map
+        .atoms()
+        .iter()
+        .enumerate()
+        .all(|(old, new)| { *new == Some(AtomIndex::new(old as u32)) }));
+    assert!(!map.is_identity());
+}

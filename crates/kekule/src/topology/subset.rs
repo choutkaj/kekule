@@ -86,7 +86,7 @@ impl Topology {
             }
             if before != after {
                 cuts = true;
-                let settled = settle(&value, 0, before, after)
+                let settled = settle(&value, 0, 0, before, after)
                     .map_err(|count| TopologyEditError::HydrogenCountOverflow { atom, count })?;
                 if let Some(settled) = settled {
                     value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
@@ -136,7 +136,14 @@ impl Topology {
             else {
                 continue;
             };
-            elements.insert(id, editor.add_stereo_element(element)?);
+            // A copy that cuts no bond keeps the stereo as it stands; only
+            // a cut changes what the stereo's atoms carry.
+            let copied = if cuts {
+                editor.add_stereo_element(element)?
+            } else {
+                editor.copy_stereo_element(element)?
+            };
+            elements.insert(id, copied);
         }
         for (_, group) in self.stereo_groups() {
             let members = group
@@ -226,7 +233,7 @@ impl Topology {
                 .select(&atom_rows, &bond_rows, &chain_rows, &residue_rows)?;
         properties.owner_mut().clear();
         topology.properties = properties;
-        let mut map = EditMap::new(atom_map, bond_map, self.atom_count());
+        let mut map = EditMap::new(atom_map, bond_map, self.atom_count(), topology.atom_count());
         map.set_hierarchy((chain_map, residue_map));
         Ok((topology, map))
     }
