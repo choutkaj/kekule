@@ -123,9 +123,6 @@ pub enum PerceptionErrorKind {
     InvalidStructureLimit,
     /// No resonance contributor has this index.
     ContributorOutOfRange(IndexOutOfRange),
-    /// Editing a resonance contributor's molecule failed. The source is the
-    /// [`TopologyEditError`].
-    ContributorEdit,
     /// Publishing a resonance contributor's molecule failed. The source is
     /// the [`TopologyEditError`].
     ContributorPublication,
@@ -154,7 +151,6 @@ enum Detail {
     None,
     Violations(Box<[ValenceViolation]>),
     Bonds(Box<[BondIndex]>),
-    Edit(Box<TopologyEditError>),
     Publication(Box<TopologyEditError>),
 }
 
@@ -206,17 +202,6 @@ impl PerceptionError {
             ..Self::new(
                 PerceptionStep::Rings,
                 PerceptionErrorKind::IncompleteRingCoverage,
-            )
-        }
-    }
-
-    /// Editing a resonance contributor failed with `error`.
-    pub(crate) fn contributor_edit(error: TopologyEditError) -> Self {
-        Self {
-            detail: Detail::Edit(Box::new(error)),
-            ..Self::new(
-                PerceptionStep::ResonanceStructures,
-                PerceptionErrorKind::ContributorEdit,
             )
         }
     }
@@ -450,10 +435,6 @@ impl fmt::Display for PerceptionError {
             Kind::ContributorOutOfRange(error) => {
                 self.write_own(formatter, format_args!("{error}"))
             }
-            Kind::ContributorEdit => self.write_own(
-                formatter,
-                format_args!("The resonance contributor cannot be edited."),
-            ),
             Kind::ContributorPublication => self.write_own(
                 formatter,
                 format_args!("The resonance contributor cannot be published."),
@@ -466,7 +447,6 @@ impl std::error::Error for PerceptionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match (&self.kind, &self.detail) {
             (PerceptionErrorKind::Cancelled(cancelled), _) => Some(cancelled),
-            (_, Detail::Edit(error)) => Some(error.as_ref()),
             (_, Detail::Publication(error)) => Some(error.as_ref()),
             _ => None,
         }

@@ -355,7 +355,7 @@ impl TopologyEditor {
     /// hydrogen's place in represented stereo, or an implicit hydrogen's
     /// without one; stereo of the shared bond is dropped, as the ring fixes
     /// it, and listed in [`Self::pruned_stereo`]; fixed counts follow the
-    /// whole edit. Returns the new atoms in plan order. The caller has
+    /// whole edit, at the ends even when the draft added them. Returns the new atoms in plan order. The caller has
     /// checked the plan, so nothing changes on error.
     pub(crate) fn fuse_ring(
         &mut self,
@@ -386,7 +386,10 @@ impl TopologyEditor {
                 changes.change(end.atom, Some(self.graph.require_bond(bond)?.order), None);
             }
         }
-        let counts = self.fixed_counts_after(&changes)?;
+        // The ring takes the ends' hydrogens, so their counts follow even at
+        // ends the draft added.
+        let ends = plan.ends.iter().map(|end| end.atom).collect::<Vec<_>>();
+        let counts = self.fixed_counts_settling(&changes, &ends)?;
         self.check_room(count, plan.bonds.len())?;
         let mut atoms = Vec::with_capacity(count);
         for atom in &plan.atoms {
