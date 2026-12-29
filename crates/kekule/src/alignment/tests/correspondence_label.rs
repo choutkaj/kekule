@@ -1,6 +1,6 @@
 use crate::alignment::*;
 use crate::structure::Structure;
-use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomIndex, Topology, AtomIndex};
 use crate::{mmcif, pdb, smiles};
 
 /// One PDB coordinate record.
@@ -39,7 +39,7 @@ fn all(structure: &Structure) -> AtomSelection {
     AtomSelection::all(structure.shared_topology())
 }
 
-fn ids(topology: &Topology, indices: &[usize]) -> Vec<InstanceAtomId> {
+fn ids(topology: &Topology, indices: &[usize]) -> Vec<AtomIndex> {
     indices
         .iter()
         .map(|&index| topology.atom_ids()[index])
@@ -135,11 +135,11 @@ fn selections_choose_the_atoms_compared() {
     ]);
     let reference = moving.clone();
     let moving_atoms =
-        AtomSelection::from_indices(moving.shared_topology(), [1, 2].map(TopologyAtomIndex::new))
+        AtomSelection::from_indices(moving.shared_topology(), [1, 2].map(AtomIndex::new))
             .unwrap();
     let reference_atoms = AtomSelection::from_indices(
         reference.shared_topology(),
-        [0, 1].map(TopologyAtomIndex::new),
+        [0, 1].map(AtomIndex::new),
     )
     .unwrap();
     let paired =
@@ -202,7 +202,7 @@ fn labels_naming_several_atoms_are_refused_by_name() {
     // Narrowing the selection resolves it.
     let first = AtomSelection::from_indices(
         moving.shared_topology(),
-        [0, 1, 2].map(TopologyAtomIndex::new),
+        [0, 1, 2].map(AtomIndex::new),
     )
     .unwrap();
     let paired =

@@ -12,7 +12,7 @@ use kekule::structure::placement::{
     atom_domains, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind, PlacementError,
 };
 use kekule::structure::{Positions, Structure, StructureEditor};
-use kekule::topology::edit::{EditAtomId, EditResidueId};
+use kekule::topology::edit::{AtomIndex, ResidueIndex};
 use kekule::topology::AtomSiteMetadata;
 use kekule::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,20 +24,20 @@ fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).unwrap()
 }
 
-fn point(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
+fn point(editor: &StructureEditor, atom: AtomIndex) -> Point3 {
     editor
         .position(atom)
         .unwrap()
         .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
-fn distance(editor: &StructureEditor, a: EditAtomId, b: EditAtomId) -> f64 {
+fn distance(editor: &StructureEditor, a: AtomIndex, b: AtomIndex) -> f64 {
     (point(editor, a) - point(editor, b)).norm()
 }
 
 /// The angle at `center`, in degrees. `atan2` keeps it exact near 0° and
 /// 180°, where `acos` of the cosine loses half its digits.
-fn angle(editor: &StructureEditor, a: EditAtomId, center: EditAtomId, b: EditAtomId) -> f64 {
+fn angle(editor: &StructureEditor, a: AtomIndex, center: AtomIndex, b: AtomIndex) -> f64 {
     let u = point(editor, a) - point(editor, center);
     let v = point(editor, b) - point(editor, center);
     u.cross(v).norm().atan2(u.dot(v)).to_degrees()
@@ -47,22 +47,22 @@ fn ideal(a: Element, b: Element, order: BondOrder) -> f64 {
     ideal_bond_length(a, b, order).unwrap().as_angstrom()
 }
 
-fn element_of(editor: &StructureEditor, atom: EditAtomId) -> Element {
+fn element_of(editor: &StructureEditor, atom: AtomIndex) -> Element {
     editor.topology().atom(atom).unwrap().element()
 }
 
-fn neighbors(editor: &StructureEditor, atom: EditAtomId) -> Vec<EditAtomId> {
+fn neighbors(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> {
     editor.topology().neighbors(atom).unwrap().collect()
 }
 
-fn hydrogen_count(editor: &StructureEditor, atom: EditAtomId) -> usize {
+fn hydrogen_count(editor: &StructureEditor, atom: AtomIndex) -> usize {
     neighbors(editor, atom)
         .into_iter()
         .filter(|n| element_of(editor, *n).atomic_number() == 1)
         .count()
 }
 
-fn heavy_atoms(editor: &StructureEditor) -> Vec<EditAtomId> {
+fn heavy_atoms(editor: &StructureEditor) -> Vec<AtomIndex> {
     editor
         .topology()
         .atoms()
@@ -213,7 +213,7 @@ fn completed_hydrogens_agree_with_valence_and_collapse_back() {
 }
 
 /// An isolated atom of `symbol` at the origin, completed with hydrogens.
-fn completed(symbol: &str, charge: i8) -> (StructureEditor, EditAtomId, Vec<EditAtomId>) {
+fn completed(symbol: &str, charge: i8) -> (StructureEditor, AtomIndex, Vec<AtomIndex>) {
     let mut editor = StructureEditor::new();
     let atom = editor
         .place_atom(
@@ -721,7 +721,7 @@ fn large_structure(single: &Structure) -> Structure {
 }
 
 /// The atoms of the first residue named `name`.
-fn residue_atoms(editor: &StructureEditor, name: &str) -> (EditResidueId, Vec<EditAtomId>) {
+fn residue_atoms(editor: &StructureEditor, name: &str) -> (ResidueIndex, Vec<AtomIndex>) {
     let topology = editor.topology();
     let residue = topology
         .residues()
@@ -838,9 +838,9 @@ fn placing_on_a_ligand_scales_with_the_ligand() {
 /// Graph distances, in bonds, from `start` within a draft, up to `limit`.
 fn bond_distances(
     editor: &StructureEditor,
-    start: EditAtomId,
+    start: AtomIndex,
     limit: usize,
-) -> BTreeMap<EditAtomId, usize> {
+) -> BTreeMap<AtomIndex, usize> {
     let mut distances = BTreeMap::from([(start, 0)]);
     let mut frontier = vec![start];
     for depth in 1..=limit {
@@ -1325,7 +1325,7 @@ fn ring_fragments_follow_their_numbering() {
     let placed = editor
         .place_fragment(fragment("benzene").unwrap(), Point3::origin())
         .unwrap();
-    let name = |atom: EditAtomId| {
+    let name = |atom: AtomIndex| {
         let site = editor.topology().atom_site_for_atom(atom).unwrap().unwrap();
         editor
             .topology()
@@ -1353,7 +1353,7 @@ fn ring_fragments_follow_their_numbering() {
 /// The label atom names of `residue`'s atoms in `editor`, in handle order.
 fn residue_names(
     editor: &StructureEditor,
-    atoms: impl IntoIterator<Item = EditAtomId>,
+    atoms: impl IntoIterator<Item = AtomIndex>,
 ) -> Vec<String> {
     atoms
         .into_iter()

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
 use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
 use crate::structure::{GeometryProperties, GeometryPropertiesMut, StructureError};
-use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
+use crate::topology::{Topology, AtomIndex, BondIndex};
 use crate::units::Area;
 
 use super::geometry_validation::check_property_rows;
@@ -199,7 +199,7 @@ impl Geometry {
 
     /// Occupancy of one atom; `None` when it was never recorded or `atom` is
     /// out of range.
-    pub fn occupancy(&self, atom: TopologyAtomIndex) -> Option<f64> {
+    pub fn occupancy(&self, atom: AtomIndex) -> Option<f64> {
         self.data.occupancies.get(atom)
     }
 
@@ -210,7 +210,7 @@ impl Geometry {
 
     /// Isotropic B-factor of one atom; `None` when it was never recorded or
     /// `atom` is out of range.
-    pub fn b_factor(&self, atom: TopologyAtomIndex) -> Option<Area> {
+    pub fn b_factor(&self, atom: AtomIndex) -> Option<Area> {
         b_factor_quantity(self.data.b_factors.get(atom))
     }
 
@@ -284,7 +284,7 @@ impl Geometry {
     /// Sets one position by dense atom index.
     pub fn set_position_at(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         position: Point3,
     ) -> Result<(), StructureError> {
         self.edit(|data| Ok(data.positions.set(atom.index(), position)?))
@@ -320,7 +320,7 @@ impl Geometry {
     /// Sets or clears one occupancy. Values must be finite.
     pub fn set_occupancy(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         value: Option<f64>,
     ) -> Result<(), StructureError> {
         self.edit(|data| {
@@ -343,7 +343,7 @@ impl Geometry {
     /// Sets or clears one isotropic B-factor.
     pub fn set_b_factor(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         value: Option<Area>,
     ) -> Result<(), StructureError> {
         let value = canonical_b_factor(value);
@@ -452,13 +452,13 @@ impl<'a> GeometryMut<'a> {
     }
 
     /// Mutable topology-atom columns, copying a shared geometry first.
-    pub(crate) fn atom_properties_mut(&mut self) -> PropertyTableMut<'_, TopologyAtomIndex> {
+    pub(crate) fn atom_properties_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         let properties = &mut Arc::make_mut(&mut self.geometry.data).properties;
         PropertyTableMut::new(properties.atom_table_mut(), LiveRows::All, None)
     }
 
     /// Mutable topology-bond columns, copying a shared geometry first.
-    pub(crate) fn bond_properties_mut(&mut self) -> PropertyTableMut<'_, TopologyBondIndex> {
+    pub(crate) fn bond_properties_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         let properties = &mut Arc::make_mut(&mut self.geometry.data).properties;
         PropertyTableMut::new(properties.bond_table_mut(), LiveRows::All, None)
     }
@@ -511,7 +511,7 @@ impl GeometryMut<'_> {
     /// Sets one position; see [`Geometry::set_position_at`].
     pub fn set_position_at(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         position: Point3,
     ) -> Result<(), StructureError> {
         self.geometry.set_position_at(atom, position)
@@ -536,7 +536,7 @@ impl GeometryMut<'_> {
     /// Sets or clears one occupancy; see [`Geometry::set_occupancy`].
     pub fn set_occupancy(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         value: Option<f64>,
     ) -> Result<(), StructureError> {
         self.geometry.set_occupancy(atom, value)
@@ -553,7 +553,7 @@ impl GeometryMut<'_> {
     /// Sets or clears one B-factor; see [`Geometry::set_b_factor`].
     pub fn set_b_factor(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         value: Option<Area>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)

@@ -3,11 +3,11 @@ use std::sync::Arc;
 use crate::support::classed_instances;
 
 use kekule::molecule::{
-    Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
+    Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
 };
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::{
-    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, InstanceAtomId, MoleculeClass,
+    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, AtomIndex, MoleculeClass,
     ResidueClass, Topology,
 };
 
@@ -18,9 +18,9 @@ fn atom(symbol: &str) -> Atom {
 fn linear_residue_topology(
     residue_names: &[&str],
     atom_names: (&str, &str),
-) -> (Topology, Vec<[kekule::molecule::AtomId; 2]>) {
+) -> (Topology, Vec<[kekule::molecule::AtomIndex; 2]>) {
     let mut editor = MoleculeEditor::new();
-    let mut residue_atoms: Vec<[kekule::molecule::AtomId; 2]> = Vec::new();
+    let mut residue_atoms: Vec<[kekule::molecule::AtomIndex; 2]> = Vec::new();
     for _ in residue_names {
         let first = editor.add_atom(atom("C")).unwrap();
         let second = editor.add_atom(atom("N")).unwrap();
@@ -56,7 +56,7 @@ fn linear_residue_topology(
 fn one_residue_topology(
     molecule: &Molecule,
     component: &str,
-) -> (Topology, kekule::topology::ResidueId) {
+) -> (Topology, kekule::topology::ResidueIndex) {
     let mut editor = TopologyEditor::new();
     let instance = editor.add_molecule(molecule.clone()).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
@@ -199,7 +199,7 @@ fn explicit_definition_and_residue_overrides_win() {
             .add_atom_site(residue, atom, AtomSiteMetadata::default())
             .unwrap();
     }
-    let atom = instance.atoms()[&AtomId::new(0)];
+    let atom = instance.atoms()[&AtomIndex::new(0)];
     editor
         .set_molecule_class(atom, MoleculeClass::Protein)
         .unwrap();
@@ -275,7 +275,7 @@ fn append_preserves_class_and_structural_subset_reinfers() {
         residue_atoms[0]
             .iter()
             .copied()
-            .map(|atom| InstanceAtomId::new(instance, atom)),
+            .map(|atom| AtomIndex::new(instance, atom)),
     )
     .unwrap();
     let subset = kekule::topology::Topology::subset(source.clone(), &first_residue).unwrap();
@@ -329,7 +329,7 @@ fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes()
         let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
         for atom in [first, second] {
             let atom = editor
-                .atom_handle(InstanceAtomId::new(instance, atom))
+                .atom_handle(AtomIndex::new(instance, atom))
                 .unwrap();
             editor
                 .add_atom_site(residue, atom, AtomSiteMetadata::default())
@@ -347,7 +347,7 @@ fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes()
             [first, second]
                 .into_iter()
                 .take(if index == 2 { 1 } else { 2 })
-                .map(move |atom| InstanceAtomId::new(instance, atom))
+                .map(move |atom| AtomIndex::new(instance, atom))
         }),
     )
     .unwrap();
@@ -383,7 +383,7 @@ fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes()
         assert_eq!(
             subset
                 .correspondence()
-                .target_atom(InstanceAtomId::new(instance, first))
+                .target_atom(AtomIndex::new(instance, first))
                 .unwrap()
                 .atom()
                 .raw(),
@@ -394,7 +394,7 @@ fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes()
         assert_eq!(
             subset
                 .correspondence()
-                .target_atom(InstanceAtomId::new(instance, second))
+                .target_atom(AtomIndex::new(instance, second))
                 .unwrap()
                 .atom()
                 .raw(),
@@ -403,7 +403,7 @@ fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes()
         assert_eq!(
             subset
                 .correspondence()
-                .target_bond(kekule::topology::InstanceBondId::new(instance, bond))
+                .target_bond(kekule::topology::BondIndex::new(instance, bond))
                 .unwrap()
                 .bond()
                 .raw(),
@@ -475,7 +475,7 @@ fn readme_combined_structure_workflow_needs_no_mmcif_classification_sidecar() {
         .unwrap();
     let (combined, ids) = editor.finish_with_correspondence().unwrap();
     let [first_id, second_id] = [first, second].map(|added| {
-        ids.atom(added.atoms()[&AtomId::new(0)])
+        ids.atom(added.atoms()[&AtomIndex::new(0)])
             .unwrap()
             .0
             .instance()

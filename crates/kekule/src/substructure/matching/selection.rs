@@ -4,7 +4,7 @@ use std::sync::Arc;
 use super::{QueryMatch, TopologyQueryMatch};
 use crate::failure::TopologyMismatch;
 use crate::topology::{
-    AtomSelection, InstanceAtomId, MoleculeInstanceId, SelectionError, Topology,
+    AtomSelection, AtomIndex, MoleculeInstanceId, SelectionError, Topology,
 };
 
 impl AtomSelection {
@@ -34,7 +34,7 @@ impl AtomSelection {
                     .atoms()
                     .iter()
                     .copied()
-                    .map(move |atom| InstanceAtomId::new(instance, atom))
+                    .map(move |atom| AtomIndex::new(instance, atom))
             }),
         )
     }

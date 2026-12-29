@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::algorithms::{perceive_valence, ValenceOptions};
 use crate::molecule::{
-    AtomId, Molecule, MoleculePublicationError, RepeatedSeparation, ValenceModel, ValenceValidation,
+    AtomIndex, Molecule, MoleculePublicationError, RepeatedSeparation, ValenceModel, ValenceValidation,
 };
 
 /// How [`prepare`] readies a molecule for atom typing or charging.
@@ -132,7 +132,7 @@ pub fn prepare(
     } else {
         copy.perceive().map_err(PreparationError::Perception)?;
     }
-    let implicit: Vec<AtomId> = copy
+    let implicit: Vec<AtomIndex> = copy
         .atom_ids()
         .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
         .collect();
@@ -140,7 +140,7 @@ pub fn prepare(
         return Err(PreparationError::ImplicitHydrogens(implicit.into()));
     }
     if policy.radicals_rejected {
-        let radicals: Vec<AtomId> = copy
+        let radicals: Vec<AtomIndex> = copy
             .atoms()
             .filter(|&(id, atom)| {
                 // The unpaired d electrons of a bare metal ion, such as Cu2+,
@@ -204,15 +204,15 @@ pub enum PreparationError {
     /// The atoms have implicit hydrogens, in ID order. Add them as atoms,
     /// for example with
     /// [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens).
-    ImplicitHydrogens(Box<[AtomId]>),
+    ImplicitHydrogens(Box<[AtomIndex]>),
     /// The atoms are radicals, in ID order, and the policy rejects them.
-    Radicals(Box<[AtomId]>),
+    Radicals(Box<[AtomIndex]>),
 }
 
 impl PreparationError {
     /// Every atom the failure concerns, in ID order; empty when it concerns
     /// no particular atom.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         match self {
             Self::ImplicitHydrogens(atoms) | Self::Radicals(atoms) => atoms,
             _ => &[],
@@ -263,7 +263,7 @@ impl std::error::Error for PreparationError {
 }
 
 /// `Atom 3`, or `Atoms 3, 5 and 7`, starting a sentence.
-struct AtomList<'a>(&'a [AtomId]);
+struct AtomList<'a>(&'a [AtomIndex]);
 
 impl fmt::Display for AtomList<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

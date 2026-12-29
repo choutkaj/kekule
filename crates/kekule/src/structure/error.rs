@@ -6,8 +6,8 @@ use std::fmt;
 use crate::diagnostics::{CapacityExceeded, LengthMismatch};
 use crate::math::PeriodicCellError;
 use crate::properties::{PropertyDomain, PropertyError};
-use crate::topology::editor::{EditAtomId, TopologyEditError};
-use crate::topology::{HierarchyError, InstanceAtomId, TopologyBuildError, TopologySubsetError};
+use crate::topology::editor::{AtomIndex, TopologyEditError};
+use crate::topology::{HierarchyError, AtomIndex, TopologyBuildError, TopologySubsetError};
 
 use super::DenseArrayError;
 
@@ -20,7 +20,7 @@ use super::DenseArrayError;
 #[non_exhaustive]
 pub enum StructureError {
     /// The atom is not part of the structure's topology.
-    InvalidAtomId(InstanceAtomId),
+    InvalidAtomId(AtomIndex),
     /// Subsetting the topology failed; see the source.
     Subset(TopologySubsetError),
     /// Dense per-atom state, such as positions, is invalid. The error
@@ -30,7 +30,7 @@ pub enum StructureError {
     /// added when `atom` is `None`.
     NonFinitePosition {
         /// The editor atom.
-        atom: Option<EditAtomId>,
+        atom: Option<AtomIndex>,
     },
     /// An added instance's positions do not match its molecule's atom count.
     InstancePositionCountMismatch(LengthMismatch),

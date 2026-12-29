@@ -6,9 +6,9 @@ use kekule::{
     smarts, smiles,
     substructure::{PreparedTopologyTarget, SubstructureMatchOptions},
     topology::{
-        AtomSelection, BondSelection, BondSelectionMode, InstanceAtomId, InstanceBondId,
-        MoleculeDefinitionId, MoleculeInstanceId, SelectionError, Topology, TopologyAtomIndex,
-        TopologyBondIndex,
+        AtomSelection, BondSelection, BondSelectionMode, AtomIndex, BondIndex,
+        MoleculeDefinitionId, MoleculeInstanceId, SelectionError, Topology, AtomIndex,
+        BondIndex,
     },
 };
 
@@ -103,12 +103,12 @@ fn construction_and_click_mutations_validate_sort_and_deduplicate() {
         selected_bonds
     );
     assert_eq!(
-        BondSelection::from_indices(Arc::clone(&top), [2, 0, 1, 2].map(TopologyBondIndex::new))
+        BondSelection::from_indices(Arc::clone(&top), [2, 0, 1, 2].map(BondIndex::new))
             .unwrap(),
         selected_bonds
     );
     assert_eq!(
-        AtomSelection::from_indices(Arc::clone(&top), [2, 0, 1, 2].map(TopologyAtomIndex::new))
+        AtomSelection::from_indices(Arc::clone(&top), [2, 0, 1, 2].map(AtomIndex::new))
             .unwrap(),
         selected
     );
@@ -123,19 +123,19 @@ fn construction_and_click_mutations_validate_sort_and_deduplicate() {
     for (index, id) in a.iter().enumerate() {
         assert_eq!(selected.contains(*id), index == 0 || index == 2);
         assert_eq!(
-            selected.contains_at(TopologyAtomIndex::new(index as u32)),
+            selected.contains_at(AtomIndex::new(index as u32)),
             index == 0 || index == 2
         );
     }
     for (index, id) in b.iter().enumerate() {
         assert_eq!(selected_bonds.contains(*id), index == 0 || index == 2);
         assert_eq!(
-            selected_bonds.contains_at(TopologyBondIndex::new(index as u32)),
+            selected_bonds.contains_at(BondIndex::new(index as u32)),
             index == 0 || index == 2
         );
     }
-    let invalid_atom = InstanceAtomId::new(MoleculeInstanceId::new(u32::MAX), a[0].atom());
-    let invalid_bond = InstanceBondId::new(MoleculeInstanceId::new(u32::MAX), b[0].bond());
+    let invalid_atom = AtomIndex::new(MoleculeInstanceId::new(u32::MAX), a[0].atom());
+    let invalid_bond = BondIndex::new(MoleculeInstanceId::new(u32::MAX), b[0].bond());
     let before = selected.clone();
     let bonds_before = selected_bonds.clone();
     assert_eq!(
@@ -166,15 +166,15 @@ fn construction_and_click_mutations_validate_sort_and_deduplicate() {
     assert_eq!(selected_bonds, bonds_before);
     assert!(!selected.contains(invalid_atom));
     assert!(!selected_bonds.contains(invalid_bond));
-    assert!(!selected.contains_at(TopologyAtomIndex::new(u32::MAX)));
-    assert!(!selected_bonds.contains_at(TopologyBondIndex::new(u32::MAX)));
+    assert!(!selected.contains_at(AtomIndex::new(u32::MAX)));
+    assert!(!selected_bonds.contains_at(BondIndex::new(u32::MAX)));
     assert_eq!(
         BondSelection::from_bonds(Arc::clone(&top), [b[0], invalid_bond]),
         Err(SelectionError::InvalidBondId(invalid_bond))
     );
     assert_eq!(
-        BondSelection::from_indices(Arc::clone(&top), [TopologyBondIndex::new(4)]),
-        Err(SelectionError::InvalidBondIndex(TopologyBondIndex::new(4)))
+        BondSelection::from_indices(Arc::clone(&top), [BondIndex::new(4)]),
+        Err(SelectionError::InvalidBondIndex(BondIndex::new(4)))
     );
     selected.clear();
     selected_bonds.clear();
@@ -447,8 +447,8 @@ fn carbons(count: usize) -> Arc<Topology> {
     Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), count)).unwrap())
 }
 
-fn indices(raw: &[u32]) -> Vec<TopologyAtomIndex> {
-    raw.iter().copied().map(TopologyAtomIndex::new).collect()
+fn indices(raw: &[u32]) -> Vec<AtomIndex> {
+    raw.iter().copied().map(AtomIndex::new).collect()
 }
 
 #[test]
@@ -462,7 +462,7 @@ fn dense_indices_masks_and_ranges_round_trip() {
         let expected = AtomSelection::from_atoms(
             Arc::clone(&top),
             raw.iter()
-                .map(|index| top.atom_id(TopologyAtomIndex::new(*index)).unwrap()),
+                .map(|index| top.atom_id(AtomIndex::new(*index)).unwrap()),
         )
         .unwrap();
         let sorted = AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&raw)).unwrap();
@@ -516,21 +516,21 @@ fn dense_index_and_mask_constructors_refuse_invalid_input() {
     let top = carbons(130);
     assert_eq!(
         AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&[1, 5, 5, 9])),
-        Err(SelectionError::UnsortedAtomIndex(TopologyAtomIndex::new(5)))
+        Err(SelectionError::UnsortedAtomIndex(AtomIndex::new(5)))
     );
     assert_eq!(
         AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&[1, 9, 4, 200])),
-        Err(SelectionError::UnsortedAtomIndex(TopologyAtomIndex::new(4)))
+        Err(SelectionError::UnsortedAtomIndex(AtomIndex::new(4)))
     );
     assert_eq!(
         AtomSelection::from_sorted_indices(Arc::clone(&top), indices(&[1, 129, 130, 500])),
-        Err(SelectionError::InvalidAtomIndex(TopologyAtomIndex::new(
+        Err(SelectionError::InvalidAtomIndex(AtomIndex::new(
             130
         )))
     );
     assert_eq!(
         AtomSelection::from_indices(Arc::clone(&top), indices(&[500, 1])),
-        Err(SelectionError::InvalidAtomIndex(TopologyAtomIndex::new(
+        Err(SelectionError::InvalidAtomIndex(AtomIndex::new(
             500
         )))
     );
@@ -550,13 +550,13 @@ fn dense_index_and_mask_constructors_refuse_invalid_input() {
     );
     assert_eq!(
         AtomSelection::from_mask(Arc::clone(&top), &[0, 0, 0b1010]),
-        Err(SelectionError::InvalidAtomIndex(TopologyAtomIndex::new(
+        Err(SelectionError::InvalidAtomIndex(AtomIndex::new(
             131
         )))
     );
     assert_eq!(
         AtomSelection::from_mask(Arc::clone(&top), &[0, 0, u64::MAX]),
-        Err(SelectionError::InvalidAtomIndex(TopologyAtomIndex::new(
+        Err(SelectionError::InvalidAtomIndex(AtomIndex::new(
             130
         )))
     );

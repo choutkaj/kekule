@@ -3,7 +3,7 @@ use crate::molecule::*;
 
 /// Local tetrahedral carrier geometry. Bond multiplicity changes electron
 /// counting, not the number of ligand directions (for example a phosphoryl O).
-pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomId) -> Option<Vec<StereoCarrier>> {
+pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomIndex) -> Option<Vec<StereoCarrier>> {
     let atom = mol.atom(center)?;
     if atom.element.symbol() == "H" {
         return None;
@@ -44,7 +44,7 @@ pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomId) -> Option<Vec
     (carriers.len() == 4).then_some(carriers)
 }
 
-pub(super) fn unclassified_tetrahedral_geometry(mol: &Molecule, center: AtomId) -> bool {
+pub(super) fn unclassified_tetrahedral_geometry(mol: &Molecule, center: AtomIndex) -> bool {
     tetrahedral_carriers(mol, center).is_none()
         && atom_hydrogen_count(mol, center) <= 1
         && !super::nitrogen::classified(mol, center)
@@ -91,7 +91,7 @@ struct TerminalLigand {
 /// symmetry analysis. Atom maps are annotations, not chemical distinctions.
 pub(super) fn has_repeated_terminal_ligands(
     mol: &Molecule,
-    center: AtomId,
+    center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
     let mut known = Vec::new();
@@ -115,7 +115,7 @@ pub(super) fn has_repeated_terminal_ligands(
     false
 }
 
-fn terminal_ligand(mol: &Molecule, center: AtomId, carrier: AtomId) -> Option<TerminalLigand> {
+fn terminal_ligand(mol: &Molecule, center: AtomIndex, carrier: AtomIndex) -> Option<TerminalLigand> {
     if let Some(atom) = interchangeable_chalcogen(mol, center, carrier) {
         return Some(TerminalLigand {
             atom,
@@ -167,8 +167,8 @@ fn terminal_ligand(mol: &Molecule, center: AtomId, carrier: AtomId) -> Option<Te
 /// an ¹⁸O label, still differ.
 pub(super) fn interchangeable_chalcogen(
     mol: &Molecule,
-    center: AtomId,
-    ligand: AtomId,
+    center: AtomIndex,
+    ligand: AtomIndex,
 ) -> Option<AtomIdentity> {
     let atom = mol.atom(ligand)?;
     if !matches!(atom.element.symbol(), "O" | "S" | "Se" | "Te")

@@ -5,7 +5,7 @@ use kekule::alignment::RmsfAccumulator;
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
-use kekule::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology};
+use kekule::topology::{AtomSelection, AtomIndex, SelectionError, Topology};
 use kekule::units::Length;
 
 fn linear_carbon_topology() -> Arc<Topology> {
@@ -391,7 +391,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1]), (ids[1], ids[0])], cutoff),
         Err(ObservationError::DuplicatePair { pair: 1 })
     ));
-    let invalid = InstanceAtomId::new(ids[0].instance(), kekule::molecule::AtomId::new(99));
+    let invalid = AtomIndex::new(ids[0].instance(), kekule::molecule::AtomIndex::new(99));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], invalid)], cutoff),
         Err(ObservationError::Selection(SelectionError::InvalidAtomId(

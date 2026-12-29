@@ -1,4 +1,4 @@
-use crate::molecule::{AromaticityModel, AtomId, BondId, BondOrder, MoleculeError, ValenceModel};
+use crate::molecule::{AromaticityModel, AtomIndex, BondIndex, BondOrder, MoleculeError, ValenceModel};
 use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
@@ -83,11 +83,11 @@ fn invalid_atom_ids_are_rejected() {
     let mut mol = crate::molecule::MoleculeEditor::new();
     let atom = mol.add_atom(carbon()).expect("atom identifier capacity");
 
-    assert!(mol.atom(AtomId::new(99)).is_none());
+    assert!(mol.atom(AtomIndex::new(99)).is_none());
     mol.delete_atom(atom).expect("atom should delete");
     assert!(mol.atom(atom).is_none());
     assert_eq!(
-        mol.add_bond(atom, AtomId::new(99), BondOrder::Single)
+        mol.add_bond(atom, AtomIndex::new(99), BondOrder::Single)
             .expect_err("deleted endpoint should fail"),
         MoleculeError::InvalidAtomId(atom)
     );
@@ -102,7 +102,7 @@ fn invalid_bond_ids_are_rejected() {
         .add_bond(a, b, BondOrder::Single)
         .expect("bond should be valid");
 
-    assert!(mol.bond(BondId::new(99)).is_none());
+    assert!(mol.bond(BondIndex::new(99)).is_none());
     mol.delete_bond(bond).expect("bond should delete");
     assert!(mol.bond(bond).is_none());
     assert_eq!(
@@ -162,9 +162,9 @@ fn neighbor_iteration_reports_live_adjacent_atoms() {
         mol.neighbors(isolated)
             .expect("isolated atom exists")
             .collect::<Vec<_>>(),
-        Vec::<AtomId>::new()
+        Vec::<AtomIndex>::new()
     );
-    assert!(mol.neighbors(AtomId::new(99)).is_none());
+    assert!(mol.neighbors(AtomIndex::new(99)).is_none());
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn incident_bond_iteration_reports_live_bonds() {
             .collect::<Vec<_>>(),
         vec![right_bond]
     );
-    assert!(mol.incident_bonds(AtomId::new(99)).is_none());
+    assert!(mol.incident_bonds(AtomIndex::new(99)).is_none());
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn atom_deletion_removes_incident_bonds_and_preserves_remaining_ids() {
         mol.neighbors(a)
             .expect("first atom exists")
             .collect::<Vec<_>>(),
-        Vec::<AtomId>::new()
+        Vec::<AtomIndex>::new()
     );
 }
 

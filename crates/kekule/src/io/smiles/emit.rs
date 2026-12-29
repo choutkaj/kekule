@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::{AtomId, Molecule, StereoElementKind, StereoGroupKind};
+use crate::molecule::{AtomIndex, Molecule, StereoElementKind, StereoGroupKind};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Emission {
@@ -15,7 +15,7 @@ pub(super) struct Emission {
 }
 
 impl Emission {
-    pub(crate) fn new(mol: &Molecule, text: String, order: &[AtomId]) -> Self {
+    pub(crate) fn new(mol: &Molecule, text: String, order: &[AtomIndex]) -> Self {
         let indices: BTreeMap<_, _> = order.iter().enumerate().map(|(i, &a)| (a, i)).collect();
         let centers: BTreeMap<_, _> = mol
             .stereo_elements()

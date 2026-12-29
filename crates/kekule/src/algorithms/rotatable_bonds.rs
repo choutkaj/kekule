@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::molecule::PerceptionError;
-use crate::molecule::{AtomId, Bond, BondId, BondOrder, Element, ImplicitHydrogens, Molecule};
+use crate::molecule::{AtomIndex, Bond, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule};
 
 use super::rings::compute_ring_membership;
 
@@ -116,7 +116,7 @@ impl Default for RotatableBondOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RotatableBondSet {
     options: RotatableBondOptions,
-    bonds: Vec<BondId>,
+    bonds: Vec<BondIndex>,
 }
 
 impl RotatableBondSet {
@@ -126,12 +126,12 @@ impl RotatableBondSet {
     }
 
     /// Returns detected bonds in ascending stable-ID order.
-    pub fn bond_ids(&self) -> &[BondId] {
+    pub fn bond_ids(&self) -> &[BondIndex] {
         &self.bonds
     }
 
     /// Returns whether the snapshot contains a bond identifier.
-    pub fn contains(&self, bond: BondId) -> bool {
+    pub fn contains(&self, bond: BondIndex) -> bool {
         self.bonds.binary_search(&bond).is_ok()
     }
 
@@ -218,10 +218,10 @@ struct AtomProfile {
 }
 
 fn rotatable_bond(
-    bond_id: BondId,
+    bond_id: BondIndex,
     bond: &Bond,
     ring_membership: &crate::molecule::RingMembership,
-    profiles: &BTreeMap<AtomId, AtomProfile>,
+    profiles: &BTreeMap<AtomIndex, AtomProfile>,
     options: RotatableBondOptions,
 ) -> bool {
     if bond.order != BondOrder::Single
@@ -241,8 +241,8 @@ fn rotatable_bond(
 }
 
 fn endpoint_is_eligible(
-    atom: AtomId,
-    profiles: &BTreeMap<AtomId, AtomProfile>,
+    atom: AtomIndex,
+    profiles: &BTreeMap<AtomIndex, AtomProfile>,
     options: RotatableBondOptions,
 ) -> bool {
     profiles.get(&atom).is_some_and(|profile| {
@@ -255,8 +255,8 @@ fn endpoint_is_eligible(
 }
 
 fn endpoint_is_resonance_restricted(
-    atom: AtomId,
-    profiles: &BTreeMap<AtomId, AtomProfile>,
+    atom: AtomIndex,
+    profiles: &BTreeMap<AtomIndex, AtomProfile>,
 ) -> bool {
     profiles
         .get(&atom)
@@ -267,7 +267,7 @@ fn atom_profiles(
     molecule: &Molecule,
     ring_membership: &crate::molecule::RingMembership,
     options: RotatableBondOptions,
-) -> BTreeMap<AtomId, AtomProfile> {
+) -> BTreeMap<AtomIndex, AtomProfile> {
     let mut profiles = molecule
         .atom_ids()
         .map(|atom| {
@@ -334,7 +334,7 @@ fn atom_profiles(
     profiles
 }
 
-fn is_trihalomethyl_center(molecule: &Molecule, atom: AtomId) -> bool {
+fn is_trihalomethyl_center(molecule: &Molecule, atom: AtomIndex) -> bool {
     let mut fluorine = 0usize;
     let mut chlorine = 0usize;
     let mut bromine = 0usize;
@@ -360,8 +360,8 @@ fn is_trihalomethyl_center(molecule: &Molecule, atom: AtomId) -> bool {
 
 fn is_methyl_like(
     molecule: &Molecule,
-    atom_id: AtomId,
-    profiles: &BTreeMap<AtomId, AtomProfile>,
+    atom_id: AtomIndex,
+    profiles: &BTreeMap<AtomIndex, AtomProfile>,
 ) -> bool {
     let Some(atom) = molecule.atom(atom_id) else {
         return false;
@@ -412,9 +412,9 @@ fn is_methyl_like(
 fn resonance_restricted_atoms(
     molecule: &Molecule,
     ring_membership: &crate::molecule::RingMembership,
-    profiles: &BTreeMap<AtomId, AtomProfile>,
+    profiles: &BTreeMap<AtomIndex, AtomProfile>,
     include_ring_bonds: bool,
-) -> BTreeSet<AtomId> {
+) -> BTreeSet<AtomIndex> {
     let mut restricted = BTreeSet::new();
     for center in molecule.atom_ids() {
         let Some(center_atom) = molecule.atom(center) else {

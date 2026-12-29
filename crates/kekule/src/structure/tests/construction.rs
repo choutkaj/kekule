@@ -2,12 +2,12 @@
 
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::Point3;
-use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
+use crate::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule};
 use crate::structure::{Positions, StructureBuilder, StructureError};
 use crate::topology::AtomSiteMetadata;
-use crate::topology::{InstanceAtomId, TopologyBuildError};
+use crate::topology::{AtomIndex, TopologyBuildError};
 
-fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
+fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, BondIndex) {
     let mut graph = crate::molecule::MoleculeEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = graph
@@ -37,7 +37,7 @@ fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId
     )
 }
 
-fn one_atom_macro() -> (Molecule, Positions, AtomId) {
+fn one_atom_macro() -> (Molecule, Positions, AtomIndex) {
     let mut graph = crate::molecule::MoleculeEditor::new();
     let atom = graph
         .add_atom(Atom::new(Element::from_symbol("N").unwrap()))
@@ -52,8 +52,8 @@ fn structure_uses_compact_local_ids_and_dense_round_trips() {
     let mut builder = StructureBuilder::new();
     let instance = builder.add_molecule(small.clone(), &positions).unwrap();
     let structure = builder.build().unwrap();
-    let qa = InstanceAtomId::new(instance, a);
-    let qb = InstanceAtomId::new(instance, b);
+    let qa = AtomIndex::new(instance, a);
+    let qb = AtomIndex::new(instance, b);
     assert_eq!(structure.topology().atom_ids(), &[qa, qb]);
     assert_eq!(
         structure
@@ -62,10 +62,10 @@ fn structure_uses_compact_local_ids_and_dense_round_trips() {
         Some(qb)
     );
     assert_eq!(structure.position(qb).unwrap(), Point3::new(0.15, 0.0, 0.0));
-    assert_eq!((a, b), (AtomId::new(0), AtomId::new(1)));
+    assert_eq!((a, b), (AtomIndex::new(0), AtomIndex::new(1)));
     assert!(structure
         .topology()
-        .atom(InstanceAtomId::new(instance, AtomId::new(2)))
+        .atom(AtomIndex::new(instance, AtomIndex::new(2)))
         .is_none());
 }
 
@@ -95,7 +95,7 @@ fn mixed_instances_and_hierarchy_use_qualified_ids() {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(macro_id, atom),
+            AtomIndex::new(macro_id, atom),
             AtomSiteMetadata::default(),
         )
         .unwrap();
@@ -112,7 +112,7 @@ fn mixed_instances_and_hierarchy_use_qualified_ids() {
     ));
     assert_eq!(
         structure.topology().atom_site(site).unwrap().atom().id(),
-        InstanceAtomId::new(macro_id, atom)
+        AtomIndex::new(macro_id, atom)
     );
 }
 
@@ -125,8 +125,8 @@ fn repeated_molecules_get_distinct_instance_ids() {
     let structure = builder.build().unwrap();
     assert_ne!(first, second);
     assert_ne!(
-        InstanceAtomId::new(first, atom),
-        InstanceAtomId::new(second, atom)
+        AtomIndex::new(first, atom),
+        AtomIndex::new(second, atom)
     );
     assert_eq!(structure.topology().instance_count(), 2);
 }

@@ -1,10 +1,10 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, AtomId, BondOrder, Element};
+use kekule::molecule::{Atom, AtomIndex, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue};
 use kekule::structure::{Positions, Structure, StructureEditor, StructureError, StructureSet};
 use kekule::topology::{
-    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
-    MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
+    edit::TopologyEditor, AtomSiteMetadata, AtomIndex, BondIndex, MoleculeClass,
+    MoleculeInstanceId, ResidueClass, Topology, AtomIndex,
 };
 use kekule::units::{Area, Length};
 use std::collections::BTreeMap;
@@ -15,18 +15,18 @@ use crate::support::classed_instances;
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
-fn index(structure: &Structure, atom: InstanceAtomId) -> TopologyAtomIndex {
+fn index(structure: &Structure, atom: AtomIndex) -> AtomIndex {
     structure.topology().atom_index(atom).unwrap()
 }
-fn occupancy(structure: &Structure, atom: InstanceAtomId) -> Option<f64> {
+fn occupancy(structure: &Structure, atom: AtomIndex) -> Option<f64> {
     structure.occupancy(index(structure, atom))
 }
-fn b_factor(structure: &Structure, atom: InstanceAtomId) -> Option<Area> {
+fn b_factor(structure: &Structure, atom: AtomIndex) -> Option<Area> {
     structure.b_factor(index(structure, atom))
 }
 fn atom_value(
     structure: &Structure,
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     name: &PropertyKey,
 ) -> Option<PropertyValue> {
     structure
@@ -37,7 +37,7 @@ fn atom_value(
 }
 fn set_atom_value(
     structure: &mut Structure,
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     name: PropertyKey,
     value: PropertyValue,
 ) {
@@ -132,14 +132,14 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .atoms()
         .clone();
     editor
-        .set_molecule_class(third[&AtomId::new(0)], MoleculeClass::SmallMolecule)
+        .set_molecule_class(third[&AtomIndex::new(0)], MoleculeClass::SmallMolecule)
         .unwrap();
     let mut instances = [0, 1]
         .map(|instance| {
             molecule
                 .atom_ids()
                 .map(|atom| {
-                    let id = InstanceAtomId::new(MoleculeInstanceId::new(instance), atom);
+                    let id = AtomIndex::new(MoleculeInstanceId::new(instance), atom);
                     (atom, editor.atom_handle(id).unwrap())
                 })
                 .collect::<BTreeMap<_, _>>()
@@ -243,7 +243,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
         )
         .unwrap();
     for i in (0..atom_count).step_by(2) {
-        let row = TopologyAtomIndex::new(i as u32);
+        let row = AtomIndex::new(i as u32);
         structure
             .geometry_mut()
             .set_occupancy(row, Some(0.75))
@@ -298,7 +298,7 @@ fn assert_same_rows<R>(source: &PropertyTable<R>, target: &PropertyTable<R>) {
 fn assert_import(source: &Structure, target: &Structure, first_instance: usize) {
     let instance =
         |id: MoleculeInstanceId| MoleculeInstanceId::new((first_instance + id.index()) as u32);
-    let atom = |id: InstanceAtomId| InstanceAtomId::new(instance(id.instance()), id.atom());
+    let atom = |id: AtomIndex| AtomIndex::new(instance(id.instance()), id.atom());
     let atoms = source
         .topology()
         .atom_ids()
@@ -370,17 +370,17 @@ fn assert_import(source: &Structure, target: &Structure, first_instance: usize) 
         .bond_ids()
         .iter()
         .map(|&id| {
-            let other = InstanceBondId::new(instance(id.instance()), id.bond());
+            let other = BondIndex::new(instance(id.instance()), id.bond());
             let before = source.topology().bond(id).unwrap();
             let after = target.topology().bond(other).unwrap();
             assert_eq!(before.order(), after.order());
             assert_eq!(
-                atom(InstanceAtomId::new(id.instance(), before.a())),
-                InstanceAtomId::new(other.instance(), after.a())
+                atom(AtomIndex::new(id.instance(), before.a())),
+                AtomIndex::new(other.instance(), after.a())
             );
             assert_eq!(
-                atom(InstanceAtomId::new(id.instance(), before.b())),
-                InstanceAtomId::new(other.instance(), after.b())
+                atom(AtomIndex::new(id.instance(), before.b())),
+                AtomIndex::new(other.instance(), after.b())
             );
             (
                 source.topology().bond_index(id).unwrap().index(),
@@ -623,7 +623,7 @@ fn import_handles_reject_foreign_drafts_and_remain_invalid_after_clear_and_recov
     let imported_atom = imported.atom(source.topology().atom_ids()[0]).unwrap();
     assert!(foreign.position(imported_atom).is_none());
     assert!(foreign.delete_atom(imported_atom).is_err());
-    let invalid = InstanceAtomId::new(MoleculeInstanceId::new(999), AtomId::new(0));
+    let invalid = AtomIndex::new(MoleculeInstanceId::new(999), AtomIndex::new(0));
     assert!(imported.atom(invalid).is_none());
     editor.clear();
     let failure = editor.try_finish().unwrap_err();
@@ -925,12 +925,12 @@ fn editing_one_imported_occurrence_preserves_others_and_their_instance_annotatio
 fn edited_source_ids_and_reordered_definition_occurrences_keep_dense_state_associated() {
     let molecule = kekule::smiles::to_molecules("CCO").unwrap().pop().unwrap();
     let mut edit = molecule.to_editor();
-    edit.delete_atom(AtomId::new(0)).unwrap();
+    edit.delete_atom(AtomIndex::new(0)).unwrap();
     let sparse = edit.finish().unwrap();
     // Publication renumbers the surviving atoms densely.
     assert_eq!(
         sparse.atom_ids().collect::<Vec<_>>(),
-        [AtomId::new(0), AtomId::new(1)]
+        [AtomIndex::new(0), AtomIndex::new(1)]
     );
     let sodium = kekule::smiles::to_molecules("[Na+]")
         .unwrap()
@@ -1029,7 +1029,7 @@ fn appended_copies_share_identical_definitions() {
     let charged = gdp_atom.atom().clone().with_formal_charge(1);
     let target = editor
         .topology()
-        .atom_handle(InstanceAtomId::new(
+        .atom_handle(AtomIndex::new(
             MoleculeInstanceId::new((2 * instances + gdp_atom.id().instance().index()) as u32),
             gdp_atom.id().atom(),
         ))
@@ -1059,7 +1059,7 @@ fn appended_copies_share_identical_definitions() {
 fn a_class_edit_stays_with_its_occurrence_around_appends() {
     let water = kekule::smiles::to_molecules("O").unwrap().pop().unwrap();
     let mut editor = TopologyEditor::new();
-    let atom = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let atom = editor.add_molecule(water).unwrap().atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
     editor

@@ -20,13 +20,13 @@ use crate::io::{
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
+    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
     MoleculeEditor, SlotLiveness, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::molecule::{PerceptionError, PerceptionErrorKind};
 use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
-use crate::topology::{Topology, TopologyAtomIndex};
+use crate::topology::{Topology, AtomIndex};
 use crate::units::LengthUnit;
 
 use super::document::{
@@ -139,10 +139,10 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
 
 fn apply_molfile_declared_valence(
     molecule: &mut MoleculeEditor,
-    atom: AtomId,
+    atom: AtomIndex,
     declaration: &MolfileAtom,
     declared_valence: u8,
-    source_aromatic_bonds: &BTreeSet<BondId>,
+    source_aromatic_bonds: &BTreeSet<BondIndex>,
     version: MolfileVersion,
 ) -> Result<(), FormatError> {
     let version_name = version.name();
@@ -212,7 +212,7 @@ struct StagedMolfile {
     geometry: StagedCoordinates,
     source_stereo: Vec<SourceStereoBondMark>,
     /// Staged atoms whose drawing leaves their charge implicit.
-    implicit_charges: BTreeMap<AtomId, Vec<ImplicitCharge>>,
+    implicit_charges: BTreeMap<AtomIndex, Vec<ImplicitCharge>>,
 }
 
 /// A staged atom whose drawing leaves its charge or hydrogens implicit, with
@@ -223,7 +223,7 @@ enum ImplicitCharge {
     Charged(i8, SourceLocation),
     /// An atom charged +1 here, whose staged neighbor takes -1, with the
     /// neighbor's source line.
-    Separated(AtomId, SourceLocation, SourceLocation),
+    Separated(AtomIndex, SourceLocation, SourceLocation),
     /// A metal donor ([`is_metal_donor`]), given no hydrogens here.
     MetalDonor(SourceLocation),
     /// A main-group metal at a valence its element does not allow.
@@ -233,7 +233,7 @@ enum ImplicitCharge {
 impl ImplicitCharge {
     /// The issue reporting it on the published `atom`, with `published`
     /// mapping staged atoms of the same component.
-    fn issue(self, atom: AtomId, published: &BTreeMap<AtomId, AtomId>) -> MolfileFinding {
+    fn issue(self, atom: AtomIndex, published: &BTreeMap<AtomIndex, AtomIndex>) -> MolfileFinding {
         match self {
             Self::Charged(charge, location) => MolfileFinding::ChargeFromBonds {
                 atom,
@@ -264,14 +264,14 @@ impl ImplicitCharge {
 fn assign_implicit_charges(
     editor: &mut MoleculeEditor,
     document: &MolfileDocument,
-) -> BTreeMap<AtomId, Vec<ImplicitCharge>> {
+) -> BTreeMap<AtomIndex, Vec<ImplicitCharge>> {
     let atoms = editor
         .graph()
         .atoms()
         .map(|(id, _)| id)
         .zip(document.atoms().iter().map(MolfileAtom::location))
         .collect::<Vec<_>>();
-    let mut found = BTreeMap::<AtomId, Vec<ImplicitCharge>>::new();
+    let mut found = BTreeMap::<AtomIndex, Vec<ImplicitCharge>>::new();
     for &(id, location) in &atoms {
         let graph = editor.graph();
         let atom = graph.atom(id).expect("staged atoms are live");
@@ -322,7 +322,7 @@ fn assign_implicit_charges(
     found
 }
 
-fn set_charge(editor: &mut MoleculeEditor, atom: AtomId, charge: i8) {
+fn set_charge(editor: &mut MoleculeEditor, atom: AtomIndex, charge: i8) {
     editor
         .atom_mut(atom)
         .expect("staged atoms are live")
@@ -426,13 +426,13 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
 /// The source atom line of one interpreted atom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MolfileAtomMapping {
-    atom: AtomId,
+    atom: AtomIndex,
     location: SourceLocation,
 }
 
 impl MolfileAtomMapping {
     /// The interpreted atom, local to its molecule.
-    pub const fn atom(&self) -> AtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -445,13 +445,13 @@ impl MolfileAtomMapping {
 /// The source bond line of one interpreted bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MolfileBondMapping {
-    bond: BondId,
+    bond: BondIndex,
     location: SourceLocation,
 }
 
 impl MolfileBondMapping {
     /// The interpreted bond, local to its molecule.
-    pub const fn bond(&self) -> BondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
 
@@ -503,7 +503,7 @@ pub(crate) enum MolfileFinding {
     /// assertion and preserves its connectivity and unrelated stereo.
     ConflictingAtropisomericWedgeMarks {
         /// The axis bond.
-        axis: BondId,
+        axis: BondIndex,
         /// The source line of the axis bond.
         location: SourceLocation,
         /// The number of wedge marks on the axis.
@@ -514,7 +514,7 @@ pub(crate) enum MolfileFinding {
     /// exhaustion and structural failures remain interpretation errors.
     CoordinateStereoValenceUnsupported {
         /// The first atom whose valence is outside the model.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Its source line.
         location: SourceLocation,
         /// Why the valence is outside the model, with one violation per
@@ -525,7 +525,7 @@ pub(crate) enum MolfileFinding {
     /// be ambiguous; no represented stereo is created from an invalid drawing.
     AmbiguousTetrahedralWedgeMarks {
         /// The stereocenter.
-        center: AtomId,
+        center: AtomIndex,
         /// The source line of the stereocenter.
         location: SourceLocation,
         /// The number of wedge marks at the center.
@@ -536,7 +536,7 @@ pub(crate) enum MolfileFinding {
     /// allene's configuration is not read.
     AmbiguousAlleneWedgeMarks {
         /// The middle atom of the allene.
-        center: AtomId,
+        center: AtomIndex,
         /// The source line of the middle atom.
         location: SourceLocation,
         /// The number of wedge marks at the allene's ends.
@@ -548,7 +548,7 @@ pub(crate) enum MolfileFinding {
     /// asserted.
     AtomParityContradictsCoordinates {
         /// The stereocenter.
-        center: AtomId,
+        center: AtomIndex,
         /// The source line of the stereocenter.
         location: SourceLocation,
     },
@@ -561,7 +561,7 @@ pub(crate) enum MolfileFinding {
     /// atom's valence.
     ChargeFromBonds {
         /// The charged atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Its source line.
         location: SourceLocation,
         /// The formal charge it takes, in e.
@@ -575,9 +575,9 @@ pub(crate) enum MolfileFinding {
     /// pair keeps its formula and net charge.
     ChargesSeparated {
         /// The centre, charged +1.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The neighbor, charged -1.
-        acceptor: AtomId,
+        acceptor: AtomIndex,
         /// The centre's source line.
         location: SourceLocation,
         /// The neighbor's source line.
@@ -592,7 +592,7 @@ pub(crate) enum MolfileFinding {
     /// count of zero.
     MetalDonor {
         /// The donor atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Its source line.
         location: SourceLocation,
     },
@@ -602,7 +602,7 @@ pub(crate) enum MolfileFinding {
     /// hydrides; the source likely omits a charge, a bond, or a hydrogen.
     MetalValenceIncomplete {
         /// The metal atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Its source line.
         location: SourceLocation,
         /// Its valence: bond orders and radical electrons.
@@ -614,9 +614,9 @@ pub(crate) enum MolfileFinding {
     /// stereo is lost; the source document keeps it.
     UnrepresentableStereo {
         /// The marked atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The marked bond.
-        bond: BondId,
+        bond: BondIndex,
         /// Why the stereo cannot be represented.
         reason: crate::io::UnrepresentableStereoReason,
         /// The source line of the bond.
@@ -639,7 +639,7 @@ pub(crate) enum MolfileFinding {
 impl MolfileFinding {
     /// The issue of the finding in `molecule`, whose atoms `source` maps to
     /// their source index.
-    fn to_issue(&self, molecule: &Molecule, source: &BTreeMap<AtomId, usize>) -> Issue {
+    fn to_issue(&self, molecule: &Molecule, source: &BTreeMap<AtomIndex, usize>) -> Issue {
         let severity = match self {
             Self::ChargeFromBonds { .. }
             | Self::ChargesSeparated { .. }
@@ -648,14 +648,14 @@ impl MolfileFinding {
             | Self::AbsoluteStereoWithoutChiralFlag { .. } => Severity::Note,
             _ => Severity::Warning,
         };
-        let bond_atoms = |bond: BondId| {
+        let bond_atoms = |bond: BondIndex| {
             molecule
                 .bond(bond)
                 .map(|bond| [bond.a(), bond.b()])
                 .into_iter()
                 .flatten()
         };
-        let (location, atoms): (_, Vec<AtomId>) = match self {
+        let (location, atoms): (_, Vec<AtomIndex>) = match self {
             Self::ConflictingAtropisomericWedgeMarks { axis, location, .. } => {
                 (Some(*location), bond_atoms(*axis).collect())
             }
@@ -703,7 +703,7 @@ impl MolfileFinding {
             .at(location)
             .with_atoms(atoms.iter().filter_map(|atom| {
                 let index = u32::try_from(*source.get(atom)?).ok()?;
-                Some(TopologyAtomIndex::new(index))
+                Some(AtomIndex::new(index))
             }))
     }
 }
@@ -925,14 +925,14 @@ fn publish_molfile_components(
         for atom in atom_ids {
             hierarchy.add_atom_site(
                 residue,
-                crate::topology::InstanceAtomId::new(instance, atom),
+                crate::topology::AtomIndex::new(instance, atom),
                 crate::topology::AtomSiteMetadata::default(),
             )?;
         }
         lines.extend(report.atom_mappings.iter().map(|mapping| {
             (
                 mapping.location,
-                crate::topology::InstanceAtomId::new(instance, mapping.atom),
+                crate::topology::AtomIndex::new(instance, mapping.atom),
             )
         }));
         reports.push(report);
@@ -1294,10 +1294,10 @@ pub(crate) fn interpret_molfile_document(
 /// is skipped.
 fn install_v3000_atom_cfg(
     molecule: &mut MoleculeEditor,
-    atom_map: &BTreeMap<AtomId, AtomId>,
-    declarations: &[(AtomId, MolfileAtomParity, SourceLocation)],
+    atom_map: &BTreeMap<AtomIndex, AtomIndex>,
+    declarations: &[(AtomIndex, MolfileAtomParity, SourceLocation)],
     geometry: &dyn crate::algorithms::AtomPositionSource,
-    contradicted: &mut Vec<(AtomId, SourceLocation)>,
+    contradicted: &mut Vec<(AtomIndex, SourceLocation)>,
 ) -> Result<Vec<StereoElementId>, FormatError> {
     let mut created = Vec::new();
     for (source, parity, location) in declarations {
@@ -1408,7 +1408,7 @@ fn install_v3000_atom_cfg(
 
 fn install_molfile_stereo_groups(
     molecule: &mut MoleculeEditor,
-    atom_map: &BTreeMap<AtomId, AtomId>,
+    atom_map: &BTreeMap<AtomIndex, AtomIndex>,
     groups: &[MolfileStereoGroup],
 ) -> Result<(), FormatError> {
     for group in groups {
@@ -1473,7 +1473,7 @@ fn install_molfile_stereo_groups(
 
 pub(super) fn molfile_stereo_group_members_at_atom<L: SlotLiveness>(
     molecule: &Graph<L>,
-    atom: AtomId,
+    atom: AtomIndex,
 ) -> Vec<StereoElementId> {
     molecule
         .stereo_elements()
@@ -1493,7 +1493,7 @@ pub(super) fn molfile_stereo_group_members_at_atom<L: SlotLiveness>(
 
 pub(super) fn materialize_molfile_stereo_hydrogens(
     molecule: &mut MoleculeEditor,
-    centers: impl IntoIterator<Item = AtomId>,
+    centers: impl IntoIterator<Item = AtomIndex>,
 ) {
     for center in centers {
         let Some(atom) = molecule.atom(center) else {
@@ -1560,7 +1560,7 @@ fn molfile_points<L: SlotLiveness>(
 pub(super) fn molfile_coordinate_double_bonds(
     molecule: &Molecule,
     geometry: &dyn crate::algorithms::AtomPositionSource,
-) -> Result<Option<BTreeSet<BondId>>, FormatError> {
+) -> Result<Option<BTreeSet<BondIndex>>, FormatError> {
     let flat = molfile_coordinates_are_flat(&molfile_points(molecule.graph(), geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
@@ -1629,9 +1629,9 @@ struct RawMolfileComponent {
     editor: MoleculeEditor,
     geometry: StagedCoordinates,
     source_stereo: Vec<SourceStereoBondMark>,
-    old_atoms: Vec<AtomId>,
-    atom_map: BTreeMap<AtomId, AtomId>,
-    bond_map: BTreeMap<BondId, BondId>,
+    old_atoms: Vec<AtomIndex>,
+    atom_map: BTreeMap<AtomIndex, AtomIndex>,
+    bond_map: BTreeMap<BondIndex, BondIndex>,
 }
 
 fn partition_molfile_staging(

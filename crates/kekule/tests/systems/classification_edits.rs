@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use crate::support::classed_instances;
-use kekule::molecule::{Atom, AtomId, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::{
-    edit::{EditAtomId, TopologyEditor},
+    edit::{AtomIndex, TopologyEditor},
     AtomSelection, AtomSiteMetadata, ClassAssignment, MoleculeClass, MoleculeInstanceId,
     ResidueClass, Topology,
 };
@@ -45,7 +45,7 @@ fn classes(topology: &Topology) -> Vec<MoleculeClass> {
     topology.instances().map(|m| m.class()).collect()
 }
 
-fn split_editor() -> (TopologyEditor, Vec<EditAtomId>) {
+fn split_editor() -> (TopologyEditor, Vec<AtomIndex>) {
     let mut editor = Topology::from_molecule((molecule("CCCC")).clone())
         .unwrap()
         .into_editor();
@@ -167,7 +167,7 @@ fn failed_and_noop_edits_retain_component_override_assignments() {
 fn published_hierarchy_removal_discards_orphaned_explicit_residue_assignments() {
     let mut editor = TopologyEditor::new();
     let carbon = editor.add_molecule(single_atom("C")).unwrap();
-    let atom = carbon.atoms()[&AtomId::new(0)];
+    let atom = carbon.atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("OLD", None).unwrap();
     let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
     editor
@@ -212,7 +212,7 @@ fn published_hierarchy_removal_discards_orphaned_explicit_residue_assignments() 
 fn cleared_class_assignments_are_inferred_again_on_rebuild() {
     let mut editor = TopologyEditor::new();
     let oxygen = editor.add_molecule(single_atom("O")).unwrap();
-    let atom = oxygen.atoms()[&AtomId::new(0)];
+    let atom = oxygen.atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("W", None).unwrap();
     let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
     editor
@@ -258,7 +258,7 @@ fn instance_filters_reclassify_partial_residues_and_preserve_complete_assignment
         let mut handles = Vec::new();
         for symbol in ["O", "H", "H"] {
             let added = editor.add_molecule(single_atom(symbol)).unwrap();
-            let atom = added.atoms()[&AtomId::new(0)];
+            let atom = added.atoms()[&AtomIndex::new(0)];
             editor
                 .add_atom_site(residue, atom, AtomSiteMetadata::default())
                 .unwrap();
@@ -271,7 +271,7 @@ fn instance_filters_reclassify_partial_residues_and_preserve_complete_assignment
         }
         let whole = editor.add_residue(chain, "UNL", None, None, None).unwrap();
         let nitrogen = editor.add_molecule(single_atom("N")).unwrap();
-        let nitrogen_handle = nitrogen.atoms()[&AtomId::new(0)];
+        let nitrogen_handle = nitrogen.atoms()[&AtomIndex::new(0)];
         editor
             .add_atom_site(whole, nitrogen_handle, AtomSiteMetadata::default())
             .unwrap();
@@ -324,8 +324,8 @@ fn add_instance(
     oxygen: &Arc<Molecule>,
     component: Option<&str>,
     residue_class: Option<ResidueClass>,
-) -> EditAtomId {
-    let atom = editor.add_molecule(Arc::clone(oxygen)).unwrap().atoms()[&AtomId::new(0)];
+) -> AtomIndex {
+    let atom = editor.add_molecule(Arc::clone(oxygen)).unwrap().atoms()[&AtomIndex::new(0)];
     place(editor, atom, component, residue_class);
     atom
 }
@@ -333,7 +333,7 @@ fn add_instance(
 /// Puts `atom` in a residue of its own named `component`, when one is given.
 fn place(
     editor: &mut TopologyEditor,
-    atom: EditAtomId,
+    atom: AtomIndex,
     component: Option<&str>,
     residue_class: Option<ResidueClass>,
 ) {
@@ -414,7 +414,7 @@ fn uninformative_and_unrelated_appends_preserve_complete_entity_cached_classes()
             MoleculeClass::Other
         );
         let mut editor = Arc::unwrap_or_clone(retained).into_editor();
-        let added = editor.add_instance(definition).unwrap().atoms()[&AtomId::new(0)];
+        let added = editor.add_instance(definition).unwrap().atoms()[&AtomIndex::new(0)];
         place(&mut editor, added, component, None);
         editor.add_molecule(molecule("CC")).unwrap();
         let result = editor.finish().unwrap();
@@ -443,7 +443,7 @@ fn oxygen() -> Molecule {
 /// One oxygen in a residue named `HOH`, whose label component is `label`.
 fn water_editor(label: &str) -> TopologyEditor {
     let mut editor = TopologyEditor::new();
-    let atom = editor.add_molecule(oxygen()).unwrap().atoms()[&AtomId::new(0)];
+    let atom = editor.add_molecule(oxygen()).unwrap().atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
     editor

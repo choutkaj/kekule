@@ -1,7 +1,7 @@
 //! Reconstructible conjugation flags and resonance delocalization.
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AtomId, BondId};
+use super::{AtomIndex, BondIndex};
 
 /// Rules used to assign conjugation, independently of aromaticity's model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,8 +26,8 @@ impl ConjugationModel {
 pub struct ConjugationPerception {
     pub(crate) model: ConjugationModel,
     pub(crate) revision: u16,
-    pub(crate) atoms: BTreeSet<AtomId>,
-    pub(crate) bonds: BTreeSet<BondId>,
+    pub(crate) atoms: BTreeSet<AtomIndex>,
+    pub(crate) bonds: BTreeSet<BondIndex>,
 }
 
 impl ConjugationPerception {
@@ -42,19 +42,19 @@ impl ConjugationPerception {
         self.revision
     }
     /// Whether one atom is an endpoint of a conjugated bond.
-    pub fn atom_is_conjugated(&self, atom: AtomId) -> bool {
+    pub fn atom_is_conjugated(&self, atom: AtomIndex) -> bool {
         self.atoms.contains(&atom)
     }
     /// Whether one bond is conjugated; aromatic bonds are.
-    pub fn bond_is_conjugated(&self, bond: BondId) -> bool {
+    pub fn bond_is_conjugated(&self, bond: BondIndex) -> bool {
         self.bonds.contains(&bond)
     }
     /// Iterates the endpoints of conjugated bonds in stable ID order.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomId> + DoubleEndedIterator + '_ {
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         self.atoms.iter().copied()
     }
     /// Iterates conjugated bonds in stable ID order.
-    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
+    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds.iter().copied()
     }
 }
@@ -84,24 +84,24 @@ impl ResonanceModel {
 /// contributor enumeration varies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceGroup {
-    pub(crate) atoms: Vec<AtomId>,
-    pub(crate) bonds: Vec<BondId>,
+    pub(crate) atoms: Vec<AtomIndex>,
+    pub(crate) bonds: Vec<BondIndex>,
 }
 
 impl ResonanceGroup {
     /// A group of `bonds` and their endpoints `atoms`, both in ascending ID
     /// order, checked when its perception is installed on a molecule.
-    pub const fn new(atoms: Vec<AtomId>, bonds: Vec<BondId>) -> Self {
+    pub const fn new(atoms: Vec<AtomIndex>, bonds: Vec<BondIndex>) -> Self {
         Self { atoms, bonds }
     }
 
     /// The endpoints of the group's bonds, in ascending ID order.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
     /// The group's bonds, in ascending ID order.
-    pub fn bonds(&self) -> &[BondId] {
+    pub fn bonds(&self) -> &[BondIndex] {
         &self.bonds
     }
 }
@@ -116,8 +116,8 @@ pub struct ResonancePerception {
     pub(crate) model: ResonanceModel,
     pub(crate) revision: u16,
     pub(crate) groups: Vec<ResonanceGroup>,
-    pub(crate) atom_groups: BTreeMap<AtomId, usize>,
-    pub(crate) bond_groups: BTreeMap<BondId, usize>,
+    pub(crate) atom_groups: BTreeMap<AtomIndex, usize>,
+    pub(crate) bond_groups: BTreeMap<BondIndex, usize>,
 }
 
 impl ResonancePerception {
@@ -153,21 +153,21 @@ impl ResonancePerception {
         &self.groups
     }
     /// Whether resonance delocalizes one bond.
-    pub fn bond_is_delocalized(&self, bond: BondId) -> bool {
+    pub fn bond_is_delocalized(&self, bond: BondIndex) -> bool {
         self.bond_groups.contains_key(&bond)
     }
     /// Iterates the delocalized bonds in ascending ID order.
-    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
+    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bond_groups.keys().copied()
     }
     /// Returns the index of the group containing an atom, or `None` when no
     /// delocalized bond ends at it.
-    pub fn atom_group(&self, atom: AtomId) -> Option<usize> {
+    pub fn atom_group(&self, atom: AtomIndex) -> Option<usize> {
         self.atom_groups.get(&atom).copied()
     }
     /// Returns the index of the group containing a bond, or `None` when the
     /// bond is not delocalized.
-    pub fn bond_group(&self, bond: BondId) -> Option<usize> {
+    pub fn bond_group(&self, bond: BondIndex) -> Option<usize> {
         self.bond_groups.get(&bond).copied()
     }
 }

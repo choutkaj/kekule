@@ -10,7 +10,7 @@ use crate::structure::{DenseArrayError, Structure, StructureError};
 use crate::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
-    topology::{HierarchyError, InstanceAtomId, Topology},
+    topology::{HierarchyError, AtomIndex, Topology},
     units::Length,
 };
 use std::{fmt, sync::Arc};
@@ -382,7 +382,7 @@ pub enum SystemBuildError {
     /// A radius is negative or not finite.
     InvalidRadius,
     /// No reference van der Waals radius is known for this atom's element.
-    MissingElementRadius(InstanceAtomId),
+    MissingElementRadius(AtomIndex),
     /// The ionic strength is negative or not finite.
     InvalidIonicStrength,
     /// The ion separation is not finite and positive.

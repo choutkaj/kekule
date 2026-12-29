@@ -3,8 +3,8 @@ use crate::fixed_u32_id::FixedId;
 use std::sync::Arc;
 
 use crate::topology::{
-    BondView, InstanceAtomId, InstanceBondId, MoleculeDefinitionId, MoleculeInstanceId, Topology,
-    TopologyBondIndex,
+    BondView, AtomIndex, BondIndex, MoleculeDefinitionId, MoleculeInstanceId, Topology,
+    BondIndex,
 };
 
 use super::{
@@ -62,7 +62,7 @@ pub enum BondSelectionMode {
 #[derive(Debug, Clone)]
 pub struct BondSelection {
     topology: Arc<Topology>,
-    indices: Vec<TopologyBondIndex>,
+    indices: Vec<BondIndex>,
 }
 
 impl PartialEq for BondSelection {
@@ -90,7 +90,7 @@ impl BondSelection {
         Self {
             topology: Arc::clone(topology),
             indices: (0..topology.bond_count())
-                .map(TopologyBondIndex::from_index)
+                .map(BondIndex::from_index)
                 .collect(),
         }
     }
@@ -98,7 +98,7 @@ impl BondSelection {
     /// Validates IDs, removes duplicates, and orders bonds by dense index.
     pub fn from_bonds(
         topology: impl Into<Arc<Topology>>,
-        bonds: impl IntoIterator<Item = InstanceBondId>,
+        bonds: impl IntoIterator<Item = BondIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = &topology.into();
         let indices = bonds
@@ -115,7 +115,7 @@ impl BondSelection {
     /// Validates indices, removes duplicates, and orders bonds by dense index.
     pub fn from_indices(
         topology: impl Into<Arc<Topology>>,
-        indices: impl IntoIterator<Item = TopologyBondIndex>,
+        indices: impl IntoIterator<Item = BondIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = &topology.into();
         let mut indices = indices
@@ -201,20 +201,20 @@ impl BondSelection {
     }
 
     /// Tests membership in this snapshot. Invalid IDs return false.
-    pub fn contains(&self, bond: InstanceBondId) -> bool {
+    pub fn contains(&self, bond: BondIndex) -> bool {
         self.topology
             .bond_index(bond)
             .is_some_and(|index| self.contains_at(index))
     }
 
     /// Tests dense-index membership. Out-of-range indices return false.
-    pub fn contains_at(&self, index: TopologyBondIndex) -> bool {
+    pub fn contains_at(&self, index: BondIndex) -> bool {
         self.indices.binary_search(&index).is_ok()
     }
 
     /// Selects a bond; returns whether membership changed. Invalid IDs leave
     /// the selection unchanged.
-    pub fn insert(&mut self, bond: InstanceBondId) -> Result<bool, SelectionError> {
+    pub fn insert(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
         let index = self
             .topology
             .bond_index(bond)
@@ -224,7 +224,7 @@ impl BondSelection {
 
     /// Deselects a bond; returns whether membership changed. Invalid IDs leave
     /// the selection unchanged.
-    pub fn remove(&mut self, bond: InstanceBondId) -> Result<bool, SelectionError> {
+    pub fn remove(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
         let index = self
             .topology
             .bond_index(bond)
@@ -234,7 +234,7 @@ impl BondSelection {
 
     /// Toggles a bond and returns its new selected state. Invalid IDs leave
     /// the selection unchanged.
-    pub fn toggle(&mut self, bond: InstanceBondId) -> Result<bool, SelectionError> {
+    pub fn toggle(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
         let index = self
             .topology
             .bond_index(bond)
@@ -310,8 +310,8 @@ impl BondSelection {
             self.bond_ids().flat_map(|id| {
                 let bond = self.topology.bond(id).expect("validated bond");
                 [
-                    InstanceAtomId::new(id.instance(), bond.a()),
-                    InstanceAtomId::new(id.instance(), bond.b()),
+                    AtomIndex::new(id.instance(), bond.a()),
+                    AtomIndex::new(id.instance(), bond.b()),
                 ]
             }),
         )
@@ -319,7 +319,7 @@ impl BondSelection {
     }
 
     /// Iterates semantic bond IDs in topology order without allocating.
-    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = InstanceBondId> + '_ {
+    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = BondIndex> + '_ {
         self.indices.iter().map(|index| {
             self.topology
                 .bond_id(*index)
@@ -328,7 +328,7 @@ impl BondSelection {
     }
 
     /// The selected dense bond indices, sorted and unique.
-    pub fn indices(&self) -> &[TopologyBondIndex] {
+    pub fn indices(&self) -> &[BondIndex] {
         &self.indices
     }
 

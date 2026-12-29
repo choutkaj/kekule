@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::{ChargeError, ChargeModel, ChargeOrigin, ChargeSystem};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::structure::StructureView;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology, AtomIndex};
 use crate::units::Charge;
 
 /// How far a molecule instance's charges may sum from its formal charge:
@@ -145,12 +145,12 @@ impl PartialCharges {
     }
 
     /// The charge of one atom, or `None` when the topology has no such atom.
-    pub fn atom(&self, atom: InstanceAtomId) -> Option<Charge> {
+    pub fn atom(&self, atom: AtomIndex) -> Option<Charge> {
         self.atom_at(self.topology.atom_index(atom)?)
     }
 
     /// The charge of the atom at a dense index, or `None` past the last atom.
-    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<Charge> {
+    pub fn atom_at(&self, index: AtomIndex) -> Option<Charge> {
         self.charges.get(index.index()).copied().map(Charge::from_e)
     }
 
@@ -197,6 +197,6 @@ pub fn assign_for_structure(
     PartialCharges::from_instances(Arc::clone(topology), computed.charges, computed.origins)
 }
 
-fn dense(index: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(index).expect("topology atom indices fit in u32"))
+fn dense(index: usize) -> AtomIndex {
+    AtomIndex::new(u32::try_from(index).expect("topology atom indices fit in u32"))
 }

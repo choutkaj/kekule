@@ -5,7 +5,7 @@ use std::fmt;
 use crate::failure::{Cancelled, Capitalized, IndexOutOfRange, LimitExceeded};
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::{
-    AtomId, BondId, MoleculeError, MoleculePublicationError, StereoDescriptor, StereoElementId,
+    AtomIndex, BondIndex, MoleculeError, MoleculePublicationError, StereoDescriptor, StereoElementId,
     UnknownHydrogenCount,
 };
 
@@ -118,12 +118,12 @@ pub enum PerceptionErrorKind {
     /// separated, as `[NH3+][BH3-]`.
     UndirectedDativeBond {
         /// The dative bond.
-        bond: BondId,
+        bond: BondIndex,
         /// Its endpoints, in the bond's order.
-        atoms: [AtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// A resonance group contains a bond that enumeration does not support.
-    UnsupportedBond(BondId),
+    UnsupportedBond(BondIndex),
     /// Enumeration reached an impossible electron count, or a contributor's
     /// implicit hydrogen count does not fit a fixed count.
     InvalidElectronCount,
@@ -144,22 +144,22 @@ pub enum PerceptionErrorKind {
     /// address.
     ComponentCapacityExceeded(PerceptionComponent),
     /// One atom has more than one inferred-hydrogen assignment.
-    DuplicateInferredHydrogen(AtomId),
+    DuplicateInferredHydrogen(AtomIndex),
     /// One aromatic atom is listed more than once.
-    DuplicateAromaticAtom(AtomId),
+    DuplicateAromaticAtom(AtomIndex),
     /// One aromatic bond is listed more than once.
-    DuplicateAromaticBond(BondId),
+    DuplicateAromaticBond(BondIndex),
     /// One stereo element has more than one CIP descriptor assignment.
     DuplicateCipDescriptor(StereoElementId),
     /// Conjugation or its group partition is structurally inconsistent.
     InvalidDelocalization(DelocalizationViolation),
     /// An atom reference is not live.
-    InvalidAtomId(AtomId),
+    InvalidAtomId(AtomIndex),
     /// Valence assigns inferred hydrogens to an atom whose implicit count is
     /// fixed.
-    InferredHydrogensOnFixedAtom(AtomId),
+    InferredHydrogensOnFixedAtom(AtomIndex),
     /// A bond reference is not live.
-    InvalidBondId(BondId),
+    InvalidBondId(BondIndex),
     /// A stereo-element reference is not live.
     InvalidStereoElementId(StereoElementId),
     /// A descriptor uses a different stereo geometry than its represented
@@ -192,13 +192,13 @@ pub enum PerceptionErrorKind {
         reason: MalformedRingReason,
     },
     /// A ring atom is absent from installed membership.
-    InconsistentRingAtomMembership(AtomId),
+    InconsistentRingAtomMembership(AtomIndex),
     /// A ring bond is absent from installed membership.
-    InconsistentRingBondMembership(BondId),
+    InconsistentRingBondMembership(BondIndex),
     /// Membership marks an atom not covered by the installed basis.
-    RingAtomMissingFromBasis(AtomId),
+    RingAtomMissingFromBasis(AtomIndex),
     /// Membership marks a bond not covered by the installed basis.
-    RingBondMissingFromBasis(BondId),
+    RingBondMissingFromBasis(BondIndex),
 }
 
 /// A perception step failed: valence, rings, aromaticity, conjugation,
@@ -225,7 +225,7 @@ pub struct PerceptionError {
 enum Detail {
     None,
     Violations(Box<[ValenceViolation]>),
-    Bonds(Box<[BondId]>),
+    Bonds(Box<[BondIndex]>),
     Edit(Box<MoleculeError>),
     Publication(Box<MoleculePublicationError>),
 }
@@ -246,7 +246,7 @@ impl PerceptionError {
     }
 
     /// `step` read the unknown implicit hydrogen count of `atom`.
-    pub(crate) const fn unknown_hydrogens(step: PerceptionStep, atom: AtomId) -> Self {
+    pub(crate) const fn unknown_hydrogens(step: PerceptionStep, atom: AtomIndex) -> Self {
         Self::new(
             step,
             PerceptionErrorKind::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)),
@@ -277,7 +277,7 @@ impl PerceptionError {
     }
 
     /// The candidate ring basis missed the cyclic `bonds`.
-    pub(crate) fn incomplete_ring_coverage(bonds: Vec<BondId>) -> Self {
+    pub(crate) fn incomplete_ring_coverage(bonds: Vec<BondIndex>) -> Self {
         Self {
             detail: Detail::Bonds(bonds.into_boxed_slice()),
             ..Self::new(
@@ -346,7 +346,7 @@ impl PerceptionError {
     /// The cyclic bonds that no perceived ring covers, for
     /// [`PerceptionErrorKind::IncompleteRingCoverage`]; empty for any other
     /// kind.
-    pub fn uncovered_bonds(&self) -> &[BondId] {
+    pub fn uncovered_bonds(&self) -> &[BondIndex] {
         match &self.detail {
             Detail::Bonds(bonds) => bonds,
             _ => &[],

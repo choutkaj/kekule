@@ -9,7 +9,7 @@ use kekule::mmcif::{self, MmcifWriteErrorKind};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbWriteErrorKind};
 use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::EditAtomId;
+use kekule::topology::edit::AtomIndex;
 use kekule::units::Length;
 
 use super::protonation::{
@@ -65,7 +65,7 @@ fn unread_charge(structure: &Structure) -> [(i8, i8); 2] {
 }
 
 /// The atom named `name` of the only residue of chain `asym`.
-fn atom(editor: &StructureEditor, asym: &str, name: &str) -> EditAtomId {
+fn atom(editor: &StructureEditor, asym: &str, name: &str) -> AtomIndex {
     let topology = editor.topology();
     topology
         .atom_ids()
@@ -79,7 +79,7 @@ fn atom(editor: &StructureEditor, asym: &str, name: &str) -> EditAtomId {
         .unwrap()
 }
 
-fn position(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
+fn position(editor: &StructureEditor, atom: AtomIndex) -> Point3 {
     editor
         .position(atom)
         .unwrap()

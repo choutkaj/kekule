@@ -12,7 +12,7 @@ use crate::structure::{
     AsStructureView, Forces, GeometryMut, Structure, StructureError, StructureKind, StructureView,
     Velocities,
 };
-use crate::topology::{Topology, TopologyAtomIndex, TopologyBondIndex};
+use crate::topology::{Topology, AtomIndex, BondIndex};
 use crate::units::Area;
 
 use super::{
@@ -241,7 +241,7 @@ impl SetGeometryMut<'_> {
     /// Sets one position; see [`Geometry::set_position_at`].
     pub fn set_position_at(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         position: Point3,
     ) -> Result<(), StructureError> {
         self.geometry.set_position_at(atom, position)
@@ -254,20 +254,20 @@ impl SetGeometryMut<'_> {
 
     /// Mutable topology-atom columns of the geometry's properties. A shared
     /// geometry is copied when the guard is taken.
-    pub fn atom_properties_mut(&mut self) -> PropertyTableMut<'_, TopologyAtomIndex> {
+    pub fn atom_properties_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         self.geometry.atom_properties_mut()
     }
 
     /// Mutable topology-bond columns of the geometry's properties. A shared
     /// geometry is copied when the guard is taken.
-    pub fn bond_properties_mut(&mut self) -> PropertyTableMut<'_, TopologyBondIndex> {
+    pub fn bond_properties_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         self.geometry.bond_properties_mut()
     }
 
     /// Sets or clears one occupancy; see [`Geometry::set_occupancy`].
     pub fn set_occupancy(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         value: Option<f64>,
     ) -> Result<(), StructureError> {
         self.geometry.set_occupancy(atom, value)
@@ -284,7 +284,7 @@ impl SetGeometryMut<'_> {
     /// Sets or clears one B-factor; see [`Geometry::set_b_factor`].
     pub fn set_b_factor(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         value: Option<Area>,
     ) -> Result<(), StructureError> {
         self.geometry.set_b_factor(atom, value)

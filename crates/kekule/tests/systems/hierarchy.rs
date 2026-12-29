@@ -1,7 +1,7 @@
 use kekule::molecule::{Atom, Element, MoleculeEditor};
 use kekule::topology::{
-    edit::TopologyEditor, AtomSiteId, AtomSiteMetadata, AtomSiteView, ChainId, ChainView,
-    HierarchyIdKind, InstanceAtomId, MoleculeClass, ResidueId, ResidueView, TopologyAtomIndex,
+    edit::TopologyEditor, AtomSiteId, AtomSiteMetadata, AtomSiteView, ChainIndex, ChainView,
+    HierarchyIdKind, AtomIndex, MoleculeClass, ResidueIndex, ResidueView, AtomIndex,
 };
 
 fn atom(symbol: &str) -> Atom {
@@ -35,8 +35,8 @@ fn hierarchy_views_read_what_the_editor_staged() {
     );
     let (topology, ids) = editor.finish_with_correspondence().unwrap();
     let instance = ids.atom(added.atoms()[&atom]).unwrap().0.instance();
-    let chain: ChainId = topology.chains().next().unwrap().id();
-    let residue: ResidueId = topology.residues().next().unwrap().id();
+    let chain: ChainIndex = topology.chains().next().unwrap().id();
+    let residue: ResidueIndex = topology.residues().next().unwrap().id();
     let site: AtomSiteId = topology.atom_sites().next().unwrap().id();
 
     let chain_view: ChainView<'_> = topology.chain(chain).unwrap();
@@ -53,7 +53,7 @@ fn hierarchy_views_read_what_the_editor_staged() {
             .collect::<Vec<_>>(),
         [site]
     );
-    assert_eq!(site_view.atom().id(), InstanceAtomId::new(instance, atom));
+    assert_eq!(site_view.atom().id(), AtomIndex::new(instance, atom));
     assert_eq!(site_view.residue().chain().id(), chain);
     // Every hierarchy iterator knows its length.
     assert_eq!(topology.chains().len(), 1);
@@ -69,7 +69,7 @@ fn hierarchy_views_read_what_the_editor_staged() {
         (1, 1, 1)
     );
 
-    assert!(topology.chain(ChainId::new(99)).is_none());
+    assert!(topology.chain(ChainIndex::new(99)).is_none());
     assert_eq!(HierarchyIdKind::AtomSite.to_string(), "atom site");
 }
 
@@ -187,7 +187,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         }),
         ("residue of every dense index", &|| {
             (0..topology.atom_count())
-                .filter_map(|index| topology.atom_site_at(TopologyAtomIndex::new(index as u32)))
+                .filter_map(|index| topology.atom_site_at(AtomIndex::new(index as u32)))
                 .map(|site| site.residue().id().index())
                 .sum()
         }),

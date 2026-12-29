@@ -2,7 +2,7 @@
 //! with its enhanced stereo groups kept.
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, Molecule, MoleculeEditor};
+use kekule::molecule::{AtomIndex, Molecule, MoleculeEditor};
 use kekule::stereo::cleanup::detect_stereo_candidates;
 use kekule::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
@@ -378,8 +378,8 @@ fn coordinate_stereo_infers_fully_substituted_alkene_at_any_coordinate_scale() {
         let StereoElementKind::DoubleBond(stereo) = &result.elements()[0].kind else {
             unreachable!()
         };
-        assert_eq!(stereo.left_carrier, StereoCarrier::Atom(AtomId::new(0)));
-        assert_eq!(stereo.right_carrier, StereoCarrier::Atom(AtomId::new(4)));
+        assert_eq!(stereo.left_carrier, StereoCarrier::Atom(AtomIndex::new(0)));
+        assert_eq!(stereo.right_carrier, StereoCarrier::Atom(AtomIndex::new(4)));
         assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Opposite));
     }
 }
@@ -403,7 +403,7 @@ fn coordinate_stereo_infers_a_tetrahedral_sulfoxide_lone_pair() {
             .elements()
             .iter()
             .find_map(|element| match &element.kind {
-                StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomId::new(0) => {
+                StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomIndex::new(0) => {
                     Some(stereo)
                 }
                 _ => None,
@@ -433,7 +433,7 @@ fn coordinate_axis_inference_respects_pyramidal_lone_pair_endpoints() {
         .unwrap();
         assert!(result.elements().iter().any(|element| matches!(
             &element.kind,
-            StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomId::new(0)
+            StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomIndex::new(0)
         )));
         assert!(
             result

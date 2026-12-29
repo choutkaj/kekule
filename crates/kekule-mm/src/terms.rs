@@ -1,6 +1,6 @@
 //! Bonded terms and constraints of a molecular-mechanics system.
 
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::units::{Angle, Length, MolarEnergy};
 
 use crate::error::{finite, positive, MmParameter, MmSystemError};
@@ -8,7 +8,7 @@ use crate::error::{finite, positive, MmParameter, MmSystemError};
 /// A harmonic bond stretch, `k / 2 * (r - length)^2`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HarmonicBond {
-    atoms: [TopologyAtomIndex; 2],
+    atoms: [AtomIndex; 2],
     k: f64,
     length: f64,
 }
@@ -21,7 +21,7 @@ impl HarmonicBond {
     ///
     /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
     pub fn new(
-        atoms: [TopologyAtomIndex; 2],
+        atoms: [AtomIndex; 2],
         k: f64,
         length: Length,
     ) -> Result<Self, MmSystemError> {
@@ -33,7 +33,7 @@ impl HarmonicBond {
     }
 
     /// The two bonded atoms.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 
@@ -55,7 +55,7 @@ impl HarmonicBond {
 /// A harmonic angle bend, `k / 2 * (theta - angle)^2`, about the second atom.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HarmonicAngle {
-    atoms: [TopologyAtomIndex; 3],
+    atoms: [AtomIndex; 3],
     k: f64,
     angle: f64,
 }
@@ -67,7 +67,7 @@ impl HarmonicAngle {
     /// # Errors
     ///
     /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
-    pub fn new(atoms: [TopologyAtomIndex; 3], k: f64, angle: Angle) -> Result<Self, MmSystemError> {
+    pub fn new(atoms: [AtomIndex; 3], k: f64, angle: Angle) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
             k: finite(MmParameter::AngleK, k)?,
@@ -76,7 +76,7 @@ impl HarmonicAngle {
     }
 
     /// The three atoms, the central atom second.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 3] {
+    pub const fn atoms(&self) -> [AtomIndex; 3] {
         self.atoms
     }
 
@@ -125,7 +125,7 @@ pub enum CosineAngleForm {
 /// An angle bend `k` times a [`CosineAngleForm`], about the second atom.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CosineAngle {
-    atoms: [TopologyAtomIndex; 3],
+    atoms: [AtomIndex; 3],
     k: f64,
     form: CosineAngleForm,
 }
@@ -140,7 +140,7 @@ impl CosineAngle {
     /// - [`MmSystemError::InvalidAnglePeriodicity`] unless a periodic form's
     ///   `n` is 1, 2, 3 or 4.
     pub fn new(
-        atoms: [TopologyAtomIndex; 3],
+        atoms: [AtomIndex; 3],
         k: MolarEnergy,
         form: CosineAngleForm,
     ) -> Result<Self, MmSystemError> {
@@ -164,7 +164,7 @@ impl CosineAngle {
     }
 
     /// The three atoms, the central atom second.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 3] {
+    pub const fn atoms(&self) -> [AtomIndex; 3] {
         self.atoms
     }
 
@@ -236,13 +236,13 @@ impl FourierTerm {
 /// its atoms in the order its force field defines the dihedral.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PeriodicTorsion {
-    atoms: [TopologyAtomIndex; 4],
+    atoms: [AtomIndex; 4],
     terms: Box<[FourierTerm]>,
 }
 
 impl PeriodicTorsion {
     /// A torsion over `atoms` with the Fourier `terms`.
-    pub fn new(atoms: [TopologyAtomIndex; 4], terms: Vec<FourierTerm>) -> Self {
+    pub fn new(atoms: [AtomIndex; 4], terms: Vec<FourierTerm>) -> Self {
         Self {
             atoms,
             terms: terms.into_boxed_slice(),
@@ -250,7 +250,7 @@ impl PeriodicTorsion {
     }
 
     /// The four atoms.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 4] {
+    pub const fn atoms(&self) -> [AtomIndex; 4] {
         self.atoms
     }
 
@@ -265,7 +265,7 @@ impl PeriodicTorsion {
 /// fourth and the plane of the first three atoms.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inversion {
-    atoms: [TopologyAtomIndex; 4],
+    atoms: [AtomIndex; 4],
     k: f64,
     coefficients: [f64; 3],
 }
@@ -279,7 +279,7 @@ impl Inversion {
     ///
     /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
     pub fn new(
-        atoms: [TopologyAtomIndex; 4],
+        atoms: [AtomIndex; 4],
         k: MolarEnergy,
         coefficients: [f64; 3],
     ) -> Result<Self, MmSystemError> {
@@ -295,7 +295,7 @@ impl Inversion {
     }
 
     /// The four atoms: the central atom second, the out-of-plane atom fourth.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 4] {
+    pub const fn atoms(&self) -> [AtomIndex; 4] {
         self.atoms
     }
 
@@ -318,7 +318,7 @@ impl Inversion {
 /// constraints. [`MmPotential`](crate::MmPotential) does not apply it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DistanceConstraint {
-    atoms: [TopologyAtomIndex; 2],
+    atoms: [AtomIndex; 2],
     distance: f64,
 }
 
@@ -329,7 +329,7 @@ impl DistanceConstraint {
     ///
     /// [`MmSystemError::InvalidParameter`] unless `distance` is finite and
     /// positive.
-    pub fn new(atoms: [TopologyAtomIndex; 2], distance: Length) -> Result<Self, MmSystemError> {
+    pub fn new(atoms: [AtomIndex; 2], distance: Length) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
             distance: positive(MmParameter::ConstraintDistance, distance.as_nm())?,
@@ -337,7 +337,7 @@ impl DistanceConstraint {
     }
 
     /// The two constrained atoms.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 

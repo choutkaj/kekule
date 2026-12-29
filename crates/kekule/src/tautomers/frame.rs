@@ -26,7 +26,7 @@ use crate::molecule::valence_model::{
     rdkit_valence_violation,
 };
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
+    AromaticityModel, Atom, AtomIndex, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
     ValenceModel, ValenceValidation,
 };
 
@@ -166,7 +166,7 @@ impl Frame {
             .collect::<Vec<_>>();
         let element = |atom: usize| {
             molecule
-                .atom(AtomId::new(atom as u32))
+                .atom(AtomIndex::new(atom as u32))
                 .expect("live atom")
                 .element()
         };
@@ -263,7 +263,7 @@ impl Frame {
     pub(super) fn ends(&self, bond: usize) -> (usize, usize) {
         let bond = self
             .molecule
-            .bond(BondId::new(bond as u32))
+            .bond(BondIndex::new(bond as u32))
             .expect("live bond");
         (bond.a().index(), bond.b().index())
     }
@@ -281,7 +281,7 @@ impl Frame {
     fn has_invalid_valence(&self, state: &State, atoms: &[usize]) -> bool {
         let projected = self.project_atoms(state, atoms.iter().copied());
         atoms.iter().any(|&atom| {
-            let id = AtomId::new(atom as u32);
+            let id = AtomIndex::new(atom as u32);
             let site = projected.atom(id).expect("live atom");
             rdkit_valence_violation(projected.graph(), id, site).is_some()
         })
@@ -305,7 +305,7 @@ impl Frame {
         for atom in atoms {
             let site: &mut Atom = projected
                 .graph
-                .projected_atom_mut(AtomId::new(atom as u32))
+                .projected_atom_mut(AtomIndex::new(atom as u32))
                 .expect("live atom");
             site.formal_charge = state.charges[atom];
             site.hydrogens = ImplicitHydrogens::Fixed(state.hydrogens[atom]);
@@ -313,7 +313,7 @@ impl Frame {
         for (bond, order) in state.orders.iter().enumerate() {
             projected
                 .graph
-                .projected_bond_mut(BondId::new(bond as u32))
+                .projected_bond_mut(BondIndex::new(bond as u32))
                 .expect("live bond")
                 .order = *order;
         }
@@ -578,12 +578,12 @@ fn install_aromaticity(state: &State, projected: &mut Molecule) {
     projected.begin_aromaticity(AromaticityModel::RdkitLike);
     for (atom, aromatic) in state.aromatic_atoms.iter().enumerate() {
         if *aromatic {
-            projected.set_atom_aromatic(AtomId::new(atom as u32), true);
+            projected.set_atom_aromatic(AtomIndex::new(atom as u32), true);
         }
     }
     for (bond, aromatic) in state.aromatic_bonds.iter().enumerate() {
         if *aromatic {
-            projected.set_bond_aromatic(BondId::new(bond as u32), true);
+            projected.set_bond_aromatic(BondIndex::new(bond as u32), true);
         }
     }
 }

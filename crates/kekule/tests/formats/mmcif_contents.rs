@@ -16,7 +16,7 @@ use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::provenance::EntityKind;
 use kekule::structure::Structure;
 
-use kekule::topology::{MoleculeInstanceId, TopologyAtomIndex};
+use kekule::topology::{MoleculeInstanceId, AtomIndex};
 use kekule::units::Area;
 
 const MIXED: &str = r#"
@@ -337,7 +337,7 @@ fn connection_atom(
     atom_name: &str,
     label_sequence_id: Option<i32>,
     insertion_code: Option<&str>,
-) -> kekule::topology::InstanceAtomId {
+) -> kekule::topology::AtomIndex {
     interpretation
         .provenance()
         .instances()
@@ -358,8 +358,8 @@ fn connection_atom(
 
 fn assert_declared_bond(
     interpretation: &formats::StructureInterpretation,
-    left: kekule::topology::InstanceAtomId,
-    right: kekule::topology::InstanceAtomId,
+    left: kekule::topology::AtomIndex,
+    right: kekule::topology::AtomIndex,
     order: BondOrder,
 ) {
     assert_eq!(left.instance(), right.instance());
@@ -1221,7 +1221,7 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
         (member_properties[1], [0.8, 0.9], [0.2, 0.21]),
     ] {
         for index in 0..2 {
-            let atom = TopologyAtomIndex::new(index as u32);
+            let atom = AtomIndex::new(index as u32);
             assert_eq!(member.occupancy(atom), Some(expected_occupancies[index]));
             let b_factor = member.b_factor(atom).expect("B-factor");
             assert!((b_factor.as_nm2() - expected_b_factors[index]).abs() < 1.0e-15);
@@ -1492,11 +1492,11 @@ ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
         interpreted.provenance()[1].instances()[0].atoms()[0].atom()
     );
     assert_eq!(
-        set.get(0).unwrap().occupancy(TopologyAtomIndex::new(0)),
+        set.get(0).unwrap().occupancy(AtomIndex::new(0)),
         Some(0.8)
     );
     assert_eq!(
-        set.get(1).unwrap().occupancy(TopologyAtomIndex::new(0)),
+        set.get(1).unwrap().occupancy(AtomIndex::new(0)),
         Some(0.9)
     );
     let selected_altlocs = interpreted
@@ -2008,7 +2008,7 @@ covale A N 1 A CA 1 doub
         .interpret(Default::default())
         .unwrap()
         .into_parts();
-    let first_atom = TopologyAtomIndex::new(0);
+    let first_atom = AtomIndex::new(0);
     original
         .geometry_mut()
         .set_occupancy(first_atom, Some(0.625))

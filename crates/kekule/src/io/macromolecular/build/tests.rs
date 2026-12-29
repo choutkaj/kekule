@@ -18,7 +18,7 @@ fn bond_candidates_match_every_pair() {
         .map(|symbol| Element::from_symbol(symbol).expect("element symbol"));
     for spread in [5u64, 9, 30] {
         let mut editor = MoleculeEditor::new();
-        let mut sites = Vec::<(AtomId, Element, Point3, usize)>::new();
+        let mut sites = Vec::<(AtomIndex, Element, Point3, usize)>::new();
         for line in 0..400 {
             let element = palette[below(palette.len() as u64) as usize];
             let atom = editor.add_atom(Atom::new(element)).unwrap();

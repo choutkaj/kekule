@@ -2006,7 +2006,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::structure::{StructureSet, StructureSetError};
-    use kekule::topology::{TopologyAtomIndex, TopologyBondIndex};
+    use kekule::topology::{AtomIndex, BondIndex};
 
     // Two readings of one file: equal topologies, each published on its own.
     let first = read_structure(CRAMBIN);
@@ -2016,8 +2016,8 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     let topology = first.shared_topology();
 
     // Give the second reading state of its own.
-    let atom = TopologyAtomIndex::new(5);
-    let bond = TopologyBondIndex::new(7);
+    let atom = AtomIndex::new(5);
+    let bond = BondIndex::new(7);
     let note = PropertyKey::new("note").unwrap();
     second
         .geometry_mut()

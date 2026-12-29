@@ -21,7 +21,7 @@ impl EditChain {
 /// Residue metadata whose chain and atom-site identities are editing handles.
 #[derive(Debug, Clone)]
 pub struct EditResidue {
-    pub(super) chain: EditChainId,
+    pub(super) chain: ChainIndex,
     // Shared with the source and published snapshots that keep them.
     pub(super) labels: SharedRow<ResidueLabels>,
     pub(super) class: Option<ResidueClass>,
@@ -30,7 +30,7 @@ pub struct EditResidue {
 }
 impl EditResidue {
     /// The handle of the chain containing this residue.
-    pub fn chain(&self) -> EditChainId {
+    pub fn chain(&self) -> ChainIndex {
         self.chain
     }
     /// The residue (component) name.
@@ -66,19 +66,19 @@ impl EditResidue {
 /// Atom-site organization referring to a stable editing atom handle.
 #[derive(Debug, Clone)]
 pub struct EditAtomSite {
-    pub(super) residue: EditResidueId,
-    pub(super) atom: EditAtomId,
+    pub(super) residue: ResidueIndex,
+    pub(super) atom: AtomIndex,
     // Shared with the source and published snapshots that keep it.
     pub(super) metadata: SharedRow<AtomSiteMetadata>,
     pub(super) slot: usize,
 }
 impl EditAtomSite {
     /// The handle of the residue containing this site.
-    pub fn residue(&self) -> EditResidueId {
+    pub fn residue(&self) -> ResidueIndex {
         self.residue
     }
     /// The handle of the atom placed by this site.
-    pub fn atom(&self) -> EditAtomId {
+    pub fn atom(&self) -> AtomIndex {
         self.atom
     }
     /// Source atom-site labels.
@@ -102,23 +102,23 @@ slotted!(EditChain, EditResidue, EditAtomSite);
 /// the source until an edit changes them.
 #[derive(Debug, Clone, Default)]
 pub(super) struct EditHierarchy {
-    pub(super) chains: Overlay<EditChainId, EditChain>,
-    pub(super) residues: Overlay<EditResidueId, EditResidue>,
+    pub(super) chains: Overlay<ChainIndex, EditChain>,
+    pub(super) residues: Overlay<ResidueIndex, EditResidue>,
     pub(super) sites: Overlay<EditAtomSiteId, EditAtomSite>,
     // The site of each atom whose site changed, `None` for a removed one;
     // other source atoms keep their source site.
-    changed_atom_sites: BTreeMap<EditAtomId, Option<EditAtomSiteId>>,
-    added_atom_sites: DenseMap<EditAtomId, EditAtomSiteId>,
+    changed_atom_sites: BTreeMap<AtomIndex, Option<EditAtomSiteId>>,
+    added_atom_sites: DenseMap<AtomIndex, EditAtomSiteId>,
     // Whether the draft was cleared, so no source atom keeps a source site.
     cleared: bool,
     // The atoms of residues whose membership changed; other source residues
     // keep their source atoms, read through `residue_atom_list`.
-    pub(super) residue_atoms: DenseMap<EditResidueId, BTreeSet<EditAtomId>>,
+    pub(super) residue_atoms: DenseMap<ResidueIndex, BTreeSet<AtomIndex>>,
     // The residues of each chain that holds one added before or after another,
     // in chain order; other chains keep handle order.
-    chain_orders: BTreeMap<EditChainId, Vec<EditResidueId>>,
+    chain_orders: BTreeMap<ChainIndex, Vec<ResidueIndex>>,
     // The residues added before or after another.
-    placed_residues: BTreeSet<EditResidueId>,
+    placed_residues: BTreeSet<ResidueIndex>,
 }
 
 impl EditHierarchy {
@@ -150,7 +150,7 @@ impl<'a> SourceHierarchy<'a> {
     }
 
     pub(super) fn chain(self, index: usize) -> EditChain {
-        let (hierarchy, chain) = (self.source().hierarchy(), ChainId::from_index(index));
+        let (hierarchy, chain) = (self.source().hierarchy(), ChainIndex::from_index(index));
         EditChain {
             label: hierarchy.chain_label_id(chain).to_owned(),
             author: hierarchy.chain_author_id(chain).map(str::to_owned),
@@ -159,7 +159,7 @@ impl<'a> SourceHierarchy<'a> {
     }
 
     pub(super) fn residue(self, index: usize) -> EditResidue {
-        let (hierarchy, residue) = (self.source().hierarchy(), ResidueId::from_index(index));
+        let (hierarchy, residue) = (self.source().hierarchy(), ResidueIndex::from_index(index));
         EditResidue {
             chain: self.chains.handle(hierarchy.residue_chain(residue).index()),
             labels: hierarchy.shared_residue_labels(residue),
@@ -188,9 +188,9 @@ impl<'a> SourceHierarchy<'a> {
 /// each list in chain order.
 #[derive(Debug, Default)]
 pub(super) struct ResiduePlaces {
-    pub(super) before: BTreeMap<EditResidueId, Vec<EditResidueId>>,
-    pub(super) after: BTreeMap<EditResidueId, Vec<EditResidueId>>,
-    pub(super) moved: BTreeSet<EditResidueId>,
+    pub(super) before: BTreeMap<ResidueIndex, Vec<ResidueIndex>>,
+    pub(super) after: BTreeMap<ResidueIndex, Vec<ResidueIndex>>,
+    pub(super) moved: BTreeSet<ResidueIndex>,
 }
 
 /// The added atoms publication moves, as `(anchor, moved)` slot pairs, each
@@ -214,12 +214,12 @@ impl TopologyEditor {
         }
     }
     /// Live draft chains in handle order.
-    pub fn chains(&self) -> impl ExactSizeIterator<Item = (EditChainId, EditChain)> + '_ {
+    pub fn chains(&self) -> impl ExactSizeIterator<Item = (ChainIndex, EditChain)> + '_ {
         let source = self.source_hierarchy();
         self.hierarchy.chains.iter(move |index| source.chain(index))
     }
     /// Live draft residues in handle order.
-    pub fn residues(&self) -> impl ExactSizeIterator<Item = (EditResidueId, EditResidue)> + '_ {
+    pub fn residues(&self) -> impl ExactSizeIterator<Item = (ResidueIndex, EditResidue)> + '_ {
         let source = self.source_hierarchy();
         self.hierarchy
             .residues
@@ -231,12 +231,12 @@ impl TopologyEditor {
         self.hierarchy.sites.iter(move |index| source.site(index))
     }
     /// One draft chain, or `None` when `id` names no live chain of this draft.
-    pub fn chain(&self, id: EditChainId) -> Option<EditChain> {
+    pub fn chain(&self, id: ChainIndex) -> Option<EditChain> {
         let source = self.source_hierarchy();
         self.hierarchy.chains.get(&id, |index| source.chain(index))
     }
     /// One draft residue, or `None` when `id` names no live residue of this draft.
-    pub fn residue(&self, id: EditResidueId) -> Option<EditResidue> {
+    pub fn residue(&self, id: ResidueIndex) -> Option<EditResidue> {
         let source = self.source_hierarchy();
         self.hierarchy
             .residues
@@ -249,7 +249,7 @@ impl TopologyEditor {
     }
     /// The draft handle of a source chain, or `None` when the chain is not in
     /// the source or was deleted.
-    pub fn chain_handle(&self, source: ChainId) -> Option<EditChainId> {
+    pub fn chain_handle(&self, source: ChainIndex) -> Option<ChainIndex> {
         let block = self.hierarchy.chains.block();
         (source.index() < block.len)
             .then(|| block.handle(source.index()))
@@ -257,18 +257,18 @@ impl TopologyEditor {
     }
     /// The draft handle of a source residue, or `None` when the residue is not
     /// in the source or was deleted.
-    pub fn residue_handle(&self, source: ResidueId) -> Option<EditResidueId> {
+    pub fn residue_handle(&self, source: ResidueIndex) -> Option<ResidueIndex> {
         let block = self.hierarchy.residues.block();
         (source.index() < block.len)
             .then(|| block.handle(source.index()))
             .filter(|id| self.hierarchy.residues.contains_key(id))
     }
-    pub(crate) fn require_chain(&self, id: EditChainId) -> Result<EditChain, TopologyEditError> {
+    pub(crate) fn require_chain(&self, id: ChainIndex) -> Result<EditChain, TopologyEditError> {
         self.chain(id).ok_or(TopologyEditError::InvalidChain(id))
     }
     pub(crate) fn require_residue(
         &self,
-        id: EditResidueId,
+        id: ResidueIndex,
     ) -> Result<EditResidue, TopologyEditError> {
         self.residue(id)
             .ok_or(TopologyEditError::InvalidResidue(id))
@@ -304,13 +304,13 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or foreign.
     pub fn atom_site_for_atom(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
     ) -> Result<Option<EditAtomSiteId>, TopologyEditError> {
         self.atom_location(atom)?;
         Ok(self.site_of_atom(atom))
     }
     /// The site placing a live atom, or `None`.
-    pub(super) fn site_of_atom(&self, atom: EditAtomId) -> Option<EditAtomSiteId> {
+    pub(super) fn site_of_atom(&self, atom: AtomIndex) -> Option<EditAtomSiteId> {
         let hierarchy = &self.hierarchy;
         let Some(index) = self.atoms.block().source(atom) else {
             return hierarchy.added_atom_sites.get(&atom).copied();
@@ -323,11 +323,11 @@ impl TopologyEditor {
         }
         self.source_ref()
             .hierarchy_index
-            .atom_site(crate::topology::TopologyAtomIndex::new(index))
+            .atom_site(crate::topology::AtomIndex::new(index))
             .map(|site| hierarchy.sites.block().handle(site.index()))
     }
     /// Records the site placing a live atom.
-    fn set_site_of_atom(&mut self, atom: EditAtomId, site: Option<EditAtomSiteId>) {
+    fn set_site_of_atom(&mut self, atom: AtomIndex, site: Option<EditAtomSiteId>) {
         let hierarchy = &mut self.hierarchy;
         if self.atoms.block().source(atom).is_some() {
             hierarchy.changed_atom_sites.insert(atom, site);
@@ -346,8 +346,8 @@ impl TopologyEditor {
         &mut self,
         label: impl Into<String>,
         author: Option<String>,
-    ) -> Result<EditChainId, TopologyEditError> {
-        let id = EditChainId::new();
+    ) -> Result<ChainIndex, TopologyEditError> {
+        let id = ChainIndex::new();
         let slot = self.properties.chains().len();
         self.hierarchy.chains.insert(
             id,
@@ -371,12 +371,12 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidChain`] when `chain` is deleted or foreign.
     pub fn add_residue(
         &mut self,
-        chain: EditChainId,
+        chain: ChainIndex,
         name: impl Into<String>,
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<EditResidueId, TopologyEditError> {
+    ) -> Result<ResidueIndex, TopologyEditError> {
         self.insert_residue(
             chain,
             SharedRow::new(ResidueLabels::new(
@@ -395,12 +395,12 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidResidue`] when `next` is deleted or foreign.
     pub fn add_residue_before(
         &mut self,
-        next: EditResidueId,
+        next: ResidueIndex,
         name: impl Into<String>,
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<EditResidueId, TopologyEditError> {
+    ) -> Result<ResidueIndex, TopologyEditError> {
         let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
         self.insert_residue_beside(next, 0, labels)
     }
@@ -447,22 +447,22 @@ impl TopologyEditor {
     /// foreign.
     pub fn add_residue_after(
         &mut self,
-        previous: EditResidueId,
+        previous: ResidueIndex,
         name: impl Into<String>,
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<EditResidueId, TopologyEditError> {
+    ) -> Result<ResidueIndex, TopologyEditError> {
         let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
         self.insert_residue_beside(previous, 1, labels)
     }
     /// Adds a residue `offset` places after `anchor` in its chain.
     fn insert_residue_beside(
         &mut self,
-        anchor: EditResidueId,
+        anchor: ResidueIndex,
         offset: usize,
         labels: ResidueLabels,
-    ) -> Result<EditResidueId, TopologyEditError> {
+    ) -> Result<ResidueIndex, TopologyEditError> {
         let chain = self.require_residue(anchor)?.chain;
         let mut order = self.chain_residues(chain);
         let position = order
@@ -478,11 +478,11 @@ impl TopologyEditor {
     /// [`Self::add_residue`] with its labels as a shared row.
     pub(super) fn insert_residue(
         &mut self,
-        chain: EditChainId,
+        chain: ChainIndex,
         labels: SharedRow<ResidueLabels>,
-    ) -> Result<EditResidueId, TopologyEditError> {
+    ) -> Result<ResidueIndex, TopologyEditError> {
         self.require_chain(chain)?;
-        let id = EditResidueId::new();
+        let id = ResidueIndex::new();
         let slot = self.properties.residues().len();
         self.hierarchy.residues.insert(
             id,
@@ -512,8 +512,8 @@ impl TopologyEditor {
     /// [`TopologyEditError::DuplicateAtomPlacement`] when `atom` already has a site.
     pub fn add_atom_site(
         &mut self,
-        residue: EditResidueId,
-        atom: EditAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         metadata: AtomSiteMetadata,
     ) -> Result<EditAtomSiteId, TopologyEditError> {
         self.insert_atom_site(residue, atom, SharedRow::new(metadata))
@@ -521,8 +521,8 @@ impl TopologyEditor {
     /// [`Self::add_atom_site`] with its metadata as a shared row.
     pub(super) fn insert_atom_site(
         &mut self,
-        residue: EditResidueId,
-        atom: EditAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         metadata: SharedRow<AtomSiteMetadata>,
     ) -> Result<EditAtomSiteId, TopologyEditError> {
         self.require_residue(residue)?;
@@ -550,7 +550,7 @@ impl TopologyEditor {
         Ok(id)
     }
     /// The stored chain `id`, which the caller checked is live.
-    fn chain_mut(&mut self, id: EditChainId) -> &mut EditChain {
+    fn chain_mut(&mut self, id: ChainIndex) -> &mut EditChain {
         let source = SourceHierarchy {
             source: self.source.as_deref(),
             ..self.source_hierarchy_blocks()
@@ -561,7 +561,7 @@ impl TopologyEditor {
             .expect("live chain")
     }
     /// The stored residue `id`, which the caller checked is live.
-    pub(super) fn residue_mut(&mut self, id: EditResidueId) -> &mut EditResidue {
+    pub(super) fn residue_mut(&mut self, id: ResidueIndex) -> &mut EditResidue {
         let source = SourceHierarchy {
             source: self.source.as_deref(),
             ..self.source_hierarchy_blocks()
@@ -596,11 +596,11 @@ impl TopologyEditor {
     pub(super) fn residue_places(&self) -> ResiduePlaces {
         let mut places = ResiduePlaces::default();
         for order in self.hierarchy.chain_orders.values() {
-            let placed = |residue: &EditResidueId| self.hierarchy.placed_residues.contains(residue);
+            let placed = |residue: &ResidueIndex| self.hierarchy.placed_residues.contains(residue);
             // With no other residue left in the chain, the first added one
             // keeps its place in handle order.
             let first = order.iter().copied().min();
-            let kept = |residue: &EditResidueId| {
+            let kept = |residue: &ResidueIndex| {
                 !placed(residue) || (order.iter().all(placed) && Some(*residue) == first)
             };
             let mut host = None;
@@ -682,7 +682,7 @@ impl TopologyEditor {
                 after.extend(rest.iter().map(|&atom| (first, 0, atom)));
             }
         }
-        let mut anchors = BTreeMap::<EditResidueId, usize>::new();
+        let mut anchors = BTreeMap::<ResidueIndex, usize>::new();
         for (&atom, &site) in self.hierarchy.added_atom_sites.iter() {
             let residue = self.require_atom_site(site).expect("live site").residue;
             if placed.contains(&residue) {
@@ -725,7 +725,7 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidChain`] when `id` is deleted or foreign.
     pub fn set_chain_identifiers(
         &mut self,
-        id: EditChainId,
+        id: ChainIndex,
         label: impl Into<String>,
         author: Option<String>,
     ) -> Result<(), TopologyEditError> {
@@ -772,7 +772,7 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidResidue`] when `id` is deleted or foreign.
     pub fn set_residue_component_ids(
         &mut self,
-        id: EditResidueId,
+        id: ResidueIndex,
         label: Option<String>,
         author: Option<String>,
     ) -> Result<(), TopologyEditError> {
@@ -827,7 +827,7 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidResidue`] when `id` is deleted or foreign.
     pub fn set_residue_name(
         &mut self,
-        id: EditResidueId,
+        id: ResidueIndex,
         name: impl Into<String>,
     ) -> Result<(), TopologyEditError> {
         let residue = self.require_residue(id)?;
@@ -847,7 +847,7 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidResidue`] when `id` is deleted or foreign.
     pub fn set_residue_class(
         &mut self,
-        id: EditResidueId,
+        id: ResidueIndex,
         class: ResidueClass,
     ) -> Result<(), TopologyEditError> {
         let residue = self.require_residue(id)?;
@@ -866,7 +866,7 @@ impl TopologyEditor {
     }
     /// Clears one residue's class, explicit or retained, so publication
     /// infers it afresh.
-    pub fn clear_residue_class(&mut self, id: EditResidueId) -> Result<(), TopologyEditError> {
+    pub fn clear_residue_class(&mut self, id: ResidueIndex) -> Result<(), TopologyEditError> {
         if self.require_residue(id)?.class.is_none() {
             return Ok(());
         }
@@ -911,7 +911,7 @@ impl TopologyEditor {
     pub fn set_atom_site_residue(
         &mut self,
         id: EditAtomSiteId,
-        residue: EditResidueId,
+        residue: ResidueIndex,
     ) -> Result<(), TopologyEditError> {
         self.require_residue(residue)?;
         let site = self.require_atom_site(id)?;
@@ -968,7 +968,7 @@ impl TopologyEditor {
         Ok(site)
     }
     /// Removes a residue and its sites, retaining all chemical atoms.
-    pub fn delete_residue(&mut self, id: EditResidueId) -> Result<EditResidue, TopologyEditError> {
+    pub fn delete_residue(&mut self, id: ResidueIndex) -> Result<EditResidue, TopologyEditError> {
         let previous = self.require_residue(id)?;
         let mut sites = self
             .residue_atom_list(id)
@@ -987,7 +987,7 @@ impl TopologyEditor {
         Ok(previous)
     }
     /// Removes a chain and its organization, retaining all chemical atoms.
-    pub fn delete_chain(&mut self, id: EditChainId) -> Result<EditChain, TopologyEditError> {
+    pub fn delete_chain(&mut self, id: ChainIndex) -> Result<EditChain, TopologyEditError> {
         let previous = self.require_chain(id)?;
         for residue in self.chain_residues(id) {
             self.delete_residue(residue)?;
@@ -1009,7 +1009,7 @@ impl TopologyEditor {
     }
     /// The live residues of a live chain, in chain order: handle order,
     /// except for those added before or after another.
-    fn chain_residues(&self, chain: EditChainId) -> Vec<EditResidueId> {
+    fn chain_residues(&self, chain: ChainIndex) -> Vec<ResidueIndex> {
         if let Some(order) = self.hierarchy.chain_orders.get(&chain) {
             return order.clone();
         }
@@ -1021,9 +1021,9 @@ impl TopologyEditor {
         ) {
             (Some(source), Some(index)) => source
                 .hierarchy()
-                .chain_residues(ChainId::new(index))
+                .chain_residues(ChainIndex::new(index))
                 .iter()
-                .map(|residue| residues.block().handle::<EditResidueId>(residue.index()))
+                .map(|residue| residues.block().handle::<ResidueIndex>(residue.index()))
                 .filter(|residue| residues.contains_key(residue))
                 .collect(),
             _ => Vec::new(),
@@ -1039,7 +1039,7 @@ impl TopologyEditor {
         listed
     }
 
-    pub(super) fn invalidate_residue_for_atom(&mut self, atom: EditAtomId) {
+    pub(super) fn invalidate_residue_for_atom(&mut self, atom: AtomIndex) {
         if let Some(residue) = self
             .site_of_atom(atom)
             .and_then(|id| self.atom_site(id))
@@ -1049,7 +1049,7 @@ impl TopologyEditor {
         }
     }
 
-    fn invalidate_residue_class(&mut self, id: EditResidueId, composition_changed: bool) {
+    fn invalidate_residue_class(&mut self, id: ResidueIndex, composition_changed: bool) {
         let current = self.require_residue(id).expect("live residue");
         let had_class = current.class.is_some();
         if (composition_changed || !current.class_explicit)
@@ -1067,14 +1067,14 @@ impl TopologyEditor {
         }
     }
 
-    fn invalidate_molecule_classes_for_residue(&mut self, residue: EditResidueId) {
+    fn invalidate_molecule_classes_for_residue(&mut self, residue: ResidueIndex) {
         let atoms = self.residue_atom_list(residue);
         for atom in atoms {
             self.invalidate_molecule_class_for_atom(atom);
         }
     }
 
-    fn invalidate_molecule_class_for_atom(&mut self, atom: EditAtomId) {
+    fn invalidate_molecule_class_for_atom(&mut self, atom: AtomIndex) {
         if let Ok(loc) = self.atom_location(atom) {
             let (class, explicit) = self.group_class(loc.group);
             // An added instance of a source definition takes its class as
@@ -1086,7 +1086,7 @@ impl TopologyEditor {
     }
     /// The atoms of one live residue, copied from the source on first use so
     /// that a membership change starts from the current atoms.
-    fn residue_atoms_mut(&mut self, residue: EditResidueId) -> &mut BTreeSet<EditAtomId> {
+    fn residue_atoms_mut(&mut self, residue: ResidueIndex) -> &mut BTreeSet<AtomIndex> {
         if !self.hierarchy.residue_atoms.contains_key(&residue) {
             let atoms = self.source_residue_atoms(residue).collect();
             self.hierarchy.residue_atoms.insert(residue, atoms);
@@ -1097,7 +1097,7 @@ impl TopologyEditor {
             .expect("materialized residue atoms")
     }
     /// The atoms of one live residue in handle order.
-    pub(super) fn residue_atom_list(&self, residue: EditResidueId) -> Vec<EditAtomId> {
+    pub(super) fn residue_atom_list(&self, residue: ResidueIndex) -> Vec<AtomIndex> {
         match self.hierarchy.residue_atoms.get(&residue) {
             Some(atoms) => atoms.iter().copied().collect(),
             None => {
@@ -1110,8 +1110,8 @@ impl TopologyEditor {
     /// The source atoms of a source residue whose membership is unchanged.
     fn source_residue_atoms(
         &self,
-        residue: EditResidueId,
-    ) -> impl Iterator<Item = EditAtomId> + '_ {
+        residue: ResidueIndex,
+    ) -> impl Iterator<Item = AtomIndex> + '_ {
         let source = self
             .source
             .as_deref()
@@ -1120,17 +1120,17 @@ impl TopologyEditor {
         source.into_iter().flat_map(move |(source, id)| {
             source
                 .hierarchy()
-                .residue_sites(ResidueId::new(id))
+                .residue_sites(ResidueIndex::new(id))
                 .iter()
                 .map(move |&site| atoms.handle(source.site_atoms()[site.index()].index()))
         })
     }
-    pub(super) fn remove_site_for_atom(&mut self, atom: EditAtomId) {
+    pub(super) fn remove_site_for_atom(&mut self, atom: AtomIndex) {
         if let Some(site) = self.site_of_atom(atom) {
             self.delete_atom_site(site).expect("live hierarchy site");
         }
     }
-    fn prune_empty_residue(&mut self, residue: EditResidueId) {
+    fn prune_empty_residue(&mut self, residue: ResidueIndex) {
         if !self.residue_atom_list(residue).is_empty() {
             return;
         }

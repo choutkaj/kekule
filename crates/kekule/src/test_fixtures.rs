@@ -10,7 +10,7 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens,
+    AromaticityModel, Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens,
     Molecule, MoleculeEditor, Perception, StereoElement, StereoElementId, StereoElementKind,
     StereoGroup, StereoGroupId, ValenceModel,
 };
@@ -84,7 +84,7 @@ pub(crate) fn read_smiles_asserting(
     editor
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
             crate::molecule::TetrahedralStereo {
-                center: AtomId::new(center),
+                center: AtomIndex::new(center),
                 carriers,
                 orientation: Some(orientation),
             },
@@ -358,7 +358,7 @@ pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
     atom
 }
 
-pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Molecule, Positions, BondId) {
+pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Molecule, Positions, BondIndex) {
     // Explicit sp2 endpoints: Br-C(=O)-C(=S)-Cl. This tests the opted-in
     // coordinate axis geometry without inventing aromatic perception flags.
     let mut mol = crate::molecule::MoleculeEditor::new();
@@ -419,7 +419,7 @@ pub(crate) fn test_positions(points: Vec<Point3>) -> Positions {
 pub(crate) fn ring_molecule(
     symbols: &[&str],
     orders: &[BondOrder],
-) -> (Molecule, Vec<AtomId>, Vec<BondId>) {
+) -> (Molecule, Vec<AtomIndex>, Vec<BondIndex>) {
     assert_eq!(symbols.len(), orders.len());
     let mut mol = crate::molecule::MoleculeEditor::new();
     let atoms = symbols
@@ -442,13 +442,13 @@ pub(crate) fn ring_molecule(
     (mol.finish().expect("connected ring molecule"), atoms, bonds)
 }
 
-pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomId>) -> Vec<AtomId> {
+pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
     let mut ids = ids.into_iter().collect::<Vec<_>>();
     ids.sort();
     ids
 }
 
-pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondId>) -> Vec<BondId> {
+pub(crate) fn sorted_bond_ids(ids: impl IntoIterator<Item = BondIndex>) -> Vec<BondIndex> {
     let mut ids = ids.into_iter().collect::<Vec<_>>();
     ids.sort();
     ids
@@ -466,8 +466,8 @@ struct RepresentedAtomSnapshot {
 
 #[derive(Debug, Clone, PartialEq)]
 struct RepresentedBondSnapshot {
-    a: AtomId,
-    b: AtomId,
+    a: AtomIndex,
+    b: AtomIndex,
     order: BondOrder,
 }
 
@@ -482,7 +482,7 @@ struct RepresentedStereoElementSnapshot {
 pub(crate) struct RepresentedMoleculeSnapshot {
     atoms: Vec<Option<RepresentedAtomSnapshot>>,
     bonds: Vec<Option<RepresentedBondSnapshot>>,
-    adjacency: Vec<Vec<BondId>>,
+    adjacency: Vec<Vec<BondIndex>>,
     stereo_elements: Vec<Option<RepresentedStereoElementSnapshot>>,
     stereo_groups: Vec<Option<StereoGroup>>,
 }
@@ -587,7 +587,7 @@ fn assert_perception_stale(perception: &Perception) {
     assert!(perception.cip().is_none());
 }
 
-pub(crate) fn tetrahedral_marked_graph() -> (MoleculeEditor, AtomId, Vec<AtomId>, BondId) {
+pub(crate) fn tetrahedral_marked_graph() -> (MoleculeEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
     let mut mol = crate::molecule::MoleculeEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let carriers = ["F", "Cl", "Br", "I"]

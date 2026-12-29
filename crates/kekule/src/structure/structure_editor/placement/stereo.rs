@@ -7,7 +7,7 @@ use crate::algorithms::tetrahedral_orientation_from_points;
 use crate::math::{Point3, Vector3};
 use crate::molecule::TetrahedralOrientation;
 use crate::structure::placement::{unit, PlacementError};
-use crate::topology::edit::EditAtomId;
+use crate::topology::edit::AtomIndex;
 use crate::topology::{CenterCarrier, StoredCenter};
 
 /// Directions within this of a plane, as the sine of their angle to it,
@@ -21,8 +21,8 @@ impl StructureEditor {
     /// is.
     pub(super) fn center_to_realize(
         &self,
-        atom: EditAtomId,
-        point: impl Fn(EditAtomId) -> Point3,
+        atom: AtomIndex,
+        point: impl Fn(AtomIndex) -> Point3,
     ) -> Result<Option<StoredCenter>, PlacementError> {
         let Some(stored) = self.topology.stored_center(atom)? else {
             return Ok(None);
@@ -46,11 +46,11 @@ impl StructureEditor {
     /// [`PlacementError::StereoPlacement`] when no direction realizes it.
     pub(super) fn realizing_directions(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         directions: Vec<Vector3>,
         taken: CenterCarrier,
     ) -> Result<Vec<Vector3>, PlacementError> {
-        let point = |other: EditAtomId| self.point(other);
+        let point = |other: AtomIndex| self.point(other);
         let Some(stored) = self
             .center_to_realize(atom, point)?
             .filter(|stored| stored.carriers.contains(&taken))
@@ -101,7 +101,7 @@ impl StructureEditor {
 pub(super) fn configuration(
     stored: &StoredCenter,
     center: Point3,
-    point: impl Fn(EditAtomId) -> Point3,
+    point: impl Fn(AtomIndex) -> Point3,
     placed: Option<(CenterCarrier, Point3)>,
 ) -> Option<TetrahedralOrientation> {
     let [a, b, c, d] = stored.carriers.map(|carrier| match (carrier, placed) {
@@ -117,7 +117,7 @@ pub(super) fn configuration(
 pub(super) fn contradicts(
     stored: &StoredCenter,
     center: Point3,
-    point: impl Fn(EditAtomId) -> Point3,
+    point: impl Fn(AtomIndex) -> Point3,
     hydrogen: Option<Point3>,
 ) -> bool {
     let placed = hydrogen.map(|at| (CenterCarrier::ImplicitHydrogen, at));

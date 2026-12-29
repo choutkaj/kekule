@@ -5,7 +5,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::structure::{CoordinateError, StructureView};
-use crate::topology::{AtomSelection, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomIndex};
 use crate::units::Length;
 
 use super::norm;
@@ -45,7 +45,7 @@ pub struct NeighborSearch {
     /// The indexed atoms, each with its position in `atoms`.
     grid: PointGrid<u32>,
     /// The indexed atoms with their positions, in dense order.
-    atoms: Vec<(TopologyAtomIndex, Point3)>,
+    atoms: Vec<(AtomIndex, Point3)>,
     /// The cutoff in nm.
     cutoff: f64,
 }
@@ -83,7 +83,7 @@ impl NeighborSearch {
             None => positions
                 .iter()
                 .enumerate()
-                .map(|(index, &point)| (TopologyAtomIndex::from_index(index), point))
+                .map(|(index, &point)| (AtomIndex::from_index(index), point))
                 .collect(),
         };
         let mut grid = PointGrid::default();
@@ -118,7 +118,7 @@ impl NeighborSearch {
     /// The indexed atoms within the cutoff of `point`, with their distances
     /// in nm, by ascending atom index. A point that
     /// is not finite has none.
-    pub fn near(&self, point: Point3) -> Vec<(TopologyAtomIndex, Length)> {
+    pub fn near(&self, point: Point3) -> Vec<(AtomIndex, Length)> {
         let mut found = Vec::new();
         if point.is_finite() {
             self.grid.for_each_near(&point, |other, slot| {
@@ -137,7 +137,7 @@ impl NeighborSearch {
     /// Every pair of distinct indexed atoms within the cutoff of each other,
     /// once, the lower atom index first, with their distance, by ascending
     /// atom indices.
-    pub fn pairs(&self) -> Vec<([TopologyAtomIndex; 2], Length)> {
+    pub fn pairs(&self) -> Vec<([AtomIndex; 2], Length)> {
         let mut found = Vec::new();
         for (slot, &(atom, point)) in self.atoms.iter().enumerate() {
             self.grid.for_each_near(&point, |other, other_slot| {

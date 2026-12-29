@@ -12,23 +12,23 @@ use super::super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CumulatedChain {
     /// At least two atoms, one more than `bonds`.
-    atoms: Vec<AtomId>,
-    bonds: Vec<BondId>,
+    atoms: Vec<AtomIndex>,
+    bonds: Vec<BondIndex>,
 }
 
 impl CumulatedChain {
     /// The atoms from one end of the chain to the other.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
     /// The double bonds, each between the atoms at its position and the next.
-    pub fn bonds(&self) -> &[BondId] {
+    pub fn bonds(&self) -> &[BondIndex] {
         &self.bonds
     }
 
     /// The first and the last atom, each with the chain atom bonded to it.
-    pub fn ends(&self) -> [(AtomId, AtomId); 2] {
+    pub fn ends(&self) -> [(AtomIndex, AtomIndex); 2] {
         let last = self.atoms.len() - 1;
         [
             (self.atoms[0], self.atoms[1]),
@@ -54,16 +54,16 @@ impl CumulatedChain {
 pub enum CumulatedChainCenter {
     /// The middle atom of an even number of double bonds, the focus of an
     /// [`AlleneStereo`].
-    Atom(AtomId),
+    Atom(AtomIndex),
     /// The middle bond of an odd number of double bonds, the focus of a
     /// [`DoubleBondStereo`]: a double bond alone, or a cumulene's middle one.
-    Bond(BondId),
+    Bond(BondIndex),
 }
 
 impl<L: SlotLiveness> Graph<L> {
     /// Whether `atom` lies inside a cumulated chain: it has exactly two
     /// bonds, both double.
-    pub(crate) fn is_cumulated_interior(&self, atom: AtomId) -> bool {
+    pub(crate) fn is_cumulated_interior(&self, atom: AtomIndex) -> bool {
         let Some(mut bonds) = self.incident_bonds(atom) else {
             return false;
         };
@@ -82,7 +82,7 @@ impl<L: SlotLiveness> Graph<L> {
     /// `None` when `bond` is absent or not double, and when the chain closes
     /// into a ring and so has no ends.
     ///
-    /// In a topology, [`InstanceAtomId::new`](crate::topology::InstanceAtomId::new)
+    /// In a topology, [`AtomIndex::new`](crate::topology::AtomIndex::new)
     /// qualifies the chain's atoms with the instance.
     ///
     /// ```
@@ -99,14 +99,14 @@ impl<L: SlotLiveness> Graph<L> {
     /// assert_eq!(chain.center(), CumulatedChainCenter::Atom(atoms[2]));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub(crate) fn cumulated_chain(&self, bond: BondId) -> Option<CumulatedChain> {
+    pub(crate) fn cumulated_chain(&self, bond: BondIndex) -> Option<CumulatedChain> {
         let focus = self.bond(bond)?;
         if focus.order != BondOrder::Double {
             return None;
         }
         // The atoms from `start` on, away from `bond`, and the bonds between
         // them. A walk inside a ring of cumulated bonds comes back to `bond`.
-        let walk = |start: AtomId| -> Option<(Vec<AtomId>, Vec<BondId>)> {
+        let walk = |start: AtomIndex| -> Option<(Vec<AtomIndex>, Vec<BondIndex>)> {
             let (mut atoms, mut bonds) = (vec![start], Vec::new());
             let (mut current, mut previous) = (start, bond);
             while self.is_cumulated_interior(current) {
@@ -139,7 +139,7 @@ impl<L: SlotLiveness> Graph<L> {
     /// The ends of the cumulated chain whose middle atom is `center`, each
     /// with its chain neighbor, in chain order: `Some` when the chain has an
     /// even number of double bonds, as an allene does.
-    pub(crate) fn allene_chain_ends(&self, center: AtomId) -> Option<[(AtomId, AtomId); 2]> {
+    pub(crate) fn allene_chain_ends(&self, center: AtomIndex) -> Option<[(AtomIndex, AtomIndex); 2]> {
         let (bond, _) = self.incident_bonds(center)?.next()?;
         let chain = self.cumulated_chain(bond)?;
         (chain.center() == CumulatedChainCenter::Atom(center)).then(|| chain.ends())
@@ -148,7 +148,7 @@ impl<L: SlotLiveness> Graph<L> {
     /// The ends of the cumulated chain whose middle bond is `bond`, each with
     /// its chain neighbor, in chain order: `Some` when the chain has an odd
     /// number, at least three, of double bonds, as a butatriene does.
-    pub(crate) fn odd_cumulene_ends(&self, bond: BondId) -> Option<[(AtomId, AtomId); 2]> {
+    pub(crate) fn odd_cumulene_ends(&self, bond: BondIndex) -> Option<[(AtomIndex, AtomIndex); 2]> {
         let chain = self.cumulated_chain(bond)?;
         (chain.bonds.len() > 1 && chain.center() == CumulatedChainCenter::Bond(bond))
             .then(|| chain.ends())

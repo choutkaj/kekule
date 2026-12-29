@@ -3,7 +3,7 @@ use crate::math::{Matrix3, Point3, Vector3};
 use crate::properties::PropertyKey;
 use crate::structure::{AsStructureView, Structure, StructureView};
 use crate::topology::{AppendMapping, ChainIds, Topology};
-use crate::topology::{AtomSiteId, ChainId, InstanceAtomId, InstanceBondId, ResidueId};
+use crate::topology::{AtomSiteId, ChainIndex, AtomIndex, BondIndex, ResidueIndex};
 
 impl StructureEditor {
     /// Appends a complete borrowed structure, including its existing coordinates.
@@ -198,7 +198,7 @@ impl StructureEditor {
 
 /// The chains of `source` whose label or author identifier a chain of
 /// `draft` has.
-fn colliding_chains(draft: &TopologyEditor, source: &Topology) -> Vec<ChainId> {
+fn colliding_chains(draft: &TopologyEditor, source: &Topology) -> Vec<ChainIndex> {
     // A part without chains, such as a molecule built from SMILES, skips
     // hashing every chain of the draft.
     if source.chains().len() == 0 {
@@ -252,7 +252,7 @@ pub struct StructureAppendReport {
     pub(crate) cleared_geometry_properties: Vec<PropertyKey>,
     pub(crate) omitted_topology_properties: Vec<PropertyKey>,
     pub(crate) omitted_geometry_properties: Vec<PropertyKey>,
-    pub(crate) colliding_chains: Vec<ChainId>,
+    pub(crate) colliding_chains: Vec<ChainIndex>,
 }
 
 impl StructureAppendReport {
@@ -280,7 +280,7 @@ impl StructureAppendReport {
     /// chain of the draft already had. They stay separate chains in the
     /// draft, but a file names them as one, so a caller renames them with
     /// [`StructureEditor::set_chain_identifiers`] before writing.
-    pub fn colliding_chains(&self) -> &[ChainId] {
+    pub fn colliding_chains(&self) -> &[ChainIndex] {
         &self.colliding_chains
     }
 }
@@ -309,22 +309,22 @@ impl StructureAppend {
     }
     /// The draft handle of an appended source atom, or `None` when the source
     /// has no such atom.
-    pub fn atom(&self, source: InstanceAtomId) -> Option<EditAtomId> {
+    pub fn atom(&self, source: AtomIndex) -> Option<AtomIndex> {
         self.mapping.atoms.get(&source).copied()
     }
     /// The draft handle of an appended source bond, or `None` when the source
     /// has no such bond.
-    pub fn bond(&self, source: InstanceBondId) -> Option<EditBondId> {
+    pub fn bond(&self, source: BondIndex) -> Option<BondIndex> {
         self.mapping.bonds.get(&source).copied()
     }
     /// The draft handle of an appended source chain, or `None` when the source
     /// has no such chain.
-    pub fn chain(&self, source: ChainId) -> Option<EditChainId> {
+    pub fn chain(&self, source: ChainIndex) -> Option<ChainIndex> {
         self.mapping.chains.get(&source).copied()
     }
     /// The draft handle of an appended source residue, or `None` when the
     /// source has no such residue.
-    pub fn residue(&self, source: ResidueId) -> Option<EditResidueId> {
+    pub fn residue(&self, source: ResidueIndex) -> Option<ResidueIndex> {
         self.mapping.residues.get(&source).copied()
     }
     /// The draft handle of an appended source atom site, or `None` when the

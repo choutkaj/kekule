@@ -4,7 +4,7 @@ use crate::math::{PeriodicCell, Point3};
 use crate::molecule::Molecule;
 use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
-use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomIndex, Topology, AtomIndex};
 
 use super::builder::StructureBuilder;
 use super::geometry_validation::is_bound;
@@ -235,18 +235,18 @@ impl Structure {
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.
-    pub fn position(&self, atom: InstanceAtomId) -> Option<Point3> {
+    pub fn position(&self, atom: AtomIndex) -> Option<Point3> {
         self.as_structure_view().position(atom)
     }
 
     /// One atom with its topology identity and geometry state; see
     /// [`StructureAtomView`].
-    pub fn atom(&self, atom: InstanceAtomId) -> Option<StructureAtomView<'_>> {
+    pub fn atom(&self, atom: AtomIndex) -> Option<StructureAtomView<'_>> {
         self.as_structure_view().atom(atom)
     }
 
     /// One atom by dense index, or `None` when `index` is out of range.
-    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<StructureAtomView<'_>> {
+    pub fn atom_at(&self, index: AtomIndex) -> Option<StructureAtomView<'_>> {
         self.as_structure_view().atom_at(index)
     }
 
@@ -265,7 +265,7 @@ impl Structure {
     /// and [`StructureError::Positions`] when the position is not finite.
     pub fn set_position(
         &mut self,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         position: Point3,
     ) -> Result<(), StructureError> {
         let index = atom_index(&self.topology, atom)?;
@@ -276,7 +276,7 @@ impl Structure {
     /// last value. Only the batch is staged, never the complete array.
     pub fn set_atom_positions(
         &mut self,
-        values: impl IntoIterator<Item = (InstanceAtomId, Point3)>,
+        values: impl IntoIterator<Item = (AtomIndex, Point3)>,
     ) -> Result<(), StructureError> {
         let staged = values
             .into_iter()
@@ -302,8 +302,8 @@ impl Structure {
 
 pub(super) fn atom_index(
     topology: &Topology,
-    atom: InstanceAtomId,
-) -> Result<TopologyAtomIndex, StructureError> {
+    atom: AtomIndex,
+) -> Result<AtomIndex, StructureError> {
     topology
         .atom_index(atom)
         .ok_or(StructureError::InvalidAtomId(atom))

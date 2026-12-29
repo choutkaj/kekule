@@ -18,7 +18,7 @@ use kekule::structure::{
     Forces, Geometry, GeometryIndex, GeometryView, Order, Positions, Structure, StructureSet,
     StructureSetRead, StructureSetReadError, Velocities,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
     open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
@@ -86,7 +86,7 @@ fn source() -> StructureSet {
 fn atoms(set: &StructureSet, indices: &[u32]) -> AtomSelection {
     AtomSelection::from_indices(
         set.shared_topology(),
-        indices.iter().map(|&index| TopologyAtomIndex::new(index)),
+        indices.iter().map(|&index| AtomIndex::new(index)),
     )
     .unwrap()
 }

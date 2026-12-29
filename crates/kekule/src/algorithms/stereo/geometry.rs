@@ -8,7 +8,7 @@ use crate::molecule::*;
 /// Public geometry remains dense `Positions`; format interpreters implement
 /// this for their sparse staged source coordinates.
 pub(crate) trait AtomPositionSource {
-    fn position_value(&self, atom: AtomId) -> Option<Point3>;
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3>;
 }
 
 /// Whether the coordinates give an asserted configuration's own carriers the
@@ -71,14 +71,14 @@ pub(crate) fn coordinates_contradict(
 pub(crate) fn tetrahedral_orientation_at<L: SlotLiveness>(
     mol: &Graph<L>,
     coordinates: &dyn AtomPositionSource,
-    center: AtomId,
+    center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> Option<TetrahedralOrientation> {
     let center_point = coordinates.position_value(center)?;
     if carriers.len() != 4 {
         return None;
     }
-    let protium = |atom: AtomId| {
+    let protium = |atom: AtomIndex| {
         mol.atom(atom).is_some_and(|atom| {
             atom.element.atomic_number() == 1 && atom.isotope.is_none_or(|mass| mass.get() == 1)
         })
@@ -229,12 +229,12 @@ pub(crate) fn allene_orientation_at<L: SlotLiveness>(
 fn agreed_reading<L: SlotLiveness>(
     mol: &Graph<L>,
     coordinates: &dyn AtomPositionSource,
-    (left, left_carrier): (AtomId, StereoCarrier),
-    (right, right_carrier): (AtomId, StereoCarrier),
+    (left, left_carrier): (AtomIndex, StereoCarrier),
+    (right, right_carrier): (AtomIndex, StereoCarrier),
     read: impl Fn([Point3; 4]) -> Option<bool>,
 ) -> Option<bool> {
-    let substituents = |endpoint: AtomId, other: AtomId, carrier: StereoCarrier| {
-        let mut atoms: Vec<AtomId> = mol
+    let substituents = |endpoint: AtomIndex, other: AtomIndex, carrier: StereoCarrier| {
+        let mut atoms: Vec<AtomIndex> = mol
             .incident_bonds(endpoint)?
             .filter(|(_, bond)| bond.order == BondOrder::Single)
             .map(|(_, bond)| bond.other_atom(endpoint))
@@ -298,11 +298,11 @@ pub(crate) fn axis_orientation_in(
     mol: &Molecule,
     coordinates: &dyn AtomPositionSource,
     axis_bond: &Bond,
-    left_reference: AtomId,
-    right_reference: AtomId,
+    left_reference: AtomIndex,
+    right_reference: AtomIndex,
 ) -> Option<AxisOrientation> {
     let (left, right) = axis_bond.endpoints();
-    let substituents = |endpoint: AtomId, other: AtomId| -> Option<Vec<AtomId>> {
+    let substituents = |endpoint: AtomIndex, other: AtomIndex| -> Option<Vec<AtomIndex>> {
         let atoms: Vec<_> = mol
             .neighbors(endpoint)?
             .filter(|&atom| atom != other)
@@ -396,8 +396,8 @@ fn dihedral_cosine_and_sine(points: [Point3; 4]) -> Option<(f64, f64)> {
 fn axis_orientation_from_3d_coordinates(
     coordinates: &dyn AtomPositionSource,
     axis_bond: &Bond,
-    left_reference: AtomId,
-    right_reference: AtomId,
+    left_reference: AtomIndex,
+    right_reference: AtomIndex,
 ) -> Option<AxisOrientation> {
     let (left, right) = axis_bond.endpoints();
     let sine = dihedral_cosine_and_sine([

@@ -1,12 +1,12 @@
 //! Molfile stereo marks and the chiral flag at interpretation.
 
 use kekule::diagnostics::{DiagnosticKind, Severity, SourceLocation};
-use kekule::molecule::{AtomId, ImplicitHydrogens, Molecule};
+use kekule::molecule::{AtomIndex, ImplicitHydrogens, Molecule};
 use kekule::molfile::{
     self, MolfileInterpretation, MolfileInterpretationReport, UnrepresentableStereoReason,
 };
 use kekule::stereo::{self, StereoCarrier, StereoDescriptor, StereoElementKind};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 
 /// A V2000 record of `atoms` (symbol, x, y) and `bonds` (from, to, order,
 /// stereo code), one-based, with the counts-line chiral flag `chiral`.
@@ -249,7 +249,7 @@ fn conflicting_axis_wedges_are_dropped_and_reported() {
     assert_eq!(issue.location(), Some(axis.location()));
     assert_eq!(
         issue.atoms(),
-        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(8)]
+        [AtomIndex::new(0), AtomIndex::new(8)]
     );
 }
 
@@ -342,8 +342,8 @@ fn wedges_marking_stereo_kekule_cannot_represent_are_reported() {
         assert_eq!(issue.location(), Some(mapping.location()), "{text}");
         // The marked atom is the first; the bond's other end is the second
         // atom of its record.
-        let other = TopologyAtomIndex::new(u32::try_from(bonds[marked].1 - 1).unwrap());
-        assert_eq!(issue.atoms(), [TopologyAtomIndex::new(0), other], "{text}");
+        let other = AtomIndex::new(u32::try_from(bonds[marked].1 - 1).unwrap());
+        assert_eq!(issue.atoms(), [AtomIndex::new(0), other], "{text}");
     }
 }
 
@@ -467,14 +467,14 @@ fn omitted_tetrahedral_hydrogens_come_from_source_valence() {
         // its charge: it takes +1 and keeps its lone pair.
         let charge = i8::from(symbol == "S");
         assert_eq!(
-            molecule.atom(AtomId::new(0)).unwrap().formal_charge(),
+            molecule.atom(AtomIndex::new(0)).unwrap().formal_charge(),
             charge
         );
         let expected_carrier = if symbol == "P" || symbol == "S" {
             StereoCarrier::ImplicitLonePair
         } else {
             assert_eq!(
-                molecule.atom(AtomId::new(0)).unwrap().hydrogens(),
+                molecule.atom(AtomIndex::new(0)).unwrap().hydrogens(),
                 ImplicitHydrogens::Fixed(1)
             );
             StereoCarrier::ImplicitHydrogen
@@ -608,7 +608,7 @@ fn redundant_wedges_preserve_consistent_and_unknown_configurations() {
     );
     assert_eq!(issue.severity(), Severity::Warning);
     assert_eq!(issue.location(), Some(SourceLocation::at_line(5)));
-    assert_eq!(issue.atoms(), [TopologyAtomIndex::new(0)]);
+    assert_eq!(issue.atoms(), [AtomIndex::new(0)]);
     assert!(molecule.stereo_elements().next().is_none());
 }
 

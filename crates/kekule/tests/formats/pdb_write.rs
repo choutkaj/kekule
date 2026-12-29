@@ -10,12 +10,12 @@ use kekule::diagnostics::{
 };
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{AtomId, BondOrder};
+use kekule::molecule::{AtomIndex, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 use kekule::properties::PropertyUnit;
 use kekule::provenance::StructureProvenance;
 use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
 use kekule::units::Length;
 use kekule::{mmcif, smiles};
 
@@ -437,7 +437,7 @@ fn residues_must_be_consecutive_in_dense_order() {
     // SMILES keeps the written atom order across its components.
     let topology = smiles::to_topology("[H]1.[H]2.O1[H].O2[H]").unwrap();
     let [first, second] = [0, 1].map(MoleculeInstanceId::new);
-    let atom = |instance, index| InstanceAtomId::new(instance, AtomId::new(index));
+    let atom = |instance, index| AtomIndex::new(instance, AtomIndex::new(index));
     assert_eq!(
         topology.atom_ids(),
         [

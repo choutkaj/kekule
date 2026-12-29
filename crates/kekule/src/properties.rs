@@ -30,12 +30,12 @@
 //! # Example
 //!
 //! ```
-//! use kekule::molecule::AtomId;
+//! use kekule::molecule::AtomIndex;
 //! use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 //!
 //! let mut molecule = kekule::smiles::to_molecules("CO")?.remove(0);
 //! let charge = PropertyKey::new("partial_charge")?;
-//! let oxygen = AtomId::new(1);
+//! let oxygen = AtomIndex::new(1);
 //! molecule.properties_mut().atoms_mut().set_value(
 //!     charge.clone(),
 //!     oxygen,
@@ -48,7 +48,7 @@
 //!     atoms.value(&charge, oxygen)?,
 //!     Some(PropertyValue::Real { value: -0.5, unit: PropertyUnit::ElementaryCharge }),
 //! );
-//! assert_eq!(atoms.value(&charge, AtomId::new(0))?, None);
+//! assert_eq!(atoms.value(&charge, AtomIndex::new(0))?, None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

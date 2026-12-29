@@ -2,7 +2,7 @@ use crate::hydrogens::{
     AddHydrogensOptions, AddedHydrogenOrigin, HydrogenTransformError, RetainedHydrogenReason,
 };
 use crate::molecule::{
-    AtomId, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, Molecule,
+    AtomIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, Molecule,
     MoleculeEditor, StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind,
     ValenceModel,
 };
@@ -232,7 +232,7 @@ fn fixed_only_materializes_bracket_counts_without_inferred_hydrogens() {
 #[test]
 fn fixed_only_leaves_inferred_counts_implicit_without_perception() {
     let mut molecule = read_smiles("[CH3]C").expect("ethane parses");
-    let (fixed, inferred) = (AtomId::new(0), AtomId::new(1));
+    let (fixed, inferred) = (AtomIndex::new(0), AtomIndex::new(1));
     assert!(molecule.perception().valence().is_none());
 
     let report = molecule

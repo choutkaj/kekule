@@ -824,7 +824,7 @@ impl<W: Write> Encoder<'_, W> {
                 instance
                     .molecule()
                     .atom_ids()
-                    .map(move |atom| crate::topology::InstanceAtomId::new(id, atom))
+                    .map(move |atom| crate::topology::AtomIndex::new(id, atom))
             })
             .eq(topology.atom_ids().iter().copied());
         if instance_order {
@@ -1063,7 +1063,7 @@ fn xyz(x: f64, y: f64, z: f64) -> [u8; 24] {
 }
 
 /// An instance atom as its instance and local atom ID.
-fn instance_atom(atom: crate::topology::InstanceAtomId) -> [u8; 8] {
+fn instance_atom(atom: crate::topology::AtomIndex) -> [u8; 8] {
     let mut record = [0; 8];
     record[..4].copy_from_slice(&atom.instance().raw().to_le_bytes());
     record[4..].copy_from_slice(&atom.atom().raw().to_le_bytes());

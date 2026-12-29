@@ -9,7 +9,7 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AtomId, AxisOrientation, BondId, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Molecule,
+    AtomIndex, AxisOrientation, BondIndex, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Molecule,
     MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
@@ -36,11 +36,11 @@ fn interpretation_assembles_paired_directional_marks_into_double_bond_element() 
         .expect("created stereo element");
     match &element.kind {
         StereoElementKind::DoubleBond(stereo) => {
-            assert_eq!(stereo.bond, BondId::new(1));
-            assert_eq!(stereo.left, AtomId::new(1));
-            assert_eq!(stereo.right, AtomId::new(2));
-            assert_eq!(stereo.left_carrier, StereoCarrier::Atom(AtomId::new(0)));
-            assert_eq!(stereo.right_carrier, StereoCarrier::Atom(AtomId::new(3)));
+            assert_eq!(stereo.bond, BondIndex::new(1));
+            assert_eq!(stereo.left, AtomIndex::new(1));
+            assert_eq!(stereo.right, AtomIndex::new(2));
+            assert_eq!(stereo.left_carrier, StereoCarrier::Atom(AtomIndex::new(0)));
+            assert_eq!(stereo.right_carrier, StereoCarrier::Atom(AtomIndex::new(3)));
             assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Together));
         }
         other => panic!("expected double-bond stereo, found {other:?}"),
@@ -225,14 +225,14 @@ M  END
     assert!(element.is_specified());
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
-            assert_eq!(stereo.center, AtomId::new(0));
+            assert_eq!(stereo.center, AtomIndex::new(0));
             assert_eq!(
                 stereo.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(1)),
-                    StereoCarrier::Atom(AtomId::new(2)),
-                    StereoCarrier::Atom(AtomId::new(3)),
-                    StereoCarrier::Atom(AtomId::new(4)),
+                    StereoCarrier::Atom(AtomIndex::new(1)),
+                    StereoCarrier::Atom(AtomIndex::new(2)),
+                    StereoCarrier::Atom(AtomIndex::new(3)),
+                    StereoCarrier::Atom(AtomIndex::new(4)),
                 ]
             );
             assert_eq!(
@@ -326,13 +326,13 @@ fn interpretation_uses_source_declared_h_for_molfile_wedge_geometry() {
         .expect("created stereo element");
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
-            assert_eq!(stereo.center, AtomId::new(0));
+            assert_eq!(stereo.center, AtomIndex::new(0));
             assert_eq!(
                 stereo.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(1)),
-                    StereoCarrier::Atom(AtomId::new(2)),
-                    StereoCarrier::Atom(AtomId::new(3)),
+                    StereoCarrier::Atom(AtomIndex::new(1)),
+                    StereoCarrier::Atom(AtomIndex::new(2)),
+                    StereoCarrier::Atom(AtomIndex::new(3)),
                     StereoCarrier::ImplicitHydrogen,
                 ]
             );
@@ -375,7 +375,7 @@ fn normalization_assembles_wedge_either_as_explicit_unknown() {
 fn alternate_tetrahedral_wedge_carriers_publish_identical_canonical_stereo() {
     struct Drawing([Point3; 5]);
     impl AtomPositionSource for Drawing {
-        fn position_value(&self, atom: AtomId) -> Option<Point3> {
+        fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
             self.0.get(atom.index()).copied()
         }
     }
@@ -405,14 +405,14 @@ fn alternate_tetrahedral_wedge_carriers_publish_identical_canonical_stereo() {
             .clone()
     };
 
-    let wedge_on_first = canonicalize(SourceStereoBondMarkKind::WedgeUp, BondId::new(0));
+    let wedge_on_first = canonicalize(SourceStereoBondMarkKind::WedgeUp, BondIndex::new(0));
     // In this cross-shaped drawing, opposite bonds use the same wedge direction
     // to encode the same configuration; carrier-list parity alone is insufficient.
-    let wedge_on_second = canonicalize(SourceStereoBondMarkKind::WedgeUp, BondId::new(1));
+    let wedge_on_second = canonicalize(SourceStereoBondMarkKind::WedgeUp, BondIndex::new(1));
     assert_eq!(wedge_on_second, wedge_on_first);
 
-    let unknown_on_first = canonicalize(SourceStereoBondMarkKind::WedgeEither, BondId::new(0));
-    let unknown_on_second = canonicalize(SourceStereoBondMarkKind::WedgeEither, BondId::new(1));
+    let unknown_on_first = canonicalize(SourceStereoBondMarkKind::WedgeEither, BondIndex::new(0));
+    let unknown_on_second = canonicalize(SourceStereoBondMarkKind::WedgeEither, BondIndex::new(1));
     assert_eq!(unknown_on_second, unknown_on_first);
     assert!(unknown_on_first.is_explicitly_unknown());
 }
@@ -454,7 +454,7 @@ fn source_stereo_rejects_an_origin_outside_the_marked_bond() {
 #[test]
 fn normalization_reports_ambiguous_tetrahedral_wedge_marks() {
     let (mut mol, center, _carriers, first_bond) = tetrahedral_marked_graph();
-    let second_bond = BondId::new(1);
+    let second_bond = BondIndex::new(1);
     let source_stereo = [
         SourceStereoBondMark {
             bond: first_bond,
@@ -648,12 +648,12 @@ fn interpretation_assembles_molfile_atropisomeric_axis() {
         .expect("created axis element");
     match &element.kind {
         StereoElementKind::Axis(stereo) => {
-            assert_eq!(stereo.axis, BondId::new(3));
+            assert_eq!(stereo.axis, BondIndex::new(3));
             assert_eq!(
                 stereo.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(6)),
-                    StereoCarrier::Atom(AtomId::new(11)),
+                    StereoCarrier::Atom(AtomIndex::new(6)),
+                    StereoCarrier::Atom(AtomIndex::new(11)),
                 ]
             );
             assert_eq!(stereo.orientation, Some(AxisOrientation::Clockwise));
@@ -745,12 +745,12 @@ fn interpretation_prefers_exocyclic_molfile_atropisomeric_axis() {
         .expect("created axis element");
     match &element.kind {
         StereoElementKind::Axis(stereo) => {
-            assert_eq!(stereo.axis, BondId::new(3));
+            assert_eq!(stereo.axis, BondIndex::new(3));
             assert_eq!(
                 stereo.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(6)),
-                    StereoCarrier::Atom(AtomId::new(11)),
+                    StereoCarrier::Atom(AtomIndex::new(6)),
+                    StereoCarrier::Atom(AtomIndex::new(11)),
                 ]
             );
             assert_eq!(stereo.orientation, Some(AxisOrientation::Clockwise));
@@ -765,10 +765,10 @@ fn interpretation_materializes_omitted_hydrogen_alongside_atrop_stereo() {
         .expect("source valence defines the omitted hydrogen");
     assert_eq!(report.created_stereo_elements().len(), 2);
     assert_eq!(
-        molecule.atom(AtomId::new(10)).unwrap().hydrogens,
+        molecule.atom(AtomIndex::new(10)).unwrap().hydrogens,
         ImplicitHydrogens::Fixed(1)
     );
-    assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondId::new(8))));
+    assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(8))));
     perceive(&mut molecule).unwrap();
     let assigned =
         stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
@@ -792,10 +792,10 @@ fn interpretation_preserves_one_ring_endpoint_atrop_and_omitted_hydrogen() {
             read_molfile_with_report(fixture).expect("omitted source hydrogen interprets");
         assert_eq!(report.created_stereo_elements().len(), 2);
         assert_eq!(
-            molecule.atom(AtomId::new(3)).unwrap().hydrogens,
+            molecule.atom(AtomIndex::new(3)).unwrap().hydrogens,
             ImplicitHydrogens::Fixed(1)
         );
-        assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondId::new(33))));
+        assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(33))));
         perceive(&mut molecule).unwrap();
         let assigned =
             stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
@@ -820,7 +820,7 @@ fn interpretation_assembles_ring_internal_molfile_atrop_axis() {
             .expect("RDKit macrocyclic atropisomer fixture interprets");
         assert_eq!(report.created_stereo_elements().len(), 1);
         assert!(molecule.stereo_elements().any(|(_, element)| {
-            matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondId::new(15))
+            matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(15))
         }));
     }
 }
@@ -863,7 +863,7 @@ fn reverse_bond_endpoint_storage(molecule: &Molecule) -> Molecule {
     reverse_bond_endpoint_storage_except(molecule, &[])
 }
 
-fn reverse_bond_endpoint_storage_except(molecule: &Molecule, excluded: &[BondId]) -> Molecule {
+fn reverse_bond_endpoint_storage_except(molecule: &Molecule, excluded: &[BondIndex]) -> Molecule {
     let mut editor = molecule.to_editor();
     for id in molecule.bond_ids() {
         if excluded.contains(&id) {
@@ -946,7 +946,7 @@ fn molfile_unmarked_3d_tetrahedra_use_shared_geometry_without_installing_percept
                 assert!(report.issues().is_empty());
                 if explicit_count == 3 {
                     assert_eq!(
-                        molecule.atom(AtomId::new(0)).unwrap().hydrogens,
+                        molecule.atom(AtomIndex::new(0)).unwrap().hydrogens,
                         ImplicitHydrogens::Fixed(1)
                     );
                 }
@@ -1076,7 +1076,7 @@ fn molfile_writers_preserve_unasserted_3d_tetrahedra_as_unknown() {
                     other => panic!("expected tetrahedral stereo, found {other:?}"),
                 })
                 .collect::<Vec<_>>();
-            assert_eq!(unknown, [(AtomId::new(0), None)], "{smiles}");
+            assert_eq!(unknown, [(AtomIndex::new(0), None)], "{smiles}");
         }
         assert_eq!(structure, before);
     }
@@ -1302,7 +1302,7 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
         descriptors.sort_by_key(|(center, _)| *center);
         assert_eq!(
             descriptors,
-            [(AtomId::new(2), expected), (AtomId::new(4), expected)]
+            [(AtomIndex::new(2), expected), (AtomIndex::new(4), expected)]
         );
 
         let interpretation = molfile::parse_str(&source, Default::default())
@@ -1494,7 +1494,7 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
             assert_eq!(group.kind, kind);
             assert_eq!(group.members.len(), 1);
             assert!(
-                matches!(&molecule.stereo_element(group.members[0]).unwrap().kind, StereoElementKind::Axis(stereo) if stereo.axis == BondId::new(3))
+                matches!(&molecule.stereo_element(group.members[0]).unwrap().kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(3))
             );
             let output = molfile::write(
                 interpretation.structure(),
@@ -1547,7 +1547,7 @@ M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB
             assert_eq!(elements.len(), 1);
             assert!(
                 matches!(&elements[0].1.kind, StereoElementKind::Tetrahedral(stereo)
-                if stereo.center == AtomId::new(0)
+                if stereo.center == AtomIndex::new(0)
                     && stereo.carriers.contains(&StereoCarrier::ImplicitLonePair))
             );
             perceive(&mut molecule).unwrap();
@@ -1621,7 +1621,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
             panic!("missing conflict diagnostic")
         };
         assert!(issue.message().contains("has 2 conflicting"), "{issue}");
-        assert_conflict_names_axis(issue, &molecule, BondId::new(3), report.bond_mappings());
+        assert_conflict_names_axis(issue, &molecule, BondIndex::new(3), report.bond_mappings());
     }
     let interpreted = molfile::parse_str(&source, Default::default())
         .unwrap()
@@ -1660,7 +1660,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
             panic!("the conflict names the axis atoms: {issue:?}")
         };
         let axis = molecule
-            .bond_between(AtomId::new(a.raw()), AtomId::new(b.raw()))
+            .bond_between(AtomIndex::new(a.raw()), AtomIndex::new(b.raw()))
             .expect("the axis atoms are bonded");
         assert_conflict_names_axis(issue, molecule, axis, report.bond_mappings());
     }
@@ -1672,7 +1672,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
             .collect::<Vec<_>>();
         assert_eq!(elements.len(), 1);
         assert!(matches!(&elements[0].kind, StereoElementKind::Axis(stereo)
-            if stereo.axis == BondId::new(3) && stereo.orientation.is_none()));
+            if stereo.axis == BondIndex::new(3) && stereo.orientation.is_none()));
         perceive(&mut molecule).unwrap();
         assert!(
             stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
@@ -1859,7 +1859,7 @@ $$$$
         .1;
     assert!(matches!(
         &element.kind,
-        StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomId::new(0)
+        StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomIndex::new(0)
     ));
 }
 
@@ -1894,7 +1894,7 @@ $$$$
     assert!(matches!(
         &element.kind,
         StereoElementKind::Tetrahedral(stereo)
-            if stereo.center == AtomId::new(0)
+            if stereo.center == AtomIndex::new(0)
                 && stereo.carriers.contains(&StereoCarrier::ImplicitLonePair)
     ));
 }
@@ -1903,7 +1903,7 @@ $$$$
 fn assert_conflict_names_axis(
     issue: &crate::diagnostics::Issue,
     molecule: &Molecule,
-    axis: BondId,
+    axis: BondIndex,
     mappings: &[molfile::MolfileBondMapping],
 ) {
     let bond = molecule.bond(axis).expect("the axis is a bond");

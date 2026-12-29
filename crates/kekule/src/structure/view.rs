@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::math::Point3;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology, AtomIndex};
 use crate::units::Area;
 
 use super::geometry_validation::is_bound;
@@ -137,14 +137,14 @@ impl<'a> StructureView<'a> {
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.
-    pub fn position(self, atom: InstanceAtomId) -> Option<Point3> {
+    pub fn position(self, atom: AtomIndex) -> Option<Point3> {
         self.geometry
             .positions()
             .get(self.topology.atom_index(atom)?.index())
     }
 
     /// One atom with its topology identity and geometry state.
-    pub fn atom(self, atom: InstanceAtomId) -> Option<StructureAtomView<'a>> {
+    pub fn atom(self, atom: AtomIndex) -> Option<StructureAtomView<'a>> {
         let atom = self.topology.atom(atom)?;
         Some(StructureAtomView {
             atom,
@@ -153,7 +153,7 @@ impl<'a> StructureView<'a> {
     }
 
     /// One atom by dense index.
-    pub fn atom_at(self, index: TopologyAtomIndex) -> Option<StructureAtomView<'a>> {
+    pub fn atom_at(self, index: AtomIndex) -> Option<StructureAtomView<'a>> {
         let atom = self.topology.atom_at(index)?;
         Some(StructureAtomView {
             atom,

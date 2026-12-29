@@ -1,4 +1,4 @@
-use crate::molecule::{AtomId, Molecule, StereoCarrier, StereoElementKind};
+use crate::molecule::{AtomIndex, Molecule, StereoCarrier, StereoElementKind};
 use crate::query::{QueryGraph, QueryStereoConstraint};
 
 /// Test inclusion of the query's correlated configuration choices in the target's.
@@ -14,7 +14,7 @@ impl GroupMatches {
     pub(crate) fn add(
         &mut self,
         target: &Molecule,
-        center: AtomId,
+        center: AtomIndex,
         instance: usize,
         query: &QueryGraph,
         query_center: crate::query::QueryAtomId,
@@ -74,7 +74,7 @@ impl GroupMatches {
 pub(super) fn matches_constraint(
     target: &Molecule,
     query: &QueryGraph,
-    mapping: &[AtomId],
+    mapping: &[AtomIndex],
     constraint: &QueryStereoConstraint,
 ) -> bool {
     match constraint {

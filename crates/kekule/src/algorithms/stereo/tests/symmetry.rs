@@ -1,5 +1,5 @@
 use crate::molecule::{
-    AtomId, BondId, DoubleBondOrientation, DoubleBondStereo, MoleculeEditor, StereoCarrier,
+    AtomIndex, BondIndex, DoubleBondOrientation, DoubleBondStereo, MoleculeEditor, StereoCarrier,
     StereoElement, StereoElementKind, StereoGroupKind,
 };
 use crate::test_fixtures::read_smiles;
@@ -113,7 +113,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         .into_iter()
         .map(|id| trimmed.remove_stereo_element(id).unwrap())
         .collect();
-    trimmed.delete_atom(AtomId::new(6)).unwrap();
+    trimmed.delete_atom(AtomIndex::new(6)).unwrap();
     let members = stated
         .into_iter()
         .map(|mut element| {
@@ -190,11 +190,11 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
     let id = editor
         .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
             DoubleBondStereo {
-                bond: BondId::new(0),
-                left: AtomId::new(0),
-                right: AtomId::new(1),
-                left_carrier: StereoCarrier::Atom(AtomId::new(5)),
-                right_carrier: StereoCarrier::Atom(AtomId::new(2)),
+                bond: BondIndex::new(0),
+                left: AtomIndex::new(0),
+                right: AtomIndex::new(1),
+                left_carrier: StereoCarrier::Atom(AtomIndex::new(5)),
+                right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
                 orientation: Some(DoubleBondOrientation::Together),
             },
         )))
@@ -225,5 +225,5 @@ fn stereo_cleanup_preserves_and_reports_unclassified_geometry() {
     let candidates =
         stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
     assert!(candidates.iter().any(|candidate| matches!(candidate,
-        StereoCandidate::Tetrahedral { center, .. } if *center == AtomId::new(0))));
+        StereoCandidate::Tetrahedral { center, .. } if *center == AtomIndex::new(0))));
 }

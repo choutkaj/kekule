@@ -9,7 +9,7 @@
 //! keeps the target bond's order, then the one that keeps the most fragment
 //! double bonds.
 use crate::algorithms::{search_matchings, MatchOrder};
-use crate::molecule::{AtomId, BondId, BondOrder, Molecule};
+use crate::molecule::{AtomIndex, BondIndex, BondOrder, Molecule};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::ops::ControlFlow;
@@ -31,7 +31,7 @@ pub(crate) struct FusionEnd {
 pub(crate) struct FusionOrders {
     /// The order of each fragment bond the fusion adds: between kept
     /// fragment atoms, or from a fused fragment atom to a kept one.
-    pub(crate) bonds: BTreeMap<BondId, BondOrder>,
+    pub(crate) bonds: BTreeMap<BondIndex, BondOrder>,
     /// The target bond's order afterwards.
     pub(crate) shared: BondOrder,
     /// The bond valence each target atom gains, which is the number of
@@ -44,7 +44,7 @@ pub(crate) struct FusionOrders {
 
 /// The atoms of `molecule` with exactly one double bond and no triple or
 /// higher bond.
-fn pi_atoms(molecule: &Molecule) -> BTreeSet<AtomId> {
+fn pi_atoms(molecule: &Molecule) -> BTreeSet<AtomIndex> {
     molecule
         .atom_ids()
         .filter(|&atom| {
@@ -61,7 +61,7 @@ fn pi_atoms(molecule: &Molecule) -> BTreeSet<AtomId> {
 }
 
 /// The single and double bonds of `molecule` between two of `pi` atoms.
-fn rebondable(molecule: &Molecule, pi: &BTreeSet<AtomId>) -> Vec<(BondId, AtomId, AtomId)> {
+fn rebondable(molecule: &Molecule, pi: &BTreeSet<AtomIndex>) -> Vec<(BondIndex, AtomIndex, AtomIndex)> {
     molecule
         .bonds()
         .filter(|(_, bond)| {
@@ -76,9 +76,9 @@ fn rebondable(molecule: &Molecule, pi: &BTreeSet<AtomId>) -> Vec<(BondId, AtomId
 /// Every perfect matching of `atoms` over `edges`, up to `MAX_PAIRINGS`, in
 /// a deterministic order; each is the list of matched edges.
 fn perfect_matchings(
-    atoms: &BTreeSet<AtomId>,
-    edges: &[(BondId, AtomId, AtomId)],
-) -> Vec<Vec<BondId>> {
+    atoms: &BTreeSet<AtomIndex>,
+    edges: &[(BondIndex, AtomIndex, AtomIndex)],
+) -> Vec<Vec<BondIndex>> {
     let size = atoms.last().map_or(0, |atom| atom.index() + 1);
     let mut neighbors = vec![Vec::new(); size];
     for &(bond, a, b) in edges {
@@ -101,7 +101,7 @@ fn perfect_matchings(
         |matching| {
             found.push(
                 (matching.iter())
-                    .map(|&bond| BondId::new(bond as u32))
+                    .map(|&bond| BondIndex::new(bond as u32))
                     .collect(),
             );
             if found.len() < MAX_PAIRINGS {
@@ -118,7 +118,7 @@ fn perfect_matchings(
 }
 
 /// The hydrogens bonded to `atom` in `molecule`.
-fn hydrogens_on(molecule: &Molecule, atom: AtomId) -> Vec<AtomId> {
+fn hydrogens_on(molecule: &Molecule, atom: AtomIndex) -> Vec<AtomIndex> {
     molecule
         .neighbors(atom)
         .into_iter()
@@ -127,7 +127,7 @@ fn hydrogens_on(molecule: &Molecule, atom: AtomId) -> Vec<AtomId> {
         .collect()
 }
 
-fn is_hydrogen(molecule: &Molecule, atom: AtomId) -> bool {
+fn is_hydrogen(molecule: &Molecule, atom: AtomIndex) -> bool {
     molecule
         .atom(atom)
         .is_some_and(|value| value.element.atomic_number() == 1)
@@ -137,9 +137,9 @@ fn is_hydrogen(molecule: &Molecule, atom: AtomId) -> bool {
 /// exactly one.
 pub(crate) fn single_heavy_neighbor(
     molecule: &Molecule,
-    atom: AtomId,
-    other: AtomId,
-) -> Option<AtomId> {
+    atom: AtomIndex,
+    other: AtomIndex,
+) -> Option<AtomIndex> {
     let mut heavy = molecule
         .neighbors(atom)
         .into_iter()
@@ -151,7 +151,7 @@ pub(crate) fn single_heavy_neighbor(
 
 /// The atoms a fusion through the fragment bond between `fused` leaves out:
 /// those two atoms and their hydrogens.
-pub(crate) fn fusion_dropped(molecule: &Molecule, fused: [AtomId; 2]) -> BTreeSet<AtomId> {
+pub(crate) fn fusion_dropped(molecule: &Molecule, fused: [AtomIndex; 2]) -> BTreeSet<AtomIndex> {
     fused
         .iter()
         .flat_map(|&atom| std::iter::once(atom).chain(hydrogens_on(molecule, atom)))
@@ -163,11 +163,11 @@ pub(crate) fn fusion_dropped(molecule: &Molecule, fused: [AtomId; 2]) -> BTreeSe
 /// a hydrogen and one other heavy neighbor, and without which the
 /// fragment's other π atoms still pair up, so the fused ring keeps its
 /// double bonds whatever the target bond's order.
-pub(crate) fn default_fusion_bond(molecule: &Molecule, ring: &BTreeSet<AtomId>) -> Option<BondId> {
+pub(crate) fn default_fusion_bond(molecule: &Molecule, ring: &BTreeSet<AtomIndex>) -> Option<BondIndex> {
     let pi = pi_atoms(molecule);
     let edges = rebondable(molecule, &pi);
     let order = molecule.atom_ids().collect::<Vec<_>>();
-    let place = |atom: AtomId| order.iter().position(|id| *id == atom);
+    let place = |atom: AtomIndex| order.iter().position(|id| *id == atom);
     let mut bonds = molecule
         .bonds()
         .map(|(id, bond)| {
@@ -177,7 +177,7 @@ pub(crate) fn default_fusion_bond(molecule: &Molecule, ring: &BTreeSet<AtomId>) 
         .collect::<Vec<_>>();
     bonds.sort_by_key(|(key, ..)| *key);
     bonds.into_iter().find_map(|(_, id, a, b)| {
-        let fusable = |atom: AtomId, other: AtomId| {
+        let fusable = |atom: AtomIndex, other: AtomIndex| {
             ring.contains(&atom)
                 && molecule
                     .atom(atom)
@@ -197,7 +197,7 @@ pub(crate) fn default_fusion_bond(molecule: &Molecule, ring: &BTreeSet<AtomId>) 
 /// no pairing leaves each target atom enough hydrogens to give up.
 pub(crate) fn fusion_orders(
     molecule: &Molecule,
-    fused: [AtomId; 2],
+    fused: [AtomIndex; 2],
     shared: BondOrder,
     ends: [FusionEnd; 2],
 ) -> Option<FusionOrders> {
@@ -221,11 +221,11 @@ pub(crate) fn fusion_orders(
         let mut atoms = rest.clone();
         atoms.extend(subset.iter().map(|&end| fused[end]));
         for matching in perfect_matchings(&atoms, &edges) {
-            let paired = |bond: BondId| matching.contains(&bond);
+            let paired = |bond: BondIndex| matching.contains(&bond);
             let mut bonds = BTreeMap::new();
             let mut kept = 0;
             for (id, bond) in molecule.bonds() {
-                let lost = |atom: AtomId| dropped.contains(&atom) && !fused.contains(&atom);
+                let lost = |atom: AtomIndex| dropped.contains(&atom) && !fused.contains(&atom);
                 if id == fused_bond || lost(bond.a()) || lost(bond.b()) {
                     continue;
                 }

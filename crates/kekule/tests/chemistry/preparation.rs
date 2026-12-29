@@ -211,7 +211,7 @@ fn a_nitrogen_counts_its_bonds_and_hydrogens_as_rdkit_does() {
     // The fixed hydrogen makes nitrogen 0 five-valent, so the molecule is
     // perceived and that hydrogen is named.
     let error = prepare(&molecule("[NH](=O)=O"), like_nagl()).unwrap_err();
-    assert_eq!(error.atoms(), [kekule::molecule::AtomId::new(0)]);
+    assert_eq!(error.atoms(), [kekule::molecule::AtomIndex::new(0)]);
     assert_eq!(
         error.to_string(),
         "Atom 0 has implicit hydrogens. Add them as explicit atoms."
@@ -223,8 +223,8 @@ fn a_nitrogen_counts_its_bonds_and_hydrogens_as_rdkit_does() {
         let mut editor = nitro.to_editor();
         let bond = nitro
             .bond_between(
-                kekule::molecule::AtomId::new(4),
-                kekule::molecule::AtomId::new(7),
+                kekule::molecule::AtomIndex::new(4),
+                kekule::molecule::AtomIndex::new(7),
             )
             .expect("bonded");
         editor.bond_mut(bond).unwrap().set_order(order);

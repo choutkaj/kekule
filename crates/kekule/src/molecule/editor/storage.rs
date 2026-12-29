@@ -11,12 +11,12 @@ pub(super) enum GraphValidationError {
     AdjacencySlotCount,
     AtomPropertySlotCount { expected: usize, actual: usize },
     BondPropertySlotCount { expected: usize, actual: usize },
-    TombstonedAtomHasAdjacency { atom: AtomId },
-    InvalidBondEndpoint { bond: BondId },
-    InvalidAdjacencyBond { atom: AtomId, bond: BondId },
-    AdjacencyEndpointMismatch { atom: AtomId, bond: BondId },
-    DuplicateAdjacencyEntry { atom: AtomId, bond: BondId },
-    MissingAdjacencyEntry { atom: AtomId, bond: BondId },
+    TombstonedAtomHasAdjacency { atom: AtomIndex },
+    InvalidBondEndpoint { bond: BondIndex },
+    InvalidAdjacencyBond { atom: AtomIndex, bond: BondIndex },
+    AdjacencyEndpointMismatch { atom: AtomIndex, bond: BondIndex },
+    DuplicateAdjacencyEntry { atom: AtomIndex, bond: BondIndex },
+    MissingAdjacencyEntry { atom: AtomIndex, bond: BondIndex },
 }
 
 impl MoleculeEditor {
@@ -108,7 +108,7 @@ pub(super) fn validate_graph(editor: &MoleculeEditor) -> Result<(), GraphValidat
         return Err(GraphValidationError::AdjacencySlotCount);
     }
     for (index, adjacency) in graph.adjacency.iter().enumerate() {
-        let atom_id = AtomId::from_index(index);
+        let atom_id = AtomIndex::from_index(index);
         if graph.atom(atom_id).is_none() && !adjacency.is_empty() {
             return Err(GraphValidationError::TombstonedAtomHasAdjacency { atom: atom_id });
         }

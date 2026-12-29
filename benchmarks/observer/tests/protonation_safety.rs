@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
-use kekule::topology::{InstanceAtomId, ResidueView, Topology};
+use kekule::topology::{AtomIndex, ResidueView, Topology};
 use kekule::{mmcif, pdb};
 
 /// A structure file and whether it is PDB rather than mmCIF.
@@ -246,7 +246,7 @@ struct ResidueAtom {
 
 fn residue_atoms(
     residue: ResidueView<'_>,
-    coordinated: &BTreeSet<InstanceAtomId>,
+    coordinated: &BTreeSet<AtomIndex>,
 ) -> BTreeMap<String, ResidueAtom> {
     residue
         .atom_sites()

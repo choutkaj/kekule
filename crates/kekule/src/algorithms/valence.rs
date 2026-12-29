@@ -60,7 +60,7 @@ pub fn perceive_valence(
 pub(crate) fn rdkit_valence_assignments(
     mol: &Molecule,
     options: ValenceOptions,
-) -> Result<BTreeMap<AtomId, u8>, PerceptionError> {
+) -> Result<BTreeMap<AtomIndex, u8>, PerceptionError> {
     let mut assignments = BTreeMap::new();
     let mut issues = Vec::new();
     for (atom_id, atom) in mol.atoms() {
@@ -101,7 +101,7 @@ pub(crate) const fn is_metal(element: Element) -> bool {
 /// omit charges than draw such a hydride ([`implied_charges`]).
 pub(crate) fn onium_hydrogens<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
     if atom.formal_charge != 0 || atom.radical.is_some() || !atom.hydrogens.is_inferred() {
@@ -135,7 +135,7 @@ pub(crate) enum ImpliedCharges {
     /// a chalcogen with no other non-metal neighbor, as the oxygen of DMSO
     /// or trimethylamine N-oxide drawn with a single bond, or a boron or
     /// aluminium acceptor, as the boron of a phosphine-borane.
-    Separated(AtomId),
+    Separated(AtomIndex),
 }
 
 /// The charges a neutral atom with inferred hydrogens takes when its source
@@ -145,9 +145,9 @@ pub(crate) enum ImpliedCharges {
 /// which neighbors may take -1.
 pub(crate) fn implied_charges<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
-    may_charge: impl Fn(AtomId) -> bool,
+    may_charge: impl Fn(AtomIndex) -> bool,
 ) -> Option<ImpliedCharges> {
     if atom.formal_charge != 0
         || atom.radical.is_some()
@@ -183,9 +183,9 @@ pub(crate) fn implied_charges<L: SlotLiveness>(
 /// to metals may be donor bonds ([`is_metal_donor`]).
 fn charge_partner<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
-    may_charge: impl Fn(AtomId) -> bool,
-) -> Option<AtomId> {
+    atom_id: AtomIndex,
+    may_charge: impl Fn(AtomIndex) -> bool,
+) -> Option<AtomIndex> {
     let (mut chalcogen, mut acceptor) = (None, None);
     for (_, bond) in mol.incident_bonds(atom_id)? {
         let neighbor_id = bond.other_atom(atom_id);
@@ -216,7 +216,7 @@ fn charge_partner<L: SlotLiveness>(
     chalcogen.or(acceptor)
 }
 
-fn non_metal_neighbors<L: SlotLiveness>(mol: &Graph<L>, atom_id: AtomId) -> Option<usize> {
+fn non_metal_neighbors<L: SlotLiveness>(mol: &Graph<L>, atom_id: AtomIndex) -> Option<usize> {
     let mut count = 0;
     for neighbor in mol.neighbors(atom_id)? {
         if !is_metal(mol.atom(neighbor)?.element) {
@@ -234,7 +234,7 @@ fn non_metal_neighbors<L: SlotLiveness>(mol: &Graph<L>, atom_id: AtomId) -> Opti
 /// then donor bonds drawn as covalent ones, and it takes no hydrogens.
 pub(crate) fn is_metal_donor<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> bool {
     if is_metal(atom.element) || atom.radical.is_some() || !atom.hydrogens.is_inferred() {
@@ -319,7 +319,7 @@ pub(crate) fn metal_bond_reading(
 
 fn valid_charge<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     charge: i8,
 ) -> Option<i8> {
@@ -339,7 +339,7 @@ fn valid_charge<L: SlotLiveness>(
 /// allows any higher valence.
 pub(crate) fn incomplete_metal_valence<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
     if !atom.hydrogens.is_inferred() || !is_main_group_metal(atom.element.atomic_number()) {

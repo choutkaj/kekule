@@ -3159,7 +3159,7 @@ fn methane_set(count: usize) -> StructureSet {
 /// omission that reports it.
 fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmission)> {
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::topology::{TopologyAtomIndex, TopologyBondIndex};
+    use kekule::topology::{AtomIndex, BondIndex};
 
     let base = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
     let key = || PropertyKey::new("note").unwrap();
@@ -3184,7 +3184,7 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
         .atoms_mut()
         .set_value(
             key(),
-            TopologyAtomIndex::new(1),
+            AtomIndex::new(1),
             Some(PropertyValue::Int(1)),
         )
         .unwrap();
@@ -3195,7 +3195,7 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
         .bonds_mut()
         .set_value(
             key(),
-            TopologyBondIndex::new(0),
+            BondIndex::new(0),
             Some(PropertyValue::Int(2)),
         )
         .unwrap();
@@ -3560,7 +3560,7 @@ fn writers_refuse_or_report_column_periods() {
 #[test]
 fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::topology::TopologyAtomIndex;
+    use kekule::topology::AtomIndex;
     let omit = UnrepresentablePolicy::Omit;
     let key = || PropertyKey::new("note").unwrap();
     let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
@@ -3614,7 +3614,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .atom_properties_mut()
         .set_value(
             key(),
-            TopologyAtomIndex::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Int(3)),
         )
         .unwrap();

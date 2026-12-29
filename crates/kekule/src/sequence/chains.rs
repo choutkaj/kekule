@@ -9,12 +9,12 @@ use super::codes::{
 use super::SequenceOptions;
 use crate::ccd::{ComponentLinking, TemplateSources};
 use crate::topology::polymer::PolymerKind;
-use crate::topology::{ChainId, InstanceView, MoleculeInstanceId, ResidueId, Topology};
+use crate::topology::{ChainIndex, InstanceView, MoleculeInstanceId, ResidueIndex, Topology};
 
 /// The residues of one chain that have codes, in chain order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainSequence {
-    chain: ChainId,
+    chain: ChainIndex,
     kind: Option<PolymerKind>,
     monomers: Vec<ChainMonomer>,
     sequence: String,
@@ -22,7 +22,7 @@ pub struct ChainSequence {
 
 impl ChainSequence {
     /// The chain.
-    pub const fn chain(&self) -> ChainId {
+    pub const fn chain(&self) -> ChainIndex {
         self.chain
     }
 
@@ -46,14 +46,14 @@ impl ChainSequence {
 /// One residue of a [`ChainSequence`] and its code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainMonomer {
-    residue: ResidueId,
+    residue: ResidueIndex,
     code: ResidueCode,
     kind: PolymerKind,
 }
 
 impl ChainMonomer {
     /// The residue.
-    pub const fn residue(&self) -> ResidueId {
+    pub const fn residue(&self) -> ResidueIndex {
         self.residue
     }
 

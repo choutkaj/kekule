@@ -14,7 +14,7 @@ use crate::diagnostics::{
 };
 use crate::molecule::{BondOrder, Molecule};
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{InstanceAtomId, Topology};
+use crate::topology::{AtomIndex, Topology};
 
 /// Which coordinate model of a source one interpretation reads.
 ///
@@ -2037,13 +2037,13 @@ pub enum BondEvidence {
 /// The evidence for one interpreted bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BondProvenance {
-    pub(crate) atoms: [InstanceAtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) evidence: BondEvidence,
 }
 
 impl BondProvenance {
     /// The bonded atoms.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 

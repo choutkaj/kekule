@@ -4,7 +4,7 @@ fixed_u32_id!(
     ///
     /// In a published molecule it is also the dense atom index `0..atom_count`;
     /// draft IDs stay stable but may be sparse until publication renumbers them.
-    AtomId,
+    AtomIndex,
     "atom"
 );
 fixed_u32_id!(
@@ -13,7 +13,7 @@ fixed_u32_id!(
     ///
     /// In a published molecule it is also the dense bond index `0..bond_count`;
     /// draft IDs stay stable but may be sparse until publication renumbers them.
-    BondId,
+    BondIndex,
     "bond"
 );
 fixed_u32_id!(

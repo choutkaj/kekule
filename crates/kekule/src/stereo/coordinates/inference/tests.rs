@@ -2,7 +2,7 @@
 
 use crate::math::Point3;
 use crate::molecule::{
-    AtomId, AxisOrientation, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
+    AtomIndex, AxisOrientation, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
     StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::test_fixtures::{
@@ -84,7 +84,7 @@ fn coordinate_stereo_resolves_tombstoned_atom_ids_to_dense_positions() {
             .expect("tetrahedral carrier bond");
     }
     molecule.delete_atom(tombstone).expect("isolated tombstone");
-    assert_eq!(center, AtomId::new(1));
+    assert_eq!(center, AtomIndex::new(1));
     assert_eq!(molecule.atom_count(), 5);
 
     let positions = test_positions(vec![
@@ -197,8 +197,8 @@ fn coordinate_stereo_inference_assigns_axis_only_when_requested() {
             assert_eq!(
                 stereo.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(2)),
-                    StereoCarrier::Atom(AtomId::new(4)),
+                    StereoCarrier::Atom(AtomIndex::new(2)),
+                    StereoCarrier::Atom(AtomIndex::new(4)),
                 ]
             );
             assert_eq!(stereo.orientation, Some(AxisOrientation::Clockwise));

@@ -1,5 +1,5 @@
 //! The source identity of each interpreted atom and molecule instance.
-use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+use crate::topology::{AtomIndex, MoleculeInstanceId};
 
 use super::EntityKind;
 
@@ -9,7 +9,7 @@ use super::EntityKind;
 /// retained independently of derived molecule-instance and dense ordering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtomProvenance {
-    pub(crate) atom: InstanceAtomId,
+    pub(crate) atom: AtomIndex,
     pub(crate) type_symbol: String,
     pub(crate) source_line: usize,
     pub(crate) source_order: usize,
@@ -35,7 +35,7 @@ pub struct AtomProvenance {
 
 impl AtomProvenance {
     /// The interpreted atom.
-    pub const fn atom(&self) -> InstanceAtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 

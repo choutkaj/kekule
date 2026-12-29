@@ -5,7 +5,7 @@ use std::fmt;
 use std::iter::{DoubleEndedIterator, Enumerate};
 
 use super::{
-    Atom, AtomId, Bond, BondId, MoleculeError, StereoElement, StereoElementId, StereoGroup,
+    Atom, AtomIndex, Bond, BondIndex, MoleculeError, StereoElement, StereoElementId, StereoGroup,
     StereoGroupId,
 };
 use sealed::Value;
@@ -253,7 +253,7 @@ impl<T: Value, L: SlotLiveness> ExactSizeIterator for LiveSlots<'_, T, L> {}
 pub(crate) struct Graph<L: SlotLiveness = Dense> {
     pub(crate) atoms: Slots<Atom, L>,
     pub(crate) bonds: Slots<Bond, L>,
-    pub(crate) adjacency: Vec<Vec<BondId>>,
+    pub(crate) adjacency: Vec<Vec<BondIndex>>,
     pub(crate) stereo_elements: Slots<StereoElement, L>,
     pub(crate) stereo_groups: Slots<StereoGroup, L>,
 }
@@ -340,44 +340,44 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// One atom, or `None` when `id` names no atom of this graph.
-    pub(crate) fn atom(&self, id: AtomId) -> Option<&Atom> {
+    pub(crate) fn atom(&self, id: AtomIndex) -> Option<&Atom> {
         self.atoms.get(id.index())
     }
 
     /// Atoms with their IDs.
     pub(crate) fn atoms(
         &self,
-    ) -> impl ExactSizeIterator<Item = (AtomId, &Atom)> + DoubleEndedIterator + '_ {
+    ) -> impl ExactSizeIterator<Item = (AtomIndex, &Atom)> + DoubleEndedIterator + '_ {
         self.atoms
             .iter()
-            .map(|(index, atom)| (AtomId::from_index(index), atom))
+            .map(|(index, atom)| (AtomIndex::from_index(index), atom))
     }
 
     /// Atom IDs.
     pub(crate) fn atom_ids(
         &self,
-    ) -> impl ExactSizeIterator<Item = AtomId> + DoubleEndedIterator + '_ {
+    ) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         self.atoms().map(|(id, _)| id)
     }
 
     /// One bond, or `None` when `id` names no bond of this graph.
-    pub(crate) fn bond(&self, id: BondId) -> Option<&Bond> {
+    pub(crate) fn bond(&self, id: BondIndex) -> Option<&Bond> {
         self.bonds.get(id.index())
     }
 
     /// Bonds with their IDs.
     pub(crate) fn bonds(
         &self,
-    ) -> impl ExactSizeIterator<Item = (BondId, &Bond)> + DoubleEndedIterator + '_ {
+    ) -> impl ExactSizeIterator<Item = (BondIndex, &Bond)> + DoubleEndedIterator + '_ {
         self.bonds
             .iter()
-            .map(|(index, bond)| (BondId::from_index(index), bond))
+            .map(|(index, bond)| (BondIndex::from_index(index), bond))
     }
 
     /// Bond IDs.
     pub(crate) fn bond_ids(
         &self,
-    ) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
+    ) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds().map(|(id, _)| id)
     }
 
@@ -385,8 +385,8 @@ impl<L: SlotLiveness> Graph<L> {
     /// atom of this graph.
     pub(crate) fn neighbors(
         &self,
-        id: AtomId,
-    ) -> Option<impl ExactSizeIterator<Item = AtomId> + '_> {
+        id: AtomIndex,
+    ) -> Option<impl ExactSizeIterator<Item = AtomIndex> + '_> {
         Some(
             self.incident_bonds(id)?
                 .map(move |(_, bond)| bond.other_atom(id)),
@@ -397,8 +397,8 @@ impl<L: SlotLiveness> Graph<L> {
     /// names no atom of this graph.
     pub(crate) fn incident_bonds(
         &self,
-        id: AtomId,
-    ) -> Option<impl ExactSizeIterator<Item = (BondId, &Bond)> + '_> {
+        id: AtomIndex,
+    ) -> Option<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_> {
         self.atom(id)?;
         Some(self.adjacency[id.index()].iter().map(|bond_id| {
             let bond = self
@@ -410,7 +410,7 @@ impl<L: SlotLiveness> Graph<L> {
 
     /// The bond joining two atoms, or `None` when they are not bonded or
     /// either names no atom of this graph.
-    pub(crate) fn bond_between(&self, a: AtomId, b: AtomId) -> Option<BondId> {
+    pub(crate) fn bond_between(&self, a: AtomIndex, b: AtomIndex) -> Option<BondIndex> {
         self.atom(b)?;
         self.incident_bonds(a)?
             .find(|(_, bond)| bond.connects(a, b))
@@ -459,7 +459,7 @@ impl<L: SlotLiveness> Graph<L> {
     ///
     /// A published molecule has exactly one. Drafts and format interpretation
     /// staging may have none or several.
-    pub(crate) fn connected_components(&self) -> Vec<Vec<AtomId>> {
+    pub(crate) fn connected_components(&self) -> Vec<Vec<AtomIndex>> {
         let mut seen = vec![false; self.atom_slot_count()];
         let mut components = Vec::new();
         for start in self.atom_ids() {
@@ -515,28 +515,28 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// [`Self::atom`] for staging code that reports a missing atom.
-    pub(crate) fn require_atom(&self, id: AtomId) -> Result<&Atom, MoleculeError> {
+    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, MoleculeError> {
         self.atom(id).ok_or(MoleculeError::InvalidAtomId(id))
     }
 
     /// [`Self::bond`] for staging code that reports a missing bond.
-    pub(crate) fn require_bond(&self, id: BondId) -> Result<&Bond, MoleculeError> {
+    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, MoleculeError> {
         self.bond(id).ok_or(MoleculeError::InvalidBondId(id))
     }
 
     /// [`Self::neighbors`] for staging code that reports a missing atom.
     pub(crate) fn require_neighbors(
         &self,
-        id: AtomId,
-    ) -> Result<impl ExactSizeIterator<Item = AtomId> + '_, MoleculeError> {
+        id: AtomIndex,
+    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, MoleculeError> {
         self.neighbors(id).ok_or(MoleculeError::InvalidAtomId(id))
     }
 
     /// [`Self::incident_bonds`] for staging code that reports a missing atom.
     pub(crate) fn require_incident_bonds(
         &self,
-        id: AtomId,
-    ) -> Result<impl ExactSizeIterator<Item = (BondId, &Bond)> + '_, MoleculeError> {
+        id: AtomIndex,
+    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, MoleculeError> {
         self.incident_bonds(id)
             .ok_or(MoleculeError::InvalidAtomId(id))
     }
@@ -544,9 +544,9 @@ impl<L: SlotLiveness> Graph<L> {
     /// [`Self::bond_between`] for staging code that reports a missing atom.
     pub(crate) fn require_bond_between(
         &self,
-        a: AtomId,
-        b: AtomId,
-    ) -> Result<Option<BondId>, MoleculeError> {
+        a: AtomIndex,
+        b: AtomIndex,
+    ) -> Result<Option<BondIndex>, MoleculeError> {
         self.require_atom(a)?;
         self.require_atom(b)?;
         Ok(self.bond_between(a, b))
@@ -598,13 +598,13 @@ impl<L: SlotLiveness> Graph<L> {
 impl Graph {
     /// A published atom's payload, for crate-private projection copies that
     /// re-derive their own perception and never escape the crate.
-    pub(crate) fn projected_atom_mut(&mut self, id: AtomId) -> Option<&mut Atom> {
+    pub(crate) fn projected_atom_mut(&mut self, id: AtomIndex) -> Option<&mut Atom> {
         self.atoms.get_mut(id.index())
     }
 
     /// A published bond's payload, under the terms of
     /// [`Self::projected_atom_mut`].
-    pub(crate) fn projected_bond_mut(&mut self, id: BondId) -> Option<&mut Bond> {
+    pub(crate) fn projected_bond_mut(&mut self, id: BondIndex) -> Option<&mut Bond> {
         self.bonds.get_mut(id.index())
     }
 
@@ -631,32 +631,32 @@ impl Graph {
 /// checks identifier capacity and keeps stereo, perception, and properties
 /// consistent around them.
 impl DraftGraph {
-    pub(crate) fn push_atom(&mut self, atom: Atom) -> AtomId {
+    pub(crate) fn push_atom(&mut self, atom: Atom) -> AtomIndex {
         self.adjacency.push(Vec::new());
-        AtomId::from_index(self.atoms.push(atom))
+        AtomIndex::from_index(self.atoms.push(atom))
     }
 
     /// Removes an atom whose bonds are already deleted.
-    pub(crate) fn take_atom(&mut self, id: AtomId) -> Option<Atom> {
+    pub(crate) fn take_atom(&mut self, id: AtomIndex) -> Option<Atom> {
         let atom = self.atoms.take(id.index())?;
         debug_assert!(self.adjacency[id.index()].is_empty());
         Some(atom)
     }
 
-    pub(crate) fn atom_mut(&mut self, id: AtomId) -> Option<&mut Atom> {
+    pub(crate) fn atom_mut(&mut self, id: AtomIndex) -> Option<&mut Atom> {
         self.atoms.get_mut(id.index())
     }
 
     /// Stores a bond between live, distinct, unbonded atoms.
-    pub(crate) fn push_bond(&mut self, bond: Bond) -> BondId {
+    pub(crate) fn push_bond(&mut self, bond: Bond) -> BondIndex {
         let (a, b) = bond.endpoints();
-        let id = BondId::from_index(self.bonds.push(bond));
+        let id = BondIndex::from_index(self.bonds.push(bond));
         self.adjacency[a.index()].push(id);
         self.adjacency[b.index()].push(id);
         id
     }
 
-    pub(crate) fn take_bond(&mut self, id: BondId) -> Option<Bond> {
+    pub(crate) fn take_bond(&mut self, id: BondIndex) -> Option<Bond> {
         let bond = self.bonds.take(id.index())?;
         for atom in [bond.a, bond.b] {
             self.adjacency[atom.index()].retain(|incident| *incident != id);
@@ -666,12 +666,12 @@ impl DraftGraph {
 
     /// Mutable bond state; changing endpoints here would break adjacency, so
     /// rewire through [`Self::rewire_bond`].
-    pub(crate) fn bond_mut(&mut self, id: BondId) -> Option<&mut Bond> {
+    pub(crate) fn bond_mut(&mut self, id: BondIndex) -> Option<&mut Bond> {
         self.bonds.get_mut(id.index())
     }
 
     /// Replaces a live bond with one between live, distinct, unbonded atoms.
-    pub(crate) fn rewire_bond(&mut self, id: BondId, replacement: Bond) {
+    pub(crate) fn rewire_bond(&mut self, id: BondIndex, replacement: Bond) {
         let previous = self.bonds.get(id.index()).expect("live bond").clone();
         for atom in [previous.a, previous.b] {
             self.adjacency[atom.index()].retain(|incident| *incident != id);
@@ -745,8 +745,8 @@ impl DraftGraph {
     /// canonical stereo carrier order survives.
     pub(crate) fn into_dense(self) -> (Graph, SlotCompaction) {
         let compaction = SlotCompaction {
-            atoms: self.atoms.dense_indices(AtomId::new),
-            bonds: self.bonds.dense_indices(BondId::new),
+            atoms: self.atoms.dense_indices(AtomIndex::new),
+            bonds: self.bonds.dense_indices(BondIndex::new),
             stereo_elements: self.stereo_elements.dense_indices(StereoElementId::new),
             stereo_groups: self.stereo_groups.dense_indices(StereoGroupId::new),
         };
@@ -760,8 +760,8 @@ impl DraftGraph {
             };
             return (graph, compaction);
         }
-        let atom = |id: AtomId| compaction.atoms[id.index()].expect("live atom reference");
-        let bond = |id: BondId| compaction.bonds[id.index()].expect("live bond reference");
+        let atom = |id: AtomIndex| compaction.atoms[id.index()].expect("live atom reference");
+        let bond = |id: BondIndex| compaction.bonds[id.index()].expect("live bond reference");
         let adjacency = self
             .adjacency
             .iter()
@@ -799,8 +799,8 @@ impl DraftGraph {
 /// Each vector is indexed by a draft slot; deleted slots map to `None`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SlotCompaction {
-    pub(crate) atoms: Vec<Option<AtomId>>,
-    pub(crate) bonds: Vec<Option<BondId>>,
+    pub(crate) atoms: Vec<Option<AtomIndex>>,
+    pub(crate) bonds: Vec<Option<BondIndex>>,
     pub(crate) stereo_elements: Vec<Option<StereoElementId>>,
     pub(crate) stereo_groups: Vec<Option<StereoGroupId>>,
 }
@@ -816,12 +816,12 @@ impl SlotCompaction {
     }
 
     /// The published ID of live draft atom `draft`.
-    pub(crate) fn atom(&self, draft: AtomId) -> AtomId {
+    pub(crate) fn atom(&self, draft: AtomIndex) -> AtomIndex {
         self.atoms[draft.index()].expect("live draft atom")
     }
 
     /// The published ID of live draft bond `draft`.
-    pub(crate) fn bond(&self, draft: BondId) -> BondId {
+    pub(crate) fn bond(&self, draft: BondIndex) -> BondIndex {
         self.bonds[draft.index()].expect("live draft bond")
     }
 
@@ -841,8 +841,8 @@ impl SlotCompaction {
         let atoms = self.live_atom_slots();
         let bonds = self.live_bond_slots();
         element.map_references(
-            |id| AtomId::from_index(atoms[id.index()]),
-            |id| BondId::from_index(bonds[id.index()]),
+            |id| AtomIndex::from_index(atoms[id.index()]),
+            |id| BondIndex::from_index(bonds[id.index()]),
         );
     }
 }

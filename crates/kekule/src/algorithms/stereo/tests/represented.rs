@@ -1,7 +1,7 @@
 //! Validation, candidate detection and installation of represented stereo.
 
 use crate::molecule::{
-    AtomId, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
+    AtomIndex, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
     ImplicitHydrogens, MoleculeError, Perception, PerceptionError, PerceptionErrorKind,
     StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
     TetrahedralOrientation, TetrahedralStereo,
@@ -238,7 +238,7 @@ fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_ass
     assert!(candidates.iter().any(|candidate| matches!(
         candidate,
         StereoCandidate::Tetrahedral { center, carriers }
-            if *center == AtomId::new(1)
+            if *center == AtomIndex::new(1)
                 && carriers.len() == 4
                 && !carriers.contains(&StereoCarrier::ImplicitHydrogen)
     )));
@@ -289,7 +289,7 @@ fn stereo_candidates_include_pyramidal_pnictogens_and_tetracoordinate_multiple_b
         let candidates =
             stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
         let carriers = candidates.iter().find_map(|candidate| match candidate {
-            StereoCandidate::Tetrahedral { center, carriers } if *center == AtomId::new(0) => {
+            StereoCandidate::Tetrahedral { center, carriers } if *center == AtomIndex::new(0) => {
                 Some(carriers)
             }
             _ => None,

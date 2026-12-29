@@ -309,8 +309,8 @@ pub(super) fn axis_reference_carriers(
     mol: &Molecule,
     element: StereoElementId,
     stereo: &AxisStereo,
-    left: AtomId,
-    right: AtomId,
+    left: AtomIndex,
+    right: AtomIndex,
 ) -> CipResult<(StereoCarrier, StereoCarrier)> {
     if stereo.carriers.len() != 2 {
         return Err(CipAssignmentFailure::UnresolvedPriority { element });
@@ -337,9 +337,9 @@ pub(super) fn axis_reference_carriers(
 
 pub(super) fn axis_endpoint_carriers(
     mol: &Molecule,
-    endpoint: AtomId,
-    other_endpoint: AtomId,
-    axis: BondId,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    axis: BondIndex,
 ) -> Vec<StereoCarrier> {
     let mut carriers = Vec::new();
     if let Some(incident) = mol.incident_bonds(endpoint) {
@@ -360,7 +360,7 @@ pub(super) fn axis_endpoint_carriers(
 fn ranked_carriers(
     mol: &Molecule,
     element: StereoElementId,
-    root: AtomId,
+    root: AtomIndex,
     carriers: &[StereoCarrier],
     options: CipAssignmentOptions,
     allow_auxiliary_descriptors: bool,
@@ -395,7 +395,7 @@ fn ranked_carriers(
 fn ranked_tetrahedral_carriers(
     mol: &Molecule,
     element: StereoElementId,
-    root: AtomId,
+    root: AtomIndex,
     carriers: &[StereoCarrier],
     options: CipAssignmentOptions,
     allow_auxiliary_descriptors: bool,
@@ -540,7 +540,7 @@ fn axis_final_tie_is_nonstereogenic(
 fn endpoint_final_tie_is_nonstereogenic(
     mol: &Molecule,
     element: StereoElementId,
-    root: AtomId,
+    root: AtomIndex,
     carriers: &[StereoCarrier],
     options: CipAssignmentOptions,
     atropisomer_mode: bool,
@@ -571,7 +571,7 @@ fn endpoint_final_tie_is_nonstereogenic(
 fn carrier_signatures(
     mol: &Molecule,
     element: StereoElementId,
-    root: AtomId,
+    root: AtomIndex,
     carriers: &[StereoCarrier],
     options: CipAssignmentOptions,
     allow_auxiliary_descriptors: bool,
@@ -631,7 +631,7 @@ fn carrier_signatures(
 fn auxiliary_descriptors(
     mol: &Molecule,
     element: StereoElementId,
-    root: AtomId,
+    root: AtomIndex,
     options: CipAssignmentOptions,
     mancude_atoms: &[Option<MancudeAtom>],
     atropisomer_mode: bool,
@@ -685,7 +685,7 @@ pub(super) fn ranking_rests_on(
 fn ranking_ends(
     mol: &Molecule,
     element: StereoElementId,
-) -> Option<Vec<(AtomId, Vec<StereoCarrier>, bool)>> {
+) -> Option<Vec<(AtomIndex, Vec<StereoCarrier>, bool)>> {
     Some(match &mol.stereo_element(element)?.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             vec![(stereo.center, stereo.carriers.to_vec(), false)]
@@ -717,7 +717,7 @@ fn ranking_ends(
 fn end_rests_on(
     mol: &Molecule,
     element: StereoElementId,
-    (root, carriers): (AtomId, &[StereoCarrier]),
+    (root, carriers): (AtomIndex, &[StereoCarrier]),
     options: CipAssignmentOptions,
     atropisomer_mode: bool,
     unranked: &HashSet<StereoElementId>,
@@ -754,7 +754,7 @@ fn end_rests_on(
 
 fn build_carrier_signatures(
     context: &LigandBuildContext<'_>,
-    root: AtomId,
+    root: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> RankingResult<Vec<(StereoCarrier, LigandSignature)>> {
     carriers
@@ -769,7 +769,7 @@ fn build_carrier_signatures(
 pub(super) fn rank_carrier_signatures(
     element: StereoElementId,
     signatures: &[(StereoCarrier, LigandSignature)],
-    rule6_reference: Option<AtomId>,
+    rule6_reference: Option<AtomIndex>,
 ) -> CipResult<RankedCarriers> {
     let mut pseudo_asymmetric_pair_count = 0usize;
     for left in 0..signatures.len() {
@@ -888,7 +888,7 @@ fn grouped_signature_indices(signatures: &[(StereoCarrier, LigandSignature)]) ->
     groups
 }
 
-fn carrier_rule6_atom(carrier: StereoCarrier) -> Option<AtomId> {
+fn carrier_rule6_atom(carrier: StereoCarrier) -> Option<AtomIndex> {
     match carrier {
         StereoCarrier::Atom(atom) => Some(atom),
         StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => None,

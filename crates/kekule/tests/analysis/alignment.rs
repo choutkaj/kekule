@@ -18,7 +18,7 @@ use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue, PropertyValue
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::units::{Length, Time};
 
 fn chain(atoms: usize) -> Arc<Topology> {
@@ -229,7 +229,7 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
         .atoms_mut()
         .set_value(
             score.clone(),
-            TopologyAtomIndex::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Real {
                 value: 0.7,
                 unit: PropertyUnit::Dimensionless,
@@ -686,7 +686,7 @@ fn correspondence_fixture() -> (
             .atoms_mut()
             .set_value(
                 PropertyKey::new("tag").unwrap(),
-                TopologyAtomIndex::new(4),
+                AtomIndex::new(4),
                 Some(PropertyValue::String("moving site".into())),
             )
             .unwrap();

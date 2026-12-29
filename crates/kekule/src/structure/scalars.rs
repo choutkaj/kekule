@@ -2,7 +2,7 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use std::sync::Arc;
 
 use crate::structure::DenseArrayError;
-use crate::topology::TopologyAtomIndex;
+use crate::topology::AtomIndex;
 use crate::units::Area;
 
 use super::geometry_validation::atom_row;
@@ -34,14 +34,14 @@ impl AtomScalars {
     }
 
     /// One recorded value, or `None` when it is unset or `atom` is out of range.
-    pub(crate) fn get(&self, atom: TopologyAtomIndex) -> Option<f64> {
+    pub(crate) fn get(&self, atom: AtomIndex) -> Option<f64> {
         self.0.as_ref()?.get(atom.index()).copied().flatten()
     }
 
     /// Sets or clears one value; values must be finite.
     pub(crate) fn set(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         len: usize,
         value: Option<f64>,
     ) -> Result<(), StructureError> {

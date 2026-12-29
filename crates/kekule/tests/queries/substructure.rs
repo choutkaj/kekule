@@ -155,7 +155,7 @@ fn tags_are_outputs_and_do_not_match_target_map_values() {
     let result = tagged
         .find_matches(&PreparedTarget::new(&m), options(), TupleMode::Distinct)
         .unwrap();
-    assert_eq!(result, vec![vec![AtomId::new(1), AtomId::new(0)]]);
+    assert_eq!(result, vec![vec![AtomIndex::new(1), AtomIndex::new(0)]]);
     for (source, error) in [
         ("[C:0]", TaggedMatchError::ZeroTag),
         ("[C:1][C:1]", TaggedMatchError::DuplicateTag(1)),

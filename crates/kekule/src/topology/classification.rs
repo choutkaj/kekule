@@ -5,23 +5,23 @@ use crate::molecule::{BondOrder, Molecule};
 use super::polymer::{self, BackboneRole, PolymerKind};
 
 use super::{
-    AtomSiteId, Hierarchy, InstanceAtomId, MoleculeClass, MoleculeDefinition, MoleculeDefinitionId,
-    MoleculeInstance, ResidueClass, ResidueId,
+    AtomSiteId, Hierarchy, AtomIndex, MoleculeClass, MoleculeDefinition, MoleculeDefinitionId,
+    MoleculeInstance, ResidueClass, ResidueIndex,
 };
 
 /// Which residues publication classifies.
 pub(super) enum ResiduePlan<'a> {
     /// Every residue: the listed classes are kept, the rest inferred.
-    All(&'a BTreeMap<ResidueId, ResidueClass>),
+    All(&'a BTreeMap<ResidueIndex, ResidueClass>),
     /// Only the listed residues are inferred; the rest keep their classes.
-    Only(&'a [ResidueId]),
+    Only(&'a [ResidueIndex]),
 }
 
 /// The classification inputs of one publication besides its definitions.
 pub(super) struct Classification<'a> {
     pub(super) instances: &'a [MoleculeInstance],
     /// The site placing an atom, if any.
-    pub(super) site_of: &'a dyn Fn(InstanceAtomId) -> Option<AtomSiteId>,
+    pub(super) site_of: &'a dyn Fn(AtomIndex) -> Option<AtomSiteId>,
     pub(super) molecule_overrides: &'a BTreeMap<MoleculeDefinitionId, MoleculeClass>,
     /// The class each definition keeps unless new evidence arrives, by ID.
     pub(super) preserved_molecule_classes: &'a [Option<MoleculeClass>],
@@ -42,7 +42,7 @@ pub(super) fn finalize(
         appended_instances_start,
         residues,
     } = inputs;
-    let infer = |residue: ResidueId, hierarchy: &Hierarchy| {
+    let infer = |residue: ResidueIndex, hierarchy: &Hierarchy| {
         infer_residue_class(residue, hierarchy, definitions, instances)
     };
     match residues {
@@ -126,7 +126,7 @@ pub(super) fn finalize(
 }
 
 fn infer_residue_class(
-    residue: ResidueId,
+    residue: ResidueIndex,
     hierarchy: &Hierarchy,
     definitions: &[MoleculeDefinition],
     instances: &[MoleculeInstance],
@@ -169,7 +169,7 @@ fn infer_residue_class(
 }
 
 fn topology_atom<'a>(
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     definitions: &'a [MoleculeDefinition],
     instances: &[MoleculeInstance],
 ) -> Option<&'a crate::molecule::Atom> {
@@ -184,17 +184,17 @@ fn infer_instance_class(
     instance: &MoleculeInstance,
     molecule: &Molecule,
     hierarchy: &Hierarchy,
-    site_of: &dyn Fn(InstanceAtomId) -> Option<AtomSiteId>,
+    site_of: &dyn Fn(AtomIndex) -> Option<AtomSiteId>,
 ) -> Option<MoleculeClass> {
-    let residue_of = |atom: InstanceAtomId| site_of(atom).map(|site| hierarchy.site_residue(site));
-    let role_of = |atom: InstanceAtomId, kind: PolymerKind| {
+    let residue_of = |atom: AtomIndex| site_of(atom).map(|site| hierarchy.site_residue(site));
+    let role_of = |atom: AtomIndex, kind: PolymerKind| {
         let metadata = hierarchy.site_metadata(site_of(atom)?);
         polymer::backbone_role(kind, polymer::atom_name(metadata)?)
     };
-    let class_of = |residue: ResidueId| hierarchy.residue_class(residue);
+    let class_of = |residue: ResidueIndex| hierarchy.residue_class(residue);
     let qualified_atoms = molecule
         .atom_ids()
-        .map(|atom| InstanceAtomId::new(instance.id(), atom))
+        .map(|atom| AtomIndex::new(instance.id(), atom))
         .collect::<Vec<_>>();
     let touched_residues = qualified_atoms
         .iter()
@@ -233,8 +233,8 @@ fn infer_instance_class(
         if bond.order != BondOrder::Single {
             continue;
         }
-        let left = InstanceAtomId::new(instance.id(), bond.a());
-        let right = InstanceAtomId::new(instance.id(), bond.b());
+        let left = AtomIndex::new(instance.id(), bond.a());
+        let right = AtomIndex::new(instance.id(), bond.b());
         let (Some(left_residue), Some(right_residue)) = (residue_of(left), residue_of(right))
         else {
             continue;
@@ -319,8 +319,8 @@ fn is_explicit_water_atoms(atoms: &[&crate::molecule::Atom]) -> bool {
 }
 
 fn component_has_at_least(
-    edges: &[(ResidueId, ResidueId)],
-    class_of: &impl Fn(ResidueId) -> ResidueClass,
+    edges: &[(ResidueIndex, ResidueIndex)],
+    class_of: &impl Fn(ResidueIndex) -> ResidueClass,
     class: ResidueClass,
     minimum: usize,
 ) -> bool {
@@ -334,8 +334,8 @@ fn component_has_at_least(
 }
 
 fn nucleic_evidence(
-    edges: &[(ResidueId, ResidueId)],
-    class_of: &impl Fn(ResidueId) -> ResidueClass,
+    edges: &[(ResidueIndex, ResidueIndex)],
+    class_of: &impl Fn(ResidueIndex) -> ResidueClass,
 ) -> (bool, bool, bool) {
     let mut dna = false;
     let mut rna = false;
@@ -358,8 +358,8 @@ fn nucleic_evidence(
     (dna, rna, conflict)
 }
 
-fn residue_components(edges: &[(ResidueId, ResidueId)]) -> Vec<BTreeSet<ResidueId>> {
-    let mut adjacency = BTreeMap::<ResidueId, BTreeSet<ResidueId>>::new();
+fn residue_components(edges: &[(ResidueIndex, ResidueIndex)]) -> Vec<BTreeSet<ResidueIndex>> {
+    let mut adjacency = BTreeMap::<ResidueIndex, BTreeSet<ResidueIndex>>::new();
     for &(left, right) in edges {
         adjacency.entry(left).or_default().insert(right);
         adjacency.entry(right).or_default().insert(left);

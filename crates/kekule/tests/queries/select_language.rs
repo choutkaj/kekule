@@ -1437,7 +1437,7 @@ impl SelectionResolver for Resolver {
             (HostTermKind::Named, "first", _) => Ok(HostValue::Atoms(
                 AtomSelection::from_indices(
                     request.shared_topology(),
-                    [kekule::topology::TopologyAtomIndex::new(0)],
+                    [kekule::topology::AtomIndex::new(0)],
                 )
                 .unwrap(),
             )),

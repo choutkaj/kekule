@@ -9,11 +9,11 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{
-    EditAtomId, EditBondId, EditCorrespondence, EditResidueId, TopologyEditor,
+    AtomIndex, BondIndex, EditCorrespondence, ResidueIndex, TopologyEditor,
 };
 use kekule::topology::{
-    AtomSiteMetadata, AtomView, ChainId, InstanceAtomId, ResidueId, Topology, TopologyAtomIndex,
-    TopologyBondIndex,
+    AtomSiteMetadata, AtomView, ChainIndex, AtomIndex, ResidueIndex, Topology, AtomIndex,
+    BondIndex,
 };
 use kekule::units::{Area, Length};
 
@@ -46,7 +46,7 @@ fn system() -> Arc<Topology> {
 }
 
 /// The draft handle of every source atom and bond, in dense order.
-type Handles = (Vec<Option<EditAtomId>>, Vec<Option<EditBondId>>);
+type Handles = (Vec<Option<AtomIndex>>, Vec<Option<BondIndex>>);
 
 /// Checks the dense maps against the handle lookups: `handles` holds the draft
 /// handle of every source atom and bond, taken before publication.
@@ -60,7 +60,7 @@ fn assert_dense_maps_agree(
     assert_eq!(atoms.to_published().len(), source.atom_count());
     assert_eq!(atoms.to_source().len(), published.atom_count());
     for (index, handle) in handles.0.iter().enumerate() {
-        let source_index = TopologyAtomIndex::new(index as u32);
+        let source_index = AtomIndex::new(index as u32);
         let expected = handle
             .and_then(|handle| correspondence.atom(handle))
             .map(|(_, index)| index);
@@ -80,7 +80,7 @@ fn assert_dense_maps_agree(
         if let Some(source_index) = source_index {
             assert_eq!(
                 atoms.to_published()[source_index.index()],
-                Some(TopologyAtomIndex::new(index as u32))
+                Some(AtomIndex::new(index as u32))
             );
         }
     }
@@ -95,7 +95,7 @@ fn assert_dense_maps_agree(
         if let Some(target) = expected {
             assert_eq!(
                 bonds.source(target),
-                Some(TopologyBondIndex::new(index as u32))
+                Some(BondIndex::new(index as u32))
             );
         }
     }
@@ -103,7 +103,7 @@ fn assert_dense_maps_agree(
         if let Some(source_index) = source_index {
             assert_eq!(
                 bonds.published(*source_index),
-                Some(TopologyBondIndex::new(index as u32))
+                Some(BondIndex::new(index as u32))
             );
         }
     }
@@ -111,14 +111,14 @@ fn assert_dense_maps_agree(
     assert_eq!(residues.to_published().len(), source.residues().len());
     assert_eq!(residues.to_source().len(), published.residues().len());
     for (index, source_residue) in residues.to_source().iter().enumerate() {
-        let residue = published.residue(ResidueId::new(index as u32)).unwrap();
+        let residue = published.residue(ResidueIndex::new(index as u32)).unwrap();
         if let Some(source_residue) = source_residue {
             let before = source.residue(*source_residue).unwrap();
             assert_eq!(residue.name(), before.name());
             assert_eq!(residue.label_seq_id(), before.label_seq_id());
             assert_eq!(
                 residues.published(*source_residue),
-                Some(ResidueId::new(index as u32))
+                Some(ResidueIndex::new(index as u32))
             );
         }
     }
@@ -126,7 +126,7 @@ fn assert_dense_maps_agree(
     assert_eq!(chains.to_published().len(), source.chains().len());
     assert_eq!(chains.to_source().len(), published.chains().len());
     for (index, source_chain) in chains.to_source().iter().enumerate() {
-        let chain = published.chain(ChainId::new(index as u32)).unwrap();
+        let chain = published.chain(ChainIndex::new(index as u32)).unwrap();
         if let Some(source_chain) = source_chain {
             assert_eq!(
                 chain.label_id(),
@@ -155,7 +155,7 @@ fn source_handles(source: &Topology, editor: &TopologyEditor) -> Handles {
 fn dense_maps_agree_with_handle_lookups_through_structural_edits() {
     let source = system();
     let atom = |index: usize| source.atom_ids()[index];
-    type Edit = fn(&mut TopologyEditor, &dyn Fn(usize) -> kekule::topology::InstanceAtomId);
+    type Edit = fn(&mut TopologyEditor, &dyn Fn(usize) -> kekule::topology::AtomIndex);
     let edits: [(&str, Edit); 6] = [
         ("delete a terminal atom", |editor, atom| {
             let handle = editor.atom_handle(atom(2)).unwrap();
@@ -220,9 +220,9 @@ fn dense_maps_name_deleted_residues_and_chains() {
     assert_eq!(
         residues.to_published(),
         [
-            Some(ResidueId::new(0)),
-            Some(ResidueId::new(1)),
-            Some(ResidueId::new(2)),
+            Some(ResidueIndex::new(0)),
+            Some(ResidueIndex::new(1)),
+            Some(ResidueIndex::new(2)),
             None,
             None
         ]
@@ -230,7 +230,7 @@ fn dense_maps_name_deleted_residues_and_chains() {
     assert_eq!(residues.to_source().len(), 3);
     assert_eq!(
         correspondence.chains().to_published(),
-        [Some(ChainId::new(0)), None]
+        [Some(ChainIndex::new(0)), None]
     );
 }
 
@@ -243,7 +243,7 @@ fn unedited_and_sourceless_drafts_report_identity_and_empty_maps() {
     assert!(published.shares_layout(&source));
     assert_dense_maps_agree(&source, &published, &handles, &correspondence);
     let identity = (0..source.atom_count() as u32)
-        .map(|index| Some(TopologyAtomIndex::new(index)))
+        .map(|index| Some(AtomIndex::new(index)))
         .collect::<Vec<_>>();
     assert_eq!(correspondence.atoms().to_published(), identity);
     assert_eq!(correspondence.atoms().to_source(), identity);
@@ -482,7 +482,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             .atom_handle(structure.topology().atom_ids()[index])
             .unwrap()
     };
-    type Edit = fn(&mut StructureEditor, &dyn Fn(&StructureEditor, usize) -> EditAtomId);
+    type Edit = fn(&mut StructureEditor, &dyn Fn(&StructureEditor, usize) -> AtomIndex);
     let edits: [(&str, Edit); 12] = [
         ("delete an atom", |editor, atom| {
             editor.delete_atom(atom(editor, 2)).unwrap();
@@ -542,7 +542,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             editor.delete_bond(bond).unwrap();
         }),
         ("rename a residue's component", |editor, _| {
-            let residue = editor.topology().residue_handle(ResidueId::new(1)).unwrap();
+            let residue = editor.topology().residue_handle(ResidueIndex::new(1)).unwrap();
             editor
                 .set_residue_component_ids(residue, Some("TOL".into()), None)
                 .unwrap();
@@ -557,11 +557,11 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             editor.set_atom_site_metadata(site, metadata).unwrap();
         }),
         ("delete a residue", |editor, _| {
-            let residue = editor.topology().residue_handle(ResidueId::new(2)).unwrap();
+            let residue = editor.topology().residue_handle(ResidueIndex::new(2)).unwrap();
             editor.delete_residue(residue).unwrap();
         }),
         ("delete a chain", |editor, _| {
-            let chain = editor.topology().chain_handle(ChainId::new(1)).unwrap();
+            let chain = editor.topology().chain_handle(ChainIndex::new(1)).unwrap();
             editor.delete_chain(chain).unwrap();
         }),
         ("add hierarchy", |editor, atom| {
@@ -618,7 +618,7 @@ fn chained_edits_keep_every_snapshot_and_their_labels() {
             .unwrap();
         let residue = editor
             .topology()
-            .residue_handle(ResidueId::new(round as u32 % 5))
+            .residue_handle(ResidueIndex::new(round as u32 % 5))
             .unwrap();
         let metadata = AtomSiteMetadata::default().with_label_atom_id(Some(format!("R{round}")));
         editor.set_atom_site_metadata(site, metadata).unwrap();
@@ -647,7 +647,7 @@ fn chained_edits_keep_every_snapshot_and_their_labels() {
         );
         let residue = after
             .topology()
-            .residue(ResidueId::new(round as u32 % 5))
+            .residue(ResidueIndex::new(round as u32 % 5))
             .unwrap();
         assert_eq!(residue.label_comp_id(), Some(format!("L{round}").as_str()));
     }
@@ -728,7 +728,7 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
         })
         .map(|atom| atom.id())
         .collect::<BTreeSet<_>>();
-    let deleted = |atoms: &BTreeSet<InstanceAtomId>| {
+    let deleted = |atoms: &BTreeSet<AtomIndex>| {
         let mut editor = structure.to_editor();
         let handles = topology
             .atom_ids()
@@ -745,7 +745,7 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
             .unwrap();
         let (edited, map) = editor.finish_with_correspondence().unwrap();
         // The source atoms of each published instance.
-        let mut sources = BTreeMap::<MoleculeInstanceId, Vec<InstanceAtomId>>::new();
+        let mut sources = BTreeMap::<MoleculeInstanceId, Vec<AtomIndex>>::new();
         for (atom, handle) in handles {
             if let Some((published, _)) = map.atom(handle) {
                 sources.entry(published.instance()).or_default().push(atom);
@@ -930,7 +930,7 @@ fn perceived_kras() -> Structure {
 /// documents, from a scan of every live atom: handle order, except that an
 /// added atom placed in a residue that holds earlier atoms follows the last
 /// of them, in creation order.
-fn documented_order(editor: &TopologyEditor) -> Vec<EditAtomId> {
+fn documented_order(editor: &TopologyEditor) -> Vec<AtomIndex> {
     let source = editor
         .source_topology()
         .map_or_else(BTreeSet::new, |source| {
@@ -943,7 +943,7 @@ fn documented_order(editor: &TopologyEditor) -> Vec<EditAtomId> {
     let atoms = editor.atom_ids().collect::<Vec<_>>();
     let mut following = vec![Vec::new(); atoms.len()];
     let mut stays = vec![true; atoms.len()];
-    let mut last = BTreeMap::<EditResidueId, usize>::new();
+    let mut last = BTreeMap::<ResidueIndex, usize>::new();
     for (position, &atom) in atoms.iter().enumerate() {
         let Some(site) = editor.atom_site_for_atom(atom).unwrap() else {
             continue;
@@ -971,7 +971,7 @@ fn documented_order(editor: &TopologyEditor) -> Vec<EditAtomId> {
 
 /// What a published atom should be, read from the draft by handle: the atom,
 /// its position, and its chain, residue and site metadata.
-fn drafted_atom(editor: &StructureEditor, atom: EditAtomId) -> String {
+fn drafted_atom(editor: &StructureEditor, atom: AtomIndex) -> String {
     let topology = editor.topology();
     let site = topology.atom_site_for_atom(atom).unwrap().map(|site| {
         let site = topology.atom_site(site).unwrap();
@@ -996,7 +996,7 @@ fn drafted_atom(editor: &StructureEditor, atom: EditAtomId) -> String {
 fn published_atom(structure: &Structure, index: usize) -> String {
     let topology = structure.topology();
     let atom = topology
-        .atom_at(TopologyAtomIndex::new(index as u32))
+        .atom_at(AtomIndex::new(index as u32))
         .unwrap();
     let site = atom.atom_site().map(|site| {
         let residue = site.residue();
@@ -1098,7 +1098,7 @@ fn publish_checked(editor: StructureEditor, edit: &str) -> Structure {
 
 /// Bonds a carbon to `parent` at its free position nearest a direction, as a
 /// drag in a sketch does; the carbon joins the residue of `parent`.
-fn attach_carbon(editor: &mut StructureEditor, parent: EditAtomId) -> EditAtomId {
+fn attach_carbon(editor: &mut StructureEditor, parent: AtomIndex) -> AtomIndex {
     let direction = AttachmentSite::Toward(Vector3::new(1.0, 0.0, 0.0));
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     editor
@@ -1108,14 +1108,14 @@ fn attach_carbon(editor: &mut StructureEditor, parent: EditAtomId) -> EditAtomId
 }
 
 /// Adds a carbon at `x` Å as a molecule and residue of its own.
-fn place_carbon(editor: &mut StructureEditor, x: f64) -> EditAtomId {
+fn place_carbon(editor: &mut StructureEditor, x: f64) -> AtomIndex {
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let point = (Point3::new(x, 50.0, 50.0)).scaled(Length::from_angstrom(1.0).as_nm());
     editor.place_atom(carbon, point).unwrap()
 }
 
 /// The residue of an atom that has a site.
-fn residue_of(editor: &StructureEditor, atom: EditAtomId) -> EditResidueId {
+fn residue_of(editor: &StructureEditor, atom: AtomIndex) -> ResidueIndex {
     let topology = editor.topology();
     let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
     topology.atom_site(site).unwrap().residue()
@@ -1138,7 +1138,7 @@ const N_END_CA: usize = 11;
 /// chain A, ring atoms of the inhibitor and of a phenylalanine, the
 /// inhibitor's end, a cysteine's sulfur, a water, atoms inside the chain,
 /// and the first residue's alpha carbon.
-fn kras_atoms(topology: &Topology) -> [InstanceAtomId; 12] {
+fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
     let find = |test: &dyn Fn(&AtomView<'_>) -> bool| {
         topology.atoms().find(|atom| test(atom)).unwrap().id()
     };
@@ -1185,7 +1185,7 @@ fn kras_atoms(topology: &Topology) -> [InstanceAtomId; 12] {
     ]
 }
 
-type KrasEdit = fn(&mut StructureEditor, &[EditAtomId; 12]);
+type KrasEdit = fn(&mut StructureEditor, &[AtomIndex; 12]);
 
 /// Edits of every kind: moves, deletions, additions, element and charge
 /// changes, bond changes, and attachments at chain ends, on rings and

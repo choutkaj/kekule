@@ -79,7 +79,7 @@ fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
     for replacement in [
         Bond::new(ids[0], ids[0], BondOrder::Single),
         Bond::new(ids[1], ids[2], BondOrder::Single),
-        Bond::new(ids[0], AtomId::new(999), BondOrder::Single),
+        Bond::new(ids[0], AtomIndex::new(999), BondOrder::Single),
     ] {
         assert!(editor.replace_bond(bonds[0], replacement).is_err());
         assert_eq!(snapshot(&editor), before);
@@ -114,9 +114,9 @@ fn batch_deletion_is_atomic_and_retains_surviving_identity() {
     let ids = editor.atom_ids().collect::<Vec<_>>();
     let bonds = editor.bond_ids().collect::<Vec<_>>();
     let before = snapshot(&editor);
-    assert!(editor.delete_atoms([ids[0], AtomId::new(999)]).is_err());
-    assert!(editor.delete_bonds([bonds[0], BondId::new(999)]).is_err());
-    assert!(editor.retain_atoms([ids[0], AtomId::new(999)]).is_err());
+    assert!(editor.delete_atoms([ids[0], AtomIndex::new(999)]).is_err());
+    assert!(editor.delete_bonds([bonds[0], BondIndex::new(999)]).is_err());
+    assert!(editor.retain_atoms([ids[0], AtomIndex::new(999)]).is_err());
     assert_eq!(snapshot(&editor), before);
     assert_eq!(editor.delete_bonds([bonds[0], bonds[0]]).unwrap().len(), 1);
     assert_eq!(editor.delete_atoms([ids[0], ids[0]]).unwrap().len(), 1);
@@ -127,7 +127,7 @@ fn batch_deletion_is_atomic_and_retains_surviving_identity() {
     editor.clear();
     assert!(editor.is_empty());
     assert_eq!(editor.bond_count(), 0);
-    assert_eq!(editor.add_atom(atom("O")).unwrap(), AtomId::new(0));
+    assert_eq!(editor.add_atom(atom("O")).unwrap(), AtomIndex::new(0));
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             key("x"),
             [
                 (bond, Some(PropertyValue::Int(2))),
-                (BondId::new(999), None)
+                (BondIndex::new(999), None)
             ]
         )
         .is_err());
@@ -394,7 +394,7 @@ fn append_conflicts_roll_back_graph_properties_and_id_allocation() {
     let before = snapshot(&editor);
     assert!(editor.append_molecule(&grouped_fragment()).is_err());
     assert_eq!(snapshot(&editor), before);
-    assert_eq!(editor.add_atom(atom("C")).unwrap(), AtomId::new(1));
+    assert_eq!(editor.add_atom(atom("C")).unwrap(), AtomIndex::new(1));
 }
 
 #[test]
@@ -416,7 +416,7 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
     source.delete_atom(removed).unwrap();
     let source = source.finish().unwrap();
     let mut target = molecule("CC").into_editor();
-    target.delete_atom(AtomId::new(0)).unwrap();
+    target.delete_atom(AtomIndex::new(0)).unwrap();
     let map = target.append_molecule(&source).unwrap();
     assert!(!map.atoms().contains_key(&removed));
     assert_eq!(map.atoms().len(), 5);
@@ -456,7 +456,7 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
         }
     }
     target
-        .add_bond(AtomId::new(1), map.atoms()[&atoms[0]], BondOrder::Single)
+        .add_bond(AtomIndex::new(1), map.atoms()[&atoms[0]], BondOrder::Single)
         .unwrap();
     target.finish().unwrap();
 }
@@ -640,7 +640,7 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
 
     let mut editor = source.to_editor();
     // Leave deleted slots in every identifier space before the survivors.
-    editor.delete_atom(AtomId::new(0)).unwrap();
+    editor.delete_atom(AtomIndex::new(0)).unwrap();
     let kind = editor.remove_stereo_group(group).unwrap().kind;
     let regrouped = editor
         .add_stereo_group(StereoGroup::new(kind, vec![element]))
@@ -648,20 +648,20 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
     assert_eq!(regrouped, StereoGroupId::new(1));
     let (published, ids) = editor.finish_with_correspondence().unwrap();
 
-    assert_eq!(ids.atom(AtomId::new(0)), None);
-    assert_eq!(ids.bond(BondId::new(0)), None);
+    assert_eq!(ids.atom(AtomIndex::new(0)), None);
+    assert_eq!(ids.bond(BondIndex::new(0)), None);
     for raw in 1..5 {
-        assert_eq!(ids.atom(AtomId::new(raw)), Some(AtomId::new(raw - 1)));
+        assert_eq!(ids.atom(AtomIndex::new(raw)), Some(AtomIndex::new(raw - 1)));
     }
     assert_eq!(ids.stereo_group(group), None);
     assert_eq!(ids.stereo_group(regrouped), Some(StereoGroupId::new(0)));
     assert_eq!(
         published.atom_ids().collect::<Vec<_>>(),
-        (0..4).map(AtomId::new).collect::<Vec<_>>()
+        (0..4).map(AtomIndex::new).collect::<Vec<_>>()
     );
     assert_eq!(
         published.bond_ids().collect::<Vec<_>>(),
-        (0..3).map(BondId::new).collect::<Vec<_>>()
+        (0..3).map(BondIndex::new).collect::<Vec<_>>()
     );
     assert_eq!(published.properties().atoms().len(), published.atom_count());
     assert_eq!(published.properties().bonds().len(), published.bond_count());
@@ -676,10 +676,10 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
     else {
         panic!("tetrahedral stereo survives");
     };
-    assert_eq!(stereo.center, AtomId::new(1));
+    assert_eq!(stereo.center, AtomIndex::new(1));
     assert!(stereo
         .carriers
-        .contains(&StereoCarrier::Atom(AtomId::new(0))));
+        .contains(&StereoCarrier::Atom(AtomIndex::new(0))));
     assert_eq!(
         published.stereo_element(element).unwrap().group(),
         Some(StereoGroupId::new(0))
@@ -740,18 +740,18 @@ fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
     ));
     // Draft IDs remain stable across deletion while the graph is edited.
     editor.add_bond(first, last, BondOrder::Single).unwrap();
-    assert_eq!(last, AtomId::new(2));
+    assert_eq!(last, AtomIndex::new(2));
     let (molecule, ids) = editor
         .finish_with_correspondence()
         .expect("connected graph publishes");
     // Publication drops the deleted slot and renumbers survivors densely.
     assert_eq!(
         molecule.atom_ids().collect::<Vec<_>>(),
-        [AtomId::new(0), AtomId::new(1)]
+        [AtomIndex::new(0), AtomIndex::new(1)]
     );
-    assert_eq!(ids.atom(first), Some(AtomId::new(0)));
+    assert_eq!(ids.atom(first), Some(AtomIndex::new(0)));
     assert_eq!(ids.atom(tombstone), None);
-    assert_eq!(ids.atom(last), Some(AtomId::new(1)));
+    assert_eq!(ids.atom(last), Some(AtomIndex::new(1)));
 }
 
 #[test]

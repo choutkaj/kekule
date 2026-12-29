@@ -3,12 +3,12 @@
 
 use kekule::diagnostics::Severity;
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomId, BondOrder, Element, Molecule};
+use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, Molecule};
 use kekule::smiles as smiles_api;
 use kekule::stereo::coordinates::state_coordinate_stereo;
 use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 
 use crate::support::{
     cip_atom_labels as labels, issue_messages, perceived_smiles as molecule,
@@ -149,7 +149,7 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
         assert_eq!(report.issues()[0].severity(), Severity::Note, "{source}");
         assert_eq!(
             report.issues()[0].atoms(),
-            [TopologyAtomIndex::new(omitted)],
+            [AtomIndex::new(omitted)],
             "{source}"
         );
     }
@@ -322,7 +322,7 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     let source = molecule("CC=[C@]=CC");
     // A chain bond made single leaves no allene.
     let mut editor = source.to_editor();
-    let bond = source.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    let bond = source.bond_between(AtomIndex::new(2), AtomIndex::new(3)).unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
     assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
     assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
@@ -330,7 +330,7 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     let mut editor = source.to_editor();
     let carbon = editor.add_atom(carbon_atom()).unwrap();
     editor
-        .add_bond(AtomId::new(1), carbon, BondOrder::Single)
+        .add_bond(AtomIndex::new(1), carbon, BondOrder::Single)
         .unwrap();
     let edited = editor.finish().unwrap();
     assert_eq!(
@@ -343,25 +343,25 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     let mut editor = source.to_editor();
     let carbon = editor.add_atom(carbon_atom()).unwrap();
     editor
-        .add_bond(AtomId::new(4), carbon, BondOrder::Single)
+        .add_bond(AtomIndex::new(4), carbon, BondOrder::Single)
         .unwrap();
     assert_eq!(editor.take_pruned_stereo_elements(), []);
     let edited = editor.finish().unwrap();
     assert_eq!(allenes(&edited).len(), 1);
     // An end's single bond made double lengthens the chain to a butatriene.
     let mut editor = source.to_editor();
-    let bond = source.bond_between(AtomId::new(0), AtomId::new(1)).unwrap();
+    let bond = source.bond_between(AtomIndex::new(0), AtomIndex::new(1)).unwrap();
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
     assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
     // Removing the middle atom ends the chain.
     let mut editor = source.to_editor();
-    editor.delete_atom(AtomId::new(2)).unwrap();
+    editor.delete_atom(AtomIndex::new(2)).unwrap();
     assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
     // A hexatriene's middle bond made single leaves two alkenes without
     // stereo.
     let triene = molecule(r"C/C=C=C=C\C");
     let mut editor = triene.to_editor();
-    let bond = triene.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    let bond = triene.bond_between(AtomIndex::new(2), AtomIndex::new(3)).unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
     assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
 }

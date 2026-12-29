@@ -2,7 +2,7 @@
 //! hydrogen materialization and collapse, attached atoms, and the atoms of an
 //! attached fragment, so represented stereo follows the hydrogens and the work
 //! scales with the edited atoms rather than the system.
-use super::{EditAtomId, EditBondId, GroupGraph, Location, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, BondIndex, GroupGraph, Location, TopologyEditError, TopologyEditor};
 use crate::algorithms::{
     assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
     materialize_stereo_hydrogen_carriers, removable_hydrogen, stereo_hydrogen_bindings,
@@ -12,7 +12,7 @@ use crate::algorithms::{
 };
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_valence_violation};
 use crate::molecule::{
-    Atom, AtomId, BondOrder, Element, ImplicitHydrogens, StereoCarrier, StereoElementKind,
+    Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, StereoCarrier, StereoElementKind,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// the storage slots of the deleted atoms and bonds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CollapsedHydrogenSet {
-    pub(crate) report: RemoveHydrogensReport<EditAtomId>,
+    pub(crate) report: RemoveHydrogensReport<AtomIndex>,
     pub(crate) dead_atom_slots: Vec<usize>,
     pub(crate) dead_bond_slots: Vec<usize>,
 }
@@ -28,8 +28,8 @@ pub(crate) struct CollapsedHydrogenSet {
 /// The atom [`TopologyEditor::attach_in_instance`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AttachedInInstance {
-    pub(crate) atom: EditAtomId,
-    pub(crate) bond: EditBondId,
+    pub(crate) atom: AtomIndex,
+    pub(crate) bond: BondIndex,
     /// The deleted hydrogens' atom slots and bond slots.
     pub(crate) dead_atom_slots: Vec<usize>,
     pub(crate) dead_bond_slots: Vec<usize>,
@@ -38,12 +38,12 @@ pub(crate) struct AttachedInInstance {
 /// One atom of the bond a ring fuses onto, in a [`FusionPlan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FusionEndPlan {
-    pub(crate) atom: EditAtomId,
+    pub(crate) atom: AtomIndex,
     /// The explicit hydrogen whose stereo place the atom's new ring bond
     /// takes and which is deleted; `None` takes an implicit hydrogen's.
-    pub(crate) replaced: Option<EditAtomId>,
+    pub(crate) replaced: Option<AtomIndex>,
     /// Further explicit hydrogens the atom gives up.
-    pub(crate) removed: Vec<EditAtomId>,
+    pub(crate) removed: Vec<AtomIndex>,
 }
 
 /// The edit [`TopologyEditor::fuse_in_instance`] applies.
@@ -52,7 +52,7 @@ pub(crate) struct FusionPlan {
     /// The atoms of the shared bond.
     pub(crate) ends: [FusionEndPlan; 2],
     /// The shared bond and its order afterwards.
-    pub(crate) shared: EditBondId,
+    pub(crate) shared: BondIndex,
     pub(crate) shared_order: BondOrder,
     /// The new atoms.
     pub(crate) atoms: Vec<Atom>,
@@ -65,7 +65,7 @@ pub(crate) struct FusionPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FusedInInstance {
     /// The new atoms, in plan order.
-    pub(crate) atoms: Vec<EditAtomId>,
+    pub(crate) atoms: Vec<AtomIndex>,
     /// The deleted hydrogens' atom slots and bond slots.
     pub(crate) dead_atom_slots: Vec<usize>,
     pub(crate) dead_bond_slots: Vec<usize>,
@@ -77,9 +77,9 @@ pub(crate) enum DraftHydrogenError {
     /// A handle is invalid or the molecular draft rejected an edit.
     Topology(TopologyEditError),
     /// The atom's represented stereo cannot follow its hydrogens.
-    Stereo(EditAtomId),
+    Stereo(AtomIndex),
     /// The atom's implicit count would overflow.
-    Overflow(EditAtomId, usize),
+    Overflow(AtomIndex, usize),
 }
 
 impl From<TopologyEditError> for DraftHydrogenError {
@@ -96,21 +96,21 @@ impl From<crate::molecule::MoleculeError> for DraftHydrogenError {
 
 /// A planned collapse of one parent's hydrogens: locals within its group.
 struct ParentCollapse {
-    parent: EditAtomId,
-    local: AtomId,
-    removable: Vec<AtomId>,
-    retained: Vec<(EditAtomId, RetainedHydrogenReason)>,
+    parent: AtomIndex,
+    local: AtomIndex,
+    removable: Vec<AtomIndex>,
+    retained: Vec<(AtomIndex, RetainedHydrogenReason)>,
 }
 
 /// The planned collapse of one group.
 struct GroupCollapse {
     group: usize,
     entries: Vec<ParentCollapse>,
-    totals: BTreeMap<AtomId, usize>,
-    by_parent: BTreeMap<AtomId, Vec<AtomId>>,
-    fixed: BTreeSet<AtomId>,
-    bindings: BTreeMap<AtomId, Vec<crate::molecule::StereoElementId>>,
-    handles: BTreeMap<AtomId, EditAtomId>,
+    totals: BTreeMap<AtomIndex, usize>,
+    by_parent: BTreeMap<AtomIndex, Vec<AtomIndex>>,
+    fixed: BTreeSet<AtomIndex>,
+    bindings: BTreeMap<AtomIndex, Vec<crate::molecule::StereoElementId>>,
+    handles: BTreeMap<AtomIndex, AtomIndex>,
 }
 
 impl TopologyEditor {
@@ -119,7 +119,7 @@ impl TopologyEditor {
     /// needs no installed perception.
     pub(crate) fn materializable_hydrogens(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
     ) -> Result<(usize, AddedHydrogenOrigin), TopologyEditError> {
         let loc = self.atom_location(atom)?;
         Ok(with_group_graph!(self.molecule(loc.group), |molecule| {
@@ -139,7 +139,7 @@ impl TopologyEditor {
     /// one materialized hydrogen, and an axis cannot name one.
     pub(crate) fn check_hydrogen_stereo(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         count: usize,
     ) -> Result<(), DraftHydrogenError> {
         let loc = self.atom_location(atom)?;
@@ -177,10 +177,10 @@ impl TopologyEditor {
     /// a fixed count. The caller has checked [`Self::check_hydrogen_stereo`].
     pub(crate) fn materialize_hydrogens(
         &mut self,
-        parent: EditAtomId,
+        parent: AtomIndex,
         count: usize,
         origin: AddedHydrogenOrigin,
-    ) -> Result<Vec<(EditAtomId, EditBondId)>, TopologyEditError> {
+    ) -> Result<Vec<(AtomIndex, BondIndex)>, TopologyEditError> {
         let loc = self.atom_location(parent)?;
         if count == 0 {
             return Ok(Vec::new());
@@ -215,11 +215,11 @@ impl TopologyEditor {
     /// `removed`, which a multiple bond takes, are deleted too.
     pub(crate) fn attach_in_instance(
         &mut self,
-        parent: EditAtomId,
+        parent: AtomIndex,
         atom: Atom,
         order: BondOrder,
-        replaced: Option<EditAtomId>,
-        removed: &[EditAtomId],
+        replaced: Option<AtomIndex>,
+        removed: &[AtomIndex],
     ) -> Result<AttachedInInstance, TopologyEditError> {
         let loc = self.atom_location(parent)?;
         let replaced_local = replaced
@@ -267,7 +267,7 @@ impl TopologyEditor {
 
     /// Whether `atom` owes hydrogens: a fixed count that an edit gave more
     /// bond valence than its element allows.
-    pub(crate) fn owes_hydrogens(&self, atom: EditAtomId) -> bool {
+    pub(crate) fn owes_hydrogens(&self, atom: AtomIndex) -> bool {
         self.hydrogen_deficits.contains_key(&atom)
     }
 
@@ -276,7 +276,7 @@ impl TopologyEditor {
     /// only when exactly one is added to take its place.
     pub(crate) fn check_settled_stereo(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         added: usize,
     ) -> Result<(), DraftHydrogenError> {
         self.check_hydrogen_stereo(atom, added)?;
@@ -317,10 +317,10 @@ impl TopologyEditor {
     /// [`Self::check_settled_stereo`].
     pub(crate) fn settle_hydrogens(
         &mut self,
-        atom: EditAtomId,
-        removed: &[EditAtomId],
+        atom: AtomIndex,
+        removed: &[AtomIndex],
         added: usize,
-    ) -> Result<Vec<EditAtomId>, TopologyEditError> {
+    ) -> Result<Vec<AtomIndex>, TopologyEditError> {
         if let ([hydrogen], 0) = (removed, added) {
             self.hand_carrier_to_lone_pair(atom, *hydrogen)?;
         }
@@ -468,7 +468,7 @@ impl TopologyEditor {
 
     /// Whether `atom`'s represented valence breaks the valence model's
     /// strict rules.
-    pub(crate) fn exceeds_valence(&self, atom: EditAtomId) -> Result<bool, TopologyEditError> {
+    pub(crate) fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, TopologyEditError> {
         let loc = self.atom_location(atom)?;
         Ok(with_group_graph!(self.molecule(loc.group), |molecule| {
             let value = molecule.atom(loc.local).expect("live draft atom");
@@ -481,9 +481,9 @@ impl TopologyEditor {
     /// it with [`Self::add_bond`], which then merges nothing.
     pub(crate) fn add_atom_beside(
         &mut self,
-        anchor: EditAtomId,
+        anchor: AtomIndex,
         atom: Atom,
-    ) -> Result<EditAtomId, TopologyEditError> {
+    ) -> Result<AtomIndex, TopologyEditError> {
         let loc = self.atom_location(anchor)?;
         let local = self.draft_mut(loc.group).add_atom(atom)?;
         let id = self.register_atom(loc.group, local);
@@ -497,8 +497,8 @@ impl TopologyEditor {
         slot < self.atom_slot_count() && !self.dead_atom_slots.contains(&slot)
     }
 
-    fn register_atom(&mut self, group: usize, local: AtomId) -> EditAtomId {
-        let id = EditAtomId::new();
+    fn register_atom(&mut self, group: usize, local: AtomIndex) -> AtomIndex {
+        let id = AtomIndex::new();
         let slot = self.properties.atoms().len();
         self.properties.resize_atoms(slot + 1);
         self.atoms.insert(id, Location { group, local, slot });
@@ -509,10 +509,10 @@ impl TopologyEditor {
     fn register_bonded_atom(
         &mut self,
         group: usize,
-        local: AtomId,
-        bond: crate::molecule::BondId,
-        parent: EditAtomId,
-    ) -> (EditAtomId, EditBondId) {
+        local: AtomIndex,
+        bond: crate::molecule::BondIndex,
+        parent: AtomIndex,
+    ) -> (AtomIndex, BondIndex) {
         let id = self.register_atom(group, local);
         (id, self.register_bond(group, bond, parent, id))
     }
@@ -528,7 +528,7 @@ impl TopologyEditor {
     /// [`Molecule::remove_hydrogens`]: crate::molecule::Molecule::remove_hydrogens
     pub(crate) fn collapse_hydrogens(
         &mut self,
-        parents: &[EditAtomId],
+        parents: &[AtomIndex],
         annotated: impl Fn(usize, usize) -> Option<RetainedHydrogenReason>,
     ) -> Result<CollapsedHydrogenSet, DraftHydrogenError> {
         let mut groups = BTreeMap::<usize, Vec<ParentCollapse>>::new();
@@ -727,8 +727,8 @@ impl TopologyEditor {
     /// The atoms placed in `residue`, or `None` when it names no live residue.
     pub(crate) fn residue_atom_ids(
         &self,
-        residue: super::EditResidueId,
-    ) -> Option<impl Iterator<Item = EditAtomId> + '_> {
+        residue: super::ResidueIndex,
+    ) -> Option<impl Iterator<Item = AtomIndex> + '_> {
         self.hierarchy
             .residues
             .contains_key(&residue)
@@ -742,11 +742,11 @@ impl TopologyEditor {
 /// represented stereo; another order prunes the stereo it invalidates.
 fn bond_in_place_of_hydrogen(
     draft: &mut crate::molecule::MoleculeEditor,
-    parent: AtomId,
-    atom: AtomId,
+    parent: AtomIndex,
+    atom: AtomIndex,
     order: BondOrder,
-    replaced: Option<AtomId>,
-) -> Result<crate::molecule::BondId, crate::molecule::MoleculeError> {
+    replaced: Option<AtomIndex>,
+) -> Result<crate::molecule::BondIndex, crate::molecule::MoleculeError> {
     if order != BondOrder::Single {
         return draft.add_bond(parent, atom, order);
     }

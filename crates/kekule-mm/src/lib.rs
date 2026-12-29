@@ -16,7 +16,7 @@
 //! a force field's parameters lower to it, as
 //! [`openff::ParameterizedTopology::to_mm_system`] and
 //! [`uff::UffParameters::to_mm_system`] do, and exporters read it. Atoms are dense
-//! [`TopologyAtomIndex`](kekule::topology::TopologyAtomIndex)es. Single
+//! [`AtomIndex`](kekule::topology::AtomIndex)es. Single
 //! values are typed scalars ([`kekule::units::Length`], [`kekule::units::Angle`],
 //! [`kekule::units::MolarEnergy`]); force constants and per-atom arrays are
 //! raw `f64` in the fixed units their documentation states: nm, kJ/mol,
@@ -88,7 +88,7 @@
 //!
 //! ```
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-//! use kekule::topology::TopologyAtomIndex;
+//! use kekule::topology::AtomIndex;
 //! use kekule::units::Length;
 //! use kekule_mm::{HarmonicBond, MmPotential, MmSystem};
 //! use kekule_potentials::{ComponentKey, Potential};
@@ -97,7 +97,7 @@
 //! let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
 //! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 //!
-//! let atoms = [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)];
+//! let atoms = [AtomIndex::new(0), AtomIndex::new(1)];
 //! let bond = HarmonicBond::new(
 //!     atoms,
 //!     2.0e5,

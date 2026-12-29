@@ -14,7 +14,7 @@ use kekule::interactions::{
 use kekule::math::{Point3, Vector3};
 use kekule::structure::ObservationError;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
@@ -38,7 +38,7 @@ fn select(topology: &Arc<Topology>, atoms: impl IntoIterator<Item = usize>) -> A
         Arc::clone(topology),
         atoms
             .into_iter()
-            .map(|atom| TopologyAtomIndex::new(atom as u32)),
+            .map(|atom| AtomIndex::new(atom as u32)),
     )
     .expect("valid atoms")
 }
@@ -206,7 +206,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     assert_eq!(merged.observation_count(), 4);
     let bonds = merged.bonds().collect::<Vec<_>>();
     assert_eq!(bonds.len(), 1);
-    assert_eq!(bonds[0].0.donor().atom(), TopologyAtomIndex::new(0));
+    assert_eq!(bonds[0].0.donor().atom(), AtomIndex::new(0));
     assert!(bonds[0].0.donor().is_first() && bonds[0].0.acceptor().is_first());
     assert_eq!(bonds[0].1, 0.25);
     assert_eq!(merged.atom_id(bonds[0].0.donor()), topology.atom_ids()[0]);

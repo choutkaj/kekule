@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 
 use crate::math::{Lattice, PeriodicCellError, Point3};
-use crate::topology::{InstanceBondId, Topology};
+use crate::topology::{BondIndex, Topology};
 
 use super::geometry_edit::publish;
 use super::{CoordinateError, Structure};
@@ -19,7 +19,7 @@ pub(crate) struct MoleculePlan {
     pub(crate) atom_group: Vec<usize>,
     /// Parent, child, and the bond joining them, parents first.
     tree: Vec<(usize, usize, usize)>,
-    bonds: Vec<(InstanceBondId, usize, usize)>,
+    bonds: Vec<(BondIndex, usize, usize)>,
 }
 
 impl MoleculePlan {

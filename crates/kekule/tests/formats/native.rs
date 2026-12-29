@@ -8,7 +8,7 @@ use kekule::diagnostics::{DiagnosticKind, Format, Resource};
 use kekule::formats::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::MmcifWriteOptions;
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
@@ -20,8 +20,8 @@ use kekule::structure::{
     StructureSetDescription, TimeAxis, Velocities,
 };
 use kekule::topology::{
-    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
-    ResidueClass, Topology, TopologyAtomIndex,
+    edit::TopologyEditor, AtomSiteMetadata, AtomIndex, MoleculeClass, MoleculeInstanceId,
+    ResidueClass, Topology, AtomIndex,
 };
 use kekule::units::Area;
 use kekule::{mmcif, pdb, smiles};
@@ -189,7 +189,7 @@ fn molecules_round_trip_represented_chemistry_perception_and_properties() {
             .atoms_mut()
             .set_value(
                 key("charge"),
-                AtomId::new(0),
+                AtomIndex::new(0),
                 Some(PropertyValue::real(0.25, PropertyUnit::ElementaryCharge).unwrap()),
             )
             .unwrap();
@@ -218,7 +218,7 @@ fn annotated_methane() -> (Molecule, Vec<u8>) {
         .atoms_mut()
         .set_value(
             key("omega"),
-            AtomId::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -405,13 +405,13 @@ fn rich_topology() -> Topology {
     // the waters until a second edit moves their sites in, which empties and
     // so removes the waiting residue. Sites are numbered in creation order.
     let mut editor = TopologyEditor::new();
-    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomId::new(0)];
+    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomIndex::new(0)];
     let ligand = editor
         .add_molecule(perceived("OCC(=O)[O-]"))
         .unwrap()
         .atoms()
         .clone();
-    let second = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let second = editor.add_molecule(water).unwrap().atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("B", Some("A".into())).unwrap();
     let solvent = editor.add_chain("C", None).unwrap();
     let residue = editor
@@ -437,7 +437,7 @@ fn rich_topology() -> Topology {
             .with_type_symbol(Some("C".into()));
         let place = if index == 0 { residue } else { waiting };
         editor
-            .add_atom_site(place, ligand[&AtomId::new(index)], metadata)
+            .add_atom_site(place, ligand[&AtomIndex::new(index)], metadata)
             .unwrap();
     }
     for (residue, atom) in [(late, second), (early, first)] {
@@ -456,14 +456,14 @@ fn rich_topology() -> Topology {
     editor
         .set_residue_class(residue, ResidueClass::Carbohydrate)
         .unwrap();
-    let ligand = InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0));
+    let ligand = AtomIndex::new(MoleculeInstanceId::new(1), AtomIndex::new(0));
     let ligand = editor.atom_handle(ligand).unwrap();
     editor
         .set_molecule_class(ligand, MoleculeClass::Other)
         .unwrap();
     let mut topology = editor.finish().unwrap();
     let ligand_residue = topology
-        .atom_site_at(TopologyAtomIndex::new(0))
+        .atom_site_at(AtomIndex::new(0))
         .unwrap()
         .residue();
     let (chain, residue) = (ligand_residue.chain().id(), ligand_residue.id());
@@ -502,7 +502,7 @@ fn rich_topology() -> Topology {
         .bonds_mut()
         .set_value(
             key("rotatable"),
-            kekule::topology::TopologyBondIndex::new(1),
+            kekule::topology::BondIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -1244,7 +1244,7 @@ fn time_orders_keep_time_step_velocities_and_forces() {
         .atom_properties_mut()
         .set_value(
             key("flag"),
-            kekule::topology::TopologyAtomIndex::new(1),
+            kekule::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -1300,7 +1300,7 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
         .atom_properties_mut()
         .set_value(
             key("flag"),
-            kekule::topology::TopologyAtomIndex::new(1),
+            kekule::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -1389,7 +1389,7 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
         .bonds_mut()
         .set_value(
             key("order_hint"),
-            kekule::topology::TopologyBondIndex::new(0),
+            kekule::topology::BondIndex::new(0),
             Some(PropertyValue::Int(1)),
         )
         .unwrap();
@@ -1585,7 +1585,7 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
         .atoms_mut()
         .set_value(
             key("label"),
-            AtomId::new(1),
+            AtomIndex::new(1),
             Some(PropertyValue::String("x".into())),
         )
         .unwrap();
@@ -1660,7 +1660,7 @@ fn stored_ids_resolve_against_the_decoded_owner() {
         .collect::<Vec<_>>();
     let decoded = round_trip(&topology).into_topology().unwrap();
     for (index, bits) in stored.into_iter().enumerate() {
-        let id = InstanceAtomId::from_bits(bits);
+        let id = AtomIndex::from_bits(bits);
         assert_eq!(
             decoded.atom_index(id).map(|index| index.index()),
             Some(index)
@@ -1668,7 +1668,7 @@ fn stored_ids_resolve_against_the_decoded_owner() {
     }
     let map = NonZeroU32::new(7);
     let molecule = round_trip(&perceived("[CH3:7]C")).into_molecule().unwrap();
-    assert_eq!(molecule.atom(AtomId::new(0)).unwrap().atom_map(), map);
+    assert_eq!(molecule.atom(AtomIndex::new(0)).unwrap().atom_map(), map);
 }
 
 /// A solvated system of about one million atoms: one protein-sized molecule

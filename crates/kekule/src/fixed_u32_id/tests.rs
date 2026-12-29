@@ -1,9 +1,9 @@
 use super::*;
-use crate::molecule::{AtomId, BondId, StereoElementId, StereoGroupId};
+use crate::molecule::{AtomIndex, BondIndex, StereoElementId, StereoGroupId};
 use crate::query::{QueryAtomId, QueryBondId};
 use crate::topology::{
-    AtomSiteId, ChainId, MoleculeDefinitionId, MoleculeInstanceId, ResidueId, TopologyAtomIndex,
-    TopologyBondIndex,
+    AtomSiteId, ChainIndex, MoleculeDefinitionId, MoleculeInstanceId, ResidueIndex, AtomIndex,
+    BondIndex,
 };
 
 const MAX_SLOT: usize = u32::MAX as usize;
@@ -19,18 +19,18 @@ fn check_boundary<T: FixedId + std::fmt::Debug>(kind: Countable) {
 
 #[test]
 fn every_identifier_space_checks_its_boundary() {
-    check_boundary::<AtomId>(Countable::Atom);
-    check_boundary::<BondId>(Countable::Bond);
+    check_boundary::<AtomIndex>(Countable::Atom);
+    check_boundary::<BondIndex>(Countable::Bond);
     check_boundary::<StereoElementId>(Countable::StereoElement);
     check_boundary::<StereoGroupId>(Countable::StereoGroup);
     check_boundary::<QueryAtomId>(Countable::Atom);
     check_boundary::<QueryBondId>(Countable::Bond);
     check_boundary::<MoleculeDefinitionId>(Countable::MoleculeDefinition);
     check_boundary::<MoleculeInstanceId>(Countable::MoleculeInstance);
-    check_boundary::<TopologyAtomIndex>(Countable::Atom);
-    check_boundary::<TopologyBondIndex>(Countable::Bond);
-    check_boundary::<ChainId>(Countable::Chain);
-    check_boundary::<ResidueId>(Countable::Residue);
+    check_boundary::<AtomIndex>(Countable::Atom);
+    check_boundary::<BondIndex>(Countable::Bond);
+    check_boundary::<ChainIndex>(Countable::Chain);
+    check_boundary::<ResidueIndex>(Countable::Residue);
     check_boundary::<AtomSiteId>(Countable::AtomSite);
 }
 

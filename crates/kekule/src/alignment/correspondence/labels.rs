@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use super::{AlignmentError, AtomCorrespondence, CorrespondenceSide};
-use crate::topology::{AtomSelection, InstanceAtomId, ResidueView, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomIndex, ResidueView, Topology, AtomIndex};
 
 /// Which hierarchy identifiers label an atom when pairing by labels.
 ///
@@ -96,7 +96,7 @@ impl fmt::Display for AtomLabel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AmbiguousLabel {
     pub(super) label: AtomLabel,
-    pub(super) atoms: Vec<InstanceAtomId>,
+    pub(super) atoms: Vec<AtomIndex>,
 }
 
 impl AmbiguousLabel {
@@ -106,7 +106,7 @@ impl AmbiguousLabel {
     }
 
     /// The selected atoms the label names, two or more, in dense order.
-    pub fn atoms(&self) -> &[InstanceAtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 }
@@ -316,7 +316,7 @@ struct Key<'a> {
 
 impl<'a> Key<'a> {
     /// The label of the atom at `index`, or `None` when it has no complete one.
-    fn of(topology: &'a Topology, index: TopologyAtomIndex, scheme: LabelScheme) -> Option<Self> {
+    fn of(topology: &'a Topology, index: AtomIndex, scheme: LabelScheme) -> Option<Self> {
         let site = topology.atom_site_at(index)?;
         let residue = site.residue();
         let chain = residue.chain();
@@ -367,7 +367,7 @@ impl<'a> Key<'a> {
 }
 
 /// The residue of a labeled atom.
-fn labeled_residue(topology: &Topology, index: TopologyAtomIndex) -> ResidueView<'_> {
+fn labeled_residue(topology: &Topology, index: AtomIndex) -> ResidueView<'_> {
     topology
         .atom_site_at(index)
         .expect("a labeled atom has a site")
@@ -376,7 +376,7 @@ fn labeled_residue(topology: &Topology, index: TopologyAtomIndex) -> ResidueView
 
 /// The author label of a named atom, for naming it in an error. A residue
 /// without an author sequence ID or a label sequence number reads 0.
-pub(super) fn author_label(topology: &Topology, index: TopologyAtomIndex) -> AtomLabel {
+pub(super) fn author_label(topology: &Topology, index: AtomIndex) -> AtomLabel {
     if let Some(key) = Key::of(topology, index, LabelScheme::Author) {
         return key.to_label();
     }

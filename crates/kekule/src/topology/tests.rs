@@ -3,7 +3,7 @@ use super::*;
 use crate::failure::{CapacityExceeded, Countable, TopologyMismatch};
 use std::sync::Arc;
 
-use crate::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule};
+use crate::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule};
 use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use crate::substructure;
 use crate::topology::AtomSiteMetadata;
@@ -26,7 +26,7 @@ fn perceived_molecule(smiles: &str) -> Molecule {
 #[test]
 fn hierarchy_errors_have_diagnostic_display_messages() {
     let error = TopologyHierarchyError::InconsistentResidueAtomSite {
-        residue: ResidueId::new(2),
+        residue: ResidueIndex::new(2),
         site: AtomSiteId::new(7),
     };
     assert_eq!(
@@ -37,7 +37,7 @@ fn hierarchy_errors_have_diagnostic_display_messages() {
 
 /// Publishes a draft whose deleted atom and bond slots precede live entities,
 /// returning the published (dense) IDs of the surviving atoms and bond.
-fn edited_molecule() -> (Molecule, AtomId, AtomId, BondId) {
+fn edited_molecule() -> (Molecule, AtomIndex, AtomIndex, BondIndex) {
     let mut graph = crate::molecule::MoleculeEditor::new();
     let carbon = graph
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
@@ -61,12 +61,12 @@ fn edited_molecule() -> (Molecule, AtomId, AtomId, BondId) {
     );
     assert_eq!(
         (carbon, oxygen, bond),
-        (AtomId::new(0), AtomId::new(1), BondId::new(0))
+        (AtomIndex::new(0), AtomIndex::new(1), BondIndex::new(0))
     );
     (molecule, carbon, oxygen, bond)
 }
 
-fn topology_with_reused_definition() -> (Arc<Topology>, AtomId, AtomId, BondId) {
+fn topology_with_reused_definition() -> (Arc<Topology>, AtomIndex, AtomIndex, BondIndex) {
     let (molecule, carbon, oxygen, bond) = edited_molecule();
     let mut builder = TopologyBuilder::new();
     let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
@@ -108,17 +108,17 @@ fn topology_reuses_definitions_and_preserves_qualified_dense_order() {
     assert_eq!(
         topology.atom_ids(),
         &[
-            InstanceAtomId::new(first, carbon),
-            InstanceAtomId::new(first, oxygen),
-            InstanceAtomId::new(second, carbon),
-            InstanceAtomId::new(second, oxygen),
+            AtomIndex::new(first, carbon),
+            AtomIndex::new(first, oxygen),
+            AtomIndex::new(second, carbon),
+            AtomIndex::new(second, oxygen),
         ]
     );
     assert_eq!(
         topology.bond_ids(),
         &[
-            InstanceBondId::new(first, bond),
-            InstanceBondId::new(second, bond),
+            BondIndex::new(first, bond),
+            BondIndex::new(second, bond),
         ]
     );
     for (raw, atom) in topology.atom_ids().iter().copied().enumerate() {
@@ -151,8 +151,8 @@ fn molecule_views_are_instance_qualified_and_share_definition_state() {
             .map(|view| view.id())
             .collect::<Vec<_>>(),
         vec![
-            InstanceAtomId::new(molecules[0].id(), carbon),
-            InstanceAtomId::new(molecules[0].id(), oxygen),
+            AtomIndex::new(molecules[0].id(), carbon),
+            AtomIndex::new(molecules[0].id(), oxygen),
         ]
     );
     assert_eq!(
@@ -160,7 +160,7 @@ fn molecule_views_are_instance_qualified_and_share_definition_state() {
             .bonds()
             .map(|view| view.id())
             .collect::<Vec<_>>(),
-        vec![InstanceBondId::new(molecules[1].id(), bond)]
+        vec![BondIndex::new(molecules[1].id(), bond)]
     );
     assert_eq!(
         topology.instance(molecules[1].id()).unwrap().id(),
@@ -258,7 +258,7 @@ fn annotated_topology() -> Topology {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(first, carbon),
+            AtomIndex::new(first, carbon),
             AtomSiteMetadata::default().with_label_atom_id(Some("C1".into())),
         )
         .unwrap();
@@ -314,7 +314,7 @@ fn annotated_topology() -> Topology {
         builder
             .properties_mut()
             .bonds_mut()
-            .value(&value_key, TopologyBondIndex::new(0))
+            .value(&value_key, BondIndex::new(0))
             .unwrap(),
         Some(PropertyValue::Int(5))
     );
@@ -388,13 +388,13 @@ fn into_builder_appends_after_preserved_layout_hierarchy_and_properties() {
     for (index, atom) in old_atoms.iter().copied().enumerate() {
         assert_eq!(
             extended.atom_index(atom),
-            Some(TopologyAtomIndex::new(index as u32))
+            Some(AtomIndex::new(index as u32))
         );
     }
     for (index, bond) in old_bonds.iter().copied().enumerate() {
         assert_eq!(
             extended.bond_index(bond),
-            Some(TopologyBondIndex::new(index as u32))
+            Some(BondIndex::new(index as u32))
         );
     }
     assert_eq!(extended.hierarchy, old_hierarchy);
@@ -426,25 +426,25 @@ fn into_builder_appends_after_preserved_layout_hierarchy_and_properties() {
     );
     let appended_atoms = ligand
         .atom_ids()
-        .map(|atom| InstanceAtomId::new(appended_instance, atom))
+        .map(|atom| AtomIndex::new(appended_instance, atom))
         .collect::<Vec<_>>();
     assert_eq!(&extended.atom_ids()[old_atoms.len()..], appended_atoms);
     assert_eq!(
         extended.atom_index(appended_atoms[0]),
-        Some(TopologyAtomIndex::new(4))
+        Some(AtomIndex::new(4))
     );
     assert_eq!(
         extended.atom_index(appended_atoms[1]),
-        Some(TopologyAtomIndex::new(5))
+        Some(AtomIndex::new(5))
     );
-    let appended_bond = InstanceBondId::new(
+    let appended_bond = BondIndex::new(
         appended_instance,
         ligand.bond_ids().next().expect("ligand has one bond"),
     );
     assert_eq!(extended.bond_ids().last(), Some(&appended_bond));
     assert_eq!(
         extended.bond_index(appended_bond),
-        Some(TopologyBondIndex::new(2))
+        Some(BondIndex::new(2))
     );
 }
 
@@ -462,8 +462,8 @@ fn topology_owns_instances_and_dense_orders_beside_definitions() {
         assert_eq!(topology.bond_order.index(bond), Some(dense));
     }
     // Lookups reject foreign instances and local IDs beyond a definition.
-    let foreign = InstanceAtomId::new(MoleculeInstanceId::new(2), AtomId::new(0));
-    let beyond = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(2));
+    let foreign = AtomIndex::new(MoleculeInstanceId::new(2), AtomIndex::new(0));
+    let beyond = AtomIndex::new(MoleculeInstanceId::new(0), AtomIndex::new(2));
     assert_eq!(topology.atom_order.index(foreign), None);
     assert_eq!(topology.atom_order.index(beyond), None);
 
@@ -499,7 +499,7 @@ fn property_edits_and_clones_keep_layout_identity_while_publication_mints_one() 
     assert!(selection.ensure_compatible(&edited).is_ok());
     assert_eq!(
         edited
-            .atom_at(TopologyAtomIndex::new(2))
+            .atom_at(AtomIndex::new(2))
             .unwrap()
             .property(&key),
         Some(PropertyValue::Int(3))
@@ -511,7 +511,7 @@ fn property_edits_and_clones_keep_layout_identity_while_publication_mints_one() 
     // The source snapshot keeps its own annotations.
     assert_eq!(
         source
-            .atom_at(TopologyAtomIndex::new(2))
+            .atom_at(AtomIndex::new(2))
             .unwrap()
             .property(&key),
         None
@@ -574,7 +574,7 @@ fn topology_properties_cover_every_domain_and_do_not_change_layout_identity() {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(instance, carbon),
+            AtomIndex::new(instance, carbon),
             AtomSiteMetadata::default().with_label_atom_id(Some("C1".into())),
         )
         .unwrap();
@@ -621,14 +621,14 @@ fn topology_properties_cover_every_domain_and_do_not_change_layout_identity() {
     );
     assert_eq!(
         enriched
-            .atom(InstanceAtomId::new(instance, oxygen))
+            .atom(AtomIndex::new(instance, oxygen))
             .unwrap()
             .property(&value_key),
         Some(PropertyValue::Int(1))
     );
     assert_eq!(
         enriched
-            .bond(InstanceBondId::new(instance, bond))
+            .bond(BondIndex::new(instance, bond))
             .unwrap()
             .property(&value_key),
         Some(PropertyValue::Int(1))
@@ -648,7 +648,7 @@ fn topology_properties_cover_every_domain_and_do_not_change_layout_identity() {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(instance, carbon),
+            AtomIndex::new(instance, carbon),
             AtomSiteMetadata::default().with_label_atom_id(Some("C1".into())),
         )
         .unwrap();
@@ -658,8 +658,8 @@ fn topology_properties_cover_every_domain_and_do_not_change_layout_identity() {
 
 #[test]
 fn hierarchy_publication_rejects_each_inconsistent_listing() {
-    let [a, b] = [ChainId::new(0), ChainId::new(1)];
-    let [r0, r1] = [ResidueId::new(0), ResidueId::new(1)];
+    let [a, b] = [ChainIndex::new(0), ChainIndex::new(1)];
+    let [r0, r1] = [ResidueIndex::new(0), ResidueIndex::new(1)];
     let [s0, s1] = [AtomSiteId::new(0), AtomSiteId::new(1)];
     let staged = || {
         let mut builder = TopologyBuilder::new();
@@ -676,7 +676,7 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
             hierarchy
                 .add_atom_site(
                     residue,
-                    InstanceAtomId::new(instance, AtomId::new(0)),
+                    AtomIndex::new(instance, AtomIndex::new(0)),
                     AtomSiteMetadata::default(),
                 )
                 .unwrap();
@@ -689,8 +689,8 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
             "chain lists a residue twice",
             |hierarchy| {
                 hierarchy
-                    .chain_residues_mut(ChainId::new(0))
-                    .push(ResidueId::new(0))
+                    .chain_residues_mut(ChainIndex::new(0))
+                    .push(ResidueIndex::new(0))
             },
             TopologyHierarchyError::InconsistentChainResidue {
                 chain: a,
@@ -699,7 +699,7 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
         ),
         (
             "listed residue names another chain",
-            |hierarchy| *hierarchy.residue_chain_mut(ResidueId::new(0)) = ChainId::new(1),
+            |hierarchy| *hierarchy.residue_chain_mut(ResidueIndex::new(0)) = ChainIndex::new(1),
             TopologyHierarchyError::InconsistentChainResidue {
                 chain: a,
                 residue: r0,
@@ -707,7 +707,7 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
         ),
         (
             "chain omits its residue",
-            |hierarchy| hierarchy.chain_residues_mut(ChainId::new(1)).clear(),
+            |hierarchy| hierarchy.chain_residues_mut(ChainIndex::new(1)).clear(),
             TopologyHierarchyError::InconsistentChainResidue {
                 chain: b,
                 residue: r1,
@@ -717,19 +717,19 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
             "chain lists an unknown residue",
             |hierarchy| {
                 hierarchy
-                    .chain_residues_mut(ChainId::new(0))
-                    .push(ResidueId::new(9))
+                    .chain_residues_mut(ChainIndex::new(0))
+                    .push(ResidueIndex::new(9))
             },
             TopologyHierarchyError::InvalidChainResidue {
                 chain: a,
-                residue: ResidueId::new(9),
+                residue: ResidueIndex::new(9),
             },
         ),
         (
             "residue lists a site twice",
             |hierarchy| {
                 hierarchy
-                    .residue_sites_mut(ResidueId::new(0))
+                    .residue_sites_mut(ResidueIndex::new(0))
                     .push(AtomSiteId::new(0))
             },
             TopologyHierarchyError::InconsistentResidueAtomSite {
@@ -741,7 +741,7 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
             "residue lists another residue's site",
             |hierarchy| {
                 hierarchy
-                    .residue_sites_mut(ResidueId::new(0))
+                    .residue_sites_mut(ResidueIndex::new(0))
                     .push(AtomSiteId::new(1))
             },
             TopologyHierarchyError::InconsistentResidueAtomSite {
@@ -751,7 +751,7 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
         ),
         (
             "residue omits its site",
-            |hierarchy| hierarchy.residue_sites_mut(ResidueId::new(1)).clear(),
+            |hierarchy| hierarchy.residue_sites_mut(ResidueIndex::new(1)).clear(),
             TopologyHierarchyError::InconsistentResidueAtomSite {
                 residue: r1,
                 site: s1,
@@ -761,7 +761,7 @@ fn hierarchy_publication_rejects_each_inconsistent_listing() {
             "residue lists an unknown site",
             |hierarchy| {
                 hierarchy
-                    .residue_sites_mut(ResidueId::new(0))
+                    .residue_sites_mut(ResidueIndex::new(0))
                     .push(AtomSiteId::new(9))
             },
             TopologyHierarchyError::InvalidResidueAtomSite {
@@ -937,7 +937,7 @@ fn indexed_hierarchy_views_follow_any_hierarchy_and_atom_order() {
     let instances = [0; 3].map(|_| builder.add_instance(definition).unwrap());
     let water = builder.add_molecule(perceived_molecule("O")).unwrap();
     let atom =
-        |instance: usize, atom: u32| InstanceAtomId::new(instances[instance], AtomId::new(atom));
+        |instance: usize, atom: u32| AtomIndex::new(instances[instance], AtomIndex::new(atom));
     // Chains, residues, and sites are created out of instance order; residues
     // span instances, instances span chains, and some atoms have no site.
     let hierarchy = builder.hierarchy_mut();
@@ -969,7 +969,7 @@ fn indexed_hierarchy_views_follow_any_hierarchy_and_atom_order() {
             view.chains().map(ChainView::id).collect::<Vec<_>>(),
         )
     };
-    let residue = ResidueId::new;
+    let residue = ResidueIndex::new;
     assert_eq!(ids(0), (vec![residue(0), residue(1)], vec![b, a]));
     assert_eq!(ids(1), (vec![residue(1), residue(2)], vec![b, a]));
     assert_eq!(ids(2), (vec![residue(0), residue(2)], vec![a]));
@@ -983,7 +983,7 @@ fn indexed_hierarchy_views_follow_any_hierarchy_and_atom_order() {
         (0, 0, 0)
     );
     assert!(topology.atom(atom(0, 1)).unwrap().atom_site().is_none());
-    let past_end = TopologyAtomIndex::new(topology.atom_count() as u32);
+    let past_end = AtomIndex::new(topology.atom_count() as u32);
     assert!(topology.atom_site_at(past_end).is_none());
 
     assert_indexed_hierarchy_views_match_the_hierarchy(&topology);
@@ -1004,7 +1004,7 @@ fn indexed_hierarchy_views_follow_any_hierarchy_and_atom_order() {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(extra, AtomId::new(0)),
+            AtomIndex::new(extra, AtomIndex::new(0)),
             AtomSiteMetadata::default(),
         )
         .unwrap();
@@ -1038,8 +1038,8 @@ fn topology_global_hierarchy_crosses_molecule_boundaries() {
         .hierarchy_mut()
         .add_residue(chain, "GLY", Some(2), Some("11".into()), None)
         .unwrap();
-    let first_atom = InstanceAtomId::new(first, atom);
-    let second_atom = InstanceAtomId::new(second, atom);
+    let first_atom = AtomIndex::new(first, atom);
+    let second_atom = AtomIndex::new(second, atom);
     let first_site = builder
         .hierarchy_mut()
         .add_atom_site(first_residue, first_atom, AtomSiteMetadata::default())
@@ -1148,7 +1148,7 @@ fn topology_global_hierarchy_crosses_molecule_boundaries() {
     assert_eq!(subset.topology().atom_sites().count(), 2);
     assert_eq!(
         subset.correspondence().source_atom_indices(),
-        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(2)]
+        [AtomIndex::new(0), AtomIndex::new(2)]
     );
     assert!(subset.correspondence().target_atom(small_atom).is_none());
 }
@@ -1178,7 +1178,7 @@ fn sparse_subset_retains_only_selected_component_storage() {
         atoms
             .iter()
             .step_by(2)
-            .map(|atom| InstanceAtomId::new(instance, *atom)),
+            .map(|atom| AtomIndex::new(instance, *atom)),
     )
     .unwrap();
     let subset = crate::topology::Topology::subset(source.clone(), &selection).unwrap();
@@ -1197,7 +1197,7 @@ fn sparse_subset_retains_only_selected_component_storage() {
         subset.correspondence().source_atom_indices(),
         (0..256)
             .step_by(2)
-            .map(TopologyAtomIndex::new)
+            .map(AtomIndex::new)
             .collect::<Vec<_>>()
     );
 }
@@ -1247,27 +1247,27 @@ fn compact_subset_projects_properties_bonds_and_structure_positions() {
         Arc::clone(&source),
         instances
             .into_iter()
-            .flat_map(|instance| [carbon, oxygen].map(|atom| InstanceAtomId::new(instance, atom))),
+            .flat_map(|instance| [carbon, oxygen].map(|atom| AtomIndex::new(instance, atom))),
     )
     .unwrap();
     let subset = crate::topology::Topology::subset(source.clone(), &selection).unwrap();
     assert_eq!(
         subset.correspondence().source_bond_indices(),
-        &[TopologyBondIndex::new(0), TopologyBondIndex::new(2)]
+        &[BondIndex::new(0), BondIndex::new(2)]
     );
     assert_eq!(subset.topology().definition_count(), 1);
     for instance in instances {
         let mapped_carbon = subset
             .correspondence()
-            .target_atom(InstanceAtomId::new(instance, carbon))
+            .target_atom(AtomIndex::new(instance, carbon))
             .unwrap();
         let mapped_oxygen = subset
             .correspondence()
-            .target_atom(InstanceAtomId::new(instance, oxygen))
+            .target_atom(AtomIndex::new(instance, oxygen))
             .unwrap();
         let mapped_bond = subset
             .correspondence()
-            .target_bond(InstanceBondId::new(instance, bond))
+            .target_bond(BondIndex::new(instance, bond))
             .unwrap();
         let target = subset
             .topology()
@@ -1277,25 +1277,25 @@ fn compact_subset_projects_properties_bonds_and_structure_positions() {
         assert_eq!(target.graph().atom_slot_count(), 2);
         assert_eq!(target.graph().bond_slot_count(), 1);
         assert_eq!(
-            target.atom(AtomId::new(0)).unwrap(),
+            target.atom(AtomIndex::new(0)).unwrap(),
             molecule.atom(carbon).unwrap()
         );
         assert_eq!(
-            target.atom(AtomId::new(1)).unwrap(),
+            target.atom(AtomIndex::new(1)).unwrap(),
             molecule.atom(oxygen).unwrap()
         );
-        assert_eq!(mapped_oxygen.atom(), AtomId::new(1));
-        assert_eq!(mapped_bond.bond(), BondId::new(0));
+        assert_eq!(mapped_oxygen.atom(), AtomIndex::new(1));
+        assert_eq!(mapped_bond.bond(), BondIndex::new(0));
         let target_bond = target.bond(mapped_bond.bond()).unwrap();
         assert_eq!(
             (target_bond.a(), target_bond.b(), target_bond.order),
-            (AtomId::new(0), AtomId::new(1), BondOrder::Double)
+            (AtomIndex::new(0), AtomIndex::new(1), BondOrder::Double)
         );
         assert_eq!(
             target
                 .properties()
                 .atoms()
-                .value(&key, AtomId::new(1))
+                .value(&key, AtomIndex::new(1))
                 .unwrap(),
             Some(PropertyValue::Int(oxygen.raw().into()))
         );
@@ -1303,7 +1303,7 @@ fn compact_subset_projects_properties_bonds_and_structure_positions() {
             target
                 .properties()
                 .bonds()
-                .value(&key, BondId::new(0))
+                .value(&key, BondIndex::new(0))
                 .unwrap(),
             Some(PropertyValue::Int(17))
         );
@@ -1417,14 +1417,14 @@ fn compact_subset_remaps_stereo_and_splits_absolute_groups_while_pruning_lost_ca
         Arc::clone(&source),
         atoms[1..]
             .iter()
-            .map(|atom| InstanceAtomId::new(instance, *atom)),
+            .map(|atom| AtomIndex::new(instance, *atom)),
     )
     .unwrap();
     let subset = crate::topology::Topology::subset(source.clone(), &selection).unwrap();
-    let carrier = |index| StereoCarrier::Atom(AtomId::new(index));
+    let carrier = |index| StereoCarrier::Atom(AtomIndex::new(index));
     let expected = [
         StereoElementKind::Tetrahedral(TetrahedralStereo {
-            center: AtomId::new(1),
+            center: AtomIndex::new(1),
             carriers: [
                 carrier(0),
                 carrier(2),
@@ -1434,15 +1434,15 @@ fn compact_subset_remaps_stereo_and_splits_absolute_groups_while_pruning_lost_ca
             orientation: Some(TetrahedralOrientation::Clockwise),
         }),
         StereoElementKind::DoubleBond(DoubleBondStereo {
-            bond: BondId::new(1),
-            left: AtomId::new(1),
-            right: AtomId::new(2),
+            bond: BondIndex::new(1),
+            left: AtomIndex::new(1),
+            right: AtomIndex::new(2),
             left_carrier: carrier(0),
             right_carrier: carrier(3),
             orientation: Some(DoubleBondOrientation::Opposite),
         }),
         StereoElementKind::Axis(AxisStereo {
-            axis: BondId::new(1),
+            axis: BondIndex::new(1),
             carriers: [carrier(0), carrier(3)],
             orientation: Some(AxisOrientation::Clockwise),
         }),
@@ -1473,7 +1473,7 @@ fn compact_subset_remaps_stereo_and_splits_absolute_groups_while_pruning_lost_ca
             .iter()
             .enumerate()
             .filter(|(index, _)| ![0, 3, 5, 9].contains(index))
-            .map(|(_, atom)| InstanceAtomId::new(instance, *atom)),
+            .map(|(_, atom)| AtomIndex::new(instance, *atom)),
     )
     .unwrap();
     let pruned = crate::topology::Topology::subset(source.clone(), &selection).unwrap();
@@ -1519,7 +1519,7 @@ fn induced_subset_splits_molecules_and_filters_hierarchy_deterministically() {
             .hierarchy_mut()
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, atom),
+                AtomIndex::new(instance, atom),
                 AtomSiteMetadata::default(),
             )
             .unwrap();
@@ -1576,7 +1576,7 @@ fn induced_subset_splits_molecules_and_filters_hierarchy_deterministically() {
     let source = Arc::new(builder.build().unwrap());
     let whole_selection = AtomSelection::from_atoms(
         Arc::clone(&source),
-        [first, middle, last].map(|atom| InstanceAtomId::new(instance, atom)),
+        [first, middle, last].map(|atom| AtomIndex::new(instance, atom)),
     )
     .unwrap();
     let whole = crate::topology::Topology::subset(source.clone(), &whole_selection).unwrap();
@@ -1591,7 +1591,7 @@ fn induced_subset_splits_molecules_and_filters_hierarchy_deterministically() {
 
     let partial_selection = AtomSelection::from_atoms(
         Arc::clone(&source),
-        [first, middle].map(|atom| InstanceAtomId::new(instance, atom)),
+        [first, middle].map(|atom| AtomIndex::new(instance, atom)),
     )
     .unwrap();
     let partial = crate::topology::Topology::subset(source.clone(), &partial_selection).unwrap();
@@ -1604,8 +1604,8 @@ fn induced_subset_splits_molecules_and_filters_hierarchy_deterministically() {
     let selection = AtomSelection::from_atoms(
         Arc::clone(&source),
         [
-            InstanceAtomId::new(instance, first),
-            InstanceAtomId::new(instance, last),
+            AtomIndex::new(instance, first),
+            AtomIndex::new(instance, last),
         ],
     )
     .unwrap();
@@ -1627,15 +1627,15 @@ fn induced_subset_splits_molecules_and_filters_hierarchy_deterministically() {
     );
     assert_eq!(
         subset.correspondence().source_atom_indices(),
-        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(2)]
+        [AtomIndex::new(0), AtomIndex::new(2)]
     );
     assert!(subset
         .correspondence()
-        .target_atom(InstanceAtomId::new(instance, middle))
+        .target_atom(AtomIndex::new(instance, middle))
         .is_none());
     let target_last = subset
         .correspondence()
-        .target_atom(InstanceAtomId::new(instance, last))
+        .target_atom(AtomIndex::new(instance, last))
         .expect("selected atom is mapped");
     assert_eq!(subset.topology().atom_index(target_last).unwrap().raw(), 1);
     let projected = subset.topology();

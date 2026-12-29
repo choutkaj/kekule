@@ -2,7 +2,7 @@ use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
 use super::parse::SmilesDocumentTokenKind;
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
+    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
     ImplicitHydrogens, Molecule, MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement,
     StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
@@ -87,7 +87,7 @@ fn smiles_components_follow_connectivity_across_fragments_and_branches() {
 #[test]
 fn smiles_rejects_directional_projection_that_invents_an_alkene_assertion() {
     let mut mol = read_smiles("F/C=C/C=C/C=C/F").unwrap();
-    let middle = mol.stereo_elements().find_map(|(id, element)| matches!(&element.kind, StereoElementKind::DoubleBond(value) if value.bond == BondId::new(3)).then_some(id)).unwrap();
+    let middle = mol.stereo_elements().find_map(|(id, element)| matches!(&element.kind, StereoElementKind::DoubleBond(value) if value.bond == BondIndex::new(3)).then_some(id)).unwrap();
     crate::test_fixtures::edit(&mut mol, |editor| {
         editor.remove_stereo_element(middle).unwrap();
     });
@@ -167,7 +167,7 @@ fn phosphine_smiles_preserve_bracket_hydrogen_and_lone_pair() {
     }
 }
 
-fn aromatic_atom(molecule: &Molecule, atom: AtomId) -> bool {
+fn aromatic_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -175,7 +175,7 @@ fn aromatic_atom(molecule: &Molecule, atom: AtomId) -> bool {
         == Some(true)
 }
 
-fn aromatic_bond(molecule: &Molecule, bond: BondId) -> bool {
+fn aromatic_bond(molecule: &Molecule, bond: BondIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -183,7 +183,7 @@ fn aromatic_bond(molecule: &Molecule, bond: BondId) -> bool {
         == Some(true)
 }
 
-fn inferred_hydrogens(molecule: &Molecule, atom: AtomId) -> Option<u8> {
+fn inferred_hydrogens(molecule: &Molecule, atom: AtomIndex) -> Option<u8> {
     molecule
         .perception()
         .valence()
@@ -275,7 +275,7 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
         assert_eq!(component.molecule().atom_count(), 1);
         let mapping = &component.report().atom_mappings()[0];
         assert_eq!(mapping.source_index(), index);
-        assert_eq!(mapping.atom(), AtomId::new(0));
+        assert_eq!(mapping.atom(), AtomIndex::new(0));
         assert_eq!(&source[mapping.source_span()], ["[Na+]", "[Cl-]"][index]);
         assert!(component.molecule().perception().valence().is_none());
     }
@@ -376,20 +376,20 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
                 .unwrap();
             assert_eq!(interpretation.omitted_cx_extension_span(), None);
             let mut molecule = interpretation.into_molecule().unwrap();
-            let atom = molecule.atom(AtomId::new(0)).unwrap();
+            let atom = molecule.atom(AtomIndex::new(0)).unwrap();
             assert_eq!(atom.radical, AtomRadical::new(electrons, spin), "{source}");
             assert!(molecule.perception().valence().is_none());
             perceive(&mut molecule).unwrap();
             assert_eq!(
                 molecule
-                    .atom(AtomId::new(0))
+                    .atom(AtomIndex::new(0))
                     .unwrap()
                     .hydrogens
                     .represented_count()
                     + molecule
                         .perception()
                         .valence()
-                        .and_then(|valence| valence.inferred_hydrogen_count(AtomId::new(0)))
+                        .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(0)))
                         .unwrap(),
                 4 - electrons
             );
@@ -403,7 +403,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
     assert_eq!(
         interpreted.components()[0]
             .molecule()
-            .atom(AtomId::new(1))
+            .atom(AtomIndex::new(1))
             .unwrap()
             .radical,
         AtomRadical::new(1, None)
@@ -411,7 +411,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
     assert_eq!(
         interpreted.components()[1]
             .molecule()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .unwrap()
             .radical,
         AtomRadical::new(2, None)
@@ -419,7 +419,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
     assert_eq!(
         interpreted.components()[0]
             .molecule()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .unwrap()
             .radical,
         None
@@ -431,7 +431,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
             .unwrap()
             .molecule()
             .unwrap()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .unwrap()
             .radical,
         None
@@ -444,19 +444,19 @@ fn cxsmiles_radicals_override_inference_without_overwriting_source_assertions() 
         let mut molecule = read_smiles(source).unwrap();
         perceive(&mut molecule).unwrap();
         assert_eq!(
-            molecule.atom(AtomId::new(0)).unwrap().radical,
+            molecule.atom(AtomIndex::new(0)).unwrap().radical,
             AtomRadical::new(1, None)
         );
         assert_eq!(
             molecule
                 .perception()
                 .valence()
-                .and_then(|valence| valence.inferred_hydrogen_count(AtomId::new(0))),
+                .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(0))),
             Some(0)
         );
         assert_eq!(
             molecule
-                .atom(AtomId::new(0))
+                .atom(AtomIndex::new(0))
                 .unwrap()
                 .hydrogens
                 .represented_count(),
@@ -469,16 +469,16 @@ fn cxsmiles_radicals_override_inference_without_overwriting_source_assertions() 
     // electronic-state validator.
     let mut molecule = read_smiles("[CH4] |^1:0|").unwrap();
     assert_eq!(
-        molecule.atom(AtomId::new(0)).unwrap().radical,
+        molecule.atom(AtomIndex::new(0)).unwrap().radical,
         AtomRadical::new(1, None)
     );
     assert_eq!(
-        molecule.atom(AtomId::new(0)).unwrap().hydrogens,
+        molecule.atom(AtomIndex::new(0)).unwrap().hydrogens,
         ImplicitHydrogens::Fixed(4)
     );
     molecule.perceive().unwrap();
     assert_eq!(
-        molecule.atom(AtomId::new(0)).unwrap().radical,
+        molecule.atom(AtomIndex::new(0)).unwrap().radical,
         AtomRadical::new(1, None)
     );
 }
@@ -564,7 +564,7 @@ fn cxsmiles_stereo_references_use_source_indices_and_respect_component_ownership
     else {
         panic!("tetrahedral member")
     };
-    assert_eq!(stereo.center, AtomId::new(1));
+    assert_eq!(stereo.center, AtomIndex::new(1));
     assert_eq!(
         molecule.atom(stereo.center).unwrap().atom_map,
         NonZeroU32::new(17)
@@ -875,13 +875,13 @@ fn smiles_interprets_branches_rings_brackets_and_fragments_canonically_without_p
     for molecule in &components {
         assert_all_stale(molecule);
     }
-    let bracket_atom = components[2].atom(AtomId::new(0)).expect("bracket atom");
+    let bracket_atom = components[2].atom(AtomIndex::new(0)).expect("bracket atom");
     assert_eq!(bracket_atom.isotope, NonZeroU16::new(13));
     assert_eq!(bracket_atom.hydrogens, ImplicitHydrogens::Fixed(4));
     assert_eq!(bracket_atom.formal_charge, 1);
     assert_eq!(bracket_atom.atom_map, NonZeroU32::new(7));
     let chiral_atom = components[3]
-        .atom(AtomId::new(1))
+        .atom(AtomIndex::new(1))
         .expect("chiral bracket atom");
     assert_eq!(chiral_atom.hydrogens, ImplicitHydrogens::Fixed(1));
     let stereo = components[3]
@@ -891,7 +891,7 @@ fn smiles_interprets_branches_rings_brackets_and_fragments_canonically_without_p
     assert_eq!(stereo.len(), 1);
     match &stereo[0].kind {
         StereoElementKind::Tetrahedral(tetrahedral) => {
-            assert_eq!(tetrahedral.center, AtomId::new(1));
+            assert_eq!(tetrahedral.center, AtomIndex::new(1));
             assert_eq!(
                 tetrahedral.orientation,
                 Some(TetrahedralOrientation::CounterClockwise)
@@ -914,14 +914,14 @@ fn smiles_brackets_publish_exact_hydrogen_declarations() {
     ] {
         let mut molecule = read_smiles(source)
             .unwrap_or_else(|error| panic!("{source} should interpret: {error}"));
-        let atom = molecule.atom(AtomId::new(0)).expect("source atom");
+        let atom = molecule.atom(AtomIndex::new(0)).expect("source atom");
         assert_eq!(atom.hydrogens, declaration, "{source}");
         assert!(molecule.perception().valence().is_none(), "{source}");
 
         perceive(&mut molecule).unwrap_or_else(|error| panic!("{source} should perceive: {error}"));
         assert_eq!(
             molecule
-                .atom(AtomId::new(0))
+                .atom(AtomIndex::new(0))
                 .expect("perceived atom")
                 .hydrogens,
             declaration,
@@ -931,7 +931,7 @@ fn smiles_brackets_publish_exact_hydrogen_declarations() {
             molecule
                 .perception()
                 .valence()
-                .and_then(|valence| valence.inferred_hydrogen_count(AtomId::new(0))),
+                .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(0))),
             Some(perceived_implicit),
             "{source}"
         );
@@ -1235,19 +1235,19 @@ fn aromatic_smiles_omitted_bonds_perceive_with_expected_hydrogens() {
 
     let mut pyridine = read_smiles("n1ccccc1").expect("pyridine should parse");
     perceive(&mut pyridine).expect("pyridine should perceive");
-    assert_eq!(inferred_hydrogens(&pyridine, AtomId::new(0)), Some(0));
+    assert_eq!(inferred_hydrogens(&pyridine, AtomIndex::new(0)), Some(0));
     for atom_id in 1..6 {
-        assert_eq!(inferred_hydrogens(&pyridine, AtomId::new(atom_id)), Some(1));
+        assert_eq!(inferred_hydrogens(&pyridine, AtomIndex::new(atom_id)), Some(1));
     }
 
     let mut pyridinium = read_smiles("[nH+]1ccccc1").expect("pyridinium should parse");
     perceive(&mut pyridinium).expect("pyridinium should perceive");
-    let nitrogen = pyridinium.atom(AtomId::new(0)).expect("nitrogen");
-    assert!(aromatic_atom(&pyridinium, AtomId::new(0)));
+    let nitrogen = pyridinium.atom(AtomIndex::new(0)).expect("nitrogen");
+    assert!(aromatic_atom(&pyridinium, AtomIndex::new(0)));
     assert_eq!(nitrogen.formal_charge, 1);
     assert_eq!(nitrogen.radical, None);
     assert_eq!(nitrogen.hydrogens, ImplicitHydrogens::Fixed(1));
-    assert_eq!(inferred_hydrogens(&pyridinium, AtomId::new(0)), Some(0));
+    assert_eq!(inferred_hydrogens(&pyridinium, AtomIndex::new(0)), Some(0));
     assert_eq!(aromatic_bond_count(&pyridinium), pyridinium.bond_count());
     assert_eq!(
         pyridinium
@@ -1523,7 +1523,7 @@ fn all_smiles_writers_round_trip_lossless_hydrogen_declarations() {
             });
             assert_eq!(
                 reparsed
-                    .atom(AtomId::new(0))
+                    .atom(AtomIndex::new(0))
                     .expect("single atom")
                     .hydrogens,
                 expected,
@@ -1651,7 +1651,7 @@ fn bracket_atoms_interpret_radical_electrons_without_asserting_spin() {
         let molecule = read_smiles(smiles).expect("bracket SMILES should interpret");
         assert_eq!(
             molecule
-                .atom(AtomId::new(atom_index))
+                .atom(AtomIndex::new(atom_index))
                 .expect("bracket atom")
                 .radical,
             AtomRadical::new(electrons, None),
@@ -1706,7 +1706,7 @@ fn bracket_radicals_are_consistent_across_aromatic_and_localized_notation() {
             let mut molecule = read_smiles(source).unwrap();
             perceive(&mut molecule).unwrap();
             assert_eq!(
-                molecule.atom(AtomId::new(0)).unwrap().radical,
+                molecule.atom(AtomIndex::new(0)).unwrap().radical,
                 AtomRadical::new(1, None),
                 "{source}"
             );
@@ -1774,7 +1774,7 @@ fn isomeric_smiles_writes_tetrahedral_elements_from_stereo_model() {
     let molecule = read_smiles("F[C@H](Cl)Br").expect("tetrahedral SMILES should parse");
     assert_eq!(
         molecule
-            .atom(AtomId::new(1))
+            .atom(AtomIndex::new(1))
             .expect("stereo center")
             .hydrogens,
         ImplicitHydrogens::Fixed(1)
@@ -1788,7 +1788,7 @@ fn isomeric_smiles_writes_tetrahedral_elements_from_stereo_model() {
     let reparsed = read_smiles(&written).expect("isomeric output should parse");
     assert_eq!(
         reparsed
-            .atom(AtomId::new(1))
+            .atom(AtomIndex::new(1))
             .expect("reparsed stereo center")
             .hydrogens,
         ImplicitHydrogens::Fixed(1)
@@ -1800,7 +1800,7 @@ fn isomeric_smiles_writes_tetrahedral_elements_from_stereo_model() {
     assert_eq!(stereo.len(), 1);
     match &stereo[0].kind {
         StereoElementKind::Tetrahedral(tetrahedral) => {
-            assert_eq!(tetrahedral.center, AtomId::new(1));
+            assert_eq!(tetrahedral.center, AtomIndex::new(1));
             assert_eq!(
                 tetrahedral.orientation,
                 Some(TetrahedralOrientation::Clockwise)
@@ -1808,9 +1808,9 @@ fn isomeric_smiles_writes_tetrahedral_elements_from_stereo_model() {
             assert_eq!(
                 tetrahedral.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(0)),
-                    StereoCarrier::Atom(AtomId::new(2)),
-                    StereoCarrier::Atom(AtomId::new(3)),
+                    StereoCarrier::Atom(AtomIndex::new(0)),
+                    StereoCarrier::Atom(AtomIndex::new(2)),
+                    StereoCarrier::Atom(AtomIndex::new(3)),
                     StereoCarrier::ImplicitHydrogen,
                 ]
             );
@@ -1823,7 +1823,7 @@ fn isomeric_smiles_writes_tetrahedral_elements_from_stereo_model() {
 fn isomeric_smiles_materializes_required_tetrahedral_hydrogen_without_mutating_source() {
     let mut molecule = read_smiles("FC(Cl)Br").expect("tetrahedral graph should parse");
     perceive(&mut molecule).expect("tetrahedral graph should perceive");
-    let center = AtomId::new(1);
+    let center = AtomIndex::new(1);
     assert_eq!(
         molecule.atom(center).expect("center").hydrogens,
         ImplicitHydrogens::Inferred
@@ -1841,9 +1841,9 @@ fn isomeric_smiles_materializes_required_tetrahedral_hydrogen_without_mutating_s
                 TetrahedralStereo {
                     center,
                     carriers: [
-                        StereoCarrier::Atom(AtomId::new(0)),
-                        StereoCarrier::Atom(AtomId::new(2)),
-                        StereoCarrier::Atom(AtomId::new(3)),
+                        StereoCarrier::Atom(AtomIndex::new(0)),
+                        StereoCarrier::Atom(AtomIndex::new(2)),
+                        StereoCarrier::Atom(AtomIndex::new(3)),
                         StereoCarrier::ImplicitHydrogen,
                     ],
                     orientation: Some(TetrahedralOrientation::Clockwise),
@@ -1888,12 +1888,12 @@ fn isomeric_smiles_flips_tetrahedral_marker_for_odd_writer_carrier_order() {
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
                 TetrahedralStereo {
-                    center: AtomId::new(1),
+                    center: AtomIndex::new(1),
                     carriers: [
-                        StereoCarrier::Atom(AtomId::new(0)),
+                        StereoCarrier::Atom(AtomIndex::new(0)),
                         StereoCarrier::ImplicitHydrogen,
-                        StereoCarrier::Atom(AtomId::new(3)),
-                        StereoCarrier::Atom(AtomId::new(2)),
+                        StereoCarrier::Atom(AtomIndex::new(3)),
+                        StereoCarrier::Atom(AtomIndex::new(2)),
                     ],
                     orientation: Some(TetrahedralOrientation::Clockwise),
                 },
@@ -2020,7 +2020,7 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
         ),
         (
             StereoCarrier::ImplicitHydrogen,
-            StereoCarrier::Atom(AtomId::new(3)),
+            StereoCarrier::Atom(AtomIndex::new(3)),
             DoubleBondOrientation::Together,
             DoubleBondOrientation::Opposite,
         ),
@@ -2205,7 +2205,7 @@ fn smiles_stereo(
 ) -> (
     Vec<StereoElementKind>,
     smiles_api::SmilesInterpretationReport,
-    Vec<BondId>,
+    Vec<BondIndex>,
 ) {
     let (molecule, report) = smiles_api::parse_str(source, Default::default())
         .unwrap()
@@ -2225,7 +2225,7 @@ fn smiles_stereo(
 fn omitted_double_bonds(
     molecule: &Molecule,
     report: &smiles_api::SmilesInterpretationReport,
-) -> Vec<BondId> {
+) -> Vec<BondIndex> {
     report
         .issues()
         .iter()
@@ -2235,7 +2235,7 @@ fn omitted_double_bonds(
                 panic!("the issue names the bond's atoms: {issue:?}");
             };
             molecule
-                .bond_between(AtomId::new(a.raw()), AtomId::new(b.raw()))
+                .bond_between(AtomIndex::new(a.raw()), AtomIndex::new(b.raw()))
                 .expect("the atoms are bonded")
         })
         .collect()
@@ -2263,7 +2263,7 @@ fn smiles_omits_e_z_at_double_bonds_without_e_z() {
         let (kinds, report, omitted) = smiles_stereo(source);
         assert_eq!(
             omitted,
-            bonds.into_iter().map(BondId::new).collect::<Vec<_>>(),
+            bonds.into_iter().map(BondIndex::new).collect::<Vec<_>>(),
             "{source}"
         );
         assert!(

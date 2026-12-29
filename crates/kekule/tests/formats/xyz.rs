@@ -3,7 +3,7 @@ use kekule::diagnostics::{
 };
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::units::{Length, LengthUnit};
 use kekule::xyz::{self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions};
 
@@ -29,8 +29,8 @@ fn interpret_error(text: &str, options: XyzInterpretOptions) -> kekule::diagnost
         .unwrap_err()
 }
 
-fn index(row: u32) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(row)
+fn index(row: u32) -> AtomIndex {
+    AtomIndex::new(row)
 }
 
 #[test]

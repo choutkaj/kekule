@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use common::{assert_close, charges, golden, golden_eeq_graph, structure};
 use kekule::charges::{assign, ChargeModelName, ChargeOrigin, EeqGraph, Gasteiger, PartialCharges};
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::perception::PreparationError;
 use kekule::topology::{
-    InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+    AtomIndex, MoleculeDefinitionId, MoleculeInstanceId, Topology, AtomIndex,
 };
 use kekule_nagl::{ModelIdentity, NaglModel, NaglOrigin, NaglSource};
 use kekule_potentials::Potential;
@@ -90,7 +90,7 @@ fn the_eeq_graph_set_names_an_element_it_lacks() {
     assert_eq!(
         prepare(&charges, &AlpbParameters::eeq_graph()).unwrap_err(),
         SolvationErrorKind::MissingParameter {
-            atom: InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(1)),
+            atom: AtomIndex::new(MoleculeInstanceId::new(0), AtomIndex::new(1)),
             atom_type: "Si".into(),
         }
     );
@@ -206,7 +206,7 @@ fn molecules_the_model_cannot_take_are_named() {
     assert_eq!(
         error.preparation_error(),
         Some(&PreparationError::ImplicitHydrogens(
-            [AtomId::new(0), AtomId::new(1)].into()
+            [AtomIndex::new(0), AtomIndex::new(1)].into()
         ))
     );
 
@@ -217,7 +217,7 @@ fn molecules_the_model_cannot_take_are_named() {
             .unwrap_err()
             .kind(),
         &SolvationErrorKind::MissingParameter {
-            atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0)),
+            atom: AtomIndex::new(MoleculeInstanceId::new(1), AtomIndex::new(0)),
             atom_type: "Si".into(),
         }
     );
@@ -237,7 +237,7 @@ fn pentavalent_nitrogen_takes_the_types_of_its_charge_separated_form() {
         (0..7)
             .map(|i| {
                 potential
-                    .atom_type_at(TopologyAtomIndex::new(i))
+                    .atom_type_at(AtomIndex::new(i))
                     .unwrap()
                     .to_owned()
             })

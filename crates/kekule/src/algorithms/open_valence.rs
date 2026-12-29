@@ -1,5 +1,5 @@
 //! Atoms whose fixed hydrogen counts leave valence open.
-use crate::molecule::{AtomId, ImplicitHydrogens, Molecule};
+use crate::molecule::{AtomIndex, ImplicitHydrogens, Molecule};
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
@@ -10,13 +10,13 @@ use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 /// of hydrogens. Valence perception accepts it as stated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenValence {
-    atom: AtomId,
+    atom: AtomIndex,
     missing: u8,
 }
 
 impl OpenValence {
     /// The atom.
-    pub const fn atom(&self) -> AtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 

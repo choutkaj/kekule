@@ -24,7 +24,7 @@
 //! The same query can be parsed from SMARTS or built programmatically:
 //!
 //! ```
-//! use kekule::molecule::{AtomId, BondOrder, Element};
+//! use kekule::molecule::{AtomIndex, BondOrder, Element};
 //! use kekule::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 //! use kekule::{smarts, smiles, substructure};
 //!
@@ -42,7 +42,7 @@
 //! let prepared = substructure::PreparedTarget::new(&target);
 //! for query in [&parsed, &built] {
 //!     let matched = prepared.first(query, Default::default())?.expect("C-O matches");
-//!     assert_eq!(matched.atoms(), [AtomId::new(1), AtomId::new(2)]);
+//!     assert_eq!(matched.atoms(), [AtomIndex::new(1), AtomIndex::new(2)]);
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

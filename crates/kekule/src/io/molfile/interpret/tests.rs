@@ -79,48 +79,48 @@ fn findings_name_atoms_and_bonds_by_line() {
     let line = SourceLocation::at_line;
     let mut findings = vec![
         MolfileFinding::ConflictingAtropisomericWedgeMarks {
-            axis: BondId::new(2),
+            axis: BondIndex::new(2),
             location: line(14),
             mark_count: 2,
         },
         MolfileFinding::CoordinateStereoValenceUnsupported {
-            atom: AtomId::new(3),
+            atom: AtomIndex::new(3),
             location: line(8),
             violations: vec![ValenceViolation::ValenceExceeded {
-                atom: AtomId::new(3),
+                atom: AtomIndex::new(3),
                 explicit_valence: 5,
                 max_allowed: 4,
             }],
         },
         MolfileFinding::CoordinateStereoValenceUnsupported {
-            atom: AtomId::new(0),
+            atom: AtomIndex::new(0),
             location: line(6),
             violations: Vec::new(),
         },
         MolfileFinding::ChargesSeparated {
-            atom: AtomId::new(0),
-            acceptor: AtomId::new(1),
+            atom: AtomIndex::new(0),
+            acceptor: AtomIndex::new(1),
             location: line(5),
             acceptor_location: line(6),
         },
     ];
     for charge in [1, -1] {
         findings.push(MolfileFinding::ChargeFromBonds {
-            atom: AtomId::new(0),
+            atom: AtomIndex::new(0),
             location: line(5),
             charge,
         });
     }
     for mark_count in [1, 3] {
         findings.push(MolfileFinding::AmbiguousTetrahedralWedgeMarks {
-            center: AtomId::new(2),
+            center: AtomIndex::new(2),
             location: line(7),
             mark_count,
         });
     }
     findings.push(MolfileFinding::UnrepresentableStereo {
-        atom: AtomId::new(0),
-        bond: BondId::new(1),
+        atom: AtomIndex::new(0),
+        bond: BondIndex::new(1),
         reason: crate::io::UnrepresentableStereoReason::MoreThanFourNeighbors,
         location: line(14),
     });

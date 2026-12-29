@@ -26,7 +26,7 @@ fn mapping_relaxes_charges_and_orders_then_stereo() {
     let entry = prepared("[H:4][N:2]=[N:1][F:3]");
     let query = prepared("[F+:3]=[N:1][N-:2][H:4]");
     let map = mapping(&query, &entry).unwrap();
-    let elements = |m: &Molecule, ids: Vec<AtomId>| {
+    let elements = |m: &Molecule, ids: Vec<AtomIndex>| {
         ids.into_iter()
             .map(|a| m.atom(a).unwrap().element())
             .collect::<Vec<_>>()

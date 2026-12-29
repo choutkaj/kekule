@@ -12,7 +12,7 @@ use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens,
+    AromaticityModel, Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens,
     Molecule, MoleculeEditor, StereoElementId, StereoElementKind, ValenceModel, ValenceValidation,
 };
 
@@ -47,7 +47,7 @@ impl Label {
                 Self {
                     id,
                     atoms: atoms.into_iter().map(|atom| atom.index()).collect(),
-                    bonds: bonds.into_iter().map(BondId::index).collect(),
+                    bonds: bonds.into_iter().map(BondIndex::index).collect(),
                 }
             })
             .collect()
@@ -119,7 +119,7 @@ pub(super) fn canonical_key(
         frame.project(state)
     };
     for index in 0..frame.atom_count() {
-        let id = AtomId::new(index as u32);
+        let id = AtomIndex::new(index as u32);
         let valence = explicit_valence(projected.graph(), id);
         let atom = projected.graph.projected_atom_mut(id).expect("live atom");
         if let Some(radical) = atom.radical {
@@ -185,7 +185,7 @@ pub(super) fn canonical_key(
             restore_aromaticity(&mut projected, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
             for index in heavy..projected.atom_count() {
-                let id = AtomId::new(index as u32);
+                let id = AtomIndex::new(index as u32);
                 let atom = projected.graph.projected_atom_mut(id).expect("live atom");
                 atom.isotope = NonZeroU16::new(999);
             }
@@ -204,7 +204,7 @@ pub(super) fn canonical_key(
 
 /// Installs the aromatic bonds between `ends` after an edit. Atoms keep their
 /// IDs, but replaced bonds renumber the others.
-fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomId, AtomId)]) {
+fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomIndex, AtomIndex)]) {
     molecule.begin_aromaticity(AromaticityModel::RdkitLike);
     for &(a, b) in ends {
         let bond = molecule.bond_between(a, b).expect("a kept bond");

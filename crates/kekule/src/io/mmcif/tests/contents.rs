@@ -6,7 +6,7 @@ use crate::provenance::{EntityKind, InstanceProvenance, StructureProvenance};
 use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::test_fixtures::{mmcif_issue, test_positions};
 use crate::topology::AtomSiteMetadata;
-use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+use crate::topology::{AtomIndex, MoleculeInstanceId};
 
 const SPLIT_SOURCE_CHAIN: &str = r#"
 data_split_source_chain
@@ -177,7 +177,7 @@ fn mmcif_writer_rejects_ambiguous_atom_identity() {
             .hierarchy_mut()
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, atom),
+                AtomIndex::new(instance, atom),
                 AtomSiteMetadata::default().with_label_atom_id(Some("CA".to_owned())),
             )
             .unwrap();
@@ -483,7 +483,7 @@ fn hierarchical_single_atom_structure(
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(instance, atom),
+            AtomIndex::new(instance, atom),
             AtomSiteMetadata::default().with_label_atom_id(Some(atom_name.to_owned())),
         )
         .unwrap();
@@ -526,7 +526,7 @@ fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Stru
             .hierarchy_mut()
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, atom),
+                AtomIndex::new(instance, atom),
                 AtomSiteMetadata::default().with_label_atom_id(Some("C1".to_owned())),
             )
             .unwrap();

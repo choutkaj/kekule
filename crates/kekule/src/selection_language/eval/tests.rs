@@ -1,6 +1,6 @@
 use super::{compare, compare_integer_real, value_matches, Bits, Value, ValueRanges};
 use crate::selection_language::ast::{Literal, ValueMatch};
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, Topology, AtomIndex};
 use std::cmp::Ordering::{Equal, Greater, Less};
 use std::sync::Arc;
 
@@ -142,7 +142,7 @@ fn host_selections_become_their_bits() {
             Arc::clone(&topology),
             indices
                 .iter()
-                .map(|&index| TopologyAtomIndex::new(index as u32)),
+                .map(|&index| AtomIndex::new(index as u32)),
         )
         .unwrap();
         let bits = Bits::of_selection(&selection);

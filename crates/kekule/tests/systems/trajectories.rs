@@ -12,7 +12,7 @@ use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
     Velocities,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyBondIndex};
+use kekule::topology::{AtomSelection, Topology, BondIndex};
 use kekule::traj::FrameView;
 use kekule::units::Time;
 
@@ -200,7 +200,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
             .unwrap();
         geometry
             .bond_properties_mut()
-            .set_value(key, TopologyBondIndex::new(1), Some(PropertyValue::Int(9)))
+            .set_value(key, BondIndex::new(1), Some(PropertyValue::Int(9)))
             .unwrap();
         geometry.set_positions(&[Point3::origin(); 3]).unwrap();
         // Invariants do not depend on Drop.

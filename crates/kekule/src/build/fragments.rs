@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use crate::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
+use crate::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
 use crate::structure::placement::{default_fusion_bond, Fragment, FragmentKind, PlacementError};
 use crate::structure::Positions;
 
@@ -82,7 +82,7 @@ fn fragment_of(record: &Record) -> Fragment {
             _ => unreachable!("bundled bonds are single, double or triple"),
         };
         editor
-            .add_bond(AtomId::new(a), AtomId::new(b), order)
+            .add_bond(AtomIndex::new(a), AtomIndex::new(b), order)
             .expect("bundled bonds join two atoms once");
     }
     let molecule = editor.finish().expect("bundled fragments publish");
@@ -111,8 +111,8 @@ fn fragment_of(record: &Record) -> Fragment {
         pubchem_cid: record.pubchem_cid,
         molecule,
         positions,
-        attachment: AtomId::new(record.attachment),
-        leaving: AtomId::new(record.leaving),
+        attachment: AtomIndex::new(record.attachment),
+        leaving: AtomIndex::new(record.leaving),
         locants,
         fusion,
     }

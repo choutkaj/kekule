@@ -15,20 +15,20 @@ use kekule::structure::{
     StructureSetReadError, TimeAxis, Velocities,
 };
 use kekule::topology::{
-    InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
-    TopologyBondIndex,
+    AtomIndex, BondIndex, MoleculeInstanceId, Topology, AtomIndex,
+    BondIndex,
 };
 use kekule::units::{Area, Length, Time};
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
-const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
+const BOND0: BondIndex = BondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
 /// Carbon monoxide at the origin and 1 nm along x, its carbon, and its bond.
-fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
+fn carbon_monoxide() -> (Structure, AtomIndex, BondIndex) {
     let mut editor = MoleculeEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
@@ -42,8 +42,8 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
-        InstanceAtomId::new(instance, carbon),
-        InstanceBondId::new(instance, bond),
+        AtomIndex::new(instance, carbon),
+        BondIndex::new(instance, bond),
     )
 }
 
@@ -1121,10 +1121,10 @@ fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
     let mut geometry = shared.clone();
     assert!(geometry.set_positions(&[Point3::origin(); 2]).is_err());
     assert!(geometry
-        .set_position_at(TopologyAtomIndex::new(1), Point3::origin())
+        .set_position_at(AtomIndex::new(1), Point3::origin())
         .is_err());
     assert!(geometry
-        .set_occupancy(TopologyAtomIndex::new(1), Some(0.5))
+        .set_occupancy(AtomIndex::new(1), Some(0.5))
         .is_err());
     assert!(geometry
         .set_occupancies(Some(vec![Some(f64::NAN)]))

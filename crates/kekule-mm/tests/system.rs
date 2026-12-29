@@ -7,7 +7,7 @@ use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{Topology, TopologyAtomIndex};
+use kekule::topology::{Topology, AtomIndex};
 use kekule::units::{Angle, Length, MolarEnergy};
 use kekule_mm::{
     CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
@@ -16,8 +16,8 @@ use kekule_mm::{
 };
 use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
 
-fn at(i: u32) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(i)
+fn at(i: u32) -> AtomIndex {
+    AtomIndex::new(i)
 }
 
 /// Formaldehyde, H0 C1 H2 O3.

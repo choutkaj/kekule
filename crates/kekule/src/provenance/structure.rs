@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::assembly::Assembly;
 use crate::crystal::Crystal;
-use crate::topology::{InstanceAtomId, ResidueId, Topology};
+use crate::topology::{AtomIndex, ResidueIndex, Topology};
 
 use super::{
     AtomProvenance, CoordinationProvenance, EntityKind, InstanceProvenance, PolymerEntity,
@@ -151,7 +151,7 @@ impl StructureProvenance {
         let source_atoms = || self.instances.iter().flat_map(|instance| &instance.atoms);
         let occurrences = source_occurrences(source_atoms());
         // The atoms carrying each partner's identity.
-        let mut found = HashMap::<SiteIdentity<'_>, Vec<InstanceAtomId>>::new();
+        let mut found = HashMap::<SiteIdentity<'_>, Vec<AtomIndex>>::new();
         let identities = source_atoms()
             .filter(|atom| partners.contains(&atom.atom))
             .map(|atom| {
@@ -167,7 +167,7 @@ impl StructureProvenance {
                 atoms.push(site.atom().id());
             }
         }
-        let bound = |atom: InstanceAtomId| match found[identities.get(&atom)?].as_slice() {
+        let bound = |atom: AtomIndex| match found[identities.get(&atom)?].as_slice() {
             carriers if carriers.contains(&atom) => Some(atom),
             [only] => Some(*only),
             _ => None,
@@ -318,7 +318,7 @@ fn source_occurrences<'a>(
 
 /// The occurrence of each residue of `topology` among the residues of its
 /// chain with its identifiers, in chain order.
-fn residue_occurrences(topology: &Topology) -> HashMap<ResidueId, usize> {
+fn residue_occurrences(topology: &Topology) -> HashMap<ResidueIndex, usize> {
     let mut seen = HashMap::<ResidueIdentity<'_>, usize>::new();
     let mut occurrences = HashMap::new();
     for chain in topology.chains() {
@@ -338,7 +338,7 @@ fn residue_occurrences(topology: &Topology) -> HashMap<ResidueId, usize> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CoordinationMatch {
     /// The partners of each matching record, in record order.
-    pub(crate) records: Vec<[InstanceAtomId; 2]>,
+    pub(crate) records: Vec<[AtomIndex; 2]>,
     /// The records that do not match.
     pub(crate) unmatched: usize,
 }

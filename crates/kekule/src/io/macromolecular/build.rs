@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::io::canonicalize_molecule_for_publication;
 use crate::math::{bounding_box, Point3, PointGrid};
-use crate::molecule::{Atom, AtomId, Element, Graph, Molecule, MoleculeEditor, SlotLiveness};
+use crate::molecule::{Atom, AtomIndex, Element, Graph, Molecule, MoleculeEditor, SlotLiveness};
 use crate::structure::Positions;
 use crate::topology::{AtomSiteMetadata, HierarchyBuilder};
-use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+use crate::topology::{AtomIndex, MoleculeInstanceId};
 use crate::units::LengthUnit;
 
 use super::super::staged_coordinates::StagedCoordinates;
@@ -121,12 +121,12 @@ pub(super) struct BuiltMoleculeProvenance {
     entity_ids: Vec<String>,
     entity_kinds: Vec<EntityKind>,
     atoms: Vec<BuiltAtomProvenance>,
-    bonds: Vec<([AtomId; 2], BondEvidence)>,
+    bonds: Vec<([AtomIndex; 2], BondEvidence)>,
 }
 
 #[derive(Clone)]
 struct BuiltAtomProvenance {
-    atom: AtomId,
+    atom: AtomIndex,
     element: Element,
     point: Point3,
     stated_charge: Option<i8>,
@@ -156,7 +156,7 @@ struct BuiltAtomProvenance {
     b_factor: Option<f64>,
 }
 
-pub(super) type QualifiedAtomProperties = Vec<(InstanceAtomId, Option<f64>, Option<f64>)>;
+pub(super) type QualifiedAtomProperties = Vec<(AtomIndex, Option<f64>, Option<f64>)>;
 
 impl BuiltMoleculeProvenance {
     /// Each atom's component and atom name, by local atom ID: what a shared
@@ -183,8 +183,8 @@ impl BuiltMoleculeProvenance {
             .into_iter()
             .map(|([a, b], evidence)| BondProvenance {
                 atoms: [
-                    InstanceAtomId::new(molecule, a),
-                    InstanceAtomId::new(molecule, b),
+                    AtomIndex::new(molecule, a),
+                    AtomIndex::new(molecule, b),
                 ],
                 evidence,
             })
@@ -199,7 +199,7 @@ impl BuiltMoleculeProvenance {
                 .atoms
                 .into_iter()
                 .map(|atom| {
-                    let qualified = InstanceAtomId::new(molecule, atom.atom);
+                    let qualified = AtomIndex::new(molecule, atom.atom);
                     atom_data.push((qualified, atom.occupancy, atom.b_factor));
                     AtomProvenance {
                         atom: qualified,
@@ -334,7 +334,7 @@ impl BuiltMolecule {
         // Each source atom's component and its ID there.
         let slots = working.atom_slot_count();
         let mut component_of = vec![usize::MAX; slots];
-        let mut local = vec![AtomId::new(0); slots];
+        let mut local = vec![AtomIndex::new(0); slots];
         let mut editors = Vec::with_capacity(components.len());
         for (index, component) in components.iter().enumerate() {
             poll(cancellation)?;
@@ -707,7 +707,7 @@ const COVALENT_BOND_CELL_ANGSTROM: f64 = 2.1;
 /// Counts atom pairs within covalent bonding distance that are not bonded.
 fn count_bond_candidates<L: SlotLiveness>(
     graph: &Graph<L>,
-    sites: &[(AtomId, Element, Point3, usize)],
+    sites: &[(AtomIndex, Element, Point3, usize)],
     cancellation: Option<&Cancellation>,
 ) -> Result<usize, FormatError> {
     // Coordinates too large to search for bonds fail first, in site order.

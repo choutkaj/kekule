@@ -3,7 +3,7 @@ use crate::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use crate::properties::{PropertyKey, PropertyValue};
-use crate::topology::{TopologyAtomIndex, TopologyBondIndex, TopologyBuilder};
+use crate::topology::{AtomIndex, BondIndex, TopologyBuilder};
 use crate::units::{Area, Length};
 use std::sync::Arc;
 
@@ -11,13 +11,13 @@ fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
-const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
+const BOND0: BondIndex = BondIndex::new(0);
 
 fn structure_fixture() -> (
     Structure,
-    crate::topology::InstanceAtomId,
-    crate::topology::InstanceBondId,
+    crate::topology::AtomIndex,
+    crate::topology::BondIndex,
 ) {
     let mut editor = MoleculeEditor::new();
     let carbon = editor
@@ -31,12 +31,12 @@ fn structure_fixture() -> (
     let mut builder = TopologyBuilder::new();
     let instance = builder.add_molecule(molecule).unwrap();
     let topology = Arc::new(builder.build().unwrap());
-    let atom = crate::topology::InstanceAtomId::new(instance, carbon);
+    let atom = crate::topology::AtomIndex::new(instance, carbon);
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
         atom,
-        crate::topology::InstanceBondId::new(instance, bond),
+        crate::topology::BondIndex::new(instance, bond),
     )
 }
 
@@ -239,7 +239,7 @@ fn occupancies_and_b_factors_follow_structures_into_geometries() {
     assert_eq!(
         member
             .as_structure_view()
-            .occupancy(TopologyAtomIndex::new(2)),
+            .occupancy(AtomIndex::new(2)),
         None
     );
     assert_eq!(member.to_structure(), structure);

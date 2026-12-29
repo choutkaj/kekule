@@ -28,7 +28,7 @@ use kekule::mmcif;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;
-use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, AtomIndex};
 use kekule::units::Length;
 
 const COPIES: usize = 66;
@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         .and_then(|handle| correspondence.atom(handle))
                         .map(|(_, index)| index)
                 })
-                .collect::<Vec<Option<TopologyAtomIndex>>>();
+                .collect::<Vec<Option<AtomIndex>>>();
             remapped += start.elapsed();
             black_box((&published, &map, target_index));
             let cycle = built + edited + finished + perceived;
@@ -165,9 +165,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-type Edit = fn(&mut StructureEditor, InstanceAtomId) -> Result<(), Box<dyn Error>>;
+type Edit = fn(&mut StructureEditor, AtomIndex) -> Result<(), Box<dyn Error>>;
 
-fn delete_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
+fn delete_atom(editor: &mut StructureEditor, atom: AtomIndex) -> Result<(), Box<dyn Error>> {
     let handle = editor
         .topology()
         .atom_handle(atom)
@@ -177,7 +177,7 @@ fn delete_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(),
 }
 
 /// Adds a carbon 1.5 Å from `atom`, bonded to it.
-fn add_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
+fn add_atom(editor: &mut StructureEditor, atom: AtomIndex) -> Result<(), Box<dyn Error>> {
     let handle = editor
         .topology()
         .atom_handle(atom)
@@ -196,7 +196,7 @@ fn add_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Bo
 
 /// Bonds a carbon to `atom` at its free position nearest a direction, as a
 /// drag in a sketch does: the carbon joins the residue of `atom`.
-fn place_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
+fn place_atom(editor: &mut StructureEditor, atom: AtomIndex) -> Result<(), Box<dyn Error>> {
     let handle = editor
         .topology()
         .atom_handle(atom)
@@ -211,7 +211,7 @@ fn place_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), 
 }
 
 /// Changes `atom`'s element: carbon to nitrogen, anything else to carbon.
-fn set_element(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
+fn set_element(editor: &mut StructureEditor, atom: AtomIndex) -> Result<(), Box<dyn Error>> {
     let handle = editor
         .topology()
         .atom_handle(atom)
@@ -228,7 +228,7 @@ fn set_element(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(),
 }
 
 /// Raises `atom`'s formal charge by one.
-fn set_charge(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
+fn set_charge(editor: &mut StructureEditor, atom: AtomIndex) -> Result<(), Box<dyn Error>> {
     let handle = editor
         .topology()
         .atom_handle(atom)

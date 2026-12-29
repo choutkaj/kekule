@@ -5,7 +5,7 @@
 //! see THIRD_PARTY.md. Hybridization is
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+use kekule::molecule::{AtomIndex, BondOrder, Molecule};
 use kekule::perception::hybridization::{
     atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
 };
@@ -20,7 +20,7 @@ use crate::uff::error::{UffError, UnsupportedBond};
 pub(crate) struct Prepared {
     pub(crate) molecule: Molecule,
     /// For each bond ID, the acceptor atom when the bond is dative.
-    pub(crate) acceptors: Vec<Option<AtomId>>,
+    pub(crate) acceptors: Vec<Option<AtomIndex>>,
 }
 
 impl Prepared {
@@ -51,7 +51,7 @@ impl Prepared {
 fn dative_acceptors(
     molecule: &Molecule,
     definition: MoleculeDefinitionId,
-) -> Result<Vec<Option<AtomId>>, UffError> {
+) -> Result<Vec<Option<AtomIndex>>, UffError> {
     let mut acceptors = vec![None; molecule.bond_ids().len()];
     for (id, bond) in molecule.bonds() {
         let (a, b) = bond.endpoints();
@@ -101,8 +101,8 @@ fn dative_acceptors(
 /// bond one at its acceptor and zero at its donor.
 pub(crate) fn bond_valence(
     molecule: &Molecule,
-    acceptors: &[Option<AtomId>],
-    atom: AtomId,
+    acceptors: &[Option<AtomIndex>],
+    atom: AtomIndex,
 ) -> usize {
     let bonds: usize = molecule
         .incident_bonds(atom)
@@ -163,7 +163,7 @@ impl AtomChemistry {
     }
 }
 
-fn atomic_number(molecule: &Molecule, atom: AtomId) -> u8 {
+fn atomic_number(molecule: &Molecule, atom: AtomIndex) -> u8 {
     molecule
         .atom(atom)
         .expect("atom IDs come from this molecule")
@@ -172,12 +172,12 @@ fn atomic_number(molecule: &Molecule, atom: AtomId) -> u8 {
 }
 
 /// RDKit's `getTotalValence`: implicit hydrogens are absent after preparation.
-fn total_valence(prepared: &Prepared, atom: AtomId) -> i32 {
+fn total_valence(prepared: &Prepared, atom: AtomIndex) -> i32 {
     i32::try_from(bond_valence(&prepared.molecule, &prepared.acceptors, atom))
         .expect("an atom's valence fits in i32")
 }
 
-fn has_conjugated_bond(molecule: &Molecule, atom: AtomId) -> bool {
+fn has_conjugated_bond(molecule: &Molecule, atom: AtomIndex) -> bool {
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -190,7 +190,7 @@ fn has_conjugated_bond(molecule: &Molecule, atom: AtomId) -> bool {
 
 /// RDKit's `getAtomLabel`, with `addAtomChargeFlags` tolerating charge
 /// mismatches as `getAtomLabel` asks it to.
-fn label(prepared: &Prepared, atom: AtomId, hybridization: Hybridization) -> String {
+fn label(prepared: &Prepared, atom: AtomIndex, hybridization: Hybridization) -> String {
     let molecule = &prepared.molecule;
     let number = atomic_number(molecule, atom);
     let element = molecule

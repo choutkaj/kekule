@@ -4,8 +4,8 @@ use crate::molecule::{Atom, Bond, Element};
 use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 
 use super::{
-    AtomSiteView, ChainView, InstanceAtomId, InstanceBondId, InstanceView, ResidueView, Topology,
-    TopologyAtomIndex, TopologyBondIndex,
+    AtomSiteView, ChainView, AtomIndex, BondIndex, InstanceView, ResidueView, Topology,
+    AtomIndex, BondIndex,
 };
 
 /// One topology atom: its instance-qualified identity, dense index, and
@@ -16,8 +16,8 @@ use super::{
 #[derive(Clone, Copy)]
 pub struct AtomView<'a> {
     topology: &'a Topology,
-    id: InstanceAtomId,
-    index: TopologyAtomIndex,
+    id: AtomIndex,
+    index: AtomIndex,
     atom: &'a Atom,
 }
 
@@ -41,7 +41,7 @@ impl std::ops::Deref for AtomView<'_> {
 }
 
 impl<'a> AtomView<'a> {
-    pub(super) fn new(topology: &'a Topology, index: TopologyAtomIndex) -> Self {
+    pub(super) fn new(topology: &'a Topology, index: AtomIndex) -> Self {
         let id = topology.atom_ids()[index.index()];
         let atom = topology
             .definition_molecule(id.instance())
@@ -56,12 +56,12 @@ impl<'a> AtomView<'a> {
     }
 
     /// The instance-qualified atom ID.
-    pub const fn id(self) -> InstanceAtomId {
+    pub const fn id(self) -> AtomIndex {
         self.id
     }
 
     /// Position in the topology's dense atom order.
-    pub const fn index(self) -> TopologyAtomIndex {
+    pub const fn index(self) -> AtomIndex {
         self.index
     }
 
@@ -85,7 +85,7 @@ impl<'a> AtomView<'a> {
             .expect("published topology atoms are live")
             .map(move |neighbor| {
                 topology
-                    .atom(InstanceAtomId::new(molecule, neighbor))
+                    .atom(AtomIndex::new(molecule, neighbor))
                     .expect("bonded neighbors are topology atoms")
             })
     }
@@ -100,7 +100,7 @@ impl<'a> AtomView<'a> {
             .expect("published topology atoms are live")
             .map(move |(bond, _)| {
                 topology
-                    .bond(InstanceBondId::new(molecule, bond))
+                    .bond(BondIndex::new(molecule, bond))
                     .expect("incident bonds are topology bonds")
             })
     }
@@ -184,8 +184,8 @@ impl<'a> AtomView<'a> {
 #[derive(Clone, Copy)]
 pub struct BondView<'a> {
     topology: &'a Topology,
-    id: InstanceBondId,
-    index: TopologyBondIndex,
+    id: BondIndex,
+    index: BondIndex,
     bond: &'a Bond,
 }
 
@@ -209,7 +209,7 @@ impl std::ops::Deref for BondView<'_> {
 }
 
 impl<'a> BondView<'a> {
-    pub(super) fn new(topology: &'a Topology, index: TopologyBondIndex) -> Self {
+    pub(super) fn new(topology: &'a Topology, index: BondIndex) -> Self {
         let id = topology.bond_ids()[index.index()];
         let bond = topology
             .definition_molecule(id.instance())
@@ -224,12 +224,12 @@ impl<'a> BondView<'a> {
     }
 
     /// The instance-qualified bond ID.
-    pub const fn id(self) -> InstanceBondId {
+    pub const fn id(self) -> BondIndex {
         self.id
     }
 
     /// Position in the topology's dense bond order.
-    pub const fn index(self) -> TopologyBondIndex {
+    pub const fn index(self) -> BondIndex {
         self.index
     }
 
@@ -249,7 +249,7 @@ impl<'a> BondView<'a> {
         let molecule = self.id.instance();
         [a, b].map(|atom| {
             self.topology
-                .atom(InstanceAtomId::new(molecule, atom))
+                .atom(AtomIndex::new(molecule, atom))
                 .expect("bond endpoints are topology atoms")
         })
     }

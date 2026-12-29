@@ -1,5 +1,5 @@
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule,
+    AromaticityModel, Atom, AtomIndex, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule,
     MoleculeEditor, Perception, RingMembership, ValenceModel, ValenceValidation,
 };
 use crate::perception::{
@@ -54,7 +54,7 @@ fn isolated_valence_state(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     hydrogens: ImplicitHydrogens,
-) -> (Molecule, AtomId) {
+) -> (Molecule, AtomIndex) {
     let mut editor = MoleculeEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).unwrap());
     atom.formal_charge = formal_charge;
@@ -71,7 +71,7 @@ fn valence_state_with_graph_hydrogens(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     graph_hydrogens: usize,
-) -> (Molecule, AtomId) {
+) -> (Molecule, AtomIndex) {
     let mut editor = MoleculeEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).unwrap());
     atom.formal_charge = formal_charge;
@@ -345,7 +345,7 @@ fn normalized_aromatic_systems_perceive_valence_before_rings_and_aromaticity() {
 
     let mut radical = read_smiles("c1ccccc1").expect("radical fixture syntax should interpret");
     crate::test_fixtures::edit(&mut radical, |editor| {
-        let mut radical_carbon = editor.atom_mut(AtomId::new(0)).expect("radical carbon");
+        let mut radical_carbon = editor.atom_mut(AtomIndex::new(0)).expect("radical carbon");
         radical_carbon.radical = AtomRadical::new(1, Some(2));
         radical_carbon.hydrogens = ImplicitHydrogens::Fixed(0);
     });
@@ -365,21 +365,21 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
         .expect("pyrrole should normalize");
     let represented = represented_molecule_snapshot(&molecule);
     let represented_nitrogen = molecule
-        .atom(AtomId::new(0))
+        .atom(AtomIndex::new(0))
         .expect("pyrrole nitrogen")
         .clone();
 
     valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
         .expect("pyrrole valence should succeed without aromaticity");
 
-    let nitrogen = molecule.atom(AtomId::new(0)).expect("pyrrole nitrogen");
+    let nitrogen = molecule.atom(AtomIndex::new(0)).expect("pyrrole nitrogen");
     assert_eq!(nitrogen.hydrogens, ImplicitHydrogens::Fixed(1));
     assert_eq!(nitrogen.hydrogens, represented_nitrogen.hydrogens);
     assert_eq!(
         molecule
             .perception()
             .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(AtomId::new(0))),
+            .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(0))),
         Some(0)
     );
     assert!(molecule.perception().aromaticity().is_none());
@@ -540,9 +540,9 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
 #[test]
 fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
     let molecule = crate::smiles::to_molecules("C[CH2]O").unwrap().remove(0);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(0)), 1);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(1)), 2);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(2)), 1);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(0)), 1);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(1)), 2);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(2)), 1);
     assert!(molecule.perception().valence().is_none());
     let mut editor = MoleculeEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
@@ -553,6 +553,6 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
         .unwrap();
     editor.add_bond(left, right, BondOrder::Dative).unwrap();
     let molecule = editor.finish().unwrap();
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(0)), 0);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomId::new(1)), 0);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(0)), 0);
+    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(1)), 0);
 }

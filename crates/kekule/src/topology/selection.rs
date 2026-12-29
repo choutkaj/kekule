@@ -8,9 +8,9 @@ use std::sync::Arc;
 use crate::molecule::Element;
 
 use super::{
-    AtomSiteId, AtomSiteView, AtomView, ChainId, ChainView, InstanceAtomId, InstanceBondId,
-    MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, ResidueId, ResidueView,
-    Topology, TopologyAtomIndex, TopologyBondIndex,
+    AtomSiteId, AtomSiteView, AtomView, ChainIndex, ChainView, AtomIndex, BondIndex,
+    MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, ResidueIndex, ResidueView,
+    Topology, AtomIndex, BondIndex,
 };
 
 mod bonds;
@@ -83,7 +83,7 @@ pub(crate) use expand::{expand_mask, Expansion};
 #[derive(Debug, Clone)]
 pub struct AtomSelection {
     topology: Arc<Topology>,
-    indices: Vec<TopologyAtomIndex>,
+    indices: Vec<AtomIndex>,
 }
 
 impl PartialEq for AtomSelection {
@@ -115,20 +115,20 @@ impl AtomSelection {
     }
 
     /// Tests membership in this snapshot. Invalid IDs return false.
-    pub fn contains(&self, atom: InstanceAtomId) -> bool {
+    pub fn contains(&self, atom: AtomIndex) -> bool {
         self.topology
             .atom_index(atom)
             .is_some_and(|index| self.contains_at(index))
     }
 
     /// Tests dense-index membership. Out-of-range indices return false.
-    pub fn contains_at(&self, index: TopologyAtomIndex) -> bool {
+    pub fn contains_at(&self, index: AtomIndex) -> bool {
         self.indices.binary_search(&index).is_ok()
     }
 
     /// Selects an atom; returns whether membership changed. Invalid IDs leave
     /// the selection unchanged.
-    pub fn insert(&mut self, atom: InstanceAtomId) -> Result<bool, SelectionError> {
+    pub fn insert(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
         let index = self
             .topology
             .atom_index(atom)
@@ -138,7 +138,7 @@ impl AtomSelection {
 
     /// Deselects an atom; returns whether membership changed. Invalid IDs leave
     /// the selection unchanged.
-    pub fn remove(&mut self, atom: InstanceAtomId) -> Result<bool, SelectionError> {
+    pub fn remove(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
         let index = self
             .topology
             .atom_index(atom)
@@ -148,7 +148,7 @@ impl AtomSelection {
 
     /// Toggles an atom and returns its new selected state. Invalid IDs leave
     /// the selection unchanged.
-    pub fn toggle(&mut self, atom: InstanceAtomId) -> Result<bool, SelectionError> {
+    pub fn toggle(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
         let index = self
             .topology
             .atom_index(atom)
@@ -248,7 +248,7 @@ impl AtomSelection {
     }
 
     /// Iterates semantic atom IDs in topology order without allocating.
-    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = InstanceAtomId> + '_ {
+    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = AtomIndex> + '_ {
         self.indices.iter().map(|index| {
             self.topology
                 .atom_id(*index)
@@ -316,7 +316,7 @@ impl AtomSelection {
                 .into_iter()
                 .enumerate()
                 .filter(|(_, selected)| *selected)
-                .map(|(index, _)| TopologyAtomIndex::from_index(index))
+                .map(|(index, _)| AtomIndex::from_index(index))
                 .collect(),
         }
     }
@@ -388,7 +388,7 @@ impl AtomSelection {
         Self {
             topology: Arc::clone(topology),
             indices: (0..topology.atom_count())
-                .map(TopologyAtomIndex::from_index)
+                .map(AtomIndex::from_index)
                 .collect(),
         }
     }
@@ -400,7 +400,7 @@ impl AtomSelection {
     /// [`SelectionError::InvalidAtomId`] when an atom is not in `topology`.
     pub fn from_atoms(
         topology: impl Into<Arc<Topology>>,
-        atoms: impl IntoIterator<Item = InstanceAtomId>,
+        atoms: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = &topology.into();
         let mut indices = atoms
@@ -431,7 +431,7 @@ impl AtomSelection {
     /// topology's atom count.
     pub fn from_indices(
         topology: impl Into<Arc<Topology>>,
-        indices: impl IntoIterator<Item = TopologyAtomIndex>,
+        indices: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = topology.into();
         let count = topology.atom_count();
@@ -466,7 +466,7 @@ impl AtomSelection {
     /// below the topology's atom count.
     pub fn from_sorted_indices(
         topology: impl Into<Arc<Topology>>,
-        indices: Vec<TopologyAtomIndex>,
+        indices: Vec<AtomIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = topology.into();
         // A branch-free pass vectorizes; the failing index is found only on error.
@@ -519,7 +519,7 @@ impl AtomSelection {
             if padding != 0 {
                 let index = count + padding.trailing_zeros() as usize;
                 let index = u32::try_from(index).unwrap_or(u32::MAX);
-                return Err(SelectionError::InvalidAtomIndex(TopologyAtomIndex::new(
+                return Err(SelectionError::InvalidAtomIndex(AtomIndex::new(
                     index,
                 )));
             }
@@ -530,12 +530,12 @@ impl AtomSelection {
             // Every set bit is a dense index, so its word's base fits in u32.
             let base = (position * 64) as u32;
             if word == u64::MAX {
-                indices.extend((base..base + 64).map(TopologyAtomIndex::new));
+                indices.extend((base..base + 64).map(AtomIndex::new));
                 continue;
             }
             let mut word = word;
             while word != 0 {
-                indices.push(TopologyAtomIndex::new(base + word.trailing_zeros()));
+                indices.push(AtomIndex::new(base + word.trailing_zeros()));
                 word &= word - 1;
             }
         }
@@ -696,7 +696,7 @@ impl AtomSelection {
     /// [`SelectionError::InvalidResidueId`] when a residue is not in `topology`.
     pub fn for_residues(
         topology: impl Into<Arc<Topology>>,
-        residues: impl IntoIterator<Item = ResidueId>,
+        residues: impl IntoIterator<Item = ResidueIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = &topology.into();
         let residues = residues.into_iter().collect::<BTreeSet<_>>();
@@ -741,7 +741,7 @@ impl AtomSelection {
     /// [`SelectionError::InvalidChainId`] when a chain is not in `topology`.
     pub fn for_chains(
         topology: impl Into<Arc<Topology>>,
-        chains: impl IntoIterator<Item = ChainId>,
+        chains: impl IntoIterator<Item = ChainIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = &topology.into();
         let chains = chains.into_iter().collect::<BTreeSet<_>>();
@@ -806,7 +806,7 @@ impl AtomSelection {
     }
 
     /// The selected dense atom indices, sorted and unique.
-    pub fn indices(&self) -> &[TopologyAtomIndex] {
+    pub fn indices(&self) -> &[AtomIndex] {
         &self.indices
     }
 
@@ -816,7 +816,7 @@ impl AtomSelection {
     ///
     /// [`SelectionError::TopologyMismatch`] when `topology` does not share this
     /// selection's layout.
-    pub fn semantic_ids(&self, topology: &Topology) -> Result<Vec<InstanceAtomId>, SelectionError> {
+    pub fn semantic_ids(&self, topology: &Topology) -> Result<Vec<AtomIndex>, SelectionError> {
         self.ensure_compatible(topology)?;
         Ok(self
             .indices
@@ -842,18 +842,18 @@ pub enum SelectionError {
     /// A molecule instance is not in the topology.
     InvalidMoleculeInstanceId(MoleculeInstanceId),
     /// An atom is not in the topology.
-    InvalidAtomId(InstanceAtomId),
+    InvalidAtomId(AtomIndex),
     /// A chain is not in the topology's hierarchy.
-    InvalidChainId(ChainId),
+    InvalidChainId(ChainIndex),
     /// A residue is not in the topology's hierarchy.
-    InvalidResidueId(ResidueId),
+    InvalidResidueId(ResidueIndex),
     /// An atom site is not in the topology's hierarchy.
     InvalidAtomSiteId(AtomSiteId),
     /// A dense atom index is outside the topology.
-    InvalidAtomIndex(TopologyAtomIndex),
+    InvalidAtomIndex(AtomIndex),
     /// A dense atom index is not greater than the one before it, in input
     /// that must be strictly increasing.
-    UnsortedAtomIndex(TopologyAtomIndex),
+    UnsortedAtomIndex(AtomIndex),
     /// An atom mask does not have one bit per atom, rounded up to whole words.
     AtomMaskLength {
         /// The number of words the topology's atoms need.
@@ -862,9 +862,9 @@ pub enum SelectionError {
         actual: usize,
     },
     /// A bond is not in the topology.
-    InvalidBondId(InstanceBondId),
+    InvalidBondId(BondIndex),
     /// A dense bond index is outside the topology.
-    InvalidBondIndex(TopologyBondIndex),
+    InvalidBondIndex(BondIndex),
 }
 
 impl fmt::Display for SelectionError {

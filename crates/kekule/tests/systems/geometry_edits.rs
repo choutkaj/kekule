@@ -8,10 +8,10 @@ use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
 };
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::units::Area;
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
@@ -116,7 +116,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
     assert_eq!(
         structure
             .geometry_mut()
-            .set_occupancy(TopologyAtomIndex::new(2), Some(1.0)),
+            .set_occupancy(AtomIndex::new(2), Some(1.0)),
         Err(StructureError::Positions(Box::new(
             DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(Countable::Row, 2, 2))
         )))

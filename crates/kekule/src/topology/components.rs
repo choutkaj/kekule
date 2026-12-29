@@ -2,7 +2,7 @@
 use super::editor::fixed_counts::{bond_valence, settle};
 use super::TopologyBuilder;
 use crate::molecule::{
-    AtomId, BondId, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError, MoleculeProperties,
+    AtomIndex, BondIndex, Graph, ImplicitHydrogens, MoleculeEditor, MoleculeError, MoleculeProperties,
     MoleculePublicationError, SlotLiveness, StereoCarrier, StereoElement, StereoElementKind,
     StereoGroup,
 };
@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 pub(super) struct ComponentDefinition {
     pub(super) id: super::MoleculeDefinitionId,
-    pub(super) source_atoms: Vec<AtomId>,
-    pub(super) source_bonds: Vec<BondId>,
+    pub(super) source_atoms: Vec<AtomIndex>,
+    pub(super) source_bonds: Vec<BondIndex>,
 }
 
 /// The component and component-local ID of each source atom or bond slot;
@@ -42,7 +42,7 @@ where
         + From<super::TopologyBuildError>,
 {
     debug_assert_eq!(selected.len(), source_molecule.atom_slot_count());
-    let is_selected = |atom: AtomId| selected.get(atom.index()).copied().unwrap_or(false);
+    let is_selected = |atom: AtomIndex| selected.get(atom.index()).copied().unwrap_or(false);
     let mut definitions = Vec::new();
     let mut visited = vec![false; source_molecule.atom_slot_count()];
     let mut components = Vec::new();
@@ -108,7 +108,7 @@ where
     let mut local_stereo = BTreeMap::new();
     // A cut protium of an atom whose capped count is exactly one is that
     // implicit hydrogen.
-    let capped_hydrogen = |focus: AtomId, carrier: AtomId| {
+    let capped_hydrogen = |focus: AtomIndex, carrier: AtomIndex| {
         !is_selected(carrier)
             && source_molecule.atom(carrier).is_some_and(|atom| {
                 atom.element.atomic_number() == 1 && atom.isotope.is_none_or(|mass| mass.get() == 1)
@@ -203,8 +203,8 @@ where
 #[derive(Debug, Default)]
 struct ComponentDraft {
     editor: MoleculeEditor,
-    source_atoms: Vec<AtomId>,
-    source_bonds: Vec<BondId>,
+    source_atoms: Vec<AtomIndex>,
+    source_bonds: Vec<BondIndex>,
 }
 
 /// The component and local ID of the source atom or bond in slot `index`.
@@ -216,8 +216,8 @@ fn local_of<Id: Copy>(ids: &LocalIds<Id>, index: usize) -> Option<(usize, Id)> {
 /// accepts.
 fn cut_valence<L: SlotLiveness>(
     molecule: &Graph<L>,
-    selected: &dyn Fn(AtomId) -> bool,
-    atom: AtomId,
+    selected: &dyn Fn(AtomIndex) -> bool,
+    atom: AtomIndex,
 ) -> Result<(usize, usize), MoleculeError> {
     let mut before = 0;
     let mut after = 0;
@@ -238,9 +238,9 @@ fn cut_valence<L: SlotLiveness>(
 fn remap_subset_stereo(
     molecule: &Graph<impl SlotLiveness>,
     element: &StereoElement,
-    atoms: &LocalIds<AtomId>,
-    bonds: &LocalIds<BondId>,
-    capped_hydrogen: &dyn Fn(AtomId, AtomId) -> bool,
+    atoms: &LocalIds<AtomIndex>,
+    bonds: &LocalIds<BondIndex>,
+    capped_hydrogen: &dyn Fn(AtomIndex, AtomIndex) -> bool,
 ) -> Option<(usize, StereoElement)> {
     let component = match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => local_of(atoms, stereo.center.index())?.0,
@@ -263,15 +263,15 @@ fn remap_subset_stereo(
             }
         }
     }
-    let atom = |source: AtomId| {
+    let atom = |source: AtomIndex| {
         local_of(atoms, source.index())
             .and_then(|(owner, target)| (owner == component).then_some(target))
     };
-    let bond = |source: BondId| {
+    let bond = |source: BondIndex| {
         local_of(bonds, source.index())
             .and_then(|(owner, target)| (owner == component).then_some(target))
     };
-    let carrier = |focus: AtomId, source| match source {
+    let carrier = |focus: AtomIndex, source| match source {
         StereoCarrier::Atom(source) if capped_hydrogen(focus, source) => {
             Some(StereoCarrier::ImplicitHydrogen)
         }

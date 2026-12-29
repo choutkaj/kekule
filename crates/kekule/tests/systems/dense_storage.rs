@@ -3,7 +3,7 @@ use kekule::diagnostics::IndexOutOfRange;
 use kekule::math::Point3;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{DenseArrayError, Geometry, Positions};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 
 #[test]
 fn public_dense_containers_are_topology_free() {
@@ -18,16 +18,16 @@ fn public_dense_containers_are_topology_free() {
     atoms
         .set_value(
             key.clone(),
-            TopologyAtomIndex::new(1),
+            AtomIndex::new(1),
             Some(PropertyValue::Real {
                 value: 0.5,
                 unit: PropertyUnit::Dimensionless,
             }),
         )
         .unwrap();
-    assert_eq!(atoms.value(&key, TopologyAtomIndex::new(0)).unwrap(), None);
+    assert_eq!(atoms.value(&key, AtomIndex::new(0)).unwrap(), None);
     assert_eq!(
-        atoms.value(&key, TopologyAtomIndex::new(1)).unwrap(),
+        atoms.value(&key, AtomIndex::new(1)).unwrap(),
         Some(PropertyValue::Real {
             value: 0.5,
             unit: PropertyUnit::Dimensionless

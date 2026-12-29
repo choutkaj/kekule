@@ -2,8 +2,8 @@
 
 use super::entity_views::AtomView;
 use super::hierarchy::ResidueLabels;
-use super::hierarchy::{AtomSiteId, AtomSiteMetadata, ChainId, ResidueId};
-use super::{ClassAssignment, ResidueClass, Topology, TopologyAtomIndex};
+use super::hierarchy::{AtomSiteId, AtomSiteMetadata, ChainIndex, ResidueIndex};
+use super::{ClassAssignment, ResidueClass, Topology, AtomIndex};
 use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 use std::fmt;
 
@@ -11,7 +11,7 @@ use std::fmt;
 #[derive(Clone, Copy)]
 pub struct ChainView<'a> {
     pub(super) topology: &'a Topology,
-    pub(super) id: ChainId,
+    pub(super) id: ChainIndex,
 }
 
 impl fmt::Debug for ChainView<'_> {
@@ -24,12 +24,12 @@ impl fmt::Debug for ChainView<'_> {
 }
 
 impl<'a> ChainView<'a> {
-    pub(super) const fn new(topology: &'a Topology, id: ChainId) -> Self {
+    pub(super) const fn new(topology: &'a Topology, id: ChainIndex) -> Self {
         Self { topology, id }
     }
 
     /// This chain's identifier.
-    pub const fn id(self) -> ChainId {
+    pub const fn id(self) -> ChainIndex {
         self.id
     }
 
@@ -72,7 +72,7 @@ impl<'a> ChainView<'a> {
 #[derive(Clone, Copy)]
 pub struct ResidueView<'a> {
     pub(super) topology: &'a Topology,
-    pub(super) id: ResidueId,
+    pub(super) id: ResidueIndex,
 }
 
 impl fmt::Debug for ResidueView<'_> {
@@ -85,12 +85,12 @@ impl fmt::Debug for ResidueView<'_> {
 }
 
 impl<'a> ResidueView<'a> {
-    pub(super) const fn new(topology: &'a Topology, id: ResidueId) -> Self {
+    pub(super) const fn new(topology: &'a Topology, id: ResidueIndex) -> Self {
         Self { topology, id }
     }
 
     /// This residue's identifier.
-    pub const fn id(self) -> ResidueId {
+    pub const fn id(self) -> ResidueIndex {
         self.id
     }
 
@@ -203,7 +203,7 @@ impl<'a> AtomSiteView<'a> {
 
     /// The dense index of this site's atom. Constant time, and cheaper than
     /// [`Self::atom`] because it reads no atom.
-    pub fn atom_index(self) -> TopologyAtomIndex {
+    pub fn atom_index(self) -> AtomIndex {
         self.topology.hierarchy_index.site_atom(self.id)
     }
 

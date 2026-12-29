@@ -5,14 +5,14 @@ use super::builder::TopologyBuilder;
 use super::dense_order::DenseOrder;
 use super::entity_views::{AtomView, BondView};
 use super::hierarchy::Hierarchy;
-use super::hierarchy::{AtomSiteId, ChainId, ResidueId};
+use super::hierarchy::{AtomSiteId, ChainIndex, ResidueIndex};
 use super::hierarchy_index::HierarchyIndex;
 use super::hierarchy_index::SiteNames;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::{
-    AtomSiteView, ChainView, InstanceAtomId, InstanceBondId, InstanceView, MoleculeClass,
+    AtomSiteView, ChainView, AtomIndex, BondIndex, InstanceView, MoleculeClass,
     MoleculeDefinition, MoleculeDefinitionId, MoleculeInstance, MoleculeInstanceId, ResidueView,
-    TopologyAtomIndex, TopologyBondIndex,
+    AtomIndex, BondIndex,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::Molecule;
@@ -32,9 +32,9 @@ pub(crate) const TOPOLOGY_CAPACITY: usize = super::dense_order::ABSENT as usize;
 /// Attach positions through [`crate::structure::Structure`] or another structure
 /// type.
 ///
-/// Local [`crate::molecule::AtomId`] and [`crate::molecule::BondId`] values identify
+/// Local [`crate::molecule::AtomIndex`] and [`crate::molecule::BondIndex`] values identify
 /// entities inside one definition. At system scope they are qualified with a
-/// [`MoleculeInstanceId`] as [`InstanceAtomId`] and [`InstanceBondId`]. This
+/// [`MoleculeInstanceId`] as [`AtomIndex`] and [`BondIndex`]. This
 /// distinction matters whenever a definition is reused.
 ///
 /// Dense atom order is stored explicitly and chosen at publication; it need not
@@ -63,8 +63,8 @@ pub struct Topology {
     pub(super) definitions: Vec<MoleculeDefinition>,
     pub(super) instances: Vec<MoleculeInstance>,
     // Static state a perception snapshot shares instead of copying.
-    pub(super) atom_order: Arc<DenseOrder<InstanceAtomId>>,
-    pub(super) bond_order: Arc<DenseOrder<InstanceBondId>>,
+    pub(super) atom_order: Arc<DenseOrder<AtomIndex>>,
+    pub(super) bond_order: Arc<DenseOrder<BondIndex>>,
     // Residue nodes record their own explicit classes.
     pub(super) hierarchy: Arc<Hierarchy>,
     // Derived from `hierarchy` and `atom_order` at publication.
@@ -301,13 +301,13 @@ impl Topology {
 
     /// The site placing a qualified atom, or `None` when it has none or is
     /// not in this topology. Constant time.
-    pub(crate) fn atom_site_of(&self, atom: InstanceAtomId) -> Option<AtomSiteView<'_>> {
+    pub(crate) fn atom_site_of(&self, atom: AtomIndex) -> Option<AtomSiteView<'_>> {
         let site = self.hierarchy_index.atom_site(self.atom_index(atom)?)?;
         Some(AtomSiteView::new(self, site))
     }
 
     /// The dense atom of every hierarchy atom site, by site ID.
-    pub(crate) fn site_atoms(&self) -> &[TopologyAtomIndex] {
+    pub(crate) fn site_atoms(&self) -> &[AtomIndex] {
         self.hierarchy_index.site_atoms()
     }
 
@@ -383,14 +383,14 @@ impl Topology {
     }
 
     /// One hierarchy chain, or `None` when `id` names no chain here.
-    pub fn chain(&self, id: ChainId) -> Option<ChainView<'_>> {
+    pub fn chain(&self, id: ChainIndex) -> Option<ChainView<'_>> {
         self.hierarchy
             .has_chain(id)
             .then(|| ChainView::new(self, id))
     }
 
     /// One hierarchy residue, or `None` when `id` names no residue here.
-    pub fn residue(&self, id: ResidueId) -> Option<ResidueView<'_>> {
+    pub fn residue(&self, id: ResidueIndex) -> Option<ResidueView<'_>> {
         self.hierarchy
             .has_residue(id)
             .then(|| ResidueView::new(self, id))
@@ -406,7 +406,7 @@ impl Topology {
     /// The atom site placing the atom at a dense index, or `None` when the
     /// atom has no site or `index` is not below [`Self::atom_count`]. Constant
     /// time; `atom_at(index)?.atom_site()` also reads the atom.
-    pub fn atom_site_at(&self, index: TopologyAtomIndex) -> Option<AtomSiteView<'_>> {
+    pub fn atom_site_at(&self, index: AtomIndex) -> Option<AtomSiteView<'_>> {
         (index.index() < self.atom_count())
             .then(|| self.hierarchy_index.atom_site(index))
             .flatten()
@@ -414,37 +414,37 @@ impl Topology {
     }
 
     /// One atom by qualified ID, or `None` when the atom is not in this topology.
-    pub fn atom(&self, id: InstanceAtomId) -> Option<AtomView<'_>> {
+    pub fn atom(&self, id: AtomIndex) -> Option<AtomView<'_>> {
         self.atom_index(id).map(|index| AtomView::new(self, index))
     }
 
     /// One atom by dense index, or `None` when `index` is not below
     /// [`Self::atom_count`].
-    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<AtomView<'_>> {
+    pub fn atom_at(&self, index: AtomIndex) -> Option<AtomView<'_>> {
         (index.index() < self.atom_count()).then(|| AtomView::new(self, index))
     }
 
     /// One bond by qualified ID, or `None` when the bond is not in this topology.
-    pub fn bond(&self, id: InstanceBondId) -> Option<BondView<'_>> {
+    pub fn bond(&self, id: BondIndex) -> Option<BondView<'_>> {
         self.bond_index(id).map(|index| BondView::new(self, index))
     }
 
     /// One bond by dense index, or `None` when `index` is not below
     /// [`Self::bond_count`].
-    pub fn bond_at(&self, index: TopologyBondIndex) -> Option<BondView<'_>> {
+    pub fn bond_at(&self, index: BondIndex) -> Option<BondView<'_>> {
         (index.index() < self.bond_count()).then(|| BondView::new(self, index))
     }
 
     /// Atoms in authoritative dense order.
     pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomView<'_>> + DoubleEndedIterator {
         (0..self.atom_count())
-            .map(|index| AtomView::new(self, TopologyAtomIndex::from_index(index)))
+            .map(|index| AtomView::new(self, AtomIndex::from_index(index)))
     }
 
     /// Bonds in authoritative dense order.
     pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondView<'_>> + DoubleEndedIterator {
         (0..self.bond_count())
-            .map(|index| BondView::new(self, TopologyBondIndex::from_index(index)))
+            .map(|index| BondView::new(self, BondIndex::from_index(index)))
     }
 
     /// The number of atoms across all instances.
@@ -458,40 +458,40 @@ impl Topology {
     }
 
     /// Qualified atom IDs in authoritative dense order.
-    pub fn atom_ids(&self) -> &[InstanceAtomId] {
+    pub fn atom_ids(&self) -> &[AtomIndex] {
         self.atom_order.order()
     }
 
     /// Qualified bond IDs in authoritative dense order.
-    pub fn bond_ids(&self) -> &[InstanceBondId] {
+    pub fn bond_ids(&self) -> &[BondIndex] {
         self.bond_order.order()
     }
 
     /// The dense index of a qualified atom, or `None` when it is not in this
     /// topology. Constant time.
-    pub fn atom_index(&self, atom: InstanceAtomId) -> Option<TopologyAtomIndex> {
+    pub fn atom_index(&self, atom: AtomIndex) -> Option<AtomIndex> {
         self.atom_order
             .index(atom)
-            .map(TopologyAtomIndex::from_index)
+            .map(AtomIndex::from_index)
     }
 
     /// The qualified atom at a dense index, or `None` when `index` is not below
     /// [`Self::atom_count`].
-    pub fn atom_id(&self, index: TopologyAtomIndex) -> Option<InstanceAtomId> {
+    pub fn atom_id(&self, index: AtomIndex) -> Option<AtomIndex> {
         self.atom_order.id(index.index())
     }
 
     /// The dense index of a qualified bond, or `None` when it is not in this
     /// topology. Constant time.
-    pub fn bond_index(&self, bond: InstanceBondId) -> Option<TopologyBondIndex> {
+    pub fn bond_index(&self, bond: BondIndex) -> Option<BondIndex> {
         self.bond_order
             .index(bond)
-            .map(TopologyBondIndex::from_index)
+            .map(BondIndex::from_index)
     }
 
     /// The qualified bond at a dense index, or `None` when `index` is not below
     /// [`Self::bond_count`].
-    pub fn bond_id(&self, index: TopologyBondIndex) -> Option<InstanceBondId> {
+    pub fn bond_id(&self, index: BondIndex) -> Option<BondIndex> {
         self.bond_order.id(index.index())
     }
 

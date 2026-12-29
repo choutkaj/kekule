@@ -14,13 +14,13 @@ use std::sync::Arc;
 use crate::diagnostics::{Capitalized, DiagnosticKind};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{
-    Atom, AtomId, Bond, BondId, BondOrder, Graph, ImplicitHydrogens, Molecule, MoleculeProperties,
+    Atom, AtomIndex, Bond, BondIndex, BondOrder, Graph, ImplicitHydrogens, Molecule, MoleculeProperties,
     Slots, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
     StereoGroupId,
 };
 use crate::perception::Perception;
 use crate::topology::{
-    AtomSiteId, HierarchyBuilder, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
+    AtomSiteId, HierarchyBuilder, AtomIndex, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, Topology,
     TopologyProperties,
 };
@@ -31,24 +31,24 @@ pub(crate) enum Violation {
     /// The molecule has no atoms.
     NoAtoms,
     /// A bond names an atom past the molecule's atoms.
-    BondAtomMissing { bond: BondId, atom: AtomId },
+    BondAtomMissing { bond: BondIndex, atom: AtomIndex },
     /// A bond joins an atom to itself.
-    SelfBond { bond: BondId, atom: AtomId },
+    SelfBond { bond: BondIndex, atom: AtomIndex },
     /// Two bonds join the same two atoms.
-    DuplicateBond { bond: BondId, previous: BondId },
+    DuplicateBond { bond: BondIndex, previous: BondIndex },
     /// A stored bond order of an atom is not a permutation of its bonds.
-    AdjacencyOrder { atom: AtomId },
+    AdjacencyOrder { atom: AtomIndex },
     /// The molecule has more than one component.
     Disconnected { components: usize },
     /// A stereo element names an atom past the molecule's atoms.
     StereoAtomMissing {
         element: StereoElementId,
-        atom: AtomId,
+        atom: AtomIndex,
     },
     /// A stereo element names a bond past the molecule's bonds.
     StereoBondMissing {
         element: StereoElementId,
-        bond: BondId,
+        bond: BondIndex,
     },
     /// Two stereo elements share a focus.
     DuplicateFocus {
@@ -68,61 +68,61 @@ pub(crate) enum Violation {
     /// A neighbor of a tetrahedral center is none of its carriers.
     NeighborNotCarrier {
         element: StereoElementId,
-        neighbor: AtomId,
+        neighbor: AtomIndex,
     },
     /// A center's fixed hydrogen count differs from its implicit-hydrogen
     /// carriers.
     HydrogenCarriers {
         element: StereoElementId,
-        atom: AtomId,
+        atom: AtomIndex,
         fixed: u8,
         carriers: usize,
     },
     /// A double-bond element's bond is not double.
     NotDouble {
         element: StereoElementId,
-        bond: BondId,
+        bond: BondIndex,
         order: BondOrder,
     },
     /// A double-bond element's focus atoms are neither its bond's ends nor
     /// the ends of the odd cumulene whose middle bond it is.
     FocusNotBondEnds {
         element: StereoElementId,
-        bond: BondId,
+        bond: BondIndex,
     },
     /// An allene element's center is not the middle atom of a cumulated
     /// chain with an even number of double bonds whose ends are its focus
     /// atoms.
     NotAlleneCenter {
         element: StereoElementId,
-        center: AtomId,
+        center: AtomIndex,
     },
     /// A double-bond carrier is a lone pair.
     LonePairCarrier {
         element: StereoElementId,
-        endpoint: AtomId,
+        endpoint: AtomIndex,
     },
     /// A double-bond, cumulene or allene carrier is the other focus atom
     /// or in the cumulated chain.
     CarrierIsFocus {
         element: StereoElementId,
-        endpoint: AtomId,
+        endpoint: AtomIndex,
     },
     /// A double-bond carrier atom is not bonded to its endpoint.
     CarrierNotOnEndpoint {
         element: StereoElementId,
-        endpoint: AtomId,
+        endpoint: AtomIndex,
         carrier: StereoCarrier,
     },
     /// An implicit-hydrogen carrier's endpoint has a fixed count of zero.
     NoHydrogenToCarry {
         element: StereoElementId,
-        endpoint: AtomId,
+        endpoint: AtomIndex,
     },
     /// A double-bond endpoint or an axis end has more than two substituents.
     Overcoordinated {
         element: StereoElementId,
-        atom: AtomId,
+        atom: AtomIndex,
         substituents: usize,
     },
     /// An axis carrier is not an atom.
@@ -133,7 +133,7 @@ pub(crate) enum Violation {
     /// An axis carrier is bonded to neither axis end, or to both.
     AxisCarrierNotOnOneEnd {
         element: StereoElementId,
-        carrier: AtomId,
+        carrier: AtomIndex,
     },
     /// Both axis carriers are on the same end.
     AxisCarriersOnOneEnd { element: StereoElementId },
@@ -166,15 +166,15 @@ pub(crate) enum Violation {
     /// The stored atom order has the wrong number of atoms.
     AtomOrderLength { expected: usize, found: usize },
     /// The stored atom order names an atom no instance holds.
-    AtomOrderAtomMissing { atom: InstanceAtomId },
+    AtomOrderAtomMissing { atom: AtomIndex },
     /// The stored atom order lists an atom twice.
-    AtomOrderDuplicate { atom: InstanceAtomId },
+    AtomOrderDuplicate { atom: AtomIndex },
     /// The chains, residues, and sites do not form a hierarchy.
     Hierarchy(RawHierarchyError),
     /// A site places an atom no instance holds.
     SiteAtomMissing {
         site: AtomSiteId,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
 }
 
@@ -377,7 +377,7 @@ pub(crate) struct MoleculeParts {
     pub(crate) atoms: Vec<Atom>,
     pub(crate) bonds: Vec<Bond>,
     /// Each atom's bonds in stored order; `None` keeps bond order.
-    pub(crate) adjacency: Option<Vec<Vec<BondId>>>,
+    pub(crate) adjacency: Option<Vec<Vec<BondIndex>>>,
     pub(crate) stereo: Vec<StereoElementKind>,
     pub(crate) groups: Vec<StereoGroup>,
     pub(crate) properties: MoleculeProperties,
@@ -407,7 +407,7 @@ pub(crate) fn molecule(parts: MoleculeParts) -> Result<RestoredMolecule, Violati
     let atom_count = atoms.len();
     let mut lists = vec![Vec::new(); atom_count];
     for (index, bond) in bonds.iter().enumerate() {
-        let id = BondId::from_index(index);
+        let id = BondIndex::from_index(index);
         for atom in [bond.a, bond.b] {
             if atom.index() >= atom_count {
                 return Err(Violation::BondAtomMissing { bond: id, atom });
@@ -427,7 +427,7 @@ pub(crate) fn molecule(parts: MoleculeParts) -> Result<RestoredMolecule, Violati
         };
         if let Some(&previous) = lists[near.index()]
             .iter()
-            .find(|other: &&BondId| bonds[other.index()].other_atom(near) == far)
+            .find(|other: &&BondIndex| bonds[other.index()].other_atom(near) == far)
         {
             return Err(Violation::DuplicateBond { bond: id, previous });
         }
@@ -442,7 +442,7 @@ pub(crate) fn molecule(parts: MoleculeParts) -> Result<RestoredMolecule, Violati
             // Bond order lists each atom's bonds in ascending ID order.
             if sorted != *list {
                 return Err(Violation::AdjacencyOrder {
-                    atom: AtomId::from_index(index),
+                    atom: AtomIndex::from_index(index),
                 });
             }
             *list = stored;
@@ -530,12 +530,12 @@ fn check_element(
     element: StereoElementId,
     kind: &StereoElementKind,
 ) -> Result<(), Violation> {
-    let atom = |atom: AtomId| -> Result<&Atom, Violation> {
+    let atom = |atom: AtomIndex| -> Result<&Atom, Violation> {
         graph
             .atom(atom)
             .ok_or(Violation::StereoAtomMissing { element, atom })
     };
-    let bond = |bond: BondId| -> Result<&Bond, Violation> {
+    let bond = |bond: BondIndex| -> Result<&Bond, Violation> {
         graph
             .bond(bond)
             .ok_or(Violation::StereoBondMissing { element, bond })
@@ -548,9 +548,9 @@ fn check_element(
         }
         Ok(())
     };
-    let bonded = |a: AtomId, b: AtomId| graph.bond_between(a, b).is_some();
+    let bonded = |a: AtomIndex, b: AtomIndex| graph.bond_between(a, b).is_some();
     // The substituents of `end` other than `other`, at most two.
-    let substituents = |end: AtomId, other: AtomId| -> Result<(), Violation> {
+    let substituents = |end: AtomIndex, other: AtomIndex| -> Result<(), Violation> {
         let count = graph
             .neighbors(end)
             .into_iter()
@@ -568,7 +568,7 @@ fn check_element(
     };
     // The ends of a double bond, cumulene or allene, each with its
     // neighbor toward the other end and its carrier.
-    let check_ends = |element, ends: [(AtomId, AtomId, StereoCarrier); 2]| {
+    let check_ends = |element, ends: [(AtomIndex, AtomIndex, StereoCarrier); 2]| {
         for (endpoint, _, carrier) in ends {
             if carrier == StereoCarrier::ImplicitLonePair {
                 return Err(Violation::LonePairCarrier { element, endpoint });
@@ -726,7 +726,7 @@ pub(crate) struct TopologyParts {
     pub(crate) definitions: Vec<DefinitionParts>,
     pub(crate) instances: Vec<MoleculeDefinitionId>,
     /// `None` keeps instance order.
-    pub(crate) atom_order: Option<Vec<InstanceAtomId>>,
+    pub(crate) atom_order: Option<Vec<AtomIndex>>,
     pub(crate) chains: Vec<RawChain>,
     pub(crate) residues: RawResidues,
     pub(crate) sites: RawAtomSites,
@@ -767,7 +767,7 @@ pub(crate) fn topology(parts: TopologyParts) -> Result<Topology, Violation> {
         .iter()
         .map(|definition| definitions[definition.index()].molecule.atom_count())
         .collect::<Vec<_>>();
-    let holds = |atom: InstanceAtomId| {
+    let holds = |atom: AtomIndex| {
         atom_counts
             .get(atom.instance().index())
             .is_some_and(|&count| atom.atom().index() < count)

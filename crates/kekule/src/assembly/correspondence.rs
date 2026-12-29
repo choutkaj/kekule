@@ -1,7 +1,7 @@
 //! Where each atom of an assembly came from.
 use std::sync::Arc;
 
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology, AtomIndex};
 
 use super::AssemblyOperation;
 
@@ -38,7 +38,7 @@ pub struct AssemblyCorrespondence {
     pub(super) source: Arc<Topology>,
     pub(super) target: Arc<Topology>,
     pub(super) copies: Vec<AssemblyCopy>,
-    pub(super) source_atom_indices: Vec<TopologyAtomIndex>,
+    pub(super) source_atom_indices: Vec<AtomIndex>,
     pub(super) atom_copies: Vec<usize>,
 }
 
@@ -61,7 +61,7 @@ impl AssemblyCorrespondence {
 
     /// The source dense atom index of every assembly atom, in the
     /// assembly's dense order.
-    pub fn source_atom_indices(&self) -> &[TopologyAtomIndex] {
+    pub fn source_atom_indices(&self) -> &[AtomIndex] {
         &self.source_atom_indices
     }
 
@@ -73,7 +73,7 @@ impl AssemblyCorrespondence {
 
     /// The source atom of an assembly atom and the copy it belongs to, or
     /// `None` when `target` is not in the assembly.
-    pub fn atom(&self, target: InstanceAtomId) -> Option<(InstanceAtomId, &AssemblyCopy)> {
+    pub fn atom(&self, target: AtomIndex) -> Option<(AtomIndex, &AssemblyCopy)> {
         let index = self.target.atom_index(target)?.index();
         Some((
             self.source.atom_ids()[self.source_atom_indices[index].index()],

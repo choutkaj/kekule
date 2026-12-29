@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::diagnostics::TopologyMismatch;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology, AtomIndex};
 
 use super::AlignmentError;
 
@@ -33,7 +33,7 @@ pub use sequence::SequenceCorrespondence;
 pub struct AtomCorrespondence {
     moving: Arc<Topology>,
     reference: Arc<Topology>,
-    pairs: Vec<(TopologyAtomIndex, TopologyAtomIndex)>,
+    pairs: Vec<(AtomIndex, AtomIndex)>,
 }
 
 impl AtomCorrespondence {
@@ -52,7 +52,7 @@ impl AtomCorrespondence {
     pub fn from_pairs(
         moving: impl Into<Arc<Topology>>,
         reference: impl Into<Arc<Topology>>,
-        pairs: impl IntoIterator<Item = (InstanceAtomId, InstanceAtomId)>,
+        pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
     ) -> Result<Self, AlignmentError> {
         let moving = &moving.into();
         let reference = &reference.into();
@@ -153,14 +153,14 @@ impl AtomCorrespondence {
 
     /// Validated dense pairs in caller order, bound to this value's topologies.
     /// Check [`Self::ensure_compatible`] before indexing another owner's arrays.
-    pub fn index_pairs(&self) -> &[(TopologyAtomIndex, TopologyAtomIndex)] {
+    pub fn index_pairs(&self) -> &[(AtomIndex, AtomIndex)] {
         &self.pairs
     }
 
     /// Semantic moving/reference atom pairs in caller order.
     pub fn atom_pairs(
         &self,
-    ) -> impl ExactSizeIterator<Item = (InstanceAtomId, InstanceAtomId)> + '_ {
+    ) -> impl ExactSizeIterator<Item = (AtomIndex, AtomIndex)> + '_ {
         self.pairs.iter().map(|&(moving, reference)| {
             (
                 self.moving.atom_id(moving).expect("validated moving atom"),

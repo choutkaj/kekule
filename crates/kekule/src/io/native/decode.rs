@@ -31,7 +31,7 @@ use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Res
 use crate::fixed_u32_id::FixedId;
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
-    AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
+    AlleneStereo, Atom, AtomIndex, AtomRadical, AxisOrientation, AxisStereo, Bond, BondIndex, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
     MoleculeProperties, PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId,
     StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
@@ -53,8 +53,8 @@ use crate::structure::{
     StructureSetDescription, TimeAxis, Velocities,
 };
 use crate::topology::{
-    AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
-    MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
+    AtomSiteId, AtomSiteMetadata, AtomIndex, MoleculeClass, MoleculeDefinitionId,
+    MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueIndex,
     ResidueLabels, Topology, TopologyProperties,
 };
 
@@ -840,7 +840,7 @@ impl<R: Read> Decoder<'_, R> {
                     orders[index]
                 ))
             })?;
-            bonds.push(Bond::new(AtomId::new(a), AtomId::new(b), order));
+            bonds.push(Bond::new(AtomIndex::new(a), AtomIndex::new(b), order));
             // Restore rejects endpoints past the atoms.
             for endpoint in [a, b] {
                 if let Some(degree) = degrees.get_mut(endpoint as usize) {
@@ -852,7 +852,7 @@ impl<R: Read> Decoder<'_, R> {
             let mut ids = self.u32_array(degrees.iter().sum())?.into_iter();
             let lists = degrees
                 .iter()
-                .map(|&degree| ids.by_ref().take(degree).map(BondId::new).collect())
+                .map(|&degree| ids.by_ref().take(degree).map(BondIndex::new).collect())
                 .collect::<Vec<Vec<_>>>();
             Some(lists)
         } else {
@@ -946,7 +946,7 @@ impl<R: Read> Decoder<'_, R> {
 
     fn carrier(&mut self) -> Result<StereoCarrier> {
         match self.u8()? {
-            0 => Ok(StereoCarrier::Atom(AtomId::new(self.u32()?))),
+            0 => Ok(StereoCarrier::Atom(AtomIndex::new(self.u32()?))),
             1 => Ok(StereoCarrier::ImplicitHydrogen),
             2 => Ok(StereoCarrier::ImplicitLonePair),
             other => Err(self.invalid(format!("The stereo carrier code {other} is unknown."))),
@@ -966,7 +966,7 @@ impl<R: Read> Decoder<'_, R> {
     fn stereo_element(&mut self, code: u8) -> Result<StereoElementKind> {
         match code {
             0 => {
-                let center = AtomId::new(self.u32()?);
+                let center = AtomIndex::new(self.u32()?);
                 let carriers = [
                     self.carrier()?,
                     self.carrier()?,
@@ -984,9 +984,9 @@ impl<R: Read> Decoder<'_, R> {
                 }))
             }
             1 => {
-                let bond = BondId::new(self.u32()?);
-                let left = AtomId::new(self.u32()?);
-                let right = AtomId::new(self.u32()?);
+                let bond = BondIndex::new(self.u32()?);
+                let left = AtomIndex::new(self.u32()?);
+                let right = AtomIndex::new(self.u32()?);
                 let left_carrier = self.carrier()?;
                 let right_carrier = self.carrier()?;
                 let orientation = self.orientation(
@@ -1003,7 +1003,7 @@ impl<R: Read> Decoder<'_, R> {
                 }))
             }
             2 => {
-                let axis = BondId::new(self.u32()?);
+                let axis = BondIndex::new(self.u32()?);
                 let carriers = [self.carrier()?, self.carrier()?];
                 let orientation = self.orientation(
                     AxisOrientation::Clockwise,
@@ -1016,9 +1016,9 @@ impl<R: Read> Decoder<'_, R> {
                 }))
             }
             3 => {
-                let center = AtomId::new(self.u32()?);
-                let left = AtomId::new(self.u32()?);
-                let right = AtomId::new(self.u32()?);
+                let center = AtomIndex::new(self.u32()?);
+                let left = AtomIndex::new(self.u32()?);
+                let right = AtomIndex::new(self.u32()?);
                 let left_carrier = self.carrier()?;
                 let right_carrier = self.carrier()?;
                 let orientation = self.orientation(
@@ -1113,7 +1113,7 @@ impl<R: Read> Decoder<'_, R> {
                 let count = self.section_count(atom_count, "atoms")?;
                 let atoms = self.u32_array(count)?;
                 let hydrogens = self.u8_array(count)?;
-                let assignments = atoms.into_iter().map(AtomId::new).zip(hydrogens).collect();
+                let assignments = atoms.into_iter().map(AtomIndex::new).zip(hydrogens).collect();
                 let builder = builder
                     .with_valence(model, validation, assignments)
                     .map_err(|error| built(self, error))?;
@@ -1134,8 +1134,8 @@ impl<R: Read> Decoder<'_, R> {
                     let revision = self.u16()?;
                     let fallback = self.bool()?;
                     let ring_count = self.section_count(bond_count, "rings")?;
-                    let atoms = self.section_lists(ring_count, atom_count, "atoms", AtomId::new)?;
-                    let bonds = self.section_lists(ring_count, bond_count, "bonds", BondId::new)?;
+                    let atoms = self.section_lists(ring_count, atom_count, "atoms", AtomIndex::new)?;
+                    let bonds = self.section_lists(ring_count, bond_count, "bonds", BondIndex::new)?;
                     let rings = RingSet::from_rings(
                         atoms
                             .into_iter()
@@ -1171,8 +1171,8 @@ impl<R: Read> Decoder<'_, R> {
                 let builder = builder
                     .with_aromaticity(
                         model,
-                        atoms.into_iter().map(AtomId::new).collect(),
-                        bonds.into_iter().map(BondId::new).collect(),
+                        atoms.into_iter().map(AtomIndex::new).collect(),
+                        bonds.into_iter().map(BondIndex::new).collect(),
                     )
                     .map_err(|error| built(self, error))?;
                 (builder, revision)
@@ -1192,8 +1192,8 @@ impl<R: Read> Decoder<'_, R> {
                 let builder = builder
                     .with_conjugation(
                         model,
-                        atoms.into_iter().map(AtomId::new).collect(),
-                        bonds.into_iter().map(BondId::new).collect(),
+                        atoms.into_iter().map(AtomIndex::new).collect(),
+                        bonds.into_iter().map(BondIndex::new).collect(),
                     )
                     .map_err(|error| built(self, error))?;
                 (builder, revision)
@@ -1207,8 +1207,8 @@ impl<R: Read> Decoder<'_, R> {
                 };
                 let revision = self.u16()?;
                 let group_count = self.section_count(bond_count, "groups")?;
-                let atoms = self.section_lists(group_count, atom_count, "atoms", AtomId::new)?;
-                let bonds = self.section_lists(group_count, bond_count, "bonds", BondId::new)?;
+                let atoms = self.section_lists(group_count, atom_count, "atoms", AtomIndex::new)?;
+                let bonds = self.section_lists(group_count, bond_count, "bonds", BondIndex::new)?;
                 let groups = atoms
                     .into_iter()
                     .zip(bonds)
@@ -1467,7 +1467,7 @@ impl<R: Read> Decoder<'_, R> {
                     .0
                     .iter()
                     .map(|pair| {
-                        InstanceAtomId::new(MoleculeInstanceId::new(pair[0]), AtomId::new(pair[1]))
+                        AtomIndex::new(MoleculeInstanceId::new(pair[0]), AtomIndex::new(pair[1]))
                     })
                     .collect(),
             )
@@ -1480,7 +1480,7 @@ impl<R: Read> Decoder<'_, R> {
         let chain_count = self.count(max_items, Resource::Residues)?;
         let labels = self.strings(chain_count, true)?;
         let authors = self.strings(chain_count, false)?;
-        let lists = self.lists(chain_count, max_items, Resource::Residues, ResidueId::new)?;
+        let lists = self.lists(chain_count, max_items, Resource::Residues, ResidueIndex::new)?;
         let chains = labels
             .into_iter()
             .zip(authors)
@@ -1597,7 +1597,7 @@ impl<R: Read> Decoder<'_, R> {
                 .0
                 .iter()
                 .map(|atom| {
-                    InstanceAtomId::new(MoleculeInstanceId::new(atom[0]), AtomId::new(atom[1]))
+                    AtomIndex::new(MoleculeInstanceId::new(atom[0]), AtomIndex::new(atom[1]))
                 })
                 .collect(),
             metadata_keys,

@@ -4,7 +4,7 @@ use crate::{
     CosineAngle, CosineAngleForm, FourierTerm, HarmonicBond, Inversion, MmSystem, MmSystemError,
     PeriodicTorsion, SigmaMixing, VdwCutoff,
 };
-use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, Topology, AtomIndex};
 
 use crate::uff::UffParameters;
 
@@ -189,8 +189,8 @@ impl UffParameters {
 /// Dense topology indices of parameterized atoms.
 fn dense<const N: usize>(
     topology: &Topology,
-    atoms: [InstanceAtomId; N],
-) -> [TopologyAtomIndex; N] {
+    atoms: [AtomIndex; N],
+) -> [AtomIndex; N] {
     atoms.map(|atom| {
         topology
             .atom_index(atom)

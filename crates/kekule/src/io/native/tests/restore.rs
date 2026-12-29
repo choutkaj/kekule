@@ -11,7 +11,7 @@ use super::provenance::{find, read, resealed};
 use crate::diagnostics::DiagnosticKind;
 use crate::io::native::restore::{self, DefinitionParts, MoleculeParts, TopologyParts, Violation};
 use crate::molecule::{
-    AlleneStereo, Atom, AtomId, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
+    AlleneStereo, Atom, AtomIndex, AxisOrientation, AxisStereo, Bond, BondIndex, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
     MoleculeProperties, StereoCarrier, StereoElementId, StereoElementKind, StereoGroup,
     StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
@@ -19,9 +19,9 @@ use crate::molecule::{
 use crate::native::{self, NativeWriteOptions};
 use crate::test_fixtures::{chain_text, read_smiles};
 use crate::topology::{
-    AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
+    AtomSiteId, AtomSiteMetadata, AtomIndex, MoleculeClass, MoleculeDefinitionId,
     MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass,
-    ResidueId, ResidueLabels, Topology, TopologyProperties,
+    ResidueIndex, ResidueLabels, Topology, TopologyProperties,
 };
 
 /// The name of each check. The match is exhaustive, so a new check needs a
@@ -87,11 +87,11 @@ fn atom(symbol: &str) -> Atom {
 }
 
 fn bond(a: u32, b: u32, order: BondOrder) -> Bond {
-    Bond::new(AtomId::new(a), AtomId::new(b), order)
+    Bond::new(AtomIndex::new(a), AtomIndex::new(b), order)
 }
 
 fn on(raw: u32) -> StereoCarrier {
-    StereoCarrier::Atom(AtomId::new(raw))
+    StereoCarrier::Atom(AtomIndex::new(raw))
 }
 
 const H: StereoCarrier = StereoCarrier::ImplicitHydrogen;
@@ -125,7 +125,7 @@ fn center(hydrogens: ImplicitHydrogens) -> MoleculeParts {
 
 fn tetrahedral(carriers: [StereoCarrier; 4]) -> StereoElementKind {
     StereoElementKind::Tetrahedral(TetrahedralStereo {
-        center: AtomId::new(0),
+        center: AtomIndex::new(0),
         carriers,
         orientation: Some(TetrahedralOrientation::Clockwise),
     })
@@ -145,9 +145,9 @@ fn alkene() -> MoleculeParts {
 
 fn double_bond(left: StereoCarrier, right: StereoCarrier) -> DoubleBondStereo {
     DoubleBondStereo {
-        bond: BondId::new(1),
-        left: AtomId::new(1),
-        right: AtomId::new(2),
+        bond: BondIndex::new(1),
+        left: AtomIndex::new(1),
+        right: AtomIndex::new(2),
         left_carrier: left,
         right_carrier: right,
         orientation: Some(DoubleBondOrientation::Opposite),
@@ -175,7 +175,7 @@ fn axial() -> MoleculeParts {
 
 fn axis(carriers: [StereoCarrier; 2]) -> StereoElementKind {
     StereoElementKind::Axis(AxisStereo {
-        axis: BondId::new(2),
+        axis: BondIndex::new(2),
         carriers,
         orientation: None,
     })
@@ -209,10 +209,10 @@ fn rejected_molecules() -> Vec<MoleculeParts> {
     let fixed = ImplicitHydrogens::Fixed;
     let mut misordered = alkene();
     misordered.adjacency = Some(vec![
-        vec![BondId::new(0)],
-        vec![BondId::new(1), BondId::new(1)],
-        vec![BondId::new(1), BondId::new(2)],
-        vec![BondId::new(2)],
+        vec![BondIndex::new(0)],
+        vec![BondIndex::new(1), BondIndex::new(1)],
+        vec![BondIndex::new(1), BondIndex::new(2)],
+        vec![BondIndex::new(2)],
     ]);
     let mut not_double = alkene();
     not_double.bonds[1].order = single;
@@ -243,7 +243,7 @@ fn rejected_molecules() -> Vec<MoleculeParts> {
         with_stereo(
             alkene(),
             vec![StereoElementKind::DoubleBond(DoubleBondStereo {
-                bond: BondId::new(9),
+                bond: BondIndex::new(9),
                 ..double_bond(on(0), on(3))
             })],
         ),
@@ -271,7 +271,7 @@ fn rejected_molecules() -> Vec<MoleculeParts> {
         with_stereo(
             alkene(),
             vec![StereoElementKind::DoubleBond(DoubleBondStereo {
-                left: AtomId::new(0),
+                left: AtomIndex::new(0),
                 ..double_bond(on(1), on(3))
             })],
         ),
@@ -279,9 +279,9 @@ fn rejected_molecules() -> Vec<MoleculeParts> {
         with_stereo(
             alkene(),
             vec![StereoElementKind::Allene(AlleneStereo {
-                center: AtomId::new(1),
-                left: AtomId::new(0),
-                right: AtomId::new(2),
+                center: AtomIndex::new(1),
+                left: AtomIndex::new(0),
+                right: AtomIndex::new(2),
                 left_carrier: on(1),
                 right_carrier: on(3),
                 orientation: Some(AxisOrientation::Clockwise),
@@ -307,10 +307,10 @@ fn accepted_molecules() -> Vec<MoleculeParts> {
     let fixed = ImplicitHydrogens::Fixed;
     let mut ordered = alkene();
     ordered.adjacency = Some(vec![
-        vec![BondId::new(0)],
-        vec![BondId::new(1), BondId::new(0)],
-        vec![BondId::new(2), BondId::new(1)],
-        vec![BondId::new(2)],
+        vec![BondIndex::new(0)],
+        vec![BondIndex::new(1), BondIndex::new(0)],
+        vec![BondIndex::new(2), BondIndex::new(1)],
+        vec![BondIndex::new(2)],
     ]);
     let orders = [
         BondOrder::Single,
@@ -359,8 +359,8 @@ fn accepted_molecules() -> Vec<MoleculeParts> {
     ]
 }
 
-fn atom_of(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
+fn atom_of(instance: u32, atom: u32) -> AtomIndex {
+    AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(atom))
 }
 
 /// Methanol and water, one instance each, with one chain of one residue
@@ -378,7 +378,7 @@ fn topology_parts(change: impl FnOnce(&mut TopologyParts)) -> TopologyParts {
         chains: vec![RawChain {
             label_id: "A".to_owned(),
             author_id: None,
-            residues: vec![ResidueId::new(0)],
+            residues: vec![ResidueIndex::new(0)],
         }],
         residues: RawResidues {
             label_keys: vec![0],
@@ -417,8 +417,8 @@ fn rejected_topologies() -> Vec<TopologyParts> {
         }),
         topology_parts(|parts| parts.residues.explicit.push(false)),
         topology_parts(|parts| parts.sites.metadata_keys[0] = 1),
-        topology_parts(|parts| parts.chains[0].residues[0] = ResidueId::new(1)),
-        topology_parts(|parts| parts.chains[0].residues.push(ResidueId::new(0))),
+        topology_parts(|parts| parts.chains[0].residues[0] = ResidueIndex::new(1)),
+        topology_parts(|parts| parts.chains[0].residues.push(ResidueIndex::new(0))),
         topology_parts(|parts| parts.residues.sites[0] = AtomSiteId::new(1)),
         topology_parts(|parts| {
             parts.residues.sites.push(AtomSiteId::new(0));
@@ -441,7 +441,7 @@ fn rejected_topologies() -> Vec<TopologyParts> {
 }
 
 /// The residue places a second site, of `atom`.
-fn two_sites(parts: &mut TopologyParts, atom: InstanceAtomId) {
+fn two_sites(parts: &mut TopologyParts, atom: AtomIndex) {
     parts.sites.atoms.push(atom);
     parts.sites.metadata_keys.push(0);
     parts.residues.sites.push(AtomSiteId::new(1));
@@ -508,7 +508,7 @@ fn restore_accepts_each_boundary() {
             residues.classes.push(ResidueClass::Water);
             residues.explicit.push(true);
             residues.site_starts.push(1);
-            parts.chains[0].residues.push(ResidueId::new(1));
+            parts.chains[0].residues.push(ResidueIndex::new(1));
         },
         |parts: &mut TopologyParts| two_sites(parts, atom_of(0, 0)),
     ];

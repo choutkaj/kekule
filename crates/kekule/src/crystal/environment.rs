@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Matrix3, Vector3};
 use crate::structure::{Structure, StructureEditor};
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, Topology, AtomIndex};
 
 use super::{CrystalError, SymmetryCopy, SymmetryMates};
 
@@ -31,7 +31,7 @@ pub enum MateScope {
 pub struct CrystalEnvironment {
     structure: Structure,
     copies: Vec<SymmetryCopy>,
-    sources: Vec<TopologyAtomIndex>,
+    sources: Vec<AtomIndex>,
     atom_copies: Vec<Option<usize>>,
 }
 
@@ -54,7 +54,7 @@ impl CrystalEnvironment {
 
     /// For each atom of [`Self::structure`], in dense order, the atom of
     /// the source structure it is, or is a copy of.
-    pub fn sources(&self) -> &[TopologyAtomIndex] {
+    pub fn sources(&self) -> &[AtomIndex] {
         &self.sources
     }
 
@@ -191,7 +191,7 @@ impl SymmetryMates {
             );
         }
         let (built, published) = editor.finish_with_correspondence().map_err(edit)?;
-        let mut sources = vec![TopologyAtomIndex::new(0); built.atom_count()];
+        let mut sources = vec![AtomIndex::new(0); built.atom_count()];
         let mut atom_copies = vec![None; built.atom_count()];
         for (handle, source, copy) in placed {
             let (_, atom) = published
@@ -210,8 +210,8 @@ impl SymmetryMates {
 }
 
 /// The dense index of an atom of a published topology.
-fn atom_index(index: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(index).expect("a topology's atoms fit its indices"))
+fn atom_index(index: usize) -> AtomIndex {
+    AtomIndex::new(u32::try_from(index).expect("a topology's atoms fit its indices"))
 }
 
 /// For each atom, in dense order, a number its residue or molecule shares.
@@ -249,7 +249,7 @@ fn owners(topology: &Topology, scope: MateScope) -> Vec<usize> {
 /// The source atom of each atom of `part`, in the order of its atom
 /// identifiers, which is the order an append maps them in. `part` is the
 /// subset of `selection`, or the source itself.
-fn sorted_sources(part: &Topology, selection: Option<&AtomSelection>) -> Vec<TopologyAtomIndex> {
+fn sorted_sources(part: &Topology, selection: Option<&AtomSelection>) -> Vec<AtomIndex> {
     let mut sources = match selection {
         Some(selection) => part
             .atom_ids()

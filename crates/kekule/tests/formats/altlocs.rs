@@ -133,7 +133,7 @@ fn mmcif_altloc_ties_and_unknown_occupancies_are_reported() {
     assert_eq!(
         result
             .structure()
-            .occupancy(kekule::topology::TopologyAtomIndex::new(0)),
+            .occupancy(kekule::topology::AtomIndex::new(0)),
         None
     );
 }

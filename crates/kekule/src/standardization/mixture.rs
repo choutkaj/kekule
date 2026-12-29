@@ -15,7 +15,7 @@ use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
+    AromaticityModel, Atom, AtomIndex, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
     StereoElement, StereoElementKind, ValenceModel, ValenceValidation,
 };
 use crate::query::QueryGraph;
@@ -25,7 +25,7 @@ use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MixtureAtom {
     molecule: usize,
-    atom: AtomId,
+    atom: AtomIndex,
 }
 
 impl MixtureAtom {
@@ -35,7 +35,7 @@ impl MixtureAtom {
     }
 
     /// The atom.
-    pub const fn atom(&self) -> AtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 }
@@ -107,7 +107,7 @@ pub enum StandardizationChange {
 pub struct StandardizedMolecule {
     source: usize,
     molecule: Molecule,
-    atom_map: Vec<Option<AtomId>>,
+    atom_map: Vec<Option<AtomIndex>>,
 }
 
 impl StandardizedMolecule {
@@ -128,7 +128,7 @@ impl StandardizedMolecule {
 
     /// The atom of the source molecule of each atom of [`Self::molecule`], by
     /// atom index. `None` is an added hydrogen atom.
-    pub fn atom_map(&self) -> &[Option<AtomId>] {
+    pub fn atom_map(&self) -> &[Option<AtomIndex>] {
         &self.atom_map
     }
 }
@@ -215,12 +215,12 @@ pub fn standardize(
 pub(super) struct Part {
     pub(super) source: usize,
     pub(super) molecule: Molecule,
-    atom_map: Vec<Option<AtomId>>,
+    atom_map: Vec<Option<AtomIndex>>,
     changed: bool,
 }
 
 /// An atom of a [`Mixture`], by the index of its part.
-pub(super) type Site = (usize, AtomId);
+pub(super) type Site = (usize, AtomIndex);
 
 #[derive(Debug)]
 pub(super) struct Mixture {
@@ -260,7 +260,7 @@ impl Mixture {
         let place = (self.parts[part].atom_map.iter())
             .position(|mapped| *mapped == Some(atom.atom))
             .expect("the atom is kept");
-        (part, AtomId::new(place as u32))
+        (part, AtomIndex::new(place as u32))
     }
 
     /// Applies an edit to a part and records it as `change`, with the stereo
@@ -310,13 +310,13 @@ impl Mixture {
 #[derive(Debug, Default)]
 pub(super) struct Edit {
     /// New charges.
-    pub(super) charges: Vec<(AtomId, i8)>,
+    pub(super) charges: Vec<(AtomIndex, i8)>,
     /// New orders.
-    pub(super) orders: Vec<(BondId, BondOrder)>,
+    pub(super) orders: Vec<(BondIndex, BondOrder)>,
     /// Hydrogens gained, or lost where negative.
-    pub(super) hydrogens: Vec<(AtomId, i8)>,
+    pub(super) hydrogens: Vec<(AtomIndex, i8)>,
     /// Atoms that lose their unpaired electrons.
-    pub(super) quenched: Vec<AtomId>,
+    pub(super) quenched: Vec<AtomIndex>,
     /// Whether the aromatic bonds without a new order take a new Kekulé form.
     pub(super) kekulize: bool,
 }
@@ -328,18 +328,18 @@ pub(super) struct Edited {
 }
 
 impl Part {
-    fn input_atom(&self, atom: AtomId) -> MixtureAtom {
+    fn input_atom(&self, atom: AtomIndex) -> MixtureAtom {
         MixtureAtom {
             molecule: self.source,
             atom: self.atom_map[atom.index()].expect("steps name atoms of the input"),
         }
     }
 
-    pub(super) fn input_atoms(&self, atoms: &[AtomId]) -> Vec<MixtureAtom> {
+    pub(super) fn input_atoms(&self, atoms: &[AtomIndex]) -> Vec<MixtureAtom> {
         atoms.iter().map(|&atom| self.input_atom(atom)).collect()
     }
 
-    pub(super) fn charge(&self, atom: AtomId) -> i8 {
+    pub(super) fn charge(&self, atom: AtomIndex) -> i8 {
         (self.molecule.atom(atom).expect("live atom")).formal_charge()
     }
 
@@ -347,12 +347,12 @@ impl Part {
         (self.molecule.atoms()).any(|(_, atom)| atom.formal_charge() != 0)
     }
 
-    pub(super) fn hydrogens(&self, atom: AtomId) -> usize {
+    pub(super) fn hydrogens(&self, atom: AtomIndex) -> usize {
         (self.molecule.total_hydrogens(atom)).expect("valence is perceived")
     }
 
     /// Whether an atom is a hydrogen bonded to a heavy atom.
-    pub(super) fn is_attached_hydrogen(&self, atom: AtomId) -> bool {
+    pub(super) fn is_attached_hydrogen(&self, atom: AtomIndex) -> bool {
         let element = |atom| self.molecule.atom(atom).expect("live atom").element();
         element(atom) == Element::H
             && (self.molecule.incident_bonds(atom).into_iter().flatten())
@@ -380,7 +380,7 @@ impl Part {
         }
         let ranking = canonical_atom_ranking(&plain);
         for (atom, rank) in ranks.iter_mut().enumerate() {
-            let id = AtomId::new(atom as u32);
+            let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
                 Ok(report) => report.correspondence().atom(id),
                 Err(_) => Some(id),
@@ -396,7 +396,7 @@ impl Part {
         &self,
         query: &QueryGraph,
         unique: bool,
-    ) -> Result<Vec<Vec<AtomId>>, StandardizationError> {
+    ) -> Result<Vec<Vec<AtomIndex>>, StandardizationError> {
         PreparedTarget::new(&self.molecule)
             .all(
                 query,
@@ -467,7 +467,7 @@ impl Part {
                 if change < 0 && *implicit > 0 {
                     *implicit -= 1;
                 } else if change < 0 {
-                    let hydrogen = |atom: AtomId| {
+                    let hydrogen = |atom: AtomIndex| {
                         let atom = editor.graph().atom(atom).expect("live atom");
                         (atom.element() == Element::H).then(|| atom.isotope().is_none())
                     };
@@ -534,7 +534,7 @@ impl Part {
 }
 
 /// The labelled center, or the ends of the labelled bond.
-fn focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomId> {
+fn focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomIndex> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
         StereoElementKind::DoubleBond(stereo) => vec![stereo.left, stereo.right],

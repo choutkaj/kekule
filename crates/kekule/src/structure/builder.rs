@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::molecule::Molecule;
 use crate::topology::{
-    HierarchyBuilder, InstanceAtomId, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId,
+    HierarchyBuilder, AtomIndex, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId,
     Topology, TopologyBuildError, TopologyBuilder,
 };
 
@@ -86,7 +86,7 @@ impl StructureBuilder {
     /// leaves the builder unchanged.
     pub(crate) fn set_atom_order(
         &mut self,
-        order: impl IntoIterator<Item = InstanceAtomId>,
+        order: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<(), StructureError> {
         let previous = self.topology.reorder_atoms(order)?;
         self.geometry.data_in_place().reorder_atoms(&previous);

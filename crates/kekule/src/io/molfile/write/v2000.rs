@@ -4,7 +4,7 @@ use crate::io::molfile::v2000::{V2000_MAX_ATOMS, V2000_MAX_BONDS};
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::SourceStereoBondMarkKind;
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{Atom, AtomId, AtomRadical, BondOrder, ImplicitHydrogens, Molecule};
+use crate::molecule::{Atom, AtomIndex, AtomRadical, BondOrder, ImplicitHydrogens, Molecule};
 
 use super::record::stated_inferred_hydrogens;
 use super::MolfileRecord;
@@ -151,7 +151,7 @@ fn v2000_charge_code(charge: i8) -> i8 {
     }
 }
 
-fn v2000_valence_code(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> Result<u8, FormatError> {
+fn v2000_valence_code(mol: &Molecule, atom_id: AtomIndex, atom: &Atom) -> Result<u8, FormatError> {
     let fixed_hydrogens = match atom.hydrogens {
         ImplicitHydrogens::Inferred => match stated_inferred_hydrogens(mol, atom_id, atom) {
             Some(hydrogens) => hydrogens,

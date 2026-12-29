@@ -7,8 +7,8 @@ use std::sync::Arc;
 use common::{assert_close, charges, golden, norm, structure, Golden};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::AtomId;
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::molecule::AtomIndex;
+use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
 use kekule_potentials::{
     ComponentKey, EvaluationError, Potential, SingularGeometry, Sum, TermKey, Workspace,
 };
@@ -225,7 +225,7 @@ fn unsupported_structures_are_rejected() {
     let mut points = golden.points.clone();
     points[3] = points[1];
     let coincident = common::structure(&potential.shared_topology(), points);
-    let atom = |i| InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(i));
+    let atom = |i| AtomIndex::new(MoleculeInstanceId::new(0), AtomIndex::new(i));
     match potential.evaluate(coincident.as_structure_view()) {
         Err(EvaluationError::InvalidGeometry { term, atoms, kind }) => {
             assert_eq!(term, TermKey::SOLVATION);

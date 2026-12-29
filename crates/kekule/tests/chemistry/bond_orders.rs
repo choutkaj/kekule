@@ -11,7 +11,7 @@ use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens, Molecule};
 use kekule::pdb;
 use kekule::structure::Structure;
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::xyz::{self, XyzInterpretOptions, XyzInterpretationReport};
 
 use crate::support::{self, issue_messages, read_smiles, CoordinateCase};
@@ -91,8 +91,8 @@ fn molecules(structure: &Structure) -> String {
     parts.join(".")
 }
 
-fn index(row: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(row).unwrap())
+fn index(row: usize) -> AtomIndex {
+    AtomIndex::new(u32::try_from(row).unwrap())
 }
 
 /// A displacement of at most `size` along each axis, the same for the same
@@ -395,7 +395,7 @@ fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
         assert_eq!(molecules(&structure), canonical_smiles("C"));
     }
     assert_eq!(
-        BondOrderIssue::<TopologyAtomIndex>::HydrogensIncomplete.to_string(),
+        BondOrderIssue::<AtomIndex>::HydrogensIncomplete.to_string(),
         "The hydrogen atoms do not account for the geometry. Atoms took implicit hydrogens."
     );
 
@@ -471,7 +471,7 @@ fn a_total_charge_chooses_the_protonation_state() {
         assert_eq!(unreachable, !reached, "{requested}");
     }
     assert_eq!(
-        BondOrderIssue::<TopologyAtomIndex>::TotalChargeUnreachable {
+        BondOrderIssue::<AtomIndex>::TotalChargeUnreachable {
             requested: 3,
             assigned: 0,
         }
@@ -535,7 +535,7 @@ fn a_tautomer_that_fits_as_well_is_reported_as_an_alternative() {
         .map(|atom| (atom.atom(), atom.implicit_hydrogens()))
         .collect::<Vec<_>>();
     oxygens.sort();
-    let chosen = |atom: TopologyAtomIndex| {
+    let chosen = |atom: AtomIndex| {
         assignment
             .atoms()
             .iter()

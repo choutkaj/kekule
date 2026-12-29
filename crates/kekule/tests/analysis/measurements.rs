@@ -10,7 +10,7 @@ use kekule::{
         measure::{self, ConnectivityCheck},
         CoordinateError, Positions, Structure,
     },
-    topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex},
+    topology::{AtomSelection, AtomIndex, Topology, AtomIndex},
 };
 
 /// Reads four points in one length unit.
@@ -44,7 +44,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
             positions,
         );
         let [a, b, c, d] =
-            <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+            <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
         close(
             measure::distance(
                 structure.as_structure_view(),
@@ -122,7 +122,7 @@ fn consecutive_bonds_preserve_measurements_in_both_directions() {
         &Positions::from_angstrom(right_angle()).unwrap(),
     )
     .unwrap();
-    let ids = <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let ids = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
     let mut reversed = ids;
     reversed.reverse();
     for [a, b, c, d] in [ids, reversed] {
@@ -180,7 +180,7 @@ fn consecutive_bonds_preserve_measurements_in_both_directions() {
 #[test]
 fn optional_connectivity_reports_each_missing_consecutive_pair() {
     let structure = structure(right_angle(), Positions::from_nm);
-    let [a, b, c, d] = <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
     assert_eq!(
         ConnectivityCheck::default(),
         ConnectivityCheck::Unrestricted
@@ -298,7 +298,7 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
     let topology = Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap();
     let positions = Positions::from_nm(right_angle()).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
-    let [a, b, c, d] = <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
     let missing = CoordinateError::MissingBond { a: b, b: c };
     assert_eq!(
         measure::distance(
@@ -359,10 +359,10 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
 #[test]
 fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
     let structure = structure(right_angle(), Positions::from_nm);
-    let [a, b, c, _] = <[InstanceAtomId; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let [a, b, c, _] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
     for invalid in [
-        InstanceAtomId::new(a.instance(), kekule::molecule::AtomId::new(99)),
-        InstanceAtomId::new(kekule::topology::MoleculeInstanceId::new(99), a.atom()),
+        AtomIndex::new(a.instance(), kekule::molecule::AtomIndex::new(99)),
+        AtomIndex::new(kekule::topology::MoleculeInstanceId::new(99), a.atom()),
     ] {
         let error = CoordinateError::InvalidAtomId(invalid);
         assert_eq!(
@@ -409,7 +409,7 @@ fn bonded_geometry_is_still_checked_independently() {
         ],
         Positions::from_nm,
     );
-    let [a, b, c, d] = <[InstanceAtomId; 4]>::try_from(line.topology().atom_ids()).unwrap();
+    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(line.topology().atom_ids()).unwrap();
     close(
         measure::angle(
             line.as_structure_view(),
@@ -447,7 +447,7 @@ fn bonded_geometry_is_still_checked_independently() {
         0.0,
     );
     let coincident = structure([Point3::origin(); 4], Positions::from_nm);
-    let [a, b, c, d] = <[InstanceAtomId; 4]>::try_from(coincident.topology().atom_ids()).unwrap();
+    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(coincident.topology().atom_ids()).unwrap();
     assert_eq!(
         measure::distance(
             coincident.as_structure_view(),
@@ -561,7 +561,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         ),
         Err(CoordinateError::DegenerateGeometry)
     );
-    let invalid = InstanceAtomId::new(a[0].instance(), kekule::molecule::AtomId::new(99));
+    let invalid = AtomIndex::new(a[0].instance(), kekule::molecule::AtomIndex::new(99));
     assert!(matches!(
         measure::distance(
             line.as_structure_view(),
@@ -821,7 +821,7 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
         .unwrap();
         let reference =
             AtomSelection::from_atoms(top.clone(), ids.iter().copied().skip(1).step_by(3)).unwrap();
-        let index = |atom: InstanceAtomId| ids.iter().position(|id| *id == atom).unwrap();
+        let index = |atom: AtomIndex| ids.iter().position(|id| *id == atom).unwrap();
         let expected = candidates
             .atom_ids()
             .filter(|&atom| {
@@ -920,7 +920,7 @@ fn neighbor_searches_match_every_pair() {
         // A selection indexes its atoms only.
         let odd = AtomSelection::from_indices(
             structure.shared_topology(),
-            (1..count as u32).step_by(2).map(TopologyAtomIndex::new),
+            (1..count as u32).step_by(2).map(AtomIndex::new),
         )
         .unwrap();
         let search = measure::NeighborSearch::new(

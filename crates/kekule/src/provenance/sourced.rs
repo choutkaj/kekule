@@ -2,7 +2,7 @@
 use std::fmt;
 
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{ChainId, InstanceAtomId, ResidueId};
+use crate::topology::{ChainIndex, AtomIndex, ResidueIndex};
 
 use super::{PolymerEntity, StructureProvenance};
 
@@ -100,13 +100,13 @@ impl SourcedStructure {
 pub enum SourcedStructureError {
     /// The provenance names this atom: one with source identity, a partner
     /// of a coordination record, or a partner of a link to a symmetry mate.
-    UnknownAtom(InstanceAtomId),
+    UnknownAtom(AtomIndex),
     /// The provenance names this chain as the chain of a polymer entity's
     /// instance.
-    UnknownChain(ChainId),
+    UnknownChain(ChainIndex),
     /// The provenance names this residue as the residue at a position of a
     /// polymer entity's instance.
-    UnknownResidue(ResidueId),
+    UnknownResidue(ResidueIndex),
 }
 
 impl fmt::Display for SourcedStructureError {

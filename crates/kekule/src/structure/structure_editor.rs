@@ -15,12 +15,12 @@ use crate::molecule::{Atom, BondOrder, Molecule};
 use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
 use crate::topology::{
     edit::{
-        EditAtomId, EditAtomSite, EditAtomSiteId, EditBond, EditBondId, EditChain, EditChainId,
-        EditMolecule, EditPropertiesMut, EditPropertyTable, EditResidue, EditResidueId,
+        AtomIndex, EditAtomSite, EditAtomSiteId, EditBond, BondIndex, EditChain, ChainIndex,
+        EditMolecule, EditPropertiesMut, EditPropertyTable, EditResidue, ResidueIndex,
         TopologyEditError, TopologyEditor,
     },
     AtomSiteMetadata, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass,
-    TopologyAtomIndex,
+    AtomIndex,
 };
 use crate::units::Area;
 use std::sync::Arc;
@@ -194,7 +194,7 @@ impl StructureEditor {
     /// Returns [`StructureError::NonFinitePosition`] when the position is not
     /// finite, and [`StructureError::CapacityExceeded`] when capacity is exhausted. The
     /// draft is unchanged on error.
-    pub fn add_atom(&mut self, atom: Atom, position: Point3) -> Result<EditAtomId, StructureError> {
+    pub fn add_atom(&mut self, atom: Atom, position: Point3) -> Result<AtomIndex, StructureError> {
         let point = checked_point(position, None)?;
         self.slots.try_reserve_atoms(1)?;
         let id = self.structural(|topology| topology.add_atom(atom))?;
@@ -273,12 +273,12 @@ impl StructureEditor {
     }
     /// Replaces the chemistry of one atom, keeping its position and annotations,
     /// and returns the previous atom.
-    pub fn replace_atom(&mut self, id: EditAtomId, atom: Atom) -> Result<Atom, StructureError> {
+    pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, StructureError> {
         self.structural(|t| t.replace_atom(id, atom))
     }
     /// Deletes one atom, its incident bonds, hierarchy site, position and
     /// annotations, and returns the deleted atom.
-    pub fn delete_atom(&mut self, id: EditAtomId) -> Result<Atom, StructureError> {
+    pub fn delete_atom(&mut self, id: AtomIndex) -> Result<Atom, StructureError> {
         self.structural(|t| t.delete_atom(id))
     }
     /// Deletes several atoms as [`Self::delete_atom`] does, returning them in
@@ -286,16 +286,16 @@ impl StructureEditor {
     /// duplicates are ignored.
     pub fn delete_atoms(
         &mut self,
-        ids: impl IntoIterator<Item = EditAtomId>,
-    ) -> Result<Vec<(EditAtomId, Atom)>, StructureError> {
+        ids: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<Vec<(AtomIndex, Atom)>, StructureError> {
         self.structural(|t| t.delete_atoms(ids))
     }
     /// Deletes every live atom not in `ids`, returning the deleted atoms in
     /// handle order.
     pub fn retain_atoms(
         &mut self,
-        ids: impl IntoIterator<Item = EditAtomId>,
-    ) -> Result<Vec<(EditAtomId, Atom)>, StructureError> {
+        ids: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<Vec<(AtomIndex, Atom)>, StructureError> {
         self.structural(|t| t.retain_atoms(ids))
     }
     /// Deletes surviving atoms of a source instance and their geometry.
@@ -303,36 +303,36 @@ impl StructureEditor {
     pub fn delete_instance(
         &mut self,
         id: MoleculeInstanceId,
-    ) -> Result<Vec<(EditAtomId, Atom)>, StructureError> {
+    ) -> Result<Vec<(AtomIndex, Atom)>, StructureError> {
         self.structural(|t| t.delete_instance(id))
     }
     /// Adds an asserted bond between two live atoms; atoms of different
     /// instances are merged. See [`TopologyEditor::add_bond`].
     pub fn add_bond(
         &mut self,
-        a: EditAtomId,
-        b: EditAtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
-    ) -> Result<EditBondId, StructureError> {
+    ) -> Result<BondIndex, StructureError> {
         self.structural(|t| t.add_bond(a, b, order))
     }
     /// Deletes one bond and its annotations, returning it. Positions are kept.
-    pub fn delete_bond(&mut self, id: EditBondId) -> Result<EditBond, StructureError> {
+    pub fn delete_bond(&mut self, id: BondIndex) -> Result<EditBond, StructureError> {
         self.structural(|t| t.delete_bond(id))
     }
     /// Deletes several bonds, returning them in handle order. Every handle is
     /// validated first; duplicates are ignored.
     pub fn delete_bonds(
         &mut self,
-        ids: impl IntoIterator<Item = EditBondId>,
-    ) -> Result<Vec<(EditBondId, EditBond)>, StructureError> {
+        ids: impl IntoIterator<Item = BondIndex>,
+    ) -> Result<Vec<(BondIndex, EditBond)>, StructureError> {
         self.structural(|t| t.delete_bonds(ids))
     }
     /// Changes the represented order of one bond; see
     /// [`TopologyEditor::set_bond_order`].
     pub fn set_bond_order(
         &mut self,
-        id: EditBondId,
+        id: BondIndex,
         order: BondOrder,
     ) -> Result<(), StructureError> {
         self.structural(|t| t.set_bond_order(id, order))
@@ -341,9 +341,9 @@ impl StructureEditor {
     /// [`TopologyEditor::set_bond_endpoints`].
     pub fn set_bond_endpoints(
         &mut self,
-        id: EditBondId,
-        a: EditAtomId,
-        b: EditAtomId,
+        id: BondIndex,
+        a: AtomIndex,
+        b: AtomIndex,
     ) -> Result<(), StructureError> {
         self.structural(|t| t.set_bond_endpoints(id, a, b))
     }
@@ -351,7 +351,7 @@ impl StructureEditor {
     /// the previous bond.
     pub fn replace_bond(
         &mut self,
-        id: EditBondId,
+        id: BondIndex,
         replacement: EditBond,
     ) -> Result<EditBond, StructureError> {
         self.structural(|t| t.replace_bond(id, replacement))
@@ -366,7 +366,7 @@ impl StructureEditor {
             .expect("live atoms have position slots")
     }
     /// The draft position of one atom, or `None` when `id` names no live atom.
-    pub fn position(&self, id: EditAtomId) -> Option<Point3> {
+    pub fn position(&self, id: AtomIndex) -> Option<Point3> {
         self.slots.positions.get(self.topology.atom_slot(id).ok()?)
     }
     /// Replaces the draft position of one atom, in nm.
@@ -375,7 +375,7 @@ impl StructureEditor {
     ///
     /// Returns [`StructureError::Topology`] when `id` names no live atom and
     /// [`StructureError::NonFinitePosition`] when the position is not finite.
-    pub fn set_position(&mut self, id: EditAtomId, position: Point3) -> Result<(), StructureError> {
+    pub fn set_position(&mut self, id: AtomIndex, position: Point3) -> Result<(), StructureError> {
         let slot = self.topology.atom_slot(id)?;
         Ok(self.slots.positions.set(slot, position)?)
     }
@@ -400,7 +400,7 @@ impl StructureEditor {
     /// Checked sparse coordinate batch; repeated handles are applied in input order.
     pub fn set_atom_positions(
         &mut self,
-        values: impl IntoIterator<Item = (EditAtomId, Point3)>,
+        values: impl IntoIterator<Item = (AtomIndex, Point3)>,
     ) -> Result<(), StructureError> {
         let staged = values
             .into_iter()
@@ -423,7 +423,7 @@ impl StructureEditor {
     }
     /// The draft occupancy of one atom; `None` when it is unset or `id` names
     /// no live atom.
-    pub fn occupancy(&self, id: EditAtomId) -> Option<f64> {
+    pub fn occupancy(&self, id: AtomIndex) -> Option<f64> {
         self.slots
             .occupancies
             .get(atom_row(self.topology.atom_slot(id).ok()?))
@@ -436,7 +436,7 @@ impl StructureEditor {
     /// [`StructureError::Positions`] when the occupancy is not finite.
     pub fn set_occupancy(
         &mut self,
-        id: EditAtomId,
+        id: AtomIndex,
         value: Option<f64>,
     ) -> Result<(), StructureError> {
         let slot = self.topology.atom_slot(id)?;
@@ -445,7 +445,7 @@ impl StructureEditor {
     }
     /// The draft B-factor of one atom; `None` when it is unset or `id` names
     /// no live atom.
-    pub fn b_factor(&self, id: EditAtomId) -> Option<Area> {
+    pub fn b_factor(&self, id: AtomIndex) -> Option<Area> {
         b_factor_quantity(
             self.slots
                 .b_factors
@@ -460,7 +460,7 @@ impl StructureEditor {
     /// [`StructureError::Positions`] when the value is not finite.
     pub fn set_b_factor(
         &mut self,
-        id: EditAtomId,
+        id: AtomIndex,
         value: Option<Area>,
     ) -> Result<(), StructureError> {
         let slot = self.topology.atom_slot(id)?;
@@ -475,50 +475,50 @@ impl StructureEditor {
         &mut self,
         label: impl Into<String>,
         author: Option<String>,
-    ) -> Result<EditChainId, StructureError> {
+    ) -> Result<ChainIndex, StructureError> {
         self.structural(|t| t.add_chain(label, author))
     }
     /// Adds a residue to a chain; see [`TopologyEditor::add_residue`].
     pub fn add_residue(
         &mut self,
-        chain: EditChainId,
+        chain: ChainIndex,
         name: impl Into<String>,
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<EditResidueId, StructureError> {
+    ) -> Result<ResidueIndex, StructureError> {
         self.structural(|t| t.add_residue(chain, name, label_seq, author_seq, insertion))
     }
     /// Adds a residue just before another in its chain; see
     /// [`TopologyEditor::add_residue_before`].
     pub fn add_residue_before(
         &mut self,
-        next: EditResidueId,
+        next: ResidueIndex,
         name: impl Into<String>,
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<EditResidueId, StructureError> {
+    ) -> Result<ResidueIndex, StructureError> {
         self.structural(|t| t.add_residue_before(next, name, label_seq, author_seq, insertion))
     }
     /// Adds a residue just after another in its chain; see
     /// [`TopologyEditor::add_residue_after`].
     pub fn add_residue_after(
         &mut self,
-        previous: EditResidueId,
+        previous: ResidueIndex,
         name: impl Into<String>,
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<EditResidueId, StructureError> {
+    ) -> Result<ResidueIndex, StructureError> {
         self.structural(|t| t.add_residue_after(previous, name, label_seq, author_seq, insertion))
     }
     /// Places one atom in a residue as an atom site; see
     /// [`TopologyEditor::add_atom_site`].
     pub fn add_atom_site(
         &mut self,
-        residue: EditResidueId,
-        atom: EditAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         metadata: AtomSiteMetadata,
     ) -> Result<EditAtomSiteId, StructureError> {
         self.structural(|t| t.add_atom_site(residue, atom, metadata))
@@ -526,7 +526,7 @@ impl StructureEditor {
     /// Renames one residue in place; see [`TopologyEditor::set_residue_name`].
     pub fn set_residue_name(
         &mut self,
-        id: EditResidueId,
+        id: ResidueIndex,
         name: impl Into<String>,
     ) -> Result<(), StructureError> {
         self.structural(|t| t.set_residue_name(id, name))
@@ -534,7 +534,7 @@ impl StructureEditor {
     /// See [`TopologyEditor::set_residue_component_ids`].
     pub fn set_residue_component_ids(
         &mut self,
-        id: EditResidueId,
+        id: ResidueIndex,
         label: Option<String>,
         author: Option<String>,
     ) -> Result<(), StructureError> {
@@ -543,7 +543,7 @@ impl StructureEditor {
     /// Replaces the label and author identifiers of one chain.
     pub fn set_chain_identifiers(
         &mut self,
-        id: EditChainId,
+        id: ChainIndex,
         label: impl Into<String>,
         author: Option<String>,
     ) -> Result<(), StructureError> {
@@ -561,18 +561,18 @@ impl StructureEditor {
     pub fn set_atom_site_residue(
         &mut self,
         id: EditAtomSiteId,
-        residue: EditResidueId,
+        residue: ResidueIndex,
     ) -> Result<(), StructureError> {
         self.structural(|t| t.set_atom_site_residue(id, residue))
     }
     /// Deletes one hierarchy chain, returning it; see
     /// [`TopologyEditor::delete_chain`]. Atoms and positions are kept.
-    pub fn delete_chain(&mut self, id: EditChainId) -> Result<EditChain, StructureError> {
+    pub fn delete_chain(&mut self, id: ChainIndex) -> Result<EditChain, StructureError> {
         self.structural(|t| t.delete_chain(id))
     }
     /// Deletes one hierarchy residue, returning it; see
     /// [`TopologyEditor::delete_residue`]. Atoms and positions are kept.
-    pub fn delete_residue(&mut self, id: EditResidueId) -> Result<EditResidue, StructureError> {
+    pub fn delete_residue(&mut self, id: ResidueIndex) -> Result<EditResidue, StructureError> {
         self.structural(|t| t.delete_residue(id))
     }
     /// Removes one atom site from the hierarchy, returning it. The atom and its
@@ -641,8 +641,8 @@ fn structure_from(
     Structure::from_parts(published.topology, Geometry::from_data(data))
 }
 
-fn atom_row(slot: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::from_index(slot)
+fn atom_row(slot: usize) -> AtomIndex {
+    AtomIndex::from_index(slot)
 }
 
 /// The topology edits of a [`StructureEditor`] that need no coordination with
@@ -661,25 +661,25 @@ impl<'a> StructureEditorTopologyMut<'a> {
     /// See [`TopologyEditor::set_molecule_class`].
     pub fn set_molecule_class(
         &mut self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         class: MoleculeClass,
     ) -> Result<(), TopologyEditError> {
         self.topology.set_molecule_class(atom, class)
     }
     /// See [`TopologyEditor::clear_molecule_class`].
-    pub fn clear_molecule_class(&mut self, atom: EditAtomId) -> Result<(), TopologyEditError> {
+    pub fn clear_molecule_class(&mut self, atom: AtomIndex) -> Result<(), TopologyEditError> {
         self.topology.clear_molecule_class(atom)
     }
     /// See [`TopologyEditor::set_residue_class`].
     pub fn set_residue_class(
         &mut self,
-        residue: EditResidueId,
+        residue: ResidueIndex,
         class: ResidueClass,
     ) -> Result<(), TopologyEditError> {
         self.topology.set_residue_class(residue, class)
     }
     /// See [`TopologyEditor::clear_residue_class`].
-    pub fn clear_residue_class(&mut self, residue: EditResidueId) -> Result<(), TopologyEditError> {
+    pub fn clear_residue_class(&mut self, residue: ResidueIndex) -> Result<(), TopologyEditError> {
         self.topology.clear_residue_class(residue)
     }
 }
@@ -696,14 +696,14 @@ impl<'a> StructureEditorProperties<'a> {
         self.editor.slots.properties.owner()
     }
     /// Atom annotations.
-    pub fn atoms(&self) -> EditPropertyTable<'a, EditAtomId> {
+    pub fn atoms(&self) -> EditPropertyTable<'a, AtomIndex> {
         EditPropertyTable::new(
             self.editor.slots.properties.atoms().raw(),
             self.editor.topology.atom_rows(),
         )
     }
     /// Bond annotations.
-    pub fn bonds(&self) -> EditPropertyTable<'a, EditBondId> {
+    pub fn bonds(&self) -> EditPropertyTable<'a, BondIndex> {
         EditPropertyTable::new(
             self.editor.slots.properties.bonds().raw(),
             self.editor.topology.bond_rows(),
@@ -728,7 +728,7 @@ impl StructureEditorPropertiesMut<'_> {
         self.editor.slots.properties.owner_mut()
     }
     /// Atom annotations.
-    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, EditAtomId> {
+    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         let editor = &mut *self.editor;
         PropertyTableMut::new(
             editor.slots.properties.atom_table_mut(),
@@ -737,7 +737,7 @@ impl StructureEditorPropertiesMut<'_> {
         )
     }
     /// Bond annotations.
-    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, EditBondId> {
+    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         let editor = &mut *self.editor;
         PropertyTableMut::new(
             editor.slots.properties.bond_table_mut(),
@@ -749,7 +749,7 @@ impl StructureEditorPropertiesMut<'_> {
 
 /// A canonical finite point for editor atom `atom`, or for an atom being
 /// added when `atom` is `None`.
-fn checked_point(position: Point3, atom: Option<EditAtomId>) -> Result<Point3, StructureError> {
+fn checked_point(position: Point3, atom: Option<AtomIndex>) -> Result<Point3, StructureError> {
     let point = position;
     if !point.is_finite() {
         return Err(StructureError::NonFinitePosition { atom });

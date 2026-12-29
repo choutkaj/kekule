@@ -11,7 +11,7 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::structure::{Geometry, MergeMismatch, ObservationError, Positions, StructureSet};
-use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::topology::{AtomSelection, AtomIndex, Topology};
 use kekule::units::Length;
 
 const ATOMS: usize = 8;
@@ -314,7 +314,7 @@ fn rmsf_of(
 
 fn contacts_of(
     top: &Arc<Topology>,
-    pairs: &[(InstanceAtomId, InstanceAtomId)],
+    pairs: &[(AtomIndex, AtomIndex)],
     cutoff: f64,
     rows: &[([f64; ATOMS], f64)],
 ) -> ContactOccupancyAccumulator {

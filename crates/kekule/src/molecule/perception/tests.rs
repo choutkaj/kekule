@@ -1,7 +1,7 @@
 use crate::failure::{LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens,
+    AromaticityModel, Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens,
     Molecule, Perception, RingBasisModel, StereoGroup, StereoGroupKind,
 };
 use crate::perception::{
@@ -17,7 +17,7 @@ use crate::{perception as perception_api, smiles as smiles_api, stereo as stereo
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
-fn aromatic_atom(molecule: &Molecule, atom: AtomId) -> bool {
+fn aromatic_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -25,7 +25,7 @@ fn aromatic_atom(molecule: &Molecule, atom: AtomId) -> bool {
         == Some(true)
 }
 
-fn aromatic_bond(molecule: &Molecule, bond: BondId) -> bool {
+fn aromatic_bond(molecule: &Molecule, bond: BondIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -156,7 +156,7 @@ fn implicit_hydrogen_update_preserves_rings_and_rebuilds_downstream_sections() {
         .rings()
         .expect("installed rings")
         .clone();
-    let atom = AtomId::new(0);
+    let atom = AtomIndex::new(0);
     assert_eq!(
         molecule
             .perception()
@@ -1290,7 +1290,7 @@ fn aromaticity_uses_ring_membership_not_acyclic_double_bonds() {
     .expect("acyclic molecule should be supported");
 
     assert!(!aromatic_atom(&mol, a));
-    assert!(!aromatic_bond(&mol, BondId::new(0)));
+    assert!(!aromatic_bond(&mol, BondIndex::new(0)));
 }
 
 #[test]

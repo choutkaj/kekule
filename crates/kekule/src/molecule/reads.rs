@@ -25,14 +25,14 @@ macro_rules! graph_reads {
             }
 
             /// One atom, or `None` when `id` names no atom.
-            pub fn atom(&self, id: $crate::molecule::AtomId) -> Option<&$crate::molecule::Atom> {
+            pub fn atom(&self, id: $crate::molecule::AtomIndex) -> Option<&$crate::molecule::Atom> {
                 self.graph.atom(id)
             }
 
             /// Atoms with their IDs, in ascending ID order.
             pub fn atoms(
                 &self,
-            ) -> impl ExactSizeIterator<Item = ($crate::molecule::AtomId, &$crate::molecule::Atom)>
+            ) -> impl ExactSizeIterator<Item = ($crate::molecule::AtomIndex, &$crate::molecule::Atom)>
                    + DoubleEndedIterator
                    + '_ {
                 self.graph.atoms()
@@ -41,20 +41,20 @@ macro_rules! graph_reads {
             /// Atom IDs in ascending order.
             pub fn atom_ids(
                 &self,
-            ) -> impl ExactSizeIterator<Item = $crate::molecule::AtomId> + DoubleEndedIterator + '_
+            ) -> impl ExactSizeIterator<Item = $crate::molecule::AtomIndex> + DoubleEndedIterator + '_
             {
                 self.graph.atom_ids()
             }
 
             /// One bond, or `None` when `id` names no bond.
-            pub fn bond(&self, id: $crate::molecule::BondId) -> Option<&$crate::molecule::Bond> {
+            pub fn bond(&self, id: $crate::molecule::BondIndex) -> Option<&$crate::molecule::Bond> {
                 self.graph.bond(id)
             }
 
             /// Bonds with their IDs, in ascending ID order.
             pub fn bonds(
                 &self,
-            ) -> impl ExactSizeIterator<Item = ($crate::molecule::BondId, &$crate::molecule::Bond)>
+            ) -> impl ExactSizeIterator<Item = ($crate::molecule::BondIndex, &$crate::molecule::Bond)>
                    + DoubleEndedIterator
                    + '_ {
                 self.graph.bonds()
@@ -63,7 +63,7 @@ macro_rules! graph_reads {
             /// Bond IDs in ascending order.
             pub fn bond_ids(
                 &self,
-            ) -> impl ExactSizeIterator<Item = $crate::molecule::BondId> + DoubleEndedIterator + '_
+            ) -> impl ExactSizeIterator<Item = $crate::molecule::BondIndex> + DoubleEndedIterator + '_
             {
                 self.graph.bond_ids()
             }
@@ -72,8 +72,8 @@ macro_rules! graph_reads {
             /// names no atom.
             pub fn neighbors(
                 &self,
-                id: $crate::molecule::AtomId,
-            ) -> Option<impl ExactSizeIterator<Item = $crate::molecule::AtomId> + '_> {
+                id: $crate::molecule::AtomIndex,
+            ) -> Option<impl ExactSizeIterator<Item = $crate::molecule::AtomIndex> + '_> {
                 self.graph.neighbors(id)
             }
 
@@ -81,9 +81,9 @@ macro_rules! graph_reads {
             /// `id` names no atom.
             pub fn incident_bonds(
                 &self,
-                id: $crate::molecule::AtomId,
+                id: $crate::molecule::AtomIndex,
             ) -> Option<
-                impl ExactSizeIterator<Item = ($crate::molecule::BondId, &$crate::molecule::Bond)>
+                impl ExactSizeIterator<Item = ($crate::molecule::BondIndex, &$crate::molecule::Bond)>
                     + '_,
             > {
                 self.graph.incident_bonds(id)
@@ -93,9 +93,9 @@ macro_rules! graph_reads {
             /// or either names no atom.
             pub fn bond_between(
                 &self,
-                a: $crate::molecule::AtomId,
-                b: $crate::molecule::AtomId,
-            ) -> Option<$crate::molecule::BondId> {
+                a: $crate::molecule::AtomIndex,
+                b: $crate::molecule::AtomIndex,
+            ) -> Option<$crate::molecule::BondIndex> {
                 self.graph.bond_between(a, b)
             }
 
@@ -156,7 +156,7 @@ macro_rules! graph_reads {
             /// closes into a ring and so has no ends.
             ///
             /// In a topology,
-            /// [`InstanceAtomId::new`]($crate::topology::InstanceAtomId::new)
+            /// [`AtomIndex::new`]($crate::topology::AtomIndex::new)
             /// qualifies the chain's atoms with the instance.
             ///
             /// ```
@@ -175,7 +175,7 @@ macro_rules! graph_reads {
             /// ```
             pub fn cumulated_chain(
                 &self,
-                bond: $crate::molecule::BondId,
+                bond: $crate::molecule::BondIndex,
             ) -> Option<$crate::molecule::CumulatedChain> {
                 self.graph.cumulated_chain(bond)
             }
@@ -196,7 +196,7 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_atom(
                 &self,
-                id: $crate::molecule::AtomId,
+                id: $crate::molecule::AtomIndex,
             ) -> Result<&$crate::molecule::Atom, $crate::molecule::MoleculeError> {
                 self.graph.require_atom(id)
             }
@@ -204,7 +204,7 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_bond(
                 &self,
-                id: $crate::molecule::BondId,
+                id: $crate::molecule::BondIndex,
             ) -> Result<&$crate::molecule::Bond, $crate::molecule::MoleculeError> {
                 self.graph.require_bond(id)
             }
@@ -212,9 +212,9 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_neighbors(
                 &self,
-                id: $crate::molecule::AtomId,
+                id: $crate::molecule::AtomIndex,
             ) -> Result<
-                impl ExactSizeIterator<Item = $crate::molecule::AtomId> + '_,
+                impl ExactSizeIterator<Item = $crate::molecule::AtomIndex> + '_,
                 $crate::molecule::MoleculeError,
             > {
                 self.graph.require_neighbors(id)
@@ -223,9 +223,9 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_incident_bonds(
                 &self,
-                id: $crate::molecule::AtomId,
+                id: $crate::molecule::AtomIndex,
             ) -> Result<
-                impl ExactSizeIterator<Item = ($crate::molecule::BondId, &$crate::molecule::Bond)>
+                impl ExactSizeIterator<Item = ($crate::molecule::BondIndex, &$crate::molecule::Bond)>
                     + '_,
                 $crate::molecule::MoleculeError,
             > {
@@ -235,9 +235,9 @@ macro_rules! graph_reads {
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_bond_between(
                 &self,
-                a: $crate::molecule::AtomId,
-                b: $crate::molecule::AtomId,
-            ) -> Result<Option<$crate::molecule::BondId>, $crate::molecule::MoleculeError> {
+                a: $crate::molecule::AtomIndex,
+                b: $crate::molecule::AtomIndex,
+            ) -> Result<Option<$crate::molecule::BondIndex>, $crate::molecule::MoleculeError> {
                 self.graph.require_bond_between(a, b)
             }
 

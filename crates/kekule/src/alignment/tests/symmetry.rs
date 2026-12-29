@@ -15,7 +15,7 @@ fn symmetric(topology: &Arc<Topology>, indices: &[usize]) -> SymmetricSelection 
         Arc::clone(topology),
         indices
             .iter()
-            .map(|index| crate::topology::TopologyAtomIndex::new(u32::try_from(*index).unwrap())),
+            .map(|index| crate::topology::AtomIndex::new(u32::try_from(*index).unwrap())),
     )
     .unwrap();
     SymmetricSelection::new(&selection).unwrap()

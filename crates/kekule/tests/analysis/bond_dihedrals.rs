@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kekule::{
     math::{PeriodicCell, Point3, Vector3},
-    molecule::{Atom, AtomId, BondId, BondOrder, Element, MoleculeEditor},
+    molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, MoleculeEditor},
     smiles,
     stereo::{
         cip::{assign_cip_descriptors, CipAssignmentOptions},
@@ -14,7 +14,7 @@ use kekule::{
         measure::{self, BondDihedral, BondDihedralError, ConnectivityCheck},
         CoordinateError, Geometry, Positions, Structure, StructureEditor, StructureSet,
     },
-    topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId},
+    topology::{AtomIndex, BondIndex, MoleculeInstanceId},
 };
 
 fn make_structure(smiles: &str, perceive: bool) -> Structure {
@@ -33,7 +33,7 @@ fn make_structure(smiles: &str, perceive: bool) -> Structure {
     Structure::from_molecule(molecule.clone(), &Positions::from_nm(points).unwrap()).unwrap()
 }
 
-fn bond(structure: &Structure, b: usize, c: usize) -> InstanceBondId {
+fn bond(structure: &Structure, b: usize, c: usize) -> BondIndex {
     let ids = structure.topology().atom_ids();
     let instance = structure.topology().instance(ids[b].instance()).unwrap();
     instance.qualify_bond(
@@ -248,8 +248,8 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
         ))
     );
     for invalid in [
-        InstanceBondId::new(ids[0].instance(), BondId::new(99)),
-        InstanceBondId::new(MoleculeInstanceId::new(99), BondId::new(0)),
+        BondIndex::new(ids[0].instance(), BondIndex::new(99)),
+        BondIndex::new(MoleculeInstanceId::new(99), BondIndex::new(0)),
     ] {
         assert!(
             matches!(BondDihedral::new(structure.shared_topology(), invalid, Default::default()), Err(BondDihedralError::InvalidBondId(id)) if id == invalid)
@@ -413,12 +413,12 @@ fn references_preserve_instance_identity_and_work_on_ensemble_views() {
         .instances()
         .map(|instance| instance.id());
     let [first, second] = <[_; 2]>::try_from(instances.collect::<Vec<_>>()).unwrap();
-    let axis = InstanceBondId::new(second, BondId::new(1));
+    let axis = BondIndex::new(second, BondIndex::new(1));
     let selected =
         BondDihedral::new(structure.shared_topology(), axis, Default::default()).unwrap();
     assert_eq!(
         selected.atoms().unwrap(),
-        [0, 1, 2, 3].map(|i| InstanceAtomId::new(second, AtomId::new(i)))
+        [0, 1, 2, 3].map(|i| AtomIndex::new(second, AtomIndex::new(i)))
     );
     assert_ne!(first, second);
     let expected = selected.measure(structure.as_structure_view()).unwrap();

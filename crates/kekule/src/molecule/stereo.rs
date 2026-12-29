@@ -55,12 +55,12 @@ impl StereoElement {
 
     /// Whether `atom` is this element's focus, an axis or double-bond
     /// endpoint, an end of its cumulated chain, or one of its carriers.
-    pub fn references_atom(&self, atom: AtomId) -> bool {
+    pub fn references_atom(&self, atom: AtomIndex) -> bool {
         self.kind.references_atom(atom)
     }
 
     /// Whether `bond` is this element's double-bond or axis focus.
-    pub fn references_bond(&self, bond: BondId) -> bool {
+    pub fn references_bond(&self, bond: BondIndex) -> bool {
         self.kind.references_bond(bond)
     }
 
@@ -78,8 +78,8 @@ impl StereoElement {
     /// Rewrites every atom and bond reference into another ID space.
     pub(crate) fn map_references(
         &mut self,
-        atom: impl Fn(AtomId) -> AtomId,
-        bond: impl Fn(BondId) -> BondId,
+        atom: impl Fn(AtomIndex) -> AtomIndex,
+        bond: impl Fn(BondIndex) -> BondIndex,
     ) {
         let carrier = |value| match value {
             StereoCarrier::Atom(id) => StereoCarrier::Atom(atom(id)),
@@ -134,8 +134,8 @@ pub enum StereoElementKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StereoFocus {
-    Atom(AtomId),
-    Bond(BondId),
+    Atom(AtomIndex),
+    Bond(BondIndex),
 }
 
 impl StereoElementKind {
@@ -181,7 +181,7 @@ impl StereoElementKind {
         inverted
     }
 
-    fn references_atom(&self, atom: AtomId) -> bool {
+    fn references_atom(&self, atom: AtomIndex) -> bool {
         match self {
             Self::Tetrahedral(stereo) => {
                 stereo.center == atom
@@ -210,7 +210,7 @@ impl StereoElementKind {
         }
     }
 
-    fn references_bond(&self, bond: BondId) -> bool {
+    fn references_bond(&self, bond: BondIndex) -> bool {
         match self {
             Self::Tetrahedral(_) | Self::Allene(_) => false,
             Self::DoubleBond(stereo) => stereo.bond == bond,
@@ -224,7 +224,7 @@ impl StereoElementKind {
 #[non_exhaustive]
 pub struct TetrahedralStereo {
     /// The stereocenter.
-    pub center: AtomId,
+    pub center: AtomIndex,
     /// Four distinct carriers in the order used by `orientation`. The explicit
     /// atom carriers are exactly the center's bonded neighbors.
     pub carriers: [StereoCarrier; 4],
@@ -236,7 +236,7 @@ impl TetrahedralStereo {
     /// The configuration of `carriers` around `center`; checked insertion
     /// validates it.
     pub const fn new(
-        center: AtomId,
+        center: AtomIndex,
         carriers: [StereoCarrier; 4],
         orientation: Option<TetrahedralOrientation>,
     ) -> Self {
@@ -263,11 +263,11 @@ impl TetrahedralStereo {
 #[non_exhaustive]
 pub struct DoubleBondStereo {
     /// The double bond, or the middle bond of the cumulated chain.
-    pub bond: BondId,
+    pub bond: BondIndex,
     /// One end: an endpoint of `bond`, or an end of its cumulated chain.
-    pub left: AtomId,
+    pub left: AtomIndex,
     /// The other end.
-    pub right: AtomId,
+    pub right: AtomIndex,
     /// The reference at `left`: a neighbor outside the double bond or the
     /// chain, or its implicit hydrogen.
     pub left_carrier: StereoCarrier,
@@ -282,8 +282,8 @@ impl DoubleBondStereo {
     /// The configuration about `bond` of `left_carrier` at end `left` and
     /// `right_carrier` at end `right`; checked insertion validates it.
     pub const fn new(
-        bond: BondId,
-        [left, right]: [AtomId; 2],
+        bond: BondIndex,
+        [left, right]: [AtomIndex; 2],
         [left_carrier, right_carrier]: [StereoCarrier; 2],
         orientation: Option<DoubleBondOrientation>,
     ) -> Self {
@@ -304,7 +304,7 @@ impl DoubleBondStereo {
 #[non_exhaustive]
 pub struct AxisStereo {
     /// The bond whose endpoints define the axis.
-    pub axis: BondId,
+    pub axis: BondIndex,
     /// Two explicit atom references, one bonded exclusively to each axis
     /// endpoint. Checked insertion canonicalizes endpoint and reference order.
     pub carriers: [StereoCarrier; 2],
@@ -316,7 +316,7 @@ impl AxisStereo {
     /// The configuration of `carriers` about `axis`; checked insertion
     /// validates it.
     pub const fn new(
-        axis: BondId,
+        axis: BondIndex,
         carriers: [StereoCarrier; 2],
         orientation: Option<AxisOrientation>,
     ) -> Self {
@@ -345,11 +345,11 @@ impl AxisStereo {
 #[non_exhaustive]
 pub struct AlleneStereo {
     /// The middle atom of the cumulated chain.
-    pub center: AtomId,
+    pub center: AtomIndex,
     /// One end of the chain.
-    pub left: AtomId,
+    pub left: AtomIndex,
     /// The other end of the chain.
-    pub right: AtomId,
+    pub right: AtomIndex,
     /// The reference at `left`: a neighbor outside the chain, or its implicit
     /// hydrogen.
     pub left_carrier: StereoCarrier,
@@ -367,8 +367,8 @@ impl AlleneStereo {
     /// `left_carrier` at end `left` and `right_carrier` at end `right`;
     /// checked insertion validates it.
     pub const fn new(
-        center: AtomId,
-        [left, right]: [AtomId; 2],
+        center: AtomIndex,
+        [left, right]: [AtomIndex; 2],
         [left_carrier, right_carrier]: [StereoCarrier; 2],
         orientation: Option<AxisOrientation>,
     ) -> Self {
@@ -391,7 +391,7 @@ impl AlleneStereo {
 #[non_exhaustive]
 pub enum StereoCarrier {
     /// A graph atom bonded to the focus.
-    Atom(AtomId),
+    Atom(AtomIndex),
     /// An implicit (non-graph) hydrogen of the focus atom.
     ImplicitHydrogen,
     /// A lone pair of the focus atom, as at a tetrahedral nitrogen or sulfur.
@@ -487,7 +487,7 @@ impl AxisOrientation {
     }
 }
 
-pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomId) -> bool {
+pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -496,7 +496,7 @@ pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(molecule: &Graph<L>, cente
     })
 }
 
-pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(molecule: &Graph<L>, bond: BondId) -> bool {
+pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(molecule: &Graph<L>, bond: BondIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -505,7 +505,7 @@ pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(molecule: &Graph<L>, bond:
     })
 }
 
-pub(crate) fn has_allene_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomId) -> bool {
+pub(crate) fn has_allene_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -514,7 +514,7 @@ pub(crate) fn has_allene_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: At
     })
 }
 
-pub(crate) fn has_axis_stereo<L: SlotLiveness>(molecule: &Graph<L>, axis: BondId) -> bool {
+pub(crate) fn has_axis_stereo<L: SlotLiveness>(molecule: &Graph<L>, axis: BondIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -703,7 +703,7 @@ impl<L: SlotLiveness> Graph<L> {
     pub(crate) fn double_bond_stereo_ends(
         &self,
         stereo: &DoubleBondStereo,
-    ) -> Option<[(AtomId, AtomId); 2]> {
+    ) -> Option<[(AtomIndex, AtomIndex); 2]> {
         let bond = self.bond(stereo.bond)?;
         if bond.connects(stereo.left, stereo.right) && stereo.left != stereo.right {
             return Some([(stereo.left, stereo.right), (stereo.right, stereo.left)]);
@@ -721,7 +721,7 @@ impl<L: SlotLiveness> Graph<L> {
     pub(crate) fn allene_stereo_ends(
         &self,
         stereo: &AlleneStereo,
-    ) -> Option<[(AtomId, AtomId); 2]> {
+    ) -> Option<[(AtomIndex, AtomIndex); 2]> {
         ordered_ends(
             self.allene_chain_ends(stereo.center)?,
             stereo.left,
@@ -731,10 +731,10 @@ impl<L: SlotLiveness> Graph<L> {
 }
 
 fn ordered_ends(
-    ends: [(AtomId, AtomId); 2],
-    left: AtomId,
-    right: AtomId,
-) -> Option<[(AtomId, AtomId); 2]> {
+    ends: [(AtomIndex, AtomIndex); 2],
+    left: AtomIndex,
+    right: AtomIndex,
+) -> Option<[(AtomIndex, AtomIndex); 2]> {
     let [first, second] = ends;
     if (first.0, second.0) == (left, right) {
         Some([first, second])
@@ -748,7 +748,7 @@ fn ordered_ends(
 impl StereoElementKind {
     /// The ends of a double-bond or allene assertion with their reference
     /// carriers, `left` first; `None` for other kinds.
-    pub(crate) fn end_carriers(&self) -> Option<[(AtomId, StereoCarrier); 2]> {
+    pub(crate) fn end_carriers(&self) -> Option<[(AtomIndex, StereoCarrier); 2]> {
         match self {
             Self::DoubleBond(DoubleBondStereo {
                 left,

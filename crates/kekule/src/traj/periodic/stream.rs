@@ -6,7 +6,7 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::structure::{
     AsStructureView, MoleculePlan, Positions, StructureSetError, StructureView,
 };
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, Topology, AtomIndex};
 
 use super::imaging::{cell_error, checked_image, frame_lattice, positions, whole_error};
 use super::PeriodicError;
@@ -395,7 +395,7 @@ impl TrajectoryUnwrapper {
                         if ((delta - image).abs() - 0.5).abs() <= 32.0 * f64::EPSILON {
                             return Err(PeriodicError::AmbiguousDisplacement {
                                 frame: frame_index,
-                                atom: TopologyAtomIndex::new(atom as u32),
+                                atom: AtomIndex::new(atom as u32),
                                 axis,
                             });
                         }

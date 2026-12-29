@@ -4,7 +4,7 @@ use crate::properties::{
     property_rows, LiveRows, OwnerProperties, PropertyError, PropertyTable, PropertyTableMut,
     RawPropertyTable,
 };
-use crate::topology::{TopologyAtomIndex, TopologyBondIndex};
+use crate::topology::{AtomIndex, BondIndex};
 
 use super::GeometryIndex;
 
@@ -18,8 +18,8 @@ property_rows!(GeometryIndex);
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GeometryProperties {
     owner: OwnerProperties,
-    atoms: PropertyTable<TopologyAtomIndex>,
-    bonds: PropertyTable<TopologyBondIndex>,
+    atoms: PropertyTable<AtomIndex>,
+    bonds: PropertyTable<BondIndex>,
 }
 
 impl GeometryProperties {
@@ -36,15 +36,15 @@ impl GeometryProperties {
         &self.owner
     }
 
-    /// One row per topology atom, addressed by its dense [`TopologyAtomIndex`].
-    pub fn atoms(&self) -> &PropertyTable<TopologyAtomIndex> {
+    /// One row per topology atom, addressed by its dense [`AtomIndex`].
+    pub fn atoms(&self) -> &PropertyTable<AtomIndex> {
         &self.atoms
     }
 
     /// One row per topology bond, addressed by its dense
-    /// [`TopologyBondIndex`]; empty until a detached payload is bound to a
+    /// [`BondIndex`]; empty until a detached payload is bound to a
     /// topology.
-    pub fn bonds(&self) -> &PropertyTable<TopologyBondIndex> {
+    pub fn bonds(&self) -> &PropertyTable<BondIndex> {
         &self.bonds
     }
 
@@ -95,10 +95,10 @@ impl GeometryProperties {
     }
 
     // Typed tables, for the guards of an editing draft.
-    pub(crate) fn atom_table_mut(&mut self) -> &mut PropertyTable<TopologyAtomIndex> {
+    pub(crate) fn atom_table_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
         &mut self.atoms
     }
-    pub(crate) fn bond_table_mut(&mut self) -> &mut PropertyTable<TopologyBondIndex> {
+    pub(crate) fn bond_table_mut(&mut self) -> &mut PropertyTable<BondIndex> {
         &mut self.bonds
     }
 
@@ -155,12 +155,12 @@ impl<'a> GeometryPropertiesMut<'a> {
     }
 
     /// Mutable topology-atom columns.
-    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, TopologyAtomIndex> {
+    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         PropertyTableMut::new(&mut self.properties.atoms, LiveRows::All, None)
     }
 
     /// Mutable topology-bond columns.
-    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, TopologyBondIndex> {
+    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         PropertyTableMut::new(&mut self.properties.bonds, LiveRows::All, None)
     }
 

@@ -17,7 +17,7 @@ use kekule::molecule::BondOrder;
 use kekule::pdb::{PdbWriteErrorKind, PdbWriteOptions};
 use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{ResidueClass, TopologyAtomIndex};
+use kekule::topology::{ResidueClass, AtomIndex};
 use kekule::{mmcif, pdb, smiles};
 
 use crate::support::{issue_containing, issue_messages};
@@ -1493,7 +1493,7 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
     // The records that repeat a name, at lines 2, 4, 5 and 6, are its atoms.
     for line in [2, 4, 5, 6] {
         assert!(
-            repeated.atoms().contains(&TopologyAtomIndex::new(line - 1)),
+            repeated.atoms().contains(&AtomIndex::new(line - 1)),
             "{:?}",
             repeated.atoms()
         );

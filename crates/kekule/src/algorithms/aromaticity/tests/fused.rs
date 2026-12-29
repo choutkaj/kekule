@@ -118,7 +118,7 @@ fn connected_subset_search_stops_immediately_when_the_caller_is_done() {
 fn fused_neighbors_require_exactly_one_shared_bond_and_at_most_24_ring_bonds() {
     let ring = |bonds: Vec<u32>| Ring {
         atoms: Vec::new(),
-        bonds: bonds.into_iter().map(BondId::new).collect(),
+        bonds: bonds.into_iter().map(BondIndex::new).collect(),
     };
     let left = ring((0..24).collect());
     let one_shared = ring(std::iter::once(0).chain(24..47).collect());
@@ -174,7 +174,7 @@ fn fusion_discovery_scales_with_independent_rings_and_bounds_dense_families() {
     let independent = (0..10_000)
         .map(|index| Ring {
             atoms: Vec::new(),
-            bonds: (index * 6..index * 6 + 6).map(BondId::new).collect(),
+            bonds: (index * 6..index * 6 + 6).map(BondIndex::new).collect(),
         })
         .collect::<Vec<_>>();
     let candidates = (0..independent.len()).collect::<Vec<_>>();

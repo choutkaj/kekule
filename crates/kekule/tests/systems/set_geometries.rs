@@ -13,19 +13,19 @@ use kekule::structure::{
     DenseArrayError, Geometry, GeometryIndex, Positions, Structure, StructureError, StructureSet,
 };
 use kekule::topology::{
-    AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
-    TopologyBondIndex,
+    AtomSelection, AtomIndex, MoleculeInstanceId, Topology, AtomIndex,
+    BondIndex,
 };
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
-const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
+const BOND0: BondIndex = BondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
 /// Carbon monoxide at the origin and 1 nm along x, and its carbon.
-fn carbon_monoxide() -> (Structure, InstanceAtomId) {
+fn carbon_monoxide() -> (Structure, AtomIndex) {
     let mut editor = MoleculeEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
@@ -39,7 +39,7 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId) {
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
-        InstanceAtomId::new(instance, carbon),
+        AtomIndex::new(instance, carbon),
     )
 }
 

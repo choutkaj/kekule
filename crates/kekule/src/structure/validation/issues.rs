@@ -1,6 +1,6 @@
 //! What validation finds: issues and the report that orders them.
 
-use crate::topology::TopologyAtomIndex;
+use crate::topology::AtomIndex;
 use crate::units::{Angle, Length};
 
 /// What a [`ValidationIssue`] is about, in the order a [`ValidationReport`]
@@ -32,7 +32,7 @@ pub enum ValidationIssue {
     /// ([`builder_valences`](crate::structure::placement::builder_valences)).
     Valence {
         /// The atom.
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         /// Its valence.
         valence: usize,
         /// The valences its element and charge take.
@@ -43,7 +43,7 @@ pub enum ValidationIssue {
     /// ([`builder_charges`](crate::structure::placement::builder_charges)).
     Charge {
         /// The atom.
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         /// Its formal charge.
         charge: i8,
         /// The charges its element takes.
@@ -54,7 +54,7 @@ pub enum ValidationIssue {
     /// by more than [`ValidationOptions::bond_tolerance`](super::ValidationOptions::bond_tolerance).
     BondLength {
         /// The bonded atoms.
-        atoms: [TopologyAtomIndex; 2],
+        atoms: [AtomIndex; 2],
         /// The bond's length.
         length: Length,
         /// Its ideal length.
@@ -66,7 +66,7 @@ pub enum ValidationIssue {
     /// for a hydrogen-bond donor and acceptor.
     Clash {
         /// The atoms, the lower index first.
-        atoms: [TopologyAtomIndex; 2],
+        atoms: [AtomIndex; 2],
         /// Their distance.
         distance: Length,
         /// The least distance their radii allow, less any hydrogen-bond
@@ -78,7 +78,7 @@ pub enum ValidationIssue {
     /// [`ValidationOptions::angle_tolerance`](super::ValidationOptions::angle_tolerance).
     Angle {
         /// The atoms, the centre in the middle.
-        atoms: [TopologyAtomIndex; 3],
+        atoms: [AtomIndex; 3],
         /// The angle.
         angle: Angle,
         /// The nearest ideal angle of the centre's shape.
@@ -99,7 +99,7 @@ impl ValidationIssue {
     }
 
     /// The atoms the issue concerns.
-    pub fn atoms(&self) -> &[TopologyAtomIndex] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         match self {
             Self::Valence { atom, .. } | Self::Charge { atom, .. } => std::slice::from_ref(atom),
             Self::BondLength { atoms, .. } | Self::Clash { atoms, .. } => atoms,

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::molecule::{
-    implicit_hydrogen_count, AlleneStereo, Atom, AtomId, BondId, BondOrder, DoubleBondStereo,
+    implicit_hydrogen_count, AlleneStereo, Atom, AtomIndex, BondIndex, BondOrder, DoubleBondStereo,
     Element, Graph, ImplicitHydrogens, Molecule, MoleculeCorrespondence, MoleculeEditor,
     MoleculeError, MoleculeProperties, MoleculePublicationError, Perception, SlotLiveness,
     StereoCarrier, StereoElementId, StereoElementKind,
@@ -89,12 +89,12 @@ pub enum AddedHydrogenOrigin {
 
 /// One materialized hydrogen and its parent.
 ///
-/// `A` is the atom ID of the level that added it: [`AtomId`] for
+/// `A` is the atom ID of the level that added it: [`AtomIndex`] for
 /// [`Molecule::add_hydrogens`] and
-/// [`EditAtomId`](crate::topology::edit::EditAtomId) for
+/// [`AtomIndex`](crate::topology::edit::AtomIndex) for
 /// [`StructureEditor::add_hydrogens`](crate::structure::StructureEditor::add_hydrogens).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AddedHydrogen<A = AtomId> {
+pub struct AddedHydrogen<A = AtomIndex> {
     pub(crate) hydrogen: A,
     pub(crate) parent: A,
     pub(crate) origin: AddedHydrogenOrigin,
@@ -118,14 +118,14 @@ impl<A: Copy> AddedHydrogen<A> {
     }
 }
 
-/// What a hydrogen addition did, at the molecule level ([`AtomId`]) or the
-/// editor level ([`EditAtomId`](crate::topology::edit::EditAtomId)).
+/// What a hydrogen addition did, at the molecule level ([`AtomIndex`]) or the
+/// editor level ([`AtomIndex`](crate::topology::edit::AtomIndex)).
 ///
 /// Addition deletes nothing: existing atom IDs are unchanged, and the added
 /// hydrogens are listed in the order they were created, parent by parent, so
 /// each parent's hydrogens are adjacent.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AddHydrogensReport<A = AtomId> {
+pub struct AddHydrogensReport<A = AtomIndex> {
     pub(crate) added: Vec<AddedHydrogen<A>>,
 }
 
@@ -155,7 +155,7 @@ impl<A: Copy + PartialEq> AddHydrogensReport<A> {
 
 /// One collapsed hydrogen and its parent, both named as before the removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RemovedHydrogen<A = AtomId> {
+pub struct RemovedHydrogen<A = AtomIndex> {
     pub(crate) hydrogen: A,
     pub(crate) parent: A,
 }
@@ -205,7 +205,7 @@ pub enum RetainedHydrogenReason {
 
 /// A hydrogen deliberately retained by conservative removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RetainedHydrogen<A = AtomId> {
+pub struct RetainedHydrogen<A = AtomIndex> {
     pub(crate) hydrogen: A,
     pub(crate) reason: RetainedHydrogenReason,
 }
@@ -224,7 +224,7 @@ impl<A: Copy> RetainedHydrogen<A> {
 
 /// Implicit hydrogens chosen for a parent after graph-hydrogen collapse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HydrogenCountAdjustment<A = AtomId> {
+pub struct HydrogenCountAdjustment<A = AtomIndex> {
     pub(crate) parent: A,
     pub(crate) removed_graph_hydrogens: usize,
     pub(crate) explicit_hydrogens: usize,
@@ -260,8 +260,8 @@ impl<A: Copy> HydrogenCountAdjustment<A> {
     }
 }
 
-/// What a hydrogen removal did, at the molecule level ([`AtomId`]) or the
-/// editor level ([`EditAtomId`](crate::topology::edit::EditAtomId)).
+/// What a hydrogen removal did, at the molecule level ([`AtomIndex`]) or the
+/// editor level ([`AtomIndex`](crate::topology::edit::AtomIndex)).
 ///
 /// IDs in `removed`, `retained`, and `adjustments` name atoms as they were
 /// before the removal. An editor keeps the handles of surviving atoms; a
@@ -270,7 +270,7 @@ impl<A: Copy> HydrogenCountAdjustment<A> {
 /// [`correspondence`](RemoveHydrogensReport::correspondence) maps every
 /// surviving input ID to its ID in the transformed molecule.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoveHydrogensReport<A = AtomId> {
+pub struct RemoveHydrogensReport<A = AtomIndex> {
     pub(crate) removed: Vec<RemovedHydrogen<A>>,
     pub(crate) retained: Vec<RetainedHydrogen<A>>,
     pub(crate) adjustments: Vec<HydrogenCountAdjustment<A>>,
@@ -296,7 +296,7 @@ impl<A> RemoveHydrogensReport<A> {
     }
 }
 
-impl RemoveHydrogensReport<AtomId> {
+impl RemoveHydrogensReport<AtomIndex> {
     /// Maps every surviving input atom ID to its ID in the transformed
     /// molecule.
     pub fn correspondence(&self) -> &MoleculeCorrespondence {
@@ -319,7 +319,7 @@ pub enum HydrogenTransformError {
     /// An atom would carry more hydrogens than its count can encode.
     HydrogenCountOverflow {
         /// The atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The required count.
         count: usize,
     },
@@ -329,7 +329,7 @@ pub enum HydrogenTransformError {
         /// The stereo element.
         element: StereoElementId,
         /// The atom.
-        atom: AtomId,
+        atom: AtomIndex,
     },
     /// An axis cannot materialize an implicit-hydrogen carrier.
     UnsupportedImplicitAxisHydrogen {
@@ -451,7 +451,7 @@ fn add_hydrogens_to_molecule(
     let mut editor = molecule.to_editor();
     let hydrogen = Element::from_atomic_number(1).expect("hydrogen is a periodic-table element");
     let mut report = AddHydrogensReport { added: Vec::new() };
-    let mut added_by_parent = BTreeMap::<AtomId, Vec<AtomId>>::new();
+    let mut added_by_parent = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();
 
     for (parent, count, origin) in plan {
         for _ in 0..count {
@@ -488,7 +488,7 @@ fn remove_hydrogens_from_molecule(
 /// those in `keep` (reported as [`RetainedHydrogenReason::UnsupportedStereoRole`]).
 pub(crate) fn remove_hydrogens_keeping(
     molecule: &mut Molecule,
-    keep: &BTreeSet<AtomId>,
+    keep: &BTreeSet<AtomIndex>,
 ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
     let mut report = RemoveHydrogensReport {
         removed: Vec::new(),
@@ -496,7 +496,7 @@ pub(crate) fn remove_hydrogens_keeping(
         adjustments: Vec::new(),
         correspondence: None,
     };
-    let mut candidates = Vec::<(AtomId, AtomId, BondId)>::new();
+    let mut candidates = Vec::<(AtomIndex, AtomIndex, BondIndex)>::new();
     for (hydrogen, atom) in molecule
         .atoms()
         .filter(|(_, atom)| atom.element.atomic_number() == 1)
@@ -537,7 +537,7 @@ pub(crate) fn remove_hydrogens_keeping(
         }
     }
 
-    let mut by_parent = BTreeMap::<AtomId, Vec<AtomId>>::new();
+    let mut by_parent = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();
     for (hydrogen, parent, _) in candidates {
         if removable.contains(&hydrogen) {
             by_parent.entry(parent).or_default().push(hydrogen);
@@ -550,7 +550,7 @@ pub(crate) fn remove_hydrogens_keeping(
         return Ok(report);
     }
 
-    let mut expected_totals = BTreeMap::<AtomId, usize>::new();
+    let mut expected_totals = BTreeMap::<AtomIndex, usize>::new();
     for (parent, hydrogens) in &by_parent {
         let implicit = molecule
             .implicit_hydrogens(*parent)
@@ -607,7 +607,7 @@ pub(crate) fn remove_hydrogens_keeping(
 
 fn validate_materialized_stereo_hydrogens(
     molecule: &Molecule,
-    plan: &[(AtomId, usize, AddedHydrogenOrigin)],
+    plan: &[(AtomIndex, usize, AddedHydrogenOrigin)],
     fixed_only: bool,
 ) -> Result<(), HydrogenTransformError> {
     let totals = plan
@@ -673,7 +673,7 @@ fn validate_materialized_stereo_hydrogens(
 
 fn validate_implicit_stereo_count(
     element: StereoElementId,
-    atom: AtomId,
+    atom: AtomIndex,
     implicit_carriers: usize,
     added_hydrogens: usize,
     fixed_only: bool,
@@ -689,7 +689,7 @@ fn validate_implicit_stereo_count(
 
 pub(crate) fn materialize_stereo_hydrogen_carriers(
     editor: &mut MoleculeEditor,
-    added_by_parent: &BTreeMap<AtomId, Vec<AtomId>>,
+    added_by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
 ) -> Result<(), MoleculeError> {
     let replacements = editor
         .stereo_elements()
@@ -750,9 +750,9 @@ pub(crate) fn materialize_stereo_hydrogen_carriers(
 pub(crate) fn removable_hydrogen<L: SlotLiveness>(
     molecule: &Graph<L>,
     properties: &MoleculeProperties,
-    hydrogen: AtomId,
+    hydrogen: AtomIndex,
     atom: &Atom,
-) -> Result<Result<(AtomId, BondId), RetainedHydrogenReason>, MoleculeError> {
+) -> Result<Result<(AtomIndex, BondIndex), RetainedHydrogenReason>, MoleculeError> {
     if atom.isotope.is_some() {
         return Ok(Err(RetainedHydrogenReason::Isotopic));
     }
@@ -805,9 +805,9 @@ pub(crate) fn removable_hydrogen<L: SlotLiveness>(
 pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
     molecule: &Graph<L>,
     perception: &Perception,
-    hydrogen: AtomId,
-    parent: AtomId,
-    candidates: &BTreeSet<AtomId>,
+    hydrogen: AtomIndex,
+    parent: AtomIndex,
+    candidates: &BTreeSet<AtomIndex>,
 ) -> bool {
     molecule.stereo_elements().all(|(_, element)| match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
@@ -886,9 +886,9 @@ pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
 fn collapses_to_sole_implicit_hydrogen<L: SlotLiveness>(
     molecule: &Graph<L>,
     perception: &Perception,
-    hydrogen: AtomId,
-    parent: AtomId,
-    candidates: &BTreeSet<AtomId>,
+    hydrogen: AtomIndex,
+    parent: AtomIndex,
+    candidates: &BTreeSet<AtomIndex>,
 ) -> bool {
     matches!(
         implicit_hydrogen_count(molecule, perception, parent),
@@ -900,9 +900,9 @@ fn collapses_to_sole_implicit_hydrogen<L: SlotLiveness>(
 
 pub(crate) fn stereo_hydrogen_bindings<L: SlotLiveness>(
     molecule: &Graph<L>,
-    removable: &BTreeSet<AtomId>,
-) -> BTreeMap<AtomId, Vec<StereoElementId>> {
-    let mut bindings = BTreeMap::<AtomId, Vec<StereoElementId>>::new();
+    removable: &BTreeSet<AtomIndex>,
+) -> BTreeMap<AtomIndex, Vec<StereoElementId>> {
+    let mut bindings = BTreeMap::<AtomIndex, Vec<StereoElementId>>::new();
     for (id, element) in molecule.stereo_elements() {
         let mut bind = |carrier| {
             if let StereoCarrier::Atom(atom) = carrier {
@@ -936,7 +936,7 @@ pub(crate) fn stereo_hydrogen_bindings<L: SlotLiveness>(
 
 pub(crate) fn collapse_stereo_hydrogen_carrier(
     editor: &mut MoleculeEditor,
-    hydrogen: AtomId,
+    hydrogen: AtomIndex,
     elements: &[StereoElementId],
 ) -> Result<(), HydrogenTransformError> {
     for &id in elements {
@@ -976,8 +976,8 @@ pub(crate) fn collapse_stereo_hydrogen_carrier(
 
 pub(crate) fn stereo_hydrogen_parents<L: SlotLiveness>(
     molecule: &Graph<L>,
-    removable: &BTreeSet<AtomId>,
-) -> BTreeSet<AtomId> {
+    removable: &BTreeSet<AtomIndex>,
+) -> BTreeSet<AtomIndex> {
     let mut parents = BTreeSet::new();
     for (_, element) in molecule.stereo_elements() {
         match &element.kind {
@@ -1022,9 +1022,9 @@ pub(crate) fn stereo_hydrogen_parents<L: SlotLiveness>(
 /// that count as a fixed declaration. Either way the total is preserved exactly.
 pub(crate) fn assign_collapsed_hydrogen_counts(
     editor: &mut MoleculeEditor,
-    expected_totals: &BTreeMap<AtomId, usize>,
-    by_parent: &BTreeMap<AtomId, Vec<AtomId>>,
-    fixed_count_parents: &BTreeSet<AtomId>,
+    expected_totals: &BTreeMap<AtomIndex, usize>,
+    by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
+    fixed_count_parents: &BTreeSet<AtomIndex>,
 ) -> Result<Vec<HydrogenCountAdjustment>, HydrogenTransformError> {
     let mut adjustments = Vec::with_capacity(expected_totals.len());
     for (parent, expected) in expected_totals {

@@ -5,7 +5,7 @@ mod common;
 
 use common::{assert_close, golden, golden_eeq_graph, norm, Golden};
 use kekule::math::Vector3;
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule_potentials::Potential;
 use kekule_solvation::AlpbParameters;
 
@@ -25,7 +25,7 @@ fn assert_reproduced(molecules: &[Golden], parameters: &AlpbParameters) {
         let (potential, structure) = golden.prepare_with(parameters);
         let types: Vec<_> = (0..golden.charges.len())
             .map(|i| {
-                let index = TopologyAtomIndex::new(u32::try_from(i).unwrap());
+                let index = AtomIndex::new(u32::try_from(i).unwrap());
                 potential.atom_type_at(index).unwrap()
             })
             .collect();

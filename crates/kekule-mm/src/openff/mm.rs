@@ -6,7 +6,7 @@ use crate::{
     DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond, MmParameter, MmSystem,
     MmSystemError, PeriodicTorsion, ScaledPair, SigmaMixing,
 };
-use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, Topology, AtomIndex};
 use kekule::units::MolarEnergy;
 
 use crate::openff::{
@@ -170,9 +170,9 @@ impl ParameterizedTopology {
 /// Dense topology indices of qualified atoms.
 fn dense<const N: usize>(
     topology: &Topology,
-    atoms: [InstanceAtomId; N],
-) -> Result<[TopologyAtomIndex; N], ConversionFault> {
-    let mut indices = [TopologyAtomIndex::new(0); N];
+    atoms: [AtomIndex; N],
+) -> Result<[AtomIndex; N], ConversionFault> {
+    let mut indices = [AtomIndex::new(0); N];
     for (index, atom) in indices.iter_mut().zip(atoms) {
         *index = topology
             .atom_index(atom)
@@ -224,7 +224,7 @@ enum ConversionFault {
     /// A torsion term's `idivf` divisor is zero.
     ZeroTorsionDivisor,
     /// A term refers to an atom outside the parameterized topology.
-    InvalidAtom(InstanceAtomId),
+    InvalidAtom(AtomIndex),
     /// The lowered terms do not form a valid system.
     System(MmSystemError),
 }

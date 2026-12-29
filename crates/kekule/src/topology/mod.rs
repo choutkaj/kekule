@@ -4,12 +4,12 @@
 //! ([`MoleculeDefinition`]) into explicit instances in one system. Repeated
 //! definitions can be reused—for example, a solvent box can contain many
 //! instances of one water definition—while each instance still receives
-//! distinct [`InstanceAtomId`] and [`InstanceBondId`] identities.
+//! distinct [`AtomIndex`] and [`BondIndex`] identities.
 //!
 //! Two kinds of number address a topology's atoms and bonds. Semantic IDs
-//! ([`MoleculeDefinitionId`], [`MoleculeInstanceId`], [`InstanceAtomId`],
-//! [`InstanceBondId`], [`ChainId`], [`ResidueId`], [`AtomSiteId`]) name
-//! entities. Dense indices ([`TopologyAtomIndex`], [`TopologyBondIndex`]) are
+//! ([`MoleculeDefinitionId`], [`MoleculeInstanceId`], [`AtomIndex`],
+//! [`BondIndex`], [`ChainIndex`], [`ResidueIndex`], [`AtomSiteId`]) name
+//! entities. Dense indices ([`AtomIndex`], [`BondIndex`]) are
 //! the coordinate and property row order shared with structures. The topology
 //! translates between them in constant time; they are never interchangeable.
 //!
@@ -82,7 +82,7 @@ pub(crate) use editor::{
 };
 pub use entity_views::{AtomView, BondView};
 pub use hierarchy::{
-    AtomSiteId, AtomSiteMetadata, ChainId, HierarchyError, HierarchyIdKind, ResidueId,
+    AtomSiteId, AtomSiteMetadata, ChainIndex, HierarchyError, HierarchyIdKind, ResidueIndex,
 };
 pub(crate) use hierarchy::{
     Hierarchy, HierarchyBuilder, RawAtomSites, RawChain, RawHierarchyError, RawResidues,
@@ -90,8 +90,8 @@ pub(crate) use hierarchy::{
 };
 pub use hierarchy_views::{AtomSiteView, ChainView, ResidueView};
 pub use ids::{
-    InstanceAtomId, InstanceBondId, MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex,
-    TopologyBondIndex,
+    AtomIndex, BondIndex, MoleculeDefinitionId, MoleculeInstanceId, AtomIndex,
+    BondIndex,
 };
 pub(crate) use molecules::MoleculeInstance;
 pub use molecules::{InstanceView, MoleculeDefinition};
@@ -106,9 +106,9 @@ pub use transform::{TopologySubset, TopologySubsetCorrespondence, TopologySubset
 /// Transactional structural editing of a published topology.
 ///
 /// A [`TopologyEditor`](edit::TopologyEditor) resolves source identifiers to
-/// stable draft-only handles ([`EditAtomId`](edit::EditAtomId),
-/// [`EditBondId`](edit::EditBondId), [`EditChainId`](edit::EditChainId),
-/// [`EditResidueId`](edit::EditResidueId), and
+/// stable draft-only handles ([`AtomIndex`](edit::AtomIndex),
+/// [`BondIndex`](edit::BondIndex), [`ChainIndex`](edit::ChainIndex),
+/// [`ResidueIndex`](edit::ResidueIndex), and
 /// [`EditAtomSiteId`](edit::EditAtomSiteId)), applies atom, bond, molecule,
 /// hierarchy, class, and property edits, and publishes a new topology through
 /// [`finish`](edit::TopologyEditor::finish), or through
@@ -136,9 +136,9 @@ pub use transform::{TopologySubset, TopologySubsetCorrespondence, TopologySubset
 /// ```
 pub mod edit {
     pub use super::editor::{
-        DenseCorrespondence, EditAtomId, EditAtomSite, EditAtomSiteId, EditBond, EditBondId,
-        EditChain, EditChainId, EditCorrespondence, EditMolecule, EditProperties,
-        EditPropertiesMut, EditPropertyTable, EditResidue, EditResidueId, PrunedStereo,
+        DenseCorrespondence, AtomIndex, EditAtomSite, EditAtomSiteId, EditBond, BondIndex,
+        EditChain, ChainIndex, EditCorrespondence, EditMolecule, EditProperties,
+        EditPropertiesMut, EditPropertyTable, EditResidue, ResidueIndex, PrunedStereo,
         TopologyEditError, TopologyEditor,
     };
 }

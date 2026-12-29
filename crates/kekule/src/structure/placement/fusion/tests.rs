@@ -9,7 +9,7 @@ fn end(hydrogens: usize) -> FusionEnd {
 }
 
 /// The fragment's molecule and its fusion bond's atoms, first atom first.
-fn fusion_of(name: &str) -> (&'static Molecule, [AtomId; 2]) {
+fn fusion_of(name: &str) -> (&'static Molecule, [AtomIndex; 2]) {
     let fragment = fragment(name).unwrap();
     let molecule = fragment.molecule();
     let bond = molecule.bond(fragment.fusion_bond().unwrap()).unwrap();

@@ -230,8 +230,8 @@ impl AtomRadical {
 /// [`BondMut`](super::BondMut) or [`MoleculeEditor`](super::MoleculeEditor).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bond {
-    pub(crate) a: AtomId,
-    pub(crate) b: AtomId,
+    pub(crate) a: AtomIndex,
+    pub(crate) b: AtomIndex,
     pub(crate) order: BondOrder,
 }
 
@@ -240,22 +240,22 @@ impl Bond {
     ///
     /// The endpoints are not checked here; adding the bond to a molecule
     /// rejects missing, identical, or already bonded endpoints.
-    pub fn new(a: AtomId, b: AtomId, order: BondOrder) -> Self {
+    pub fn new(a: AtomIndex, b: AtomIndex, order: BondOrder) -> Self {
         Self { a, b, order }
     }
 
     /// The first endpoint.
-    pub const fn a(&self) -> AtomId {
+    pub const fn a(&self) -> AtomIndex {
         self.a
     }
 
     /// The second endpoint.
-    pub const fn b(&self) -> AtomId {
+    pub const fn b(&self) -> AtomIndex {
         self.b
     }
 
     /// Both endpoints as `(a, b)`.
-    pub const fn endpoints(&self) -> (AtomId, AtomId) {
+    pub const fn endpoints(&self) -> (AtomIndex, AtomIndex) {
         (self.a, self.b)
     }
 
@@ -264,11 +264,11 @@ impl Bond {
         self.order
     }
 
-    pub(crate) fn connects(&self, a: AtomId, b: AtomId) -> bool {
+    pub(crate) fn connects(&self, a: AtomIndex, b: AtomIndex) -> bool {
         (self.a == a && self.b == b) || (self.a == b && self.b == a)
     }
 
-    pub(crate) fn other_atom(&self, atom: AtomId) -> AtomId {
+    pub(crate) fn other_atom(&self, atom: AtomIndex) -> AtomIndex {
         if self.a == atom {
             self.b
         } else {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::*;
 use crate::math::{Point3, Vector3};
 use crate::structure::{Positions, Structure};
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, Topology, AtomIndex};
 use crate::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
@@ -32,7 +32,7 @@ fn select(topology: &Arc<Topology>, atoms: impl IntoIterator<Item = usize>) -> A
         Arc::clone(topology),
         atoms
             .into_iter()
-            .map(|atom| TopologyAtomIndex::new(atom as u32)),
+            .map(|atom| AtomIndex::new(atom as u32)),
     )
     .expect("valid atoms")
 }
@@ -216,7 +216,7 @@ fn hydrogen_bond_distance_without_hydrogens() {
         .collect::<Vec<_>>();
     assert_eq!(bonds.len(), 1);
     assert_eq!(bonds[0].first().role(), InteractionRole::Donor);
-    assert_eq!(bonds[0].first().atoms(), [TopologyAtomIndex::new(0)]);
+    assert_eq!(bonds[0].first().atoms(), [AtomIndex::new(0)]);
     assert!((angstrom(bonds[0].distance()) - 2.9).abs() < 1e-12);
     assert!(bonds[0].hydrogen_distance().is_none());
 }
@@ -303,7 +303,7 @@ fn hydrogen_bond_with_explicit_hydrogens() {
             .collect::<Vec<_>>();
         assert_eq!(bonds.len(), expected);
         if let Some(bond) = bonds.first() {
-            assert_eq!(bond.first().hydrogen(), Some(TopologyAtomIndex::new(0)));
+            assert_eq!(bond.first().hydrogen(), Some(AtomIndex::new(0)));
             assert!((angstrom(bond.hydrogen_distance().unwrap()) - 1.8).abs() < 1e-9);
             let (kind, value) = bond.angles().next().unwrap();
             assert_eq!(kind, InteractionAngle::DonorHydrogenAcceptor);
@@ -607,7 +607,7 @@ fn within_and_between_agree() {
             .second()
             .atoms()
             .iter()
-            .map(|atom| TopologyAtomIndex::new(atom.raw() + 4))
+            .map(|atom| AtomIndex::new(atom.raw() + 4))
             .collect::<Vec<_>>();
         assert_eq!(a.second().atoms(), shifted);
         assert_eq!(a.distance(), b.distance());

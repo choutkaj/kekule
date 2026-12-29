@@ -16,8 +16,8 @@ use kekule::provenance::{
     PolymerEntity, SourcedStructure, SourcedStructureError, StructureProvenance,
 };
 use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::{EditAtomId, EditResidueId};
-use kekule::topology::{AtomSiteMetadata, ResidueId, Topology};
+use kekule::topology::edit::{AtomIndex, ResidueIndex};
+use kekule::topology::{AtomSiteMetadata, ResidueIndex, Topology};
 use kekule::units::Length;
 
 const OXP: &str = include_str!("../fixtures/mmcif/2OXP.cif");
@@ -44,7 +44,7 @@ fn read(text: &str) -> StructureInterpretation {
 
 /// The residue of the chain labelled `chain` with label sequence number
 /// `number`.
-fn residue(editor: &StructureEditor, chain: &str, number: i32) -> EditResidueId {
+fn residue(editor: &StructureEditor, chain: &str, number: i32) -> ResidueIndex {
     let topology = editor.topology();
     let mut residues = topology.residues();
     let found = residues.find(|(_, residue)| {
@@ -55,7 +55,7 @@ fn residue(editor: &StructureEditor, chain: &str, number: i32) -> EditResidueId 
 }
 
 /// The atoms of `residue`.
-fn atoms(editor: &StructureEditor, residue: EditResidueId) -> Vec<(EditAtomId, String)> {
+fn atoms(editor: &StructureEditor, residue: ResidueIndex) -> Vec<(AtomIndex, String)> {
     let sites = editor.topology().atom_sites();
     sites
         .filter(|(_, site)| site.residue() == residue)
@@ -66,14 +66,14 @@ fn atoms(editor: &StructureEditor, residue: EditResidueId) -> Vec<(EditAtomId, S
         .collect()
 }
 
-fn atom(editor: &StructureEditor, residue: EditResidueId, name: &str) -> EditAtomId {
+fn atom(editor: &StructureEditor, residue: ResidueIndex, name: &str) -> AtomIndex {
     let mut atoms = atoms(editor, residue).into_iter();
     atoms.find(|(_, found)| found == name).unwrap().0
 }
 
 /// Lets `atom` take the hydrogens its bonds leave it, where the reader
 /// fixed those of a chain end.
-fn free_hydrogens(editor: &mut StructureEditor, atom: EditAtomId) {
+fn free_hydrogens(editor: &mut StructureEditor, atom: AtomIndex) {
     let current = editor.topology().atom(atom).unwrap().clone();
     let inferred = current.with_hydrogens(ImplicitHydrogens::Inferred);
     editor.replace_atom(atom, inferred).unwrap();
@@ -81,7 +81,7 @@ fn free_hydrogens(editor: &mut StructureEditor, atom: EditAtomId) {
 
 /// A new residue after `previous` in its chain.
 struct Added<'a> {
-    previous: EditResidueId,
+    previous: ResidueIndex,
     name: &'a str,
     label: Option<i32>,
     author: &'a str,
@@ -95,7 +95,7 @@ struct Added<'a> {
 fn add_backbone(
     editor: &mut StructureEditor,
     added: Added<'_>,
-) -> (EditResidueId, EditAtomId, EditAtomId) {
+) -> (ResidueIndex, AtomIndex, AtomIndex) {
     let topology = editor.topology();
     let chain = topology.residue(added.previous).unwrap().chain();
     let chain = topology.chain(chain).unwrap();
@@ -113,7 +113,7 @@ fn add_backbone(
         )
         .unwrap();
     let [x, y, z] = added.place;
-    let mut backbone = Vec::<EditAtomId>::new();
+    let mut backbone = Vec::<AtomIndex>::new();
     for (name, step) in ["N", "CA", "C", "O"].into_iter().zip(0..) {
         let element = Element::from_symbol(&name[..1]).unwrap();
         let position = Point3::new(x + 1.4 * f64::from(step), y, z);
@@ -143,10 +143,10 @@ fn add_backbone(
 /// and author.
 fn add_numbered(
     editor: &mut StructureEditor,
-    previous: EditResidueId,
+    previous: ResidueIndex,
     name: &str,
     number: i32,
-) -> EditResidueId {
+) -> ResidueIndex {
     let author = number.to_string();
     let added = Added {
         previous,
@@ -173,7 +173,7 @@ fn publish(
 }
 
 /// The residue at each position of the entity's instance `instance`.
-fn placed(entity: &PolymerEntity, instance: usize) -> Vec<Option<ResidueId>> {
+fn placed(entity: &PolymerEntity, instance: usize) -> Vec<Option<ResidueIndex>> {
     let positions = entity.instances()[instance].positions().iter();
     positions.map(|position| position.residue()).collect()
 }
@@ -184,7 +184,7 @@ fn observed(entity: &PolymerEntity, instance: usize) -> usize {
 
 /// The residue of the chain labelled `chain` with label sequence number
 /// `number` that is `occurrence` further ones along the chain.
-fn numbered(topology: &Topology, chain: &str, number: i32, occurrence: usize) -> ResidueId {
+fn numbered(topology: &Topology, chain: &str, number: i32, occurrence: usize) -> ResidueIndex {
     let residues = topology.residues().filter(|residue| {
         residue.label_seq_id() == Some(number) && residue.chain().label_id() == chain
     });

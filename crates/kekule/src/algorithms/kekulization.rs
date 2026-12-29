@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 
 use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::{
-    Atom, AtomId, BondId, BondOrder, Graph, ImplicitHydrogens, MoleculeEditor, SlotLiveness,
+    Atom, AtomIndex, BondIndex, BondOrder, Graph, ImplicitHydrogens, MoleculeEditor, SlotLiveness,
 };
 
 /// The atom that a branch of [`search_matchings`] pairs next.
@@ -179,11 +179,11 @@ const MAX_AROMATIC_LOCALIZATION_MATCHING_STATES: usize = 100_000;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AromaticLocalizationError {
     /// The component of `atom` has no Kekulé form under the fixed rules.
-    NoKekuleForm(AtomId),
+    NoKekuleForm(AtomIndex),
     /// Localizing the component of `atom` examined too many matching states.
     LimitExceeded {
         /// The first atom of the component being localized.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The exceeded bound of examined matching states.
         limit: LimitExceeded,
     },
@@ -215,7 +215,7 @@ impl std::error::Error for AromaticLocalizationError {}
 /// representation-localization rules.
 pub(crate) fn localize_source_aromatic_bonds(
     molecule: &mut MoleculeEditor,
-    aromatic_bonds: &BTreeSet<BondId>,
+    aromatic_bonds: &BTreeSet<BondIndex>,
 ) -> Result<(), AromaticLocalizationError> {
     for component in source_aromatic_bond_components(molecule.graph(), aromatic_bonds) {
         if !try_localize_aromatic_component_with_limit(
@@ -243,8 +243,8 @@ pub(crate) fn localize_source_aromatic_bonds(
 /// and bond IDs first among equals.
 fn try_localize_aromatic_component_with_limit(
     molecule: &mut MoleculeEditor,
-    component: &[AtomId],
-    aromatic_bonds: &BTreeSet<BondId>,
+    component: &[AtomIndex],
+    aromatic_bonds: &BTreeSet<BondIndex>,
     max_matching_states: usize,
 ) -> Result<bool, AromaticLocalizationError> {
     let component_atoms = component.iter().copied().collect::<BTreeSet<_>>();
@@ -357,9 +357,9 @@ fn try_localize_aromatic_component_with_limit(
 
 fn source_aromatic_bond_components<L: SlotLiveness>(
     molecule: &Graph<L>,
-    aromatic_bonds: &BTreeSet<BondId>,
-) -> Vec<Vec<AtomId>> {
-    let mut adjacency = BTreeMap::<AtomId, Vec<AtomId>>::new();
+    aromatic_bonds: &BTreeSet<BondIndex>,
+) -> Vec<Vec<AtomIndex>> {
+    let mut adjacency = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();
     for (_, bond) in molecule
         .bonds()
         .filter(|(bond_id, _)| aromatic_bonds.contains(bond_id))

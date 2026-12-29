@@ -9,7 +9,7 @@ use super::crystal::CrystalFinding;
 use super::types::{ConnectionResolutionReason, Finding};
 use crate::diagnostics::{counted, Issue, Severity, SourceLocation};
 use crate::structure::Structure;
-use crate::topology::{ResidueId, TopologyAtomIndex};
+use crate::topology::{ResidueIndex, AtomIndex};
 
 /// The issues of `findings`, in order. Rows of other alternate locations
 /// and coordinate models that are not read become one issue each, in place
@@ -400,10 +400,10 @@ impl<'a> Subjects<'a> {
 
 /// The structure's residues and atoms by their source identity.
 struct Lookup {
-    residues: BTreeMap<SourceResidueId, ResidueId>,
-    atoms: BTreeMap<(SourceResidueId, String), TopologyAtomIndex>,
-    lines: BTreeMap<usize, TopologyAtomIndex>,
-    chains: BTreeMap<String, Vec<ResidueId>>,
+    residues: BTreeMap<SourceResidueId, ResidueIndex>,
+    atoms: BTreeMap<(SourceResidueId, String), AtomIndex>,
+    lines: BTreeMap<usize, AtomIndex>,
+    chains: BTreeMap<String, Vec<ResidueIndex>>,
 }
 
 impl Lookup {
@@ -453,7 +453,7 @@ impl Lookup {
         lookup
     }
 
-    fn residue(&self, residue: &SourceResidueId) -> Option<ResidueId> {
+    fn residue(&self, residue: &SourceResidueId) -> Option<ResidueIndex> {
         self.residues.get(residue).copied()
     }
 

@@ -6,7 +6,7 @@
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::rdkit_outer_electrons;
 use crate::molecule::{
-    AtomId, Bond, BondOrder, ConjugationPerception, Molecule, PerceptionError, PerceptionErrorKind,
+    AtomIndex, Bond, BondOrder, ConjugationPerception, Molecule, PerceptionError, PerceptionErrorKind,
     PerceptionStep,
 };
 
@@ -116,7 +116,7 @@ impl AtomHybridizations {
 
     /// The hybridization of one atom, or `None` when `atom` names no atom of
     /// the molecule.
-    pub fn atom(&self, atom: AtomId) -> Option<Hybridization> {
+    pub fn atom(&self, atom: AtomIndex) -> Option<Hybridization> {
         self.atoms.get(atom.index()).copied()
     }
 
@@ -136,11 +136,11 @@ impl AtomHybridizations {
     }
 
     /// Every atom with its hybridization, in atom order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (AtomId, Hybridization)> + '_ {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Hybridization)> + '_ {
         self.atoms
             .iter()
             .enumerate()
-            .map(|(index, &hybridization)| (AtomId::from_index(index), hybridization))
+            .map(|(index, &hybridization)| (AtomIndex::from_index(index), hybridization))
     }
 }
 
@@ -193,7 +193,7 @@ pub fn atom_hybridizations(
             PerceptionStep::Hybridization,
             PerceptionStep::Conjugation,
         ))?;
-    let metal = |atom: AtomId| {
+    let metal = |atom: AtomIndex| {
         molecule
             .atom(atom)
             .expect("bonds join atoms of the molecule")
@@ -237,11 +237,11 @@ pub fn atom_hybridizations(
 /// at the non-metal of a dative bond to a metal or either end of a
 /// zero-order bond, and the valence it contributes there. Every dative bond
 /// has exactly one metal endpoint.
-fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomId) -> (bool, i32) {
+fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomIndex) -> (bool, i32) {
     match bond.order {
         BondOrder::Zero => (true, 0),
         BondOrder::Dative => {
-            let metal = |id: AtomId| {
+            let metal = |id: AtomIndex| {
                 molecule
                     .atom(id)
                     .expect("bonds join atoms of the molecule")
@@ -263,7 +263,7 @@ fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomId) -> (bool, i32) {
 fn rdkit_hybridization(
     molecule: &Molecule,
     conjugation: &ConjugationPerception,
-    atom: AtomId,
+    atom: AtomIndex,
     hydrogens: usize,
 ) -> Hybridization {
     let data = molecule

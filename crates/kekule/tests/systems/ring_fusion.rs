@@ -5,7 +5,7 @@ use kekule::molecule::{BondOrder, ImplicitHydrogens, Molecule};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::structure::placement::{ideal_bond_length, FragmentKind, PlacementError};
 use kekule::structure::{Positions, Structure, StructureEditor};
-use kekule::topology::edit::{EditAtomId, EditBondId, PrunedStereo};
+use kekule::topology::edit::{AtomIndex, BondIndex, PrunedStereo};
 use kekule::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +18,7 @@ fn placed(name: &str) -> StructureEditor {
     editor
 }
 
-fn is_heavy(editor: &StructureEditor, atom: EditAtomId) -> bool {
+fn is_heavy(editor: &StructureEditor, atom: AtomIndex) -> bool {
     editor
         .topology()
         .atom(atom)
@@ -29,7 +29,7 @@ fn is_heavy(editor: &StructureEditor, atom: EditAtomId) -> bool {
 }
 
 /// The draft's bonds between two heavy atoms, in handle order.
-fn heavy_bonds(editor: &StructureEditor) -> Vec<EditBondId> {
+fn heavy_bonds(editor: &StructureEditor) -> Vec<BondIndex> {
     editor
         .topology()
         .bonds()
@@ -39,11 +39,11 @@ fn heavy_bonds(editor: &StructureEditor) -> Vec<EditBondId> {
 }
 
 /// The first bond between two heavy atoms.
-fn heavy_bond(editor: &StructureEditor) -> EditBondId {
+fn heavy_bond(editor: &StructureEditor) -> BondIndex {
     heavy_bonds(editor)[0]
 }
 
-fn point(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
+fn point(editor: &StructureEditor, atom: AtomIndex) -> Point3 {
     editor
         .position(atom)
         .unwrap()
@@ -279,7 +279,7 @@ fn butene(cis: bool) -> StructureEditor {
 }
 
 /// The draft's double bond.
-fn double_bond(editor: &StructureEditor) -> EditBondId {
+fn double_bond(editor: &StructureEditor) -> BondIndex {
     editor
         .topology()
         .bonds()
@@ -289,9 +289,9 @@ fn double_bond(editor: &StructureEditor) -> EditBondId {
 }
 
 /// The bond between the atoms named `first` and `second`.
-fn named_bond(editor: &StructureEditor, first: &str, second: &str) -> EditBondId {
+fn named_bond(editor: &StructureEditor, first: &str, second: &str) -> BondIndex {
     let topology = editor.topology();
-    let name = |atom: EditAtomId| {
+    let name = |atom: AtomIndex| {
         let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
         topology
             .atom_site(site)
@@ -411,7 +411,7 @@ fn cyclohexane_fused_on_cyclohexane_gives_trans_decalin() {
     // Both rings take equatorial bonds of each other, so the bridgehead
     // hydrogens are anti.
     let [first, second] = fused.fused_atoms().map(|(_, atom)| atom);
-    let hydrogen_on = |atom: EditAtomId| {
+    let hydrogen_on = |atom: AtomIndex| {
         editor
             .topology()
             .neighbors(atom)
@@ -583,7 +583,7 @@ fn fused_atoms_join_the_target_residue_under_free_names() {
         .fuse_fragment(bond, fragment("pyridine").unwrap())
         .unwrap();
     let topology = editor.topology();
-    let residue_of = |atom: EditAtomId| {
+    let residue_of = |atom: AtomIndex| {
         let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
         topology.atom_site(site).unwrap().residue()
     };
@@ -607,7 +607,7 @@ fn fused_atoms_join_the_target_residue_under_free_names() {
 
 #[test]
 fn fusion_refusals_change_nothing() {
-    let refused = |editor: &StructureEditor, bond: EditBondId, name: &str| {
+    let refused = |editor: &StructureEditor, bond: BondIndex, name: &str| {
         let mut trial = editor.clone();
         let error = trial
             .fuse_fragment(bond, fragment(name).unwrap())

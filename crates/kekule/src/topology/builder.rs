@@ -12,9 +12,9 @@ use crate::topology::TopologyProperties;
 use super::dense_order::{DenseOrder, OrderError};
 use super::hierarchy_index::HierarchyIndex;
 use super::{
-    AtomSiteId, ChainId, Hierarchy, HierarchyBuilder, InstanceAtomId, InstanceBondId, LayoutId,
+    AtomSiteId, ChainIndex, Hierarchy, HierarchyBuilder, AtomIndex, BondIndex, LayoutId,
     MoleculeClass, MoleculeDefinition, MoleculeDefinitionId, MoleculeInstance, MoleculeInstanceId,
-    ResidueClass, ResidueId, Topology,
+    ResidueClass, ResidueIndex, Topology,
 };
 
 /// Linear, validate-then-commit builder for coordinate-free topology.
@@ -36,14 +36,14 @@ use super::{
 pub(crate) struct TopologyBuilder {
     definitions: Vec<MoleculeDefinition>,
     pub(super) instances: Vec<MoleculeInstance>,
-    atoms: DenseOrder<InstanceAtomId>,
-    bonds: DenseOrder<InstanceBondId>,
+    atoms: DenseOrder<AtomIndex>,
+    bonds: DenseOrder<BondIndex>,
     hierarchy: HierarchyBuilder,
     properties: TopologyProperties,
     molecule_class_overrides: BTreeMap<MoleculeDefinitionId, MoleculeClass>,
     // The class each definition keeps unless new evidence arrives, by ID.
     preserved_molecule_classes: Vec<Option<MoleculeClass>>,
-    preserved_residue_classes: BTreeMap<ResidueId, ResidueClass>,
+    preserved_residue_classes: BTreeMap<ResidueIndex, ResidueClass>,
     source_hierarchy: Option<HierarchyBuilder>,
     source_instance_count: usize,
     extending_topology: bool,
@@ -78,7 +78,7 @@ impl TopologyBuilder {
     /// unchanged.
     pub(crate) fn set_atom_order(
         &mut self,
-        order: impl IntoIterator<Item = InstanceAtomId>,
+        order: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<(), TopologyBuildError> {
         self.reorder_atoms(order).map(|_| ())
     }
@@ -120,8 +120,8 @@ impl TopologyBuilder {
     pub(super) fn install_instances(
         &mut self,
         instances: Vec<MoleculeInstance>,
-        atoms: DenseOrder<InstanceAtomId>,
-        bonds: DenseOrder<InstanceBondId>,
+        atoms: DenseOrder<AtomIndex>,
+        bonds: DenseOrder<BondIndex>,
     ) {
         debug_assert!(self.instances.is_empty());
         self.instances = instances;
@@ -133,7 +133,7 @@ impl TopologyBuilder {
     /// former dense index, for callers that permute coupled dense arrays.
     pub(crate) fn reorder_atoms(
         &mut self,
-        order: impl IntoIterator<Item = InstanceAtomId>,
+        order: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<Vec<usize>, TopologyBuildError> {
         let mut atoms = self.atoms.clone();
         let previous = atoms.reorder(order).map_err(|error| match error {
@@ -231,7 +231,7 @@ impl TopologyBuilder {
 
     /// Staged qualified atom IDs in current dense order.
     #[cfg(test)]
-    pub(crate) fn atom_ids(&self) -> &[InstanceAtomId] {
+    pub(crate) fn atom_ids(&self) -> &[AtomIndex] {
         self.atoms.order()
     }
 
@@ -330,7 +330,7 @@ impl TopologyBuilder {
 
     pub(super) fn preserve_residue_class(
         &mut self,
-        residue: ResidueId,
+        residue: ResidueIndex,
         class: ResidueClass,
         explicit: bool,
     ) -> Result<(), TopologyBuildError> {
@@ -514,7 +514,7 @@ impl TopologyBuilder {
         mut self,
         mut hierarchy: Hierarchy,
         hierarchy_index: HierarchyIndex,
-        infer_residues: &[ResidueId],
+        infer_residues: &[ResidueIndex],
     ) -> Result<Topology, TopologyBuildError> {
         if self.instances.is_empty() {
             return Err(TopologyBuildError::NoMoleculeInstances);
@@ -534,7 +534,7 @@ impl TopologyBuilder {
                 instances: &self.instances,
                 site_of: &|atom| {
                     let dense = atoms.index(atom)?;
-                    index.atom_site(super::TopologyAtomIndex::from_index(dense))
+                    index.atom_site(super::AtomIndex::from_index(dense))
                 },
                 molecule_overrides: &self.molecule_class_overrides,
                 preserved_molecule_classes: &self.preserved_molecule_classes,
@@ -602,13 +602,13 @@ impl TopologyBuilder {
             atom_slots,
             molecule
                 .atom_ids()
-                .map(|atom| InstanceAtomId::new(instance, atom)),
+                .map(|atom| AtomIndex::new(instance, atom)),
         );
         self.bonds.push_instance(
             bond_slots,
             molecule
                 .bond_ids()
-                .map(|bond| InstanceBondId::new(instance, bond)),
+                .map(|bond| BondIndex::new(instance, bond)),
         );
         Ok(())
     }
@@ -747,36 +747,36 @@ impl TopologyBuilder {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TopologyHierarchyError {
     InvalidChainResidue {
-        chain: ChainId,
-        residue: ResidueId,
+        chain: ChainIndex,
+        residue: ResidueIndex,
     },
     InvalidResidueChain {
-        residue: ResidueId,
-        chain: ChainId,
+        residue: ResidueIndex,
+        chain: ChainIndex,
     },
     InconsistentChainResidue {
-        chain: ChainId,
-        residue: ResidueId,
+        chain: ChainIndex,
+        residue: ResidueIndex,
     },
     InvalidResidueAtomSite {
-        residue: ResidueId,
+        residue: ResidueIndex,
         site: AtomSiteId,
     },
     InvalidAtomSiteResidue {
         site: AtomSiteId,
-        residue: ResidueId,
+        residue: ResidueIndex,
     },
     InconsistentResidueAtomSite {
-        residue: ResidueId,
+        residue: ResidueIndex,
         site: AtomSiteId,
     },
     InvalidAtomSiteAtom {
         site: AtomSiteId,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     InconsistentAtomLookup {
         site: AtomSiteId,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
 }
 
@@ -827,7 +827,7 @@ fn tally(counts: &mut [isize], ids: impl IntoIterator<Item = usize>, delta: isiz
 
 pub(crate) fn validate_hierarchy(
     hierarchy: &Hierarchy,
-    atoms: &DenseOrder<InstanceAtomId>,
+    atoms: &DenseOrder<AtomIndex>,
 ) -> Result<(), TopologyHierarchyError> {
     // Each child list is counted once into scratch space and reset afterwards,
     // so validation stays linear even for chains with very many residues.
@@ -939,7 +939,7 @@ pub enum TopologyBuildError {
     /// A molecule definition reference is not staged.
     InvalidMoleculeDefinitionId(MoleculeDefinitionId),
     /// A residue reference is not in the staged hierarchy.
-    InvalidResidueId(ResidueId),
+    InvalidResidueId(ResidueIndex),
     /// A staged definition was not instantiated and cannot be published.
     UnusedMoleculeDefinition(MoleculeDefinitionId),
     /// A hierarchy atom site places an atom the topology does not contain.
@@ -947,16 +947,16 @@ pub enum TopologyBuildError {
         /// The atom site.
         site: AtomSiteId,
         /// The missing atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// A topology collection exceeded its fixed-width identifier space.
     CapacityExceeded(CapacityExceeded),
     /// A replacement dense atom order does not list every staged atom once.
     AtomOrderLengthMismatch(LengthMismatch),
     /// A replacement dense atom order names an atom that is not staged.
-    InvalidAtomOrderEntry(InstanceAtomId),
+    InvalidAtomOrderEntry(AtomIndex),
     /// A replacement dense atom order lists one atom more than once.
-    DuplicateAtomOrderEntry(InstanceAtomId),
+    DuplicateAtomOrderEntry(AtomIndex),
 }
 
 impl fmt::Display for TopologyBuildError {

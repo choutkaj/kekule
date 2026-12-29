@@ -1,15 +1,15 @@
 use super::*;
-use crate::topology::edit::EditAtomId;
+use crate::topology::edit::AtomIndex;
 
-fn handle(position: u64) -> EditAtomId {
-    EditAtomId::from_position(position)
+fn handle(position: u64) -> AtomIndex {
+    AtomIndex::from_position(position)
 }
 
 #[test]
 fn overlays_derive_source_entries_until_changed() {
     let block = HandleBlock { base: 10, len: 4 };
     let derive = |index: usize| index * 100;
-    let mut overlay = Overlay::<EditAtomId, usize>::new(block);
+    let mut overlay = Overlay::<AtomIndex, usize>::new(block);
     assert_eq!(overlay.len(), 4);
     assert_eq!(overlay.get(&handle(11), derive), Some(100));
     *overlay.get_mut(&handle(12), derive).unwrap() += 1;

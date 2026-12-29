@@ -7,7 +7,7 @@ use super::{
 };
 use crate::structure::StructureAppend;
 use crate::topology::edit::EditCorrespondence;
-use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, Topology};
+use crate::topology::{ChainIndex, AtomIndex, MoleculeInstanceId, Topology};
 
 impl StructureProvenance {
     /// This provenance re-keyed to `edited`, which an editor published from
@@ -94,8 +94,8 @@ impl StructureProvenance {
         &self,
         source: &Topology,
         edited: &Topology,
-        published: impl Fn(InstanceAtomId) -> Option<InstanceAtomId>,
-        published_chain: impl Fn(ChainId) -> Option<ChainId>,
+        published: impl Fn(AtomIndex) -> Option<AtomIndex>,
+        published_chain: impl Fn(ChainIndex) -> Option<ChainIndex>,
     ) -> Self {
         let mut instances = BTreeMap::<MoleculeInstanceId, InstanceProvenance>::new();
         for instance in &self.instances {
@@ -186,7 +186,7 @@ impl StructureProvenance {
 
 /// `atom`'s provenance for published atom `id`, with the identifiers of its
 /// edited atom site.
-fn followed_atom(atom: &AtomProvenance, id: InstanceAtomId, edited: &Topology) -> AtomProvenance {
+fn followed_atom(atom: &AtomProvenance, id: AtomIndex, edited: &Topology) -> AtomProvenance {
     let mut followed = atom.clone();
     followed.atom = id;
     let Some(site) = edited.atom(id).and_then(|atom| atom.atom_site()) else {

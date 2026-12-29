@@ -18,7 +18,7 @@
 //!
 //! Every other center follows RDKit; [`geometry`] returns `None` for it.
 
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+use kekule::molecule::{AtomIndex, BondOrder, Molecule};
 use kekule::perception::hybridization::Hybridization;
 
 use crate::uff::atom_types::{lookup, AtomicParameters};
@@ -46,7 +46,7 @@ const OCTAHEDRON: Geometry = Geometry::Opposite(3);
 /// The geometry of `center`, or `None` where RDKit's rules apply.
 pub(crate) fn geometry(
     molecule: &Molecule,
-    center: AtomId,
+    center: AtomIndex,
     hybridization: Hybridization,
     row: &AtomicParameters,
 ) -> Option<Geometry> {
@@ -88,7 +88,7 @@ pub(crate) fn geometry(
     }
 }
 
-fn atomic_number(molecule: &Molecule, atom: AtomId) -> u8 {
+fn atomic_number(molecule: &Molecule, atom: AtomIndex) -> u8 {
     molecule
         .atom(atom)
         .expect("atom IDs come from this molecule")
@@ -129,7 +129,7 @@ fn halonium_angle(number: u8) -> f64 {
 /// Whether four neighbors of a metal are donors of one macrocycle around it,
 /// as in a porphyrin: small chelate rings join each to two others. The
 /// macrocycle, not the metal, then keeps them in a plane with it.
-fn is_in_macrocycle(molecule: &Molecule, center: AtomId) -> bool {
+fn is_in_macrocycle(molecule: &Molecule, center: AtomIndex) -> bool {
     let Some(rings) = molecule
         .perception()
         .rings()
@@ -137,11 +137,11 @@ fn is_in_macrocycle(molecule: &Molecule, center: AtomId) -> bool {
     else {
         return false;
     };
-    let neighbors: Vec<AtomId> = molecule
+    let neighbors: Vec<AtomIndex> = molecule
         .neighbors(center)
         .expect("atom IDs come from this molecule")
         .collect();
-    let joined = |donor: AtomId| {
+    let joined = |donor: AtomIndex| {
         rings
             .rings()
             .iter()
@@ -161,7 +161,7 @@ fn is_in_macrocycle(molecule: &Molecule, center: AtomId) -> bool {
 /// Whether a four-coordinate metal is square planar rather than tetrahedral:
 /// if it has eight d electrons, or if UFF's only type of the element is square
 /// planar (nickel, palladium, platinum, gold), unless the d shell is full.
-fn is_square_planar(molecule: &Molecule, center: AtomId, row: &AtomicParameters) -> bool {
+fn is_square_planar(molecule: &Molecule, center: AtomIndex, row: &AtomicParameters) -> bool {
     match d_electrons(molecule, center) {
         Some(8) => true,
         Some(10..) => false,
@@ -172,7 +172,7 @@ fn is_square_planar(molecule: &Molecule, center: AtomId, row: &AtomicParameters)
 /// The d electrons left by the formal oxidation state: the group number less
 /// the charge and one per covalent bond to a nonmetal. A dative bond's
 /// electrons are the donor's. `None` for lanthanides and actinides.
-fn d_electrons(molecule: &Molecule, center: AtomId) -> Option<i32> {
+fn d_electrons(molecule: &Molecule, center: AtomIndex) -> Option<i32> {
     let atom = molecule
         .atom(center)
         .expect("atom IDs come from this molecule");

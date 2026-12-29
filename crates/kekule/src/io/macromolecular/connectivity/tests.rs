@@ -381,7 +381,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     let mut dangling = zinc.provenance().clone();
     let ion = dangling.coordination[0].atoms[1];
     dangling.coordination[0].atoms[1] =
-        crate::topology::InstanceAtomId::new(ion.instance(), crate::molecule::AtomId::new(99));
+        crate::topology::AtomIndex::new(ion.instance(), crate::molecule::AtomIndex::new(99));
     let (text, write_report) = written(&dangling);
     assert!(!text.contains("metalc"));
     assert_eq!(

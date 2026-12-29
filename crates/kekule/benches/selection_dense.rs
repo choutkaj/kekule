@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::smiles;
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 
 const ATOMS: usize = 1_000_000;
 const PASSES: usize = 21;
@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         let indices = (0..ATOMS as u32)
             .filter(|index| keep(*index))
-            .map(TopologyAtomIndex::new)
+            .map(AtomIndex::new)
             .collect::<Vec<_>>();
         let expected = AtomSelection::from_sorted_indices(Arc::clone(&topology), indices.clone())?;
         let mask = expected.to_mask();
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let started = Instant::now();
             black_box(
                 (0..indices.len() as u32)
-                    .map(TopologyAtomIndex::new)
+                    .map(AtomIndex::new)
                     .collect::<Vec<_>>(),
             );
             started.elapsed()

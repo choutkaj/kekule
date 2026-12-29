@@ -5,7 +5,7 @@ use crate::diagnostics::{LimitExceeded, Resource};
 use std::collections::VecDeque;
 
 use crate::molecule::Element;
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, Topology, AtomIndex};
 
 use super::AlignmentError;
 
@@ -124,7 +124,7 @@ impl SymmetricSelection {
 
     /// Moving/reference index pairs for every permutation, in permutation
     /// order and reference selection order.
-    pub(crate) fn pair_sets(&self) -> Vec<Vec<(TopologyAtomIndex, TopologyAtomIndex)>> {
+    pub(crate) fn pair_sets(&self) -> Vec<Vec<(AtomIndex, AtomIndex)>> {
         let indices = self.selection.indices();
         self.permutations
             .iter()
@@ -219,8 +219,8 @@ impl Search {
     /// Fails with the first relevant atom whose hydrogen count is unknown.
     fn new(
         topology: &Topology,
-        selection: &[TopologyAtomIndex],
-    ) -> Result<Self, TopologyAtomIndex> {
+        selection: &[AtomIndex],
+    ) -> Result<Self, AtomIndex> {
         let mut instances = selection
             .iter()
             .map(|index| {
@@ -438,7 +438,7 @@ fn refined(colors: Vec<usize>, adjacency: &[Vec<usize>]) -> Vec<usize> {
 /// seeded in selection order, then the remaining atoms breadth-first from
 /// them, so each atom is adjacent to an earlier one where possible.
 fn search_order(
-    selection: &[TopologyAtomIndex],
+    selection: &[AtomIndex],
     local: &[usize],
     adjacency: &[Vec<usize>],
 ) -> Vec<usize> {

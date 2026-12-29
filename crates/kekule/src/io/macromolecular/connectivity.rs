@@ -22,7 +22,7 @@ use crate::ccd::{
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
-use crate::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use crate::molecule::{AtomIndex, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 
 use crate::io::macromolecular as raw;
 
@@ -44,7 +44,7 @@ const FIVE_PRIME_PHOSPHATE: [&str; 6] = ["P", "OP1", "OP2", "OP3", "O1P", "O2P"]
 
 /// One staged atom with the source fields connectivity resolution reads.
 pub(super) struct StagedAtomProvenance<'a> {
-    pub(super) atom: AtomId,
+    pub(super) atom: AtomIndex,
     pub(super) atom_name: &'a str,
     pub(super) component_id: &'a str,
     pub(super) asym_id: &'a str,
@@ -68,14 +68,14 @@ pub(super) struct StagedAtomProvenance<'a> {
 
 /// The evidence of each staged bond, keyed by its ordered atom pair. The first
 /// evidence recorded for a pair is kept.
-pub(super) type BondEvidenceMap = BTreeMap<(AtomId, AtomId), raw::BondEvidence>;
+pub(super) type BondEvidenceMap = BTreeMap<(AtomIndex, AtomIndex), raw::BondEvidence>;
 
 /// A bond a connection record states between two atoms of one residue. It
 /// is checked against the residue's template, and replaces distance
 /// inference for residues without one.
 #[derive(Debug, Clone)]
 pub(super) struct ListedBond {
-    pub(super) atoms: [AtomId; 2],
+    pub(super) atoms: [AtomIndex; 2],
     pub(super) order: BondOrder,
     pub(super) order_source: OrderSource,
     pub(super) evidence: raw::BondEvidence,
@@ -101,8 +101,8 @@ pub(super) enum OrderSource {
 
 pub(super) fn record_evidence(
     evidence: &mut BondEvidenceMap,
-    a: AtomId,
-    b: AtomId,
+    a: AtomIndex,
+    b: AtomIndex,
     source: raw::BondEvidence,
 ) {
     evidence.entry((a.min(b), a.max(b))).or_insert(source);
@@ -116,7 +116,7 @@ pub(super) fn complete_editor_connectivity<'a>(
     editor: &mut MoleculeEditor,
     atoms: impl IntoIterator<Item = StagedAtomProvenance<'a>>,
     listed: &[ListedBond],
-    coordination: &BTreeMap<AtomId, usize>,
+    coordination: &BTreeMap<AtomIndex, usize>,
     model_id: &str,
     evidence: &mut BondEvidenceMap,
     issues: &mut Vec<raw::Finding>,
@@ -433,7 +433,7 @@ impl ResidueKey {
 #[derive(Debug, Clone)]
 struct ResidueSite {
     name: String,
-    atom: AtomId,
+    atom: AtomIndex,
     element: Element,
     point: Point3,
     line: usize,
@@ -446,12 +446,12 @@ struct ResidueSite {
 struct ResidueAtoms {
     key: ResidueKey,
     /// The atoms by name, except names several atoms share.
-    atoms: BTreeMap<String, AtomId>,
+    atoms: BTreeMap<String, AtomIndex>,
     sites: Vec<ResidueSite>,
 }
 
 impl ResidueAtoms {
-    fn site(&self, atom: AtomId) -> Option<&ResidueSite> {
+    fn site(&self, atom: AtomIndex) -> Option<&ResidueSite> {
         self.sites.iter().find(|site| site.atom == atom)
     }
 
@@ -488,7 +488,7 @@ struct TemplatedResidue<'c> {
     key: ResidueKey,
     component: &'c Component,
     variants: Vec<&'c Component>,
-    matched: BTreeMap<usize, AtomId>,
+    matched: BTreeMap<usize, AtomIndex>,
     /// Template bonds whose order a record states, checked against the
     /// template or variant the residue takes.
     stated: Vec<StatedBond>,
@@ -496,7 +496,7 @@ struct TemplatedResidue<'c> {
 
 /// A template bond whose order a connection record states.
 struct StatedBond {
-    atoms: [AtomId; 2],
+    atoms: [AtomIndex; 2],
     /// The template atom indices.
     template_atoms: [usize; 2],
     names: [String; 2],
@@ -572,7 +572,7 @@ fn residue_atoms<'a>(
 }
 
 /// Whether the two residue sites are a metal and a non-metal.
-fn metal_bond(residue: &ResidueAtoms, atoms: [AtomId; 2]) -> bool {
+fn metal_bond(residue: &ResidueAtoms, atoms: [AtomIndex; 2]) -> bool {
     let [left, right] = atoms.map(|atom| {
         residue
             .site(atom)
@@ -622,11 +622,11 @@ pub(super) fn load_templates<'n>(
 /// The dictionary charges of one residue, by atom, and the charges its
 /// atoms' bonds cannot hold, by atom name (see
 /// [`Resolver::dictionary_charges`]).
-type DictionaryResidueCharges = (Option<BTreeMap<AtomId, Option<i8>>>, Vec<(String, i8)>);
+type DictionaryResidueCharges = (Option<BTreeMap<AtomIndex, Option<i8>>>, Vec<(String, i8)>);
 
 /// Whether an atom with inferred hydrogens has an allowed valence with
 /// `charge` at its bonds.
-fn holds_charge(graph: &MoleculeEditor, atom_id: AtomId, charge: i8) -> bool {
+fn holds_charge(graph: &MoleculeEditor, atom_id: AtomIndex, charge: i8) -> bool {
     graph.atom(atom_id).is_some_and(|atom| {
         let mut charged = atom.clone();
         charged.formal_charge = charge;
@@ -637,20 +637,20 @@ fn holds_charge(graph: &MoleculeEditor, atom_id: AtomId, charge: i8) -> bool {
 struct Resolver<'r, 'g> {
     catalog: &'r ConnectivityCatalog,
     graph: &'g mut MoleculeEditor,
-    source_aromatic_bonds: &'g mut BTreeSet<crate::molecule::BondId>,
+    source_aromatic_bonds: &'g mut BTreeSet<crate::molecule::BondIndex>,
     evidence: &'g mut BondEvidenceMap,
     issues: &'g mut Vec<raw::Finding>,
     /// Metal coordination records between residues, counted per atom.
-    coordination: &'r BTreeMap<AtomId, usize>,
+    coordination: &'r BTreeMap<AtomIndex, usize>,
     model_id: &'r str,
     cancellation: Option<&'r Cancellation>,
     /// Single bonds between a metal and a non-metal of one residue whose
     /// source states no type; see [`Self::decide_metal_bonds`].
-    unstated_metal_bonds: Vec<[AtomId; 2]>,
+    unstated_metal_bonds: Vec<[AtomIndex; 2]>,
     /// The bonds of residues without a template whose order a record gives,
     /// by statement or by a listing convention, each as its atoms in order.
     /// Perception from coordinates keeps them.
-    stated_orders: BTreeSet<[AtomId; 2]>,
+    stated_orders: BTreeSet<[AtomIndex; 2]>,
 }
 
 impl<'r> Resolver<'r, '_> {
@@ -872,7 +872,7 @@ impl<'r> Resolver<'r, '_> {
     fn perceive_residue_bond_orders(
         &mut self,
         residue: &ResidueAtoms,
-        sites: &BTreeMap<AtomId, (Element, Point3)>,
+        sites: &BTreeMap<AtomIndex, (Element, Point3)>,
     ) -> Result<(), FormatError> {
         let id = residue.key.id(self.model_id);
         let unstated = self.issues.iter().rposition(|issue| {
@@ -1123,7 +1123,7 @@ impl<'r> Resolver<'r, '_> {
         let from_dictionary = |atom| {
             dictionary
                 .as_ref()
-                .and_then(|charges: &BTreeMap<AtomId, Option<i8>>| charges.get(&atom))
+                .and_then(|charges: &BTreeMap<AtomIndex, Option<i8>>| charges.get(&atom))
                 .copied()
         };
         let may_charge = |atom| {
@@ -1432,8 +1432,8 @@ impl<'r> Resolver<'r, '_> {
 
     fn add_bond(
         &mut self,
-        left: AtomId,
-        right: AtomId,
+        left: AtomIndex,
+        right: AtomIndex,
         order: SourceBondOrder,
         source: raw::BondEvidence,
     ) -> Result<(), FormatError> {
@@ -1452,7 +1452,7 @@ impl<'r> Resolver<'r, '_> {
         &mut self,
         residue: &ResidueAtoms,
         component: &Component,
-        matched: &BTreeMap<usize, AtomId>,
+        matched: &BTreeMap<usize, AtomIndex>,
         listed: &[&ListedBond],
     ) -> Result<Vec<StatedBond>, FormatError> {
         let index_of = matched
@@ -1624,13 +1624,13 @@ impl<'r> Resolver<'r, '_> {
     fn decide_metal_bonds(
         &mut self,
         residues: &BTreeMap<ResidueKey, ResidueAtoms>,
-        residue_of: &BTreeMap<AtomId, &ResidueKey>,
+        residue_of: &BTreeMap<AtomIndex, &ResidueKey>,
     ) -> Result<(), FormatError> {
         let bonds = std::mem::take(&mut self.unstated_metal_bonds)
             .into_iter()
             .map(|[left, right]| [left.min(right), left.max(right)])
             .collect::<BTreeSet<_>>();
-        let mut by_residue = BTreeMap::<&ResidueKey, Vec<[AtomId; 2]>>::new();
+        let mut by_residue = BTreeMap::<&ResidueKey, Vec<[AtomIndex; 2]>>::new();
         for pair in bonds {
             if let Some(&key) = residue_of.get(&pair[0]) {
                 by_residue.entry(key).or_default().push(pair);
@@ -1710,7 +1710,7 @@ impl<'r> Resolver<'r, '_> {
     fn aromatic_metal_bonds_dative(
         &self,
         residue: &ResidueAtoms,
-        pairs: &[[AtomId; 2]],
+        pairs: &[[AtomIndex; 2]],
     ) -> Result<Option<bool>, FormatError> {
         let mut aromatic = BTreeSet::new();
         for &id in self.source_aromatic_bonds.iter() {
@@ -1749,8 +1749,8 @@ impl<'r> Resolver<'r, '_> {
         &mut self,
         residue: &ResidueAtoms,
         component: &Component,
-        matched: &BTreeMap<usize, AtomId>,
-    ) -> Result<Vec<AtomId>, FormatError> {
+        matched: &BTreeMap<usize, AtomIndex>,
+    ) -> Result<Vec<AtomIndex>, FormatError> {
         let mut far = Vec::new();
         for bond in component.bonds() {
             let [a, b] = bond.atoms();
@@ -1814,7 +1814,7 @@ impl<'r> Resolver<'r, '_> {
         bond: &ComponentBond,
         residue: &ResidueAtoms,
         template: Option<&ResidueTemplate<'_>>,
-        atoms: [AtomId; 2],
+        atoms: [AtomIndex; 2],
     ) -> Option<bool> {
         if bond.coordination.is_some() {
             return bond.coordination;
@@ -2058,9 +2058,9 @@ impl<'r> Resolver<'r, '_> {
     /// than `partner`.
     fn bonded_elsewhere(
         &self,
-        atom: AtomId,
+        atom: AtomIndex,
         residue: &ResidueAtoms,
-        partner: AtomId,
+        partner: AtomIndex,
     ) -> Result<bool, FormatError> {
         Ok(self
             .graph
@@ -2078,7 +2078,7 @@ impl<'r> Resolver<'r, '_> {
     fn attach_stray_hydrogens(
         &mut self,
         residues: &BTreeMap<ResidueKey, ResidueAtoms>,
-        stray_hydrogens: Vec<(ResidueKey, AtomId)>,
+        stray_hydrogens: Vec<(ResidueKey, AtomIndex)>,
     ) -> Result<(), FormatError> {
         for (key, hydrogen) in stray_hydrogens {
             // Each hydrogen scans its residue's sites.
@@ -2131,7 +2131,7 @@ impl<'r> Resolver<'r, '_> {
         &self,
         residue: &ResidueAtoms,
         hydrogen: &ResidueSite,
-    ) -> Option<(AtomId, raw::BondEvidence)> {
+    ) -> Option<(AtomIndex, raw::BondEvidence)> {
         let (component, variants) = self
             .catalog
             .template(&normalized(&residue.key.component_id))?;
@@ -2565,7 +2565,7 @@ impl<'r> Resolver<'r, '_> {
     }
 
     /// The hydrogens bonded to an atom.
-    fn hydrogen_neighbours(&self, atom: AtomId) -> Result<usize, FormatError> {
+    fn hydrogen_neighbours(&self, atom: AtomIndex) -> Result<usize, FormatError> {
         Ok(self
             .graph
             .require_neighbors(atom)
@@ -2586,8 +2586,8 @@ impl<'r> Resolver<'r, '_> {
     fn apply_state_bonds(
         &mut self,
         chosen: &Protonation<'_>,
-        named: &[(&str, AtomId)],
-        stated: &[[AtomId; 2]],
+        named: &[(&str, AtomIndex)],
+        stated: &[[AtomIndex; 2]],
     ) -> Result<(), FormatError> {
         let variant = chosen.candidate;
         let atom_of = |index: usize| {
@@ -2710,7 +2710,7 @@ fn match_residue(
     residue: &ResidueAtoms,
     component: &Component,
     strict: bool,
-) -> Result<Option<TemplateMatch<AtomId>>, FormatError> {
+) -> Result<Option<TemplateMatch<AtomIndex>>, FormatError> {
     let atoms = residue
         .sites
         .iter()
@@ -2782,10 +2782,10 @@ fn resolve_branch_residue<'a>(
 
 fn add_bond_if_missing(
     graph: &mut MoleculeEditor,
-    left: AtomId,
-    right: AtomId,
+    left: AtomIndex,
+    right: AtomIndex,
     source_order: SourceBondOrder,
-    source_aromatic_bonds: &mut BTreeSet<crate::molecule::BondId>,
+    source_aromatic_bonds: &mut BTreeSet<crate::molecule::BondIndex>,
 ) -> Result<(), FormatError> {
     let existing = graph
         .require_bond_between(left, right)

@@ -2,7 +2,7 @@
 
 #[cfg(doc)]
 use crate::molecule::Molecule;
-use crate::molecule::{AtomId, Element, UnknownHydrogenCount};
+use crate::molecule::{AtomIndex, Element, UnknownHydrogenCount};
 use std::error::Error;
 use std::fmt;
 
@@ -16,7 +16,7 @@ pub enum MolecularDescriptorError {
     /// No AME 2020 atomic mass is available for an asserted isotope label.
     UnknownIsotope {
         /// The labelled atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The atom's element.
         element: Element,
         /// The asserted mass number.
@@ -25,14 +25,14 @@ pub enum MolecularDescriptorError {
     /// CIAAW does not define an abridged standard atomic weight for an element.
     MissingStandardAtomicWeight {
         /// The atom of that element.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The element without a standard atomic weight.
         element: Element,
     },
     /// CIAAW does not define a naturally occurring isotope for an element.
     MissingNaturalIsotope {
         /// The atom of that element.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The element without a naturally occurring isotope.
         element: Element,
     },

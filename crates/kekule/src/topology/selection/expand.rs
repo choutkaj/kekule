@@ -3,7 +3,7 @@
 //! selection language's `by` terms.
 
 use crate::fixed_u32_id::FixedId;
-use crate::topology::{Topology, TopologyAtomIndex};
+use crate::topology::{Topology, AtomIndex};
 
 /// The entity an expansion completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub(crate) fn expand_mask(topology: &Topology, mask: &mut [u64], level: Expansio
             let mut residues = vec![false; topology.residues().len()];
             let mut chains = vec![false; topology.chains().len()];
             for index in ones(mask) {
-                if let Some(site) = topology.atom_site_at(TopologyAtomIndex::from_index(index)) {
+                if let Some(site) = topology.atom_site_at(AtomIndex::from_index(index)) {
                     let residue = site.residue();
                     residues[residue.id().index()] = true;
                     chains[residue.chain().id().index()] = true;

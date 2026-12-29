@@ -6,15 +6,15 @@ use crate::properties::{
 };
 
 use super::{
-    AtomSiteId, ChainId, MoleculeInstanceId, ResidueId, TopologyAtomIndex, TopologyBondIndex,
+    AtomSiteId, ChainIndex, MoleculeInstanceId, ResidueIndex, AtomIndex, BondIndex,
 };
 
 property_rows!(
     MoleculeInstanceId,
-    TopologyAtomIndex,
-    TopologyBondIndex,
-    ChainId,
-    ResidueId,
+    AtomIndex,
+    BondIndex,
+    ChainIndex,
+    ResidueIndex,
     AtomSiteId,
 );
 
@@ -24,10 +24,10 @@ property_rows!(
 pub struct TopologyProperties {
     owner: OwnerProperties,
     molecule_instances: PropertyTable<MoleculeInstanceId>,
-    atoms: PropertyTable<TopologyAtomIndex>,
-    bonds: PropertyTable<TopologyBondIndex>,
-    chains: PropertyTable<ChainId>,
-    residues: PropertyTable<ResidueId>,
+    atoms: PropertyTable<AtomIndex>,
+    bonds: PropertyTable<BondIndex>,
+    chains: PropertyTable<ChainIndex>,
+    residues: PropertyTable<ResidueIndex>,
     atom_sites: PropertyTable<AtomSiteId>,
 }
 
@@ -40,20 +40,20 @@ impl TopologyProperties {
     pub fn molecule_instances(&self) -> &PropertyTable<MoleculeInstanceId> {
         &self.molecule_instances
     }
-    /// One row per topology atom, addressed by its dense [`TopologyAtomIndex`].
-    pub fn atoms(&self) -> &PropertyTable<TopologyAtomIndex> {
+    /// One row per topology atom, addressed by its dense [`AtomIndex`].
+    pub fn atoms(&self) -> &PropertyTable<AtomIndex> {
         &self.atoms
     }
-    /// One row per topology bond, addressed by its dense [`TopologyBondIndex`].
-    pub fn bonds(&self) -> &PropertyTable<TopologyBondIndex> {
+    /// One row per topology bond, addressed by its dense [`BondIndex`].
+    pub fn bonds(&self) -> &PropertyTable<BondIndex> {
         &self.bonds
     }
-    /// One row per hierarchy chain, addressed by [`ChainId`].
-    pub fn chains(&self) -> &PropertyTable<ChainId> {
+    /// One row per hierarchy chain, addressed by [`ChainIndex`].
+    pub fn chains(&self) -> &PropertyTable<ChainIndex> {
         &self.chains
     }
-    /// One row per hierarchy residue, addressed by [`ResidueId`].
-    pub fn residues(&self) -> &PropertyTable<ResidueId> {
+    /// One row per hierarchy residue, addressed by [`ResidueIndex`].
+    pub fn residues(&self) -> &PropertyTable<ResidueIndex> {
         &self.residues
     }
     /// One row per hierarchy atom site, addressed by [`AtomSiteId`].
@@ -89,16 +89,16 @@ impl TopologyProperties {
     }
 
     // Typed tables, for the guards of an editing draft.
-    pub(crate) fn atom_table_mut(&mut self) -> &mut PropertyTable<TopologyAtomIndex> {
+    pub(crate) fn atom_table_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
         &mut self.atoms
     }
-    pub(crate) fn bond_table_mut(&mut self) -> &mut PropertyTable<TopologyBondIndex> {
+    pub(crate) fn bond_table_mut(&mut self) -> &mut PropertyTable<BondIndex> {
         &mut self.bonds
     }
-    pub(crate) fn chain_table_mut(&mut self) -> &mut PropertyTable<ChainId> {
+    pub(crate) fn chain_table_mut(&mut self) -> &mut PropertyTable<ChainIndex> {
         &mut self.chains
     }
-    pub(crate) fn residue_table_mut(&mut self) -> &mut PropertyTable<ResidueId> {
+    pub(crate) fn residue_table_mut(&mut self) -> &mut PropertyTable<ResidueIndex> {
         &mut self.residues
     }
     pub(crate) fn atom_site_table_mut(&mut self) -> &mut PropertyTable<AtomSiteId> {
@@ -221,19 +221,19 @@ impl<'a> TopologyPropertiesMut<'a> {
         PropertyTableMut::new(&mut self.properties.molecule_instances, LiveRows::All, None)
     }
     /// Mutable topology-atom columns.
-    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, TopologyAtomIndex> {
+    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         PropertyTableMut::new(&mut self.properties.atoms, LiveRows::All, None)
     }
     /// Mutable topology-bond columns.
-    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, TopologyBondIndex> {
+    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         PropertyTableMut::new(&mut self.properties.bonds, LiveRows::All, None)
     }
     /// Mutable chain columns.
-    pub fn chains_mut(&mut self) -> PropertyTableMut<'_, ChainId> {
+    pub fn chains_mut(&mut self) -> PropertyTableMut<'_, ChainIndex> {
         PropertyTableMut::new(&mut self.properties.chains, LiveRows::All, None)
     }
     /// Mutable residue columns.
-    pub fn residues_mut(&mut self) -> PropertyTableMut<'_, ResidueId> {
+    pub fn residues_mut(&mut self) -> PropertyTableMut<'_, ResidueIndex> {
         PropertyTableMut::new(&mut self.properties.residues, LiveRows::All, None)
     }
     /// Mutable atom-site columns.

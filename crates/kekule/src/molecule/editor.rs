@@ -130,7 +130,7 @@ impl Molecule {
 /// checked ([`MoleculeEditor::prune_ineligible_stereo`]).
 pub struct AtomMut<'a> {
     editor: &'a mut MoleculeEditor,
-    id: AtomId,
+    id: AtomIndex,
     /// The atom before the first mutable borrow.
     before: Option<Atom>,
     /// Whether the first mutable borrow took the stereo baseline.
@@ -221,7 +221,7 @@ impl AtomMut<'_> {
 /// through `Deref` and change its order with [`BondMut::set_order`].
 pub struct BondMut<'a> {
     editor: &'a mut MoleculeEditor,
-    id: BondId,
+    id: BondIndex,
 }
 
 impl fmt::Debug for BondMut<'_> {
@@ -310,17 +310,17 @@ impl MoleculeEditor {
     }
 
     /// See [`Molecule::explicit_hydrogens`].
-    pub fn explicit_hydrogens(&self, atom: AtomId) -> Option<usize> {
+    pub fn explicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         explicit_hydrogen_count(&self.graph, atom)
     }
 
     /// See [`Molecule::implicit_hydrogens`]. Chemical edits invalidate inference.
-    pub fn implicit_hydrogens(&self, atom: AtomId) -> Option<usize> {
+    pub fn implicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         implicit_hydrogen_count(&self.graph, &self.perception, atom)
     }
 
     /// See [`Molecule::total_hydrogens`].
-    pub fn total_hydrogens(&self, atom: AtomId) -> Option<usize> {
+    pub fn total_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         Some(self.explicit_hydrogens(atom)? + self.implicit_hydrogens(atom)?)
     }
 
@@ -354,7 +354,7 @@ impl MoleculeEditor {
     }
 
     /// Live connected components in stable atom order, including isolated atoms.
-    pub fn connected_components(&self) -> Vec<Vec<AtomId>> {
+    pub fn connected_components(&self) -> Vec<Vec<AtomIndex>> {
         self.graph.connected_components()
     }
 
@@ -369,7 +369,7 @@ impl MoleculeEditor {
     /// replacement should preserve cached state.
     ///
     /// Returns `None` when `atom` names no live atom of this draft.
-    pub fn atom_mut(&mut self, atom: AtomId) -> Option<AtomMut<'_>> {
+    pub fn atom_mut(&mut self, atom: AtomIndex) -> Option<AtomMut<'_>> {
         self.graph.atom(atom)?;
         Some(AtomMut {
             editor: self,
@@ -379,7 +379,7 @@ impl MoleculeEditor {
         })
     }
 
-    pub(crate) fn require_atom_mut(&mut self, atom: AtomId) -> Result<AtomMut<'_>, MoleculeError> {
+    pub(crate) fn require_atom_mut(&mut self, atom: AtomIndex) -> Result<AtomMut<'_>, MoleculeError> {
         self.atom_mut(atom)
             .ok_or(MoleculeError::InvalidAtomId(atom))
     }
@@ -388,14 +388,14 @@ impl MoleculeEditor {
     /// Change connectivity with [`Self::set_bond_endpoints`] or [`Self::replace_bond`].
     ///
     /// ```compile_fail
-    /// use kekule::molecule::{AtomId, Bond, BondId, BondOrder, MoleculeEditor};
-    /// fn bypass(editor: &mut MoleculeEditor, id: BondId) {
-    ///     *editor.bond_mut(id).unwrap() = Bond::new(AtomId::new(0), AtomId::new(99), BondOrder::Single);
+    /// use kekule::molecule::{AtomIndex, Bond, BondIndex, BondOrder, MoleculeEditor};
+    /// fn bypass(editor: &mut MoleculeEditor, id: BondIndex) {
+    ///     *editor.bond_mut(id).unwrap() = Bond::new(AtomIndex::new(0), AtomIndex::new(99), BondOrder::Single);
     /// }
     /// ```
     ///
     /// Returns `None` when `bond` names no live bond of this draft.
-    pub fn bond_mut(&mut self, bond: BondId) -> Option<BondMut<'_>> {
+    pub fn bond_mut(&mut self, bond: BondIndex) -> Option<BondMut<'_>> {
         self.graph.bond(bond)?;
         Some(BondMut {
             editor: self,
@@ -403,7 +403,7 @@ impl MoleculeEditor {
         })
     }
 
-    pub(crate) fn require_bond_mut(&mut self, bond: BondId) -> Result<BondMut<'_>, MoleculeError> {
+    pub(crate) fn require_bond_mut(&mut self, bond: BondIndex) -> Result<BondMut<'_>, MoleculeError> {
         self.bond_mut(bond)
             .ok_or(MoleculeError::InvalidBondId(bond))
     }
@@ -415,7 +415,7 @@ impl MoleculeEditor {
     ///
     /// [`MoleculeError::CapacityExceeded`] when the draft already
     /// holds the maximum number of atom slots.
-    pub fn add_atom(&mut self, atom: Atom) -> Result<AtomId, MoleculeError> {
+    pub fn add_atom(&mut self, atom: Atom) -> Result<AtomIndex, MoleculeError> {
         self.add_atom_at_slot(atom, self.graph.atom_slot_count())
     }
 
@@ -427,11 +427,11 @@ impl MoleculeEditor {
     /// [`MoleculeError::CapacityExceeded`] when they do not.
     pub(crate) fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), MoleculeError> {
         if let Some(last) = atoms.checked_sub(1) {
-            checked_id::<AtomId>(self.graph.atom_slot_count() + last, Countable::Atom)
+            checked_id::<AtomIndex>(self.graph.atom_slot_count() + last, Countable::Atom)
                 .map_err(MoleculeError::CapacityExceeded)?;
         }
         if let Some(last) = bonds.checked_sub(1) {
-            checked_id::<BondId>(self.graph.bond_slot_count() + last, Countable::Bond)
+            checked_id::<BondIndex>(self.graph.bond_slot_count() + last, Countable::Bond)
                 .map_err(MoleculeError::CapacityExceeded)?;
         }
         Ok(())
@@ -439,8 +439,8 @@ impl MoleculeEditor {
 
     /// [`Self::add_atom`] into slot `slot`, which must be the next one; tests
     /// pass a larger slot to reach the capacity bound without allocating it.
-    fn add_atom_at_slot(&mut self, atom: Atom, slot: usize) -> Result<AtomId, MoleculeError> {
-        checked_id::<AtomId>(slot, Countable::Atom).map_err(MoleculeError::CapacityExceeded)?;
+    fn add_atom_at_slot(&mut self, atom: Atom, slot: usize) -> Result<AtomIndex, MoleculeError> {
+        checked_id::<AtomIndex>(slot, Countable::Atom).map_err(MoleculeError::CapacityExceeded)?;
         debug_assert_eq!(slot, self.graph.atom_slot_count());
         let id = self.graph.push_atom(atom);
         self.properties
@@ -457,7 +457,7 @@ impl MoleculeEditor {
     /// the edits removes it when the neighbor holds no such hydrogen then.
     /// Every other element that references the atom, and those its deleted
     /// bonds invalidate, are removed. See [`Self::pruned_stereo_elements`].
-    pub fn delete_atom(&mut self, atom: AtomId) -> Result<Atom, MoleculeError> {
+    pub fn delete_atom(&mut self, atom: AtomIndex) -> Result<Atom, MoleculeError> {
         self.graph.require_atom(atom)?;
         self.take_stereo_baseline();
         self.hand_places_to_implicit_hydrogens(atom);
@@ -484,10 +484,10 @@ impl MoleculeEditor {
     /// are untouched. See [`Self::pruned_stereo_elements`].
     pub fn add_bond(
         &mut self,
-        a: AtomId,
-        b: AtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
-    ) -> Result<BondId, MoleculeError> {
+    ) -> Result<BondIndex, MoleculeError> {
         self.add_bond_replacing(a, b, order, false)
     }
 
@@ -497,10 +497,10 @@ impl MoleculeEditor {
     /// pruning it.
     pub(crate) fn add_bond_replacing_implicit_hydrogens(
         &mut self,
-        a: AtomId,
-        b: AtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
-    ) -> Result<BondId, MoleculeError> {
+    ) -> Result<BondIndex, MoleculeError> {
         self.add_bond_replacing(a, b, order, true)
     }
 
@@ -510,11 +510,11 @@ impl MoleculeEditor {
     /// the stereo it invalidates.
     fn add_bond_replacing(
         &mut self,
-        a: AtomId,
-        b: AtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
         hydrogens: bool,
-    ) -> Result<BondId, MoleculeError> {
+    ) -> Result<BondIndex, MoleculeError> {
         self.graph.require_atom(a)?;
         self.graph.require_atom(b)?;
         let mut replacements = Vec::new();
@@ -549,10 +549,10 @@ impl MoleculeEditor {
     /// judges the result.
     pub(crate) fn add_single_bond_in_place(
         &mut self,
-        parent: AtomId,
-        atom: AtomId,
-        replaced: Option<AtomId>,
-    ) -> Result<BondId, MoleculeError> {
+        parent: AtomIndex,
+        atom: AtomIndex,
+        replaced: Option<AtomIndex>,
+    ) -> Result<BondIndex, MoleculeError> {
         self.graph.require_atom(parent)?;
         self.graph.require_atom(atom)?;
         let replacements = match replaced {
@@ -578,7 +578,7 @@ impl MoleculeEditor {
     }
 
     /// Whether `atom` has exactly one implicit hydrogen.
-    fn one_implicit_hydrogen(&self, atom: AtomId) -> bool {
+    fn one_implicit_hydrogen(&self, atom: AtomIndex) -> bool {
         self.graph.atom(atom).is_some_and(|value| {
             let implicit = match value.hydrogens {
                 ImplicitHydrogens::Fixed(count) => count,
@@ -594,16 +594,16 @@ impl MoleculeEditor {
     /// or lone pair, replaced by `other`.
     fn carrier_replacements(
         &self,
-        atom: AtomId,
+        atom: AtomIndex,
         carrier: StereoCarrier,
-        other: AtomId,
+        other: AtomIndex,
     ) -> Vec<(StereoElementId, StereoElement)> {
         self.graph
             .stereo_elements()
             .filter_map(|(id, element)| {
                 let mut element = element.clone();
                 let mut changed = false;
-                let mut swap = |owner: AtomId, held: &mut StereoCarrier| {
+                let mut swap = |owner: AtomIndex, held: &mut StereoCarrier| {
                     if owner == atom && *held == carrier && !changed {
                         *held = StereoCarrier::Atom(other);
                         changed = true;
@@ -642,10 +642,10 @@ impl MoleculeEditor {
     /// that rewrite the carriers of the new bond's endpoints themselves.
     pub(crate) fn add_bond_unpruned(
         &mut self,
-        a: AtomId,
-        b: AtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
-    ) -> Result<BondId, MoleculeError> {
+    ) -> Result<BondIndex, MoleculeError> {
         self.graph.require_atom(a)?;
         self.graph.require_atom(b)?;
         if a == b {
@@ -654,7 +654,7 @@ impl MoleculeEditor {
         if self.graph.bond_between(a, b).is_some() {
             return Err(MoleculeError::DuplicateBond { a, b });
         }
-        checked_id::<BondId>(self.graph.bond_slot_count(), Countable::Bond)
+        checked_id::<BondIndex>(self.graph.bond_slot_count(), Countable::Bond)
             .map_err(MoleculeError::CapacityExceeded)?;
         let id = self.graph.push_bond(Bond::new(a, b, order));
         self.properties
@@ -668,7 +668,7 @@ impl MoleculeEditor {
     /// invalidates are removed, such as an assertion whose carrier it bonded
     /// to the focus, and every other element is untouched. See
     /// [`Self::pruned_stereo_elements`].
-    pub fn delete_bond(&mut self, bond: BondId) -> Result<Bond, MoleculeError> {
+    pub fn delete_bond(&mut self, bond: BondIndex) -> Result<Bond, MoleculeError> {
         self.graph.require_bond(bond)?;
         self.take_stereo_baseline();
         let removed = self
@@ -722,7 +722,7 @@ impl MoleculeEditor {
     /// Replaces represented atom state while retaining its ID and properties.
     /// A chemical change rechecks stored stereo, as an [`AtomMut`] edit
     /// does.
-    pub fn replace_atom(&mut self, id: AtomId, atom: Atom) -> Result<Atom, MoleculeError> {
+    pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, MoleculeError> {
         if self.graph.require_atom(id)? == &atom {
             return Ok(atom);
         }
@@ -734,7 +734,7 @@ impl MoleculeEditor {
     /// Rewiring removes stereo assertions referencing the bond or changed
     /// endpoints, whose chemical neighborhoods have changed.
     /// Changing only the order removes assertions focused on this bond.
-    pub fn replace_bond(&mut self, id: BondId, replacement: Bond) -> Result<Bond, MoleculeError> {
+    pub fn replace_bond(&mut self, id: BondIndex, replacement: Bond) -> Result<Bond, MoleculeError> {
         let previous = self.graph.require_bond(id)?.clone();
         let (a, b) = replacement.endpoints();
         self.graph.require_atom(a)?;
@@ -780,7 +780,7 @@ impl MoleculeEditor {
 
     /// Changes represented order, removing stereo assertions focused on this bond.
     /// Assigning the current order leaves chemistry, stereo, and annotations intact.
-    pub fn set_bond_order(&mut self, id: BondId, order: BondOrder) -> Result<(), MoleculeError> {
+    pub fn set_bond_order(&mut self, id: BondIndex, order: BondOrder) -> Result<(), MoleculeError> {
         self.require_bond_mut(id)?.set_order(order);
         Ok(())
     }
@@ -795,9 +795,9 @@ impl MoleculeEditor {
     /// [`MoleculeError::DuplicateBond`], leaving the draft unchanged.
     pub fn set_bond_endpoints(
         &mut self,
-        id: BondId,
-        a: AtomId,
-        b: AtomId,
+        id: BondIndex,
+        a: AtomIndex,
+        b: AtomIndex,
     ) -> Result<(), MoleculeError> {
         self.replace_bond(id, Bond::new(a, b, self.graph.require_bond(id)?.order))?;
         Ok(())
@@ -807,8 +807,8 @@ impl MoleculeEditor {
     /// before mutation; duplicates are ignored. Surviving IDs are never renumbered.
     pub fn delete_atoms(
         &mut self,
-        atoms: impl IntoIterator<Item = AtomId>,
-    ) -> Result<Vec<(AtomId, Atom)>, MoleculeError> {
+        atoms: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<Vec<(AtomIndex, Atom)>, MoleculeError> {
         let atoms = atoms.into_iter().collect::<BTreeSet<_>>();
         for &id in &atoms {
             self.graph.require_atom(id)?;
@@ -822,8 +822,8 @@ impl MoleculeEditor {
     /// Deletes a set of live bonds after validating every ID. Duplicates are ignored.
     pub fn delete_bonds(
         &mut self,
-        bonds: impl IntoIterator<Item = BondId>,
-    ) -> Result<Vec<(BondId, Bond)>, MoleculeError> {
+        bonds: impl IntoIterator<Item = BondIndex>,
+    ) -> Result<Vec<(BondIndex, Bond)>, MoleculeError> {
         let bonds = bonds.into_iter().collect::<BTreeSet<_>>();
         for &id in &bonds {
             self.graph.require_bond(id)?;
@@ -837,8 +837,8 @@ impl MoleculeEditor {
     /// Retains the induced graph on these atoms; an empty set leaves an empty editor.
     pub fn retain_atoms(
         &mut self,
-        atoms: impl IntoIterator<Item = AtomId>,
-    ) -> Result<Vec<(AtomId, Atom)>, MoleculeError> {
+        atoms: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<Vec<(AtomIndex, Atom)>, MoleculeError> {
         let retained = atoms.into_iter().collect::<BTreeSet<_>>();
         for &id in &retained {
             self.graph.require_atom(id)?;
@@ -954,8 +954,8 @@ impl MoleculeEditor {
 /// and hydrogen removal (input IDs to transformed IDs).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoleculeCorrespondence {
-    atoms: BTreeMap<AtomId, AtomId>,
-    bonds: BTreeMap<BondId, BondId>,
+    atoms: BTreeMap<AtomIndex, AtomIndex>,
+    bonds: BTreeMap<BondIndex, BondIndex>,
     stereo_elements: BTreeMap<StereoElementId, StereoElementId>,
     stereo_groups: BTreeMap<StereoGroupId, StereoGroupId>,
 }
@@ -981,8 +981,8 @@ impl MoleculeCorrespondence {
                 .collect()
         }
         Self {
-            atoms: entries(&compaction.atoms, AtomId::new),
-            bonds: entries(&compaction.bonds, BondId::new),
+            atoms: entries(&compaction.atoms, AtomIndex::new),
+            bonds: entries(&compaction.bonds, BondIndex::new),
             stereo_elements: entries(&compaction.stereo_elements, StereoElementId::new),
             stereo_groups: entries(&compaction.stereo_groups, StereoGroupId::new),
         }
@@ -999,11 +999,11 @@ impl MoleculeCorrespondence {
     }
 
     /// The counterpart of a source atom, or `None` when it has none.
-    pub fn atom(&self, source: AtomId) -> Option<AtomId> {
+    pub fn atom(&self, source: AtomIndex) -> Option<AtomIndex> {
         self.atoms.get(&source).copied()
     }
     /// The counterpart of a source bond, or `None` when it has none.
-    pub fn bond(&self, source: BondId) -> Option<BondId> {
+    pub fn bond(&self, source: BondIndex) -> Option<BondIndex> {
         self.bonds.get(&source).copied()
     }
     /// The counterpart of a source stereo element, or `None` when it has none.
@@ -1015,11 +1015,11 @@ impl MoleculeCorrespondence {
         self.stereo_groups.get(&source).copied()
     }
     /// Every atom entry, keyed by source ID.
-    pub fn atoms(&self) -> &BTreeMap<AtomId, AtomId> {
+    pub fn atoms(&self) -> &BTreeMap<AtomIndex, AtomIndex> {
         &self.atoms
     }
     /// Every bond entry, keyed by source ID.
-    pub fn bonds(&self) -> &BTreeMap<BondId, BondId> {
+    pub fn bonds(&self) -> &BTreeMap<BondIndex, BondIndex> {
         &self.bonds
     }
     /// Every stereo element entry, keyed by source ID.

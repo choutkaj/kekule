@@ -4,7 +4,7 @@
 use super::Fragment;
 use crate::ccd::{Component, ComponentLibrary, TemplateSources};
 use crate::molecule::Element;
-use crate::topology::edit::{EditAtomId, EditResidueId, TopologyEditor};
+use crate::topology::edit::{AtomIndex, ResidueIndex, TopologyEditor};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The uppercase symbol new atoms of `element` are named by.
@@ -159,7 +159,7 @@ impl<'c> ResidueNames<'c> {
 #[derive(Debug)]
 pub(crate) struct NameAllocator<'c> {
     templates: TemplateSources<'c>,
-    residues: BTreeMap<EditResidueId, ResidueNames<'c>>,
+    residues: BTreeMap<ResidueIndex, ResidueNames<'c>>,
 }
 
 impl<'c> NameAllocator<'c> {
@@ -177,8 +177,8 @@ impl<'c> NameAllocator<'c> {
     pub(crate) fn allocate(
         &mut self,
         topology: &TopologyEditor,
-        residue: EditResidueId,
-        atom: EditAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         element: Element,
     ) -> String {
         let parent = parent_name(topology, residue, atom);
@@ -193,7 +193,7 @@ impl<'c> NameAllocator<'c> {
 /// templates of its component.
 pub(crate) fn residue_names<'c>(
     topology: &TopologyEditor,
-    residue: EditResidueId,
+    residue: ResidueIndex,
     templates: TemplateSources<'c>,
 ) -> ResidueNames<'c> {
     let templates = topology
@@ -220,8 +220,8 @@ pub(crate) fn residue_names<'c>(
 /// `atom` in `residue`.
 fn parent_name(
     topology: &TopologyEditor,
-    residue: EditResidueId,
-    atom: EditAtomId,
+    residue: ResidueIndex,
+    atom: AtomIndex,
 ) -> Option<String> {
     topology
         .neighbors(atom)

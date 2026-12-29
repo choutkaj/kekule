@@ -102,7 +102,7 @@ fn contacts_match_every_pair() {
 /// Findings number atoms from one, as their issues' messages read.
 #[test]
 fn findings_number_atoms_from_one() {
-    let atom = TopologyAtomIndex::new;
+    let atom = AtomIndex::new;
     let atoms = [atom(1), atom(4)];
     let findings = [
         XyzFinding::FallbackCovalentRadius {

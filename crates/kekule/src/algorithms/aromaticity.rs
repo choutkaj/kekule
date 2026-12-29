@@ -314,7 +314,7 @@ fn assign_localized_aromaticity(
 
 fn rdkit_localized_atom_donor_type(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> AromaticElectronDonorType {
     let Some(mut electrons) = count_rdkit_like_atom_pi_electrons(mol, atom_id, atom) else {
@@ -367,7 +367,7 @@ fn rdkit_localized_atom_donor_type(
     }
 }
 
-fn atom_noncyclic_pi_neighbor(mol: &Molecule, atom_id: AtomId) -> Option<AtomId> {
+fn atom_noncyclic_pi_neighbor(mol: &Molecule, atom_id: AtomIndex) -> Option<AtomIndex> {
     let membership = mol
         .perception()
         .rings()
@@ -383,7 +383,7 @@ fn atom_noncyclic_pi_neighbor(mol: &Molecule, atom_id: AtomId) -> Option<AtomId>
     })
 }
 
-fn atom_has_cyclic_pi_bond(mol: &Molecule, atom_id: AtomId) -> bool {
+fn atom_has_cyclic_pi_bond(mol: &Molecule, atom_id: AtomIndex) -> bool {
     let membership = mol
         .perception()
         .rings()
@@ -408,7 +408,7 @@ fn rdkit_fused_ring_neighbors(
 ) -> Result<Vec<Vec<usize>>, PerceptionError> {
     // Only rings sharing a bond can fuse. Avoid comparing every pair in a
     // molecule containing many independent ring systems.
-    let mut rings_by_bond = BTreeMap::<BondId, Vec<usize>>::new();
+    let mut rings_by_bond = BTreeMap::<BondIndex, Vec<usize>>::new();
     for &index in candidates {
         let ring = &rings[index];
         if ring.bonds.len() <= MAX_FUSED_AROMATIC_RING_SIZE {
@@ -492,7 +492,7 @@ fn apply_rdkit_huckel_to_fused_component(
             subset_size,
             work,
             &mut |subset, work| {
-                let mut atom_counts = BTreeMap::<AtomId, usize>::new();
+                let mut atom_counts = BTreeMap::<AtomIndex, usize>::new();
                 for ring_index in subset {
                     work.charge(rings[*ring_index].atoms.len())?;
                     work.charge(rings[*ring_index].bonds.len())?;
@@ -532,9 +532,9 @@ fn mark_aromatic_subset(
     rings: &[Ring],
     indexes: &[usize],
     whole: bool,
-    done_bonds: &mut BTreeSet<BondId>,
+    done_bonds: &mut BTreeSet<BondIndex>,
 ) {
-    let mut bond_counts = BTreeMap::<BondId, usize>::new();
+    let mut bond_counts = BTreeMap::<BondIndex, usize>::new();
     for index in indexes {
         for bond in &rings[*index].bonds {
             *bond_counts.entry(*bond).or_default() += 1;
@@ -649,7 +649,7 @@ fn extend_connected_ring_subset(
 
 fn atom_is_rdkit_aromatic_candidate_for_donor(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     donor: AromaticElectronDonorType,
 ) -> bool {
@@ -688,7 +688,7 @@ fn atom_passes_rdkit_aromatic_radical_eligibility(atom: &Atom) -> bool {
     radical_electrons == 0 || atom.element.symbol() == "C" && atom.formal_charge == 0
 }
 
-fn atom_aromatic_candidate_degree(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
+fn atom_aromatic_candidate_degree(mol: &Molecule, atom_id: AtomIndex, atom: &Atom) -> usize {
     let bonded_degree = mol
         .incident_bonds(atom_id)
         .into_iter()
@@ -698,19 +698,19 @@ fn atom_aromatic_candidate_degree(mol: &Molecule, atom_id: AtomId, atom: &Atom) 
     bonded_degree.saturating_add(aromaticity_implicit_hydrogen_count(mol, atom_id, atom))
 }
 
-fn aromaticity_implicit_hydrogen_count(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
+fn aromaticity_implicit_hydrogen_count(mol: &Molecule, atom_id: AtomIndex, atom: &Atom) -> usize {
     mol.implicit_hydrogens(atom_id)
         .unwrap_or_else(|| usize::from(rdkit_inferred_hydrogen_count(mol.graph(), atom_id, atom)))
 }
 
-fn atom_rdkit_aromatic_total_valence(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
+fn atom_rdkit_aromatic_total_valence(mol: &Molecule, atom_id: AtomIndex, atom: &Atom) -> usize {
     explicit_valence(mol.graph(), atom_id)
         .saturating_add(aromaticity_implicit_hydrogen_count(mol, atom_id, atom))
 }
 
 pub(super) fn count_rdkit_like_atom_pi_electrons(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
     let default_valence = rdkit_default_valence(atom)?;
@@ -754,7 +754,7 @@ fn huckel_electron_count_for_donors(donors: &[AromaticElectronDonorType]) -> Opt
     (electrons == 2 || (electrons >= 6 && (electrons - 2) % 4 == 0)).then_some(electrons)
 }
 
-fn atom_explicit_pi_bond_count(mol: &Molecule, atom_id: AtomId) -> usize {
+fn atom_explicit_pi_bond_count(mol: &Molecule, atom_id: AtomIndex) -> usize {
     mol.incident_bonds(atom_id)
         .into_iter()
         .flatten()
@@ -762,7 +762,7 @@ fn atom_explicit_pi_bond_count(mol: &Molecule, atom_id: AtomId) -> usize {
         .count()
 }
 
-fn atom_explicit_unsaturation(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> usize {
+fn atom_explicit_unsaturation(mol: &Molecule, atom_id: AtomIndex, atom: &Atom) -> usize {
     // RDKit uses explicit valence minus the unadjusted graph degree here.
     // Declared H contributes to valence; zero/dative bonds contribute to degree.
     // Negative values behave like zero for both comparisons that use this.
@@ -772,7 +772,7 @@ fn atom_explicit_unsaturation(mol: &Molecule, atom_id: AtomId, atom: &Atom) -> u
         .saturating_sub(degree)
 }
 
-fn atom_is_more_electronegative_than(mol: &Molecule, left: AtomId, right: &Atom) -> bool {
+fn atom_is_more_electronegative_than(mol: &Molecule, left: AtomIndex, right: &Atom) -> bool {
     mol.atom(left).is_some_and(|left| {
         let left_electrons = rdkit_outer_electrons(left);
         let right_electrons = rdkit_outer_electrons(right);

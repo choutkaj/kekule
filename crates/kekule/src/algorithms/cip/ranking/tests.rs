@@ -23,7 +23,7 @@ fn node_priority_with_descriptor(descriptor: StereoDescriptor) -> NodePriority {
     }
 }
 
-fn node_priority_with_rule6_atom(atomic_number: u8, atom: AtomId) -> NodePriority {
+fn node_priority_with_rule6_atom(atomic_number: u8, atom: AtomIndex) -> NodePriority {
     NodePriority {
         rule6_atom: Some(atom),
         ..node_priority(atomic_number, 0, 0)
@@ -52,7 +52,7 @@ fn branched_carbon_ligand(depth: usize) -> LigandTree {
     LigandTree {
         // Repeated molecular identities deliberately represent distinct path
         // occurrences. Their descendants must still be ranked independently.
-        priority: node_priority_with_rule6_atom(6, AtomId::new(7)),
+        priority: node_priority_with_rule6_atom(6, AtomIndex::new(7)),
         children: if depth == 0 {
             vec![hydrogen.clone(), hydrogen.clone(), hydrogen]
         } else {
@@ -109,8 +109,8 @@ fn tied_branched_ligands_preserve_isotopes_and_distinct_path_occurrences() {
 fn tied_branched_ligands_do_not_share_ordering_between_rule6_references() {
     let mut left = branched_carbon_ligand(5);
     let mut right = left.clone();
-    let left_atom = AtomId::new(8);
-    let right_atom = AtomId::new(9);
+    let left_atom = AtomIndex::new(8);
+    let right_atom = AtomIndex::new(9);
     first_carbon_leaf(&mut left, 5).priority.rule6_atom = Some(left_atom);
     first_carbon_leaf(&mut right, 5).priority.rule6_atom = Some(right_atom);
     for (reference, expected) in [
@@ -295,7 +295,7 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
             13 => [12, 14, 17],
             _ => panic!("unexpected VS132 center"),
         };
-        let [aryl, benzyl, bridge] = neighbors.map(|atom| StereoCarrier::Atom(AtomId::new(atom)));
+        let [aryl, benzyl, bridge] = neighbors.map(|atom| StereoCarrier::Atom(AtomIndex::new(atom)));
         // Lexical ring closure order at N5 is [aryl, bridge, benzyl]. Its
         // normalized carrier order requires one parity inversion. The published
         // 3D structure independently gives this orientation at both nitrogens.
@@ -663,13 +663,13 @@ fn rule5_descriptor_pairing_prefers_like_pairs_and_marks_pseudo_asymmetric_order
 
 #[test]
 fn rule6_prefers_nodes_matching_the_selected_reference_atom() {
-    let reference = AtomId::new(7);
+    let reference = AtomIndex::new(7);
     let reference_ligand = signature(LigandTree {
         priority: node_priority_with_rule6_atom(6, reference),
         children: Vec::new(),
     });
     let other_ligand = signature(LigandTree {
-        priority: node_priority_with_rule6_atom(6, AtomId::new(8)),
+        priority: node_priority_with_rule6_atom(6, AtomIndex::new(8)),
         children: Vec::new(),
     });
 
@@ -684,16 +684,16 @@ fn rule6_prefers_nodes_matching_the_selected_reference_atom() {
 
 #[test]
 fn rule6_tetrahedral_retry_resolves_two_equivalent_partitions() {
-    let carrier_a = AtomId::new(0);
-    let carrier_b = AtomId::new(1);
-    let carrier_c = AtomId::new(2);
-    let carrier_d = AtomId::new(3);
+    let carrier_a = AtomIndex::new(0);
+    let carrier_b = AtomIndex::new(1);
+    let carrier_c = AtomIndex::new(2);
+    let carrier_d = AtomIndex::new(3);
     let reference_child = LigandTree {
         priority: node_priority_with_rule6_atom(1, carrier_b),
         children: Vec::new(),
     };
     let other_child = LigandTree {
-        priority: node_priority_with_rule6_atom(1, AtomId::new(99)),
+        priority: node_priority_with_rule6_atom(1, AtomIndex::new(99)),
         children: Vec::new(),
     };
     let signatures = vec![
@@ -744,10 +744,10 @@ fn rule6_tetrahedral_retry_resolves_two_equivalent_partitions() {
 
 #[test]
 fn rule6_tetrahedral_retry_rejects_parity_unstable_two_partition_rankings() {
-    let carrier_a = AtomId::new(0);
-    let carrier_b = AtomId::new(1);
-    let carrier_c = AtomId::new(2);
-    let carrier_d = AtomId::new(3);
+    let carrier_a = AtomIndex::new(0);
+    let carrier_b = AtomIndex::new(1);
+    let carrier_c = AtomIndex::new(2);
+    let carrier_d = AtomIndex::new(3);
     let signatures = vec![
         (
             StereoCarrier::Atom(carrier_a),
@@ -790,10 +790,10 @@ fn s4_rule6_signatures(
     child_reference_counts: [[usize; 4]; 4],
 ) -> Vec<(StereoCarrier, LigandSignature)> {
     let carriers = [
-        AtomId::new(0),
-        AtomId::new(1),
-        AtomId::new(2),
-        AtomId::new(3),
+        AtomIndex::new(0),
+        AtomIndex::new(1),
+        AtomIndex::new(2),
+        AtomIndex::new(3),
     ];
     carriers
         .iter()
@@ -830,10 +830,10 @@ fn rule6_s4_retry_accepts_parity_stable_reference_rankings() {
     assert_eq!(
         ranked.carriers,
         vec![
-            StereoCarrier::Atom(AtomId::new(0)),
-            StereoCarrier::Atom(AtomId::new(1)),
-            StereoCarrier::Atom(AtomId::new(2)),
-            StereoCarrier::Atom(AtomId::new(3)),
+            StereoCarrier::Atom(AtomIndex::new(0)),
+            StereoCarrier::Atom(AtomIndex::new(1)),
+            StereoCarrier::Atom(AtomIndex::new(2)),
+            StereoCarrier::Atom(AtomIndex::new(3)),
         ]
     );
     assert!(!ranked.pseudo_asymmetric_ordering);
@@ -1263,11 +1263,11 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
             .remove(0)
             .into_editor();
     for [center, first, second] in [[2, 3, 6], [9, 10, 13]] {
-        let atom = |index| StereoCarrier::Atom(AtomId::new(index));
+        let atom = |index| StereoCarrier::Atom(AtomIndex::new(index));
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
                 TetrahedralStereo {
-                    center: AtomId::new(center),
+                    center: AtomIndex::new(center),
                     carriers: [
                         atom(1),
                         StereoCarrier::ImplicitHydrogen,

@@ -9,7 +9,7 @@ use kekule::structure::placement::{
     AttachmentSite, BuilderValenceError, PlacementError, SettledAtomsReport,
 };
 use kekule::structure::StructureEditor;
-use kekule::topology::edit::{EditAtomId, EditBondId};
+use kekule::topology::edit::{AtomIndex, BondIndex};
 use kekule::units::Length;
 
 const TETRAHEDRAL: f64 = 109.471_220_634_490_7;
@@ -22,18 +22,18 @@ fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).unwrap()
 }
 
-fn point(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
+fn point(editor: &StructureEditor, atom: AtomIndex) -> Point3 {
     editor
         .position(atom)
         .unwrap()
         .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
-fn distance(editor: &StructureEditor, a: EditAtomId, b: EditAtomId) -> f64 {
+fn distance(editor: &StructureEditor, a: AtomIndex, b: AtomIndex) -> f64 {
     (point(editor, a) - point(editor, b)).norm()
 }
 
-fn angle(editor: &StructureEditor, a: EditAtomId, center: EditAtomId, b: EditAtomId) -> f64 {
+fn angle(editor: &StructureEditor, a: AtomIndex, center: AtomIndex, b: AtomIndex) -> f64 {
     let u = point(editor, a) - point(editor, center);
     let v = point(editor, b) - point(editor, center);
     u.cross(v).norm().atan2(u.dot(v)).to_degrees()
@@ -43,15 +43,15 @@ fn ideal(a: Element, b: Element, order: BondOrder) -> f64 {
     ideal_bond_length(a, b, order).unwrap().as_angstrom()
 }
 
-fn atom_of(editor: &StructureEditor, atom: EditAtomId) -> Atom {
+fn atom_of(editor: &StructureEditor, atom: AtomIndex) -> Atom {
     editor.topology().atom(atom).unwrap().clone()
 }
 
-fn is_hydrogen(editor: &StructureEditor, atom: EditAtomId) -> bool {
+fn is_hydrogen(editor: &StructureEditor, atom: AtomIndex) -> bool {
     atom_of(editor, atom).element() == Element::H
 }
 
-fn hydrogens(editor: &StructureEditor, atom: EditAtomId) -> Vec<EditAtomId> {
+fn hydrogens(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> {
     editor
         .topology()
         .neighbors(atom)
@@ -60,7 +60,7 @@ fn hydrogens(editor: &StructureEditor, atom: EditAtomId) -> Vec<EditAtomId> {
         .collect()
 }
 
-fn heavy_neighbors(editor: &StructureEditor, atom: EditAtomId) -> Vec<EditAtomId> {
+fn heavy_neighbors(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> {
     editor
         .topology()
         .neighbors(atom)
@@ -69,12 +69,12 @@ fn heavy_neighbors(editor: &StructureEditor, atom: EditAtomId) -> Vec<EditAtomId
         .collect()
 }
 
-fn bond(editor: &StructureEditor, a: EditAtomId, b: EditAtomId) -> EditBondId {
+fn bond(editor: &StructureEditor, a: AtomIndex, b: AtomIndex) -> BondIndex {
     editor.topology().bond_between(a, b).unwrap().unwrap()
 }
 
 /// A lone atom of `symbol` at the origin, settled with its hydrogens.
-fn built(symbol: &str) -> (StructureEditor, EditAtomId) {
+fn built(symbol: &str) -> (StructureEditor, AtomIndex) {
     let mut editor = StructureEditor::new();
     let atom = editor
         .place_atom(
@@ -88,7 +88,7 @@ fn built(symbol: &str) -> (StructureEditor, EditAtomId) {
 
 /// Attaches a single-bonded `symbol` in place of the first hydrogen of
 /// `parent` and settles both, as a builder does.
-fn grow(editor: &mut StructureEditor, parent: EditAtomId, symbol: &str) -> EditAtomId {
+fn grow(editor: &mut StructureEditor, parent: AtomIndex, symbol: &str) -> AtomIndex {
     let hydrogen = hydrogens(editor, parent)[0];
     let atom = editor
         .attach_atom(
@@ -105,20 +105,20 @@ fn grow(editor: &mut StructureEditor, parent: EditAtomId, symbol: &str) -> EditA
 
 /// Changes the bond between `a` and `b` to `order` and settles it and both
 /// atoms, as a builder does.
-fn reorder(editor: &mut StructureEditor, a: EditAtomId, b: EditAtomId, order: BondOrder) {
+fn reorder(editor: &mut StructureEditor, a: AtomIndex, b: AtomIndex, order: BondOrder) {
     let id = bond(editor, a, b);
     editor.set_bond_order(id, order).unwrap();
     editor.settle_bonds([id]).unwrap();
     editor.settle_atoms([a, b]).unwrap();
 }
 
-fn charge(editor: &mut StructureEditor, atom: EditAtomId, formal_charge: i8) -> SettledAtomsReport {
+fn charge(editor: &mut StructureEditor, atom: AtomIndex, formal_charge: i8) -> SettledAtomsReport {
     let value = atom_of(editor, atom).with_formal_charge(formal_charge);
     editor.replace_atom(atom, value).unwrap();
     editor.settle_atoms([atom]).unwrap()
 }
 
-fn change_element(editor: &mut StructureEditor, atom: EditAtomId, symbol: &str) {
+fn change_element(editor: &mut StructureEditor, atom: AtomIndex, symbol: &str) {
     let value = atom_of(editor, atom).with_element(element(symbol));
     editor.replace_atom(atom, value).unwrap();
     editor.settle_atoms([atom]).unwrap();
@@ -126,7 +126,7 @@ fn change_element(editor: &mut StructureEditor, atom: EditAtomId, symbol: &str) 
 
 /// Asserts that `atom` has `count` hydrogens at the ideal length and that
 /// every angle between its neighbors is near one of `angles`.
-fn assert_settled(editor: &StructureEditor, atom: EditAtomId, count: usize, angles: &[f64]) {
+fn assert_settled(editor: &StructureEditor, atom: AtomIndex, count: usize, angles: &[f64]) {
     let own = hydrogens(editor, atom);
     let symbol = atom_of(editor, atom).element().symbol();
     assert_eq!(own.len(), count, "{symbol} hydrogens");
@@ -162,7 +162,7 @@ fn assert_settled(editor: &StructureEditor, atom: EditAtomId, count: usize, angl
     );
 }
 
-fn assert_planar(editor: &StructureEditor, atom: EditAtomId) {
+fn assert_planar(editor: &StructureEditor, atom: AtomIndex) {
     let neighbors = editor
         .topology()
         .neighbors(atom)
@@ -180,7 +180,7 @@ fn assert_planar(editor: &StructureEditor, atom: EditAtomId) {
     assert!((sum - 360.0).abs() < ANGLE, "angles sum to {sum}");
 }
 
-fn assert_length(editor: &StructureEditor, a: EditAtomId, b: EditAtomId, order: BondOrder) {
+fn assert_length(editor: &StructureEditor, a: AtomIndex, b: AtomIndex, order: BondOrder) {
     let expected = ideal(
         atom_of(editor, a).element(),
         atom_of(editor, b).element(),
@@ -403,7 +403,7 @@ fn oxygen_takes_only_builder_charges() {
 }
 
 /// Dimethyl sulfide, built from hydrogen sulfide.
-fn dimethyl_sulfide() -> (StructureEditor, EditAtomId, [EditAtomId; 2]) {
+fn dimethyl_sulfide() -> (StructureEditor, AtomIndex, [AtomIndex; 2]) {
     let (mut editor, sulfur) = built("S");
     assert_settled(&editor, sulfur, 2, &[TETRAHEDRAL]);
     let first = grow(&mut editor, sulfur, "C");
@@ -950,7 +950,7 @@ fn elements_outside_the_builder_follow_the_valence_model() {
 
 /// Attaches a single-bonded `symbol` to `parent` at its first free
 /// position and settles both, as a builder does.
-fn grow_free(editor: &mut StructureEditor, parent: EditAtomId, symbol: &str) -> EditAtomId {
+fn grow_free(editor: &mut StructureEditor, parent: AtomIndex, symbol: &str) -> AtomIndex {
     let direction = editor.free_directions(parent, BondOrder::Single).unwrap()[0];
     let atom = editor
         .attach_atom(
@@ -966,7 +966,7 @@ fn grow_free(editor: &mut StructureEditor, parent: EditAtomId, symbol: &str) -> 
 }
 
 /// The angles between the neighbors of `atom`, in degrees, ascending.
-fn neighbor_angles(editor: &StructureEditor, atom: EditAtomId) -> Vec<f64> {
+fn neighbor_angles(editor: &StructureEditor, atom: AtomIndex) -> Vec<f64> {
     let neighbors = editor
         .topology()
         .neighbors(atom)
@@ -987,7 +987,7 @@ fn neighbor_angles(editor: &StructureEditor, atom: EditAtomId) -> Vec<f64> {
 
 /// Asserts that the angles at `atom` are, within [`ANGLE`], `count` each of
 /// 90°, 120°, and 180°.
-fn assert_hypervalent(editor: &StructureEditor, atom: EditAtomId, counts: [usize; 3]) {
+fn assert_hypervalent(editor: &StructureEditor, atom: AtomIndex, counts: [usize; 3]) {
     let angles = neighbor_angles(editor, atom);
     let found = [90.0, 120.0, 180.0].map(|ideal| {
         angles
@@ -999,7 +999,7 @@ fn assert_hypervalent(editor: &StructureEditor, atom: EditAtomId, counts: [usize
 }
 
 /// Methanesulfenic acid, CH3–S–OH, built from hydrogen sulfide.
-fn methanesulfenic_acid() -> (StructureEditor, EditAtomId) {
+fn methanesulfenic_acid() -> (StructureEditor, AtomIndex) {
     let (mut editor, sulfur) = built("S");
     grow(&mut editor, sulfur, "C");
     grow(&mut editor, sulfur, "O");
@@ -1227,7 +1227,7 @@ fn random_edits_keep_every_angle_of_a_tree_open() {
 
 /// The smallest angle at `atom` between one of its hydrogens and another
 /// neighbor, in degrees; 180° without hydrogens.
-fn hydrogen_clearance(editor: &StructureEditor, atom: EditAtomId) -> f64 {
+fn hydrogen_clearance(editor: &StructureEditor, atom: AtomIndex) -> f64 {
     let neighbors = editor
         .topology()
         .neighbors(atom)
@@ -1245,7 +1245,7 @@ fn hydrogen_clearance(editor: &StructureEditor, atom: EditAtomId) -> f64 {
 }
 
 /// A benzene ring placed alone, and its carbons.
-fn benzene() -> (StructureEditor, Vec<EditAtomId>) {
+fn benzene() -> (StructureEditor, Vec<AtomIndex>) {
     let mut editor = StructureEditor::new();
     let placed = editor
         .place_fragment(
@@ -1368,7 +1368,7 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
 
 /// The signed volume, in Å³, of the first three neighbors of `center` about
 /// it, in handle order: its sign is the handedness they settle to.
-fn handedness(editor: &StructureEditor, center: EditAtomId) -> f64 {
+fn handedness(editor: &StructureEditor, center: AtomIndex) -> f64 {
     let neighbors = editor
         .topology()
         .neighbors(center)

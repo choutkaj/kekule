@@ -3,7 +3,7 @@ use std::{fmt, sync::Arc};
 use crate::algorithms::{bond_reference_atoms, CipAssignmentOptions, StereoError};
 use crate::diagnostics::{Capitalized, TopologyMismatch};
 use crate::structure::StructureView;
-use crate::topology::{InstanceAtomId, InstanceBondId, Topology};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::units::Angle;
 
 use super::{dihedral, ConnectivityCheck};
@@ -14,14 +14,14 @@ use crate::structure::CoordinateError;
 #[non_exhaustive]
 pub enum BondDihedralError {
     /// The bond is not in the topology.
-    InvalidBondId(InstanceBondId),
+    InvalidBondId(BondIndex),
     /// A prepared definition can only measure views sharing its topology
     /// layout ([`TopologyMismatch::Structure`]).
     TopologyMismatch(TopologyMismatch),
     /// Ranking the bond's neighbours to choose reference atoms failed.
     Ranking {
         /// The central bond.
-        bond: InstanceBondId,
+        bond: BondIndex,
         /// The ranking failure.
         error: StereoError,
     },
@@ -93,8 +93,8 @@ impl std::error::Error for BondDihedralError {
 #[derive(Debug, Clone)]
 pub struct BondDihedral {
     topology: Arc<Topology>,
-    bond: InstanceBondId,
-    atoms: Option<[InstanceAtomId; 4]>,
+    bond: BondIndex,
+    atoms: Option<[AtomIndex; 4]>,
 }
 
 impl BondDihedral {
@@ -102,7 +102,7 @@ impl BondDihedral {
     /// `options`.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
-        bond: InstanceBondId,
+        bond: BondIndex,
         options: CipAssignmentOptions,
     ) -> Result<Self, BondDihedralError> {
         let topology = &topology.into();
@@ -115,7 +115,7 @@ impl BondDihedral {
                 bond,
                 error: error.into(),
             })?
-            .map(|atoms| atoms.map(|atom| InstanceAtomId::new(bond.instance(), atom)));
+            .map(|atoms| atoms.map(|atom| AtomIndex::new(bond.instance(), atom)));
         Ok(Self {
             topology: Arc::clone(topology),
             bond,
@@ -124,12 +124,12 @@ impl BondDihedral {
     }
 
     /// The bond whose dihedral this definition measures.
-    pub fn bond(&self) -> InstanceBondId {
+    pub fn bond(&self) -> BondIndex {
         self.bond
     }
 
     /// Selected A-B-C-D atoms, independent of the geometry of any frame.
-    pub fn atoms(&self) -> Option<[InstanceAtomId; 4]> {
+    pub fn atoms(&self) -> Option<[AtomIndex; 4]> {
         self.atoms
     }
 
@@ -160,7 +160,7 @@ impl BondDihedral {
 /// Reuse a prepared definition to avoid reranking on every trajectory frame.
 pub fn bond_dihedral(
     view: StructureView<'_>,
-    bond: InstanceBondId,
+    bond: BondIndex,
 ) -> Result<Option<Angle>, BondDihedralError> {
     BondDihedral::new(
         view.shared_topology(),
@@ -174,7 +174,7 @@ pub fn bond_dihedral(
 /// and individual errors. Bonds without a defined dihedral are not filtered out.
 pub fn bond_dihedrals(
     view: StructureView<'_>,
-) -> impl ExactSizeIterator<Item = (InstanceBondId, Result<Option<Angle>, BondDihedralError>)> + '_
+) -> impl ExactSizeIterator<Item = (BondIndex, Result<Option<Angle>, BondDihedralError>)> + '_
 {
     view.topology()
         .bond_ids()

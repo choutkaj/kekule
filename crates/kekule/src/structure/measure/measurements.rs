@@ -3,7 +3,7 @@
 
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{self, Point3, Vector3};
-use crate::topology::{AtomSelection, InstanceAtomId};
+use crate::topology::{AtomSelection, AtomIndex};
 use crate::units::{Angle, Length};
 
 use crate::structure::{CoordinateError, StructureView};
@@ -25,7 +25,7 @@ pub enum ConnectivityCheck {
     ConsecutiveBonds,
 }
 
-fn point(view: StructureView<'_>, atom: InstanceAtomId) -> Result<Point3, CoordinateError> {
+fn point(view: StructureView<'_>, atom: AtomIndex) -> Result<Point3, CoordinateError> {
     let index = view
         .topology()
         .atom_index(atom)
@@ -35,7 +35,7 @@ fn point(view: StructureView<'_>, atom: InstanceAtomId) -> Result<Point3, Coordi
 
 fn check_connectivity(
     view: StructureView<'_>,
-    atoms: &[InstanceAtomId],
+    atoms: &[AtomIndex],
     connectivity: ConnectivityCheck,
 ) -> Result<(), CoordinateError> {
     if connectivity == ConnectivityCheck::Unrestricted {
@@ -90,8 +90,8 @@ fn no_direction(vectors: &[Vector3]) -> CoordinateError {
 /// validation precedes geometric calculation; cells are ignored.
 pub fn distance(
     view: StructureView<'_>,
-    a: InstanceAtomId,
-    b: InstanceAtomId,
+    a: AtomIndex,
+    b: AtomIndex,
     connectivity: ConnectivityCheck,
 ) -> Result<Length, CoordinateError> {
     check_connectivity(view, &[a, b], connectivity)?;
@@ -105,9 +105,9 @@ pub fn distance(
 /// Connectivity validation precedes geometric calculation; cells are ignored.
 pub fn angle(
     view: StructureView<'_>,
-    a: InstanceAtomId,
-    b: InstanceAtomId,
-    c: InstanceAtomId,
+    a: AtomIndex,
+    b: AtomIndex,
+    c: AtomIndex,
     connectivity: ConnectivityCheck,
 ) -> Result<Angle, CoordinateError> {
     check_connectivity(view, &[a, b, c], connectivity)?;
@@ -136,10 +136,10 @@ pub(in crate::structure) fn angle_points(
 /// Connectivity validation precedes geometric calculation; cells are ignored.
 pub fn dihedral(
     view: StructureView<'_>,
-    a: InstanceAtomId,
-    b: InstanceAtomId,
-    c: InstanceAtomId,
-    d: InstanceAtomId,
+    a: AtomIndex,
+    b: AtomIndex,
+    c: AtomIndex,
+    d: AtomIndex,
     connectivity: ConnectivityCheck,
 ) -> Result<Angle, CoordinateError> {
     check_connectivity(view, &[a, b, c, d], connectivity)?;

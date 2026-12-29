@@ -1,5 +1,5 @@
 use crate::molecule::{
-    AtomId, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
+    AtomIndex, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
     Molecule, MoleculeEditor, Perception, StereoCarrier, StereoDescriptor, StereoElement,
     StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
     UnknownHydrogenCount, ValenceModel,
@@ -407,7 +407,7 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
     let butyls = read_smiles_asserting(
         "FC(Cl)(CCCC)CCCC",
         1,
-        [0, 2, 3, 7].map(|atom| StereoCarrier::Atom(AtomId::new(atom))),
+        [0, 2, 3, 7].map(|atom| StereoCarrier::Atom(AtomIndex::new(atom))),
         TetrahedralOrientation::CounterClockwise,
     );
     let isotopes = read_smiles("N[C@@H]([13CH2]CCC)CCCCO").expect("depth regression");
@@ -1034,8 +1034,8 @@ fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Molecule, Stere
 
 fn add_enantiomorphic_tetrahedral_carriers(
     mol: &mut MoleculeEditor,
-    parent: AtomId,
-) -> (AtomId, AtomId) {
+    parent: AtomIndex,
+) -> (AtomIndex, AtomIndex) {
     let child_r = mol.add_atom(carbon()).expect("atom identifier capacity");
     let child_r_oxygen = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let child_r_nitrogen = mol
@@ -1831,7 +1831,7 @@ fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
     assert_cip_not_stereogenic(&mut mol, stereo);
 }
 
-fn add_carbon_chain(mol: &mut MoleculeEditor, start: AtomId, length: usize) {
+fn add_carbon_chain(mol: &mut MoleculeEditor, start: AtomIndex, length: usize) {
     let mut previous = start;
     for _ in 1..length {
         let next = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1901,10 +1901,10 @@ fn cip_requires_known_implicit_hydrogen_counts() {
             &source.replace("@@", ""),
             1,
             [
-                StereoCarrier::Atom(AtomId::new(0)),
+                StereoCarrier::Atom(AtomIndex::new(0)),
                 StereoCarrier::ImplicitHydrogen,
-                StereoCarrier::Atom(AtomId::new(2)),
-                StereoCarrier::Atom(AtomId::new(3)),
+                StereoCarrier::Atom(AtomIndex::new(2)),
+                StereoCarrier::Atom(AtomIndex::new(3)),
             ],
             TetrahedralOrientation::Clockwise,
         );
@@ -1916,7 +1916,7 @@ fn cip_requires_known_implicit_hydrogen_counts() {
                     unknown
                         .iter()
                         .map(|&atom| CipAssignmentFailure::UnknownHydrogenCount(
-                            UnknownHydrogenCount::new(AtomId::new(atom)),
+                            UnknownHydrogenCount::new(AtomIndex::new(atom)),
                         ))
                         .collect()
                 )),

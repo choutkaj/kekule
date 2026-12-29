@@ -7,7 +7,7 @@ use crate::diagnostics::{
     GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
-use crate::topology::{InstanceAtomId, InstanceBondId, MoleculeClass, MoleculeInstanceId};
+use crate::topology::{AtomIndex, BondIndex, MoleculeClass, MoleculeInstanceId};
 #[cfg(doc)]
 use crate::{
     diagnostics::{FormatError, UnrepresentablePolicy},
@@ -84,37 +84,37 @@ pub enum MmcifWriteErrorKind {
     /// Entity semantics name a molecule instance the structure does not have.
     UnknownClassifiedMolecule(MoleculeInstanceId),
     /// A hierarchy atom has no biomolecular atom site.
-    MissingAtomSite(InstanceAtomId),
+    MissingAtomSite(AtomIndex),
     /// An atom appears in more than one biomolecular atom site.
-    DuplicateAtomSite(InstanceAtomId),
+    DuplicateAtomSite(AtomIndex),
     /// An atom's atom-site field disagrees with the rest of its residue or
     /// chain.
     InconsistentAtomSite {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The inconsistent field.
         field: AtomField,
     },
     /// An atom duplicates another atom's identity within one residue.
-    DuplicateAtomIdentity(InstanceAtomId),
+    DuplicateAtomIdentity(AtomIndex),
     /// The provenance names this atom twice.
-    DuplicateAtomProvenance(InstanceAtomId),
+    DuplicateAtomProvenance(AtomIndex),
     /// The provenance names an atom the structure does not have.
-    UnknownAtomProvenance(InstanceAtomId),
+    UnknownAtomProvenance(AtomIndex),
     /// An atom has state mmCIF cannot carry, with
     /// [`MmcifWriteOptions::implicit_hydrogens`] (for
     /// [`AtomField::Hydrogens`]) or [`MmcifWriteOptions::chemistry`] set to
     /// fail.
     UnsupportedAtomField {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The unsupported field.
         field: AtomField,
     },
     /// An atom's formal charge is outside the PDBx/mmCIF range -8..=8.
     FormalChargeOutOfRange {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its formal charge.
         charge: i8,
     },
@@ -125,7 +125,7 @@ pub enum MmcifWriteErrorKind {
     /// [`MmcifWriteOptions::chemistry`] set to fail.
     UnsupportedBondOrder {
         /// The bond.
-        bond: InstanceBondId,
+        bond: BondIndex,
         /// Its order.
         order: BondOrder,
     },
@@ -135,7 +135,7 @@ pub enum MmcifWriteErrorKind {
     /// [`MmcifWriteOptions::chemistry`] set to fail.
     DictionaryBondMissing {
         /// The two atoms.
-        atoms: [InstanceAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// The structure leaves two atoms unbonded that a reader bonds from
     /// their distance, with [`MmcifWriteOptions::chemistry`] set to fail:
@@ -143,7 +143,7 @@ pub enum MmcifWriteErrorKind {
     /// disulfide between cysteine `SG` atoms. No row keeps them apart.
     InferredBond {
         /// The two atoms.
-        atoms: [InstanceAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// A reader gives the atom another charge than the structure's, with
     /// [`MmcifWriteOptions::chemistry`] set to fail. Readers derive the
@@ -152,14 +152,14 @@ pub enum MmcifWriteErrorKind {
     /// hydrogens reads as +1.
     ChargeNotReadBack {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The structure's charge, in e.
         charge: i8,
         /// The charge a reader gives it, in e.
         read: i8,
     },
     /// A `_struct_conn` partner cannot select this atom unambiguously.
-    AmbiguousConnectionSelector(InstanceAtomId),
+    AmbiguousConnectionSelector(AtomIndex),
     /// A text value cannot be written as a single mmCIF token, for example
     /// because it is empty or spans lines.
     UnsupportedTextValue {

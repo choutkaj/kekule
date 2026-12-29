@@ -237,7 +237,7 @@ impl<'a> MoleculePositions<'a> {
         debug_assert_eq!(molecule.atom_count(), positions.len());
         let capacity = molecule
             .atom_ids()
-            .map(AtomId::index)
+            .map(AtomIndex::index)
             .max()
             .map_or(0, |index| index + 1);
         let mut atom_to_dense = vec![None; capacity];
@@ -252,7 +252,7 @@ impl<'a> MoleculePositions<'a> {
 }
 
 impl AtomPositionSource for MoleculePositions<'_> {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         let index = self.atom_to_dense.get(atom.index()).copied().flatten()?;
         self.positions.get(index)
     }
@@ -426,7 +426,7 @@ fn infer_coordinate_axes(
     assigned
 }
 
-fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomId> {
+fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomIndex> {
     carriers.iter().find_map(|carrier| match carrier {
         StereoCarrier::Atom(atom) => Some(*atom),
         StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => None,

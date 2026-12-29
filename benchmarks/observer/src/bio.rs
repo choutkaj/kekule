@@ -8,7 +8,7 @@ use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
 use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
-use kekule::topology::{AtomSelection, InstanceAtomId, ResidueClass, ResidueId};
+use kekule::topology::{AtomSelection, AtomIndex, ResidueClass, ResidueIndex};
 use kekule::units::Length;
 use serde_json::{json, Value};
 
@@ -101,7 +101,7 @@ fn first_model(document: &MmcifDocument) -> Result<formats::StructureInterpretat
 }
 
 /// Site identity for every atom an interpretation kept.
-fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<InstanceAtomId, String> {
+fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<AtomIndex, String> {
     interpretation
         .provenance()
         .instances()
@@ -155,7 +155,7 @@ fn connectivity(document: &MmcifDocument) -> Result<Facts, Failure> {
     let mut facts = Facts::new();
     for instance in topology.instances() {
         let molecule = instance.molecule();
-        let id = |atom| ids[&InstanceAtomId::new(instance.id(), atom)].clone();
+        let id = |atom| ids[&AtomIndex::new(instance.id(), atom)].clone();
         for (_, bond) in molecule.bonds() {
             // Biotite's coordination bonds have no direction, so every pair
             // is keyed in site order, dative ones included.
@@ -196,7 +196,7 @@ fn residue_class(class: ResidueClass) -> &'static str {
 fn classification(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
     let structure = interpretation.structure();
-    let mut residues: BTreeMap<ResidueId, (String, &'static str)> = BTreeMap::new();
+    let mut residues: BTreeMap<ResidueIndex, (String, &'static str)> = BTreeMap::new();
     for instance in interpretation.provenance().instances() {
         for atom in instance.atoms() {
             let Some(residue) = structure.atom(atom.atom()).and_then(|view| view.residue()) else {
@@ -232,7 +232,7 @@ fn site_order(id: &str) -> (u8, u64, String) {
 
 fn partner(
     bond: Option<DsspHydrogenBond>,
-    residues: &BTreeMap<ResidueId, &dssp::DsspResidue>,
+    residues: &BTreeMap<ResidueIndex, &dssp::DsspResidue>,
 ) -> (Value, Value) {
     match bond {
         Some(bond) => {

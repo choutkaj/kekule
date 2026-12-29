@@ -51,10 +51,10 @@ fn block_maps_keep_key_order_across_dense_and_sparse_keys() {
 fn growing_maps_stay_dense_over_short_gaps() {
     let mut map = DenseMap::new();
     for raw in [0, 1, 2, 5, 4] {
-        map.insert(AtomId::new(raw), raw);
+        map.insert(AtomIndex::new(raw), raw);
     }
     assert!(map.sparse.is_empty());
-    map.insert(AtomId::new(10_000), 7);
+    map.insert(AtomIndex::new(10_000), 7);
     assert_eq!(map.sparse.len(), 1);
     let keys = map.iter().map(|(id, _)| id.raw()).collect::<Vec<_>>();
     assert_eq!(keys, [0, 1, 2, 4, 5, 10_000]);
@@ -62,9 +62,9 @@ fn growing_maps_stay_dense_over_short_gaps() {
 
 #[test]
 fn qualified_maps_iterate_in_instance_then_local_order() {
-    use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+    use crate::topology::{AtomIndex, MoleculeInstanceId};
     let id =
-        |instance, atom| InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom));
+        |instance, atom| AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(atom));
     let map = [(id(2, 1), 'c'), (id(0, 3), 'b'), (id(0, 0), 'a')]
         .into_iter()
         .collect::<QualifiedMap<_, _>>();
@@ -78,9 +78,9 @@ fn qualified_maps_iterate_in_instance_then_local_order() {
 
 #[test]
 fn qualified_maps_store_far_instances_sparsely() {
-    use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+    use crate::topology::{AtomIndex, MoleculeInstanceId};
     let id =
-        |instance, atom| InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom));
+        |instance, atom| AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(atom));
     let mut map = QualifiedMap::default();
     map.insert(id(0, 0), 'a');
     map.insert(id(u32::MAX, 0), 'z');

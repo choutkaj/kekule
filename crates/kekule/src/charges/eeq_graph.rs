@@ -11,7 +11,7 @@ use super::{
     ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin, ChargeSystem,
     ComputedCharges, DefinitionCharges,
 };
-use crate::molecule::{AtomId, Molecule};
+use crate::molecule::{AtomIndex, Molecule};
 use crate::perception::{prepare, PreparationPolicy};
 use parameters::{parameters, Parameters};
 
@@ -127,7 +127,7 @@ fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
             molecule
                 .neighbors(atom)
                 .expect("atom IDs come from this molecule")
-                .map(AtomId::index)
+                .map(AtomIndex::index)
                 .collect()
         })
         .collect();

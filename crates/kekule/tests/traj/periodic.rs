@@ -4,7 +4,7 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, OrderPlace, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::traj::periodic::{self, PeriodicError};
 use kekule::units::Time;
 
@@ -296,7 +296,7 @@ fn imaging_expands_anchor_atoms_to_molecules_and_centers_complete_groups() {
     let mut set = time_ordered(topology.clone(), [source]);
     let anchors = AtomSelection::from_indices(
         Arc::clone(&topology),
-        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(3)],
+        [AtomIndex::new(0), AtomIndex::new(3)],
     )
     .unwrap();
     let before = format!("{set:?}");

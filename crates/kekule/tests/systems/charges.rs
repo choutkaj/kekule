@@ -11,10 +11,10 @@ use kekule::charges::{
     CHARGE_SUM_TOLERANCE,
 };
 use kekule::diagnostics::{Countable, LengthMismatch};
-use kekule::molecule::AtomId;
+use kekule::molecule::AtomIndex;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology, AtomIndex};
 
 use crate::support::ordered_topology;
 
@@ -65,13 +65,13 @@ fn checked_charges_keep_the_topology_and_dense_order() {
     assert!(charges.topology().same_layout(&topology));
     assert_eq!(charges.charges(), values.as_slice());
     assert_eq!(charges.charges().to_vec(), values);
-    let nitrogen = InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(1));
+    let nitrogen = AtomIndex::new(MoleculeInstanceId::new(1), AtomIndex::new(1));
     assert_eq!(charges.atom(nitrogen).unwrap().as_e(), -0.2);
     assert_eq!(
-        charges.atom_at(TopologyAtomIndex::new(0)).unwrap().as_e(),
+        charges.atom_at(AtomIndex::new(0)).unwrap().as_e(),
         0.4
     );
-    assert!(charges.atom_at(TopologyAtomIndex::new(8)).is_none());
+    assert!(charges.atom_at(AtomIndex::new(8)).is_none());
     assert_eq!(charges.origins().len(), 2);
     assert_eq!(charges.origins()[1].model(), &TEST);
 }
@@ -351,7 +351,7 @@ fn per_definition_charges_expand_to_interleaved_instances() {
     let order = order
         .into_iter()
         .map(|(instance, atom)| {
-            InstanceAtomId::new(MoleculeInstanceId::new(instance as u32), AtomId::new(atom))
+            AtomIndex::new(MoleculeInstanceId::new(instance as u32), AtomIndex::new(atom))
         })
         .collect::<Vec<_>>();
     assert_eq!(topology.atom_ids(), order.as_slice());

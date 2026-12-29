@@ -14,14 +14,14 @@ pub enum ValenceViolation {
     /// formal charge other than -1, 0 or +1.
     InvalidFormalCharge {
         /// The hydrogen atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Its formal charge.
         formal_charge: i8,
     },
     /// In strict mode, the represented valence exceeds the element's maximum.
     ValenceExceeded {
         /// The offending atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Bond orders plus explicit hydrogens.
         explicit_valence: usize,
         /// The largest allowed explicit valence.
@@ -31,7 +31,7 @@ pub enum ValenceViolation {
     /// charge offset exceeds the unsubtracted target valence.
     ValenceOccupancyExceeded {
         /// The offending atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// Bond orders plus explicit hydrogens.
         explicit_valence: usize,
         /// Radical electrons counted against the target valence.
@@ -45,7 +45,7 @@ pub enum ValenceViolation {
 
 impl ValenceViolation {
     /// The offending atom.
-    pub(crate) const fn atom(&self) -> AtomId {
+    pub(crate) const fn atom(&self) -> AtomIndex {
         match self {
             Self::InvalidFormalCharge { atom, .. }
             | Self::ValenceExceeded { atom, .. }
@@ -54,7 +54,7 @@ impl ValenceViolation {
     }
 
     /// The same violation of `atom`, as when publication renumbers atoms.
-    pub(crate) fn with_atom(mut self, atom: AtomId) -> Self {
+    pub(crate) fn with_atom(mut self, atom: AtomIndex) -> Self {
         match &mut self {
             Self::InvalidFormalCharge { atom: old, .. }
             | Self::ValenceExceeded { atom: old, .. }
@@ -112,7 +112,7 @@ impl fmt::Display for ValenceViolation {
 /// whether inference reproduces a collapsed count.
 pub(crate) fn rdkit_inferred_hydrogen_count<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> u8 {
     rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, false).unwrap_or(0)
@@ -122,7 +122,7 @@ pub(crate) fn rdkit_inferred_hydrogen_count<L: SlotLiveness>(
 /// or `None` when the atom breaks its rules.
 pub(crate) fn rdkit_strict_inferred_hydrogen_count<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
     rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, true).ok()
@@ -135,7 +135,7 @@ pub(crate) fn rdkit_strict_inferred_hydrogen_count<L: SlotLiveness>(
 pub(crate) fn rdkit_hydrogens_at_valence(atom: &Atom, valence: usize, bonded: bool) -> Option<u8> {
     let inferred = atom.clone().with_hydrogens(ImplicitHydrogens::Inferred);
     hydrogens_at_valence(
-        AtomId::new(0),
+        AtomIndex::new(0),
         &inferred,
         valence,
         bonded,
@@ -148,7 +148,7 @@ pub(crate) fn rdkit_hydrogens_at_valence(atom: &Atom, valence: usize, bonded: bo
 /// The violation strict valence perception would report for one atom, if any.
 pub(crate) fn rdkit_valence_violation<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<ValenceViolation> {
     rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, true).err()
@@ -221,7 +221,7 @@ pub(crate) fn rdkit_bracket_radical_electrons(
 
 pub(crate) fn rdkit_atom_inferred_hydrogen_count<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     strict: bool,
 ) -> Result<u8, ValenceViolation> {
@@ -245,7 +245,7 @@ enum Hydrides {
 /// The hydrogens of `atom` at represented valence `explicit`. `bonded` says
 /// whether it has bonds of any order.
 fn hydrogens_at_valence(
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     explicit: usize,
     bonded: bool,
@@ -398,7 +398,7 @@ pub(crate) const fn is_main_group_metal(atomic_number: u8) -> bool {
 /// metals and on hydrogen atoms joined only by zero-order or dative bonds.
 pub(crate) fn rdkit_reader_hydrogens<L: SlotLiveness>(
     mol: &Graph<L>,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> u8 {
     let explicit = explicit_valence(mol, atom_id) + usize::from(atom.hydrogens.represented_count());
@@ -453,7 +453,7 @@ fn can_be_rdkit_hypervalent_anion(atom: &Atom, effective_atomic_number: u8) -> b
     }
 }
 
-pub(crate) fn explicit_valence<L: SlotLiveness>(mol: &Graph<L>, atom: AtomId) -> usize {
+pub(crate) fn explicit_valence<L: SlotLiveness>(mol: &Graph<L>, atom: AtomIndex) -> usize {
     mol.incident_bonds(atom)
         .into_iter()
         .flatten()

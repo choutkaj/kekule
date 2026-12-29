@@ -2,7 +2,7 @@
 use std::fmt;
 
 use crate::failure::Capitalized;
-use crate::molecule::{AtomId, BondId, BondOrder, StereoElementId, StereoGroupId};
+use crate::molecule::{AtomIndex, BondIndex, BondOrder, StereoElementId, StereoGroupId};
 
 use super::StereoCarrier;
 
@@ -26,21 +26,21 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The missing atom.
-        atom: AtomId,
+        atom: AtomIndex,
     },
     /// The element references a bond that does not exist.
     MissingStereoBond {
         /// The element.
         element: StereoElementId,
         /// The missing bond.
-        bond: BondId,
+        bond: BondIndex,
     },
     /// A tetrahedral center does not have four carriers.
     InvalidTetrahedralCarrierCount {
         /// The element.
         element: StereoElementId,
         /// The center.
-        center: AtomId,
+        center: AtomIndex,
         /// The number of carriers.
         carrier_count: usize,
     },
@@ -49,7 +49,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The center.
-        center: AtomId,
+        center: AtomIndex,
         /// The repeated carrier.
         carrier: StereoCarrier,
     },
@@ -58,16 +58,16 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The center.
-        center: AtomId,
+        center: AtomIndex,
         /// The missing neighbor.
-        neighbor: AtomId,
+        neighbor: AtomIndex,
     },
     /// A tetrahedral atom carrier is not bonded to the center.
     TetrahedralCarrierNotAdjacent {
         /// The element.
         element: StereoElementId,
         /// The center.
-        center: AtomId,
+        center: AtomIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -76,7 +76,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The focus bond.
-        bond: BondId,
+        bond: BondIndex,
         /// Its order.
         order: BondOrder,
     },
@@ -86,11 +86,11 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The focus bond.
-        bond: BondId,
+        bond: BondIndex,
         /// The stated left endpoint.
-        left: AtomId,
+        left: AtomIndex,
         /// The stated right endpoint.
-        right: AtomId,
+        right: AtomIndex,
     },
     /// A double-bond carrier is the other endpoint of the focus, or the next
     /// atom of the cumulated chain.
@@ -98,16 +98,16 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The endpoint.
-        endpoint: AtomId,
+        endpoint: AtomIndex,
         /// The carrier.
-        carrier: AtomId,
+        carrier: AtomIndex,
     },
     /// A double-bond atom carrier is not bonded to its endpoint.
     DoubleBondCarrierNotAdjacent {
         /// The element.
         element: StereoElementId,
         /// The endpoint.
-        endpoint: AtomId,
+        endpoint: AtomIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -120,7 +120,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The center or endpoint.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The atom's implicit hydrogen count: fixed, or inferred from the
         /// graph.
         implicit_hydrogens: u8,
@@ -130,7 +130,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The endpoint.
-        endpoint: AtomId,
+        endpoint: AtomIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -139,7 +139,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The endpoint.
-        endpoint: AtomId,
+        endpoint: AtomIndex,
         /// Its substituents, excluding the other endpoint.
         substituent_count: usize,
     },
@@ -149,18 +149,18 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The stated center.
-        center: AtomId,
+        center: AtomIndex,
         /// The stated left end.
-        left: AtomId,
+        left: AtomIndex,
         /// The stated right end.
-        right: AtomId,
+        right: AtomIndex,
     },
     /// An allene carrier is neither an atom nor an implicit hydrogen.
     UnsupportedAlleneCarrier {
         /// The element.
         element: StereoElementId,
         /// The end.
-        end: AtomId,
+        end: AtomIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -169,7 +169,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The end.
-        end: AtomId,
+        end: AtomIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -178,7 +178,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The end.
-        end: AtomId,
+        end: AtomIndex,
         /// Its substituents, excluding its chain neighbor.
         substituent_count: usize,
     },
@@ -187,16 +187,16 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The axis bond.
-        axis: BondId,
+        axis: BondIndex,
         /// The carrier.
-        carrier: AtomId,
+        carrier: AtomIndex,
     },
     /// An axis carrier is not bonded to exactly one axis endpoint.
     AxisCarrierNotAdjacent {
         /// The element.
         element: StereoElementId,
         /// The axis bond.
-        axis: BondId,
+        axis: BondIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -205,7 +205,7 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The axis bond.
-        axis: BondId,
+        axis: BondIndex,
         /// The carrier.
         carrier: StereoCarrier,
     },
@@ -214,14 +214,14 @@ pub enum StereoViolation {
         /// The element.
         element: StereoElementId,
         /// The axis bond.
-        axis: BondId,
+        axis: BondIndex,
     },
     /// An axis endpoint has more than two substituents.
     AxisEndpointOvercoordinated {
         /// The element.
         element: StereoElementId,
         /// The endpoint.
-        endpoint: AtomId,
+        endpoint: AtomIndex,
         /// Its substituents, excluding the other endpoint.
         substituent_count: usize,
     },

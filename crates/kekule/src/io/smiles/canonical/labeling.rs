@@ -174,7 +174,7 @@ impl CanonicalOrder {
         })
     }
 
-    pub(super) fn rank(&self, atom: AtomId) -> (u32, usize) {
+    pub(super) fn rank(&self, atom: AtomIndex) -> (u32, usize) {
         (
             self.initial_classes[atom.index()],
             self.labels[atom.index()],
@@ -187,7 +187,7 @@ impl CanonicalOrder {
 /// writer orders classes, while canonical labeling still proves all remaining
 /// ties using the complete adjacency/stereo certificate. This is not a claim of
 /// exact RDKit stereo ranking or tie-breaking compatibility.
-fn writer_atom_priority(molecule: &Molecule, id: AtomId) -> (u32, usize, u8, u16, usize, u32) {
+fn writer_atom_priority(molecule: &Molecule, id: AtomIndex) -> (u32, usize, u8, u16, usize, u32) {
     let atom = molecule.atom(id).expect("canonical atom is live");
     (
         atom.atom_map.map_or(0, std::num::NonZero::get),

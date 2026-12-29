@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::algorithms::canonicalize_represented_chemistry;
 use crate::molecule::{
-    AtomId, BondId, MoleculeEditor, MoleculeError, StereoElementId, StereoViolation,
+    AtomIndex, BondIndex, MoleculeEditor, MoleculeError, StereoElementId, StereoViolation,
 };
 
 use super::source_stereo::{
@@ -31,27 +31,27 @@ pub(crate) struct NormalizationReport {
 pub(crate) enum NormalizationWarning {
     /// Wedge marks have missing/degenerate geometry or conflicting orientations.
     /// No configuration is invented; even a single mark can be ambiguous.
-    AmbiguousTetrahedralWedgeMarks { center: AtomId, mark_count: usize },
+    AmbiguousTetrahedralWedgeMarks { center: AtomIndex, mark_count: usize },
     /// Axis wedge marks assert incompatible configurations. Connectivity and
     /// unrelated stereo are retained, but no axis configuration is invented.
-    ConflictingAtropisomericWedgeMarks { axis: BondId, mark_count: usize },
+    ConflictingAtropisomericWedgeMarks { axis: BondIndex, mark_count: usize },
     /// Wedge marks at the ends of the allene centered at `center` have
     /// degenerate geometry or conflict. No configuration is invented.
-    AmbiguousAlleneWedgeMarks { center: AtomId, mark_count: usize },
+    AmbiguousAlleneWedgeMarks { center: AtomIndex, mark_count: usize },
     /// A wedge, hash, or wavy mark on this bond marks no stereo center or
     /// axis, as one drawn from a methyl, methylene, or trigonal atom does.
     /// The mark is dropped.
-    StrayWedge { bond: BondId },
+    StrayWedge { bond: BondIndex },
     /// The wedge, hash, or wavy mark on `bond` marks stereo at `atom` that
     /// kekule cannot represent. The mark is dropped, and the stereo is lost.
     UnrepresentableWedgeStereo {
-        atom: AtomId,
-        bond: BondId,
+        atom: AtomIndex,
+        bond: BondIndex,
         reason: UnrepresentableStereoReason,
     },
     /// The directional mark on this bond has no partner across a double bond
     /// that can have E/Z. The mark is dropped.
-    UnpairedDirectionalBondMark { bond: BondId },
+    UnpairedDirectionalBondMark { bond: BondIndex },
 }
 
 /// Why kekule cannot represent the stereo a wedge marks.
@@ -89,19 +89,19 @@ impl fmt::Display for UnrepresentableStereoReason {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SourceStereoNormalizationIssue {
     MissingSourceBondMark {
-        bond: BondId,
+        bond: BondIndex,
     },
     InvalidSourceBondMarkEndpoint {
-        bond: BondId,
-        from: AtomId,
+        bond: BondIndex,
+        from: AtomIndex,
     },
     AmbiguousDirectionalBondMarks {
-        double_bond: BondId,
-        endpoint: AtomId,
+        double_bond: BondIndex,
+        endpoint: AtomIndex,
         mark_count: usize,
     },
     UnsupportedSourceBondMark {
-        bond: BondId,
+        bond: BondIndex,
         kind: SourceStereoBondMarkKind,
     },
     InvalidStereo(StereoViolation),
@@ -193,13 +193,13 @@ impl std::error::Error for NormalizationError {
 }
 
 impl NormalizationError {
-    pub(crate) fn atom_location_hint(&self) -> Option<AtomId> {
+    pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
         match self {
             Self::SourceStereo(error) => error.atom_location_hint(),
         }
     }
 
-    pub(crate) fn bond_location_hint(&self) -> Option<BondId> {
+    pub(crate) fn bond_location_hint(&self) -> Option<BondIndex> {
         match self {
             Self::SourceStereo(error) => error.bond_location_hint(),
         }
@@ -207,7 +207,7 @@ impl NormalizationError {
 }
 
 impl SourceStereoNormalizationError {
-    fn atom_location_hint(&self) -> Option<AtomId> {
+    fn atom_location_hint(&self) -> Option<AtomIndex> {
         self.issues.iter().find_map(|issue| match issue {
             SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint { from, .. } => {
                 Some(*from)
@@ -228,7 +228,7 @@ impl SourceStereoNormalizationError {
         })
     }
 
-    fn bond_location_hint(&self) -> Option<BondId> {
+    fn bond_location_hint(&self) -> Option<BondIndex> {
         self.issues.iter().find_map(|issue| match issue {
             SourceStereoNormalizationIssue::MissingSourceBondMark { bond }
             | SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint { bond, .. }

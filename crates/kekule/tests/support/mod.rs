@@ -11,7 +11,7 @@ use kekule::{
     topology::{edit::TopologyEditor, MoleculeClass, Topology},
 };
 use kekule::{
-    molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor},
+    molecule::{Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor},
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
 };
 use kekule::{sdf, smiles, stereo};
@@ -102,7 +102,7 @@ pub(crate) fn ordered_topology(molecules: &[Arc<Molecule>], order: &[(usize, u32
             }
             .unwrap(),
         );
-        let atom = added[instance].atoms()[&AtomId::new(atom)];
+        let atom = added[instance].atoms()[&AtomIndex::new(atom)];
         editor
             .add_atom_site(residue.unwrap(), atom, Default::default())
             .unwrap();
@@ -236,7 +236,7 @@ fn index_pairs(field: &str) -> Vec<(usize, usize)> {
 /// also leave deleted draft slots behind so sparse storage cannot leak into
 /// numbering-dependent results. Returns the copy and, for every source atom
 /// index, the corresponding atom of the copy. Perception is not copied.
-pub(crate) fn renumbered(molecule: &Molecule, seed: u64) -> (Molecule, Vec<AtomId>) {
+pub(crate) fn renumbered(molecule: &Molecule, seed: u64) -> (Molecule, Vec<AtomIndex>) {
     let mut order = molecule.atom_ids().collect::<Vec<_>>();
     let mut state = seed;
     for index in (1..order.len()).rev() {
@@ -321,7 +321,7 @@ pub(crate) enum StereoFocus {
 }
 
 impl StereoFocus {
-    pub(crate) fn mapped(self, mapping: &[AtomId]) -> Self {
+    pub(crate) fn mapped(self, mapping: &[AtomIndex]) -> Self {
         self.try_map(|atom| Some(mapping[atom].index())).unwrap()
     }
 
@@ -373,17 +373,17 @@ pub(crate) fn try_cip_labels(
 /// One chain as its topology view reports it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ChainRecord {
-    pub(crate) id: kekule::topology::ChainId,
+    pub(crate) id: kekule::topology::ChainIndex,
     pub(crate) label_id: String,
     pub(crate) author_id: Option<String>,
-    pub(crate) residues: Vec<kekule::topology::ResidueId>,
+    pub(crate) residues: Vec<kekule::topology::ResidueIndex>,
 }
 
 /// One residue as its topology view reports it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ResidueRecord {
-    pub(crate) id: kekule::topology::ResidueId,
-    pub(crate) chain: kekule::topology::ChainId,
+    pub(crate) id: kekule::topology::ResidueIndex,
+    pub(crate) chain: kekule::topology::ChainIndex,
     pub(crate) name: String,
     pub(crate) class: kekule::topology::ResidueClass,
     pub(crate) label_comp_id: Option<String>,
@@ -398,8 +398,8 @@ pub(crate) struct ResidueRecord {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AtomSiteRecord {
     pub(crate) id: kekule::topology::AtomSiteId,
-    pub(crate) residue: kekule::topology::ResidueId,
-    pub(crate) atom: kekule::topology::InstanceAtomId,
+    pub(crate) residue: kekule::topology::ResidueIndex,
+    pub(crate) atom: kekule::topology::AtomIndex,
     pub(crate) metadata: kekule::topology::AtomSiteMetadata,
 }
 

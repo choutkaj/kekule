@@ -620,9 +620,9 @@ fn potentials_are_shareable_trait_objects() {
 
 #[test]
 fn atom_parameters_follow_an_interleaved_dense_order() {
-    use kekule::molecule::AtomId;
+    use kekule::molecule::AtomIndex;
     use kekule::topology::edit::TopologyEditor;
-    use kekule::topology::{AtomSiteMetadata, InstanceAtomId, MoleculeInstanceId};
+    use kekule::topology::{AtomSiteMetadata, AtomIndex, MoleculeInstanceId};
 
     let ordered = topology(2);
     // Alternate the two instances atom by atom, as a source file's rows may:
@@ -634,7 +634,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
     for local in 0..7 {
         let residue = editor.add_residue(chain, "UNK", None, None, None).unwrap();
         for instance in &added {
-            let atom = instance.atoms()[&AtomId::new(local)];
+            let atom = instance.atoms()[&AtomIndex::new(local)];
             editor
                 .add_atom_site(residue, atom, AtomSiteMetadata::default())
                 .unwrap();
@@ -643,7 +643,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
     let interleaved = Arc::new(editor.finish().unwrap());
     let interleaved_order = (0..7).flat_map(|local| {
         [0, 1].map(|instance| {
-            InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(local))
+            AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(local))
         })
     });
     assert_eq!(
@@ -689,7 +689,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
 
 #[test]
 fn lowering_keeps_the_order_of_every_term_list() {
-    use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
+    use kekule::topology::{AtomIndex, AtomIndex};
     use kekule_mm::SigmaMixing;
 
     let xml = TOY.replace(
@@ -706,7 +706,7 @@ fn lowering_keeps_the_order_of_every_term_list() {
         )
         .unwrap();
     let system = p.to_mm_system().unwrap();
-    let dense = |atoms: &[InstanceAtomId]| -> Vec<TopologyAtomIndex> {
+    let dense = |atoms: &[AtomIndex]| -> Vec<AtomIndex> {
         atoms
             .iter()
             .map(|&atom| topology.atom_index(atom).unwrap())

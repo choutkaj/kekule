@@ -10,7 +10,7 @@ use kekule::smiles;
 use kekule::structure::{
     measure, AngleEdit, CoordinateError, DihedralEdit, DistanceEdit, Positions, Structure,
 };
-use kekule::topology::{AtomSelection, InstanceAtomId};
+use kekule::topology::{AtomSelection, AtomIndex};
 use kekule::units::{Angle, Length};
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
@@ -33,11 +33,11 @@ fn chain() -> Structure {
     )
 }
 
-fn ids(structure: &Structure) -> [InstanceAtomId; 4] {
+fn ids(structure: &Structure) -> [AtomIndex; 4] {
     structure.topology().atom_ids().try_into().unwrap()
 }
 
-fn point(structure: &Structure, atom: InstanceAtomId) -> Point3 {
+fn point(structure: &Structure, atom: AtomIndex) -> Point3 {
     structure.position(atom).unwrap()
 }
 

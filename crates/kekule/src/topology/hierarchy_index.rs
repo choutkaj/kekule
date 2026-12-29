@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::dense_order::DenseOrder;
-use super::{AtomSiteId, ChainId, Hierarchy, InstanceAtomId, ResidueId, TopologyAtomIndex};
+use super::{AtomSiteId, ChainIndex, Hierarchy, AtomIndex, ResidueIndex, AtomIndex};
 
 const NO_SITE: u32 = u32::MAX;
 
@@ -19,7 +19,7 @@ const NO_SITE: u32 = u32::MAX;
 #[derive(Debug, Clone)]
 pub(super) struct HierarchyIndex {
     /// The dense atom of each site, by site ID.
-    site_atoms: Vec<TopologyAtomIndex>,
+    site_atoms: Vec<AtomIndex>,
     /// The site of each dense atom, or [`NO_SITE`].
     atom_sites: Vec<u32>,
     instance_count: usize,
@@ -33,15 +33,15 @@ pub(super) struct HierarchyIndex {
 #[derive(Debug, Clone)]
 struct InstanceGroups {
     sites: Groups<AtomSiteId>,
-    residues: Groups<ResidueId>,
-    chains: Groups<ChainId>,
+    residues: Groups<ResidueIndex>,
+    chains: Groups<ChainIndex>,
 }
 
 impl HierarchyIndex {
     /// Indexes `hierarchy`, whose sites all name atoms of `atoms`.
     pub(super) fn new(
         hierarchy: &Hierarchy,
-        atoms: &DenseOrder<InstanceAtomId>,
+        atoms: &DenseOrder<AtomIndex>,
         instance_count: usize,
     ) -> Self {
         let site_atoms = hierarchy
@@ -51,7 +51,7 @@ impl HierarchyIndex {
                 let index = atoms
                     .index(atom)
                     .expect("published atom sites name topology atoms");
-                TopologyAtomIndex::from_index(index)
+                AtomIndex::from_index(index)
             })
             .collect();
         Self::from_site_atoms(site_atoms, atoms.len(), instance_count)
@@ -59,7 +59,7 @@ impl HierarchyIndex {
 
     /// Indexes a hierarchy from the dense atom of each of its sites.
     pub(super) fn from_site_atoms(
-        site_atoms: Vec<TopologyAtomIndex>,
+        site_atoms: Vec<AtomIndex>,
         atom_count: usize,
         instance_count: usize,
     ) -> Self {
@@ -87,7 +87,7 @@ impl HierarchyIndex {
                 .collect::<Vec<_>>();
             // A residue or chain reaches the instances of its sites.
             let site_instances = &site_instances;
-            let residue_instances = |residue: ResidueId| {
+            let residue_instances = |residue: ResidueIndex| {
                 hierarchy
                     .residue_sites(residue)
                     .iter()
@@ -122,7 +122,7 @@ impl HierarchyIndex {
     }
 
     /// The dense atom of each site, by site ID.
-    pub(super) fn site_atoms(&self) -> &[TopologyAtomIndex] {
+    pub(super) fn site_atoms(&self) -> &[AtomIndex] {
         &self.site_atoms
     }
 
@@ -133,12 +133,12 @@ impl HierarchyIndex {
     }
 
     /// The dense atom of a valid site.
-    pub(super) fn site_atom(&self, site: AtomSiteId) -> TopologyAtomIndex {
+    pub(super) fn site_atom(&self, site: AtomSiteId) -> AtomIndex {
         self.site_atoms[site.index()]
     }
 
     /// The site of a valid dense atom, or `None` when it has none.
-    pub(super) fn atom_site(&self, atom: TopologyAtomIndex) -> Option<AtomSiteId> {
+    pub(super) fn atom_site(&self, atom: AtomIndex) -> Option<AtomSiteId> {
         let site = self.atom_sites[atom.index()];
         (site != NO_SITE).then(|| AtomSiteId::new(site))
     }
@@ -150,12 +150,12 @@ impl HierarchyIndex {
     }
 
     /// The residues with a site of a valid instance's atoms.
-    pub(super) fn instance_residues(&self, hierarchy: &Hierarchy, instance: usize) -> &[ResidueId] {
+    pub(super) fn instance_residues(&self, hierarchy: &Hierarchy, instance: usize) -> &[ResidueIndex] {
         self.instances(hierarchy).residues.get(instance)
     }
 
     /// The chains with a site of a valid instance's atoms.
-    pub(super) fn instance_chains(&self, hierarchy: &Hierarchy, instance: usize) -> &[ChainId] {
+    pub(super) fn instance_chains(&self, hierarchy: &Hierarchy, instance: usize) -> &[ChainIndex] {
         self.instances(hierarchy).chains.get(instance)
     }
 }

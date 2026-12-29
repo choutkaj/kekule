@@ -11,7 +11,7 @@ use super::transforms::TautomerTransform;
 use crate::bond_orders::hydrogen_declaration;
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
-    AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculePublicationError, StereoElement,
+    AtomIndex, BondIndex, BondOrder, ImplicitHydrogens, Molecule, MoleculePublicationError, StereoElement,
 };
 use crate::parallel::Run;
 
@@ -32,7 +32,7 @@ pub enum TautomerCompletion {
 pub struct TautomerStep {
     transform: TautomerTransform,
     reversed: bool,
-    atoms: Vec<AtomId>,
+    atoms: Vec<AtomIndex>,
 }
 
 impl TautomerStep {
@@ -49,7 +49,7 @@ impl TautomerStep {
 
     /// The input atoms of its path, from the one that lost the hydrogen to
     /// the one that gained it.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 }
@@ -60,25 +60,25 @@ impl TautomerStep {
 /// one, whichever route the transforms took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MovedHydrogen {
-    from: AtomId,
-    to: AtomId,
-    hydrogen: Option<AtomId>,
+    from: AtomIndex,
+    to: AtomIndex,
+    hydrogen: Option<AtomIndex>,
 }
 
 impl MovedHydrogen {
     /// The input atom that lost it.
-    pub const fn from(&self) -> AtomId {
+    pub const fn from(&self) -> AtomIndex {
         self.from
     }
 
     /// The input atom that gained it.
-    pub const fn to(&self) -> AtomId {
+    pub const fn to(&self) -> AtomIndex {
         self.to
     }
 
     /// The input's hydrogen atom that was removed, or `None` when the
     /// hydrogen was implicit.
-    pub const fn hydrogen(&self) -> Option<AtomId> {
+    pub const fn hydrogen(&self) -> Option<AtomIndex> {
         self.hydrogen
     }
 }
@@ -87,7 +87,7 @@ impl MovedHydrogen {
 #[derive(Debug, Clone)]
 pub struct Tautomer {
     molecule: Molecule,
-    atom_map: Vec<Option<AtomId>>,
+    atom_map: Vec<Option<AtomIndex>>,
     canonical_smiles: Option<String>,
     score: i32,
     moved_hydrogens: Vec<MovedHydrogen>,
@@ -108,7 +108,7 @@ impl Tautomer {
     /// The input atom of each atom of [`Self::molecule`], by atom index.
     /// `None` is a hydrogen atom that replaces a removed one. Every other
     /// atom of the input is present once.
-    pub fn atom_map(&self) -> &[Option<AtomId>] {
+    pub fn atom_map(&self) -> &[Option<AtomIndex>] {
         &self.atom_map
     }
 
@@ -306,12 +306,12 @@ struct Publisher<'a> {
     input: &'a Molecule,
     closure: &'a Closure,
     /// The input atom of each frame atom.
-    atoms: Vec<AtomId>,
+    atoms: Vec<AtomIndex>,
     /// The input bond of each frame bond.
-    bonds: Vec<BondId>,
+    bonds: Vec<BondIndex>,
     /// The input's ordinary hydrogen atoms by the atom they are bonded to,
     /// ascending.
-    hydrogens: BTreeMap<AtomId, Vec<AtomId>>,
+    hydrogens: BTreeMap<AtomIndex, Vec<AtomIndex>>,
 }
 
 impl<'a> Publisher<'a> {
@@ -414,7 +414,7 @@ impl<'a> Publisher<'a> {
         &self,
         index: usize,
         moved: &[MovedHydrogen],
-    ) -> Result<(Molecule, Vec<Option<AtomId>>), MoleculePublicationError> {
+    ) -> Result<(Molecule, Vec<Option<AtomIndex>>), MoleculePublicationError> {
         let input = &self.closure.members[0].state;
         let state = &self.closure.members[index].state;
         let mut editor = self.input.to_editor();

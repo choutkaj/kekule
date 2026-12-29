@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::descriptors::atomic_mass;
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
-use kekule::topology::{Topology, TopologyAtomIndex};
+use kekule::topology::{Topology, AtomIndex};
 
 use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError};
 use crate::{
@@ -37,7 +37,7 @@ struct LennardJones {
 ///
 /// A system is what a force field's parameters lower to and what exporters
 /// read; [`MmPotential`](crate::MmPotential) evaluates it. Atoms are dense
-/// [`TopologyAtomIndex`]es of [`Self::topology`], and per-atom arrays are in
+/// [`AtomIndex`]es of [`Self::topology`], and per-atom arrays are in
 /// dense atom order. Terms keep the order they were given in.
 ///
 /// Every atom pair that is neither [excluded](Self::exclusions) nor
@@ -62,7 +62,7 @@ pub struct MmSystem {
     charges: Option<Vec<f64>>,
     coulomb_cutoff: CoulombCutoff,
     dielectric: Dielectric,
-    exclusions: Vec<[TopologyAtomIndex; 2]>,
+    exclusions: Vec<[AtomIndex; 2]>,
     scaled_pairs: Vec<ScaledPair>,
     constraints: Vec<DistanceConstraint>,
     masses: Option<Vec<f64>>,
@@ -173,7 +173,7 @@ impl MmSystem {
     }
 
     /// The atom pairs without nonbonded interactions.
-    pub fn exclusions(&self) -> &[[TopologyAtomIndex; 2]] {
+    pub fn exclusions(&self) -> &[[AtomIndex; 2]] {
         &self.exclusions
     }
 
@@ -296,7 +296,7 @@ impl MmSystem {
     /// use kekule::math::Point3;
     /// use kekule::smiles;
     /// use kekule::structure::{Positions, Structure};
-    /// use kekule::topology::TopologyAtomIndex;
+    /// use kekule::topology::AtomIndex;
     /// use kekule_mm::{MmPotential, MmSystem};
     /// use kekule_potentials::{ComponentKey, Potential};
     ///
@@ -354,7 +354,7 @@ pub struct MmSystemBuilder {
     charges: Option<Vec<f64>>,
     coulomb_cutoff: CoulombCutoff,
     dielectric: Dielectric,
-    exclusions: Vec<[TopologyAtomIndex; 2]>,
+    exclusions: Vec<[AtomIndex; 2]>,
     scaled_pairs: Vec<ScaledPair>,
     constraints: Vec<DistanceConstraint>,
     masses: Option<Vec<f64>>,
@@ -438,7 +438,7 @@ impl MmSystemBuilder {
     }
 
     /// Sets the atom pairs without nonbonded interactions.
-    pub fn with_exclusions(mut self, exclusions: Vec<[TopologyAtomIndex; 2]>) -> Self {
+    pub fn with_exclusions(mut self, exclusions: Vec<[AtomIndex; 2]>) -> Self {
         self.exclusions = exclusions;
         self
     }
@@ -576,7 +576,7 @@ impl MmSystemBuilder {
 /// listed twice.
 fn pair_table(
     n: usize,
-    exclusions: &[[TopologyAtomIndex; 2]],
+    exclusions: &[[AtomIndex; 2]],
     scaled_pairs: &[ScaledPair],
 ) -> Result<PairTable, MmSystemError> {
     let mut pairs = vec![Vec::new(); n];
@@ -627,11 +627,11 @@ fn topology_masses(topology: &Topology) -> Option<Vec<f64>> {
         .collect()
 }
 
-fn index(i: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(i).expect("topology atom indices fit in u32"))
+fn index(i: usize) -> AtomIndex {
+    AtomIndex::new(u32::try_from(i).expect("topology atom indices fit in u32"))
 }
 
-fn check_index(atom: TopologyAtomIndex, n: usize) -> Result<(), MmSystemError> {
+fn check_index(atom: AtomIndex, n: usize) -> Result<(), MmSystemError> {
     if atom.index() < n {
         Ok(())
     } else {
@@ -644,7 +644,7 @@ fn check_index(atom: TopologyAtomIndex, n: usize) -> Result<(), MmSystemError> {
 }
 
 fn check_atoms<const N: usize>(
-    atoms: [TopologyAtomIndex; N],
+    atoms: [AtomIndex; N],
     n: usize,
 ) -> Result<(), MmSystemError> {
     for (k, &atom) in atoms.iter().enumerate() {
@@ -656,7 +656,7 @@ fn check_atoms<const N: usize>(
     Ok(())
 }
 
-fn sorted([a, b]: [TopologyAtomIndex; 2]) -> [TopologyAtomIndex; 2] {
+fn sorted([a, b]: [AtomIndex; 2]) -> [AtomIndex; 2] {
     if a <= b {
         [a, b]
     } else {

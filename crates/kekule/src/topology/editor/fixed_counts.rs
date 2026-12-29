@@ -12,7 +12,7 @@
 //! a radical electron, then a hydrogen, then fills open valence; past the
 //! atom's largest allowed valence it is owed, later losses pay it back
 //! first, and publication fails while it is owed.
-use super::{EditAtomId, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, TopologyEditError, TopologyEditor};
 use crate::algorithms::is_metal;
 use crate::molecule::valence_model::allowed_valences;
 use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
@@ -131,14 +131,14 @@ pub(crate) fn owed_after_replace(atom: &Atom, owed: usize, valence: usize) -> us
 
 /// The bond valence one edit gives to or takes from atoms.
 #[derive(Debug, Default)]
-pub(super) struct ValenceChanges(BTreeMap<EditAtomId, isize>);
+pub(super) struct ValenceChanges(BTreeMap<AtomIndex, isize>);
 
 impl ValenceChanges {
     /// The bond between `a` and `b` changes from `from` to `to`, `None` for
     /// no bond.
     pub(super) fn bond(
         &mut self,
-        [a, b]: [EditAtomId; 2],
+        [a, b]: [AtomIndex; 2],
         from: Option<BondOrder>,
         to: Option<BondOrder>,
     ) {
@@ -149,7 +149,7 @@ impl ValenceChanges {
     /// One bond of `atom` changes from `from` to `to`.
     pub(super) fn change(
         &mut self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         from: Option<BondOrder>,
         to: Option<BondOrder>,
     ) {
@@ -161,13 +161,13 @@ impl ValenceChanges {
 /// An atom's fixed count, radical, and owed hydrogens after an edit.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FixedCount {
-    atom: EditAtomId,
+    atom: AtomIndex,
     settled: Settled,
 }
 
 impl TopologyEditor {
     /// The bond valence of `atom` in the draft.
-    pub(super) fn bond_valence(&self, atom: EditAtomId) -> Result<usize, TopologyEditError> {
+    pub(super) fn bond_valence(&self, atom: AtomIndex) -> Result<usize, TopologyEditError> {
         let mut valence = 0;
         for bond in self.incident_bonds(atom)?.collect::<Vec<_>>() {
             valence += bond_valence(self.require_bond(bond)?.order);
@@ -230,7 +230,7 @@ impl TopologyEditor {
     /// see [`owed_after_replace`].
     pub(super) fn settle_replaced_deficit(
         &mut self,
-        atom: EditAtomId,
+        atom: AtomIndex,
     ) -> Result<(), TopologyEditError> {
         let Some(&owed) = self.hydrogen_deficits.get(&atom) else {
             return Ok(());

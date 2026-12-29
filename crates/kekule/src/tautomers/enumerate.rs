@@ -13,7 +13,7 @@ use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::algorithms::RemoveHydrogensReport;
-use crate::molecule::{AtomId, BondOrder, Element, Molecule, StereoElementId};
+use crate::molecule::{AtomIndex, BondOrder, Element, Molecule, StereoElementId};
 use crate::parallel::Run;
 
 /// One tautomer found by the closure.
@@ -406,7 +406,7 @@ fn mobile_atoms(
     removal: &RemoveHydrogensReport,
 ) -> Result<Vec<bool>, TautomerError> {
     // A removed hydrogen stands for the atom it was bonded to.
-    let resolve = |atom: AtomId| -> Result<usize, TautomerError> {
+    let resolve = |atom: AtomIndex| -> Result<usize, TautomerError> {
         if molecule.atom(atom).is_none() {
             return Err(TautomerError::InvalidAtom(atom));
         }

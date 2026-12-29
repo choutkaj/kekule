@@ -1,5 +1,5 @@
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{AromaticityModel, AtomId, BondOrder, ValenceModel};
+use crate::molecule::{AromaticityModel, AtomIndex, BondOrder, ValenceModel};
 use crate::perception::{
     aromaticity as aromaticity_api, aromaticity::AromaticityOptions, rings as rings_api,
     rings::RingPerceptionOptions, valence as valence_api,
@@ -29,7 +29,7 @@ fn ring_set_reports_symmetric_cycles_for_fused_rings() {
     });
     crate::test_fixtures::edit(&mut mol, |editor| {
         editor
-            .add_bond_unpruned(AtomId::new(0), a, BondOrder::Single)
+            .add_bond_unpruned(AtomIndex::new(0), a, BondOrder::Single)
             .expect("bond");
     });
     crate::test_fixtures::edit(&mut mol, |editor| {
@@ -39,7 +39,7 @@ fn ring_set_reports_symmetric_cycles_for_fused_rings() {
     });
     crate::test_fixtures::edit(&mut mol, |editor| {
         editor
-            .add_bond_unpruned(b, AtomId::new(3), BondOrder::Single)
+            .add_bond_unpruned(b, AtomIndex::new(3), BondOrder::Single)
             .expect("bond");
     });
 

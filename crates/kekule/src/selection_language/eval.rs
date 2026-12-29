@@ -20,8 +20,8 @@ use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, PolymerKind};
 use crate::topology::{
-    expand_mask, AtomSelection, Expansion, InstanceAtomId, MoleculeClass, ResidueClass,
-    ResidueView, Topology, TopologyAtomIndex,
+    expand_mask, AtomSelection, Expansion, AtomIndex, MoleculeClass, ResidueClass,
+    ResidueView, Topology, AtomIndex,
 };
 use crate::units::{Area, Length};
 
@@ -265,7 +265,7 @@ impl<'a> Evaluator<'a> {
         SelectEvaluateError::MissingPerception { term, span }
     }
 
-    fn atom(&self, index: usize) -> (InstanceAtomId, &'a Molecule) {
+    fn atom(&self, index: usize) -> (AtomIndex, &'a Molecule) {
         let topology: &'a Topology = self.topology;
         let id = topology.atom_ids()[index];
         (id, topology.definition_molecule(id.instance()))
@@ -276,12 +276,12 @@ impl<'a> Evaluator<'a> {
         molecule.atom(id.atom()).map(|atom| atom.element())
     }
 
-    fn dense(&self, atom: InstanceAtomId) -> Option<usize> {
+    fn dense(&self, atom: AtomIndex) -> Option<usize> {
         self.topology.atom_index(atom).map(|index| index.index())
     }
 
     /// The dense atom of each atom site, by site ID.
-    fn site_atoms(&self) -> &'a [TopologyAtomIndex] {
+    fn site_atoms(&self) -> &'a [AtomIndex] {
         let topology: &'a Topology = self.topology;
         topology.site_atoms()
     }
@@ -582,7 +582,7 @@ impl<'a> Evaluator<'a> {
             let (id, molecule) = self.atom(index);
             if let Some(neighbors) = molecule.neighbors(id.atom()) {
                 for neighbor in neighbors {
-                    if let Some(dense) = self.dense(InstanceAtomId::new(id.instance(), neighbor)) {
+                    if let Some(dense) = self.dense(AtomIndex::new(id.instance(), neighbor)) {
                         bits.set(dense);
                     }
                 }
@@ -703,7 +703,7 @@ impl<'a> Evaluator<'a> {
                         let on_main_chain = self.element(index) == Some(Element::H)
                             && molecule.neighbors(id.atom()).is_some_and(|mut neighbors| {
                                 neighbors.any(|neighbor| {
-                                    self.dense(InstanceAtomId::new(id.instance(), neighbor))
+                                    self.dense(AtomIndex::new(id.instance(), neighbor))
                                         .is_some_and(|dense| main_chain.get(dense))
                                 })
                             });

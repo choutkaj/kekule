@@ -8,9 +8,9 @@ use kekule::parallel::Run;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule::topology::{
-    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, InstanceAtomId, MoleculeClass,
+    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, AtomIndex, MoleculeClass,
     MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, SelectionError, Topology,
-    TopologyAtomIndex, TopologyBondIndex,
+    AtomIndex, BondIndex,
 };
 use kekule::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor},
@@ -123,7 +123,7 @@ fn perceived_topology_preserves_edited_ids_reuse_hierarchy_and_annotations() {
     for instance in instances {
         for atom in [carbon, oxygen] {
             let atom = editor
-                .atom_handle(InstanceAtomId::new(instance, atom))
+                .atom_handle(AtomIndex::new(instance, atom))
                 .unwrap();
             editor
                 .add_atom_site(residue, atom, AtomSiteMetadata::default())
@@ -201,7 +201,7 @@ fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindin
         .atoms_mut()
         .set_value(
             key(),
-            TopologyAtomIndex::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Int(8)),
         )
         .unwrap();
@@ -209,7 +209,7 @@ fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindin
         .bonds_mut()
         .set_value(
             key(),
-            TopologyBondIndex::new(0),
+            BondIndex::new(0),
             Some(PropertyValue::Int(9)),
         )
         .unwrap();
@@ -292,7 +292,7 @@ fn structure_set_perception_preserves_geometries_and_set_properties() {
         .atoms_mut()
         .set_value(
             key(),
-            TopologyAtomIndex::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Int(11)),
         )
         .unwrap();

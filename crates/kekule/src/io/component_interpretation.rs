@@ -11,12 +11,12 @@ use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::PerceptionErrorKind;
 use crate::molecule::{
-    Atom, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor, StereoDescriptor,
+    Atom, BondIndex, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor, StereoDescriptor,
     StereoElementKind,
 };
 use crate::stereo::coordinates::materialize_coordinate_stereo;
 use crate::structure::{Positions, Structure, StructureBuilder};
-use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSiteMetadata, AtomIndex, Topology, AtomIndex};
 use crate::units::LengthUnit;
 
 use super::canonicalize_molecule_for_publication;
@@ -206,7 +206,7 @@ impl ComponentFinding {
         };
         let atoms = names.iter().filter_map(|name| {
             let index = component.atoms.iter().position(|atom| atom.name == *name)?;
-            Some(TopologyAtomIndex::new(u32::try_from(index).ok()?))
+            Some(AtomIndex::new(u32::try_from(index).ok()?))
         });
         Issue::new(severity, self.to_string()).with_atoms(atoms)
     }
@@ -483,7 +483,7 @@ fn build_molecule(
         points.push(point);
         atoms.push(id);
     }
-    let mut aromatic = BTreeSet::<BondId>::new();
+    let mut aromatic = BTreeSet::<BondIndex>::new();
     for bond in &component.bonds {
         let [a, b] = bond.atoms.map(|index| atoms[index]);
         let order = match &state {
@@ -684,7 +684,7 @@ fn build_structure(
         hierarchy
             .add_atom_site(
                 residue,
-                InstanceAtomId::new(instance, atom),
+                AtomIndex::new(instance, atom),
                 AtomSiteMetadata::default()
                     .with_type_symbol(
                         structure_element_symbol(template.element, template.isotope)

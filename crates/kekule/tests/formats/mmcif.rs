@@ -557,7 +557,7 @@ fn mmcif_connectivity_matches_an_independent_reference() {
 /// The atom name and component of an interpreted atom.
 fn atom_label(
     provenance: &kekule::provenance::StructureProvenance,
-    atom: kekule::topology::InstanceAtomId,
+    atom: kekule::topology::AtomIndex,
 ) -> (String, String) {
     let source = provenance
         .instances()
@@ -772,7 +772,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
             .instance(instance)
             .unwrap()
             .molecule()
-            .total_hydrogens(kekule::molecule::AtomId::new(0))
+            .total_hydrogens(kekule::molecule::AtomIndex::new(0))
             .unwrap()
     };
     assert!(water_instances
@@ -787,9 +787,9 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
     let [oxygen, other_oxygen] = [edited, untouched].map(|instance| {
         editor
             .topology()
-            .atom_handle(kekule::topology::InstanceAtomId::new(
+            .atom_handle(kekule::topology::AtomIndex::new(
                 instance,
-                kekule::molecule::AtomId::new(0),
+                kekule::molecule::AtomIndex::new(0),
             ))
             .unwrap()
     });
@@ -798,7 +798,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         .instance(edited)
         .unwrap()
         .molecule()
-        .atom(kekule::molecule::AtomId::new(0))
+        .atom(kekule::molecule::AtomIndex::new(0))
         .unwrap()
         .element();
     editor
@@ -812,7 +812,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
             .instance(instance)
             .unwrap()
             .molecule()
-            .atom(kekule::molecule::AtomId::new(0))
+            .atom(kekule::molecule::AtomIndex::new(0))
             .unwrap()
             .formal_charge()
     };

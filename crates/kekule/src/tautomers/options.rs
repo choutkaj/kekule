@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::transforms::TautomerTransform;
-use crate::molecule::AtomId;
+use crate::molecule::AtomIndex;
 
 /// Options of [`enumerate_tautomers`](super::enumerate_tautomers) and
 /// [`canonical_tautomer`](super::canonical_tautomer).
@@ -10,8 +10,8 @@ pub struct TautomerOptions {
     max_tautomers: usize,
     max_transforms: usize,
     excluded_transforms: BTreeSet<TautomerTransform>,
-    fixed_atoms: BTreeSet<AtomId>,
-    mobile_atoms: Option<BTreeSet<AtomId>>,
+    fixed_atoms: BTreeSet<AtomIndex>,
+    mobile_atoms: Option<BTreeSet<AtomIndex>>,
     reversible: bool,
 }
 
@@ -97,21 +97,21 @@ impl TautomerOptions {
     /// The atoms no transform may touch; none by default. Such an atom keeps
     /// its hydrogens, its charge, the orders of its bonds and its stereo in
     /// every tautomer, up to the choice of Kekulé form of an aromatic ring.
-    pub const fn fixed_atoms(&self) -> &BTreeSet<AtomId> {
+    pub const fn fixed_atoms(&self) -> &BTreeSet<AtomIndex> {
         &self.fixed_atoms
     }
 
     /// Sets [`Self::fixed_atoms`], such as an atom bound covalently to a
     /// protein. A hydrogen atom fixes the atom it is bonded to.
     #[must_use]
-    pub fn with_fixed_atoms(mut self, atoms: impl IntoIterator<Item = AtomId>) -> Self {
+    pub fn with_fixed_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         self.fixed_atoms = atoms.into_iter().collect();
         self
     }
 
     /// The only atoms transforms may touch, or `None` for every atom, the
     /// default. [`Self::fixed_atoms`] are fixed even when listed here.
-    pub const fn mobile_atoms(&self) -> Option<&BTreeSet<AtomId>> {
+    pub const fn mobile_atoms(&self) -> Option<&BTreeSet<AtomIndex>> {
         self.mobile_atoms.as_ref()
     }
 
@@ -119,7 +119,7 @@ impl TautomerOptions {
     /// from the atom that loses the hydrogen to the atom that gains it, is
     /// listed.
     #[must_use]
-    pub fn with_mobile_atoms(mut self, atoms: impl IntoIterator<Item = AtomId>) -> Self {
+    pub fn with_mobile_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         self.mobile_atoms = Some(atoms.into_iter().collect());
         self
     }

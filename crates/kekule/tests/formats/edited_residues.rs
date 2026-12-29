@@ -8,7 +8,7 @@ use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
 use kekule::provenance::SequenceSource;
 use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::{EditAtomId, EditResidueId};
+use kekule::topology::edit::{AtomIndex, ResidueIndex};
 use kekule::topology::AtomSiteMetadata;
 use kekule::units::Length;
 
@@ -115,7 +115,7 @@ fn gap() -> StructureInterpretation {
     read
 }
 
-fn residue(editor: &StructureEditor, author: &str) -> EditResidueId {
+fn residue(editor: &StructureEditor, author: &str) -> ResidueIndex {
     let residues = editor.topology().residues();
     residues
         .filter(|(_, residue)| residue.author_seq_id() == Some(author))
@@ -125,7 +125,7 @@ fn residue(editor: &StructureEditor, author: &str) -> EditResidueId {
 }
 
 /// The atoms of `residue` with their label names, else author names.
-fn atoms(editor: &StructureEditor, residue: EditResidueId) -> Vec<(EditAtomId, String)> {
+fn atoms(editor: &StructureEditor, residue: ResidueIndex) -> Vec<(AtomIndex, String)> {
     editor
         .topology()
         .atom_sites()
@@ -138,7 +138,7 @@ fn atoms(editor: &StructureEditor, residue: EditResidueId) -> Vec<(EditAtomId, S
         .collect()
 }
 
-fn atom(editor: &StructureEditor, residue: EditResidueId, name: &str) -> EditAtomId {
+fn atom(editor: &StructureEditor, residue: ResidueIndex, name: &str) -> AtomIndex {
     let mut atoms = atoms(editor, residue).into_iter();
     atoms.find(|(_, found)| found == name).unwrap().0
 }
@@ -161,8 +161,8 @@ fn names(structure: &Structure) -> Vec<(String, Option<i32>, Option<String>)> {
 /// hydrogens the reader fixed as those of a gap and which the cap completes.
 fn fill_cap(
     editor: &mut StructureEditor,
-    cap: EditResidueId,
-    anchor: EditAtomId,
+    cap: ResidueIndex,
+    anchor: AtomIndex,
     atoms: &[(&str, [f64; 3])],
 ) {
     let inferred = editor.topology().atom(anchor).unwrap().clone();

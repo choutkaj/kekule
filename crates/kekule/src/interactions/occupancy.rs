@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::structure::observation::{merged_total, next_total};
 use crate::structure::ObservationError;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology, AtomIndex};
 
 use super::criteria::HydrogenBond;
 use super::{InteractionError, InteractionKind, InteractionRole, Interactions};
@@ -17,7 +17,7 @@ use super::{InteractionError, InteractionKind, InteractionRole, Interactions};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InteractionAtom {
     second: bool,
-    atom: TopologyAtomIndex,
+    atom: AtomIndex,
 }
 
 impl InteractionAtom {
@@ -27,7 +27,7 @@ impl InteractionAtom {
     }
 
     /// The atom's dense index in its side's topology.
-    pub const fn atom(&self) -> TopologyAtomIndex {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 }
@@ -311,7 +311,7 @@ impl HydrogenBondOccupancy {
 
     /// The semantic identity of a bond's atom in its side's topology, for
     /// saving results across topology publications.
-    pub fn atom_id(&self, atom: InteractionAtom) -> InstanceAtomId {
+    pub fn atom_id(&self, atom: InteractionAtom) -> AtomIndex {
         let topology = if atom.second {
             &self.second
         } else {

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::structure::AsStructureView;
 use crate::topology::polymer::BackboneRole;
-use crate::topology::{MoleculeInstanceId, ResidueId, Topology};
+use crate::topology::{MoleculeInstanceId, ResidueIndex, Topology};
 use crate::units::{Angle, MolarEnergy};
 
 /// Assign DSSP secondary structure to the protein residues in `structure`.
@@ -403,14 +403,14 @@ pub enum DsspHelixPosition {
 /// cutoff.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DsspHydrogenBond {
-    pub(crate) partner: ResidueId,
+    pub(crate) partner: ResidueIndex,
     /// DSSP electrostatic energy in kcal/mol, the unit DSSP computes in.
     pub(crate) energy_kcal_per_mol: f64,
 }
 
 impl DsspHydrogenBond {
     /// The partner residue; it is always present in the same [`DsspResult`].
-    pub const fn partner(&self) -> ResidueId {
+    pub const fn partner(&self) -> ResidueIndex {
         self.partner
     }
 
@@ -433,7 +433,7 @@ pub enum DsspBridgeDirection {
 /// One beta partner produced by DSSP bridge/ladder construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DsspBetaPartner {
-    pub(crate) partner: ResidueId,
+    pub(crate) partner: ResidueIndex,
     pub(crate) ladder: usize,
     pub(crate) direction: DsspBridgeDirection,
 }
@@ -441,7 +441,7 @@ pub struct DsspBetaPartner {
 impl DsspBetaPartner {
     /// The bridge partner residue; it is always present in the same
     /// [`DsspResult`].
-    pub const fn partner(&self) -> ResidueId {
+    pub const fn partner(&self) -> ResidueIndex {
         self.partner
     }
 
@@ -459,7 +459,7 @@ impl DsspBetaPartner {
 /// DSSP values for one analyzed residue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DsspResidue {
-    pub(super) key: ResidueId,
+    pub(super) key: ResidueIndex,
     pub(super) source: DsspResidueSource,
     pub(super) secondary_structure: DsspSecondaryStructure,
     pub(super) chain_break: DsspChainBreak,
@@ -479,7 +479,7 @@ pub struct DsspResidue {
 
 impl DsspResidue {
     /// The analyzed hierarchy residue of the input structure.
-    pub const fn key(&self) -> ResidueId {
+    pub const fn key(&self) -> ResidueIndex {
         self.key
     }
 
@@ -657,14 +657,14 @@ pub enum DsspSkipReason {
 /// A peptide residue that was not analyzed; it also breaks its chain segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsspSkippedResidue {
-    pub(crate) key: ResidueId,
+    pub(crate) key: ResidueIndex,
     pub(crate) source: DsspResidueSource,
     pub(crate) reason: DsspSkipReason,
 }
 
 impl DsspSkippedResidue {
     /// The skipped hierarchy residue of the input structure.
-    pub const fn key(&self) -> ResidueId {
+    pub const fn key(&self) -> ResidueIndex {
         self.key
     }
 
@@ -869,7 +869,7 @@ pub enum DsspError {
     /// A residue has more than one atom with this backbone name.
     AmbiguousBackboneAtom {
         /// The residue.
-        residue: ResidueId,
+        residue: ResidueIndex,
         /// The repeated backbone atom.
         atom: BackboneRole,
     },
@@ -877,17 +877,17 @@ pub enum DsspError {
     /// hydrogen cannot be placed.
     DegenerateBackboneGeometry {
         /// The residue.
-        residue: ResidueId,
+        residue: ResidueIndex,
     },
     /// A hydrogen-bond energy involving this donor residue is not finite.
     NonFiniteGeometry {
         /// The donor residue.
-        residue: ResidueId,
+        residue: ResidueIndex,
     },
     /// A backbone coordinate of the residue is outside DSSP's numeric range.
     CoordinateOutOfRange {
         /// The residue.
-        residue: ResidueId,
+        residue: ResidueIndex,
     },
     /// No residue has a complete N/CA/C/O backbone.
     NoAnalyzableProteinResidues,
@@ -956,7 +956,7 @@ impl std::error::Error for DsspError {
 pub struct DsspResult {
     pub(super) residues: Vec<DsspResidue>,
     /// Each residue's key and position in `residues`, by key.
-    pub(super) lookup: Vec<(ResidueId, usize)>,
+    pub(super) lookup: Vec<(ResidueIndex, usize)>,
     pub(super) statistics: DsspStatistics,
     pub(super) report: DsspReport,
 }
@@ -970,7 +970,7 @@ impl DsspResult {
 
     /// The values of one analyzed residue; `None` when `key` was not analyzed
     /// (non-peptide, skipped, or not in the structure).
-    pub fn get(&self, key: ResidueId) -> Option<&DsspResidue> {
+    pub fn get(&self, key: ResidueIndex) -> Option<&DsspResidue> {
         self.lookup
             .binary_search_by_key(&key, |&(key, _)| key)
             .ok()

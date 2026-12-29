@@ -12,8 +12,8 @@ fn typed_tables_address_rows_and_batch_updates_are_transactional() {
         .set_values(
             tag.clone(),
             [
-                (AtomId::new(0), Some(PropertyValue::Int(1))),
-                (AtomId::new(2), Some(PropertyValue::Int(3))),
+                (AtomIndex::new(0), Some(PropertyValue::Int(1))),
+                (AtomIndex::new(2), Some(PropertyValue::Int(3))),
             ],
         )
         .unwrap();
@@ -22,17 +22,17 @@ fn typed_tables_address_rows_and_batch_updates_are_transactional() {
         guard.atoms_mut().set_values(
             tag.clone(),
             [
-                (AtomId::new(1), Some(PropertyValue::Int(2))),
-                (AtomId::new(3), Some(PropertyValue::Int(4))),
+                (AtomIndex::new(1), Some(PropertyValue::Int(2))),
+                (AtomIndex::new(3), Some(PropertyValue::Int(4))),
             ],
         ),
         Err(PropertyError::InvalidIndex(payload)) if payload == IndexOutOfRange::new(Countable::Row, 3, 3)
     ));
     assert_eq!(guard.atoms(), &before);
     assert_eq!(
-        properties.atoms().value(&tag, AtomId::new(2)).unwrap(),
+        properties.atoms().value(&tag, AtomIndex::new(2)).unwrap(),
         Some(PropertyValue::Int(3))
     );
-    assert!(!properties.atoms().row_has_data(AtomId::new(1)).unwrap());
+    assert!(!properties.atoms().row_has_data(AtomIndex::new(1)).unwrap());
     assert_eq!(properties.atoms().keys().collect::<Vec<_>>(), [&tag]);
 }

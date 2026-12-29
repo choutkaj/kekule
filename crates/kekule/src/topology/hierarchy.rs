@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::dense_map::QualifiedMap;
 use super::shared_rows::{SharedRow, SharedRows};
 
-use super::{InstanceAtomId, ResidueClass};
+use super::{AtomIndex, ResidueClass};
 
 fixed_u32_id!(
     /// Topology-global semantic identifier of one hierarchy chain;
@@ -14,7 +14,7 @@ fixed_u32_id!(
     ///
     /// Not a dense coordinate index. Chains are numbered in creation order, and
     /// the ID also selects the chain's row in topology chain properties.
-    ChainId,
+    ChainIndex,
     "chain"
 );
 fixed_u32_id!(
@@ -23,7 +23,7 @@ fixed_u32_id!(
     ///
     /// Not a dense coordinate index. Residues are numbered in creation order,
     /// and the ID also selects the residue's row in topology residue properties.
-    ResidueId,
+    ResidueIndex,
     "residue"
 );
 fixed_u32_id!(
@@ -31,7 +31,7 @@ fixed_u32_id!(
     /// [`Topology::atom_site`](super::Topology::atom_site) resolves it.
     ///
     /// Not a dense atom index: sites are numbered in creation order,
-    /// independently of [`TopologyAtomIndex`](super::TopologyAtomIndex).
+    /// independently of [`AtomIndex`](super::AtomIndex).
     AtomSiteId,
     "atom site"
 );
@@ -40,7 +40,7 @@ fixed_u32_id!(
 /// atom-site organization.
 ///
 /// A hierarchy owns no atoms or bonds. Atom sites refer to topology-global
-/// [`InstanceAtomId`] values and may span molecule-instance boundaries. It is
+/// [`AtomIndex`] values and may span molecule-instance boundaries. It is
 /// valid for a topology to have an empty hierarchy.
 ///
 /// Chains, residues, and atom sites are stored by column, and the topology
@@ -54,16 +54,16 @@ fixed_u32_id!(
 pub(crate) struct Hierarchy {
     chain_label_ids: Vec<String>,
     chain_author_ids: Vec<Option<String>>,
-    chain_residues: Vec<Vec<ResidueId>>,
-    residue_chains: Vec<ChainId>,
+    chain_residues: Vec<Vec<ResidueIndex>>,
+    residue_chains: Vec<ChainIndex>,
     residue_classes: Vec<ResidueClass>,
     /// The explicitly assigned class of each residue, which publication keeps.
     residue_explicit: Vec<Option<ResidueClass>>,
     residue_labels: Vec<u32>,
     labels: SharedRows<ResidueLabels>,
     residue_sites: SiteLists,
-    site_residues: Vec<ResidueId>,
-    site_atoms: Vec<InstanceAtomId>,
+    site_residues: Vec<ResidueIndex>,
+    site_atoms: Vec<AtomIndex>,
     site_metadata: Vec<u32>,
     metadata: SharedRows<AtomSiteMetadata>,
 }
@@ -132,8 +132,8 @@ impl SiteLists {
 pub(crate) struct HierarchyColumns {
     pub(crate) chain_label_ids: Vec<String>,
     pub(crate) chain_author_ids: Vec<Option<String>>,
-    pub(crate) chain_residues: Vec<Vec<ResidueId>>,
-    pub(crate) residue_chains: Vec<ChainId>,
+    pub(crate) chain_residues: Vec<Vec<ResidueIndex>>,
+    pub(crate) residue_chains: Vec<ChainIndex>,
     pub(crate) residue_classes: Vec<ResidueClass>,
     pub(crate) residue_explicit: Vec<Option<ResidueClass>>,
     pub(crate) residue_labels: Vec<u32>,
@@ -141,8 +141,8 @@ pub(crate) struct HierarchyColumns {
     /// Residue `r`'s sites are `residue_site_items[residue_site_starts[r]..][..]`.
     pub(crate) residue_site_starts: Vec<u32>,
     pub(crate) residue_site_items: Vec<AtomSiteId>,
-    pub(crate) site_residues: Vec<ResidueId>,
-    pub(crate) site_atoms: Vec<InstanceAtomId>,
+    pub(crate) site_residues: Vec<ResidueIndex>,
+    pub(crate) site_atoms: Vec<AtomIndex>,
     pub(crate) site_metadata: Vec<u32>,
     pub(crate) metadata: SharedRows<AtomSiteMetadata>,
 }
@@ -211,12 +211,12 @@ impl Hierarchy {
     }
 
     /// Each site's atom, by site ID.
-    pub(crate) fn site_atom_ids(&self) -> &[InstanceAtomId] {
+    pub(crate) fn site_atom_ids(&self) -> &[AtomIndex] {
         &self.site_atoms
     }
 
     /// Each site's residue, by site ID.
-    pub(crate) fn site_residue_ids(&self) -> &[ResidueId] {
+    pub(crate) fn site_residue_ids(&self) -> &[ResidueIndex] {
         &self.site_residues
     }
 
@@ -227,19 +227,19 @@ impl Hierarchy {
 
     /// Mutable residue list of one chain, for corrupting hierarchies in tests.
     #[cfg(test)]
-    pub(crate) fn chain_residues_mut(&mut self, chain: ChainId) -> &mut Vec<ResidueId> {
+    pub(crate) fn chain_residues_mut(&mut self, chain: ChainIndex) -> &mut Vec<ResidueIndex> {
         &mut self.chain_residues[chain.index()]
     }
 
     /// Mutable chain of one residue, for corrupting hierarchies in tests.
     #[cfg(test)]
-    pub(crate) fn residue_chain_mut(&mut self, residue: ResidueId) -> &mut ChainId {
+    pub(crate) fn residue_chain_mut(&mut self, residue: ResidueIndex) -> &mut ChainIndex {
         &mut self.residue_chains[residue.index()]
     }
 
     /// Mutable site list of one residue, for corrupting hierarchies in tests.
     #[cfg(test)]
-    pub(crate) fn residue_sites_mut(&mut self, residue: ResidueId) -> &mut Vec<AtomSiteId> {
+    pub(crate) fn residue_sites_mut(&mut self, residue: ResidueIndex) -> &mut Vec<AtomSiteId> {
         &mut self.residue_sites.staged()[residue.index()]
     }
 
@@ -256,13 +256,13 @@ impl Hierarchy {
     }
 
     /// Every chain ID in hierarchy order.
-    pub(crate) fn chain_ids(&self) -> impl ExactSizeIterator<Item = ChainId> {
-        (0..self.chain_count() as u32).map(ChainId::new)
+    pub(crate) fn chain_ids(&self) -> impl ExactSizeIterator<Item = ChainIndex> {
+        (0..self.chain_count() as u32).map(ChainIndex::new)
     }
 
     /// Every residue ID in hierarchy order.
-    pub(crate) fn residue_ids(&self) -> impl ExactSizeIterator<Item = ResidueId> {
-        (0..self.residue_count() as u32).map(ResidueId::new)
+    pub(crate) fn residue_ids(&self) -> impl ExactSizeIterator<Item = ResidueIndex> {
+        (0..self.residue_count() as u32).map(ResidueIndex::new)
     }
 
     /// Every atom-site ID in hierarchy order.
@@ -270,11 +270,11 @@ impl Hierarchy {
         (0..self.atom_site_count() as u32).map(AtomSiteId::new)
     }
 
-    pub(crate) fn has_chain(&self, id: ChainId) -> bool {
+    pub(crate) fn has_chain(&self, id: ChainIndex) -> bool {
         id.index() < self.chain_count()
     }
 
-    pub(crate) fn has_residue(&self, id: ResidueId) -> bool {
+    pub(crate) fn has_residue(&self, id: ResidueIndex) -> bool {
         id.index() < self.residue_count()
     }
 
@@ -283,14 +283,14 @@ impl Hierarchy {
     }
 
     /// [`Self::has_chain`] for staging code that reports a missing chain.
-    pub(crate) fn require_chain(&self, id: ChainId) -> Result<(), HierarchyError> {
+    pub(crate) fn require_chain(&self, id: ChainIndex) -> Result<(), HierarchyError> {
         self.has_chain(id)
             .then_some(())
             .ok_or(HierarchyError::InvalidChainId(id))
     }
 
     /// [`Self::has_residue`] for staging code that reports a missing residue.
-    pub(crate) fn require_residue(&self, id: ResidueId) -> Result<(), HierarchyError> {
+    pub(crate) fn require_residue(&self, id: ResidueIndex) -> Result<(), HierarchyError> {
         self.has_residue(id)
             .then_some(())
             .ok_or(HierarchyError::InvalidResidueId(id))
@@ -305,56 +305,56 @@ impl Hierarchy {
 
     // Column reads take an ID of this hierarchy and panic on any other.
 
-    pub(crate) fn chain_label_id(&self, chain: ChainId) -> &str {
+    pub(crate) fn chain_label_id(&self, chain: ChainIndex) -> &str {
         &self.chain_label_ids[chain.index()]
     }
 
-    pub(crate) fn chain_author_id(&self, chain: ChainId) -> Option<&str> {
+    pub(crate) fn chain_author_id(&self, chain: ChainIndex) -> Option<&str> {
         self.chain_author_ids[chain.index()].as_deref()
     }
 
     /// The chain's residues in chain order.
-    pub(crate) fn chain_residues(&self, chain: ChainId) -> &[ResidueId] {
+    pub(crate) fn chain_residues(&self, chain: ChainIndex) -> &[ResidueIndex] {
         &self.chain_residues[chain.index()]
     }
 
-    pub(crate) fn residue_chain(&self, residue: ResidueId) -> ChainId {
+    pub(crate) fn residue_chain(&self, residue: ResidueIndex) -> ChainIndex {
         self.residue_chains[residue.index()]
     }
 
-    pub(crate) fn residue_class(&self, residue: ResidueId) -> ResidueClass {
+    pub(crate) fn residue_class(&self, residue: ResidueIndex) -> ResidueClass {
         self.residue_classes[residue.index()]
     }
 
     /// The explicitly assigned class, which publication keeps.
-    pub(crate) fn explicit_residue_class(&self, residue: ResidueId) -> Option<ResidueClass> {
+    pub(crate) fn explicit_residue_class(&self, residue: ResidueIndex) -> Option<ResidueClass> {
         self.residue_explicit[residue.index()]
     }
 
-    pub(crate) fn residue_labels(&self, residue: ResidueId) -> &ResidueLabels {
+    pub(crate) fn residue_labels(&self, residue: ResidueIndex) -> &ResidueLabels {
         self.labels.get(self.residue_label_key(residue))
     }
 
     /// The key of the residue's labels in [`Self::label_rows`].
-    pub(crate) fn residue_label_key(&self, residue: ResidueId) -> u32 {
+    pub(crate) fn residue_label_key(&self, residue: ResidueIndex) -> u32 {
         self.residue_labels[residue.index()]
     }
 
     /// The residue's labels as a row shared with this hierarchy.
-    pub(crate) fn shared_residue_labels(&self, residue: ResidueId) -> SharedRow<ResidueLabels> {
+    pub(crate) fn shared_residue_labels(&self, residue: ResidueIndex) -> SharedRow<ResidueLabels> {
         self.labels.row(self.residue_label_key(residue))
     }
 
     /// The residue's atom sites in residue order.
-    pub(crate) fn residue_sites(&self, residue: ResidueId) -> &[AtomSiteId] {
+    pub(crate) fn residue_sites(&self, residue: ResidueIndex) -> &[AtomSiteId] {
         self.residue_sites.get(residue.index())
     }
 
-    pub(crate) fn site_residue(&self, site: AtomSiteId) -> ResidueId {
+    pub(crate) fn site_residue(&self, site: AtomSiteId) -> ResidueIndex {
         self.site_residues[site.index()]
     }
 
-    pub(crate) fn site_atom(&self, site: AtomSiteId) -> InstanceAtomId {
+    pub(crate) fn site_atom(&self, site: AtomSiteId) -> AtomIndex {
         self.site_atoms[site.index()]
     }
 
@@ -380,7 +380,7 @@ impl Hierarchy {
     }
 
     /// Every placed atom with its site, in qualified atom order.
-    pub(crate) fn atom_lookup_entries(&self) -> Vec<(InstanceAtomId, AtomSiteId)> {
+    pub(crate) fn atom_lookup_entries(&self) -> Vec<(AtomIndex, AtomSiteId)> {
         let mut entries = self
             .site_atoms
             .iter()
@@ -392,7 +392,7 @@ impl Hierarchy {
     }
 
     /// Records one residue's published class.
-    pub(crate) fn set_residue_class(&mut self, residue: ResidueId, class: ResidueClass) {
+    pub(crate) fn set_residue_class(&mut self, residue: ResidueIndex, class: ResidueClass) {
         self.residue_classes[residue.index()] = class;
     }
 
@@ -443,7 +443,7 @@ pub(crate) struct HierarchyBuilder {
     hierarchy: Hierarchy,
     /// The site of each placed atom, so that additions reject a second
     /// placement. A published topology answers from its index instead.
-    atom_sites: QualifiedMap<InstanceAtomId, AtomSiteId>,
+    atom_sites: QualifiedMap<AtomIndex, AtomSiteId>,
 }
 
 impl PartialEq for HierarchyBuilder {
@@ -483,7 +483,7 @@ impl HierarchyBuilder {
     }
 
     /// The published hierarchy and the site of each placed atom.
-    pub(crate) fn into_parts(self) -> (Hierarchy, QualifiedMap<InstanceAtomId, AtomSiteId>) {
+    pub(crate) fn into_parts(self) -> (Hierarchy, QualifiedMap<AtomIndex, AtomSiteId>) {
         let Self {
             mut hierarchy,
             atom_sites,
@@ -512,9 +512,9 @@ impl HierarchyBuilder {
         &mut self,
         label_id: impl Into<String>,
         author_id: Option<String>,
-    ) -> Result<ChainId, HierarchyError> {
+    ) -> Result<ChainIndex, HierarchyError> {
         let hierarchy = &mut self.hierarchy;
-        let id = checked_id::<ChainId>(hierarchy.chain_count(), Countable::Chain)
+        let id = checked_id::<ChainIndex>(hierarchy.chain_count(), Countable::Chain)
             .map_err(HierarchyError::CapacityExceeded)?;
         hierarchy.chain_label_ids.push(label_id.into());
         hierarchy.chain_author_ids.push(author_id);
@@ -526,15 +526,15 @@ impl HierarchyBuilder {
     /// its name until [`Self::set_residue_component_ids`] changes it.
     pub(crate) fn add_residue(
         &mut self,
-        chain: ChainId,
+        chain: ChainIndex,
         name: impl Into<String>,
         label_seq_id: Option<i32>,
         author_seq_id: Option<String>,
         insertion_code: Option<String>,
-    ) -> Result<ResidueId, HierarchyError> {
+    ) -> Result<ResidueIndex, HierarchyError> {
         let hierarchy = &mut self.hierarchy;
         hierarchy.require_chain(chain)?;
-        let id = checked_id::<ResidueId>(hierarchy.residue_count(), Countable::Residue)
+        let id = checked_id::<ResidueIndex>(hierarchy.residue_count(), Countable::Residue)
             .map_err(HierarchyError::CapacityExceeded)?;
         let labels = ResidueLabels::new(name.into(), label_seq_id, author_seq_id, insertion_code);
         let key = hierarchy.labels.push(labels);
@@ -551,8 +551,8 @@ impl HierarchyBuilder {
     /// site.
     pub(crate) fn add_atom_site(
         &mut self,
-        residue: ResidueId,
-        atom: InstanceAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         metadata: AtomSiteMetadata,
     ) -> Result<AtomSiteId, HierarchyError> {
         let id = self.check_site(residue, atom)?;
@@ -564,8 +564,8 @@ impl HierarchyBuilder {
     /// [`Self::add_atom_site`] with metadata shared with another snapshot.
     pub(crate) fn add_shared_atom_site(
         &mut self,
-        residue: ResidueId,
-        atom: InstanceAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         metadata: &SharedRow<AtomSiteMetadata>,
     ) -> Result<AtomSiteId, HierarchyError> {
         let id = self.check_site(residue, atom)?;
@@ -577,8 +577,8 @@ impl HierarchyBuilder {
     /// The ID of a new site placing `atom` in `residue`.
     fn check_site(
         &self,
-        residue: ResidueId,
-        atom: InstanceAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
     ) -> Result<AtomSiteId, HierarchyError> {
         self.hierarchy.require_residue(residue)?;
         if self.atom_sites.contains_key(&atom) {
@@ -588,7 +588,7 @@ impl HierarchyBuilder {
             .map_err(HierarchyError::CapacityExceeded)
     }
 
-    fn push_site(&mut self, id: AtomSiteId, residue: ResidueId, atom: InstanceAtomId, key: u32) {
+    fn push_site(&mut self, id: AtomSiteId, residue: ResidueIndex, atom: AtomIndex, key: u32) {
         let hierarchy = &mut self.hierarchy;
         hierarchy.site_residues.push(residue);
         hierarchy.site_atoms.push(atom);
@@ -598,14 +598,14 @@ impl HierarchyBuilder {
     }
 
     /// The site placing `atom`, or `None`.
-    pub(crate) fn atom_site_for_atom(&self, atom: InstanceAtomId) -> Option<AtomSiteId> {
+    pub(crate) fn atom_site_for_atom(&self, atom: AtomIndex) -> Option<AtomSiteId> {
         self.atom_sites.get(&atom).copied()
     }
 
     /// Sets distinct label and author component identifiers on one residue.
     pub(crate) fn set_residue_component_ids(
         &mut self,
-        residue: ResidueId,
+        residue: ResidueIndex,
         label_comp_id: Option<String>,
         author_comp_id: Option<String>,
     ) -> Result<(), HierarchyError> {
@@ -622,7 +622,7 @@ impl HierarchyBuilder {
     /// of inferring one, even when the residue's evidence changes.
     pub(crate) fn set_residue_class(
         &mut self,
-        residue: ResidueId,
+        residue: ResidueIndex,
         class: ResidueClass,
     ) -> Result<(), HierarchyError> {
         self.set_explicit_class(residue, Some(class))
@@ -630,7 +630,7 @@ impl HierarchyBuilder {
 
     fn set_explicit_class(
         &mut self,
-        residue: ResidueId,
+        residue: ResidueIndex,
         class: Option<ResidueClass>,
     ) -> Result<(), HierarchyError> {
         self.hierarchy.require_residue(residue)?;
@@ -667,7 +667,7 @@ impl HierarchyBuilder {
         }
         let mut residue_chain = vec![None; residue_count];
         for (index, chain) in chains.iter().enumerate() {
-            let chain_id = ChainId::from_index(index);
+            let chain_id = ChainIndex::from_index(index);
             for &residue in &chain.residues {
                 let slot = residue_chain
                     .get_mut(residue.index())
@@ -679,7 +679,7 @@ impl HierarchyBuilder {
         }
         let mut site_residue = vec![None; site_count];
         for (index, bounds) in residues.site_starts.windows(2).enumerate() {
-            let residue_id = ResidueId::from_index(index);
+            let residue_id = ResidueIndex::from_index(index);
             for &site in &residues.sites[bounds[0] as usize..bounds[1] as usize] {
                 let slot = site_residue
                     .get_mut(site.index())
@@ -699,7 +699,7 @@ impl HierarchyBuilder {
             .into_iter()
             .enumerate()
             .map(|(index, chain)| {
-                chain.ok_or(RawHierarchyError::ResidueUnlisted(ResidueId::from_index(
+                chain.ok_or(RawHierarchyError::ResidueUnlisted(ResidueIndex::from_index(
                     index,
                 )))
             })
@@ -753,7 +753,7 @@ impl HierarchyBuilder {
 pub(crate) struct RawChain {
     pub(crate) label_id: String,
     pub(crate) author_id: Option<String>,
-    pub(crate) residues: Vec<ResidueId>,
+    pub(crate) residues: Vec<ResidueIndex>,
 }
 
 /// The stored residues for [`HierarchyBuilder::from_raw_parts`], by column.
@@ -794,7 +794,7 @@ impl RawResidues {
 /// `metadata[metadata_keys[s]]`. Sites may share metadata.
 #[derive(Debug, Clone)]
 pub(crate) struct RawAtomSites {
-    pub(crate) atoms: Vec<InstanceAtomId>,
+    pub(crate) atoms: Vec<AtomIndex>,
     pub(crate) metadata_keys: Vec<u32>,
     pub(crate) metadata: Vec<AtomSiteMetadata>,
 }
@@ -814,13 +814,13 @@ impl RawAtomSites {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RawHierarchyError {
     CapacityExceeded(CapacityExceeded),
-    InvalidResidue(ResidueId),
+    InvalidResidue(ResidueIndex),
     InvalidAtomSite(AtomSiteId),
-    ResidueListedTwice(ResidueId),
+    ResidueListedTwice(ResidueIndex),
     AtomSiteListedTwice(AtomSiteId),
-    ResidueUnlisted(ResidueId),
+    ResidueUnlisted(ResidueIndex),
     AtomSiteUnlisted(AtomSiteId),
-    DuplicateAtomPlacement(InstanceAtomId),
+    DuplicateAtomPlacement(AtomIndex),
     /// The residue columns differ in length or name rows they lack.
     ResidueColumns,
     /// The atom site columns differ in length or name rows they lack.
@@ -1037,13 +1037,13 @@ impl fmt::Display for HierarchyIdKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HierarchyError {
     /// The chain does not exist.
-    InvalidChainId(ChainId),
+    InvalidChainId(ChainIndex),
     /// The residue does not exist.
-    InvalidResidueId(ResidueId),
+    InvalidResidueId(ResidueIndex),
     /// The atom site does not exist.
     InvalidAtomSiteId(AtomSiteId),
     /// The atom already has an atom site.
-    DuplicateAtomPlacement(InstanceAtomId),
+    DuplicateAtomPlacement(AtomIndex),
     /// A new hierarchy node cannot be given a fixed-width ID.
     CapacityExceeded(CapacityExceeded),
     /// A lookup by name or label found no match.

@@ -13,7 +13,7 @@ use kekule::structure::{
     Geometry, GeometryIndex, GeometryView, Order, Positions, StructureSet, StructureSetDescription,
     StructureSetError, StructureSetRead, StructureSetReadError,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
 
 fn key(name: &str) -> PropertyKey {
@@ -194,7 +194,7 @@ fn operations_that_keep_columns_keep_the_periods() {
         expected
     );
     let oxygen =
-        AtomSelection::from_indices(set.shared_topology(), [TopologyAtomIndex::new(0)]).unwrap();
+        AtomSelection::from_indices(set.shared_topology(), [AtomIndex::new(0)]).unwrap();
     assert_eq!(set.subset(&oxygen).unwrap().periods(), expected);
     let processed = Processed::new(&set, ProcessingSteps::default()).unwrap();
     assert_eq!(processed.periods(), expected);

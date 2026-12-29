@@ -111,7 +111,7 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
         crate::test_fixtures::read_smiles("C1=CC(=CC=[C]1)N").expect("aminophenyl radical parses");
     crate::test_fixtures::edit(&mut molecule, |editor| {
         editor
-            .atom_mut(AtomId::new(5))
+            .atom_mut(AtomIndex::new(5))
             .expect("source-selected radical carbon")
             .radical = AtomRadical::new(1, Some(2));
     });
@@ -258,16 +258,16 @@ fn exocyclic_electron_withdrawal_uses_all_neighbor_elements() {
 fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
     let mut molecule = crate::test_fixtures::read_smiles("C1(=O)C=CC=CC=C1").expect("tropone");
     crate::test_fixtures::edit(&mut molecule, |editor| {
-        editor.atom_mut(AtomId::new(0)).unwrap().radical = AtomRadical::new(1, Some(2));
+        editor.atom_mut(AtomIndex::new(0)).unwrap().radical = AtomRadical::new(1, Some(2));
     });
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).expect("rings");
-    let atom = molecule.atom(AtomId::new(0)).unwrap();
+    let atom = molecule.atom(AtomIndex::new(0)).unwrap();
     assert_eq!(
-        count_rdkit_like_atom_pi_electrons(&molecule, AtomId::new(0), atom),
+        count_rdkit_like_atom_pi_electrons(&molecule, AtomIndex::new(0), atom),
         Some(0)
     );
     assert_eq!(
-        rdkit_localized_atom_donor_type(&molecule, AtomId::new(0), atom),
+        rdkit_localized_atom_donor_type(&molecule, AtomIndex::new(0), atom),
         AromaticElectronDonorType::Vacant
     );
 
@@ -308,7 +308,7 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
             .add_atom(Atom::new(Element::from_symbol("He").unwrap()))
             .unwrap();
         let zero = editor
-            .add_bond_unpruned(AtomId::new(1), helium, BondOrder::Zero)
+            .add_bond_unpruned(AtomIndex::new(1), helium, BondOrder::Zero)
             .unwrap();
         (helium, zero)
     });

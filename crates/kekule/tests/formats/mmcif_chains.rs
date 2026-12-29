@@ -6,7 +6,7 @@ use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
-use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
 use kekule::pdb;
 use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure, StructureEditor};
@@ -344,7 +344,7 @@ fn a_site_without_an_author_id_takes_the_one_its_chain_states() {
         editor
             .add_atom_site(
                 residue,
-                instance.atoms()[&AtomId::new(0)],
+                instance.atoms()[&AtomIndex::new(0)],
                 AtomSiteMetadata::default()
                     .with_label_atom_id(Some("O".to_owned()))
                     .with_auth_asym_id(author),
@@ -389,7 +389,7 @@ fn add_ion(
     let molecule = editor
         .add_molecule(ion.finish().unwrap(), &positions)
         .unwrap();
-    let atom = molecule.atoms()[&AtomId::new(0)];
+    let atom = molecule.atoms()[&AtomIndex::new(0)];
     let found = editor
         .topology()
         .chains()
@@ -714,7 +714,7 @@ fn add_dipeptide(editor: &mut StructureEditor, chain: &str) {
             .add_residue(chain, "GLY", None, Some(sequence.to_owned()), None)
             .unwrap();
         for (offset, name) in (0u32..).zip(names) {
-            let atom = molecule.atoms()[&AtomId::new(4 * residue + offset)];
+            let atom = molecule.atoms()[&AtomIndex::new(4 * residue + offset)];
             editor
                 .add_atom_site(
                     residue_id,
@@ -1265,7 +1265,7 @@ fn a_residue_in_a_polymer_asym_without_a_place_fails_the_write() {
         editor
             .add_atom_site(
                 residue,
-                molecule.atoms()[&AtomId::new(index)],
+                molecule.atoms()[&AtomIndex::new(index)],
                 AtomSiteMetadata::default()
                     .with_label_atom_id(Some(name.to_owned()))
                     .with_label_asym_id(Some("A".to_owned())),

@@ -5,7 +5,7 @@ use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::StereoDescriptor;
 use kekule::structure::placement::PlacementError;
 use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::EditAtomId;
+use kekule::topology::edit::AtomIndex;
 
 use crate::placement::coordinate_disagreements;
 
@@ -57,7 +57,7 @@ fn descriptor(structure: &Structure) -> StereoDescriptor {
     report.assigned()[0].descriptor()
 }
 
-fn atom(editor: &StructureEditor, index: usize) -> EditAtomId {
+fn atom(editor: &StructureEditor, index: usize) -> AtomIndex {
     editor.topology().atom_ids().nth(index).unwrap()
 }
 

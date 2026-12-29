@@ -1,7 +1,7 @@
 //! Hill-ordered molecular formulas.
 
 use super::MolecularDescriptorError;
-use crate::molecule::{AtomId, Element, Molecule, UnknownHydrogenCount};
+use crate::molecule::{AtomIndex, Element, Molecule, UnknownHydrogenCount};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -171,7 +171,7 @@ pub(super) fn hill_element_key(element: Element, contains_carbon: bool) -> (u8, 
 
 pub(super) fn visit_constituents(
     molecule: &Molecule,
-    mut visit: impl FnMut(AtomId, Element, Option<u16>, u64) -> Result<(), MolecularDescriptorError>,
+    mut visit: impl FnMut(AtomIndex, Element, Option<u16>, u64) -> Result<(), MolecularDescriptorError>,
 ) -> Result<(), MolecularDescriptorError> {
     let graph = molecule;
     let hydrogen = Element::from_atomic_number(1).expect("hydrogen is a supported element");

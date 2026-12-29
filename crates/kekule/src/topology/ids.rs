@@ -3,7 +3,7 @@
 
 #[cfg(doc)]
 use super::{edit, MoleculeDefinition, Topology};
-use crate::molecule::{AtomId, BondId};
+use crate::molecule::{AtomIndex, BondIndex};
 use std::fmt;
 
 fixed_u32_id!(
@@ -22,7 +22,7 @@ fixed_u32_id!(
     ///
     /// Not a dense atom or bond index. Published instance IDs are contiguous
     /// from zero in authoritative instance order, and qualify local IDs as
-    /// [`InstanceAtomId`] and [`InstanceBondId`].
+    /// [`AtomIndex`] and [`BondIndex`].
     MoleculeInstanceId,
     "instance"
 );
@@ -34,7 +34,7 @@ fixed_u32_id!(
     /// semantic ID; translate with [`Topology::atom_id`] and
     /// [`Topology::atom_index`]. Meaningful only for topologies sharing one
     /// layout ([`Topology::shares_layout`]).
-    TopologyAtomIndex,
+    AtomIndex,
     "atom index"
 );
 
@@ -45,13 +45,13 @@ fixed_u32_id!(
     /// translate with [`Topology::bond_id`] and [`Topology::bond_index`].
     /// Meaningful only for topologies sharing one layout
     /// ([`Topology::shares_layout`]).
-    TopologyBondIndex,
+    BondIndex,
     "bond index"
 );
 
 /// The local atom of one explicit molecule instance.
 ///
-/// A semantic system atom ID: a definition-local [`AtomId`] qualified by the
+/// A semantic system atom ID: a definition-local [`AtomIndex`] qualified by the
 /// [`MoleculeInstanceId`] containing it. Not a dense index; see
 /// [`Topology::atom_index`].
 ///
@@ -61,14 +61,14 @@ fixed_u32_id!(
 /// residues, and chains to the published ones; other IDs have no map.
 /// Interpreting a source again may give other IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct InstanceAtomId {
+pub struct AtomIndex {
     pub(super) molecule: MoleculeInstanceId,
-    pub(super) atom: AtomId,
+    pub(super) atom: AtomIndex,
 }
 
-impl InstanceAtomId {
+impl AtomIndex {
     /// Qualifies local `atom` with instance `molecule`. Nothing is validated.
-    pub const fn new(molecule: MoleculeInstanceId, atom: AtomId) -> Self {
+    pub const fn new(molecule: MoleculeInstanceId, atom: AtomIndex) -> Self {
         Self { molecule, atom }
     }
 
@@ -78,7 +78,7 @@ impl InstanceAtomId {
     }
 
     /// The definition-local atom ID.
-    pub const fn atom(self) -> AtomId {
+    pub const fn atom(self) -> AtomIndex {
         self.atom
     }
     /// The encoding of this ID for persistence: the instance's raw value in
@@ -86,12 +86,12 @@ impl InstanceAtomId {
     /// [`Self::from_bits`] restores it. The encoding is frozen.
     ///
     /// ```
-    /// use kekule::molecule::AtomId;
-    /// use kekule::topology::{InstanceAtomId, MoleculeInstanceId};
+    /// use kekule::molecule::AtomIndex;
+    /// use kekule::topology::{AtomIndex, MoleculeInstanceId};
     ///
-    /// let id = InstanceAtomId::new(MoleculeInstanceId::new(2), AtomId::new(7));
+    /// let id = AtomIndex::new(MoleculeInstanceId::new(2), AtomIndex::new(7));
     /// assert_eq!(id.to_bits(), (2 << 32) | 7);
-    /// assert_eq!(InstanceAtomId::from_bits(id.to_bits()), id);
+    /// assert_eq!(AtomIndex::from_bits(id.to_bits()), id);
     /// ```
     pub const fn to_bits(self) -> u64 {
         ((self.molecule.raw() as u64) << 32) | self.atom.raw() as u64
@@ -101,12 +101,12 @@ impl InstanceAtomId {
     pub const fn from_bits(bits: u64) -> Self {
         Self::new(
             MoleculeInstanceId::new((bits >> 32) as u32),
-            AtomId::new(bits as u32),
+            AtomIndex::new(bits as u32),
         )
     }
 }
 
-impl fmt::Display for InstanceAtomId {
+impl fmt::Display for AtomIndex {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{} of {}", self.atom, self.molecule)
     }
@@ -114,18 +114,18 @@ impl fmt::Display for InstanceAtomId {
 
 /// The local bond of one explicit molecule instance.
 ///
-/// A semantic system bond ID: a definition-local [`BondId`] qualified by the
+/// A semantic system bond ID: a definition-local [`BondIndex`] qualified by the
 /// [`MoleculeInstanceId`] containing it. Not a dense index; see
-/// [`Topology::bond_index`]. It is a position, as [`InstanceAtomId`] is.
+/// [`Topology::bond_index`]. It is a position, as [`AtomIndex`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct InstanceBondId {
+pub struct BondIndex {
     pub(super) molecule: MoleculeInstanceId,
-    pub(super) bond: BondId,
+    pub(super) bond: BondIndex,
 }
 
-impl InstanceBondId {
+impl BondIndex {
     /// Qualifies local `bond` with instance `molecule`. Nothing is validated.
-    pub const fn new(molecule: MoleculeInstanceId, bond: BondId) -> Self {
+    pub const fn new(molecule: MoleculeInstanceId, bond: BondIndex) -> Self {
         Self { molecule, bond }
     }
 
@@ -135,7 +135,7 @@ impl InstanceBondId {
     }
 
     /// The definition-local bond ID.
-    pub const fn bond(self) -> BondId {
+    pub const fn bond(self) -> BondIndex {
         self.bond
     }
     /// The encoding of this ID for persistence: the instance's raw value in
@@ -143,12 +143,12 @@ impl InstanceBondId {
     /// [`Self::from_bits`] restores it. The encoding is frozen.
     ///
     /// ```
-    /// use kekule::molecule::BondId;
-    /// use kekule::topology::{InstanceBondId, MoleculeInstanceId};
+    /// use kekule::molecule::BondIndex;
+    /// use kekule::topology::{BondIndex, MoleculeInstanceId};
     ///
-    /// let id = InstanceBondId::new(MoleculeInstanceId::new(2), BondId::new(7));
+    /// let id = BondIndex::new(MoleculeInstanceId::new(2), BondIndex::new(7));
     /// assert_eq!(id.to_bits(), (2 << 32) | 7);
-    /// assert_eq!(InstanceBondId::from_bits(id.to_bits()), id);
+    /// assert_eq!(BondIndex::from_bits(id.to_bits()), id);
     /// ```
     pub const fn to_bits(self) -> u64 {
         ((self.molecule.raw() as u64) << 32) | self.bond.raw() as u64
@@ -158,12 +158,12 @@ impl InstanceBondId {
     pub const fn from_bits(bits: u64) -> Self {
         Self::new(
             MoleculeInstanceId::new((bits >> 32) as u32),
-            BondId::new(bits as u32),
+            BondIndex::new(bits as u32),
         )
     }
 }
 
-impl fmt::Display for InstanceBondId {
+impl fmt::Display for BondIndex {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{} of {}", self.bond, self.molecule)
     }

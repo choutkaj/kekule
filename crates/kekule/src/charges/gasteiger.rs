@@ -8,7 +8,7 @@ use super::{
     ChargeDetail, ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin,
     ChargeSystem, ComputedCharges, DefinitionCharges,
 };
-use crate::molecule::{AtomId, ConjugationPerception, Molecule};
+use crate::molecule::{AtomIndex, ConjugationPerception, Molecule};
 use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
 use crate::units::Charge;
 
@@ -147,7 +147,7 @@ impl GasteigerCharges {
     }
 
     /// The charge of one atom, or `None` when the molecule has no such atom.
-    pub fn atom(&self, atom: AtomId) -> Option<Charge> {
+    pub fn atom(&self, atom: AtomIndex) -> Option<Charge> {
         self.atoms.get(atom.index()).copied().map(Charge::from_e)
     }
 }
@@ -333,7 +333,7 @@ pub fn gasteiger_charges(
 /// Rule 1: the row `atom` reads, by its element and hybridization.
 fn mode(
     molecule: &Molecule,
-    atom: AtomId,
+    atom: AtomIndex,
     number: u8,
     hybridization: Hybridization,
 ) -> Option<Mode> {
@@ -365,7 +365,7 @@ fn mode(
     }
 }
 
-fn bonded(molecule: &Molecule, atom: AtomId) -> bool {
+fn bonded(molecule: &Molecule, atom: AtomIndex) -> bool {
     molecule
         .incident_bonds(atom)
         .expect("atom IDs come from this molecule")

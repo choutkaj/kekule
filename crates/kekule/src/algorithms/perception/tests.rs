@@ -4,7 +4,7 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, BondId, BondOrder, Element, ImplicitHydrogens, Perception,
+    AromaticityModel, Atom, AtomIndex, BondIndex, BondOrder, Element, ImplicitHydrogens, Perception,
     RingBasisModel, RingMembership, StereoElementKind, ValenceModel, ValenceValidation,
 };
 use crate::perception::{
@@ -33,7 +33,7 @@ fn interpretation_and_default_perception_are_separate() {
         small
             .perception()
             .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(AtomId::new(2))),
+            .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(2))),
         Some(1)
     );
 }
@@ -342,7 +342,7 @@ fn normalization_cleanup_invalidates_preexisting_perception() {
         0
     );
     assert_eq!(
-        molecule.bond(BondId::new(0)).expect("bond").order,
+        molecule.bond(BondIndex::new(0)).expect("bond").order,
         BondOrder::Single
     );
 }

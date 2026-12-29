@@ -13,7 +13,7 @@ use super::{Encoder, Result};
 use crate::crystal::Crystal;
 use crate::math::Vector3;
 use crate::sequence::CodeOrigin;
-use crate::topology::InstanceAtomId;
+use crate::topology::AtomIndex;
 
 impl<W: Write> Encoder<'_, W> {
     /// Unsigned values in the narrowest of 1, 2, 4, or 8 bytes that holds
@@ -78,7 +78,7 @@ impl<W: Write> Encoder<'_, W> {
 
     /// Atom references of one instance each, as local atom IDs when every
     /// reference is to its instance and as full IDs otherwise.
-    fn atom_refs(&mut self, refs: &[(InstanceAtomId, u32)]) -> Result {
+    fn atom_refs(&mut self, refs: &[(AtomIndex, u32)]) -> Result {
         if refs
             .iter()
             .all(|(atom, instance)| atom.instance().raw() == *instance)

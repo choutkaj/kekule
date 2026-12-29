@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use kekule::components::ComponentLibrary;
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+use kekule::molecule::{AtomIndex, BondOrder, Molecule};
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::{cleanup_stereo, detect_stereo_candidates, StereoCandidate};
 use kekule::stereo::coordinates::{
@@ -15,7 +15,7 @@ use kekule::stereo::{
     StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use kekule::structure::Positions;
-use kekule::topology::InstanceAtomId;
+use kekule::topology::AtomIndex;
 
 type V = [f64; 3];
 
@@ -116,7 +116,7 @@ fn labels(molecule: &Molecule) -> BTreeMap<String, String> {
 
 /// Candidates by element symbol and atom index (`P2`, `C1=C2`).
 fn candidates(molecule: &Molecule) -> Vec<String> {
-    let name = |atom: AtomId| {
+    let name = |atom: AtomIndex| {
         format!(
             "{}{}",
             molecule.atom(atom).unwrap().element().symbol(),
@@ -141,7 +141,7 @@ fn candidates(molecule: &Molecule) -> Vec<String> {
 /// atom order. Atoms in `swap` trade their first two children.
 fn embed(molecule: &Molecule, swap: &[usize]) -> Vec<V> {
     let n = molecule.atom_count();
-    let ids: Vec<AtomId> = molecule.atom_ids().collect();
+    let ids: Vec<AtomIndex> = molecule.atom_ids().collect();
     let mut placed: Vec<Option<V>> = vec![None; n];
     let mut parent: Vec<Option<usize>> = vec![None; n];
     placed[0] = Some([0.0; 3]);
@@ -151,7 +151,7 @@ fn embed(molecule: &Molecule, swap: &[usize]) -> Vec<V> {
         let mut children: Vec<usize> = molecule
             .neighbors(ids[i])
             .unwrap()
-            .map(AtomId::index)
+            .map(AtomIndex::index)
             .filter(|&j| placed[j].is_none())
             .collect();
         children.sort_unstable();
@@ -225,7 +225,7 @@ fn component(id: &str) -> (Molecule, Vec<V>) {
         .atom_ids()
         .map(|atom| {
             let p = structure
-                .position(InstanceAtomId::new(instance.id(), atom))
+                .position(AtomIndex::new(instance.id(), atom))
                 .unwrap();
             [p.x, p.y, p.z]
         })
@@ -258,7 +258,7 @@ fn sdf(text: &str) -> (Molecule, Vec<V>) {
         .atom_ids()
         .map(|atom| {
             let p = structure
-                .position(InstanceAtomId::new(instance.id(), atom))
+                .position(AtomIndex::new(instance.id(), atom))
                 .unwrap();
             [p.x, p.y, p.z]
         })
@@ -859,7 +859,7 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
         let before = molecule.clone();
         let found = detect_stereo_candidates(&molecule, Default::default()).unwrap();
         assert_eq!(molecule, before, "read-only analysis: {source}");
-        let nitrogen = |center: &AtomId| molecule.atom(*center).unwrap().element().symbol() == "N";
+        let nitrogen = |center: &AtomIndex| molecule.atom(*center).unwrap().element().symbol() == "N";
         let tetrahedral = found
             .iter()
             .filter(|c| matches!(c, StereoCandidate::Tetrahedral { .. }))

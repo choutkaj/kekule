@@ -7,7 +7,7 @@ use crate::topology::dense_order::{DenseOrder, ABSENT};
 use crate::topology::hierarchy::HierarchyColumns;
 use crate::topology::hierarchy_index::HierarchyIndex;
 use crate::topology::shared_rows::SharedRows;
-use crate::topology::{Hierarchy, MoleculeInstance, TopologyAtomIndex, TopologyBondIndex};
+use crate::topology::{Hierarchy, MoleculeInstance, AtomIndex, BondIndex};
 
 impl Draft for TopologyEditor {
     type Published = Topology;
@@ -23,11 +23,11 @@ pub(crate) struct TopologyPublication {
     pub atom_slots: Vec<usize>,
     pub bond_slots: Vec<usize>,
     /// Chain and residue handles in published ID order.
-    pub(super) chains: Vec<EditChainId>,
-    pub(super) residues: Vec<EditResidueId>,
+    pub(super) chains: Vec<ChainIndex>,
+    pub(super) residues: Vec<ResidueIndex>,
     /// Source to published dense atoms and bonds and back.
-    pub(super) atoms: DenseCorrespondence<TopologyAtomIndex>,
-    pub(super) bonds: DenseCorrespondence<TopologyBondIndex>,
+    pub(super) atoms: DenseCorrespondence<AtomIndex>,
+    pub(super) bonds: DenseCorrespondence<BondIndex>,
 }
 
 /// The instances publication stages, with the atoms of the instances an
@@ -38,9 +38,9 @@ struct StagedInstances {
     /// The source property row of each instance.
     sources: Vec<Option<usize>>,
     /// Each touched atom's slot, handle and published ID.
-    touched: Vec<(usize, EditAtomId, InstanceAtomId)>,
+    touched: Vec<(usize, AtomIndex, AtomIndex)>,
     /// Bonds in published dense order, instance by instance.
-    bonds: Vec<InstanceBondId>,
+    bonds: Vec<BondIndex>,
     bond_slots: Vec<usize>,
 }
 
@@ -133,7 +133,7 @@ macro_rules! dense_lookups {
         }
     )*};
 }
-dense_lookups!(TopologyAtomIndex, TopologyBondIndex, ChainId, ResidueId);
+dense_lookups!(AtomIndex, BondIndex, ChainIndex, ResidueIndex);
 
 macro_rules! dense_from_sources {
     ($($index:ty),*) => {$(
@@ -152,7 +152,7 @@ macro_rules! dense_from_sources {
         }
     )*};
 }
-dense_from_sources!(ChainId, ResidueId);
+dense_from_sources!(ChainIndex, ResidueIndex);
 
 impl<I> DenseCorrespondence<I> {
     fn from_maps(published: Vec<Option<I>>, source: Vec<Option<I>>) -> Self {
@@ -175,50 +175,50 @@ pub struct EditCorrespondence {
     // resolve them; added handles are stored.
     atom_block: HandleBlock,
     bond_block: HandleBlock,
-    atom_order: Arc<DenseOrder<InstanceAtomId>>,
-    bond_order: Arc<DenseOrder<InstanceBondId>>,
-    added_atoms: DenseMap<EditAtomId, TopologyAtomIndex>,
-    added_bonds: DenseMap<EditBondId, TopologyBondIndex>,
-    dense_atoms: DenseCorrespondence<TopologyAtomIndex>,
-    dense_bonds: DenseCorrespondence<TopologyBondIndex>,
-    residues: DenseCorrespondence<ResidueId>,
-    chains: DenseCorrespondence<ChainId>,
+    atom_order: Arc<DenseOrder<AtomIndex>>,
+    bond_order: Arc<DenseOrder<BondIndex>>,
+    added_atoms: DenseMap<AtomIndex, AtomIndex>,
+    added_bonds: DenseMap<BondIndex, BondIndex>,
+    dense_atoms: DenseCorrespondence<AtomIndex>,
+    dense_bonds: DenseCorrespondence<BondIndex>,
+    residues: DenseCorrespondence<ResidueIndex>,
+    chains: DenseCorrespondence<ChainIndex>,
 }
 impl EditCorrespondence {
     /// The published qualified ID and dense index of a draft atom, or `None` when
     /// the handle was deleted or is foreign.
-    pub fn atom(&self, id: EditAtomId) -> Option<(InstanceAtomId, TopologyAtomIndex)> {
+    pub fn atom(&self, id: AtomIndex) -> Option<(AtomIndex, AtomIndex)> {
         let index = match self.atom_block.source(id) {
-            Some(source) => self.dense_atoms.published(TopologyAtomIndex::new(source))?,
+            Some(source) => self.dense_atoms.published(AtomIndex::new(source))?,
             None => *self.added_atoms.get(&id)?,
         };
         Some((self.atom_order.order()[index.index()], index))
     }
     /// The published qualified ID and dense index of a draft bond, or `None` when
     /// the handle was deleted or is foreign.
-    pub fn bond(&self, id: EditBondId) -> Option<(InstanceBondId, TopologyBondIndex)> {
+    pub fn bond(&self, id: BondIndex) -> Option<(BondIndex, BondIndex)> {
         let index = match self.bond_block.source(id) {
-            Some(source) => self.dense_bonds.published(TopologyBondIndex::new(source))?,
+            Some(source) => self.dense_bonds.published(BondIndex::new(source))?,
             None => *self.added_bonds.get(&id)?,
         };
         Some((self.bond_order.order()[index.index()], index))
     }
     /// Source to published dense atom indices and back.
-    pub fn atoms(&self) -> &DenseCorrespondence<TopologyAtomIndex> {
+    pub fn atoms(&self) -> &DenseCorrespondence<AtomIndex> {
         &self.dense_atoms
     }
     /// Source to published dense bond indices and back.
-    pub fn bonds(&self) -> &DenseCorrespondence<TopologyBondIndex> {
+    pub fn bonds(&self) -> &DenseCorrespondence<BondIndex> {
         &self.dense_bonds
     }
     /// Source to published hierarchy residues and back. A residue the edit
     /// emptied is deleted.
-    pub fn residues(&self) -> &DenseCorrespondence<ResidueId> {
+    pub fn residues(&self) -> &DenseCorrespondence<ResidueIndex> {
         &self.residues
     }
     /// Source to published hierarchy chains and back. A chain the edit
     /// emptied is deleted.
-    pub fn chains(&self) -> &DenseCorrespondence<ChainId> {
+    pub fn chains(&self) -> &DenseCorrespondence<ChainIndex> {
         &self.chains
     }
 }
@@ -291,30 +291,30 @@ impl TopologyEditor {
             correspondence.dense_atoms.to_source(),
             &published.atom_slots,
             &added_atoms,
-            TopologyAtomIndex::new,
+            AtomIndex::new,
             &mut correspondence.added_atoms,
         );
         record_added(
             correspondence.dense_bonds.to_source(),
             &published.bond_slots,
             &added_bonds,
-            TopologyBondIndex::new,
+            BondIndex::new,
             &mut correspondence.added_bonds,
         );
-        correspondence.residues = DenseCorrespondence::<ResidueId>::from_sources(
+        correspondence.residues = DenseCorrespondence::<ResidueIndex>::from_sources(
             residue_block.len,
             published
                 .residues
                 .iter()
-                .map(|&handle| residue_block.source(handle).map(ResidueId::new))
+                .map(|&handle| residue_block.source(handle).map(ResidueIndex::new))
                 .collect(),
         );
-        correspondence.chains = DenseCorrespondence::<ChainId>::from_sources(
+        correspondence.chains = DenseCorrespondence::<ChainIndex>::from_sources(
             chain_block.len,
             published
                 .chains
                 .iter()
-                .map(|&handle| chain_block.source(handle).map(ChainId::new))
+                .map(|&handle| chain_block.source(handle).map(ChainIndex::new))
                 .collect(),
         );
         Ok((published, correspondence))
@@ -366,10 +366,10 @@ impl TopologyEditor {
         if self.revision == 0 && owner_unchanged {
             if let Some(source) = self.source.take() {
                 let atom_map = (0..source.atom_count() as u32)
-                    .map(|index| Some(TopologyAtomIndex::new(index)))
+                    .map(|index| Some(AtomIndex::new(index)))
                     .collect::<Vec<_>>();
                 let bond_map = (0..source.bond_count() as u32)
-                    .map(|index| Some(TopologyBondIndex::new(index)))
+                    .map(|index| Some(BondIndex::new(index)))
                     .collect::<Vec<_>>();
                 return Ok(TopologyPublication {
                     atom_slots: (0..source.atom_count()).collect(),
@@ -458,7 +458,7 @@ impl TopologyEditor {
                         if dense != ABSENT {
                             staged
                                 .bonds
-                                .push(InstanceBondId::new(instance, BondId::from_index(local)));
+                                .push(BondIndex::new(instance, BondIndex::from_index(local)));
                             staged.bond_slots.push(dense as usize);
                         }
                     }
@@ -573,12 +573,12 @@ impl TopologyEditor {
                                 .source_atoms
                                 .into_iter()
                                 .enumerate()
-                                .map(|(i, s)| (s, AtomId::from_index(i))),
+                                .map(|(i, s)| (s, AtomIndex::from_index(i))),
                             component
                                 .source_bonds
                                 .into_iter()
                                 .enumerate()
-                                .map(|(i, s)| (s, BondId::from_index(i))),
+                                .map(|(i, s)| (s, BondIndex::from_index(i))),
                             instance,
                             &mut staged,
                         );
@@ -610,7 +610,7 @@ impl TopologyEditor {
         if let (Some(source), true) = (source, sourced) {
             for (slot, id) in source.atom_ids().iter().enumerate() {
                 let target = if let Some(instance) = plain[id.instance().index()] {
-                    InstanceAtomId::new(instance, id.atom())
+                    AtomIndex::new(instance, id.atom())
                 } else if let Some(&(_, _, target)) = next.next_if(|touched| touched.0 == slot) {
                     target
                 } else {
@@ -663,8 +663,8 @@ impl TopologyEditor {
             .enumerate()
             .map(|(published, &slot)| {
                 (sourced && slot < bond_block.len).then(|| {
-                    bond_published[slot] = Some(TopologyBondIndex::from_index(published));
-                    TopologyBondIndex::from_index(slot)
+                    bond_published[slot] = Some(BondIndex::from_index(published));
+                    BondIndex::from_index(slot)
                 })
             })
             .collect();
@@ -710,7 +710,7 @@ impl TopologyEditor {
         &self,
         source: Option<&Topology>,
         slots: &SlotIndex,
-        order: &[InstanceAtomId],
+        order: &[AtomIndex],
     ) -> PublishedHierarchy {
         let hierarchy = &self.hierarchy;
         let source_hierarchy = source.map(Topology::hierarchy);
@@ -731,7 +731,7 @@ impl TopologyEditor {
             let id = chain_label_ids.len() as u32;
             let (label_id, author_id, slot) = match entry {
                 Entry::Source(index) => {
-                    let chain = ChainId::from_index(index);
+                    let chain = ChainIndex::from_index(index);
                     chain_ids[index] = id;
                     (
                         source_of().chain_label_id(chain).to_owned(),
@@ -754,7 +754,7 @@ impl TopologyEditor {
             chain_handles.push(handle);
             chain_slots.push(slot);
         }
-        let chain_of = |handle: EditChainId| match chain_block.source(handle) {
+        let chain_of = |handle: ChainIndex| match chain_block.source(handle) {
             Some(index) => chain_ids[index as usize],
             None => added_chains[&handle],
         };
@@ -771,11 +771,11 @@ impl TopologyEditor {
         let mut residue_handles = Vec::with_capacity(residue_count);
         let mut residue_slots = Vec::with_capacity(residue_count);
         let mut infer = Vec::new();
-        let mut publish = |handle: EditResidueId, entry: Entry<'_, EditResidue>| {
+        let mut publish = |handle: ResidueIndex, entry: Entry<'_, EditResidue>| {
             let id = residue_chains.len() as u32;
             let (chain, class, explicit, key, slot) = match entry {
                 Entry::Source(index) => {
-                    let (source, residue) = (source_of(), ResidueId::from_index(index));
+                    let (source, residue) = (source_of(), ResidueIndex::from_index(index));
                     residue_ids[index] = id;
                     (
                         chain_ids[source.residue_chain(residue).index()],
@@ -801,11 +801,11 @@ impl TopologyEditor {
                     )
                 }
             };
-            chain_residues[chain as usize].push(ResidueId::new(id));
-            residue_chains.push(ChainId::new(chain));
+            chain_residues[chain as usize].push(ResidueIndex::new(id));
+            residue_chains.push(ChainIndex::new(chain));
             residue_classes.push(class.unwrap_or(ResidueClass::Other));
             if class.is_none() {
-                infer.push(ResidueId::new(id));
+                infer.push(ResidueIndex::new(id));
             }
             residue_explicit.push(explicit);
             residue_labels.push(key);
@@ -814,8 +814,8 @@ impl TopologyEditor {
         };
         let places = self.residue_places();
         let publish_placed =
-            |placed: Option<&Vec<EditResidueId>>,
-             publish: &mut dyn FnMut(EditResidueId, Entry<'_, EditResidue>)| {
+            |placed: Option<&Vec<ResidueIndex>>,
+             publish: &mut dyn FnMut(ResidueIndex, Entry<'_, EditResidue>)| {
                 for &handle in placed.into_iter().flatten() {
                     let residue = hierarchy.residues.added().get(&handle);
                     publish(
@@ -832,7 +832,7 @@ impl TopologyEditor {
             publish(handle, entry);
             publish_placed(places.after.get(&handle), &mut publish);
         }
-        let residue_of = |handle: EditResidueId| match residue_block.source(handle) {
+        let residue_of = |handle: ResidueIndex| match residue_block.source(handle) {
             Some(index) => residue_ids[index as usize],
             None => added_residues[&handle],
         };
@@ -852,11 +852,11 @@ impl TopologyEditor {
                     site_residues.extend(
                         site.site_residue_ids()[range.clone()]
                             .iter()
-                            .map(|residue| ResidueId::new(residue_ids[residue.index()])),
+                            .map(|residue| ResidueIndex::new(residue_ids[residue.index()])),
                     );
                     for atom in &source.site_atoms()[range.clone()] {
                         let dense = slots.published(atom.index());
-                        site_dense.push(TopologyAtomIndex::from_index(dense));
+                        site_dense.push(AtomIndex::from_index(dense));
                         site_atoms.push(order[dense]);
                     }
                     site_metadata.extend_from_slice(&site.site_metadata_keys()[range.clone()]);
@@ -865,9 +865,9 @@ impl TopologyEditor {
                 Run::Stored(_, site) => {
                     let atom_slot = self.atom_location(site.atom).expect("live site atom").slot;
                     let dense = slots.published(atom_slot);
-                    site_residues.push(ResidueId::new(residue_of(site.residue)));
+                    site_residues.push(ResidueIndex::new(residue_of(site.residue)));
                     site_atoms.push(order[dense]);
-                    site_dense.push(TopologyAtomIndex::from_index(dense));
+                    site_dense.push(AtomIndex::from_index(dense));
                     site_metadata.push(metadata.key(&site.metadata));
                     site_slots.push(site.slot);
                 }
@@ -916,9 +916,9 @@ impl TopologyEditor {
 
     fn record_component(
         &self,
-        handles: (&DenseMap<AtomId, EditAtomId>, &DenseMap<BondId, EditBondId>),
-        atoms: impl Iterator<Item = (AtomId, AtomId)>,
-        bonds: impl Iterator<Item = (BondId, BondId)>,
+        handles: (&DenseMap<AtomIndex, AtomIndex>, &DenseMap<BondIndex, BondIndex>),
+        atoms: impl Iterator<Item = (AtomIndex, AtomIndex)>,
+        bonds: impl Iterator<Item = (BondIndex, BondIndex)>,
         instance: MoleculeInstanceId,
         staged: &mut StagedInstances,
     ) {
@@ -927,11 +927,11 @@ impl TopologyEditor {
             let slot = self.atom_location(handle).expect("live atom").slot;
             staged
                 .touched
-                .push((slot, handle, InstanceAtomId::new(instance, local)));
+                .push((slot, handle, AtomIndex::new(instance, local)));
         }
         for (source, local) in bonds {
             let handle = handles.1[&source];
-            staged.bonds.push(InstanceBondId::new(instance, local));
+            staged.bonds.push(BondIndex::new(instance, local));
             staged
                 .bond_slots
                 .push(self.bond_location(handle).expect("live bond").slot);
@@ -943,7 +943,7 @@ impl TopologyEditor {
 /// index, an added atom's by slot from the first added slot.
 struct SlotIndex {
     /// Per source atom: its published index, or `None` when deleted.
-    by_source: Vec<Option<TopologyAtomIndex>>,
+    by_source: Vec<Option<AtomIndex>>,
     /// The first added slot: the source's atom count when the draft reads
     /// its source, else zero.
     added_base: usize,
@@ -962,7 +962,7 @@ impl SlotIndex {
 
     fn set(&mut self, slot: usize, source: Option<usize>, published: usize) {
         match source {
-            Some(source) => self.by_source[source] = Some(TopologyAtomIndex::from_index(published)),
+            Some(source) => self.by_source[source] = Some(AtomIndex::from_index(published)),
             None => self.added[slot - self.added_base] = published,
         }
     }
@@ -1010,9 +1010,9 @@ impl<'a> Anchored<'a> {
 /// The published atoms as publication orders them, with each one's slot and
 /// source index.
 struct PublishedAtoms<'a> {
-    order: Vec<InstanceAtomId>,
+    order: Vec<AtomIndex>,
     slots: Vec<usize>,
-    sources: Vec<Option<TopologyAtomIndex>>,
+    sources: Vec<Option<AtomIndex>>,
     index: SlotIndex,
     before: Anchored<'a>,
     after: Anchored<'a>,
@@ -1037,16 +1037,16 @@ impl<'a> PublishedAtoms<'a> {
     fn push(
         &mut self,
         slot: usize,
-        target: InstanceAtomId,
+        target: AtomIndex,
         source: Option<usize>,
-        touched: &[(usize, EditAtomId, InstanceAtomId)],
+        touched: &[(usize, AtomIndex, AtomIndex)],
     ) {
         if slot == self.before.next {
             let atoms = self.before.take();
             self.push_anchored(atoms, touched);
         }
         self.index.set(slot, source, self.order.len());
-        self.sources.push(source.map(TopologyAtomIndex::from_index));
+        self.sources.push(source.map(AtomIndex::from_index));
         self.order.push(target);
         self.slots.push(slot);
         if slot == self.after.next {
@@ -1058,7 +1058,7 @@ impl<'a> PublishedAtoms<'a> {
     fn push_anchored(
         &mut self,
         atoms: &[(usize, usize)],
-        touched: &[(usize, EditAtomId, InstanceAtomId)],
+        touched: &[(usize, AtomIndex, AtomIndex)],
     ) {
         for &(_, atom) in atoms {
             let position = touched
@@ -1076,10 +1076,10 @@ impl<'a> PublishedAtoms<'a> {
 /// classify, and the draft handles and slots of its nodes in published order.
 struct PublishedHierarchy {
     hierarchy: Hierarchy,
-    site_dense: Vec<TopologyAtomIndex>,
-    infer: Vec<ResidueId>,
-    chains: Vec<EditChainId>,
-    residues: Vec<EditResidueId>,
+    site_dense: Vec<AtomIndex>,
+    infer: Vec<ResidueIndex>,
+    chains: Vec<ChainIndex>,
+    residues: Vec<ResidueIndex>,
     chain_slots: Vec<usize>,
     residue_slots: Vec<usize>,
     site_slots: Vec<usize>,

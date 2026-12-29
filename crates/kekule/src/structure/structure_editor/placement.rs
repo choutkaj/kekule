@@ -8,7 +8,7 @@ use crate::ccd::TemplateSources;
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, AtomId, BondOrder, Element};
+use crate::molecule::{Atom, AtomIndex, BondOrder, Element};
 use crate::structure::placement::{
     builder_max_valence, fragment_names, free_sites, ideal_bond_length, name_prefix,
     perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,
@@ -16,7 +16,7 @@ use crate::structure::placement::{
     SiteQuery,
 };
 use crate::structure::Positions;
-use crate::topology::edit::{EditAtomId, EditResidueId};
+use crate::topology::edit::{AtomIndex, ResidueIndex};
 use crate::topology::DraftHydrogenError;
 use crate::topology::{AtomSiteMetadata, CenterCarrier};
 use crate::units::Length;
@@ -38,7 +38,7 @@ impl StructureEditor {
     ///
     /// [`PlacementError::Edit`] when `atom` names no live atom, and
     /// [`PlacementError::UnsupportedGeometry`] for more than six domains.
-    pub fn atom_domains(&self, atom: EditAtomId) -> Result<AtomDomains, PlacementError> {
+    pub fn atom_domains(&self, atom: AtomIndex) -> Result<AtomDomains, PlacementError> {
         let (domains, lone_pairs, neighbors, implicit) = self.domains(atom)?;
         let shape = match domains {
             0 => None,
@@ -77,7 +77,7 @@ impl StructureEditor {
     /// it.
     pub fn free_directions(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         order: BondOrder,
     ) -> Result<Vec<Vector3>, PlacementError> {
         let value = self.topology.require_atom(atom)?;
@@ -149,9 +149,9 @@ impl StructureEditor {
     /// of [`Self::free_directions`].
     pub fn add_hydrogens(
         &mut self,
-        atoms: impl IntoIterator<Item = EditAtomId>,
+        atoms: impl IntoIterator<Item = AtomIndex>,
         options: AddHydrogensOptions,
-    ) -> Result<AddHydrogensReport<EditAtomId>, PlacementError> {
+    ) -> Result<AddHydrogensReport<AtomIndex>, PlacementError> {
         let revision = self.topology.structural_revision;
         let hydrogen = Element::from_atomic_number(1).expect("hydrogen is an element");
         let mut seen = BTreeSet::new();
@@ -252,8 +252,8 @@ impl StructureEditor {
     /// handle and [`PlacementError::HydrogenCountOverflow`].
     pub fn remove_hydrogens(
         &mut self,
-        atoms: impl IntoIterator<Item = EditAtomId>,
-    ) -> Result<RemoveHydrogensReport<EditAtomId>, PlacementError> {
+        atoms: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<RemoveHydrogensReport<AtomIndex>, PlacementError> {
         let revision = self.topology.structural_revision;
         let atoms = atoms.into_iter().collect::<Vec<_>>();
         let slots = &self.slots;
@@ -316,7 +316,7 @@ impl StructureEditor {
     /// [`Self::free_directions`].
     pub fn attach_atom(
         &mut self,
-        parent: EditAtomId,
+        parent: AtomIndex,
         atom: Atom,
         order: BondOrder,
         site: AttachmentSite,
@@ -353,7 +353,7 @@ impl StructureEditor {
         &mut self,
         atom: Atom,
         position: Point3,
-    ) -> Result<EditAtomId, PlacementError> {
+    ) -> Result<AtomIndex, PlacementError> {
         checked_point(position, None)?;
         let id = self.add_atom(atom, position)?;
         let residue = self.new_residue()?;
@@ -373,7 +373,7 @@ impl StructureEditor {
     /// [`PlacementError::Edit`] when `residue` names no live residue.
     pub fn next_atom_name(
         &self,
-        residue: EditResidueId,
+        residue: ResidueIndex,
         element: Element,
     ) -> Result<String, PlacementError> {
         self.topology.require_residue(residue)?;
@@ -389,7 +389,7 @@ impl StructureEditor {
     /// # Errors
     ///
     /// [`PlacementError::Edit`] when `atom` names no live atom.
-    pub fn rename_atom(&mut self, atom: EditAtomId) -> Result<Option<String>, PlacementError> {
+    pub fn rename_atom(&mut self, atom: AtomIndex) -> Result<Option<String>, PlacementError> {
         let element = self.element_checked(atom)?;
         let Some(site) = self.topology.atom_site_for_atom(atom)? else {
             return Ok(None);
@@ -429,7 +429,7 @@ impl StructureEditor {
     /// Nothing changes on error; the errors of [`Self::attach_atom`].
     pub fn attach_fragment(
         &mut self,
-        parent: EditAtomId,
+        parent: AtomIndex,
         fragment: &Fragment,
         site: AttachmentSite,
     ) -> Result<AttachedFragment, PlacementError> {
@@ -609,7 +609,7 @@ impl StructureEditor {
     /// `excluded`. Reads the position rows once, without allocating per row;
     /// liveness is checked only for nearby rows, against the draft's deleted
     /// slots.
-    fn environment(&self, center: Point3, reach: f64, excluded: &[EditAtomId]) -> Vec<Point3> {
+    fn environment(&self, center: Point3, reach: f64, excluded: &[AtomIndex]) -> Vec<Point3> {
         let excluded = excluded
             .iter()
             .filter_map(|atom| self.topology.atom_slot(*atom).ok())
@@ -633,10 +633,10 @@ impl StructureEditor {
     /// nearest the replaced one first.
     fn attachment_direction(
         &self,
-        parent: EditAtomId,
+        parent: AtomIndex,
         site: AttachmentSite,
         order: BondOrder,
-    ) -> Result<(Vector3, Vec<EditAtomId>), PlacementError> {
+    ) -> Result<(Vector3, Vec<AtomIndex>), PlacementError> {
         let center = self.point(parent);
         match site {
             AttachmentSite::Hydrogen(hydrogen) => {
@@ -707,10 +707,10 @@ impl StructureEditor {
     /// bonds as edits make it. Its position is the caller's.
     fn attach_first(
         &mut self,
-        parent: EditAtomId,
+        parent: AtomIndex,
         atom: Atom,
         order: BondOrder,
-        replaced: &[EditAtomId],
+        replaced: &[AtomIndex],
         revision: u64,
     ) -> Result<crate::topology::AttachedInInstance, PlacementError> {
         let (first, removed) = match replaced {
@@ -730,10 +730,10 @@ impl StructureEditor {
     /// `except`: a heavy atom with the most heavy neighbors first.
     fn main_substituent(
         &self,
-        atom: EditAtomId,
-        except: &[EditAtomId],
+        atom: AtomIndex,
+        except: &[AtomIndex],
     ) -> Result<Option<Point3>, PlacementError> {
-        let mut best: Option<(usize, EditAtomId)> = None;
+        let mut best: Option<(usize, AtomIndex)> = None;
         for candidate in self.topology.neighbors(atom)? {
             if except.contains(&candidate) {
                 continue;
@@ -756,7 +756,7 @@ impl StructureEditor {
 
     /// The domain count, site-taking lone pairs, neighbor count, and implicit
     /// hydrogens of `atom`.
-    fn domains(&self, atom: EditAtomId) -> Result<(usize, usize, usize, usize), PlacementError> {
+    fn domains(&self, atom: AtomIndex) -> Result<(usize, usize, usize, usize), PlacementError> {
         let (implicit, _) = self.topology.materializable_hydrogens(atom)?;
         let neighbors = self.topology.neighbors(atom)?.count();
         let (domains, lone_pairs) = self.domains_with(
@@ -776,7 +776,7 @@ impl StructureEditor {
     /// changed by `change`.
     fn domains_with(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         change: DomainChange<'_>,
     ) -> Result<(usize, usize), PlacementError> {
         let value = self.topology.require_atom(atom)?;
@@ -825,16 +825,16 @@ impl StructureEditor {
     /// `atom` stagger against.
     fn stagger_reference(
         &self,
-        neighbor: EditAtomId,
-        atom: EditAtomId,
+        neighbor: AtomIndex,
+        atom: AtomIndex,
     ) -> Result<Option<Point3>, PlacementError> {
         self.main_substituent(neighbor, &[atom])
     }
 
     fn is_replaceable_hydrogen(
         &self,
-        parent: EditAtomId,
-        hydrogen: EditAtomId,
+        parent: AtomIndex,
+        hydrogen: AtomIndex,
     ) -> Result<bool, PlacementError> {
         let Some(atom) = self.topology.atom(hydrogen) else {
             return Ok(false);
@@ -855,8 +855,8 @@ impl StructureEditor {
     /// name for its element, with the parent's chain identifiers.
     fn join_residue_of(
         &mut self,
-        parent: EditAtomId,
-        atom: EditAtomId,
+        parent: AtomIndex,
+        atom: AtomIndex,
         names: &mut NameAllocator<'_>,
     ) -> Result<(), PlacementError> {
         match self.residue_of(parent)? {
@@ -869,8 +869,8 @@ impl StructureEditor {
     /// no site.
     fn residue_of(
         &self,
-        parent: EditAtomId,
-    ) -> Result<Option<(EditResidueId, AtomSiteMetadata)>, PlacementError> {
+        parent: AtomIndex,
+    ) -> Result<Option<(ResidueIndex, AtomSiteMetadata)>, PlacementError> {
         let Some(site) = self.topology.atom_site_for_atom(parent)? else {
             return Ok(None);
         };
@@ -882,9 +882,9 @@ impl StructureEditor {
     /// with the rest of `metadata`, a site's of that residue.
     fn join_residue(
         &mut self,
-        residue: EditResidueId,
+        residue: ResidueIndex,
         metadata: &AtomSiteMetadata,
-        atom: EditAtomId,
+        atom: AtomIndex,
         names: &mut NameAllocator<'_>,
     ) -> Result<(), PlacementError> {
         let element = self.element(atom);
@@ -899,7 +899,7 @@ impl StructureEditor {
     }
 
     /// A new chain with a `UNL` residue, for a new molecule.
-    fn new_residue(&mut self) -> Result<EditResidueId, PlacementError> {
+    fn new_residue(&mut self) -> Result<ResidueIndex, PlacementError> {
         let label = self.free_chain_label();
         let chain = self.add_chain(label.clone(), Some(label))?;
         Ok(self.add_residue(chain, NEW_RESIDUE, Some(1), Some("1".to_owned()), None)?)
@@ -909,8 +909,8 @@ impl StructureEditor {
     /// with the residue's chain identifiers.
     fn name_in(
         &mut self,
-        residue: EditResidueId,
-        atom: EditAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         names: &mut NameAllocator<'_>,
     ) -> Result<(), PlacementError> {
         let name = names.allocate(&self.topology, residue, atom, self.element(atom));
@@ -921,8 +921,8 @@ impl StructureEditor {
     /// identifiers.
     fn site_in(
         &mut self,
-        residue: EditResidueId,
-        atom: EditAtomId,
+        residue: ResidueIndex,
+        atom: AtomIndex,
         name: String,
     ) -> Result<(), PlacementError> {
         let chain = self.topology.require_residue(residue)?.chain();
@@ -972,20 +972,20 @@ impl StructureEditor {
             .expect("finitely many chains")
     }
 
-    fn element_checked(&self, atom: EditAtomId) -> Result<Element, PlacementError> {
+    fn element_checked(&self, atom: AtomIndex) -> Result<Element, PlacementError> {
         Ok(self.topology.require_atom(atom)?.element)
     }
 
-    fn element(&self, atom: EditAtomId) -> Element {
+    fn element(&self, atom: AtomIndex) -> Element {
         self.topology.atom(atom).expect("live atom").element
     }
 
     /// The canonical draft position of a live atom.
-    fn point(&self, atom: EditAtomId) -> Point3 {
+    fn point(&self, atom: AtomIndex) -> Point3 {
         self.position(atom).expect("live atoms have positions")
     }
 
-    fn place_row(&mut self, atom: EditAtomId, point: Point3) {
+    fn place_row(&mut self, atom: AtomIndex, point: Point3) {
         let slot = self.topology.atom_slot(atom).expect("live atom");
         self.slots
             .positions
@@ -1012,7 +1012,7 @@ impl StructureEditor {
 /// bond added.
 #[derive(Debug, Clone, Copy)]
 struct DomainChange<'a> {
-    without: &'a [EditAtomId],
+    without: &'a [AtomIndex],
     substituents: usize,
     valence: usize,
     coordinate: usize,
@@ -1042,20 +1042,20 @@ const CLEAR_CONTACT: f64 = 0.2;
 /// earlier wins.
 const CLEARANCE_TIE: f64 = 1.0e-4;
 
-fn fragment_point(fragment: &Fragment, atom: AtomId) -> Point3 {
+fn fragment_point(fragment: &Fragment, atom: AtomIndex) -> Point3 {
     fragment.position(atom).expect("a fragment atom")
 }
 
 /// The fragment's main substituent on its attachment atom among `kept`: a
 /// heavy atom with the most heavy neighbors first.
-fn main_fragment_substituent(fragment: &Fragment, kept: &[(AtomId, Point3)]) -> Option<AtomId> {
+fn main_fragment_substituent(fragment: &Fragment, kept: &[(AtomIndex, Point3)]) -> Option<AtomIndex> {
     let molecule = fragment.molecule();
-    let heavy = |atom: AtomId| {
+    let heavy = |atom: AtomIndex| {
         molecule
             .atom(atom)
             .is_some_and(|a| a.element.atomic_number() != 1)
     };
-    let mut best: Option<(usize, AtomId)> = None;
+    let mut best: Option<(usize, AtomIndex)> = None;
     for candidate in molecule
         .neighbors(fragment.attachment_atom())
         .into_iter()
@@ -1084,7 +1084,7 @@ fn main_fragment_substituent(fragment: &Fragment, kept: &[(AtomId, Point3)]) -> 
 /// The shape of a fragment's attachment atom in its capped molecule.
 fn fragment_attachment_shape(
     molecule: &crate::molecule::Molecule,
-    atom: AtomId,
+    atom: AtomIndex,
 ) -> Option<AtomShape> {
     let value = molecule.atom(atom)?;
     let mut neighbors = 0;
@@ -1138,7 +1138,7 @@ fn signed_angle(from: Vector3, to: Vector3, axis: Vector3) -> f64 {
     from.cross(to).dot(axis).atan2(from.dot(to))
 }
 
-fn draft_error(error: DraftHydrogenError, atom: EditAtomId) -> PlacementError {
+fn draft_error(error: DraftHydrogenError, atom: AtomIndex) -> PlacementError {
     match error {
         DraftHydrogenError::Topology(error) => error.into(),
         DraftHydrogenError::Stereo(_) => PlacementError::StereoHydrogen { atom },

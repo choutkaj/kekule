@@ -1,9 +1,9 @@
-use crate::molecule::{AtomId, MoleculeEditor};
+use crate::molecule::{AtomIndex, MoleculeEditor};
 use crate::test_fixtures::carbon;
-use crate::topology::{AtomSiteId, AtomSiteMetadata, ChainId, HierarchyBuilder, HierarchyError};
-use crate::topology::{InstanceAtomId, MoleculeInstanceId, TopologyBuildError, TopologyBuilder};
+use crate::topology::{AtomSiteId, AtomSiteMetadata, ChainIndex, HierarchyBuilder, HierarchyError};
+use crate::topology::{AtomIndex, MoleculeInstanceId, TopologyBuildError, TopologyBuilder};
 use crate::topology::{
-    RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass, ResidueId, ResidueLabels,
+    RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass, ResidueIndex, ResidueLabels,
 };
 
 #[test]
@@ -25,7 +25,7 @@ fn hierarchy_adds_chains_residues_and_atom_sites_in_order() {
         .with_auth_asym_id(Some("authA".to_owned()))
         .with_label_atom_id(Some("CA".to_owned()))
         .with_auth_atom_id(Some("CAY".to_owned()));
-    let atom = InstanceAtomId::new(MoleculeInstanceId::new(3), AtomId::new(7));
+    let atom = AtomIndex::new(MoleculeInstanceId::new(3), AtomIndex::new(7));
     let site = hierarchy
         .add_atom_site(residue, atom, metadata.clone())
         .unwrap();
@@ -47,14 +47,14 @@ fn hierarchy_rejects_missing_parents_and_duplicate_atom_placement() {
     let chain = hierarchy.add_chain("A", None).unwrap();
     assert_eq!(
         hierarchy
-            .add_residue(ChainId::new(99), "GLY", None, None, None)
+            .add_residue(ChainIndex::new(99), "GLY", None, None, None)
             .unwrap_err(),
-        HierarchyError::InvalidChainId(ChainId::new(99))
+        HierarchyError::InvalidChainId(ChainIndex::new(99))
     );
     let residue = hierarchy
         .add_residue(chain, "GLY", None, None, None)
         .unwrap();
-    let atom = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(2));
+    let atom = AtomIndex::new(MoleculeInstanceId::new(0), AtomIndex::new(2));
     hierarchy
         .add_atom_site(residue, atom, AtomSiteMetadata::default())
         .unwrap();
@@ -82,7 +82,7 @@ fn topology_publication_validates_hierarchy_references() {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(instance, AtomId::new(99)),
+            AtomIndex::new(instance, AtomIndex::new(99)),
             AtomSiteMetadata::default(),
         )
         .unwrap();
@@ -102,7 +102,7 @@ fn topology_publication_validates_hierarchy_references() {
         .hierarchy_mut()
         .add_atom_site(
             residue,
-            InstanceAtomId::new(instance, atom),
+            AtomIndex::new(instance, atom),
             AtomSiteMetadata::default(),
         )
         .unwrap();
@@ -118,7 +118,7 @@ fn raw_parts(
     let chains = vec![RawChain {
         label_id: "A".to_owned(),
         author_id: None,
-        residues: vec![ResidueId::new(0)],
+        residues: vec![ResidueIndex::new(0)],
     }];
     let mut raw_residues = RawResidues {
         label_keys: vec![0],
@@ -129,9 +129,9 @@ fn raw_parts(
         sites: vec![AtomSiteId::new(0)],
     };
     let mut raw_sites = RawAtomSites {
-        atoms: vec![InstanceAtomId::new(
+        atoms: vec![AtomIndex::new(
             MoleculeInstanceId::new(0),
-            AtomId::new(0),
+            AtomIndex::new(0),
         )],
         metadata_keys: vec![0],
         metadata: vec![AtomSiteMetadata::default()],

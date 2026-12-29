@@ -1,5 +1,5 @@
 use crate::molecule::{
-    AromaticityModel, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondOrder,
+    AromaticityModel, AtomIndex, AtomRadical, AxisOrientation, AxisStereo, Bond, BondOrder,
     DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
     MoleculeError, MoleculePublicationError, Perception, StereoCarrier, StereoDescriptor,
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
@@ -143,8 +143,8 @@ fn radical_construction_rejects_zero_counts_and_incompatible_spin() {
 
 #[test]
 fn bond_new_sets_endpoints_and_order() {
-    let a = AtomId::new(3);
-    let b = AtomId::new(4);
+    let a = AtomIndex::new(3);
+    let b = AtomIndex::new(4);
     let single = Bond::new(a, b, BondOrder::Single);
     let double = Bond::new(a, b, BondOrder::Double);
 
@@ -232,11 +232,11 @@ fn stereo_replacement_and_group_creation_preserve_graph_references() {
     let StereoElementKind::Tetrahedral(stereo) = &mut invalid.kind else {
         unreachable!("test element is tetrahedral");
     };
-    stereo.center = AtomId::new(999);
+    stereo.center = AtomIndex::new(999);
 
     assert!(matches!(
         mol.replace_stereo_element(element, invalid),
-        Err(MoleculeError::InvalidAtomId(id)) if id == AtomId::new(999)
+        Err(MoleculeError::InvalidAtomId(id)) if id == AtomIndex::new(999)
     ));
     assert_eq!(mol.stereo_element(element).expect("element"), &before);
 
@@ -580,7 +580,7 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
     let StereoElementKind::Tetrahedral(stereo) = &mut pre_grouped.kind else {
         unreachable!("test element is tetrahedral");
     };
-    stereo.center = AtomId::new(999);
+    stereo.center = AtomIndex::new(999);
     let elements = |mol: &MoleculeEditor| {
         mol.stereo_elements()
             .map(|(id, element)| (id, element.clone()))
@@ -719,14 +719,14 @@ fn checked_stereo_rejects_duplicate_tetrahedral_carriers_transactionally() {
 fn axis_stereo_rejects_duplicate_and_same_endpoint_references() {
     let (molecule, _, axis) = coordinate_axis_graph(true);
     for carriers in [
-        [StereoCarrier::Atom(AtomId::new(2)); 2],
+        [StereoCarrier::Atom(AtomIndex::new(2)); 2],
         [
-            StereoCarrier::Atom(AtomId::new(2)),
-            StereoCarrier::Atom(AtomId::new(3)),
+            StereoCarrier::Atom(AtomIndex::new(2)),
+            StereoCarrier::Atom(AtomIndex::new(3)),
         ],
         [
             StereoCarrier::ImplicitHydrogen,
-            StereoCarrier::Atom(AtomId::new(4)),
+            StereoCarrier::Atom(AtomIndex::new(4)),
         ],
     ] {
         let mut editor = molecule.to_editor();

@@ -3,7 +3,7 @@
 
 use kekule::diagnostics::{Issue, Severity, SourceLocation, UnsupportedContent};
 use kekule::molfile::UnrepresentableStereoReason;
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::xyz::XyzInterpretOptions;
 
 use crate::support::{issue_containing, issue_messages};
@@ -319,7 +319,7 @@ fn unsupported_coordinate_valence_names_the_atom_by_its_line() {
     // every atom whose valence is outside the model is of the second
     // molecule.
     let atoms = issue.atoms();
-    assert!(atoms.contains(&TopologyAtomIndex::new(3)), "{atoms:?}");
+    assert!(atoms.contains(&AtomIndex::new(3)), "{atoms:?}");
     assert!(
         atoms.iter().all(|atom| (1..=3).contains(&atom.index())),
         "{atoms:?}"

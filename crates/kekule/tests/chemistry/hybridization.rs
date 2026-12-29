@@ -9,7 +9,7 @@
 
 use std::error::Error;
 
-use kekule::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::molecule::{AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule};
 use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::conjugation::ConjugationModel;
 use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
@@ -36,7 +36,7 @@ fn of(molecule: &Molecule) -> Vec<Hybridization> {
         assert_eq!(hybridizations.as_slice()[atom.index()], hybridization);
     }
     let absent = u32::try_from(molecule.atom_count()).unwrap();
-    assert_eq!(hybridizations.atom(AtomId::new(absent)), None);
+    assert_eq!(hybridizations.atom(AtomIndex::new(absent)), None);
     hybridizations.iter().map(|(_, h)| h).collect()
 }
 
@@ -253,7 +253,7 @@ fn radicals_are_read_as_represented() {
     let molecule = smiles::to_molecules("CC(C)C").unwrap().remove(0);
     let mut editor = molecule.to_editor();
     editor
-        .atom_mut(AtomId::new(1))
+        .atom_mut(AtomIndex::new(1))
         .unwrap()
         .set_hydrogens(ImplicitHydrogens::Fixed(0));
     let mut molecule = editor.finish().unwrap();
@@ -289,7 +289,7 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let PerceptionErrorKind::UnknownHydrogenCount(unknown) = error.kind() else {
         panic!("{error:?}");
     };
-    assert_eq!(unknown.atom(), AtomId::new(1));
+    assert_eq!(unknown.atom(), AtomIndex::new(1));
     assert_eq!(
         error.to_string(),
         "Cannot assign hybridization because the hydrogen count of atom 1 is unknown. \

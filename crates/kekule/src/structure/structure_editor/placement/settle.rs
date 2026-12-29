@@ -12,7 +12,7 @@ use crate::structure::placement::{
     PlacementError, Rotation, SettledAtom, SettledAtomsReport, SettledBond, SettledBondsReport,
     SiteQuery,
 };
-use crate::topology::edit::{EditAtomId, EditBondId};
+use crate::topology::edit::{AtomIndex, BondIndex};
 use crate::topology::StoredCenter;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -32,11 +32,11 @@ const MOVE_TOLERANCE: f64 = 1.0e-9;
 /// What settling one atom needs to know, perceived before anything changes.
 #[derive(Debug)]
 struct AtomPlan {
-    atom: EditAtomId,
+    atom: AtomIndex,
     /// Neighbors other than its hydrogens, in neighbor order.
-    others: Vec<EditAtomId>,
+    others: Vec<AtomIndex>,
     /// Its hydrogens: explicit hydrogens singly bonded to it alone.
-    hydrogens: Vec<EditAtomId>,
+    hydrogens: Vec<AtomIndex>,
     /// The hydrogens it takes.
     target: usize,
     shape: Option<AtomShape>,
@@ -51,7 +51,7 @@ struct AtomPlan {
 #[derive(Debug, Default)]
 struct AngleSettlement {
     /// The atoms of the sides that turned.
-    turned: Vec<EditAtomId>,
+    turned: Vec<AtomIndex>,
     /// Whether a ring holds an angle off its shape's.
     in_ring: bool,
     /// The fit of its whole shape, when its neighbors settle together.
@@ -75,17 +75,17 @@ struct FitOrder {
 struct Side {
     /// Indices of the neighbors, ascending.
     neighbors: Vec<usize>,
-    atoms: Vec<EditAtomId>,
+    atoms: Vec<AtomIndex>,
     /// Atoms whose neighbors are not searched yet; empty once complete.
-    queue: VecDeque<EditAtomId>,
+    queue: VecDeque<AtomIndex>,
 }
 
 /// Where one atom's hydrogens go.
 #[derive(Debug, Default)]
 struct HydrogenPlan {
     /// Kept hydrogens and their new positions.
-    kept: Vec<(EditAtomId, Point3)>,
-    removed: Vec<EditAtomId>,
+    kept: Vec<(AtomIndex, Point3)>,
+    removed: Vec<AtomIndex>,
     /// Positions of the new hydrogens.
     new: Vec<Point3>,
     /// Every hydrogen's position, in order of the atom's sites.
@@ -93,7 +93,7 @@ struct HydrogenPlan {
 }
 
 /// Planned positions over the draft's.
-type Moves = BTreeMap<EditAtomId, Point3>;
+type Moves = BTreeMap<AtomIndex, Point3>;
 
 impl StructureEditor {
     /// Settles each distinct atom in `atoms` after an edit changed its
@@ -167,7 +167,7 @@ impl StructureEditor {
     /// and listed in [`TopologyEditor::pruned_stereo`](crate::topology::edit::TopologyEditor::pruned_stereo).
     pub fn settle_atoms(
         &mut self,
-        atoms: impl IntoIterator<Item = EditAtomId>,
+        atoms: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<SettledAtomsReport, PlacementError> {
         self.settle_atoms_holding(atoms, false)
     }
@@ -194,7 +194,7 @@ impl StructureEditor {
     /// fewer free sites than hydrogens.
     pub fn settle_atoms_in_place(
         &mut self,
-        atoms: impl IntoIterator<Item = EditAtomId>,
+        atoms: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<SettledAtomsReport, PlacementError> {
         self.settle_atoms_holding(atoms, true)
     }
@@ -202,7 +202,7 @@ impl StructureEditor {
     /// [`Self::settle_atoms`], or with `hold` [`Self::settle_atoms_in_place`].
     fn settle_atoms_holding(
         &mut self,
-        atoms: impl IntoIterator<Item = EditAtomId>,
+        atoms: impl IntoIterator<Item = AtomIndex>,
         hold: bool,
     ) -> Result<SettledAtomsReport, PlacementError> {
         let mut seen = BTreeSet::new();
@@ -304,7 +304,7 @@ impl StructureEditor {
     /// [`PlacementError::DegenerateGeometry`] when the bond's atoms coincide.
     pub fn settle_bonds(
         &mut self,
-        bonds: impl IntoIterator<Item = EditBondId>,
+        bonds: impl IntoIterator<Item = BondIndex>,
     ) -> Result<SettledBondsReport, PlacementError> {
         let mut seen = BTreeSet::new();
         let mut moves = Moves::new();
@@ -344,7 +344,7 @@ impl StructureEditor {
     }
 
     /// Whether `atom` is a hydrogen of its one neighbor.
-    fn is_hydrogen_of_neighbor(&self, atom: EditAtomId) -> Result<bool, PlacementError> {
+    fn is_hydrogen_of_neighbor(&self, atom: AtomIndex) -> Result<bool, PlacementError> {
         let neighbors = self.topology.neighbors(atom)?.collect::<Vec<_>>();
         match neighbors.as_slice() {
             [neighbor] => self.is_replaceable_hydrogen(*neighbor, atom),
@@ -354,7 +354,7 @@ impl StructureEditor {
 
     /// Perceives how `atom` settles: its hydrogens and other neighbors, its
     /// builder hydrogen count, and its shape with that count.
-    fn atom_plan(&self, atom: EditAtomId) -> Result<AtomPlan, PlacementError> {
+    fn atom_plan(&self, atom: AtomIndex) -> Result<AtomPlan, PlacementError> {
         let value = self.topology.require_atom(atom)?.clone();
         let mut others = Vec::new();
         let mut hydrogens = Vec::new();
@@ -662,8 +662,8 @@ impl StructureEditor {
         settlement: &AngleSettlement,
         hold: bool,
         moves: &Moves,
-        centers: &BTreeSet<EditAtomId>,
-        placed: &BTreeMap<EditAtomId, Vec<Point3>>,
+        centers: &BTreeSet<AtomIndex>,
+        placed: &BTreeMap<AtomIndex, Vec<Point3>>,
     ) -> Result<HydrogenPlan, PlacementError> {
         let atom = plan.atom;
         let Some(shape) = plan.shape.filter(|_| plan.target > 0) else {
@@ -895,13 +895,13 @@ impl StructureEditor {
     /// neighbor's hydrogens are not placed yet.
     fn settled_reference(
         &self,
-        neighbor: EditAtomId,
-        atom: EditAtomId,
+        neighbor: AtomIndex,
+        atom: AtomIndex,
         moves: &Moves,
-        centers: &BTreeSet<EditAtomId>,
-        placed: &BTreeMap<EditAtomId, Vec<Point3>>,
+        centers: &BTreeSet<AtomIndex>,
+        placed: &BTreeMap<AtomIndex, Vec<Point3>>,
     ) -> Result<Option<Point3>, PlacementError> {
-        let mut best: Option<(usize, EditAtomId)> = None;
+        let mut best: Option<(usize, AtomIndex)> = None;
         let mut hydrogen = None;
         for candidate in self.topology.neighbors(neighbor)?.collect::<Vec<_>>() {
             if candidate == atom {
@@ -937,8 +937,8 @@ impl StructureEditor {
     /// most one side is incomplete and it is larger than every other.
     fn neighbor_sides(
         &self,
-        center: EditAtomId,
-        others: &[EditAtomId],
+        center: AtomIndex,
+        others: &[AtomIndex],
     ) -> Result<(Vec<Side>, usize), PlacementError> {
         let mut sides = others
             .iter()
@@ -1032,14 +1032,14 @@ impl StructureEditor {
     /// stops when the smaller side is complete.
     fn smaller_side(
         &self,
-        pairs: [(EditAtomId, EditAtomId); 2],
-    ) -> Result<Option<(usize, Vec<EditAtomId>)>, PlacementError> {
+        pairs: [(AtomIndex, AtomIndex); 2],
+    ) -> Result<Option<(usize, Vec<AtomIndex>)>, PlacementError> {
         struct Walk {
-            near: EditAtomId,
-            far: EditAtomId,
-            seen: BTreeSet<EditAtomId>,
-            atoms: Vec<EditAtomId>,
-            queue: VecDeque<EditAtomId>,
+            near: AtomIndex,
+            far: AtomIndex,
+            seen: BTreeSet<AtomIndex>,
+            atoms: Vec<AtomIndex>,
+            queue: VecDeque<AtomIndex>,
             in_ring: bool,
         }
         let mut walks = pairs.map(|(near, far)| Walk {
@@ -1091,7 +1091,7 @@ impl StructureEditor {
 }
 
 /// The planned position of `atom`, or its draft position.
-fn at(editor: &StructureEditor, moves: &Moves, atom: EditAtomId) -> Point3 {
+fn at(editor: &StructureEditor, moves: &Moves, atom: AtomIndex) -> Point3 {
     moves
         .get(&atom)
         .copied()

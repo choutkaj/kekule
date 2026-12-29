@@ -5,7 +5,7 @@ use kekule::math::Point3;
 use kekule::molecule::Molecule;
 use kekule::stereo::{AlleneStereo, StereoElementKind, StereoGroupKind};
 use kekule::structure::Structure;
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::{molfile, native, smiles as smiles_api};
 
 use crate::support::{
@@ -143,7 +143,7 @@ fn smiles_round_trips_keep_the_axis() {
         ]
     );
     assert_eq!(report.issues()[0].severity(), Severity::Note);
-    assert_eq!(report.issues()[0].atoms(), [TopologyAtomIndex::new(1)]);
+    assert_eq!(report.issues()[0].atoms(), [AtomIndex::new(1)]);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::molecule::{
-    AtomId, AtomRadical, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo,
+    AtomIndex, AtomRadical, BondIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo,
     ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind,
 };
 use crate::properties::{PropertyKey, PropertyValue};
@@ -130,14 +130,14 @@ $$$$
     assert_eq!(mol.atom_count(), 2);
     assert_eq!(mol.bond_count(), 1);
     assert_eq!(
-        mol.atom(AtomId::new(0))
+        mol.atom(AtomIndex::new(0))
             .expect("atom exists")
             .element
             .symbol(),
         "O"
     );
     assert_eq!(
-        mol.bond(BondId::new(0)).expect("bond exists").order,
+        mol.bond(BondIndex::new(0)).expect("bond exists").order,
         BondOrder::Single
     );
     assert_eq!(records[0].data_fields()[0].value(), "water");
@@ -170,7 +170,7 @@ $$$$
     assert_eq!(
         records[1]
             .molecule()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .expect("atom exists")
             .element
             .symbol(),
@@ -398,7 +398,7 @@ $$$$
 
     assert_all_stale(mol);
     assert_eq!(
-        mol.bond(BondId::new(0)).expect("bond exists").order,
+        mol.bond(BondIndex::new(0)).expect("bond exists").order,
         BondOrder::Double
     );
 }
@@ -420,8 +420,8 @@ M  END
 ";
 
     let small = read_molfile(input).expect("mol should parse");
-    let atom0 = small.atom(AtomId::new(0)).expect("atom exists");
-    let atom1 = small.atom(AtomId::new(1)).expect("atom exists");
+    let atom0 = small.atom(AtomIndex::new(0)).expect("atom exists");
+    let atom1 = small.atom(AtomIndex::new(1)).expect("atom exists");
     assert_eq!(atom0.formal_charge, 1);
     assert_eq!(atom0.radical, AtomRadical::new(1, Some(2)));
     assert_eq!(atom0.atom_map, NonZeroU32::new(7));
@@ -441,7 +441,7 @@ M  END
 ";
 
     let molecule = read_molfile(input).expect("atom-block doublet radical should parse");
-    let atom = molecule.atom(AtomId::new(0)).expect("radical atom");
+    let atom = molecule.atom(AtomIndex::new(0)).expect("radical atom");
     assert_eq!(atom.formal_charge, 0);
     assert_eq!(atom.radical, AtomRadical::new(1, Some(2)));
 }
@@ -556,7 +556,7 @@ fn v2000_radical_codes_round_trip_exact_multiplicity() {
             );
         let parsed = read_molfile(&input).expect("radical record should parse");
         assert_eq!(
-            parsed.atom(AtomId::new(0)).expect("atom").radical,
+            parsed.atom(AtomIndex::new(0)).expect("atom").radical,
             Some(expected)
         );
 
@@ -573,7 +573,7 @@ fn v2000_radical_codes_round_trip_exact_multiplicity() {
         );
         let reparsed = read_molfile(&written).expect("written radical record should parse");
         assert_eq!(
-            reparsed.atom(AtomId::new(0)).expect("atom").radical,
+            reparsed.atom(AtomIndex::new(0)).expect("atom").radical,
             Some(expected)
         );
     }
@@ -603,7 +603,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
             .expect("canonical stereo should project with its drawing")
             .0;
             let molecule = interpreted.into_molecule();
-            let center = molecule.atom(AtomId::new(0)).expect("stereo center");
+            let center = molecule.atom(AtomIndex::new(0)).expect("stereo center");
             assert_eq!(
                 center.hydrogens,
                 ImplicitHydrogens::Fixed(expected_hydrogens)
@@ -626,7 +626,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
             assert_eq!(reparsed.stereo_elements().count(), 1);
             assert_eq!(
                 reparsed
-                    .atom(AtomId::new(0))
+                    .atom(AtomIndex::new(0))
                     .expect("reparsed center")
                     .hydrogens,
                 ImplicitHydrogens::Fixed(expected_hydrogens)
@@ -646,7 +646,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
     let undeclared = "undeclared hydrogen policy\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n";
     let molecule = read_molfile(undeclared).expect("undeclared V2000 atom interprets");
     assert_eq!(
-        molecule.atom(AtomId::new(0)).expect("carbon").hydrogens,
+        molecule.atom(AtomIndex::new(0)).expect("carbon").hydrogens,
         ImplicitHydrogens::Inferred
     );
 }
@@ -787,7 +787,7 @@ $$$$
     assert_eq!(
         reparsed[0]
             .molecule()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .expect("atom")
             .formal_charge,
         1
@@ -808,7 +808,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
             );
         let parsed = read_molfile(&input).expect("charge code should parse");
         assert_eq!(
-            parsed.atom(AtomId::new(0)).expect("atom").formal_charge,
+            parsed.atom(AtomIndex::new(0)).expect("atom").formal_charge,
             expected_charge
         );
         let written = molfile::write(
@@ -820,7 +820,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .0;
         let reparsed = read_molfile(&written).expect("charge should reparse");
         assert_eq!(
-            reparsed.atom(AtomId::new(0)).expect("atom").formal_charge,
+            reparsed.atom(AtomIndex::new(0)).expect("atom").formal_charge,
             expected_charge
         );
     }
@@ -911,7 +911,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         assert_eq!(record.data_fields()[0].name(), "NOTES");
         assert_eq!(record.data_fields()[0].value(), "line one\nline two");
         for index in 0..9u32 {
-            let atom = record.molecule().atom(AtomId::new(index)).expect("atom");
+            let atom = record.molecule().atom(AtomIndex::new(index)).expect("atom");
             assert_eq!(atom.formal_charge, 1);
             assert_eq!(atom.isotope, NonZeroU16::new(13 + index as u16));
             assert_eq!(atom.radical, AtomRadical::new(1, Some(2)));

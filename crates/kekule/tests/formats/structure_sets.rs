@@ -12,7 +12,7 @@ use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::structure::{
     Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
-use kekule::topology::{AtomSelection, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, AtomIndex};
 use kekule::units::{Length, Time};
 
 const WATERS: &str = "3
@@ -572,7 +572,7 @@ fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
     let frames = water_frames();
     let atoms = AtomSelection::from_indices(
         frames.shared_topology(),
-        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)],
+        [AtomIndex::new(0), AtomIndex::new(1)],
     )
     .unwrap();
     let omit = UnrepresentablePolicy::Omit;

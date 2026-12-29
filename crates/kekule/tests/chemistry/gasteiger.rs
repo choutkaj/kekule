@@ -9,7 +9,7 @@ use kekule::charges::{
     self, gasteiger_charges, ChargeError, ChargeModel, ChargeModelError, Gasteiger,
     GasteigerOptions,
 };
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::Topology;
@@ -42,7 +42,7 @@ fn charges(molecule: &Molecule, iterations: u32) -> Vec<f64> {
             charges.atom_charges()[atom.index()]
         );
     }
-    let absent = AtomId::new(u32::try_from(molecule.atom_count()).unwrap());
+    let absent = AtomIndex::new(u32::try_from(molecule.atom_count()).unwrap());
     assert!(charges.atom(absent).is_none());
     charges.atom_charges().to_vec()
 }
@@ -148,7 +148,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         error,
         ChargeModelError::Unparameterized {
             model: Gasteiger::default().name(),
-            atoms: vec![AtomId::new(0)].into()
+            atoms: vec![AtomIndex::new(0)].into()
         }
     );
     assert_eq!(
@@ -162,7 +162,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         error,
         ChargeModelError::Unparameterized {
             model: Gasteiger::default().name(),
-            atoms: vec![AtomId::new(1)].into()
+            atoms: vec![AtomIndex::new(1)].into()
         }
     );
     // A lone ion keeps its formal charge, as in RDKit.
@@ -231,7 +231,7 @@ fn the_model_names_the_definition_with_implicit_hydrogens() {
     assert_eq!(
         source,
         &ChargeModelError::ImplicitHydrogens {
-            atoms: vec![AtomId::new(0), AtomId::new(1), AtomId::new(2)].into()
+            atoms: vec![AtomIndex::new(0), AtomIndex::new(1), AtomIndex::new(2)].into()
         }
     );
     assert_eq!(

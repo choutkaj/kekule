@@ -10,9 +10,9 @@ use std::iter::FusedIterator;
 use std::ops::Index;
 
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{AtomId, BondId};
+use crate::molecule::{AtomIndex, BondIndex};
 
-use super::{InstanceAtomId, InstanceBondId, MoleculeInstanceId};
+use super::{AtomIndex, BondIndex, MoleculeInstanceId};
 
 /// A key with a position in a dense integer space.
 pub(crate) trait DenseKey: Copy + Ord {
@@ -288,28 +288,28 @@ pub(crate) trait QualifiedId: Copy + Ord {
     fn local(self) -> Self::Local;
 }
 
-impl QualifiedId for InstanceAtomId {
-    type Local = AtomId;
-    fn new(molecule: MoleculeInstanceId, atom: AtomId) -> Self {
+impl QualifiedId for AtomIndex {
+    type Local = AtomIndex;
+    fn new(molecule: MoleculeInstanceId, atom: AtomIndex) -> Self {
         Self { molecule, atom }
     }
     fn instance(self) -> MoleculeInstanceId {
         self.molecule
     }
-    fn local(self) -> AtomId {
+    fn local(self) -> AtomIndex {
         self.atom
     }
 }
 
-impl QualifiedId for InstanceBondId {
-    type Local = BondId;
-    fn new(molecule: MoleculeInstanceId, bond: BondId) -> Self {
+impl QualifiedId for BondIndex {
+    type Local = BondIndex;
+    fn new(molecule: MoleculeInstanceId, bond: BondIndex) -> Self {
         Self { molecule, bond }
     }
     fn instance(self) -> MoleculeInstanceId {
         self.molecule
     }
-    fn local(self) -> BondId {
+    fn local(self) -> BondIndex {
         self.bond
     }
 }

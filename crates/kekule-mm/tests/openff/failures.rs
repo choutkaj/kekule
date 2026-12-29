@@ -1,7 +1,7 @@
 //! Failures name every atom they concern, and the charge model's failures
 //! keep its error as their source.
 
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::smiles;
 use kekule_mm::openff::{ChargeMethod, ForceField, OpenffErrorKind};
 
@@ -19,8 +19,8 @@ fn molecule(text: &str) -> Molecule {
     smiles::to_molecules(text).unwrap().remove(0)
 }
 
-fn ids(indices: &[u32]) -> Vec<AtomId> {
-    indices.iter().map(|&i| AtomId::new(i)).collect()
+fn ids(indices: &[u32]) -> Vec<AtomIndex> {
+    indices.iter().map(|&i| AtomIndex::new(i)).collect()
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn system_failures_name_atoms_of_the_failing_definition() {
         .parameterize(topology, &ash)
         .unwrap_err();
     assert_eq!(error.definition(), Some(magnesium));
-    assert!(error.atoms().contains(&AtomId::new(1)), "{error}");
+    assert!(error.atoms().contains(&AtomIndex::new(1)), "{error}");
 }
 
 #[test]
@@ -90,15 +90,15 @@ fn unassigned_interactions_name_all_their_atoms() {
     // Labels list the same interactions beside those with a rule.
     let labels = ff.label_molecule(&methanol).unwrap();
     let unassigned = labels.unassigned();
-    let pairs = [[0, 1], [1, 2], [1, 3], [1, 4]].map(|pair| pair.map(AtomId::new));
+    let pairs = [[0, 1], [1, 2], [1, 3], [1, 4]].map(|pair| pair.map(AtomIndex::new));
     assert_eq!(unassigned.bonds(), pairs);
     assert_eq!(
         labels.bonds().keys().collect::<Vec<_>>(),
-        [&[4, 5].map(AtomId::new)]
+        [&[4, 5].map(AtomIndex::new)]
     );
     assert_eq!((labels.angles().len(), unassigned.angles().len()), (7, 0));
     let torsions = [[0, 1, 4, 5], [2, 1, 4, 5], [3, 1, 4, 5]];
-    let torsions = torsions.map(|atoms| atoms.map(AtomId::new));
+    let torsions = torsions.map(|atoms| atoms.map(AtomIndex::new));
     assert_eq!(unassigned.proper_torsions(), torsions);
     assert!(unassigned.vdw().is_empty() && !unassigned.is_empty());
 }

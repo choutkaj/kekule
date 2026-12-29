@@ -1,10 +1,10 @@
 use super::{PerceptionError, PerceptionErrorKind as Kind};
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::AtomId;
+use crate::molecule::AtomIndex;
 
 #[test]
 fn messages_name_the_step_with_or_without_a_definition() {
-    let fixed = PerceptionError::install(Kind::InferredHydrogensOnFixedAtom(AtomId::new(2)));
+    let fixed = PerceptionError::install(Kind::InferredHydrogensOnFixedAtom(AtomIndex::new(2)));
     assert_eq!(
         fixed.clone().to_string(),
         "Cannot install perception because perception infers hydrogens on atom 2. \
@@ -16,7 +16,7 @@ fn messages_name_the_step_with_or_without_a_definition() {
          hydrogens on atom 2. Its implicit hydrogen count is fixed."
     );
     let exceeded = |atom| ValenceViolation::ValenceExceeded {
-        atom: AtomId::new(atom),
+        atom: AtomIndex::new(atom),
         explicit_valence: 5,
         max_allowed: 3,
     };
@@ -26,7 +26,7 @@ fn messages_name_the_step_with_or_without_a_definition() {
          Atom 4 has valence 5, more than the allowed 3."
     );
     assert_eq!(
-        PerceptionError::install(Kind::RingAtomMissingFromBasis(AtomId::new(3))).to_string(),
+        PerceptionError::install(Kind::RingAtomMissingFromBasis(AtomIndex::new(3))).to_string(),
         "Cannot install perception because atom 3 is marked as a ring atom and is in no \
          installed ring."
     );

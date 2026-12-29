@@ -1,6 +1,6 @@
 //! Standard forms of records. The parity with RDKit is measured on external
 //! molecules by `tools/tautomer-reference`.
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{
     standardize, NormalizationRule, Standardization, StandardizationChange, StandardizationOptions,
@@ -272,7 +272,7 @@ fn hydrogen_atoms_are_added_and_removed_as_atoms() {
     assert_eq!(amine.molecule().atom_count(), 7);
     assert_eq!(amine.atom_map().iter().flatten().count(), 7);
     // The highest numbered hydrogen went.
-    assert!(!amine.atom_map().contains(&Some(AtomId::new(7))));
+    assert!(!amine.atom_map().contains(&Some(AtomIndex::new(7))));
 
     let result = run("[H]C([H])([H])[O-]", &neutralize);
     let [alcohol] = result.molecules() else {

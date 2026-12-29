@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::diagnostics::{DiagnosticKind, UnsupportedContent};
 use crate::molecule::{
-    AtomId, AtomRadical, MoleculeEditor, StereoElementKind, StereoGroup, StereoGroupKind,
+    AtomIndex, AtomRadical, MoleculeEditor, StereoElementKind, StereoGroup, StereoGroupKind,
 };
 
 use super::interpret::interpret_error;
@@ -430,7 +430,7 @@ fn error(kind: DiagnosticKind, offset: usize, message: String) -> FormatError {
 
 pub(super) fn install_stereo_groups(
     editor: &mut MoleculeEditor,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     groups: &[CxStereoGroup],
 ) -> Result<(), FormatError> {
     if groups.is_empty() {

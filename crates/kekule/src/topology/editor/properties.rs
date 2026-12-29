@@ -24,15 +24,15 @@ macro_rules! handle_rows {
 }
 
 handle_rows! {
-    EditAtomId => crate::topology::TopologyAtomIndex, InvalidAtom;
-    EditBondId => crate::topology::TopologyBondIndex, InvalidBond;
-    EditChainId => ChainId, InvalidChain;
-    EditResidueId => ResidueId, InvalidResidue;
+    AtomIndex => crate::topology::AtomIndex, InvalidAtom;
+    BondIndex => crate::topology::BondIndex, InvalidBond;
+    ChainIndex => ChainIndex, InvalidChain;
+    ResidueIndex => ResidueIndex, InvalidResidue;
     EditAtomSiteId => AtomSiteId, InvalidAtomSite;
 }
 
 /// Read access to one draft property table, addressed by editing handle
-/// `H` (`EditAtomId`, `EditBondId`, `EditChainId`, `EditResidueId`, or
+/// `H` (`AtomIndex`, `BondIndex`, `ChainIndex`, `ResidueIndex`, or
 /// `EditAtomSiteId`).
 ///
 /// Columns read in live-handle order, the order of
@@ -135,17 +135,17 @@ impl<'a> EditProperties<'a> {
     }
 
     /// Atom annotations.
-    pub fn atoms(&self) -> EditPropertyTable<'a, EditAtomId> {
+    pub fn atoms(&self) -> EditPropertyTable<'a, AtomIndex> {
         EditPropertyTable::new(self.editor.properties.atoms().raw(), &self.editor.atoms)
     }
 
     /// Bond annotations.
-    pub fn bonds(&self) -> EditPropertyTable<'a, EditBondId> {
+    pub fn bonds(&self) -> EditPropertyTable<'a, BondIndex> {
         EditPropertyTable::new(self.editor.properties.bonds().raw(), &self.editor.bonds)
     }
 
     /// Chain annotations.
-    pub fn chains(&self) -> EditPropertyTable<'a, EditChainId> {
+    pub fn chains(&self) -> EditPropertyTable<'a, ChainIndex> {
         EditPropertyTable::new(
             self.editor.properties.chains().raw(),
             &self.editor.hierarchy.chains,
@@ -153,7 +153,7 @@ impl<'a> EditProperties<'a> {
     }
 
     /// Residue annotations.
-    pub fn residues(&self) -> EditPropertyTable<'a, EditResidueId> {
+    pub fn residues(&self) -> EditPropertyTable<'a, ResidueIndex> {
         EditPropertyTable::new(
             self.editor.properties.residues().raw(),
             &self.editor.hierarchy.residues,
@@ -206,7 +206,7 @@ impl EditPropertiesMut<'_> {
     }
 
     /// Atom annotations.
-    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, EditAtomId> {
+    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         let editor = &mut *self.editor;
         PropertyTableMut::new(
             editor.properties.atom_table_mut(),
@@ -216,7 +216,7 @@ impl EditPropertiesMut<'_> {
     }
 
     /// Bond annotations.
-    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, EditBondId> {
+    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         let editor = &mut *self.editor;
         PropertyTableMut::new(
             editor.properties.bond_table_mut(),
@@ -226,7 +226,7 @@ impl EditPropertiesMut<'_> {
     }
 
     /// Chain annotations.
-    pub fn chains_mut(&mut self) -> PropertyTableMut<'_, EditChainId> {
+    pub fn chains_mut(&mut self) -> PropertyTableMut<'_, ChainIndex> {
         let editor = &mut *self.editor;
         PropertyTableMut::new(
             editor.properties.chain_table_mut(),
@@ -236,7 +236,7 @@ impl EditPropertiesMut<'_> {
     }
 
     /// Residue annotations.
-    pub fn residues_mut(&mut self) -> PropertyTableMut<'_, EditResidueId> {
+    pub fn residues_mut(&mut self) -> PropertyTableMut<'_, ResidueIndex> {
         let editor = &mut *self.editor;
         PropertyTableMut::new(
             editor.properties.residue_table_mut(),
@@ -261,7 +261,7 @@ impl EditPropertiesMut<'_> {
     pub fn set_definition_atom_value(
         &mut self,
         key: PropertyKey,
-        atom: EditAtomId,
+        atom: AtomIndex,
         value: Option<PropertyValue>,
     ) -> Result<(), TopologyEditError> {
         let editor = &mut *self.editor;
@@ -291,7 +291,7 @@ impl EditPropertiesMut<'_> {
     pub fn set_definition_bond_value(
         &mut self,
         key: PropertyKey,
-        bond: EditBondId,
+        bond: BondIndex,
         value: Option<PropertyValue>,
     ) -> Result<(), TopologyEditError> {
         let editor = &mut *self.editor;

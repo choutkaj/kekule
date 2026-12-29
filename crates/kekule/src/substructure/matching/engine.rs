@@ -2,7 +2,7 @@ use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{
-    BondId, DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
+    BondIndex, DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
 };
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use std::cmp::Reverse;
@@ -24,9 +24,9 @@ pub(super) struct AtomFacts {
 #[derive(Debug)]
 pub(super) struct TargetAtom<'a> {
     pub molecule: &'a Molecule,
-    pub local: AtomId,
+    pub local: AtomIndex,
     pub instance: usize,
-    pub neighbors: Vec<(usize, BondId)>,
+    pub neighbors: Vec<(usize, BondIndex)>,
     facts: Arc<AtomFacts>,
 }
 
@@ -460,7 +460,7 @@ impl Context<'_, '_> {
         &mut self,
         query: &QueryGraph,
         mapping: &[usize],
-        locals: &[AtomId],
+        locals: &[AtomIndex],
     ) -> Result<bool, SubstructureMatchError> {
         let mut variables = Vec::new();
         for id in query.bond_ids() {
@@ -773,7 +773,7 @@ fn require_atom_perception(m: &Molecule, p: &AtomPredicate) -> Result<(), Substr
     Ok(())
 }
 
-fn bond_matches(target: &Molecule, id: BondId, query: &QueryBond) -> bool {
+fn bond_matches(target: &Molecule, id: BondIndex, query: &QueryBond) -> bool {
     query
         .expression()
         .possible_with::<()>(|p| match p {
@@ -782,7 +782,7 @@ fn bond_matches(target: &Molecule, id: BondId, query: &QueryBond) -> bool {
         })
         .expect("infallible bond predicate")
 }
-fn bond_predicate(target: &Molecule, id: BondId, p: &BondPredicate) -> bool {
+fn bond_predicate(target: &Molecule, id: BondIndex, p: &BondPredicate) -> bool {
     let bond = target.bond(id).expect("target bond");
     match p {
         BondPredicate::Direction(_) => unreachable!("direction requires a complete mapping"),

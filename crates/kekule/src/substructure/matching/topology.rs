@@ -1,5 +1,5 @@
 use super::*;
-use crate::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use crate::topology::{AtomIndex, MoleculeInstanceId, Topology};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone)]
 pub struct TopologyQueryMatch {
     topology: Arc<Topology>,
-    atoms: Vec<InstanceAtomId>,
+    atoms: Vec<AtomIndex>,
 }
 impl TopologyQueryMatch {
     /// The topology snapshot the match was found in.
@@ -20,12 +20,12 @@ impl TopologyQueryMatch {
         Arc::clone(&self.topology)
     }
     /// Matched atoms in query-atom order.
-    pub fn atoms(&self) -> &[InstanceAtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
     /// The atom matched by `query_atom`, or `None` when the query has no such
     /// atom.
-    pub fn atom(&self, query_atom: QueryAtomId) -> Option<InstanceAtomId> {
+    pub fn atom(&self, query_atom: QueryAtomId) -> Option<AtomIndex> {
         self.atoms.get(query_atom.index()).copied()
     }
     /// The matched atoms of `query`'s tags, in tag order; `query` must be the
@@ -38,7 +38,7 @@ impl TopologyQueryMatch {
     pub fn tagged_atoms(
         &self,
         query: &TaggedQuery<'_>,
-    ) -> Result<Vec<InstanceAtomId>, TaggedMatchError> {
+    ) -> Result<Vec<AtomIndex>, TaggedMatchError> {
         if self.atoms.len() != query.query().atom_count() {
             return Err(TaggedMatchError::MappingSize);
         }
@@ -56,7 +56,7 @@ impl TopologyQueryMatch {
 pub struct PreparedTopologyTarget<'a> {
     topology: &'a Arc<Topology>,
     data: engine::TargetData<'a>,
-    ids: Vec<InstanceAtomId>,
+    ids: Vec<AtomIndex>,
     definitions: Vec<(engine::TargetData<'a>, Vec<MoleculeInstanceId>)>,
 }
 impl<'a> PreparedTopologyTarget<'a> {
@@ -152,7 +152,7 @@ impl<'a> PreparedTopologyTarget<'a> {
                                 topology: self.topology.clone(),
                                 atoms: indices
                                     .iter()
-                                    .map(|&i| InstanceAtomId::new(instance, data.atoms[i].local))
+                                    .map(|&i| AtomIndex::new(instance, data.atoms[i].local))
                                     .collect(),
                             };
                             if visitor(&matched).is_break() {

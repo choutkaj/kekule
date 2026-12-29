@@ -10,7 +10,7 @@ use kekule::structure::validation::{
     ValidationOptions,
 };
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, AtomIndex};
 use kekule::units::{Angle, Length};
 
 fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
@@ -58,7 +58,7 @@ fn kinds(issues: &[ValidationIssue]) -> Vec<ValidationIssueKind> {
     issues.iter().map(ValidationIssue::kind).collect()
 }
 
-fn indices(atoms: &[TopologyAtomIndex]) -> Vec<usize> {
+fn indices(atoms: &[AtomIndex]) -> Vec<usize> {
     atoms.iter().map(|atom| atom.index()).collect()
 }
 
@@ -175,7 +175,7 @@ fn valences_and_charges_outside_the_builder_table_are_reported() {
     assert_eq!(
         found,
         [ValidationIssue::Charge {
-            atom: TopologyAtomIndex::new(0),
+            atom: AtomIndex::new(0),
             charge: 2,
             allowed: &[-1, 0, 1],
         }]
@@ -196,7 +196,7 @@ fn valences_and_charges_outside_the_builder_table_are_reported() {
     let found = issues(&crowded, None);
     assert!(
         found.contains(&ValidationIssue::Valence {
-            atom: TopologyAtomIndex::new(1),
+            atom: AtomIndex::new(1),
             valence: 5,
             allowed: &[4],
         }),
@@ -223,7 +223,7 @@ fn valences_and_charges_outside_the_builder_table_are_reported() {
     assert_eq!(
         issues(&ethyl, None),
         [ValidationIssue::Valence {
-            atom: TopologyAtomIndex::new(1),
+            atom: AtomIndex::new(1),
             valence: 3,
             allowed: &[4],
         }]
@@ -241,7 +241,7 @@ fn issues_touching_validated_atoms_are_reported() {
     let select = |atoms: &[u32]| {
         AtomSelection::from_indices(
             topology.clone(),
-            atoms.iter().map(|i| TopologyAtomIndex::new(*i)),
+            atoms.iter().map(|i| AtomIndex::new(*i)),
         )
         .unwrap()
     };
@@ -658,13 +658,13 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
     let topology = zinc_finger.topology();
     let element = |atom: usize| {
         topology
-            .atom_at(TopologyAtomIndex::new(atom as u32))
+            .atom_at(AtomIndex::new(atom as u32))
             .unwrap()
             .element()
     };
     let polar = |atom: usize| {
         let atom = topology
-            .atom_at(TopologyAtomIndex::new(atom as u32))
+            .atom_at(AtomIndex::new(atom as u32))
             .unwrap();
         match atom.element() {
             Element::H => atom

@@ -1,7 +1,7 @@
 //! Represented stereo through graph edits: carriers that follow a deleted
 //! hydrogen or a bond that takes an implicit hydrogen's place, and the
 //! elements edits remove, reported by handle.
-use super::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, BondIndex, TopologyEditError, TopologyEditor};
 use crate::molecule::{
     DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation,
 };
@@ -15,31 +15,31 @@ pub enum PrunedStereo {
     /// The stereo of a tetrahedral center.
     Tetrahedral {
         /// The center.
-        center: EditAtomId,
+        center: AtomIndex,
     },
     /// The stereo of a double bond or an odd cumulene.
     DoubleBond {
         /// The bond's endpoints, or the cumulene's ends.
-        atoms: [EditAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// The stereo of an allene or another even cumulene.
     Allene {
         /// The middle atom of the cumulated chain.
-        center: EditAtomId,
+        center: AtomIndex,
         /// The chain's ends.
-        ends: [EditAtomId; 2],
+        ends: [AtomIndex; 2],
     },
     /// The stereo of an axis.
     Axis {
         /// The axis bond.
-        bond: EditBondId,
+        bond: BondIndex,
     },
 }
 
 /// A tetrahedral stereo carrier named by handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CenterCarrier {
-    Atom(EditAtomId),
+    Atom(AtomIndex),
     ImplicitHydrogen,
     ImplicitLonePair,
 }
@@ -87,7 +87,7 @@ impl TopologyEditor {
     /// sides; `None` when the bond has no specified configuration.
     pub(crate) fn hydrogen_places_opposite(
         &self,
-        bond: EditBondId,
+        bond: BondIndex,
     ) -> Result<Option<bool>, TopologyEditError> {
         let loc = self.bond_location(bond)?;
         let molecule = self.molecule(loc.group);
@@ -123,7 +123,7 @@ impl TopologyEditor {
     /// unknown configuration stays unknown.
     pub(crate) fn invert_stored_stereo(
         &mut self,
-        focus: Result<EditAtomId, EditBondId>,
+        focus: Result<AtomIndex, BondIndex>,
     ) -> Result<bool, TopologyEditError> {
         let (group, found) = match focus {
             Ok(atom) => {
@@ -165,7 +165,7 @@ impl TopologyEditor {
     /// by handle; `None` when it has none or its configuration is unknown.
     pub(crate) fn stored_center(
         &self,
-        atom: EditAtomId,
+        atom: AtomIndex,
     ) -> Result<Option<StoredCenter>, TopologyEditError> {
         let loc = self.atom_location(atom)?;
         for (_, element) in self.molecule(loc.group).stereo_elements() {
@@ -268,8 +268,8 @@ impl TopologyEditor {
     /// judges whether that lone pair makes a center.
     pub(super) fn hand_carrier_to_lone_pair(
         &mut self,
-        atom: EditAtomId,
-        hydrogen: EditAtomId,
+        atom: AtomIndex,
+        hydrogen: AtomIndex,
     ) -> Result<(), TopologyEditError> {
         let center = self.atom_location(atom)?;
         let loc = self.atom_location(hydrogen)?;

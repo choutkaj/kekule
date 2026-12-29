@@ -5,7 +5,7 @@ use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::{Matrix3, PeriodicCell, Point3, Vector3};
-use crate::molecule::AtomId;
+use crate::molecule::AtomIndex;
 use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
 use crate::provenance::{
     AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
@@ -14,7 +14,7 @@ use crate::provenance::{
 };
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
+use crate::topology::{ChainIndex, AtomIndex, MoleculeInstanceId, ResidueIndex};
 
 const MODELS: &str = "data_demo
 loop_
@@ -33,15 +33,15 @@ O O HOH A 1 0.1 0.0 0.0 2
 O O HOH B 2 3.1 0.0 0.0 2
 ";
 
-fn atom(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
+fn atom(instance: u32, atom: u32) -> AtomIndex {
+    AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(atom))
 }
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
 
-fn atom_provenance(id: InstanceAtomId, order: usize, full: bool) -> AtomProvenance {
+fn atom_provenance(id: AtomIndex, order: usize, full: bool) -> AtomProvenance {
     let text = |value: &str| full.then(|| value.to_owned());
     AtomProvenance {
         atom: id,
@@ -155,7 +155,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
     ];
     let positions = vec![
         SequencePosition {
-            residue: Some(ResidueId::new(0)),
+            residue: Some(ResidueIndex::new(0)),
             author_seq_id: Some("1".into()),
             insertion_code: None,
         },
@@ -198,7 +198,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
                 PolymerEntityInstance {
                     asym_id: "A".into(),
                     author_chain_id: Some("Z".into()),
-                    chain: Some(ChainId::new(0)),
+                    chain: Some(ChainIndex::new(0)),
                     positions: positions.clone(),
                 },
                 PolymerEntityInstance {

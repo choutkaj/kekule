@@ -12,7 +12,7 @@ use kekule::interactions::{
     InteractionSide,
 };
 use kekule::structure::{ObservationError, Structure};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 
 fn load(entry: &str) -> Structure {
     let path = format!(
@@ -27,7 +27,7 @@ fn load(entry: &str) -> Structure {
 }
 
 /// `RES<seq>:<atom>` by author residue number and label atom name.
-fn label(topology: &Topology, atom: TopologyAtomIndex) -> String {
+fn label(topology: &Topology, atom: AtomIndex) -> String {
     let site = topology.atom_at(atom).unwrap().atom_site().unwrap();
     let residue = site.residue();
     format!(
@@ -404,14 +404,14 @@ fn split_structures_give_the_same_interactions() {
     .unwrap();
 
     // Subsets keep source order, so a subset's atom i is the i-th selected.
-    let source = |selection: &AtomSelection, atoms: &[TopologyAtomIndex]| {
+    let source = |selection: &AtomSelection, atoms: &[AtomIndex]| {
         atoms
             .iter()
             .map(|atom| selection.indices()[atom.index()])
             .collect::<Vec<_>>()
     };
     let key =
-        |interaction: &Interaction, first: &[TopologyAtomIndex], second: &[TopologyAtomIndex]| {
+        |interaction: &Interaction, first: &[AtomIndex], second: &[AtomIndex]| {
             (
                 interaction.kind(),
                 first.to_vec(),
@@ -447,15 +447,15 @@ fn split_structures_give_the_same_interactions() {
         .collect::<Vec<_>>();
     let order = |a: &(
         InteractionKind,
-        Vec<TopologyAtomIndex>,
-        Vec<TopologyAtomIndex>,
+        Vec<AtomIndex>,
+        Vec<AtomIndex>,
         f64,
         Vec<_>,
     ),
                  b: &(
         InteractionKind,
-        Vec<TopologyAtomIndex>,
-        Vec<TopologyAtomIndex>,
+        Vec<AtomIndex>,
+        Vec<AtomIndex>,
         f64,
         Vec<_>,
     )| { (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)) };

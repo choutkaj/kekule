@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{AtomId, Molecule};
+use crate::molecule::{AtomIndex, Molecule};
 use crate::query::{QueryAtomId, QueryGraph};
 
 mod engine;
@@ -229,18 +229,18 @@ impl SubstructureMatchWork {
 /// One embedding of a query in a molecule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryMatch {
-    atoms: Vec<AtomId>,
+    atoms: Vec<AtomIndex>,
 }
 
 impl QueryMatch {
     /// The target atom matched by `query_atom`, or `None` when the query has
     /// no such atom.
-    pub fn atom(&self, query_atom: QueryAtomId) -> Option<AtomId> {
+    pub fn atom(&self, query_atom: QueryAtomId) -> Option<AtomIndex> {
         self.atoms.get(query_atom.index()).copied()
     }
 
     /// Target atoms in query-atom order.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 }

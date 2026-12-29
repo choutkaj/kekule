@@ -6,14 +6,14 @@ use crate::openff::{
 };
 use kekule::{
     charges::{ChargeModel, PartialCharges},
-    molecule::{AtomId, Molecule, RepeatedSeparation},
+    molecule::{AtomIndex, Molecule, RepeatedSeparation},
     perception::aromaticity::{self, AromaticityModel},
     perception::{prepare, PreparationError, PreparationPolicy},
     substructure::{
         PreparedTarget, SubstructureMatchError, SubstructureMatchOptions, TaggedMatchError,
         TaggedQuery, TupleMode,
     },
-    topology::{InstanceAtomId, Topology},
+    topology::{AtomIndex, Topology},
 };
 
 use std::{
@@ -115,7 +115,7 @@ pub(crate) fn options(atoms: usize) -> SubstructureMatchOptions {
         .expect("parameterization bounds are positive")
         .with_uniquify(false)
 }
-fn ordered<const N: usize>(mut a: [AtomId; N]) -> [AtomId; N] {
+fn ordered<const N: usize>(mut a: [AtomIndex; N]) -> [AtomIndex; N] {
     let mut reverse = a;
     reverse.reverse();
     if reverse < a {
@@ -128,7 +128,7 @@ fn assignments<const N: usize, P: Sourced>(
     rules: &[Rule<P>],
     improper: bool,
     options: SubstructureMatchOptions,
-) -> Result<BTreeMap<[AtomId; N], usize>> {
+) -> Result<BTreeMap<[AtomIndex; N], usize>> {
     let mut map = BTreeMap::new();
     for (i, rule) in rules.iter().enumerate() {
         let name = parameter_name(rule.parameter.identity());
@@ -137,7 +137,7 @@ fn assignments<const N: usize, P: Sourced>(
             .find_matches(target, options, TupleMode::Distinct)
             .map_err(|e| matching(&name, e))?
         {
-            let mut atoms: [AtomId; N] = tuple.try_into().map_err(|_| {
+            let mut atoms: [AtomIndex; N] = tuple.try_into().map_err(|_| {
                 OpenffError::new(
                     OpenffErrorKind::ForceField,
                     format!("The SMIRKS pattern of {name} does not tag {N} atoms."),
@@ -159,13 +159,13 @@ fn assignments<const N: usize, P: Sourced>(
 }
 struct Assigned {
     molecule: Molecule,
-    bonds: BTreeMap<[AtomId; 2], usize>,
-    angles: BTreeMap<[AtomId; 3], usize>,
-    propers: BTreeMap<[AtomId; 4], usize>,
-    impropers: BTreeMap<[AtomId; 4], usize>,
-    constraints: BTreeMap<[AtomId; 2], usize>,
-    vdw: BTreeMap<[AtomId; 1], usize>,
-    unassigned: UnassignedInteractions<AtomId>,
+    bonds: BTreeMap<[AtomIndex; 2], usize>,
+    angles: BTreeMap<[AtomIndex; 3], usize>,
+    propers: BTreeMap<[AtomIndex; 4], usize>,
+    impropers: BTreeMap<[AtomIndex; 4], usize>,
+    constraints: BTreeMap<[AtomIndex; 2], usize>,
+    vdw: BTreeMap<[AtomIndex; 1], usize>,
+    unassigned: UnassignedInteractions<AtomIndex>,
 }
 impl ForceField {
     /// The rules of each handler, and the interactions without one.
@@ -432,7 +432,7 @@ impl ForceField {
         charges: impl Into<ChargeMethod<'a>>,
     ) -> Result<(
         ParameterizedTopology,
-        UnassignedInteractions<InstanceAtomId>,
+        UnassignedInteractions<AtomIndex>,
     )> {
         self.parameterize_as(topology.into(), charges.into(), true)
     }
@@ -444,7 +444,7 @@ impl ForceField {
         partially: bool,
     ) -> Result<(
         ParameterizedTopology,
-        UnassignedInteractions<InstanceAtomId>,
+        UnassignedInteractions<AtomIndex>,
     )> {
         if let ChargeMethod::Supplied(supplied) = charges {
             if !supplied.topology().same_layout(&topology) {
@@ -481,7 +481,7 @@ impl ForceField {
         method: ChargeMethod<'_>,
     ) -> Result<(
         ParameterizedTopology,
-        UnassignedInteractions<InstanceAtomId>,
+        UnassignedInteractions<AtomIndex>,
     )> {
         let mut definitions = BTreeMap::new();
         for definition in topology.definitions() {
@@ -531,7 +531,7 @@ impl ForceField {
         let mut atom_vdw = vec![None; topology.atom_count()];
         for instance in topology.instances() {
             let (a, charges) = &definitions[&instance.definition_id()];
-            let qualify = |atom| InstanceAtomId::new(instance.id(), atom);
+            let qualify = |atom| AtomIndex::new(instance.id(), atom);
             unassigned.extend(&a.unassigned, qualify);
             for (atoms, &i) in &a.bonds {
                 result.bonds.push(ParameterAssignment {
@@ -545,7 +545,7 @@ impl ForceField {
                     parameter: Arc::clone(&angles[i]),
                 });
             }
-            let mut around = BTreeMap::<[AtomId; 2], usize>::new();
+            let mut around = BTreeMap::<[AtomIndex; 2], usize>::new();
             for t in a.propers.keys().chain(&a.unassigned.proper_torsions) {
                 *around.entry(ordered([t[1], t[2]])).or_default() += 1;
             }
@@ -781,9 +781,9 @@ fn shared<P: Clone>(rules: &[Rule<P>]) -> Vec<Arc<P>> {
 fn missing<const N: usize>(
     noun: &str,
     parameter: &str,
-    expected: &BTreeSet<[AtomId; N]>,
-    actual: &BTreeMap<[AtomId; N], usize>,
-) -> Result<Vec<[AtomId; N]>> {
+    expected: &BTreeSet<[AtomIndex; N]>,
+    actual: &BTreeMap<[AtomIndex; N], usize>,
+) -> Result<Vec<[AtomIndex; N]>> {
     let invalid: Vec<_> = actual
         .keys()
         .filter(|atoms| !expected.contains(*atoms))
@@ -804,7 +804,7 @@ fn missing<const N: usize>(
     Ok(missing.copied().collect())
 }
 
-impl UnassignedInteractions<AtomId> {
+impl UnassignedInteractions<AtomIndex> {
     /// Fails naming every atom of the first handler that left interactions
     /// unassigned; with `partially`, only for the atoms' vdW parameters.
     fn check(&self, partially: bool) -> Result<()> {
@@ -817,7 +817,7 @@ impl UnassignedInteractions<AtomId> {
     }
 }
 
-fn require<const N: usize>(noun: &str, parameter: &str, missing: &[[AtomId; N]]) -> Result<()> {
+fn require<const N: usize>(noun: &str, parameter: &str, missing: &[[AtomIndex; N]]) -> Result<()> {
     let detail = match missing {
         [] => return Ok(()),
         [only] => format!(

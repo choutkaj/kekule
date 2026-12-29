@@ -5,7 +5,7 @@
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
 use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
 use crate::molecule::{
-    AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, PerceptionError, PerceptionErrorKind,
+    AtomIndex, BondIndex, BondOrder, ImplicitHydrogens, Molecule, PerceptionError, PerceptionErrorKind,
     PerceptionStep, ResonanceGroup, ResonanceModel, ResonancePerception,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -227,18 +227,18 @@ fn conjugated_groups(mol: &Molecule) -> Result<Vec<ResonanceGroup>, PerceptionEr
 /// One complete indexed contributor. Atom and bond identity is retained.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceContributor {
-    charges: BTreeMap<AtomId, i8>,
-    orders: BTreeMap<BondId, BondOrder>,
+    charges: BTreeMap<AtomIndex, i8>,
+    orders: BTreeMap<BondIndex, BondOrder>,
 }
 impl ResonanceContributor {
     /// The formal charge of every atom of the source, in ascending atom ID
     /// order.
-    pub fn formal_charges(&self) -> impl ExactSizeIterator<Item = (AtomId, i8)> + '_ {
+    pub fn formal_charges(&self) -> impl ExactSizeIterator<Item = (AtomIndex, i8)> + '_ {
         self.charges.iter().map(|(&id, &q)| (id, q))
     }
     /// The localized order of every bond of the source, in ascending bond ID
     /// order.
-    pub fn bond_orders(&self) -> impl ExactSizeIterator<Item = (BondId, BondOrder)> + '_ {
+    pub fn bond_orders(&self) -> impl ExactSizeIterator<Item = (BondIndex, BondOrder)> + '_ {
         self.orders.iter().map(|(&id, &o)| (id, o))
     }
 }

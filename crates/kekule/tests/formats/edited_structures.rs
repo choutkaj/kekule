@@ -8,8 +8,8 @@ use kekule::mmcif;
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::structure::StructureEditor;
-use kekule::topology::edit::EditAtomId;
-use kekule::topology::InstanceAtomId;
+use kekule::topology::edit::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::units::Length;
 
 /// A `HETATM` record of atom `name` of residue `residue` `sequence` of chain
@@ -44,7 +44,7 @@ fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     text.lines().filter(|line| line.starts_with(name)).collect()
 }
 
-fn atom(editor: &StructureEditor, index: usize) -> EditAtomId {
+fn atom(editor: &StructureEditor, index: usize) -> AtomIndex {
     editor.topology().atom_ids().nth(index).unwrap()
 }
 
@@ -299,7 +299,7 @@ type AtomKey = (String, String, String, String);
 /// Each atom's element, formal charge, hydrogen count, and bonded atoms.
 type AtomChemistry = (String, i8, Option<usize>, Vec<AtomKey>);
 
-fn atom_key(structure: &kekule::structure::Structure, atom: InstanceAtomId) -> AtomKey {
+fn atom_key(structure: &kekule::structure::Structure, atom: AtomIndex) -> AtomKey {
     let site = structure
         .topology()
         .atom(atom)

@@ -1,6 +1,6 @@
 //! Valence perception failures and their violations.
 use kekule::molecule::{
-    Atom, AtomId, AtomRadical, Bond, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
+    Atom, AtomIndex, AtomRadical, Bond, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
     MoleculeEditor,
 };
 use kekule::perception::valence::{
@@ -14,7 +14,7 @@ fn isolated_valence_state(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     hydrogens: ImplicitHydrogens,
-) -> (Molecule, AtomId) {
+) -> (Molecule, AtomIndex) {
     let mut editor = MoleculeEditor::new();
     let atom = Atom::new(Element::from_symbol(symbol).unwrap())
         .with_formal_charge(formal_charge)
@@ -31,7 +31,7 @@ fn valence_state_with_graph_hydrogens(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     graph_hydrogens: usize,
-) -> (Molecule, AtomId) {
+) -> (Molecule, AtomIndex) {
     let mut editor = MoleculeEditor::new();
     let atom = Atom::new(Element::from_symbol(symbol).unwrap())
         .with_formal_charge(formal_charge)
@@ -49,9 +49,9 @@ fn valence_state_with_graph_hydrogens(
 /// Complete primary molecule state, excluding only `Perception`.
 #[derive(Debug, PartialEq)]
 struct RepresentedMoleculeSnapshot {
-    atoms: Vec<(AtomId, Atom)>,
-    bonds: Vec<(BondId, Bond)>,
-    adjacency: Vec<Vec<BondId>>,
+    atoms: Vec<(AtomIndex, Atom)>,
+    bonds: Vec<(BondIndex, Bond)>,
+    adjacency: Vec<Vec<BondIndex>>,
     stereo_elements: Vec<(StereoElementId, StereoElement)>,
     stereo_groups: Vec<(StereoGroupId, StereoGroup)>,
 }

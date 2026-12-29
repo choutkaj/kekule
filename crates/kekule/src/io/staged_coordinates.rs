@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::algorithms::AtomPositionSource;
 use crate::math::Point3;
-use crate::molecule::{AtomId, Molecule};
+use crate::molecule::{AtomIndex, Molecule};
 use crate::structure::{DenseArrayError, Positions};
 use crate::units::LengthUnit;
 
@@ -36,7 +36,7 @@ impl StagedCoordinates {
     /// Stages `point`, in [`Self::unit`], as the position of `atom`.
     pub(crate) fn set_position(
         &mut self,
-        atom: AtomId,
+        atom: AtomIndex,
         point: Point3,
     ) -> Result<(), StagedCoordinateError> {
         if !point.is_finite() {
@@ -57,7 +57,7 @@ impl StagedCoordinates {
     }
 
     /// The staged position of `atom`, in [`Self::unit`].
-    pub(crate) fn position(&self, atom: AtomId) -> Option<Point3> {
+    pub(crate) fn position(&self, atom: AtomIndex) -> Option<Point3> {
         self.position_value(atom)
     }
 
@@ -77,7 +77,7 @@ impl StagedCoordinates {
 }
 
 impl AtomPositionSource for StagedCoordinates {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         self.positions.get(atom.index()).copied().flatten()
     }
 }
@@ -85,8 +85,8 @@ impl AtomPositionSource for StagedCoordinates {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum StagedCoordinateError {
     CapacityOverflow,
-    MissingPosition { atom: AtomId },
-    NonFinitePosition { atom: AtomId },
+    MissingPosition { atom: AtomIndex },
+    NonFinitePosition { atom: AtomIndex },
     Position(DenseArrayError),
 }
 

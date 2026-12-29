@@ -1,10 +1,10 @@
 //! The maximal chain of cumulated double bonds through a double bond.
 
-use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::stereo::{CumulatedChain, CumulatedChainCenter};
 
 /// Carbon atoms joined by `bonds`, each stored in the direction given.
-fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Molecule, Vec<AtomId>) {
+fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Molecule, Vec<AtomIndex>) {
     let mut editor = MoleculeEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let atoms: Vec<_> = (0..count)
@@ -16,11 +16,11 @@ fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Molecule, Vec<
     (editor.finish().unwrap(), atoms)
 }
 
-fn chain(molecule: &Molecule, a: AtomId, b: AtomId) -> Option<CumulatedChain> {
+fn chain(molecule: &Molecule, a: AtomIndex, b: AtomIndex) -> Option<CumulatedChain> {
     molecule.cumulated_chain(molecule.bond_between(a, b).unwrap())
 }
 
-fn double_bonds(molecule: &Molecule) -> Vec<BondId> {
+fn double_bonds(molecule: &Molecule) -> Vec<BondIndex> {
     molecule
         .bonds()
         .filter(|(_, bond)| bond.order() == BondOrder::Double)
@@ -54,7 +54,7 @@ fn a_double_bond_alone_is_a_chain_of_one() {
 fn a_bond_that_is_not_double_or_not_there_has_no_chain() {
     let (molecule, atoms) = carbons(3, &[(0, 1, Single), (1, 2, Double)]);
     assert_eq!(chain(&molecule, atoms[0], atoms[1]), None);
-    assert_eq!(molecule.cumulated_chain(BondId::new(2)), None);
+    assert_eq!(molecule.cumulated_chain(BondIndex::new(2)), None);
 }
 
 #[test]

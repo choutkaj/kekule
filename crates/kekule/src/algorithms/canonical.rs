@@ -5,7 +5,7 @@ use super::rings::compute_ring_membership;
 mod labeling;
 mod refinement;
 
-use crate::molecule::{Atom, AtomId, Bond, BondId, BondOrder, Molecule};
+use crate::molecule::{Atom, AtomIndex, Bond, BondIndex, BondOrder, Molecule};
 pub(crate) use labeling::{canonical_labels, LabelStereo, LabelingGraph};
 pub(crate) use refinement::{dense_ranks, refine_infallibly};
 
@@ -17,17 +17,17 @@ pub(crate) use refinement::{dense_ranks, refine_infallibly};
 /// of atom order and IDs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalAtomRanking {
-    ranks: Vec<(AtomId, u32)>,
+    ranks: Vec<(AtomIndex, u32)>,
 }
 
 impl CanonicalAtomRanking {
     /// Every atom with its rank, in ascending atom ID order.
-    pub fn iter(&self) -> impl Iterator<Item = (AtomId, u32)> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (AtomIndex, u32)> + '_ {
         self.ranks.iter().copied()
     }
 
     /// The rank of `atom`, or `None` when it was not in the ranked molecule.
-    pub fn rank_of(&self, atom: AtomId) -> Option<u32> {
+    pub fn rank_of(&self, atom: AtomIndex) -> Option<u32> {
         self.ranks
             .iter()
             .find_map(|(id, rank)| (*id == atom).then_some(*rank))
@@ -88,7 +88,7 @@ pub fn canonical_atom_ranking(mol: &Molecule) -> CanonicalAtomRanking {
 
 /// Each of `atoms`' bonds as its bond code and the neighbor's position in
 /// `atoms`.
-fn bonded_neighbors(mol: &Molecule, atoms: &[AtomId]) -> Vec<Vec<((u8, bool), usize)>> {
+fn bonded_neighbors(mol: &Molecule, atoms: &[AtomIndex]) -> Vec<Vec<((u8, bool), usize)>> {
     let mut dense = vec![usize::MAX; mol.graph.atom_slot_count()];
     for (index, atom) in atoms.iter().enumerate() {
         dense[atom.index()] = index;
@@ -113,7 +113,7 @@ fn bonded_neighbors(mol: &Molecule, atoms: &[AtomId]) -> Vec<Vec<((u8, bool), us
 /// by their bonded neighbors.
 fn ordinary_ranks(
     mol: &Molecule,
-    atoms: &[AtomId],
+    atoms: &[AtomIndex],
     neighbors: &[Vec<((u8, bool), usize)>],
 ) -> Vec<usize> {
     let mut ranks = dense_ranks(
@@ -159,7 +159,7 @@ struct AtomSignature {
     degree: usize,
 }
 
-fn atom_signature(mol: &Molecule, atom_id: AtomId, atom: &Atom, degree: usize) -> AtomSignature {
+fn atom_signature(mol: &Molecule, atom_id: AtomIndex, atom: &Atom, degree: usize) -> AtomSignature {
     AtomSignature {
         atomic_number: atom.element.atomic_number(),
         isotope: atom.isotope.map_or(0, std::num::NonZero::get),
@@ -173,7 +173,7 @@ fn atom_signature(mol: &Molecule, atom_id: AtomId, atom: &Atom, degree: usize) -
     }
 }
 
-fn bond_code(mol: &Molecule, bond_id: BondId, bond: &Bond) -> (u8, bool) {
+fn bond_code(mol: &Molecule, bond_id: BondIndex, bond: &Bond) -> (u8, bool) {
     if mol
         .perception()
         .aromaticity()
@@ -200,7 +200,7 @@ struct RingTopologySignature {
 }
 
 /// `ranks` holds the rank of each of `atoms`, in their order.
-fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[usize]) -> bool {
+fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomIndex], ranks: &[usize]) -> bool {
     let membership = compute_ring_membership(mol.graph());
     let ring_atoms = (0..atoms.len())
         .filter(|&atom| membership.atom_in_ring(atoms[atom]))
@@ -252,7 +252,7 @@ fn should_refine_ring_topology(mol: &Molecule, atoms: &[AtomId], ranks: &[usize]
         .any(|&atom| ring_counts[atoms[atom].index()] > 1 && class_sizes[&ranks[atom]] > 1)
 }
 
-fn ring_topology_signatures(mol: &Molecule, atoms: &[AtomId]) -> Vec<RingTopologySignature> {
+fn ring_topology_signatures(mol: &Molecule, atoms: &[AtomIndex]) -> Vec<RingTopologySignature> {
     let membership = compute_ring_membership(mol.graph());
     let mut signatures = vec![RingTopologySignature::default(); mol.graph.atom_slot_count()];
     for &root in atoms {
@@ -265,7 +265,7 @@ fn ring_topology_signatures(mol: &Molecule, atoms: &[AtomId]) -> Vec<RingTopolog
 
 fn ring_topology_signature(
     mol: &Molecule,
-    root: AtomId,
+    root: AtomIndex,
     membership: &crate::molecule::RingMembership,
 ) -> RingTopologySignature {
     let mut signature = RingTopologySignature::default();
@@ -280,7 +280,7 @@ fn ring_topology_signature(
             current_flags[atom.index()] = true;
         }
 
-        let mut next_level = Vec::<AtomId>::new();
+        let mut next_level = Vec::<AtomIndex>::new();
         for atom in current_level {
             // Substituents are counted in the preceding level but ring
             // topology traversal stops when it leaves the cyclic subgraph.

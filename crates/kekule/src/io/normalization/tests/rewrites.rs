@@ -4,7 +4,7 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, AtomId, BondId, BondOrder, Molecule, MoleculeEditor, Perception, ValenceModel,
+    AromaticityModel, AtomIndex, BondIndex, BondOrder, Molecule, MoleculeEditor, Perception, ValenceModel,
 };
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
@@ -13,7 +13,7 @@ use crate::test_fixtures::{
     read_smiles_with_report, CanonicalizeFixture,
 };
 
-fn oxo_halide(oxo_count: usize) -> (MoleculeEditor, AtomId, Vec<AtomId>, Vec<BondId>) {
+fn oxo_halide(oxo_count: usize) -> (MoleculeEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
     let mut molecule = crate::molecule::MoleculeEditor::new();
     let chlorine = molecule
         .add_atom(element_atom("Cl"))
@@ -367,7 +367,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
         .atoms_mut()
         .set_value(
             PropertyKey::new("label").unwrap(),
-            AtomId::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Int(7)),
         )
         .unwrap();

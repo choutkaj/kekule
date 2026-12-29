@@ -1,7 +1,7 @@
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::math::Point3;
 use crate::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
+    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
     ImplicitHydrogens, Molecule, MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement,
     StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
@@ -212,7 +212,7 @@ fn v3000_atom_cfg_yields_to_contradicting_3d_coordinates() {
                     issue.location(),
                     Some(crate::diagnostics::SourceLocation::at_line(8))
                 );
-                assert_eq!(issue.atoms(), [crate::topology::TopologyAtomIndex::new(0)]);
+                assert_eq!(issue.atoms(), [crate::topology::AtomIndex::new(0)]);
             }
             issues => panic!("CFG={cfg}: {issues:?}"),
         }
@@ -586,11 +586,11 @@ fn molfile_coordinates_specify_e_z_only_at_locally_eligible_double_bonds() {
     // 3D isotopologue, whose 2H and methyl share a side. A flat drawing, like
     // a conformation, gives E/Z only to a bond that can have it.
     let together = DoubleBondStereo {
-        bond: BondId::new(0),
-        left: AtomId::new(0),
-        right: AtomId::new(1),
-        left_carrier: StereoCarrier::Atom(AtomId::new(3)),
-        right_carrier: StereoCarrier::Atom(AtomId::new(2)),
+        bond: BondIndex::new(0),
+        left: AtomIndex::new(0),
+        right: AtomIndex::new(1),
+        left_carrier: StereoCarrier::Atom(AtomIndex::new(3)),
+        right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
         orientation: Some(DoubleBondOrientation::Together),
     };
     for (deuterium, methyl_z, expected) in [
@@ -649,11 +649,11 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
                 DoubleBondStereo {
-                    bond: BondId::new(0),
-                    left: AtomId::new(0),
-                    right: AtomId::new(1),
-                    left_carrier: StereoCarrier::Atom(AtomId::new(3)),
-                    right_carrier: StereoCarrier::Atom(AtomId::new(2)),
+                    bond: BondIndex::new(0),
+                    left: AtomIndex::new(0),
+                    right: AtomIndex::new(1),
+                    left_carrier: StereoCarrier::Atom(AtomIndex::new(3)),
+                    right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
                     orientation: Some(DoubleBondOrientation::Together),
                 },
             )))
@@ -901,17 +901,17 @@ M  END
         .owner()
         .get(&PropertyKey::new("sdf.title").unwrap())
         .is_none());
-    let atom0 = mol.atom(AtomId::new(0)).expect("atom exists");
-    let atom1 = mol.atom(AtomId::new(1)).expect("atom exists");
-    let atom2 = mol.atom(AtomId::new(2)).expect("atom exists");
+    let atom0 = mol.atom(AtomIndex::new(0)).expect("atom exists");
+    let atom1 = mol.atom(AtomIndex::new(1)).expect("atom exists");
+    let atom2 = mol.atom(AtomIndex::new(2)).expect("atom exists");
     assert_eq!(atom0.element.symbol(), "N");
     assert_eq!(atom0.formal_charge, 1);
     assert_eq!(atom0.radical, AtomRadical::new(1, Some(2)));
     assert_eq!(atom0.atom_map, NonZeroU32::new(7));
     assert_eq!(atom1.isotope, NonZeroU16::new(13));
     assert_eq!(atom2.formal_charge, -1);
-    let bond0 = mol.bond(BondId::new(0)).expect("bond exists");
-    let bond1 = mol.bond(BondId::new(1)).expect("bond exists");
+    let bond0 = mol.bond(BondIndex::new(0)).expect("bond exists");
+    let bond1 = mol.bond(BondIndex::new(1)).expect("bond exists");
     assert_eq!(bond0.order, BondOrder::Single);
     assert_eq!(bond1.order, BondOrder::Double);
     assert_eq!(mol.atom_count(), 3);
@@ -948,7 +948,7 @@ M  END
 
         assert_eq!(
             parsed
-                .atom(AtomId::new(0))
+                .atom(AtomIndex::new(0))
                 .expect("stereo center")
                 .hydrogens,
             ImplicitHydrogens::Fixed(1)
@@ -1064,7 +1064,7 @@ M  END
         .interpret(Default::default())
         .expect("VAL can be interpreted from source semantics")
         .into_molecule();
-    let carbon = molecule.atom(AtomId::new(0)).expect("carbon");
+    let carbon = molecule.atom(AtomIndex::new(0)).expect("carbon");
     assert_eq!(carbon.hydrogens, ImplicitHydrogens::Fixed(4));
     assert!(molecule.perception().valence().is_none());
 
@@ -1075,7 +1075,7 @@ M  END
         .interpret(Default::default())
         .expect("zero-count sentinels have exact source semantics")
         .into_molecule();
-    let carbon = molecule.atom(AtomId::new(0)).expect("carbon");
+    let carbon = molecule.atom(AtomIndex::new(0)).expect("carbon");
     assert_eq!(carbon.hydrogens, ImplicitHydrogens::Fixed(0));
 
     let undeclared = valence.replace(" VAL=4", "");
@@ -1086,7 +1086,7 @@ M  END
         .expect("undeclared hydrogen policy interprets")
         .into_molecule();
     assert_eq!(
-        molecule.atom(AtomId::new(0)).expect("carbon").hydrogens,
+        molecule.atom(AtomIndex::new(0)).expect("carbon").hydrogens,
         ImplicitHydrogens::Inferred
     );
 
@@ -1125,7 +1125,7 @@ M  END
     let mol = small;
 
     assert_eq!(
-        mol.bond(BondId::new(0)).expect("bond").order,
+        mol.bond(BondIndex::new(0)).expect("bond").order,
         BondOrder::Double
     );
     assert_all_stale(&mol);
@@ -1394,19 +1394,19 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         .get(&PropertyKey::new("sdf.title").unwrap())
         .is_none());
     assert_eq!(
-        reparsed.atom(AtomId::new(0)).expect("atom").formal_charge,
+        reparsed.atom(AtomIndex::new(0)).expect("atom").formal_charge,
         1
     );
     assert_eq!(
-        reparsed.atom(AtomId::new(0)).expect("atom").radical,
+        reparsed.atom(AtomIndex::new(0)).expect("atom").radical,
         AtomRadical::new(1, Some(2))
     );
     assert_eq!(
-        reparsed.atom(AtomId::new(0)).expect("atom").atom_map,
+        reparsed.atom(AtomIndex::new(0)).expect("atom").atom_map,
         NonZeroU32::new(42)
     );
     assert_eq!(
-        reparsed.atom(AtomId::new(1)).expect("atom").isotope,
+        reparsed.atom(AtomIndex::new(1)).expect("atom").isotope,
         NonZeroU16::new(13)
     );
     assert_eq!(reparsed.atom_count(), 3);

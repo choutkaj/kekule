@@ -21,7 +21,7 @@ use kekule::structure::{
     Geometry, GeometryView, ObservationError, Order, Positions, Structure, StructureSet,
     StructureSetRead, StructureSetReadError, TimeAxis,
 };
-use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::topology::{AtomSelection, AtomIndex, Topology};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
     open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
@@ -114,7 +114,7 @@ fn selection(topology: &Arc<Topology>, atoms: &[usize]) -> AtomSelection {
     AtomSelection::from_atoms(Arc::clone(topology), atoms.iter().map(|atom| ids[*atom])).unwrap()
 }
 
-fn pairs(topology: &Topology) -> Vec<(InstanceAtomId, InstanceAtomId)> {
+fn pairs(topology: &Topology) -> Vec<(AtomIndex, AtomIndex)> {
     let ids = topology.atom_ids();
     vec![(ids[0], ids[5]), (ids[1], ids[4]), (ids[0], ids[3])]
 }

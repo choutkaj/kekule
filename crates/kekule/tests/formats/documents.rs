@@ -192,7 +192,7 @@ fn molfile_document_structure_retains_published_component_geometry() {
             .expect("one source atom mapping");
         let position_index = interpretation
             .topology()
-            .atom_index(kekule::topology::InstanceAtomId::new(
+            .atom_index(kekule::topology::AtomIndex::new(
                 instance.id(),
                 mapping.atom(),
             ))

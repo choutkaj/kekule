@@ -8,7 +8,7 @@ use kekule::stereo::{
 };
 use kekule::structure::{Positions, Structure, StructureEditor, StructureError};
 use kekule::topology::{
-    edit::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor},
+    edit::{AtomIndex, BondIndex, TopologyEditError, TopologyEditor},
     AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, Topology,
 };
 use kekule::units::Length;
@@ -877,7 +877,7 @@ fn editor_property_batches_are_transactional_and_follow_ordered_update_semantics
     macro_rules! check_batches {
         ($editor:expr, $atoms:expr, $bonds:expr) => {{
             let editor = &mut $editor;
-            let (atoms, bonds): (Vec<EditAtomId>, Vec<EditBondId>) = ($atoms, $bonds);
+            let (atoms, bonds): (Vec<AtomIndex>, Vec<BondIndex>) = ($atoms, $bonds);
             editor
                 .properties_mut()
                 .atoms_mut()
@@ -1791,7 +1791,7 @@ fn editor_property_guards_reject_deleted_handles_with_the_typed_error() {
     let value = Some(PropertyValue::Int(1));
     let mut editor = source.shared_topology().to_editor();
     let chain = editor.add_chain("A", None).unwrap();
-    let [carbon, oxygen]: [EditAtomId; 2] =
+    let [carbon, oxygen]: [AtomIndex; 2] =
         editor.atom_ids().collect::<Vec<_>>().try_into().unwrap();
     let bond = editor.bond_ids().next().unwrap();
     editor.delete_bond(bond).unwrap();
@@ -1830,7 +1830,7 @@ fn editor_property_guards_reject_deleted_handles_with_the_typed_error() {
 
     // Structure annotations of a structure draft resolve handles the same way.
     let mut structure_editor = source.into_editor();
-    let [_, oxygen]: [EditAtomId; 2] = structure_editor
+    let [_, oxygen]: [AtomIndex; 2] = structure_editor
         .topology()
         .atom_ids()
         .collect::<Vec<_>>()
@@ -1953,12 +1953,12 @@ fn stereo_restatement_refuses_another_molecule() {
     let instance = source.instances().next().unwrap().id();
     let mut other = molecule.to_editor();
     let atom = other
-        .atom(kekule::molecule::AtomId::new(0))
+        .atom(kekule::molecule::AtomIndex::new(0))
         .unwrap()
         .clone()
         .with_isotope(NonZeroU16::new(13));
     other
-        .replace_atom(kekule::molecule::AtomId::new(0), atom)
+        .replace_atom(kekule::molecule::AtomIndex::new(0), atom)
         .unwrap();
     let other = other.finish().unwrap();
 

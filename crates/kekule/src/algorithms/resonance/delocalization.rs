@@ -8,7 +8,7 @@ use crate::failure::{Cancellation, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
 use crate::molecule::{
-    AromaticityPerception, AtomId, BondId, BondOrder, Molecule, PerceptionError, PerceptionStep,
+    AromaticityPerception, AtomIndex, BondIndex, BondOrder, Molecule, PerceptionError, PerceptionStep,
     ResonanceGroup, RingMembership,
 };
 use std::borrow::Cow;
@@ -149,7 +149,7 @@ impl Search<'_> {
         if let Some(state) = self.atoms[index] {
             return Ok(state);
         }
-        let id = AtomId::from_index(index);
+        let id = AtomIndex::from_index(index);
         let atom = self.mol.atom(id).expect("adjacency reaches live atoms");
         let hydrogens =
             self.mol
@@ -172,7 +172,7 @@ impl Search<'_> {
     /// zero-order, dative and quadruple bonds.
     fn order(&mut self, index: usize) -> u8 {
         if self.orders[index] == UNREAD {
-            let id = BondId::from_index(index);
+            let id = BondIndex::from_index(index);
             let bond = self.mol.bond(id).expect("adjacency reaches live bonds");
             self.orders[index] = match bond.order {
                 _ if self.aromaticity.bond_is_aromatic(id) => FIXED,
@@ -230,7 +230,7 @@ impl Search<'_> {
     fn other(&self, bond: usize, atom: usize) -> usize {
         let bond = self
             .mol
-            .bond(BondId::from_index(bond))
+            .bond(BondIndex::from_index(bond))
             .expect("adjacency reaches live bonds");
         let (a, b) = (bond.a().index(), bond.b().index());
         if a == atom {
@@ -286,7 +286,7 @@ impl Search<'_> {
     fn steps(&mut self, bond: usize, step: Step) -> bool {
         match (step, self.order(bond)) {
             (Step::Raise, 1) => true,
-            (Step::Raise, 2) => !self.rings.bond_in_ring(BondId::from_index(bond)),
+            (Step::Raise, 2) => !self.rings.bond_in_ring(BondIndex::from_index(bond)),
             (Step::Lower, 2 | 3) => true,
             _ => false,
         }
@@ -369,7 +369,7 @@ impl Search<'_> {
                 cursor += 1;
                 let ends = self
                     .mol
-                    .bond(BondId::from_index(bond))
+                    .bond(BondIndex::from_index(bond))
                     .expect("delocalized bonds are live");
                 for atom in [ends.a().index(), ends.b().index()] {
                     if std::mem::replace(&mut reached[atom], true) {
@@ -388,8 +388,8 @@ impl Search<'_> {
             atoms.sort_unstable();
             bonds.sort_unstable();
             groups.push(ResonanceGroup {
-                atoms: atoms.into_iter().map(AtomId::from_index).collect(),
-                bonds: bonds.into_iter().map(BondId::from_index).collect(),
+                atoms: atoms.into_iter().map(AtomIndex::from_index).collect(),
+                bonds: bonds.into_iter().map(BondIndex::from_index).collect(),
             });
         }
         groups

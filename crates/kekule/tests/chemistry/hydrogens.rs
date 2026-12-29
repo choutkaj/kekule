@@ -1,9 +1,9 @@
 use kekule::descriptors::molecular_formula;
 use kekule::hydrogens::HydrogenTransformError;
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
 use kekule::{
-    molecule::{AtomId, BondOrder, ImplicitHydrogens, Molecule},
+    molecule::{AtomIndex, BondOrder, ImplicitHydrogens, Molecule},
     perception::{Perception, PerceptionErrorKind, PerceptionStep},
 };
 use kekule::{smiles, stereo};
@@ -13,7 +13,7 @@ fn parse(source: &str) -> Molecule {
     smiles::to_molecules(source).unwrap().pop().unwrap()
 }
 
-fn carbon(molecule: &Molecule) -> AtomId {
+fn carbon(molecule: &Molecule) -> AtomIndex {
     molecule
         .atoms()
         .find(|(_, a)| a.element().symbol() == "C")
@@ -64,7 +64,7 @@ fn fixed_counts_are_known_without_perception_and_unknown_is_not_zero() {
         assert_eq!(molecule.explicit_hydrogens(atom).unwrap(), 0);
     }
     let molecule = parse("C");
-    let invalid = AtomId::new(999);
+    let invalid = AtomIndex::new(999);
     assert!(molecule.explicit_hydrogens(invalid).is_none());
     assert!(molecule.implicit_hydrogens(invalid).is_none());
     assert!(molecule.total_hydrogens(invalid).is_none());
@@ -107,13 +107,13 @@ fn topology_counts_follow_each_reused_definition_and_reject_foreign_atoms() {
     assert_eq!(topology.definition_count(), 1);
     let [first, second] = [0, 1].map(MoleculeInstanceId::new);
     for instance in [first, second] {
-        let atom = InstanceAtomId::new(instance, c);
+        let atom = AtomIndex::new(instance, c);
         let atom = topology.atom(atom).unwrap();
         assert_eq!(atom.explicit_hydrogens(), 1);
         assert_eq!(atom.implicit_hydrogens(), Some(3));
         assert_eq!(atom.total_hydrogens(), Some(4));
     }
-    let invalid = InstanceAtomId::new(first, AtomId::new(999));
+    let invalid = AtomIndex::new(first, AtomIndex::new(999));
     assert!(topology.atom(invalid).is_none());
 }
 
@@ -235,12 +235,12 @@ fn count_arithmetic_does_not_truncate_large_detached_assignments() {
 fn installed_perception_cannot_infer_hydrogens_on_a_fixed_count() {
     // [CH3] fixes three hydrogens on atom 0; atom 1 infers its count.
     for (assignments, expected) in [
-        (vec![(AtomId::new(0), 0), (AtomId::new(1), 3)], Ok(())),
+        (vec![(AtomIndex::new(0), 0), (AtomIndex::new(1), 3)], Ok(())),
         (
-            vec![(AtomId::new(0), 1), (AtomId::new(1), 3)],
+            vec![(AtomIndex::new(0), 1), (AtomIndex::new(1), 3)],
             Err((
                 PerceptionStep::Install,
-                PerceptionErrorKind::InferredHydrogensOnFixedAtom(AtomId::new(0)),
+                PerceptionErrorKind::InferredHydrogensOnFixedAtom(AtomIndex::new(0)),
             )),
         ),
     ] {
@@ -262,8 +262,8 @@ fn installed_perception_cannot_infer_hydrogens_on_a_fixed_count() {
             expected
         );
         if installed.is_ok() {
-            assert_eq!(molecule.implicit_hydrogens(AtomId::new(0)), Some(3));
-            assert_eq!(molecule.implicit_hydrogens(AtomId::new(1)), Some(3));
+            assert_eq!(molecule.implicit_hydrogens(AtomIndex::new(0)), Some(3));
+            assert_eq!(molecule.implicit_hydrogens(AtomIndex::new(1)), Some(3));
         } else {
             assert_eq!(molecule.perception(), &before);
         }
@@ -398,7 +398,7 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
         .correspondence()
         .atom(carbon)
         .expect("carbon survives");
-    assert_eq!(carbon, AtomId::new(0));
+    assert_eq!(carbon, AtomIndex::new(0));
     assert_eq!(
         molecule.atom(carbon).expect("carbon").hydrogens(),
         ImplicitHydrogens::Inferred
@@ -410,7 +410,7 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
         .expect("methane materializes");
     assert_eq!(added.added().len(), 4);
     assert_eq!(added.hydrogens_of(carbon).len(), 4);
-    assert_eq!(added.hydrogens_of(AtomId::new(1)).len(), 0);
+    assert_eq!(added.hydrogens_of(AtomIndex::new(1)).len(), 0);
     assert_eq!(molecule.atom_count(), 5);
     assert_eq!(molecule.bond_count(), 4);
     assert_eq!(

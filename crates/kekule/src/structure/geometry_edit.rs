@@ -17,7 +17,7 @@ use std::{
 
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, RigidTransform, Vector3};
-use crate::topology::{AtomSelection, InstanceAtomId, Topology};
+use crate::topology::{AtomSelection, AtomIndex, Topology};
 use crate::units::{Angle, Length};
 
 use super::{measure, CoordinateError, Structure, StructureView};
@@ -25,7 +25,7 @@ use super::{measure, CoordinateError, Structure, StructureView};
 // Private shared bookkeeping; only the three concrete edit types are public.
 #[derive(Debug, Clone)]
 struct Prepared<const N: usize> {
-    atoms: [InstanceAtomId; N],
+    atoms: [AtomIndex; N],
     indices: [usize; N],
     moving: AtomSelection,
 }
@@ -33,7 +33,7 @@ struct Prepared<const N: usize> {
 impl<const N: usize> Prepared<N> {
     fn new(
         topology: &Arc<Topology>,
-        atoms: [InstanceAtomId; N],
+        atoms: [AtomIndex; N],
         moving: Option<&AtomSelection>,
     ) -> Result<Self, CoordinateError> {
         let mut indices = [0; N];
@@ -208,7 +208,7 @@ macro_rules! prepared_edit {
             /// Bond order does not restrict editing.
             pub fn new(
                 topology: impl Into<Arc<Topology>>,
-                atoms: [InstanceAtomId; $n],
+                atoms: [AtomIndex; $n],
             ) -> Result<Self, CoordinateError> {
                 Prepared::new(&topology.into(), atoms, None).map(Self)
             }
@@ -218,14 +218,14 @@ macro_rules! prepared_edit {
             /// are not required; boundary bonds and rings may deliberately deform.
             pub fn with_moving_atoms(
                 topology: impl Into<Arc<Topology>>,
-                atoms: [InstanceAtomId; $n],
+                atoms: [AtomIndex; $n],
                 moving: &AtomSelection,
             ) -> Result<Self, CoordinateError> {
                 Prepared::new(&topology.into(), atoms, Some(moving)).map(Self)
             }
 
             /// The defining reference atoms, in the order given at preparation.
-            pub fn atoms(&self) -> [InstanceAtomId; $n] {
+            pub fn atoms(&self) -> [AtomIndex; $n] {
                 self.0.atoms
             }
 
@@ -388,8 +388,8 @@ impl Structure {
     /// Sets A–B by translating B's connected fragment. See [`DistanceEdit`].
     pub fn set_distance(
         &mut self,
-        a: InstanceAtomId,
-        b: InstanceAtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         target: Length,
     ) -> Result<(), CoordinateError> {
         DistanceEdit::new(self.shared_topology(), [a, b])?.apply(self, target)
@@ -398,9 +398,9 @@ impl Structure {
     /// Sets A–B–C by rotating C's connected fragment. See [`AngleEdit`].
     pub fn set_angle(
         &mut self,
-        a: InstanceAtomId,
-        b: InstanceAtomId,
-        c: InstanceAtomId,
+        a: AtomIndex,
+        b: AtomIndex,
+        c: AtomIndex,
         target: Angle,
     ) -> Result<(), CoordinateError> {
         AngleEdit::new(self.shared_topology(), [a, b, c])?.apply(self, target)
@@ -409,10 +409,10 @@ impl Structure {
     /// Sets A–B–C–D around B→C. See [`DihedralEdit`] for sign and moving atoms.
     pub fn set_dihedral(
         &mut self,
-        a: InstanceAtomId,
-        b: InstanceAtomId,
-        c: InstanceAtomId,
-        d: InstanceAtomId,
+        a: AtomIndex,
+        b: AtomIndex,
+        c: AtomIndex,
+        d: AtomIndex,
         target: Angle,
     ) -> Result<(), CoordinateError> {
         DihedralEdit::new(self.shared_topology(), [a, b, c, d])?.apply(self, target)

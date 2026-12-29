@@ -7,10 +7,10 @@ pub(crate) type ChainIds<'a> = dyn Fn(&str, Option<&str>) -> (String, Option<Str
 #[derive(Debug, Clone)]
 pub(crate) struct AppendMapping {
     pub source: Arc<Topology>,
-    pub atoms: BTreeMap<InstanceAtomId, EditAtomId>,
-    pub bonds: BTreeMap<InstanceBondId, EditBondId>,
-    pub chains: BTreeMap<ChainId, EditChainId>,
-    pub residues: BTreeMap<ResidueId, EditResidueId>,
+    pub atoms: BTreeMap<AtomIndex, AtomIndex>,
+    pub bonds: BTreeMap<BondIndex, BondIndex>,
+    pub chains: BTreeMap<ChainIndex, ChainIndex>,
+    pub residues: BTreeMap<ResidueIndex, ResidueIndex>,
     pub sites: BTreeMap<AtomSiteId, EditAtomSiteId>,
 }
 
@@ -105,13 +105,13 @@ impl TopologyEditor {
                 added
                     .atoms
                     .into_iter()
-                    .map(|(atom, handle)| (InstanceAtomId::new(instance, atom), handle)),
+                    .map(|(atom, handle)| (AtomIndex::new(instance, atom), handle)),
             );
             mapping.bonds.extend(
                 added
                     .bonds
                     .into_iter()
-                    .map(|(bond, handle)| (InstanceBondId::new(instance, bond), handle)),
+                    .map(|(bond, handle)| (BondIndex::new(instance, bond), handle)),
             );
         }
         // Hierarchy is imported independently of molecular connectedness. Even
@@ -175,7 +175,7 @@ impl TopologyEditor {
                 .expect("an instance's definition is in its topology");
             let local = (definition.molecule().atom_ids().next())
                 .expect("a published molecule has an atom");
-            let handle = mapping.atoms[&InstanceAtomId::new(instance, local)];
+            let handle = mapping.atoms[&AtomIndex::new(instance, local)];
             let group = self.atom_location(handle)?.group;
             let group = self.group_mut(group);
             group.class = Some(definition.class());

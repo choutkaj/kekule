@@ -4,22 +4,22 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
-    InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+    AtomIndex, BondIndex, MoleculeInstanceId, Topology, AtomIndex,
 };
 use kekule::units::Area;
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
 /// Carbon monoxide at the origin and 1 nm along x, its carbon, and its bond.
-fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
+fn carbon_monoxide() -> (Structure, AtomIndex, BondIndex) {
     let mut editor = MoleculeEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
@@ -33,8 +33,8 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
-        InstanceAtomId::new(instance, carbon),
-        InstanceBondId::new(instance, bond),
+        AtomIndex::new(instance, carbon),
+        BondIndex::new(instance, bond),
     )
 }
 
@@ -71,7 +71,7 @@ fn structure_atom_views_join_topology_identity_with_geometry_state() {
     // Static annotations stay on the topology view.
     assert_eq!(atom.property(&key("charge")), None);
 
-    let oxygen = structure.atom_at(TopologyAtomIndex::new(1)).unwrap();
+    let oxygen = structure.atom_at(AtomIndex::new(1)).unwrap();
     assert_eq!(oxygen.element().symbol(), "O");
     assert_eq!(oxygen.occupancy(), None);
     assert_eq!(oxygen.b_factor(), None);
@@ -84,10 +84,10 @@ fn structure_atom_views_join_topology_identity_with_geometry_state() {
             .atoms()
             .map(|atom| atom.index())
             .collect::<Vec<_>>(),
-        [ATOM0, TopologyAtomIndex::new(1)]
+        [ATOM0, AtomIndex::new(1)]
     );
-    assert!(structure.atom_at(TopologyAtomIndex::new(2)).is_none());
-    let missing = InstanceAtomId::new(carbon.instance(), AtomId::new(9));
+    assert!(structure.atom_at(AtomIndex::new(2)).is_none());
+    let missing = AtomIndex::new(carbon.instance(), AtomIndex::new(9));
     assert!(structure.atom(missing).is_none());
     let view = structure.as_structure_view();
     assert_eq!(view.atom(carbon).unwrap().position(), atom.position());

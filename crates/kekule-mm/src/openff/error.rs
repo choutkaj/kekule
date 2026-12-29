@@ -2,7 +2,7 @@
 use std::{fmt, path::Path, sync::Arc};
 
 use kekule::diagnostics::LimitExceeded;
-use kekule::molecule::AtomId;
+use kekule::molecule::AtomIndex;
 use kekule::topology::MoleculeDefinitionId;
 
 /// The category of a parameterization failure, for programmatic handling.
@@ -86,7 +86,7 @@ pub struct OpenffError {
     detail: String,
     path: Option<Box<Path>>,
     definition: Option<MoleculeDefinitionId>,
-    atoms: Box<[AtomId]>,
+    atoms: Box<[AtomIndex]>,
     limit: Option<LimitExceeded>,
     source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
@@ -157,7 +157,7 @@ impl OpenffError {
     }
 
     /// Adds the atoms this failure concerns, sorted and without repeats.
-    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomId>) -> Self {
+    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         let mut all = std::mem::take(&mut self.atoms).into_vec();
         all.extend(atoms);
         all.sort_unstable();
@@ -198,9 +198,9 @@ impl OpenffError {
     ///
     /// The IDs belong to the molecule of [`Self::definition`] when a system's
     /// definition failed, so atom `atom` of instance `instance` is
-    /// `InstanceAtomId::new(instance, atom)`, and otherwise to the molecule
+    /// `AtomIndex::new(instance, atom)`, and otherwise to the molecule
     /// passed in, for example to [`crate::openff::ForceField::parameterize_molecule`].
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
@@ -257,7 +257,7 @@ impl std::error::Error for OpenffError {
 }
 
 /// Names atoms in a failure's detail, such as `atoms 3, 5 and 7`.
-pub(crate) fn atom_list(atoms: &[AtomId]) -> String {
+pub(crate) fn atom_list(atoms: &[AtomIndex]) -> String {
     let ids: Vec<_> = atoms.iter().map(|atom| atom.index().to_string()).collect();
     match ids.as_slice() {
         [] => "no atoms".to_owned(),

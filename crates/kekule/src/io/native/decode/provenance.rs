@@ -12,9 +12,9 @@ use super::{Decoder, Result};
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::Resource;
 use crate::math::{Matrix3, PeriodicCell, Vector3};
-use crate::molecule::AtomId;
+use crate::molecule::AtomIndex;
 use crate::sequence::{CodeOrigin, ResidueCode};
-use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
+use crate::topology::{ChainIndex, AtomIndex, MoleculeInstanceId, ResidueIndex};
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -131,7 +131,7 @@ impl<R: Read> Decoder<'_, R> {
         &mut self,
         instances: &[MoleculeInstanceId],
         lengths: &[usize],
-    ) -> Result<Vec<InstanceAtomId>> {
+    ) -> Result<Vec<AtomIndex>> {
         let count = lengths.iter().sum::<usize>();
         let local = !self.tag("atom reference mode")?;
         // The values are read first, so that storage grows only as input
@@ -146,14 +146,14 @@ impl<R: Read> Decoder<'_, R> {
                 .into_iter()
                 .zip(instances)
                 .map(|(value, instance)| {
-                    Ok(InstanceAtomId::new(
+                    Ok(AtomIndex::new(
                         instance,
-                        AtomId::new(self.to_u32(value)?),
+                        AtomIndex::new(self.to_u32(value)?),
                     ))
                 })
                 .collect()
         } else {
-            Ok(values.into_iter().map(InstanceAtomId::from_bits).collect())
+            Ok(values.into_iter().map(AtomIndex::from_bits).collect())
         }
     }
 
@@ -224,10 +224,10 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn symmetry_link(&mut self) -> Result<SymmetryLink> {
-        let mut atoms = [InstanceAtomId::from_bits(0); 2];
+        let mut atoms = [AtomIndex::from_bits(0); 2];
         let mut copies = [SymmetryCopy::new(0, [0; 3]); 2];
         for (atom, copy) in atoms.iter_mut().zip(&mut copies) {
-            *atom = InstanceAtomId::from_bits(self.u64()?);
+            *atom = AtomIndex::from_bits(self.u64()?);
             let operation = self.usize()?;
             *copy = SymmetryCopy::new(operation, [self.i32()?, self.i32()?, self.i32()?]);
         }
@@ -273,8 +273,8 @@ impl<R: Read> Decoder<'_, R> {
             };
             records.push(CoordinationProvenance {
                 atoms: [
-                    InstanceAtomId::from_bits(first[index]),
-                    InstanceAtomId::from_bits(second[index]),
+                    AtomIndex::from_bits(first[index]),
+                    AtomIndex::from_bits(second[index]),
                 ],
                 connection_id,
                 connection_type: connection_type.unwrap_or_default(),
@@ -527,12 +527,12 @@ impl<R: Read> Decoder<'_, R> {
         for _ in 0..count {
             let asym_id = self.str()?;
             let author_chain_id = self.opt_str()?;
-            let chain = self.opt_u32()?.map(ChainId::new);
+            let chain = self.opt_u32()?.map(ChainIndex::new);
             let count = self.items()?;
             let mut positions = Vec::with_capacity(count.min(super::CHUNK_BYTES));
             for _ in 0..count {
                 positions.push(SequencePosition {
-                    residue: self.opt_u32()?.map(ResidueId::new),
+                    residue: self.opt_u32()?.map(ResidueIndex::new),
                     author_seq_id: self.opt_str()?,
                     insertion_code: self.opt_str()?,
                 });

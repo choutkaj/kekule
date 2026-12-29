@@ -7,11 +7,11 @@ use crate::io::{project_molfile_stereo_bond_marks, SourceStereoBondMarkKind};
 use crate::math::Point3;
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens};
 use crate::molecule::{
-    Atom, AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, StereoElementKind,
+    Atom, AtomIndex, BondIndex, BondOrder, ImplicitHydrogens, Molecule, StereoElementKind,
     StereoGroupKind,
 };
 use crate::structure::StructureView;
-use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+use crate::topology::{AtomIndex, MoleculeInstanceId};
 use crate::units::ANGSTROM_PER_NM;
 
 use crate::diagnostics::{Capitalized, FormatError};
@@ -30,7 +30,7 @@ const PROGRAM: &str = "kekule";
 /// RDKit's rule, which Molfile readers share, as the none of a metal atom.
 pub(super) fn stated_inferred_hydrogens(
     molecule: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
     onium_hydrogens(molecule.graph(), atom_id, atom).or_else(|| {
@@ -48,7 +48,7 @@ enum ComponentKey {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct MolfileAtom<'a> {
     pub(super) molecule: &'a Molecule,
-    pub(super) id: AtomId,
+    pub(super) id: AtomIndex,
     pub(super) atom: &'a Atom,
     pub(super) position: Point3,
 }
@@ -259,7 +259,7 @@ fn asserts_absolute_stereo(molecule: &Molecule) -> bool {
     })
 }
 
-fn is_metal_atom(molecule: &Molecule, atom: AtomId) -> bool {
+fn is_metal_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
     molecule
         .atom(atom)
         .is_some_and(|atom| is_metal(atom.element))
@@ -298,12 +298,12 @@ fn check_dative_acceptors(
 #[allow(clippy::too_many_arguments)]
 fn prepare_bond(
     component: ComponentKey,
-    id: BondId,
+    id: BondIndex,
     order: BondOrder,
-    endpoints: (AtomId, AtomId),
-    projected: &BTreeMap<BondId, (AtomId, SourceStereoBondMarkKind)>,
-    indexes: &BTreeMap<(ComponentKey, AtomId), u64>,
-    is_metal: &dyn Fn(AtomId) -> bool,
+    endpoints: (AtomIndex, AtomIndex),
+    projected: &BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>,
+    indexes: &BTreeMap<(ComponentKey, AtomIndex), u64>,
+    is_metal: &dyn Fn(AtomIndex) -> bool,
 ) -> MolfileBond {
     let projection = projected.get(&id).copied();
     // A dative bond is written toward its metal end, which readers take as
@@ -336,7 +336,7 @@ fn prepare_bond(
 fn stereo_projections(
     molecule: &Molecule,
     geometry: Option<&dyn AtomPositionSource>,
-) -> Result<BTreeMap<BondId, (AtomId, SourceStereoBondMarkKind)>, FormatError> {
+) -> Result<BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>, FormatError> {
     // A 3D Molfile implicitly asserts configurations even without wedges.
     // Add unknown annotations in detached writer state where the source graph
     // makes no assertion, so writing a conformation cannot invent chemistry.
@@ -401,7 +401,7 @@ fn stereo_projections(
 
 fn project_stereo_groups(
     molecule: &Molecule,
-    atom_serial: impl Fn(AtomId) -> u64,
+    atom_serial: impl Fn(AtomIndex) -> u64,
 ) -> Result<Vec<MolfileStereoGroup>, FormatError> {
     molecule
         .stereo_groups()
@@ -453,14 +453,14 @@ fn project_stereo_groups(
 }
 
 struct StructureStereoPositions<'a> {
-    positions: &'a BTreeMap<InstanceAtomId, Point3>,
+    positions: &'a BTreeMap<AtomIndex, Point3>,
     instance: MoleculeInstanceId,
 }
 
 impl AtomPositionSource for StructureStereoPositions<'_> {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         self.positions
-            .get(&InstanceAtomId::new(self.instance, atom))
+            .get(&AtomIndex::new(self.instance, atom))
             .copied()
     }
 }

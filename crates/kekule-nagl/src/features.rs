@@ -5,7 +5,7 @@ use crate::{Error, ErrorKind, Result};
 
 use kekule::{
     diagnostics::{LimitExceeded, Resource},
-    molecule::{AtomId, BondOrder, Element, Molecule},
+    molecule::{AtomIndex, BondOrder, Element, Molecule},
     perception::rings::RingBasisModel,
     query::QueryGraph,
     smarts,
@@ -612,7 +612,7 @@ pub(super) fn features(
         .iter()
         .any(|f| matches!(f, Feature::Ring { .. }))
     {
-        let mut sizes = BTreeMap::<AtomId, BTreeSet<usize>>::new();
+        let mut sizes = BTreeMap::<AtomIndex, BTreeSet<usize>>::new();
         let rings = molecule
             .perception()
             .rings()
@@ -687,7 +687,7 @@ pub(super) fn features(
 }
 
 pub(crate) fn adjacency(molecule: &Molecule) -> Result<Vec<Vec<usize>>> {
-    let ids: BTreeMap<AtomId, usize> = molecule
+    let ids: BTreeMap<AtomIndex, usize> = molecule
         .atom_ids()
         .enumerate()
         .map(|(i, a)| (a, i))

@@ -76,7 +76,7 @@ impl Molecule {
     }
 
     /// Definition-scoped annotations: owner values plus one row per atom and
-    /// bond, indexed by [`AtomId::index`] and [`BondId::index`].
+    /// bond, indexed by [`AtomIndex::index`] and [`BondIndex::index`].
     pub fn properties(&self) -> &MoleculeProperties {
         &self.properties
     }
@@ -127,7 +127,7 @@ impl Molecule {
     /// A hydrogen joined by a zero-order or dative bond, which valence does not
     /// count, is not counted either.
     /// Returns `None` when `atom` names no atom of this molecule.
-    pub fn explicit_hydrogens(&self, atom: AtomId) -> Option<usize> {
+    pub fn explicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         explicit_hydrogen_count(&self.graph, atom)
     }
 
@@ -136,14 +136,14 @@ impl Molecule {
     /// `None` means the count has not been perceived or was invalidated by a
     /// chemical edit; it also means `atom` names no atom of this molecule.
     /// This method never runs perception implicitly.
-    pub fn implicit_hydrogens(&self, atom: AtomId) -> Option<usize> {
+    pub fn implicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         implicit_hydrogen_count(&self.graph, &self.perception, atom)
     }
 
     /// Counts explicit hydrogen neighbors plus all implicit hydrogens.
     /// Returns `None` when the implicit count is unresolved or `atom` names no
     /// atom of this molecule.
-    pub fn total_hydrogens(&self, atom: AtomId) -> Option<usize> {
+    pub fn total_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         let explicit = self.explicit_hydrogens(atom)?;
         self.implicit_hydrogens(atom)
             .map(|implicit| explicit + implicit)
@@ -169,7 +169,7 @@ impl Molecule {
         &mut self,
         model: ValenceModel,
         validation: ValenceValidation,
-        inferred_hydrogens: BTreeMap<AtomId, u8>,
+        inferred_hydrogens: BTreeMap<AtomIndex, u8>,
     ) {
         self.perception.valence = Some(ValencePerception {
             model,
@@ -183,7 +183,7 @@ impl Molecule {
     /// Overrides one inferred count of a private projection copy, keeping the
     /// installed provenance. A copy without valence takes the permissive
     /// RDKit-like provenance under which projected counts are written.
-    pub(crate) fn set_inferred_hydrogens(&mut self, atom: AtomId, count: u8) {
+    pub(crate) fn set_inferred_hydrogens(&mut self, atom: AtomIndex, count: u8) {
         self.perception
             .valence
             .get_or_insert_with(|| ValencePerception {
@@ -225,7 +225,7 @@ impl Molecule {
         self.perception.cip = None;
     }
 
-    pub(crate) fn set_atom_aromatic(&mut self, atom: AtomId, aromatic: bool) {
+    pub(crate) fn set_atom_aromatic(&mut self, atom: AtomIndex, aromatic: bool) {
         let Some(state) = self.perception.aromaticity.as_mut() else {
             return;
         };
@@ -236,7 +236,7 @@ impl Molecule {
         }
     }
 
-    pub(crate) fn set_bond_aromatic(&mut self, bond: BondId, aromatic: bool) {
+    pub(crate) fn set_bond_aromatic(&mut self, bond: BondIndex, aromatic: bool) {
         let Some(state) = self.perception.aromaticity.as_mut() else {
             return;
         };
@@ -270,7 +270,7 @@ impl Molecule {
 /// [`Molecule::explicit_hydrogens`] for a published or draft graph.
 pub(crate) fn explicit_hydrogen_count<L: SlotLiveness>(
     graph: &Graph<L>,
-    atom: AtomId,
+    atom: AtomIndex,
 ) -> Option<usize> {
     Some(
         graph
@@ -294,7 +294,7 @@ pub(crate) fn explicit_hydrogen_count<L: SlotLiveness>(
 pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
     graph: &Graph<L>,
     perception: &Perception,
-    atom: AtomId,
+    atom: AtomIndex,
 ) -> Option<usize> {
     graph.atom(atom)?.hydrogens.resolve(
         perception

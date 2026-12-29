@@ -7,7 +7,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::perception::{prepare, PreparationPolicy};
 use kekule::structure::StructureView;
-use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, Topology, AtomIndex};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
@@ -122,7 +122,7 @@ pub struct GbsaPotential {
     topology: Arc<Topology>,
     charge: Vec<f64>,
     born: BornParameters,
-    approximated: Vec<InstanceAtomId>,
+    approximated: Vec<AtomIndex>,
 }
 
 impl GbsaPotential {
@@ -196,13 +196,13 @@ impl GbsaPotential {
     /// The atoms with a tabulated van der Waals radius instead of one the
     /// model is commonly used with, in dense order: those of every element but
     /// H, C, N, O, F, Si, P, S and Cl.
-    pub fn approximated_atoms(&self) -> &[InstanceAtomId] {
+    pub fn approximated_atoms(&self) -> &[AtomIndex] {
         &self.approximated
     }
 
     /// The intrinsic radius of the atom at a dense index, or `None` past the
     /// last atom.
-    pub fn radius_at(&self, index: TopologyAtomIndex) -> Option<Length> {
+    pub fn radius_at(&self, index: AtomIndex) -> Option<Length> {
         let radius = self.born.radius.get(index.index())?;
         Some(Length::from_nm(*radius))
     }

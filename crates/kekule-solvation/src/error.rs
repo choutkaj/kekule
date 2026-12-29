@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::molecule::Element;
 use kekule::perception::PreparationError;
-use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
+use kekule::topology::{AtomIndex, MoleculeDefinitionId, MoleculeInstanceId};
 
 /// What went wrong, with its typed payload.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +81,7 @@ pub enum SolvationErrorKind {
     /// [`GbsaPotential`](crate::GbsaPotential) approximates most of these.
     MissingParameter {
         /// The first such atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its atom type.
         atom_type: Box<str>,
     },
@@ -89,7 +89,7 @@ pub enum SolvationErrorKind {
     /// from fermium on, or an atom of unknown element.
     MissingRadius {
         /// The first such atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its element.
         element: Element,
     },

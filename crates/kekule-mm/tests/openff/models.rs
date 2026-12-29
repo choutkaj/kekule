@@ -54,7 +54,7 @@ fn charges(actual: &[f64], expected: &Value, molecule: &Molecule, atol: f64) {
 // Compare every numeric term and its atom-map association, preserving multiplicity.
 fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molecule) {
     type Rows = BTreeMap<Vec<u32>, Vec<BTreeMap<String, f64>>>;
-    let maps = |atoms: &[kekule::topology::InstanceAtomId]| {
+    let maps = |atoms: &[kekule::topology::AtomIndex]| {
         atoms
             .iter()
             .map(|a| molecule.atom(a.atom()).unwrap().atom_map().unwrap().get())

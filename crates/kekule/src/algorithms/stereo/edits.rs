@@ -208,8 +208,8 @@ fn symmetry_classifies(mol: &Molecule, element: &StereoElement) -> bool {
 /// ends are `ends` and whose carriers include `carriers`.
 fn cumulene_eligible(
     mol: &Molecule,
-    bond: Option<BondId>,
-    ends: [AtomId; 2],
+    bond: Option<BondIndex>,
+    ends: [AtomIndex; 2],
     carriers: [StereoCarrier; 2],
 ) -> bool {
     let Some(chain) = bond.and_then(|bond| mol.cumulated_chain(bond)) else {
@@ -318,7 +318,7 @@ fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
 /// state their element and charge allow, hydrogens included, or carry
 /// radical electrons.
 fn foci_within_valence(mol: &Molecule, element: &StereoElement) -> bool {
-    let within = |atom: AtomId| {
+    let within = |atom: AtomIndex| {
         let Some(value) = mol.atom(atom) else {
             return false;
         };
@@ -348,7 +348,7 @@ fn same_carriers(local: &[StereoCarrier], stored: &[StereoCarrier]) -> bool {
 
 /// Whether `center` has a bond that the tetrahedral model leaves out, as a
 /// dative or triple bond.
-fn outside_tetrahedral_model(mol: &Molecule, center: AtomId) -> bool {
+fn outside_tetrahedral_model(mol: &Molecule, center: AtomIndex) -> bool {
     mol.incident_bonds(center).is_some_and(|mut bonds| {
         bonds.any(|(_, bond)| !matches!(bond.order, BondOrder::Single | BondOrder::Double))
     })
@@ -427,7 +427,7 @@ pub(crate) fn traded_carrier(
 
 /// The implicit hydrogens of `atom`: installed, else its fixed count or the
 /// valence model's inference on the graph.
-fn implicit_hydrogens(mol: &Molecule, atom: AtomId) -> Option<usize> {
+fn implicit_hydrogens(mol: &Molecule, atom: AtomIndex) -> Option<usize> {
     mol.implicit_hydrogens(atom).or_else(|| {
         let value = mol.atom(atom)?;
         Some(match value.hydrogens {

@@ -7,7 +7,7 @@ use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, BackboneRole, PolymerKind};
 use crate::topology::{
-    AtomSiteMetadata, ChainId, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueId,
+    AtomSiteMetadata, ChainIndex, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueIndex,
     ResidueLabels, Topology,
 };
 use crate::units::ANGSTROM_PER_NM;
@@ -136,9 +136,9 @@ struct BetaSlot {
 /// table, and the geometry and hydrogen bonds that analysis gives it.
 #[derive(Debug, Clone)]
 struct BackboneResidue {
-    key: ResidueId,
+    key: ResidueIndex,
     /// The hierarchy chain, for the published source labels.
-    source_chain: ChainId,
+    source_chain: ChainIndex,
     label_sequence_id: Option<i32>,
     chain: usize,
     n: Vec3,
@@ -170,8 +170,8 @@ type Classified = (DsspSecondaryStructure, [DsspHelixPosition; 4]);
 #[derive(Debug, Clone, Copy)]
 struct ChainResidue<'a> {
     hierarchy: &'a Hierarchy,
-    chain: ChainId,
-    residue: ResidueId,
+    chain: ChainIndex,
+    residue: ResidueIndex,
     discovery_order: usize,
     /// Whether the residue is classified as amino acid or other, the
     /// classes DSSP reads.
@@ -180,7 +180,7 @@ struct ChainResidue<'a> {
 
 #[derive(Debug)]
 struct LogicalChain {
-    chain: ChainId,
+    chain: ChainIndex,
     discovery_order: usize,
     /// The discovery order of the chain's first residue.
     first_residue: usize,
@@ -332,14 +332,14 @@ pub(super) struct Prepared {
     residues: Vec<PreparedResidue>,
     /// The key and table position of each residue with a complete backbone,
     /// by key: an assignment that succeeds places exactly these.
-    lookup: Vec<(ResidueId, usize)>,
+    lookup: Vec<(ResidueIndex, usize)>,
 }
 
 /// A peptide residue's backbone atoms and labels.
 #[derive(Debug, Clone)]
 struct PreparedResidue {
-    key: ResidueId,
-    source_chain: ChainId,
+    key: ResidueIndex,
+    source_chain: ChainIndex,
     label_sequence_id: Option<i32>,
     /// The dense indices of `N`, `CA`, `C`, `O`, or the first repeated
     /// atom.
@@ -681,7 +681,7 @@ fn extract_chain<'p>(
     residues: &mut Vec<BackboneResidue>,
     report: &mut DsspReport,
     chain_segments: &mut usize,
-    degenerate: &mut Option<ResidueId>,
+    degenerate: &mut Option<ResidueIndex>,
     limits: DsspLimits,
 ) -> Result<(), DsspError> {
     let mut previous = None;
@@ -807,7 +807,7 @@ fn backbone_index(metadata: &AtomSiteMetadata) -> Option<usize> {
 }
 
 /// The source labels of residue `key` of chain `chain`.
-fn source(hierarchy: &Hierarchy, chain: ChainId, key: ResidueId) -> DsspResidueSource {
+fn source(hierarchy: &Hierarchy, chain: ChainIndex, key: ResidueIndex) -> DsspResidueSource {
     let residue = hierarchy.residue_labels(key);
     DsspResidueSource {
         residue_name: residue.name().to_owned(),

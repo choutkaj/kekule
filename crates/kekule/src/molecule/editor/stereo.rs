@@ -238,7 +238,7 @@ impl MoleculeEditor {
     /// error inserting an element with this many carriers reports.
     pub(crate) fn tetrahedral_carriers(
         &self,
-        center: AtomId,
+        center: AtomIndex,
         carriers: Vec<StereoCarrier>,
     ) -> Result<[StereoCarrier; 4], MoleculeError> {
         let carrier_count = carriers.len();
@@ -283,7 +283,7 @@ impl MoleculeEditor {
     /// whose focus atoms, axis endpoints, focus bond, or carriers include its
     /// endpoints, and cumulenes and allenes, whose interior atoms they do not
     /// reference. Every other element is untouched, valid or not.
-    pub(super) fn prune_invalid_stereo_at(&mut self, atoms: [AtomId; 2], bond: BondId) {
+    pub(super) fn prune_invalid_stereo_at(&mut self, atoms: [AtomIndex; 2], bond: BondIndex) {
         let graph = &self.graph;
         let involves = |element: &StereoElement| {
             element.references_bond(bond)
@@ -321,7 +321,7 @@ impl MoleculeEditor {
     }
 
     /// Removes and records the stereo elements that reference `atom`.
-    pub(super) fn prune_stereo_for_atom(&mut self, atom: AtomId) {
+    pub(super) fn prune_stereo_for_atom(&mut self, atom: AtomIndex) {
         let removed = self
             .graph
             .stereo_elements()
@@ -331,7 +331,7 @@ impl MoleculeEditor {
     }
 
     /// Removes and records the stereo elements focused on `bond`.
-    pub(crate) fn prune_stereo_for_bond(&mut self, bond: BondId) {
+    pub(crate) fn prune_stereo_for_bond(&mut self, bond: BondIndex) {
         let removed = self
             .graph
             .stereo_elements()
@@ -347,9 +347,9 @@ impl MoleculeEditor {
     /// place. The check after the edits removes the element when the
     /// neighbor holds no such hydrogen then, or when the hydrogen makes it
     /// degenerate; a second carrier deleted at the same neighbor prunes it.
-    pub(super) fn hand_places_to_implicit_hydrogens(&mut self, atom: AtomId) {
+    pub(super) fn hand_places_to_implicit_hydrogens(&mut self, atom: AtomIndex) {
         let graph = &self.graph;
-        let single = |neighbor: AtomId| {
+        let single = |neighbor: AtomIndex| {
             graph
                 .bond_between(atom, neighbor)
                 .and_then(|bond| graph.bond(bond))
@@ -418,7 +418,7 @@ impl MoleculeEditor {
 
     /// Whether `atom`, which was `before`, has another element, isotope,
     /// charge, radical, or implicit-hydrogen count.
-    pub(super) fn atom_chemistry_changed(&self, atom: AtomId, before: &Atom) -> bool {
+    pub(super) fn atom_chemistry_changed(&self, atom: AtomIndex, before: &Atom) -> bool {
         let Some(after) = self.graph.atom(atom) else {
             return true;
         };
@@ -440,7 +440,7 @@ impl MoleculeEditor {
     /// their atoms across itself, so it schedules no stereo recheck.
     pub(crate) fn declare_transformed_hydrogens(
         &mut self,
-        atom: AtomId,
+        atom: AtomIndex,
         hydrogens: ImplicitHydrogens,
     ) -> Result<(), MoleculeError> {
         self.graph.require_atom(atom)?;
@@ -525,7 +525,7 @@ impl<L: SlotLiveness> Graph<L> {
     /// The implicit hydrogens of `atom` that its implicit-hydrogen carriers
     /// stand for: its fixed count, or the valence model's inference on the
     /// graph; `None` when the graph is outside the model at the atom.
-    fn carried_implicit_hydrogens(&self, atom: AtomId) -> Result<Option<u8>, MoleculeError> {
+    fn carried_implicit_hydrogens(&self, atom: AtomIndex) -> Result<Option<u8>, MoleculeError> {
         let value = self.require_atom(atom)?;
         Ok(match value.hydrogens() {
             ImplicitHydrogens::Fixed(count) => Some(count),
@@ -806,10 +806,10 @@ impl<L: SlotLiveness> Graph<L> {
     /// changing one reference flips either.
     fn canonical_end_references(
         &self,
-        [(left, left_inner), (right, right_inner)]: [(AtomId, AtomId); 2],
-        focus: Option<BondId>,
+        [(left, left_inner), (right, right_inner)]: [(AtomIndex, AtomIndex); 2],
+        focus: Option<BondIndex>,
         (left_carrier, right_carrier): (StereoCarrier, StereoCarrier),
-    ) -> (AtomId, AtomId, StereoCarrier, StereoCarrier, bool) {
+    ) -> (AtomIndex, AtomIndex, StereoCarrier, StereoCarrier, bool) {
         let (mut first, mut second) = if left <= right {
             (
                 (left, left_inner, left_carrier),
@@ -841,9 +841,9 @@ impl<L: SlotLiveness> Graph<L> {
 
     fn canonical_endpoint_reference(
         &self,
-        endpoint: AtomId,
-        inner: AtomId,
-        focus: Option<BondId>,
+        endpoint: AtomIndex,
+        inner: AtomIndex,
+        focus: Option<BondIndex>,
         current: StereoCarrier,
     ) -> Option<StereoCarrier> {
         let atom_references = self.atom_stereo_references(endpoint, inner, focus);
@@ -898,9 +898,9 @@ impl<L: SlotLiveness> Graph<L> {
 
     fn canonical_axis_reference(
         &self,
-        endpoint: AtomId,
-        other_endpoint: AtomId,
-        axis: BondId,
+        endpoint: AtomIndex,
+        other_endpoint: AtomIndex,
+        axis: BondIndex,
     ) -> Option<StereoCarrier> {
         self.atom_stereo_references(endpoint, other_endpoint, Some(axis))
             .into_iter()
@@ -912,9 +912,9 @@ impl<L: SlotLiveness> Graph<L> {
 
     fn axis_reference_on_endpoint(
         &self,
-        endpoint: AtomId,
-        other_endpoint: AtomId,
-        axis: BondId,
+        endpoint: AtomIndex,
+        other_endpoint: AtomIndex,
+        axis: BondIndex,
         carriers: &[StereoCarrier],
     ) -> Option<StereoCarrier> {
         let references = self.atom_stereo_references(endpoint, other_endpoint, Some(axis));
@@ -932,9 +932,9 @@ impl<L: SlotLiveness> Graph<L> {
 
     fn atom_stereo_references(
         &self,
-        endpoint: AtomId,
-        other_endpoint: AtomId,
-        focus: Option<BondId>,
+        endpoint: AtomIndex,
+        other_endpoint: AtomIndex,
+        focus: Option<BondIndex>,
     ) -> Vec<StereoCarrier> {
         let mut references = self
             .incident_bonds(endpoint)
@@ -976,8 +976,8 @@ impl<L: SlotLiveness> Graph<L> {
     /// non-atom carriers always are.
     fn carrier_is_adjacent(
         &self,
-        center: AtomId,
-        excluded: Option<AtomId>,
+        center: AtomIndex,
+        excluded: Option<AtomIndex>,
         carrier: StereoCarrier,
     ) -> Result<bool, MoleculeError> {
         Ok(match carrier {
@@ -1132,7 +1132,7 @@ fn sort_stereo_carriers(carriers: &mut [StereoCarrier]) -> bool {
     odd_permutation
 }
 
-fn sorted_atom_pair(left: AtomId, right: AtomId) -> (AtomId, AtomId) {
+fn sorted_atom_pair(left: AtomIndex, right: AtomIndex) -> (AtomIndex, AtomIndex) {
     if left <= right {
         (left, right)
     } else {

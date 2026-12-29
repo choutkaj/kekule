@@ -4,8 +4,8 @@
 //! connected, geometry-independent molecular entity. Its graph stores
 //! authoritative represented chemistry: [`Atom`]s (element, isotope, formal
 //! charge, [`AtomRadical`], [`ImplicitHydrogens`], atom map) and [`Bond`]s
-//! with a localized [`BondOrder`], addressed by molecule-local [`AtomId`] and
-//! [`BondId`], plus represented stereochemistry (whose types live in
+//! with a localized [`BondOrder`], addressed by molecule-local [`AtomIndex`] and
+//! [`BondIndex`], plus represented stereochemistry (whose types live in
 //! [`crate::stereo`]). Derived chemistry, such as valence, rings, and
 //! aromaticity, is reconstructible [`Perception`] installed by
 //! [`Molecule::perceive`].
@@ -26,18 +26,18 @@
 //! [`crate::structure`] and [`crate::topology`] for those layers.
 //!
 //! ```
-//! use kekule::molecule::{AtomId, BondId, BondOrder, Element};
+//! use kekule::molecule::{AtomIndex, BondIndex, BondOrder, Element};
 //!
 //! let mut phenol = kekule::smiles::to_molecules("Oc1ccccc1")?.pop().unwrap();
 //! assert_eq!(phenol.atom_count(), 7);
-//! assert_eq!(phenol.atom(AtomId::new(0)).unwrap().element(), Element::O);
-//! assert_eq!(phenol.bond(BondId::new(0)).unwrap().order(), BondOrder::Single);
+//! assert_eq!(phenol.atom(AtomIndex::new(0)).unwrap().element(), Element::O);
+//! assert_eq!(phenol.bond(BondIndex::new(0)).unwrap().order(), BondOrder::Single);
 //! // Aromaticity is perceived state, not a represented bond order.
 //! assert!(phenol.perception().aromaticity().is_none());
 //! phenol.perceive()?;
 //! let aromaticity = phenol.perception().aromaticity().expect("perceived");
-//! assert!(aromaticity.atom_is_aromatic(AtomId::new(1)));
-//! assert_eq!(phenol.implicit_hydrogens(AtomId::new(0)), Some(1));
+//! assert!(aromaticity.atom_is_aromatic(AtomIndex::new(1)));
+//! assert_eq!(phenol.implicit_hydrogens(AtomIndex::new(0)), Some(1));
 //! let rings = phenol.perception().rings().and_then(|rings| rings.ring_set());
 //! assert_eq!(rings.map(|rings| rings.len()), Some(1));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -69,7 +69,7 @@ pub use element_reference::VanDerWaalsRadiusSource;
 pub(crate) use error::UnknownHydrogenCount;
 pub use error::{MoleculeError, MoleculePublicationError};
 pub(crate) use graph::{DraftGraph, Graph, SlotCompaction, SlotLiveness, Slots};
-pub use ids::{AtomId, BondId};
+pub use ids::{AtomIndex, BondIndex};
 pub(crate) use ids::{StereoElementId, StereoGroupId};
 pub use owner::Molecule;
 pub(crate) use owner::{explicit_hydrogen_count, implicit_hydrogen_count};

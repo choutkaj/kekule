@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomId, BondOrder, Element};
+use kekule::molecule::{Atom, AtomIndex, BondOrder, Element};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
-    AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+    AtomSelection, AtomIndex, MoleculeInstanceId, Topology, AtomIndex,
 };
 use kekule::units::Length;
 
@@ -51,13 +51,13 @@ fn xs(structure: &Structure) -> Vec<f64> {
         .collect()
 }
 
-fn atom(instance: MoleculeInstanceId, raw: u32) -> InstanceAtomId {
-    InstanceAtomId::new(instance, AtomId::new(raw))
+fn atom(instance: MoleculeInstanceId, raw: u32) -> AtomIndex {
+    AtomIndex::new(instance, AtomIndex::new(raw))
 }
 
 /// Methanol C and O with a water oxygen between them, at x = 0, 1, 2 Å.
 /// SMILES keeps the written atom order across its components.
-fn interleaved() -> (Structure, [InstanceAtomId; 3]) {
+fn interleaved() -> (Structure, [AtomIndex; 3]) {
     let topology = smiles::to_topology("C1.O.O1").unwrap();
     let [methanol, water] = [0, 1].map(MoleculeInstanceId::new);
     let order = [atom(methanol, 0), atom(water, 0), atom(methanol, 1)];
@@ -73,7 +73,7 @@ fn an_explicit_order_maps_ids_rows_and_positions_both_ways() {
     for (dense, &id) in topology.atom_ids().iter().enumerate() {
         assert_eq!(
             topology.atom_index(id),
-            Some(TopologyAtomIndex::new(dense as u32))
+            Some(AtomIndex::new(dense as u32))
         );
     }
     // Bonds stay in instance order regardless of atom order.
@@ -88,7 +88,7 @@ fn an_explicit_order_maps_ids_rows_and_positions_both_ways() {
     let mut extended = topology.to_editor();
     let ammonia = extended.add_molecule(molecule("N")).unwrap();
     let (extended, ids) = extended.finish_with_correspondence().unwrap();
-    let (appended, _) = ids.atom(ammonia.atoms()[&AtomId::new(0)]).unwrap();
+    let (appended, _) = ids.atom(ammonia.atoms()[&AtomIndex::new(0)]).unwrap();
     assert_eq!(
         extended.atom_ids(),
         &[order[0], order[1], order[2], appended]
@@ -195,7 +195,7 @@ fn subsets_and_instance_filters_keep_relative_source_order() {
     let subset = kekule::topology::Topology::subset(topology.clone(), &selection).unwrap();
     assert_eq!(
         subset.correspondence().source_atom_indices(),
-        &[TopologyAtomIndex::new(1), TopologyAtomIndex::new(2)]
+        &[AtomIndex::new(1), AtomIndex::new(2)]
     );
     let sliced = structure.subset(&selection).unwrap();
     assert_eq!(xs(&sliced), [1.0, 2.0]);

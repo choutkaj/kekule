@@ -7,7 +7,7 @@ use crate::structure::observation::{merged_total, next_total, observations, obse
 use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
-use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomIndex, AtomIndex};
 use crate::units::Length;
 
 /// The share `w / (W + w)` of a weight `w` added to a total `W`, and the
@@ -99,7 +99,7 @@ fn update_moments(
 /// that does not wait on the one before. Otherwise the new extent is twice
 /// the largest magnitude, so that coordinates moving a little further keep it
 /// too.
-fn observed_extent(extent: f64, atoms: &[TopologyAtomIndex], positions: &[Point3]) -> Option<f64> {
+fn observed_extent(extent: f64, atoms: &[AtomIndex], positions: &[Point3]) -> Option<f64> {
     let within = atoms.iter().fold(true, |within, atom| {
         let p = positions[atom.index()];
         within & (p.x.abs() <= extent) & (p.y.abs() <= extent) & (p.z.abs() <= extent)
@@ -370,7 +370,7 @@ impl RmsfAccumulator {
         Ok(())
     }
 
-    fn atom_id(&self, slot: usize) -> InstanceAtomId {
+    fn atom_id(&self, slot: usize) -> AtomIndex {
         self.selection
             .topology()
             .atom_id(self.selection.indices()[slot])
@@ -443,7 +443,7 @@ impl RmsfResult {
 
     /// Resolves each value to its source atom. Residues can be obtained through
     /// `result.selection().topology().atom(atom).and_then(|atom| atom.residue())`.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (InstanceAtomId, Length)> + '_ {
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Length)> + '_ {
         self.selection
             .atom_ids()
             .zip(self.values.iter().map(|value| Length::from_nm(*value)))

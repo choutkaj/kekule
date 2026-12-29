@@ -28,7 +28,7 @@ fn a_missing_bundle_names_its_file() {
 mod ash {
     use kekule::charges::{self, ChargeError};
     use kekule::diagnostics::ErrorChain;
-    use kekule::molecule::{AtomId, Element, Molecule};
+    use kekule::molecule::{AtomIndex, Element, Molecule};
     use kekule::smiles;
     use kekule::topology::{MoleculeInstanceId, Topology};
     use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};
@@ -38,8 +38,8 @@ mod ash {
         smiles::to_molecules(text).unwrap().remove(0)
     }
 
-    fn ids(indices: &[u32]) -> Vec<AtomId> {
-        indices.iter().map(|&i| AtomId::new(i)).collect()
+    fn ids(indices: &[u32]) -> Vec<AtomIndex> {
+        indices.iter().map(|&i| AtomIndex::new(i)).collect()
     }
 
     #[test]

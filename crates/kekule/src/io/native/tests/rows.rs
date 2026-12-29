@@ -7,14 +7,14 @@ use std::collections::HashSet;
 use super::provenance::{read, resealed};
 use crate::diagnostics::Format;
 use crate::math::Point3;
-use crate::molecule::AtomId;
+use crate::molecule::AtomIndex;
 use crate::native::{self, NativeReadOptions, NativeWriteOptions};
 use crate::properties::PropertyUnit;
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::smiles;
 use crate::structure::{Positions, Structure};
 use crate::topology::{
-    AtomSiteId, AtomSiteMetadata, InstanceAtomId, ResidueId, Topology, TopologyBuilder,
+    AtomSiteId, AtomSiteMetadata, AtomIndex, ResidueIndex, Topology, TopologyBuilder,
 };
 
 /// `count` waters in two chains whose residues and sites repeat labels, with
@@ -58,7 +58,7 @@ fn waters(count: usize) -> Topology {
             hierarchy
                 .add_atom_site(
                     residue,
-                    InstanceAtomId::new(instance, AtomId::new(atom as u32)),
+                    AtomIndex::new(instance, AtomIndex::new(atom as u32)),
                     metadata,
                 )
                 .unwrap();
@@ -124,7 +124,7 @@ fn waters_structure() -> Structure {
         .residues_mut()
         .set_value(
             PropertyKey::new("count").unwrap(),
-            ResidueId::new(1),
+            ResidueIndex::new(1),
             Some(PropertyValue::Int(-3)),
         )
         .unwrap();

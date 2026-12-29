@@ -340,7 +340,7 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
     let atom_key = PropertyKey::new("atom").unwrap();
     let atom_values = [0, 1].map(|index| {
         atoms_table
-            .value(&atom_key, crate::topology::TopologyAtomIndex::new(index))
+            .value(&atom_key, crate::topology::AtomIndex::new(index))
             .unwrap()
     });
     assert_eq!(atom_values, [Some(PropertyValue::Int(1)), None]);
@@ -348,7 +348,7 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
     let bond = geometry
         .properties()
         .bonds()
-        .value(&bond_key, crate::topology::TopologyBondIndex::new(0))
+        .value(&bond_key, crate::topology::BondIndex::new(0))
         .unwrap();
     assert_eq!(bond, Some(PropertyValue::Int(4)));
     let from_stream = StructureSet::from_reader(&streamed, (1..4).step_by(2))

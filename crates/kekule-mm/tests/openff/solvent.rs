@@ -1,7 +1,7 @@
 //! Rosemary's OPC3 water, monatomic ions and xenon against the OpenFF Toolkit
 //! and Interchange: rule labels, library charges and every parameter.
 
-use kekule::{molecule::Molecule, smiles, topology::InstanceAtomId};
+use kekule::{molecule::Molecule, smiles, topology::AtomIndex};
 use kekule_mm::openff::{ChargeMethod, ForceField, LibraryCharges};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ fn molecule(record: &Value) -> Molecule {
         .remove(0)
 }
 
-fn map(molecule: &Molecule, atom: kekule::molecule::AtomId) -> u64 {
+fn map(molecule: &Molecule, atom: kekule::molecule::AtomIndex) -> u64 {
     molecule
         .atom(atom)
         .unwrap()
@@ -101,7 +101,7 @@ fn library_charges_and_parameters_match_interchange() {
         assert_eq!(origin.detail::<LibraryCharges>(), Some(library));
 
         let maps =
-            |atoms: &[InstanceAtomId]| canonical(atoms.iter().map(|a| map(&m, a.atom())).collect());
+            |atoms: &[AtomIndex]| canonical(atoms.iter().map(|a| map(&m, a.atom())).collect());
         let row = |values: &[(&str, f64)]| {
             values
                 .iter()

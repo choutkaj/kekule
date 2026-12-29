@@ -36,8 +36,8 @@ macro_rules! handle {
         }
     };
 }
-handle!(EditAtomId, "edit atom");
-handle!(EditBondId, "edit bond");
-handle!(EditChainId, "edit chain");
-handle!(EditResidueId, "edit residue");
+handle!(AtomIndex, "edit atom");
+handle!(BondIndex, "edit bond");
+handle!(ChainIndex, "edit chain");
+handle!(ResidueIndex, "edit residue");
 handle!(EditAtomSiteId, "edit atom site");

@@ -1,7 +1,7 @@
 //! Connection records a source states that are no bonds of the structure:
 //! metal coordination between residues, and links to symmetry mates.
 use crate::crystal::SymmetryCopy;
-use crate::topology::InstanceAtomId;
+use crate::topology::AtomIndex;
 
 /// Metal coordination a connection record states between atoms of different
 /// residues, such as an mmCIF `metalc` row or a PDB `LINK` from a metal to a
@@ -15,7 +15,7 @@ use crate::topology::InstanceAtomId;
 /// one residue, such as heme's Fe-N bonds, stays a dative bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoordinationProvenance {
-    pub(crate) atoms: [InstanceAtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) connection_id: Option<String>,
     pub(crate) connection_type: String,
     pub(crate) source_line: Option<usize>,
@@ -23,7 +23,7 @@ pub struct CoordinationProvenance {
 
 impl CoordinationProvenance {
     /// The two partners, in the order the record names them.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 
@@ -54,7 +54,7 @@ impl CoordinationProvenance {
 /// that places it; [`Crystal::image`](crate::crystal::Crystal::image) gives its position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymmetryLink {
-    pub(crate) atoms: [InstanceAtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) copies: [SymmetryCopy; 2],
     pub(crate) connection_id: Option<String>,
     pub(crate) connection_type: String,
@@ -63,7 +63,7 @@ pub struct SymmetryLink {
 
 impl SymmetryLink {
     /// The two partners, in the order the record names them.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 

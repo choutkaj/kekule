@@ -651,7 +651,7 @@ fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 /// The angle at the second atom, in degrees.
-fn degrees(structure: &Structure, atoms: [kekule::topology::InstanceAtomId; 3]) -> f64 {
+fn degrees(structure: &Structure, atoms: [kekule::topology::AtomIndex; 3]) -> f64 {
     let [a, b, c] = atoms.map(|atom| structure.position(atom).unwrap());
     let (u, v) = (sub(a, b), sub(c, b));
     (dot(u, v) / (norm(u) * norm(v)))
@@ -725,14 +725,14 @@ fn a_ligand_beside_a_free_ion_minimizes() {
 
 #[test]
 fn lowering_keeps_the_order_of_every_term_list() {
-    use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
+    use kekule::topology::{AtomIndex, AtomIndex};
     use kekule_mm::{CosineAngleForm, SigmaMixing, VdwCutoff};
 
     let topology = topology(2);
     let structure = structure(&topology);
     let parameters = parameterize(&structure);
     let system = parameters.to_mm_system().unwrap();
-    let dense = |atoms: &[InstanceAtomId]| -> Vec<TopologyAtomIndex> {
+    let dense = |atoms: &[AtomIndex]| -> Vec<AtomIndex> {
         atoms
             .iter()
             .map(|&atom| topology.atom_index(atom).unwrap())

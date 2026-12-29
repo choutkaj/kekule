@@ -6,7 +6,7 @@
 //! Release_2026_03_3; see THIRD_PARTY.md.
 use std::collections::BTreeSet;
 
-use kekule::molecule::{AtomId, BondId, BondOrder, Molecule};
+use kekule::molecule::{AtomIndex, BondIndex, BondOrder, Molecule};
 use kekule::perception::hybridization::Hybridization;
 use kekule::topology::MoleculeDefinitionId;
 
@@ -26,7 +26,7 @@ pub(crate) type AnglePeriodicity = Option<u8>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bond {
-    pub(crate) atoms: [AtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) order: f64,
     /// nm.
     pub(crate) length: f64,
@@ -36,7 +36,7 @@ pub(crate) struct Bond {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Angle {
-    pub(crate) atoms: [AtomId; 3],
+    pub(crate) atoms: [AtomIndex; 3],
     /// kJ/mol.
     pub(crate) k: f64,
     /// rad.
@@ -46,7 +46,7 @@ pub(crate) struct Angle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Torsion {
-    pub(crate) atoms: [AtomId; 4],
+    pub(crate) atoms: [AtomIndex; 4],
     /// kJ/mol, already divided among the torsions about the central bond.
     pub(crate) k: f64,
     pub(crate) periodicity: u8,
@@ -57,7 +57,7 @@ pub(crate) struct Torsion {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Inversion {
     /// The central atom is second; the fourth leaves the plane of the others.
-    pub(crate) atoms: [AtomId; 4],
+    pub(crate) atoms: [AtomIndex; 4],
     /// kJ/mol.
     pub(crate) k: f64,
     pub(crate) coefficients: [f64; 3],
@@ -71,16 +71,16 @@ pub(crate) struct DefinitionTerms {
     pub(crate) types: Vec<&'static AtomicParameters>,
     /// Bonded atoms whose label has no row, typed by a row of their element,
     /// in ID order.
-    pub(crate) approximated: Vec<AtomId>,
+    pub(crate) approximated: Vec<AtomIndex>,
     pub(crate) bonds: Vec<Bond>,
     pub(crate) angles: Vec<Angle>,
     /// Five-coordinate trigonal bipyramids, as RDKit treats them.
-    pub(crate) bipyramids: Vec<AtomId>,
+    pub(crate) bipyramids: Vec<AtomIndex>,
     /// Centers of [`Geometry::Opposite`], with their number of opposite pairs.
-    pub(crate) oriented: Vec<(AtomId, usize)>,
+    pub(crate) oriented: Vec<(AtomIndex, usize)>,
     pub(crate) torsions: Vec<Torsion>,
     pub(crate) inversions: Vec<Inversion>,
-    pub(crate) excluded: Vec<[AtomId; 2]>,
+    pub(crate) excluded: Vec<[AtomIndex; 2]>,
     /// Bond orders as UFF reads them, by bond ID.
     orders: Vec<f64>,
     molecule: Molecule,
@@ -171,11 +171,11 @@ impl DefinitionTerms {
     }
 
     /// The definition's atom IDs, in the order of [`Self::types`].
-    pub(crate) fn atom_ids(&self) -> impl Iterator<Item = AtomId> + '_ {
+    pub(crate) fn atom_ids(&self) -> impl Iterator<Item = AtomIndex> + '_ {
         self.molecule.atom_ids()
     }
 
-    fn order(&self, a: AtomId, b: AtomId) -> f64 {
+    fn order(&self, a: AtomIndex, b: AtomIndex) -> f64 {
         let bond = self
             .molecule
             .bond_between(a, b)
@@ -183,14 +183,14 @@ impl DefinitionTerms {
         self.orders[bond.index()]
     }
 
-    fn neighbors(&self, atom: AtomId) -> Vec<AtomId> {
+    fn neighbors(&self, atom: AtomIndex) -> Vec<AtomIndex> {
         self.molecule
             .neighbors(atom)
             .expect("atom IDs come from this molecule")
             .collect()
     }
 
-    fn atomic_number(&self, atom: AtomId) -> u8 {
+    fn atomic_number(&self, atom: AtomIndex) -> u8 {
         self.molecule
             .atom(atom)
             .expect("atom IDs come from this molecule")
@@ -221,7 +221,7 @@ impl DefinitionTerms {
             .and_then(|rings| rings.ring_set())
             .map(|set| set.rings().to_vec())
             .unwrap_or_default();
-        let in_ring_of = |atom: AtomId, size: usize| {
+        let in_ring_of = |atom: AtomIndex, size: usize| {
             rings
                 .iter()
                 .any(|ring| ring.atoms().len() == size && ring.atoms().contains(&atom))
@@ -291,7 +291,7 @@ impl DefinitionTerms {
     /// One angle term; `theta0` overrides the central atom's natural angle.
     fn angle(
         &self,
-        [i, j, k]: [AtomId; 3],
+        [i, j, k]: [AtomIndex; 3],
         periodicity: AnglePeriodicity,
         theta0: Option<f64>,
     ) -> Angle {
@@ -314,10 +314,10 @@ impl DefinitionTerms {
     /// opposite in `positions` (one point per atom ID).
     pub(crate) fn bipyramid_angles(
         &self,
-        center: AtomId,
-        direction: impl Fn(AtomId) -> [f64; 3],
+        center: AtomIndex,
+        direction: impl Fn(AtomIndex) -> [f64; 3],
     ) -> Vec<Angle> {
-        let bonds: Vec<(BondId, AtomId)> = self
+        let bonds: Vec<(BondIndex, AtomIndex)> = self
             .molecule
             .incident_bonds(center)
             .expect("atom IDs come from this molecule")
@@ -344,7 +344,7 @@ impl DefinitionTerms {
         }
         let (p, q) = axial.expect("a five-coordinate center has bond pairs");
         let ax = [bonds[p].1, bonds[q].1];
-        let eq: Vec<AtomId> = bonds
+        let eq: Vec<AtomIndex> = bonds
             .iter()
             .enumerate()
             .filter(|&(n, _)| n != p && n != q)
@@ -363,7 +363,7 @@ impl DefinitionTerms {
     }
 
     /// An angle term whose only minimum is `theta0` degrees.
-    fn natural_angle(&self, atoms: [AtomId; 3], theta0: f64) -> Angle {
+    fn natural_angle(&self, atoms: [AtomIndex; 3], theta0: f64) -> Angle {
         let periodicity = (theta0 == 180.0).then_some(1);
         self.angle(atoms, periodicity, Some(radians(theta0)))
     }
@@ -377,9 +377,9 @@ impl DefinitionTerms {
     /// otherwise the first choice stands.
     pub(crate) fn oriented_angles(
         &self,
-        center: AtomId,
+        center: AtomIndex,
         pairs: usize,
-        direction: impl Fn(AtomId) -> [f64; 3],
+        direction: impl Fn(AtomIndex) -> [f64; 3],
     ) -> Vec<Angle> {
         let neighbors = self.neighbors(center);
         let directions: Vec<[f64; 3]> = neighbors.iter().map(|&atom| direction(atom)).collect();
@@ -425,13 +425,13 @@ impl DefinitionTerms {
     }
 
     fn add_torsions(&mut self, hybridization: &[Hybridization]) {
-        let in_triple_bond = |atom: AtomId| {
+        let in_triple_bond = |atom: AtomIndex| {
             self.molecule
                 .incident_bonds(atom)
                 .expect("atom IDs come from this molecule")
                 .any(|(_, bond)| bond.order() == BondOrder::Triple)
         };
-        let planar_or_tetrahedral = |atom: AtomId| {
+        let planar_or_tetrahedral = |atom: AtomIndex| {
             matches!(
                 hybridization[atom.index()],
                 Hybridization::Sp2 | Hybridization::Sp3
@@ -513,7 +513,7 @@ impl DefinitionTerms {
     /// Waals interaction between them.
     fn add_exclusions(&mut self) {
         let mut pairs = BTreeSet::new();
-        let ordered = |a: AtomId, b: AtomId| if a < b { [a, b] } else { [b, a] };
+        let ordered = |a: AtomIndex, b: AtomIndex| if a < b { [a, b] } else { [b, a] };
         for (_, bond) in self.molecule.bonds() {
             let (a, b) = bond.endpoints();
             pairs.insert(ordered(a, b));

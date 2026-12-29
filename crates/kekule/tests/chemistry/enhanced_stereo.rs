@@ -194,10 +194,10 @@ fn topology_edits_reject_separating_correlated_groups() {
         let mut edit = source.to_editor();
         let instance = source.instances().next().unwrap().id();
         let local = original
-            .bond_between(AtomId::new(3), AtomId::new(4))
+            .bond_between(AtomIndex::new(3), AtomIndex::new(4))
             .unwrap();
         let cut = edit
-            .bond_handle(kekule::topology::InstanceBondId::new(instance, local))
+            .bond_handle(kekule::topology::BondIndex::new(instance, local))
             .unwrap();
         edit.delete_bond(cut).unwrap();
         let result = edit.finish();

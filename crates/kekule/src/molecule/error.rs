@@ -3,16 +3,16 @@ use std::fmt;
 use crate::failure::{CapacityExceeded, Capitalized};
 use crate::properties::PropertyError;
 
-use super::{AtomId, BondId, StereoElementId, StereoGroupId, StereoViolation};
+use super::{AtomIndex, BondIndex, StereoElementId, StereoGroupId, StereoViolation};
 
 /// Why a molecule or editor operation was rejected.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum MoleculeError {
     /// The atom does not exist.
-    InvalidAtomId(AtomId),
+    InvalidAtomId(AtomIndex),
     /// The bond does not exist.
-    InvalidBondId(BondId),
+    InvalidBondId(BondIndex),
     /// The stereo element does not exist.
     InvalidStereoElementId(StereoElementId),
     /// The stereo group does not exist.
@@ -21,13 +21,13 @@ pub enum MoleculeError {
     /// other stereo assertions.
     InvalidStereoReference(StereoViolation),
     /// A bond would join an atom to itself.
-    SelfBond(AtomId),
+    SelfBond(AtomIndex),
     /// A bond between these atoms already exists.
     DuplicateBond {
         /// One endpoint.
-        a: AtomId,
+        a: AtomIndex,
         /// The other endpoint.
-        b: AtomId,
+        b: AtomIndex,
     },
     /// A new atom, bond, stereo element or stereo group cannot be given a
     /// fixed-width ID.
@@ -39,7 +39,7 @@ pub enum MoleculeError {
     /// holds.
     HydrogenCountOverflow {
         /// The atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The count it would hold.
         count: usize,
     },
@@ -97,7 +97,7 @@ pub enum MoleculePublicationError {
     /// before publishing.
     UnnormalizedOxohalogen {
         /// The halogen.
-        atom: AtomId,
+        atom: AtomIndex,
     },
 }
 
@@ -130,17 +130,17 @@ impl std::error::Error for MoleculePublicationError {}
 /// with permissive validation if strict validation fails.`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UnknownHydrogenCount {
-    atom: AtomId,
+    atom: AtomIndex,
 }
 
 impl UnknownHydrogenCount {
     /// Reports that the hydrogen count of `atom` is unknown.
-    pub const fn new(atom: AtomId) -> Self {
+    pub const fn new(atom: AtomIndex) -> Self {
         Self { atom }
     }
 
     /// The atom whose implicit hydrogen count is unknown.
-    pub const fn atom(&self) -> AtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 }

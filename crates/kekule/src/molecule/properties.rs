@@ -3,12 +3,12 @@ use crate::properties::{
     property_rows, LiveRows, OwnerProperties, PropertyTable, PropertyTableMut, RawPropertyTable,
 };
 
-use super::{AtomId, BondId};
+use super::{AtomIndex, BondIndex};
 
-property_rows!(AtomId, BondId);
+property_rows!(AtomIndex, BondIndex);
 
 /// Annotations scoped to one molecule definition: owner values plus one row
-/// per atom and bond slot, addressed by [`AtomId`] and [`BondId`].
+/// per atom and bond slot, addressed by [`AtomIndex`] and [`BondIndex`].
 ///
 /// Published molecules have dense IDs, so every row is live. In a
 /// [`crate::molecule::MoleculeEditor`] draft, rows of removed atoms and bonds stay
@@ -16,8 +16,8 @@ property_rows!(AtomId, BondId);
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoleculeProperties {
     owner: OwnerProperties,
-    atoms: PropertyTable<AtomId>,
-    bonds: PropertyTable<BondId>,
+    atoms: PropertyTable<AtomIndex>,
+    bonds: PropertyTable<BondIndex>,
 }
 
 impl MoleculeProperties {
@@ -34,13 +34,13 @@ impl MoleculeProperties {
         &self.owner
     }
 
-    /// One row per atom slot, addressed by [`AtomId`].
-    pub fn atoms(&self) -> &PropertyTable<AtomId> {
+    /// One row per atom slot, addressed by [`AtomIndex`].
+    pub fn atoms(&self) -> &PropertyTable<AtomIndex> {
         &self.atoms
     }
 
-    /// One row per bond slot, addressed by [`BondId`].
-    pub fn bonds(&self) -> &PropertyTable<BondId> {
+    /// One row per bond slot, addressed by [`BondIndex`].
+    pub fn bonds(&self) -> &PropertyTable<BondIndex> {
         &self.bonds
     }
 
@@ -98,13 +98,13 @@ impl<'a> MoleculePropertiesMut<'a> {
 
     /// Mutable atom columns; rows of removed draft atoms accept only missing
     /// values.
-    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomId> {
+    pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
         PropertyTableMut::new(&mut self.properties.atoms, self.atoms_live, None)
     }
 
     /// Mutable bond columns; rows of removed draft bonds accept only missing
     /// values.
-    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondId> {
+    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
         PropertyTableMut::new(&mut self.properties.bonds, self.bonds_live, None)
     }
 

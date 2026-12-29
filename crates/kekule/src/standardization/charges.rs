@@ -14,7 +14,7 @@ use super::error::StandardizationError;
 use super::mixture::{Edit, Mixture, Site, StandardizationChange};
 use super::options::StandardizationOptions;
 use crate::molecule::valence_model::is_rdkit_early_element;
-use crate::molecule::{AtomId, Element};
+use crate::molecule::{AtomIndex, Element};
 use crate::query::QueryGraph;
 use crate::smarts;
 
@@ -398,7 +398,7 @@ pub(super) fn neutralize(
 fn balances_neighbor(
     mixture: &Mixture,
     (part, atom): Site,
-    balanced: &mut Vec<(usize, AtomId)>,
+    balanced: &mut Vec<(usize, AtomIndex)>,
 ) -> bool {
     let molecule = &mixture.parts[part].molecule;
     let cation = (molecule.incident_bonds(atom).into_iter().flatten())

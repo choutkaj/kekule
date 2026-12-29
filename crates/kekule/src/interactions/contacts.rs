@@ -11,7 +11,7 @@ use crate::structure::observation::{merged_total, next_total, observations, obse
 use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
-use crate::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomIndex, SelectionError, Topology, AtomIndex};
 use crate::units::Length;
 
 /// The relative margin around the squared cutoff within which a contact is
@@ -35,8 +35,8 @@ const SQUARED_MARGIN: f64 = 1e-12;
 #[derive(Debug, Clone)]
 pub struct ContactOccupancyAccumulator {
     topology: Arc<Topology>,
-    pairs: Vec<(InstanceAtomId, InstanceAtomId)>,
-    indices: Vec<(TopologyAtomIndex, TopologyAtomIndex)>,
+    pairs: Vec<(AtomIndex, AtomIndex)>,
+    indices: Vec<(AtomIndex, AtomIndex)>,
     contact_weights: Vec<f64>,
     scratch: Vec<bool>,
     cutoff: Length,
@@ -57,7 +57,7 @@ impl ContactOccupancyAccumulator {
     /// [`ObservationError::DuplicatePair`] for a repeated unordered pair.
     pub fn new(
         topology: &Arc<Topology>,
-        pairs: impl IntoIterator<Item = (InstanceAtomId, InstanceAtomId)>,
+        pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
         cutoff: Length,
     ) -> Result<Self, ObservationError> {
         if !cutoff.is_finite() || cutoff < Length::ZERO {
@@ -239,7 +239,7 @@ impl ContactOccupancyAccumulator {
 #[derive(Debug, Clone)]
 pub struct ContactOccupancyResult {
     topology: Arc<Topology>,
-    pairs: Vec<(InstanceAtomId, InstanceAtomId)>,
+    pairs: Vec<(AtomIndex, AtomIndex)>,
     contact_weights: Vec<f64>,
     cutoff: Length,
     total_weight: f64,
@@ -252,7 +252,7 @@ impl ContactOccupancyResult {
         &self.topology
     }
     /// The atom pairs in input order.
-    pub fn pairs(&self) -> &[(InstanceAtomId, InstanceAtomId)] {
+    pub fn pairs(&self) -> &[(AtomIndex, AtomIndex)] {
         &self.pairs
     }
     /// The total weight of the structures in which each pair was in contact,
@@ -277,7 +277,7 @@ impl ContactOccupancyResult {
     /// in which the pair was in contact, between zero and one.
     pub fn contacts(
         &self,
-    ) -> impl ExactSizeIterator<Item = ((InstanceAtomId, InstanceAtomId), f64)> + '_ {
+    ) -> impl ExactSizeIterator<Item = ((AtomIndex, AtomIndex), f64)> + '_ {
         self.pairs.iter().copied().zip(
             self.contact_weights
                 .iter()
@@ -802,7 +802,7 @@ impl StructureSet {
     /// [`ContactOccupancyAccumulator::observe`].
     pub fn contact_occupancy(
         &self,
-        pairs: impl IntoIterator<Item = (InstanceAtomId, InstanceAtomId)>,
+        pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
         cutoff: Length,
         log_weights: Option<&[Option<f64>]>,
     ) -> Result<ContactOccupancyResult, ObservationError> {

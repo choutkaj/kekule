@@ -10,9 +10,9 @@ use crate::algorithms::{
     default_ring_set, has_default_aromaticity, has_default_valence, is_metal, perceive_molecule,
 };
 use crate::math::{self, Point3, Vector3};
-use crate::molecule::{AtomId, BondOrder, Element, Molecule};
+use crate::molecule::{AtomIndex, BondOrder, Element, Molecule};
 use crate::structure::AsStructureView;
-use crate::topology::{InstanceAtomId, MoleculeDefinitionId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, MoleculeDefinitionId, Topology, AtomIndex};
 
 use super::InteractionError;
 
@@ -62,7 +62,7 @@ type Span = Range<u32>;
 
 #[derive(Debug, Clone)]
 pub(super) struct DonorRecord {
-    pub(super) atom: TopologyAtomIndex,
+    pub(super) atom: AtomIndex,
     /// Explicit hydrogens in the pool.
     pub(super) hydrogens: Span,
     pub(super) implicit: u8,
@@ -79,8 +79,8 @@ pub(super) struct GroupRecord {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HalogenRecord {
-    pub(super) halogen: TopologyAtomIndex,
-    pub(super) carbon: TopologyAtomIndex,
+    pub(super) halogen: AtomIndex,
+    pub(super) carbon: AtomIndex,
 }
 
 /// The interaction features of one topology: hydrogen-bond donors and
@@ -130,15 +130,15 @@ pub(super) struct HalogenRecord {
 #[derive(Clone)]
 pub struct InteractionFeatures {
     topology: Arc<Topology>,
-    pub(super) pool: Vec<TopologyAtomIndex>,
+    pub(super) pool: Vec<AtomIndex>,
     pub(super) donors: Vec<DonorRecord>,
-    pub(super) acceptors: Vec<TopologyAtomIndex>,
+    pub(super) acceptors: Vec<AtomIndex>,
     pub(super) groups: Vec<GroupRecord>,
     pub(super) rings: Vec<Span>,
     pub(super) halogens: Vec<HalogenRecord>,
-    pub(super) metals: Vec<TopologyAtomIndex>,
-    pub(super) ligands: Vec<TopologyAtomIndex>,
-    pub(super) hydrophobic: Vec<TopologyAtomIndex>,
+    pub(super) metals: Vec<AtomIndex>,
+    pub(super) ligands: Vec<AtomIndex>,
+    pub(super) hydrophobic: Vec<AtomIndex>,
     unperceived: Vec<MoleculeDefinitionId>,
 }
 
@@ -216,9 +216,9 @@ impl InteractionFeatures {
             };
             let local = Local::classify(molecule, perceived);
             for instance in topology.instances_of(definition.id()) {
-                let dense = |atom: AtomId| {
+                let dense = |atom: AtomIndex| {
                     topology
-                        .atom_index(InstanceAtomId::new(instance.id(), atom))
+                        .atom_index(AtomIndex::new(instance.id(), atom))
                         .expect("instance atoms are topology atoms")
                 };
                 features.extend(&local, dense);
@@ -226,7 +226,7 @@ impl InteractionFeatures {
         }
         // Single-atom features sort by atom, so a search finds an atom's
         // features by bisection.
-        let by_atom = |a: &TopologyAtomIndex, b: &TopologyAtomIndex| a.cmp(b);
+        let by_atom = |a: &AtomIndex, b: &AtomIndex| a.cmp(b);
         features.donors.sort_unstable_by_key(|donor| donor.atom);
         features
             .halogens
@@ -238,8 +238,8 @@ impl InteractionFeatures {
         features
     }
 
-    fn extend(&mut self, local: &Local, dense: impl Fn(AtomId) -> TopologyAtomIndex) {
-        let span = |pool: &mut Vec<TopologyAtomIndex>, atoms: &[AtomId]| {
+    fn extend(&mut self, local: &Local, dense: impl Fn(AtomIndex) -> AtomIndex) {
+        let span = |pool: &mut Vec<AtomIndex>, atoms: &[AtomIndex]| {
             let start = pool.len() as u32;
             pool.extend(atoms.iter().map(|&atom| dense(atom)));
             start..pool.len() as u32
@@ -294,7 +294,7 @@ impl InteractionFeatures {
         Arc::clone(&self.topology)
     }
 
-    pub(super) fn span(&self, span: &Span) -> &[TopologyAtomIndex] {
+    pub(super) fn span(&self, span: &Span) -> &[AtomIndex] {
         &self.pool[span.start as usize..span.end as usize]
     }
 
@@ -308,7 +308,7 @@ impl InteractionFeatures {
     }
 
     /// Hydrogen-bond acceptors in dense order.
-    pub fn acceptors(&self) -> &[TopologyAtomIndex] {
+    pub fn acceptors(&self) -> &[AtomIndex] {
         &self.acceptors
     }
 
@@ -339,17 +339,17 @@ impl InteractionFeatures {
     }
 
     /// Metal atoms in dense order.
-    pub fn metals(&self) -> &[TopologyAtomIndex] {
+    pub fn metals(&self) -> &[AtomIndex] {
         &self.metals
     }
 
     /// Atoms that can coordinate metals, in dense order.
-    pub fn metal_ligands(&self) -> &[TopologyAtomIndex] {
+    pub fn metal_ligands(&self) -> &[AtomIndex] {
         &self.ligands
     }
 
     /// Hydrophobic atoms in dense order.
-    pub fn hydrophobic_atoms(&self) -> &[TopologyAtomIndex] {
+    pub fn hydrophobic_atoms(&self) -> &[AtomIndex] {
         &self.hydrophobic
     }
 
@@ -363,19 +363,19 @@ impl InteractionFeatures {
 /// A hydrogen-bond donor of [`InteractionFeatures`].
 #[derive(Debug, Clone, Copy)]
 pub struct HydrogenBondDonor<'a> {
-    atom: TopologyAtomIndex,
-    hydrogens: &'a [TopologyAtomIndex],
+    atom: AtomIndex,
+    hydrogens: &'a [AtomIndex],
     implicit: u8,
 }
 
 impl<'a> HydrogenBondDonor<'a> {
     /// The donor atom.
-    pub const fn atom(&self) -> TopologyAtomIndex {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
     /// Its explicit hydrogen atoms.
-    pub const fn hydrogens(&self) -> &'a [TopologyAtomIndex] {
+    pub const fn hydrogens(&self) -> &'a [AtomIndex] {
         self.hydrogens
     }
 
@@ -390,7 +390,7 @@ impl<'a> HydrogenBondDonor<'a> {
 pub struct ChargedGroup<'a> {
     sign: ChargeSign,
     kind: ChargedGroupKind,
-    atoms: &'a [TopologyAtomIndex],
+    atoms: &'a [AtomIndex],
     charged: usize,
 }
 
@@ -407,14 +407,14 @@ impl<'a> ChargedGroup<'a> {
 
     /// The group's atoms: its charged atoms, then the others, such as a
     /// carboxylate's carbon.
-    pub const fn atoms(&self) -> &'a [TopologyAtomIndex] {
+    pub const fn atoms(&self) -> &'a [AtomIndex] {
         self.atoms
     }
 
     /// The atoms whose centroid is the group's charge center: a
     /// carboxylate's, phosphate's, or sulfonate's terminal oxygens, an
     /// amidine's or guanidine's nitrogens, or the charged atom.
-    pub fn charged_atoms(&self) -> &'a [TopologyAtomIndex] {
+    pub fn charged_atoms(&self) -> &'a [AtomIndex] {
         &self.atoms[..self.charged]
     }
 }
@@ -422,13 +422,13 @@ impl<'a> ChargedGroup<'a> {
 /// An aromatic ring of [`InteractionFeatures`].
 #[derive(Debug, Clone, Copy)]
 pub struct AromaticRing<'a> {
-    atoms: &'a [TopologyAtomIndex],
+    atoms: &'a [AtomIndex],
     topology: &'a Topology,
 }
 
 impl<'a> AromaticRing<'a> {
     /// The ring's atoms, in order around the ring.
-    pub const fn atoms(&self) -> &'a [TopologyAtomIndex] {
+    pub const fn atoms(&self) -> &'a [AtomIndex] {
         self.atoms
     }
 
@@ -461,7 +461,7 @@ impl<'a> AromaticRing<'a> {
 /// The centroid of a ring's atoms and its unit normal by Newell's method,
 /// or `None` for a ring without a plane.
 pub(super) fn ring_geometry(
-    atoms: &[TopologyAtomIndex],
+    atoms: &[AtomIndex],
     positions: &[Point3],
 ) -> Option<(Point3, Vector3)> {
     let points = atoms.iter().map(|atom| positions[atom.index()]);
@@ -480,18 +480,18 @@ pub(super) fn ring_geometry(
 /// A halogen-bond donor of [`InteractionFeatures`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HalogenBondDonor {
-    halogen: TopologyAtomIndex,
-    carbon: TopologyAtomIndex,
+    halogen: AtomIndex,
+    carbon: AtomIndex,
 }
 
 impl HalogenBondDonor {
     /// The halogen atom.
-    pub const fn halogen(&self) -> TopologyAtomIndex {
+    pub const fn halogen(&self) -> AtomIndex {
         self.halogen
     }
 
     /// The carbon it is bonded to.
-    pub const fn carbon(&self) -> TopologyAtomIndex {
+    pub const fn carbon(&self) -> AtomIndex {
         self.carbon
     }
 }
@@ -499,14 +499,14 @@ impl HalogenBondDonor {
 /// The features of one definition, by local atom.
 #[derive(Debug, Default)]
 struct Local {
-    donors: Vec<(AtomId, Vec<AtomId>, u8)>,
-    acceptors: Vec<AtomId>,
-    groups: Vec<(ChargeSign, ChargedGroupKind, Vec<AtomId>, u32)>,
-    rings: Vec<Vec<AtomId>>,
-    halogens: Vec<(AtomId, AtomId)>,
-    metals: Vec<AtomId>,
-    ligands: Vec<AtomId>,
-    hydrophobic: Vec<AtomId>,
+    donors: Vec<(AtomIndex, Vec<AtomIndex>, u8)>,
+    acceptors: Vec<AtomIndex>,
+    groups: Vec<(ChargeSign, ChargedGroupKind, Vec<AtomIndex>, u32)>,
+    rings: Vec<Vec<AtomIndex>>,
+    halogens: Vec<(AtomIndex, AtomIndex)>,
+    metals: Vec<AtomIndex>,
+    ligands: Vec<AtomIndex>,
+    hydrophobic: Vec<AtomIndex>,
 }
 
 /// One atom's chemistry as classification reads it.
@@ -516,8 +516,8 @@ struct Site {
     charge: i8,
     aromatic: bool,
     /// Heavy neighbors with their bond orders.
-    heavy: Vec<(AtomId, BondOrder)>,
-    explicit: Vec<AtomId>,
+    heavy: Vec<(AtomIndex, BondOrder)>,
+    explicit: Vec<AtomIndex>,
     hydrogens: usize,
 }
 
@@ -582,7 +582,7 @@ impl Local {
                 }
             })
             .collect::<Vec<_>>();
-        let site = |id: AtomId| &sites[id.index()];
+        let site = |id: AtomIndex| &sites[id.index()];
         let mut local = Self {
             groups: charged_groups(&sites),
             ..Self::default()
@@ -598,7 +598,7 @@ impl Local {
         }
 
         for (index, atom) in sites.iter().enumerate() {
-            let id = AtomId::from_index(index);
+            let id = AtomIndex::from_index(index);
             let element = atom.element;
             if element == Element::H {
                 continue;
@@ -672,7 +672,7 @@ fn is_halogen(element: Element) -> bool {
 fn standard_implicit(
     element: Element,
     charge: i8,
-    heavy: &[(AtomId, BondOrder)],
+    heavy: &[(AtomIndex, BondOrder)],
     explicit: usize,
 ) -> usize {
     let valence: i32 = match element {
@@ -696,7 +696,7 @@ fn standard_implicit(
 }
 
 fn is_nitrogen_acceptor(atom: &Site, sites: &[Site]) -> bool {
-    let site = |id: AtomId| &sites[id.index()];
+    let site = |id: AtomIndex| &sites[id.index()];
     if atom.charge > 0 || atom.hydrogens > 0 || atom.connections() >= 4 {
         return false;
     }
@@ -719,8 +719,8 @@ fn is_nitrogen_acceptor(atom: &Site, sites: &[Site]) -> bool {
 }
 
 /// Recognizes charged groups, each atom in at most one.
-fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<AtomId>, u32)> {
-    let site = |id: AtomId| &sites[id.index()];
+fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<AtomIndex>, u32)> {
+    let site = |id: AtomIndex| &sites[id.index()];
     let mut claimed = vec![false; sites.len()];
     let mut groups = Vec::new();
     let terminal_oxygens = |atom: &Site| {
@@ -737,8 +737,8 @@ fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<Atom
                  claimed: &mut Vec<bool>,
                  sign: ChargeSign,
                  kind: ChargedGroupKind,
-                 charged: Vec<AtomId>,
-                 others: &[AtomId]| {
+                 charged: Vec<AtomIndex>,
+                 others: &[AtomIndex]| {
         let atoms = charged.iter().chain(others).copied().collect::<Vec<_>>();
         if atoms.iter().any(|atom| claimed[atom.index()]) {
             return;
@@ -750,7 +750,7 @@ fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<Atom
     };
     // Acids first, then bases, then the remaining formal charges.
     for (index, atom) in sites.iter().enumerate() {
-        let id = AtomId::from_index(index);
+        let id = AtomIndex::from_index(index);
         let oxygens = terminal_oxygens(atom);
         // An acid has an oxo or deprotonated oxygen, unlike a geminal diol.
         let acid = atom.heavy.iter().any(|(other, order)| {
@@ -783,7 +783,7 @@ fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<Atom
         }
     }
     for (index, atom) in sites.iter().enumerate() {
-        let id = AtomId::from_index(index);
+        let id = AtomIndex::from_index(index);
         if atom.element != Element::C || atom.aromatic {
             continue;
         }
@@ -820,7 +820,7 @@ fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<Atom
         }
     }
     for (index, atom) in sites.iter().enumerate() {
-        let id = AtomId::from_index(index);
+        let id = AtomIndex::from_index(index);
         let amine = atom.element == Element::N
             && !atom.aromatic
             && atom.charge >= 0
@@ -841,7 +841,7 @@ fn charged_groups(sites: &[Site]) -> Vec<(ChargeSign, ChargedGroupKind, Vec<Atom
         }
     }
     for (index, atom) in sites.iter().enumerate() {
-        let id = AtomId::from_index(index);
+        let id = AtomIndex::from_index(index);
         if atom.charge == 0 || atom.element == Element::H || is_metal(atom.element) {
             continue;
         }

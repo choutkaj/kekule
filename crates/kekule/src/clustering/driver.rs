@@ -17,7 +17,7 @@ use crate::structure::observation::check_log_weights;
 use crate::structure::{
     visit_geometry, LogWeightError, StructureSet, StructureSetRead, StructureSetReadError,
 };
-use crate::topology::TopologyAtomIndex;
+use crate::topology::AtomIndex;
 use crate::units::Length;
 
 /// The geometries a clustering groups, in member order: the geometries with
@@ -293,11 +293,11 @@ impl FittedAtoms {
             .collect::<Vec<_>>();
         fitted.sort_unstable();
         fitted.dedup();
-        let compact = |atom: TopologyAtomIndex| {
+        let compact = |atom: AtomIndex| {
             let position = fitted
                 .binary_search(&atom.index())
                 .expect("every paired atom is fitted");
-            TopologyAtomIndex::from_index(position)
+            AtomIndex::from_index(position)
         };
         let sets = pairings
             .iter()

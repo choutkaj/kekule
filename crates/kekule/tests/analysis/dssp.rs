@@ -5,7 +5,7 @@ use kekule::dssp::{
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 use kekule::parallel::Run;
-use kekule::topology::ResidueId;
+use kekule::topology::ResidueIndex;
 
 use crate::support::{Interleaved, Reversed};
 
@@ -32,7 +32,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
         .collect::<String>();
 
     assert_eq!(residues.len(), 46);
-    let first_key: ResidueId = residues[0].key();
+    let first_key: ResidueIndex = residues[0].key();
     assert!(result.get(first_key).is_some());
     assert_eq!(codes, " EE SSHHHHHHHHHHHTTT  HHHHHHHHS EE SSS   GGG  ");
     assert_eq!(residues[0].chain_break(), DsspChainBreak::NewChain);
@@ -184,7 +184,7 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
 #[test]
 fn dssp_instance_membership_handles_many_reused_solvent_instances() {
     use kekule::math::Point3;
-    use kekule::molecule::AtomId;
+    use kekule::molecule::AtomIndex;
     use kekule::structure::Positions;
     use kekule::topology::AtomSiteMetadata;
 
@@ -200,7 +200,7 @@ fn dssp_instance_membership_handles_many_reused_solvent_instances() {
         let added = editor
             .add_molecule(Arc::clone(&water), &water_position)
             .unwrap();
-        let oxygen = added.atoms()[&AtomId::new(0)];
+        let oxygen = added.atoms()[&AtomIndex::new(0)];
         if index % 11 == 0 {
             ignored.push(oxygen);
         } else {
@@ -227,7 +227,7 @@ fn dssp_instance_membership_handles_many_reused_solvent_instances() {
 #[test]
 fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
     use kekule::math::Point3;
-    use kekule::molecule::AtomId;
+    use kekule::molecule::AtomIndex;
     use kekule::structure::{Positions, Structure};
     use kekule::topology::edit::TopologyEditor;
     use kekule::topology::AtomSiteMetadata;
@@ -256,7 +256,7 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
                     None,
                 )
                 .unwrap();
-            keys.push(instance.atoms()[&AtomId::new(0)]);
+            keys.push(instance.atoms()[&AtomIndex::new(0)]);
             for (atom, name) in molecule.atom_ids().zip(["N", "CA", "C", "O"]) {
                 editor
                     .add_atom_site(
@@ -278,7 +278,7 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
         editor
             .add_atom_site(
                 residue,
-                instance.atoms()[&AtomId::new(0)],
+                instance.atoms()[&AtomIndex::new(0)],
                 AtomSiteMetadata::default(),
             )
             .unwrap();
@@ -382,7 +382,7 @@ fn backbone_atom(
     structure: &kekule::structure::Structure,
     index: usize,
     atom: &str,
-) -> kekule::topology::InstanceAtomId {
+) -> kekule::topology::AtomIndex {
     let residue = dssp::assign(structure, DsspOptions::default())
         .expect("unmodified structure is analyzable")
         .residues()

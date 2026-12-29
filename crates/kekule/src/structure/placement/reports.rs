@@ -5,7 +5,7 @@ use super::BuilderValenceError;
 use crate::diagnostics::LimitExceeded;
 use crate::molecule::Element;
 use crate::structure::StructureError;
-use crate::topology::edit::{EditAtomId, EditBondId};
+use crate::topology::edit::{AtomIndex, BondIndex};
 use std::fmt;
 
 #[cfg(doc)]
@@ -17,7 +17,7 @@ use crate::structure::StructureEditor;
 pub enum AttachmentSite {
     /// In place of this explicit hydrogen of the parent, which is deleted;
     /// the new atom lies along the parent–hydrogen direction.
-    Hydrogen(EditAtomId),
+    Hydrogen(AtomIndex),
     /// At the parent's free position nearest this direction, such as a drag
     /// in a viewport; the direction need not be normalized.
     Toward(crate::math::Vector3),
@@ -26,24 +26,24 @@ pub enum AttachmentSite {
 /// The atom [`StructureEditor::attach_atom`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedAtom {
-    pub(crate) atom: EditAtomId,
-    pub(crate) bond: EditBondId,
-    pub(crate) replaced: Vec<EditAtomId>,
+    pub(crate) atom: AtomIndex,
+    pub(crate) bond: BondIndex,
+    pub(crate) replaced: Vec<AtomIndex>,
 }
 
 impl AttachedAtom {
     /// The new atom.
-    pub const fn atom(&self) -> EditAtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
     /// The new bond to the parent.
-    pub const fn bond(&self) -> EditBondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
     /// The explicit hydrogens of the parent deleted for it, which no longer
     /// name draft atoms: under [`AttachmentSite::Hydrogen`] that hydrogen
     /// first, then those a multiple bond takes.
-    pub fn replaced_hydrogens(&self) -> &[EditAtomId] {
+    pub fn replaced_hydrogens(&self) -> &[AtomIndex] {
         &self.replaced
     }
 }
@@ -51,30 +51,30 @@ impl AttachedAtom {
 /// The atoms [`StructureEditor::attach_fragment`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedFragment {
-    pub(crate) atoms: Vec<(crate::molecule::AtomId, EditAtomId)>,
-    pub(crate) attachment: EditAtomId,
-    pub(crate) bond: EditBondId,
-    pub(crate) replaced: Vec<EditAtomId>,
+    pub(crate) atoms: Vec<(crate::molecule::AtomIndex, AtomIndex)>,
+    pub(crate) attachment: AtomIndex,
+    pub(crate) bond: BondIndex,
+    pub(crate) replaced: Vec<AtomIndex>,
 }
 
 impl AttachedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order; the leaving atom and its branch are absent.
-    pub fn atoms(&self) -> &[(crate::molecule::AtomId, EditAtomId)] {
+    pub fn atoms(&self) -> &[(crate::molecule::AtomIndex, AtomIndex)] {
         &self.atoms
     }
     /// The new atom bonded to the parent.
-    pub const fn attachment(&self) -> EditAtomId {
+    pub const fn attachment(&self) -> AtomIndex {
         self.attachment
     }
     /// The new bond to the parent.
-    pub const fn bond(&self) -> EditBondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
     /// The explicit hydrogens of the parent deleted for it, which no longer
     /// name draft atoms: under [`AttachmentSite::Hydrogen`] that hydrogen
     /// first, then those a multiple bond takes.
-    pub fn replaced_hydrogens(&self) -> &[EditAtomId] {
+    pub fn replaced_hydrogens(&self) -> &[AtomIndex] {
         &self.replaced
     }
 }
@@ -82,31 +82,31 @@ impl AttachedFragment {
 /// The atoms [`StructureEditor::fuse_fragment`] added and removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FusedFragment {
-    pub(crate) atoms: Vec<(crate::molecule::AtomId, EditAtomId)>,
-    pub(crate) fused: [(crate::molecule::AtomId, EditAtomId); 2],
-    pub(crate) bond: EditBondId,
-    pub(crate) removed: Vec<EditAtomId>,
+    pub(crate) atoms: Vec<(crate::molecule::AtomIndex, AtomIndex)>,
+    pub(crate) fused: [(crate::molecule::AtomIndex, AtomIndex); 2],
+    pub(crate) bond: BondIndex,
+    pub(crate) removed: Vec<AtomIndex>,
 }
 
 impl FusedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order; the fragment's two fused atoms and their hydrogens
     /// are absent.
-    pub fn atoms(&self) -> &[(crate::molecule::AtomId, EditAtomId)] {
+    pub fn atoms(&self) -> &[(crate::molecule::AtomIndex, AtomIndex)] {
         &self.atoms
     }
     /// The fragment's fusion-bond atoms with the target atoms they merged
     /// into.
-    pub const fn fused_atoms(&self) -> [(crate::molecule::AtomId, EditAtomId); 2] {
+    pub const fn fused_atoms(&self) -> [(crate::molecule::AtomIndex, AtomIndex); 2] {
         self.fused
     }
     /// The target bond, now shared by the two rings.
-    pub const fn bond(&self) -> EditBondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
     /// The explicit hydrogens of the target atoms that were deleted, which
     /// no longer name draft atoms.
-    pub fn removed_hydrogens(&self) -> &[EditAtomId] {
+    pub fn removed_hydrogens(&self) -> &[AtomIndex] {
         &self.removed
     }
 }
@@ -114,13 +114,13 @@ impl FusedFragment {
 /// The atoms [`StructureEditor::place_fragment`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacedFragment {
-    pub(crate) atoms: Vec<(crate::molecule::AtomId, EditAtomId)>,
+    pub(crate) atoms: Vec<(crate::molecule::AtomIndex, AtomIndex)>,
 }
 
 impl PlacedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order.
-    pub fn atoms(&self) -> &[(crate::molecule::AtomId, EditAtomId)] {
+    pub fn atoms(&self) -> &[(crate::molecule::AtomIndex, AtomIndex)] {
         &self.atoms
     }
 }
@@ -128,34 +128,34 @@ impl PlacedFragment {
 /// What [`StructureEditor::settle_atoms`] did to one atom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettledAtom {
-    pub(crate) atom: EditAtomId,
-    pub(crate) added: Vec<EditAtomId>,
-    pub(crate) removed: Vec<EditAtomId>,
-    pub(crate) moved: Vec<EditAtomId>,
-    pub(crate) turned: Vec<EditAtomId>,
+    pub(crate) atom: AtomIndex,
+    pub(crate) added: Vec<AtomIndex>,
+    pub(crate) removed: Vec<AtomIndex>,
+    pub(crate) moved: Vec<AtomIndex>,
+    pub(crate) turned: Vec<AtomIndex>,
     pub(crate) angle_in_ring: bool,
 }
 
 impl SettledAtom {
     /// The settled atom.
-    pub const fn atom(&self) -> EditAtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
     /// Its new hydrogens.
-    pub fn added_hydrogens(&self) -> &[EditAtomId] {
+    pub fn added_hydrogens(&self) -> &[AtomIndex] {
         &self.added
     }
     /// Its deleted hydrogens, which no longer name draft atoms.
-    pub fn removed_hydrogens(&self) -> &[EditAtomId] {
+    pub fn removed_hydrogens(&self) -> &[AtomIndex] {
         &self.removed
     }
     /// Its kept hydrogens that moved to ideal positions.
-    pub fn moved_hydrogens(&self) -> &[EditAtomId] {
+    pub fn moved_hydrogens(&self) -> &[AtomIndex] {
         &self.moved
     }
     /// The atoms of the sides that turned about the atom to give its
     /// neighbors the angles of its shape; empty when none turned.
-    pub fn turned_atoms(&self) -> &[EditAtomId] {
+    pub fn turned_atoms(&self) -> &[AtomIndex] {
         &self.turned
     }
     /// Whether an angle between the atom's neighbors is off its shape's but
@@ -192,19 +192,19 @@ impl SettledAtomsReport {
 /// What [`StructureEditor::settle_bonds`] did to one bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettledBond {
-    pub(crate) bond: EditBondId,
-    pub(crate) moved: Vec<EditAtomId>,
+    pub(crate) bond: BondIndex,
+    pub(crate) moved: Vec<AtomIndex>,
     pub(crate) in_ring: bool,
 }
 
 impl SettledBond {
     /// The settled bond.
-    pub const fn bond(&self) -> EditBondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
     /// The atoms of the side that moved along the bond to give it its ideal
     /// length; empty when none moved.
-    pub fn moved_atoms(&self) -> &[EditAtomId] {
+    pub fn moved_atoms(&self) -> &[AtomIndex] {
         &self.moved
     }
     /// Whether the bond's length is off its ideal one but the bond lies in a
@@ -240,7 +240,7 @@ pub enum PlacementError {
     /// see [`builder_hydrogen_count`](super::builder_hydrogen_count).
     BuilderValence {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
         /// What is outside the builder's states.
         error: BuilderValenceError,
     },
@@ -248,17 +248,17 @@ pub enum PlacementError {
     /// hydrogens cannot be completed.
     InvalidValence {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// The atom has no free site for a new substituent.
     NoFreePosition {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// The atom would arrange more than six domains.
     UnsupportedGeometry {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
         /// Its domain count.
         domains: usize,
     },
@@ -266,7 +266,7 @@ pub enum PlacementError {
     /// follows from them.
     DegenerateGeometry {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// An element of the bond has no covalent radius.
     UnknownBondLength {
@@ -279,9 +279,9 @@ pub enum PlacementError {
     /// singly bonded to the parent.
     NotReplaceableHydrogen {
         /// The parent.
-        atom: EditAtomId,
+        atom: AtomIndex,
         /// The atom named.
-        hydrogen: EditAtomId,
+        hydrogen: AtomIndex,
     },
     /// The direction is zero or not finite.
     InvalidDirection,
@@ -290,20 +290,20 @@ pub enum PlacementError {
     /// names one.
     StereoHydrogen {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// No position for a new atom at the atom, or for its neighbors and
     /// hydrogens as it settles, realizes the atom's stored tetrahedral
     /// configuration where the placement decides it.
     StereoPlacement {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// Collapsing would give the atom more implicit hydrogens than a count
     /// can hold.
     HydrogenCountOverflow {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
         /// The count.
         count: usize,
     },
@@ -319,7 +319,7 @@ pub enum PlacementError {
         /// The fragment.
         fragment: &'static str,
         /// The atom of its molecule.
-        atom: crate::molecule::AtomId,
+        atom: crate::molecule::AtomIndex,
     },
     /// The fragment asked to fuse is a group; only rings fuse onto a bond.
     NotRingFragment {
@@ -329,12 +329,12 @@ pub enum PlacementError {
     /// An atom of the target bond is a hydrogen.
     FusionAtHydrogen {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
     },
     /// The target bond is neither single nor double.
     FusionBondOrder {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
         /// Its order.
         order: crate::molecule::BondOrder,
     },
@@ -342,40 +342,40 @@ pub enum PlacementError {
     /// as the shared bond of naphthalene does.
     SharedFusionBond {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
     },
     /// An atom of the target bond carries no hydrogen, explicit or
     /// implicit, for the fused ring's bond to replace.
     FusionAtomWithoutHydrogen {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// The target bond is a double bond whose represented stereo puts the
     /// fused ring's two bonds trans, which a small ring cannot be.
     TransFusionBond {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
     },
     /// Fewer than two branches of the atom leave it outside a ring, so
     /// [`StructureEditor::invert_stereocenter`] has no two branches to swap.
     NoMovableBranches {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
     },
     /// The bond [`StructureEditor::flip_double_bond`] was given is not a
     /// double bond.
     NotDoubleBond {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
         /// Its order.
         order: crate::molecule::BondOrder,
     },
     /// The bond lies in a ring, so neither of its sides moves alone.
     RingBond {
         /// The bond.
-        bond: EditBondId,
+        bond: BondIndex,
     },
 }
 

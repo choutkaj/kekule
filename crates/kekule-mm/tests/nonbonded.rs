@@ -12,7 +12,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::molecule::Element;
 use kekule::parallel::{Executor, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::units::{Length, MolarEnergy};
 use kekule_mm::{
     CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemError,
@@ -29,8 +29,8 @@ fn nm(value: f64) -> Length {
     Length::from_nm(value)
 }
 
-fn at(i: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(i).unwrap())
+fn at(i: usize) -> AtomIndex {
+    AtomIndex::new(u32::try_from(i).unwrap())
 }
 
 fn positions(points: Vec<Point3>) -> Positions {
@@ -365,7 +365,7 @@ impl Plain {
             .build()
             .unwrap();
         let mut scales = vec![Vec::new(); system.topology().atom_count()];
-        let mut set = |[a, b]: [TopologyAtomIndex; 2], value: [f64; 2]| {
+        let mut set = |[a, b]: [AtomIndex; 2], value: [f64; 2]| {
             let (a, b) = (a.index(), b.index());
             scales[a.min(b)].push((a.max(b), value));
         };

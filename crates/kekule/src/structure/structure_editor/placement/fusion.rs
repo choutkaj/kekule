@@ -5,12 +5,12 @@ use super::{
     CLEARANCE_TIE, CLEAR_CONTACT,
 };
 use crate::math::{Point3, Vector3};
-use crate::molecule::{AtomId, BondOrder, Molecule};
+use crate::molecule::{AtomIndex, BondOrder, Molecule};
 use crate::structure::placement::{
     fusion_dropped, fusion_orders, single_heavy_neighbor, unit, Fragment, FusedFragment, FusionEnd,
     FusionOrders, NameAllocator, PlacementError, Rotation,
 };
-use crate::topology::edit::{EditAtomId, EditBondId, TopologyEditor};
+use crate::topology::edit::{AtomIndex, BondIndex, TopologyEditor};
 use crate::topology::{FusionEndPlan, FusionPlan};
 use std::collections::BTreeMap;
 
@@ -31,7 +31,7 @@ const CROWDING_TIE: f64 = 1.0e-6;
 
 /// Where a target atom's new ring bond can go: toward one of its explicit
 /// hydrogens, or one of its free sites.
-type Site = (Vector3, Option<EditAtomId>);
+type Site = (Vector3, Option<AtomIndex>);
 
 /// One candidate placement of the fused ring.
 struct Candidate {
@@ -47,19 +47,19 @@ struct Candidate {
     /// [`CROWDING_RANGE`] of the atoms around them.
     crowding: f64,
     /// The replaced and the further removed hydrogens of each target atom.
-    hydrogens: [(Option<EditAtomId>, Vec<EditAtomId>); 2],
+    hydrogens: [(Option<AtomIndex>, Vec<AtomIndex>); 2],
     /// A target atom whose stored configuration the placement contradicts.
-    contradicted: Option<EditAtomId>,
+    contradicted: Option<AtomIndex>,
 }
 
 /// The fragment's side of one orientation: which of its atoms merges into
 /// each target atom, their kept heavy neighbors, and the bond orders.
 struct Orientation {
-    fused: [AtomId; 2],
-    neighbors: [AtomId; 2],
+    fused: [AtomIndex; 2],
+    neighbors: [AtomIndex; 2],
     orders: FusionOrders,
     /// The fragment's coordinates, as in the library or mirrored.
-    points: BTreeMap<AtomId, Point3>,
+    points: BTreeMap<AtomIndex, Point3>,
 }
 
 impl Orientation {
@@ -138,7 +138,7 @@ impl StructureEditor {
     /// with the geometry errors of [`Self::free_directions`].
     pub fn fuse_fragment(
         &mut self,
-        bond: EditBondId,
+        bond: BondIndex,
         fragment: &Fragment,
     ) -> Result<FusedFragment, PlacementError> {
         let revision = self.topology.structural_revision;
@@ -303,7 +303,7 @@ impl StructureEditor {
             + CLEARANCE_REACH;
         // The atoms bonded to each bond atom, which the atom its new ring
         // bond reaches sits beside by bond angle alone.
-        let mut beside: [Vec<(EditAtomId, Point3)>; 2] = [Vec::new(), Vec::new()];
+        let mut beside: [Vec<(AtomIndex, Point3)>; 2] = [Vec::new(), Vec::new()];
         for end in 0..2 {
             for neighbor in self.topology.neighbors(ends[end])? {
                 if neighbor != ends[1 - end] {
@@ -327,9 +327,9 @@ impl StructureEditor {
             let side = &orientations[orientation];
             let rotation = Rotation::about(axis, angle).after(&side.align(axis));
             let place =
-                |atom: &AtomId| middle + rotation.apply(side.points[atom] - fragment_middle);
+                |atom: &AtomIndex| middle + rotation.apply(side.points[atom] - fragment_middle);
             let mut deviation = 0.0f64;
-            let mut hydrogens: [(Option<EditAtomId>, Vec<EditAtomId>); 2] = Default::default();
+            let mut hydrogens: [(Option<AtomIndex>, Vec<AtomIndex>); 2] = Default::default();
             for end in 0..2 {
                 let bond_direction =
                     unit(place(&side.neighbors[end]) - points[end]).unwrap_or(axis);
@@ -359,7 +359,7 @@ impl StructureEditor {
                     }
                     let reached = place(&side.neighbors[end]);
                     let replaced = hydrogens[end].0;
-                    let point = |atom: EditAtomId| {
+                    let point = |atom: AtomIndex| {
                         if Some(atom) == replaced {
                             reached
                         } else {
@@ -598,9 +598,9 @@ fn clearest(candidates: &[Candidate]) -> usize {
 /// moves no atom, as for a flat ring.
 fn mirror_plane(
     molecule: &Molecule,
-    points: &BTreeMap<AtomId, Point3>,
-    kept: &[AtomId],
-    fused: [AtomId; 2],
+    points: &BTreeMap<AtomIndex, Point3>,
+    kept: &[AtomIndex],
+    fused: [AtomIndex; 2],
 ) -> Option<Vector3> {
     let [a, b] = fused.map(|atom| points[&atom]);
     let axis = unit(b - a)?;
@@ -629,13 +629,13 @@ fn mirror_plane(
 /// that share no atom.
 fn shared_by_two_rings(
     topology: &TopologyEditor,
-    ends: [EditAtomId; 2],
+    ends: [AtomIndex; 2],
 ) -> Result<bool, PlacementError> {
     fn walk(
         topology: &TopologyEditor,
-        path: &mut Vec<EditAtomId>,
-        goal: EditAtomId,
-        interiors: &mut Vec<Vec<EditAtomId>>,
+        path: &mut Vec<AtomIndex>,
+        goal: AtomIndex,
+        interiors: &mut Vec<Vec<AtomIndex>>,
     ) -> Result<(), PlacementError> {
         let last = *path.last().expect("paths start at an atom");
         for neighbor in topology.neighbors(last)?.collect::<Vec<_>>() {

@@ -15,7 +15,7 @@ use kekule::diagnostics::{Cancelled, LengthMismatch, TopologyMismatch};
 use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::structure::StructureView;
-use kekule::topology::{InstanceAtomId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::MolarEnergy;
 
 use crate::key::{ComponentKey, TermKey};
@@ -459,7 +459,7 @@ impl Evaluation {
     pub fn gradient_for(
         &self,
         structure: StructureView<'_>,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     ) -> Option<Vector3> {
         if !self.topology.shares_layout(structure.topology()) {
             return None;
@@ -523,7 +523,7 @@ pub enum EvaluationError {
         /// The term that is undefined.
         term: TermKey,
         /// The atoms of the term.
-        atoms: Vec<InstanceAtomId>,
+        atoms: Vec<AtomIndex>,
         /// Why the term is undefined.
         kind: SingularGeometry,
     },
@@ -545,7 +545,7 @@ pub enum EvaluationError {
     /// The potential produced a non-finite gradient.
     NonFiniteGradient {
         /// The atom whose gradient is not finite.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// The cancellation of the run given to
     /// [`Potential::evaluate_into_with`] stopped the evaluation.

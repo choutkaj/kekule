@@ -4,7 +4,7 @@ use std::fmt;
 use crate::algorithms::HydrogenTransformError;
 use crate::diagnostics::FormatError;
 use crate::failure::{Cancelled, LimitExceeded};
-use crate::molecule::{AtomId, MoleculePublicationError};
+use crate::molecule::{AtomIndex, MoleculePublicationError};
 
 /// Tautomers could not be enumerated.
 #[derive(Debug, Clone)]
@@ -13,7 +13,7 @@ pub enum TautomerError {
     /// [`TautomerOptions::fixed_atoms`](super::TautomerOptions::fixed_atoms)
     /// or [`TautomerOptions::mobile_atoms`](super::TautomerOptions::mobile_atoms)
     /// names an atom the molecule does not have.
-    InvalidAtom(AtomId),
+    InvalidAtom(AtomIndex),
     /// The molecule's hydrogen atoms could not be read as hydrogen counts;
     /// see the source.
     Hydrogens(Box<HydrogenTransformError>),

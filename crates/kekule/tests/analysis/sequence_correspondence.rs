@@ -11,7 +11,7 @@ use kekule::pdb;
 use kekule::sequence::{SequenceOptions, SequenceScoring};
 use kekule::structure::Structure;
 use kekule::topology::{
-    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, Topology, TopologyAtomIndex,
+    edit::TopologyEditor, AtomSelection, AtomSiteMetadata, Topology, AtomIndex,
 };
 
 use crate::support::fixture;
@@ -64,7 +64,7 @@ fn from_sequence(
 }
 
 /// The author number and name of the residue of a paired atom.
-fn residue_of(topology: &Topology, atom: TopologyAtomIndex) -> (i64, String) {
+fn residue_of(topology: &Topology, atom: AtomIndex) -> (i64, String) {
     let residue = topology.atom_site_at(atom).unwrap().residue();
     (
         residue.author_seq_id().unwrap().trim().parse().unwrap(),
@@ -273,7 +273,7 @@ fn a_repeated_atom_name_in_a_residue_is_refused_by_name() {
     ));
     // Selecting one of the two resolves it.
     let narrowed =
-        AtomSelection::from_indices(Arc::clone(&moving), [0, 1, 3].map(TopologyAtomIndex::new))
+        AtomSelection::from_indices(Arc::clone(&moving), [0, 1, 3].map(AtomIndex::new))
             .unwrap();
     let paired = from_sequence(&narrowed, &AtomSelection::all(reference)).unwrap();
     assert_eq!(paired.correspondence().len(), 3);

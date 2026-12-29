@@ -35,13 +35,13 @@ pub use stereo::PrunedStereo;
 use super::dense_map::{DenseKey, DenseMap};
 use super::shared_rows::SharedRow;
 use super::{
-    AtomSiteId, AtomSiteMetadata, ChainId, HierarchyError, InstanceAtomId, InstanceBondId,
-    MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, ResidueId,
+    AtomSiteId, AtomSiteMetadata, ChainIndex, HierarchyError, AtomIndex, BondIndex,
+    MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, ResidueIndex,
     ResidueLabels, Topology, TopologyBuildError, TopologyBuilder,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{
-    Atom, AtomId, BondId, BondOrder, Molecule, MoleculeCorrespondence, MoleculeEditor,
+    Atom, AtomIndex, BondIndex, BondOrder, Molecule, MoleculeCorrespondence, MoleculeEditor,
     MoleculeError, MoleculePublicationError,
 };
 use crate::properties::{
@@ -53,7 +53,7 @@ pub use error::TopologyEditError;
 use fixed_counts::ValenceChanges;
 use hierarchy::{retargeted_site_ids, EditHierarchy};
 pub use hierarchy::{EditAtomSite, EditChain, EditResidue};
-pub use identity::{EditAtomId, EditAtomSiteId, EditBondId, EditChainId, EditResidueId};
+pub use identity::{AtomIndex, EditAtomSiteId, BondIndex, ChainIndex, ResidueIndex};
 use overlay::{HandleBlock, Overlay};
 pub(crate) use placement::{AttachedInInstance, DraftHydrogenError, FusionEndPlan, FusionPlan};
 pub use properties::{EditProperties, EditPropertiesMut, EditPropertyTable};
@@ -106,11 +106,11 @@ impl<'a> GroupGraph<'a> {
         with_group_graph!(self, |graph| graph.atom_count())
     }
 
-    fn atom(self, id: AtomId) -> Option<&'a Atom> {
+    fn atom(self, id: AtomIndex) -> Option<&'a Atom> {
         with_group_graph!(self, |graph| graph.atom(id))
     }
 
-    fn bond(self, id: BondId) -> Option<&'a crate::molecule::Bond> {
+    fn bond(self, id: BondIndex) -> Option<&'a crate::molecule::Bond> {
         with_group_graph!(self, |graph| graph.bond(id))
     }
 
@@ -130,8 +130,8 @@ impl<'a> GroupGraph<'a> {
 
     fn require_neighbors(
         self,
-        id: AtomId,
-    ) -> Result<impl Iterator<Item = AtomId> + 'a, MoleculeError> {
+        id: AtomIndex,
+    ) -> Result<impl Iterator<Item = AtomIndex> + 'a, MoleculeError> {
         Ok(match self {
             Self::Published(molecule) => GroupIter::Published(molecule.require_neighbors(id)?),
             Self::Draft(editor) => GroupIter::Draft(editor.graph().require_neighbors(id)?),
@@ -140,15 +140,15 @@ impl<'a> GroupGraph<'a> {
 
     fn require_incident_bonds(
         self,
-        id: AtomId,
-    ) -> Result<impl Iterator<Item = (BondId, &'a crate::molecule::Bond)> + 'a, MoleculeError> {
+        id: AtomIndex,
+    ) -> Result<impl Iterator<Item = (BondIndex, &'a crate::molecule::Bond)> + 'a, MoleculeError> {
         Ok(match self {
             Self::Published(molecule) => GroupIter::Published(molecule.require_incident_bonds(id)?),
             Self::Draft(editor) => GroupIter::Draft(editor.graph().require_incident_bonds(id)?),
         })
     }
 
-    fn require_bond_between(self, a: AtomId, b: AtomId) -> Result<Option<BondId>, MoleculeError> {
+    fn require_bond_between(self, a: AtomIndex, b: AtomIndex) -> Result<Option<BondIndex>, MoleculeError> {
         with_group_graph!(self, |graph| graph.require_bond_between(a, b))
     }
 
@@ -166,7 +166,7 @@ impl<'a> GroupGraph<'a> {
         }
     }
 
-    fn connected_components(self) -> Vec<Vec<AtomId>> {
+    fn connected_components(self) -> Vec<Vec<AtomIndex>> {
         with_group_graph!(self, |graph| graph.connected_components())
     }
 
@@ -208,8 +208,8 @@ enum GroupSlot {
 #[derive(Debug, Clone)]
 struct Group {
     chemistry: GroupChemistry,
-    atoms: DenseMap<AtomId, EditAtomId>,
-    bonds: DenseMap<BondId, EditBondId>,
+    atoms: DenseMap<AtomIndex, AtomIndex>,
+    bonds: DenseMap<BondIndex, BondIndex>,
     instance_slot: Option<usize>,
     changed: bool,
     class: Option<MoleculeClass>,
@@ -236,8 +236,8 @@ impl<Id> overlay::Slotted for Location<Id> {
 /// atom placed in a residue holding earlier atoms follows the last of them.
 /// Surviving atoms keep their source dense order.
 struct GroupIdentity {
-    atoms: Vec<(EditAtomId, usize)>,
-    bonds: Vec<(EditBondId, usize)>,
+    atoms: Vec<(AtomIndex, usize)>,
+    bonds: Vec<(BondIndex, usize)>,
 }
 
 impl GroupIdentity {
@@ -246,11 +246,11 @@ impl GroupIdentity {
         Self {
             atoms: (atom_start..)
                 .zip(molecule.atom_ids())
-                .map(|(slot, _)| (EditAtomId::new(), slot))
+                .map(|(slot, _)| (AtomIndex::new(), slot))
                 .collect(),
             bonds: (bond_start..)
                 .zip(molecule.bond_ids())
-                .map(|(slot, _)| (EditBondId::new(), slot))
+                .map(|(slot, _)| (BondIndex::new(), slot))
                 .collect(),
         }
     }
@@ -269,14 +269,14 @@ impl GroupIdentity {
             .molecule();
         let atom = |local| {
             let dense = source
-                .atom_index(InstanceAtomId::new(instance, local))
+                .atom_index(AtomIndex::new(instance, local))
                 .expect("source instance atom has a dense index")
                 .index();
             (handles.0.handle(dense), bases.0 + dense)
         };
         let bond = |local| {
             let dense = source
-                .bond_index(InstanceBondId::new(instance, local))
+                .bond_index(BondIndex::new(instance, local))
                 .expect("source instance bond has a dense index")
                 .index();
             (handles.1.handle(dense), bases.1 + dense)
@@ -341,9 +341,9 @@ pub struct TopologyEditor {
     // Source atoms and bonds are read from the source until an edit moves or
     // deletes them: a source handle's block offset is its source dense index,
     // which is also its slot.
-    atoms: Overlay<EditAtomId, Location<AtomId>>,
-    bonds: Overlay<EditBondId, Location<BondId>>,
-    molecule_classes: BTreeMap<EditAtomId, MoleculeClass>,
+    atoms: Overlay<AtomIndex, Location<AtomIndex>>,
+    bonds: Overlay<BondIndex, Location<BondIndex>>,
+    molecule_classes: BTreeMap<AtomIndex, MoleculeClass>,
     hierarchy: EditHierarchy,
     properties: TopologyProperties,
     revision: u64,
@@ -361,11 +361,11 @@ pub struct TopologyEditor {
     // Stereo elements edits removed, until a caller takes them.
     pruned_stereo: Vec<PrunedStereo>,
     // Hydrogens atoms owe for valence they gained past their fixed counts.
-    hydrogen_deficits: BTreeMap<EditAtomId, usize>,
+    hydrogen_deficits: BTreeMap<AtomIndex, usize>,
 }
 
 /// The unchanged location of the source atom at dense index `index`.
-fn source_atom(source: Option<&Topology>, index: usize) -> Location<AtomId> {
+fn source_atom(source: Option<&Topology>, index: usize) -> Location<AtomIndex> {
     let id = source.expect("source handles have a source").atom_ids()[index];
     Location {
         group: id.instance().index(),
@@ -375,7 +375,7 @@ fn source_atom(source: Option<&Topology>, index: usize) -> Location<AtomId> {
 }
 
 /// The unchanged location of the source bond at dense index `index`.
-fn source_bond(source: Option<&Topology>, index: usize) -> Location<BondId> {
+fn source_bond(source: Option<&Topology>, index: usize) -> Location<BondIndex> {
     let id = source.expect("source handles have a source").bond_ids()[index];
     Location {
         group: id.instance().index(),
@@ -496,15 +496,15 @@ impl TopologyEditor {
     /// order, then added atoms in creation order. Every per-atom editor API
     /// uses this order. Publication groups an added atom with its residue;
     /// [`EditCorrespondence`] maps handles to the published atoms.
-    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = EditAtomId> + '_ {
+    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = AtomIndex> + '_ {
         self.atoms.keys()
     }
     /// Live bond handles in handle order.
-    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = EditBondId> + '_ {
+    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = BondIndex> + '_ {
         self.bonds.keys()
     }
     /// Live atoms with their handles, in handle order; see [`Self::atom_ids`].
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (EditAtomId, &Atom)> + '_ {
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (AtomIndex, &Atom)> + '_ {
         self.atom_locations().map(|(id, loc)| {
             (
                 id,
@@ -515,30 +515,30 @@ impl TopologyEditor {
         })
     }
     /// Inspects bonds using editing handles rather than molecule-local endpoints.
-    pub fn bonds(&self) -> impl ExactSizeIterator<Item = (EditBondId, EditBond)> + '_ {
+    pub fn bonds(&self) -> impl ExactSizeIterator<Item = (BondIndex, EditBond)> + '_ {
         self.bond_ids()
             .map(|id| (id, self.bond(id).expect("live draft bond")))
     }
     /// The draft handle of a source atom, or `None` when the atom is not in the
     /// source or was deleted.
-    pub fn atom_handle(&self, source: InstanceAtomId) -> Option<EditAtomId> {
+    pub fn atom_handle(&self, source: AtomIndex) -> Option<AtomIndex> {
         let index = self.source.as_ref()?.atom_index(source)?.index();
         Some(self.atoms.block().handle(index)).filter(|id| self.atoms.contains_key(id))
     }
     /// The draft handle of a source bond, or `None` when the bond is not in the
     /// source or was deleted.
-    pub fn bond_handle(&self, source: InstanceBondId) -> Option<EditBondId> {
+    pub fn bond_handle(&self, source: BondIndex) -> Option<BondIndex> {
         let index = self.source.as_ref()?.bond_index(source)?.index();
         Some(self.bonds.block().handle(index)).filter(|id| self.bonds.contains_key(id))
     }
     /// One draft atom, or `None` when `id` names no live atom of this draft.
-    pub fn atom(&self, id: EditAtomId) -> Option<&Atom> {
+    pub fn atom(&self, id: AtomIndex) -> Option<&Atom> {
         let loc = self.atom_location(id).ok()?;
         self.molecule(loc.group).atom(loc.local)
     }
     /// One draft bond with handle endpoints, or `None` when `id` names no live
     /// bond of this draft.
-    pub fn bond(&self, id: EditBondId) -> Option<EditBond> {
+    pub fn bond(&self, id: BondIndex) -> Option<EditBond> {
         let loc = self.bond_location(id).ok()?;
         let bond = self.molecule(loc.group).bond(loc.local)?;
         Some(EditBond {
@@ -549,15 +549,15 @@ impl TopologyEditor {
     }
     pub(crate) fn require_atom_handle(
         &self,
-        source: InstanceAtomId,
-    ) -> Result<EditAtomId, TopologyEditError> {
+        source: AtomIndex,
+    ) -> Result<AtomIndex, TopologyEditError> {
         self.atom_handle(source)
             .ok_or(TopologyEditError::InvalidSourceAtom(source))
     }
-    pub(crate) fn require_atom(&self, id: EditAtomId) -> Result<&Atom, TopologyEditError> {
+    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, TopologyEditError> {
         self.atom(id).ok_or(TopologyEditError::InvalidAtom(id))
     }
-    pub(crate) fn require_bond(&self, id: EditBondId) -> Result<EditBond, TopologyEditError> {
+    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<EditBond, TopologyEditError> {
         self.bond(id).ok_or(TopologyEditError::InvalidBond(id))
     }
     /// Handles of the atoms bonded to `id`.
@@ -567,8 +567,8 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidAtom`] when `id` is deleted or foreign.
     pub fn neighbors(
         &self,
-        id: EditAtomId,
-    ) -> Result<impl Iterator<Item = EditAtomId> + '_, TopologyEditError> {
+        id: AtomIndex,
+    ) -> Result<impl Iterator<Item = AtomIndex> + '_, TopologyEditError> {
         let loc = self.atom_location(id)?;
         Ok(self
             .molecule(loc.group)
@@ -582,8 +582,8 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidAtom`] when `id` is deleted or foreign.
     pub fn incident_bonds(
         &self,
-        id: EditAtomId,
-    ) -> Result<impl Iterator<Item = EditBondId> + '_, TopologyEditError> {
+        id: AtomIndex,
+    ) -> Result<impl Iterator<Item = BondIndex> + '_, TopologyEditError> {
         let loc = self.atom_location(id)?;
         Ok(self
             .molecule(loc.group)
@@ -597,9 +597,9 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidAtom`] when either handle is deleted or foreign.
     pub fn bond_between(
         &self,
-        a: EditAtomId,
-        b: EditAtomId,
-    ) -> Result<Option<EditBondId>, TopologyEditError> {
+        a: AtomIndex,
+        b: AtomIndex,
+    ) -> Result<Option<BondIndex>, TopologyEditError> {
         let left = self.atom_location(a)?;
         let right = self.atom_location(b)?;
         if left.group != right.group {
@@ -613,7 +613,7 @@ impl TopologyEditor {
     /// The current connected components as atom-handle lists.
     ///
     /// Each becomes one molecule instance at publication.
-    pub fn connected_components(&self) -> Vec<Vec<EditAtomId>> {
+    pub fn connected_components(&self) -> Vec<Vec<AtomIndex>> {
         (0..self.groups.len())
             .filter(|&group| self.group_is_live(group))
             .flat_map(|group| {
@@ -636,10 +636,10 @@ impl TopologyEditor {
     /// # Errors
     ///
     /// [`TopologyEditError::Molecule`] when the molecular draft rejects the atom.
-    pub fn add_atom(&mut self, atom: Atom) -> Result<EditAtomId, TopologyEditError> {
+    pub fn add_atom(&mut self, atom: Atom) -> Result<AtomIndex, TopologyEditError> {
         let mut draft = MoleculeEditor::new();
         let local = draft.add_atom(atom)?;
-        let id = EditAtomId::new();
+        let id = AtomIndex::new();
         let slot = self.properties.atoms().len();
         let group = self.groups.len();
         self.atoms.insert(id, Location { group, local, slot });
@@ -770,7 +770,7 @@ impl TopologyEditor {
     ///
     /// [`TopologyEditError::InvalidAtom`] when `id` is deleted or foreign.
     /// [`TopologyEditError::Molecule`] when the molecular draft rejects the atom.
-    pub fn replace_atom(&mut self, id: EditAtomId, atom: Atom) -> Result<Atom, TopologyEditError> {
+    pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, TopologyEditError> {
         let loc = self.atom_location(id)?;
         if self.require_atom(id)? == &atom {
             return Ok(atom);
@@ -806,14 +806,14 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidAtom`] when `id` is deleted or foreign, and
     /// [`TopologyEditError::HydrogenCountOverflow`] when a neighbor's count
     /// would pass 255; nothing changes then.
-    pub fn delete_atom(&mut self, id: EditAtomId) -> Result<Atom, TopologyEditError> {
+    pub fn delete_atom(&mut self, id: AtomIndex) -> Result<Atom, TopologyEditError> {
         let mut deleted = self.delete_atoms([id])?;
         Ok(deleted.pop().expect("one deleted atom").1)
     }
 
     /// [`Self::delete_atom`] without changing the neighbors' hydrogen
     /// counts, for transforms that set them themselves.
-    pub(crate) fn remove_atom(&mut self, id: EditAtomId) -> Result<Atom, TopologyEditError> {
+    pub(crate) fn remove_atom(&mut self, id: AtomIndex) -> Result<Atom, TopologyEditError> {
         let loc = self.atom_location(id)?;
         let bonds = self.incident_bonds(id)?.collect::<Vec<_>>();
         let neighbors = self.neighbors(id)?.collect::<Vec<_>>();
@@ -858,8 +858,8 @@ impl TopologyEditor {
     /// neighbor's count would pass 255; nothing is deleted then.
     pub fn delete_atoms(
         &mut self,
-        ids: impl IntoIterator<Item = EditAtomId>,
-    ) -> Result<Vec<(EditAtomId, Atom)>, TopologyEditError> {
+        ids: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<Vec<(AtomIndex, Atom)>, TopologyEditError> {
         let ids = ids.into_iter().collect::<BTreeSet<_>>();
         let mut changes = ValenceChanges::default();
         for &id in &ids {
@@ -888,8 +888,8 @@ impl TopologyEditor {
     /// foreign; nothing is deleted then.
     pub fn retain_atoms(
         &mut self,
-        ids: impl IntoIterator<Item = EditAtomId>,
-    ) -> Result<Vec<(EditAtomId, Atom)>, TopologyEditError> {
+        ids: impl IntoIterator<Item = AtomIndex>,
+    ) -> Result<Vec<(AtomIndex, Atom)>, TopologyEditError> {
         let retained = ids.into_iter().collect::<BTreeSet<_>>();
         for &id in &retained {
             self.atom_location(id)?;
@@ -912,7 +912,7 @@ impl TopologyEditor {
     pub fn delete_instance(
         &mut self,
         source: MoleculeInstanceId,
-    ) -> Result<Vec<(EditAtomId, Atom)>, TopologyEditError> {
+    ) -> Result<Vec<(AtomIndex, Atom)>, TopologyEditError> {
         let Some(instance) = self.source.as_ref().and_then(|t| t.instance(source)) else {
             return Err(TopologyEditError::InvalidSourceInstance(source));
         };
@@ -941,10 +941,10 @@ impl TopologyEditor {
     /// unchanged on error.
     pub fn add_bond(
         &mut self,
-        a: EditAtomId,
-        b: EditAtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
-    ) -> Result<EditBondId, TopologyEditError> {
+    ) -> Result<BondIndex, TopologyEditError> {
         let mut changes = ValenceChanges::default();
         changes.bond([a, b], None, Some(order));
         let counts = self.fixed_counts_after(&changes)?;
@@ -957,10 +957,10 @@ impl TopologyEditor {
     /// for atoms whose counts already describe the bond.
     pub(crate) fn connect(
         &mut self,
-        a: EditAtomId,
-        b: EditAtomId,
+        a: AtomIndex,
+        b: AtomIndex,
         order: BondOrder,
-    ) -> Result<EditBondId, TopologyEditError> {
+    ) -> Result<BondIndex, TopologyEditError> {
         let left = self.atom_location(a)?;
         let right = self.atom_location(b)?;
         if left.group == right.group {
@@ -1014,13 +1014,13 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidBond`] when `id` is deleted or foreign, and
     /// [`TopologyEditError::HydrogenCountOverflow`] when an endpoint's count
     /// would pass 255; nothing changes then.
-    pub fn delete_bond(&mut self, id: EditBondId) -> Result<EditBond, TopologyEditError> {
+    pub fn delete_bond(&mut self, id: BondIndex) -> Result<EditBond, TopologyEditError> {
         let mut deleted = self.delete_bonds([id])?;
         Ok(deleted.pop().expect("one deleted bond").1)
     }
 
     /// [`Self::delete_bond`] without changing the endpoints' hydrogen counts.
-    fn remove_bond(&mut self, id: EditBondId) -> Result<EditBond, TopologyEditError> {
+    fn remove_bond(&mut self, id: BondIndex) -> Result<EditBond, TopologyEditError> {
         let previous = self.require_bond(id)?;
         let loc = self.bond_location(id)?;
         self.draft_mut(loc.group).delete_bond(loc.local)?;
@@ -1050,8 +1050,8 @@ impl TopologyEditor {
     /// endpoint's count would pass 255; nothing is deleted then.
     pub fn delete_bonds(
         &mut self,
-        ids: impl IntoIterator<Item = EditBondId>,
-    ) -> Result<Vec<(EditBondId, EditBond)>, TopologyEditError> {
+        ids: impl IntoIterator<Item = BondIndex>,
+    ) -> Result<Vec<(BondIndex, EditBond)>, TopologyEditError> {
         let ids = ids.into_iter().collect::<BTreeSet<_>>();
         let mut changes = ValenceChanges::default();
         for &id in &ids {
@@ -1082,7 +1082,7 @@ impl TopologyEditor {
     /// endpoint's count would pass 255; nothing changes then.
     pub fn set_bond_order(
         &mut self,
-        id: EditBondId,
+        id: BondIndex,
         order: BondOrder,
     ) -> Result<(), TopologyEditError> {
         let previous = self.require_bond(id)?;
@@ -1097,7 +1097,7 @@ impl TopologyEditor {
     }
 
     /// [`Self::set_bond_order`] without changing hydrogen counts.
-    fn reorder_bond(&mut self, id: EditBondId, order: BondOrder) -> Result<(), TopologyEditError> {
+    fn reorder_bond(&mut self, id: BondIndex, order: BondOrder) -> Result<(), TopologyEditError> {
         let previous = self.require_bond(id)?;
         let loc = self.bond_location(id)?;
         self.draft_mut(loc.group).set_bond_order(loc.local, order)?;
@@ -1125,9 +1125,9 @@ impl TopologyEditor {
     /// unchanged on error.
     pub fn set_bond_endpoints(
         &mut self,
-        id: EditBondId,
-        a: EditAtomId,
-        b: EditAtomId,
+        id: BondIndex,
+        a: AtomIndex,
+        b: AtomIndex,
     ) -> Result<(), TopologyEditError> {
         let old = self.require_bond(id)?;
         self.atom_location(a)?;
@@ -1150,9 +1150,9 @@ impl TopologyEditor {
     /// caller owns rollback; group merging may precede a failed rewire.
     fn rewire_bond(
         &mut self,
-        id: EditBondId,
-        a: EditAtomId,
-        b: EditAtomId,
+        id: BondIndex,
+        a: AtomIndex,
+        b: AtomIndex,
     ) -> Result<(), TopologyEditError> {
         let old = self.require_bond(id)?;
         let old_loc = self.bond_location(id)?;
@@ -1198,7 +1198,7 @@ impl TopologyEditor {
     /// is unchanged on error.
     pub fn replace_bond(
         &mut self,
-        id: EditBondId,
+        id: BondIndex,
         replacement: EditBond,
     ) -> Result<EditBond, TopologyEditError> {
         let previous = self.require_bond(id)?;
@@ -1238,7 +1238,7 @@ impl TopologyEditor {
     /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or foreign.
     pub fn set_molecule_class(
         &mut self,
-        atom: EditAtomId,
+        atom: AtomIndex,
         class: MoleculeClass,
     ) -> Result<(), TopologyEditError> {
         let loc = self.atom_location(atom)?;
@@ -1289,7 +1289,7 @@ impl TopologyEditor {
     /// # Errors
     ///
     /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or foreign.
-    pub fn clear_molecule_class(&mut self, atom: EditAtomId) -> Result<(), TopologyEditError> {
+    pub fn clear_molecule_class(&mut self, atom: AtomIndex) -> Result<(), TopologyEditError> {
         let loc = self.atom_location(atom)?;
         let component = self
             .molecule(loc.group)
@@ -1452,7 +1452,7 @@ impl TopologyEditor {
 
     fn component_class(
         &self,
-        atoms: &BTreeSet<EditAtomId>,
+        atoms: &BTreeSet<AtomIndex>,
         fallback: Option<MoleculeClass>,
     ) -> Option<MoleculeClass> {
         self.molecule_classes
@@ -1461,10 +1461,10 @@ impl TopologyEditor {
             .or(fallback)
     }
 
-    pub(crate) fn atom_slot(&self, id: EditAtomId) -> Result<usize, TopologyEditError> {
+    pub(crate) fn atom_slot(&self, id: AtomIndex) -> Result<usize, TopologyEditError> {
         Ok(self.atom_location(id)?.slot)
     }
-    pub(crate) fn bond_slot(&self, id: EditBondId) -> Result<usize, TopologyEditError> {
+    pub(crate) fn bond_slot(&self, id: BondIndex) -> Result<usize, TopologyEditError> {
         Ok(self.bond_location(id)?.slot)
     }
     /// How many atom and bond deletions this draft has recorded, a mark for
@@ -1489,20 +1489,20 @@ impl TopologyEditor {
     pub(crate) fn bond_slot_count(&self) -> usize {
         self.properties.bonds().len()
     }
-    fn atom_location(&self, id: EditAtomId) -> Result<Location<AtomId>, TopologyEditError> {
+    fn atom_location(&self, id: AtomIndex) -> Result<Location<AtomIndex>, TopologyEditError> {
         let source = self.source.as_deref();
         self.atoms
             .get(&id, |index| source_atom(source, index))
             .ok_or(TopologyEditError::InvalidAtom(id))
     }
-    fn bond_location(&self, id: EditBondId) -> Result<Location<BondId>, TopologyEditError> {
+    fn bond_location(&self, id: BondIndex) -> Result<Location<BondIndex>, TopologyEditError> {
         let source = self.source.as_deref();
         self.bonds
             .get(&id, |index| source_bond(source, index))
             .ok_or(TopologyEditError::InvalidBond(id))
     }
     /// The live atom locations in handle order.
-    fn atom_locations(&self) -> impl ExactSizeIterator<Item = (EditAtomId, Location<AtomId>)> + '_ {
+    fn atom_locations(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Location<AtomIndex>)> + '_ {
         let source = self.source.as_deref();
         self.atoms.iter(move |index| source_atom(source, index))
     }
@@ -1545,13 +1545,13 @@ impl TopologyEditor {
             .definition()
     }
     /// The handle of a group's local atom.
-    fn group_atom(&self, group: usize, local: AtomId) -> EditAtomId {
+    fn group_atom(&self, group: usize, local: AtomIndex) -> AtomIndex {
         match &self.groups[group] {
             GroupSlot::Source => {
                 let instance = MoleculeInstanceId::from_index(group);
                 let index = self
                     .source_ref()
-                    .atom_index(InstanceAtomId::new(instance, local))
+                    .atom_index(AtomIndex::new(instance, local))
                     .expect("source group atom");
                 self.atoms.block().handle(index.index())
             }
@@ -1560,13 +1560,13 @@ impl TopologyEditor {
         }
     }
     /// The handle of a group's local bond.
-    fn group_bond(&self, group: usize, local: BondId) -> EditBondId {
+    fn group_bond(&self, group: usize, local: BondIndex) -> BondIndex {
         match &self.groups[group] {
             GroupSlot::Source => {
                 let instance = MoleculeInstanceId::from_index(group);
                 let index = self
                     .source_ref()
-                    .bond_index(InstanceBondId::new(instance, local))
+                    .bond_index(BondIndex::new(instance, local))
                     .expect("source group bond");
                 self.bonds.block().handle(index.index())
             }
@@ -1575,7 +1575,7 @@ impl TopologyEditor {
         }
     }
     /// A live group's atoms with their handles, in local ID order.
-    fn group_atoms(&self, group: usize) -> Vec<(AtomId, EditAtomId)> {
+    fn group_atoms(&self, group: usize) -> Vec<(AtomIndex, AtomIndex)> {
         match &self.groups[group] {
             GroupSlot::Live(stored) => stored.atoms.iter().map(|(&l, &h)| (l, h)).collect(),
             _ => with_group_graph!(self.molecule(group), |graph| graph
@@ -1585,7 +1585,7 @@ impl TopologyEditor {
         }
     }
     /// A live group's bonds with their handles, in local ID order.
-    fn group_bonds(&self, group: usize) -> Vec<(BondId, EditBondId)> {
+    fn group_bonds(&self, group: usize) -> Vec<(BondIndex, BondIndex)> {
         match &self.groups[group] {
             GroupSlot::Live(stored) => stored.bonds.iter().map(|(&l, &h)| (l, h)).collect(),
             _ => with_group_graph!(self.molecule(group), |graph| graph
@@ -1661,7 +1661,7 @@ impl TopologyEditor {
     // Invalidate overrides only in the components touched by a successful edit.
     // After a split, callers supply seeds on each side; after an atom deletion,
     // they supply the deleted atom's surviving neighbors.
-    fn invalidate_component_classes(&mut self, atoms: impl IntoIterator<Item = EditAtomId>) {
+    fn invalidate_component_classes(&mut self, atoms: impl IntoIterator<Item = AtomIndex>) {
         if self.molecule_classes.is_empty() {
             return;
         }
@@ -1729,11 +1729,11 @@ impl TopologyEditor {
     fn register_bond(
         &mut self,
         group: usize,
-        local: BondId,
-        a: EditAtomId,
-        b: EditAtomId,
-    ) -> EditBondId {
-        let id = EditBondId::new();
+        local: BondIndex,
+        a: AtomIndex,
+        b: AtomIndex,
+    ) -> BondIndex {
+        let id = BondIndex::new();
         let slot = self.properties.bonds().len();
         self.properties.resize_bonds(slot + 1);
         self.bonds.insert(id, Location { group, local, slot });
@@ -1790,26 +1790,26 @@ impl TopologyEditor {
 /// Borrowed chemistry inspection translated to stable editing endpoints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EditBond {
-    a: EditAtomId,
-    b: EditAtomId,
+    a: AtomIndex,
+    b: AtomIndex,
     /// The represented bond order.
     pub order: BondOrder,
 }
 impl EditBond {
     /// A bond between handles `a` and `b`. Nothing is validated until it is applied.
-    pub fn new(a: EditAtomId, b: EditAtomId, order: BondOrder) -> Self {
+    pub fn new(a: AtomIndex, b: AtomIndex, order: BondOrder) -> Self {
         Self { a, b, order }
     }
     /// The first endpoint handle.
-    pub fn a(self) -> EditAtomId {
+    pub fn a(self) -> AtomIndex {
         self.a
     }
     /// The second endpoint handle.
-    pub fn b(self) -> EditAtomId {
+    pub fn b(self) -> AtomIndex {
         self.b
     }
     /// Both endpoint handles as `(a, b)`.
-    pub fn endpoints(self) -> (EditAtomId, EditAtomId) {
+    pub fn endpoints(self) -> (AtomIndex, AtomIndex) {
         (self.a, self.b)
     }
 }
@@ -1817,16 +1817,16 @@ impl EditBond {
 /// Definition-local IDs translated to newly allocated instance editing handles.
 #[derive(Debug, Clone, Default)]
 pub struct EditMolecule {
-    atoms: BTreeMap<AtomId, EditAtomId>,
-    bonds: BTreeMap<BondId, EditBondId>,
+    atoms: BTreeMap<AtomIndex, AtomIndex>,
+    bonds: BTreeMap<BondIndex, BondIndex>,
 }
 impl EditMolecule {
     /// New atom handles keyed by the added molecule's local atom IDs.
-    pub fn atoms(&self) -> &BTreeMap<AtomId, EditAtomId> {
+    pub fn atoms(&self) -> &BTreeMap<AtomIndex, AtomIndex> {
         &self.atoms
     }
     /// New bond handles keyed by the added molecule's local bond IDs.
-    pub fn bonds(&self) -> &BTreeMap<BondId, EditBondId> {
+    pub fn bonds(&self) -> &BTreeMap<BondIndex, BondIndex> {
         &self.bonds
     }
 }

@@ -4,9 +4,9 @@ use std::error::Error;
 
 use kekule::charges::{assign, FormalCharges};
 use kekule::diagnostics::ErrorChain;
-use kekule::molecule::{AtomId, Element};
+use kekule::molecule::{AtomIndex, Element};
 use kekule::perception::PreparationError;
-use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
+use kekule::topology::{AtomIndex, MoleculeDefinitionId, MoleculeInstanceId};
 use kekule_solvation::{AlpbParameters, GbsaPotential, SolvationError, SolvationErrorKind};
 
 /// The failure of a GBSA potential of a SMILES string's molecules.
@@ -30,7 +30,7 @@ fn preparation_messages_name_what_failed() {
         ),
         (
             SolvationErrorKind::MissingParameter {
-                atom: InstanceAtomId::new(instance, AtomId::new(4)),
+                atom: AtomIndex::new(instance, AtomIndex::new(4)),
                 atom_type: "Si".into(),
             },
             "The ALPB parameters have no values for atom 4 of instance 1, which has the type \
@@ -52,7 +52,7 @@ fn preparation_messages_name_what_failed() {
     let cause = error.preparation_error().unwrap();
     assert_eq!(
         cause,
-        &PreparationError::ImplicitHydrogens([AtomId::new(0), AtomId::new(1)].into())
+        &PreparationError::ImplicitHydrogens([AtomIndex::new(0), AtomIndex::new(1)].into())
     );
     assert_eq!(error.to_string(), "Cannot prepare definition 1.");
     assert_eq!(error.source().unwrap().to_string(), cause.to_string());
@@ -116,7 +116,7 @@ fn gbsa_messages_name_the_atom() {
         "Cannot prepare definition 0. Atom 0 has implicit hydrogens. Add them as explicit atoms."
     );
     let error = SolvationError::from(SolvationErrorKind::MissingRadius {
-        atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(4)),
+        atom: AtomIndex::new(MoleculeInstanceId::new(1), AtomIndex::new(4)),
         element: Element::from_symbol("Pm").unwrap(),
     });
     assert_eq!(

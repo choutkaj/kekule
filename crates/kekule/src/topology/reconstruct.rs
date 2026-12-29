@@ -15,7 +15,7 @@ use crate::topology::TopologyProperties;
 use super::dense_order::DenseOrder;
 use super::hierarchy_index::HierarchyIndex;
 use super::{
-    HierarchyBuilder, InstanceAtomId, InstanceBondId, LayoutId, MoleculeClass, MoleculeDefinition,
+    HierarchyBuilder, AtomIndex, BondIndex, LayoutId, MoleculeClass, MoleculeDefinition,
     MoleculeDefinitionId, MoleculeInstance, MoleculeInstanceId, Topology,
 };
 
@@ -27,7 +27,7 @@ impl Topology {
     pub(crate) fn restored(
         definitions: Vec<(Arc<Molecule>, MoleculeClass, bool)>,
         instances: Vec<MoleculeDefinitionId>,
-        atom_order: Option<Vec<InstanceAtomId>>,
+        atom_order: Option<Vec<AtomIndex>>,
         hierarchy: HierarchyBuilder,
         properties: TopologyProperties,
     ) -> Self {
@@ -67,13 +67,13 @@ impl Topology {
                 molecule.graph().atom_slot_count(),
                 molecule
                     .atom_ids()
-                    .map(|atom| InstanceAtomId::new(instance.id, atom)),
+                    .map(|atom| AtomIndex::new(instance.id, atom)),
             );
             bonds.push_instance(
                 molecule.graph().bond_slot_count(),
                 molecule
                     .bond_ids()
-                    .map(|bond| InstanceBondId::new(instance.id, bond)),
+                    .map(|bond| BondIndex::new(instance.id, bond)),
             );
         }
         if let Some(order) = atom_order {

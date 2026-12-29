@@ -6,9 +6,9 @@ use std::sync::Arc;
 use super::model::ErrorSource;
 use super::ChargeModelName;
 use crate::diagnostics::LengthMismatch;
-use crate::molecule::AtomId;
+use crate::molecule::AtomIndex;
 use crate::perception::{PerceptionError, PreparationError};
-use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex};
+use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, AtomIndex};
 use crate::units::Charge;
 
 /// Why partial charges cannot be assigned or built.
@@ -23,7 +23,7 @@ pub enum ChargeError {
     /// [`ChargeOrigin`](super::ChargeOrigin) per molecule instance.
     Count(LengthMismatch),
     /// The charge of an atom is not finite.
-    NonFinite(TopologyAtomIndex),
+    NonFinite(AtomIndex),
     /// The charges of a molecule instance do not sum to its formal charge
     /// within [`CHARGE_SUM_TOLERANCE`](super::CHARGE_SUM_TOLERANCE). Kekule
     /// never rescales charges; a model that conserves charge corrects its own
@@ -120,7 +120,7 @@ pub enum ChargeModelError {
         /// The model.
         model: ChargeModelName,
         /// The atoms, in ID order.
-        atoms: Box<[AtomId]>,
+        atoms: Box<[AtomIndex]>,
     },
     /// Atoms have implicit hydrogens. The [`Gasteiger`](super::Gasteiger)
     /// model charges every hydrogen as an atom of the topology; add them
@@ -129,7 +129,7 @@ pub enum ChargeModelError {
     /// [`gasteiger_charges`](super::gasteiger_charges).
     ImplicitHydrogens {
         /// The atoms, in ID order.
-        atoms: Box<[AtomId]>,
+        atoms: Box<[AtomIndex]>,
     },
     /// Perception failed: [`gasteiger_charges`](super::gasteiger_charges)
     /// cannot assign hybridization, as when the molecule's conjugation or
@@ -190,7 +190,7 @@ impl From<PreparationError> for ChargeModelError {
     }
 }
 
-fn write_implicit_hydrogens(f: &mut fmt::Formatter<'_>, atoms: &[AtomId]) -> fmt::Result {
+fn write_implicit_hydrogens(f: &mut fmt::Formatter<'_>, atoms: &[AtomIndex]) -> fmt::Result {
     let verb = if atoms.len() == 1 { "has" } else { "have" };
     write!(
         f,
@@ -200,7 +200,7 @@ fn write_implicit_hydrogens(f: &mut fmt::Formatter<'_>, atoms: &[AtomId]) -> fmt
 }
 
 /// `Atom 3`, or `Atoms 3, 5 and 7`, starting a sentence.
-struct AtomList<'a>(&'a [AtomId]);
+struct AtomList<'a>(&'a [AtomIndex]);
 
 impl fmt::Display for AtomList<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

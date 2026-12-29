@@ -12,11 +12,11 @@ use crate::failure::{Countable, LengthMismatch, LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{
-    Atom, AtomId, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, MoleculeEditor,
+    Atom, AtomIndex, BondIndex, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, MoleculeEditor,
     MoleculeError, SlotLiveness,
 };
 use crate::structure::{Positions, StructureEditor, StructureError};
-use crate::topology::edit::{EditAtomId, EditBondId};
+use crate::topology::edit::{AtomIndex, BondIndex};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
@@ -217,7 +217,7 @@ impl BondOrderOptions {
 
 /// One atom's assigned state, with the geometry it was read from.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AssignedAtom<A = AtomId> {
+pub struct AssignedAtom<A = AtomIndex> {
     atom: A,
     element: Element,
     formal_charge: i8,
@@ -269,7 +269,7 @@ impl<A: Copy> AssignedAtom<A> {
 
 /// One bond's assigned order, with its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AssignedBond<B = BondId> {
+pub struct AssignedBond<B = BondIndex> {
     bond: B,
     order: BondOrder,
     length: f64,
@@ -297,7 +297,7 @@ impl<B: Copy> AssignedBond<B> {
 /// charge. One more is listed whatever its penalty: the assignment
 /// [`Self::is_without_disputed_bonds`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct BondOrderAlternative<A = AtomId, B = BondId> {
+pub struct BondOrderAlternative<A = AtomIndex, B = BondIndex> {
     without_disputed_bonds: bool,
     penalty: f64,
     atoms: Vec<AssignedAtom<A>>,
@@ -342,7 +342,7 @@ impl<A, B> BondOrderAlternative<A, B> {
 /// A finding of bond order assignment that the caller should know of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum BondOrderIssue<A = AtomId> {
+pub enum BondOrderIssue<A = AtomIndex> {
     /// No bond orders, charge and hydrogen count give the atom a valence its
     /// element allows, as for a carbon with five neighbors or, when
     /// hydrogens are complete, a carbon with three single bonds. It keeps a
@@ -397,7 +397,7 @@ impl<A: fmt::Display> fmt::Display for BondOrderIssue<A> {
 /// Bond orders, formal charges and hydrogen counts assigned from
 /// coordinates.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BondOrderAssignment<A = AtomId, B = BondId> {
+pub struct BondOrderAssignment<A = AtomIndex, B = BondIndex> {
     atoms: Vec<AssignedAtom<A>>,
     bonds: Vec<AssignedBond<B>>,
     coordination_bonds: Vec<B>,
@@ -885,8 +885,8 @@ pub(crate) fn hydrogen_declaration(
 struct GraphSites {
     atoms: Vec<SiteAtom>,
     bonds: Vec<SiteBond>,
-    atom_ids: Vec<AtomId>,
-    bond_ids: Vec<BondId>,
+    atom_ids: Vec<AtomIndex>,
+    bond_ids: Vec<BondIndex>,
 }
 
 fn graph_sites<L: SlotLiveness>(
@@ -1051,14 +1051,14 @@ pub fn assign_bond_orders(
 ///   charge or hydrogen count.
 pub fn assign_structure_bond_orders(
     editor: &mut StructureEditor,
-    atoms: &[EditAtomId],
+    atoms: &[AtomIndex],
     options: &BondOrderOptions,
-) -> Result<BondOrderAssignment<EditAtomId, EditBondId>, BondOrderError> {
+) -> Result<BondOrderAssignment<AtomIndex, BondIndex>, BondOrderError> {
     let topology = editor.topology();
     let mut index = BTreeMap::new();
     let mut atom_ids = Vec::with_capacity(atoms.len());
     let mut sites = Vec::with_capacity(atoms.len());
-    let site = |id: EditAtomId, in_scope: bool| {
+    let site = |id: AtomIndex, in_scope: bool| {
         let atom = topology.atom(id)?;
         let point = editor.position(id)?.scaled(ANGSTROM_PER_NM);
         Some(SiteAtom {

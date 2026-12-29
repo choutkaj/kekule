@@ -1,7 +1,7 @@
 //! The one error type of UFF parameterization.
 use std::fmt;
 
-use kekule::molecule::AtomId;
+use kekule::molecule::AtomIndex;
 use kekule::perception::PreparationError;
 use kekule::topology::MoleculeDefinitionId;
 
@@ -22,13 +22,13 @@ pub enum UnsupportedBond {
 /// An atom whose element has no row in the UFF parameter table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UntypedAtom {
-    pub(crate) atom: AtomId,
+    pub(crate) atom: AtomIndex,
     pub(crate) label: Box<str>,
 }
 
 impl UntypedAtom {
     /// The atom, by its ID in the molecule definition.
-    pub const fn atom(&self) -> AtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -61,7 +61,7 @@ pub enum UffError {
         /// The definition that failed.
         definition: MoleculeDefinitionId,
         /// The bond's atoms.
-        atoms: [AtomId; 2],
+        atoms: [AtomIndex; 2],
         /// Why the bond is unsupported.
         reason: UnsupportedBond,
     },
@@ -87,7 +87,7 @@ impl UffError {
 }
 
 /// `atom 3`, or `atoms 3, 5 and 7`.
-fn atom_list(atoms: impl ExactSizeIterator<Item = AtomId>) -> String {
+fn atom_list(atoms: impl ExactSizeIterator<Item = AtomIndex>) -> String {
     let ids: Vec<String> = atoms.map(|atom| atom.index().to_string()).collect();
     match ids.as_slice() {
         [] => "no atoms".to_owned(),

@@ -10,11 +10,11 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+use kekule::molecule::{AtomIndex, BondOrder, Molecule};
 use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, MoleculeDefinitionId, MoleculeInstanceId, Topology};
 use kekule_mm::uff::{UffError, UffParameters, UnsupportedBond};
 
 /// The first molecule of a SMILES string, with hydrogens made explicit.
@@ -52,8 +52,8 @@ fn heavy_labels(text: &str) -> Vec<&'static str> {
     labels[..heavy].to_vec()
 }
 
-fn instance_atom(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
+fn instance_atom(instance: u32, atom: u32) -> AtomIndex {
+    AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(atom))
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn every_untyped_atom_is_named_with_its_label() {
     };
     assert_eq!(error.definition(), MoleculeDefinitionId::new(1));
     assert_eq!(atoms.len(), 1);
-    assert_eq!((atoms[0].atom(), atoms[0].label()), (AtomId::new(1), "Rf1"));
+    assert_eq!((atoms[0].atom(), atoms[0].label()), (AtomIndex::new(1), "Rf1"));
     assert_eq!(
         error.to_string(),
         "Atom 1 of definition 1 has no UFF atom type for \"Rf1\"."

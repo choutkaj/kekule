@@ -10,10 +10,10 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+use kekule::molecule::{AtomIndex, BondOrder, Molecule};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
 use kekule_mm::uff::UffParameters;
 
 const KCAL: f64 = 4.184;
@@ -57,8 +57,8 @@ fn parameterize_molecule(
     kekule_mm::uff::parameterize(structure.as_structure_view()).unwrap()
 }
 
-fn atom(instance: u32, local: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(local))
+fn atom(instance: u32, local: u32) -> AtomIndex {
+    AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(local))
 }
 
 #[test]

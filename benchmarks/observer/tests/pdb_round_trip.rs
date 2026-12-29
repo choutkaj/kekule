@@ -20,7 +20,7 @@ use kekule::formats::{
 use kekule::mmcif;
 use kekule::pdb::{self, PdbWriteErrorKind};
 use kekule::structure::{Structure, StructureView};
-use kekule::topology::{Topology, TopologyAtomIndex};
+use kekule::topology::{Topology, AtomIndex};
 use kekule::units::Length;
 
 fn curated_bio() -> Vec<PathBuf> {
@@ -45,7 +45,7 @@ fn read_gzip(path: &Path) -> String {
 /// The identity columns a PDB record carries for one atom.
 fn identity(topology: &Topology, index: usize) -> (String, Option<String>, String, String, String) {
     let atom = topology
-        .atom_at(TopologyAtomIndex::new(index as u32))
+        .atom_at(AtomIndex::new(index as u32))
         .expect("dense atom");
     let site = atom.atom_site().expect("interpreted atoms have sites");
     let residue = atom.residue().expect("interpreted atoms have residues");
@@ -107,7 +107,7 @@ fn assert_same_structure(reread: StructureView<'_>, source: StructureView<'_>, l
     let (left, right) = (reread.topology(), source.topology());
     assert_eq!(left.atom_count(), right.atom_count(), "{label}: atom count");
     for index in 0..left.atom_count() {
-        let dense = TopologyAtomIndex::new(index as u32);
+        let dense = AtomIndex::new(index as u32);
         let (a, b) = (left.atom_at(dense).unwrap(), right.atom_at(dense).unwrap());
         assert_eq!(
             a.atom().element(),

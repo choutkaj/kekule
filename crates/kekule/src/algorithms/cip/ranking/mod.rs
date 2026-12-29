@@ -181,7 +181,7 @@ impl LigandSignature {
     fn compare_with_rule6_reference(
         &self,
         other: &Self,
-        rule6_reference: Option<AtomId>,
+        rule6_reference: Option<AtomIndex>,
     ) -> LigandComparison {
         if self.truncated || other.truncated {
             return LigandComparison::from_ordering(self.root.recursive_compare(
@@ -205,7 +205,7 @@ impl LigandTree {
     fn compare_with_rule6_reference(
         &self,
         other: &Self,
-        rule6_reference: Option<AtomId>,
+        rule6_reference: Option<AtomIndex>,
     ) -> LigandComparison {
         for rule in SEQUENCE_RULES {
             let comparison = self.compare_by_sequence_rule(other, rule, rule6_reference);
@@ -220,7 +220,7 @@ impl LigandTree {
         &self,
         other: &Self,
         rule: SequenceRule,
-        rule6_reference: Option<AtomId>,
+        rule6_reference: Option<AtomIndex>,
     ) -> LigandComparison {
         match rule {
             SequenceRule::Rule4b => self.rule4b_reference_comparison(other),
@@ -243,7 +243,7 @@ impl LigandTree {
         &self,
         other: &Self,
         rule: SequenceRule,
-        rule6_reference: Option<AtomId>,
+        rule6_reference: Option<AtomIndex>,
     ) -> Ordering {
         comparison::compare(self, other, rule, rule6_reference)
     }
@@ -446,7 +446,7 @@ fn compare_child_priorities(
     left: &[&LigandTree],
     right: &[&LigandTree],
     rule: SequenceRule,
-    rule6_reference: Option<AtomId>,
+    rule6_reference: Option<AtomIndex>,
 ) -> Ordering {
     for (left_child, right_child) in left.iter().zip(right) {
         let priority =
@@ -514,13 +514,13 @@ struct NodePriority {
     rule1b: u32,
     rule2_mass: Rule2Mass,
     descriptor: Option<StereoDescriptor>,
-    rule6_atom: Option<AtomId>,
+    rule6_atom: Option<AtomIndex>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct AuxDescriptorKey {
     element: StereoElementId,
-    path: Vec<AtomId>,
+    path: Vec<AtomIndex>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -582,7 +582,7 @@ impl NodePriority {
         &self,
         other: &Self,
         rule: SequenceRule,
-        rule6_reference: Option<AtomId>,
+        rule6_reference: Option<AtomIndex>,
     ) -> Ordering {
         match rule {
             SequenceRule::Rule1a => self.atomic_number.cmp(&other.atomic_number),
@@ -867,7 +867,7 @@ fn fixed_reference_priority(descriptor: Option<StereoDescriptor>, reference: Des
     }
 }
 
-fn rule6_priority(atom: Option<AtomId>, reference: Option<AtomId>) -> u8 {
+fn rule6_priority(atom: Option<AtomIndex>, reference: Option<AtomIndex>) -> u8 {
     match (atom, reference) {
         (Some(atom), Some(reference)) if atom == reference => 1,
         _ => 0,
@@ -877,7 +877,7 @@ fn rule6_priority(atom: Option<AtomId>, reference: Option<AtomId>) -> u8 {
 fn carrier_signature(
     context: &LigandBuildContext<'_>,
     carrier: StereoCarrier,
-    root: AtomId,
+    root: AtomIndex,
 ) -> RankingResult<LigandSignature> {
     let node = carrier_node(carrier, root);
     let mut visited_nodes = 0usize;
@@ -886,7 +886,7 @@ fn carrier_signature(
     Ok(LigandSignature { root, truncated })
 }
 
-fn carrier_node(carrier: StereoCarrier, root: AtomId) -> LigandNode {
+fn carrier_node(carrier: StereoCarrier, root: AtomIndex) -> LigandNode {
     match carrier {
         StereoCarrier::Atom(atom) => LigandNode::Atom {
             atom,
@@ -902,7 +902,7 @@ fn carrier_node(carrier: StereoCarrier, root: AtomId) -> LigandNode {
 
 fn build_auxiliary_graph(
     mol: &Molecule,
-    root: AtomId,
+    root: AtomIndex,
     options: CipAssignmentOptions,
     mancude_atoms: &[Option<MancudeAtom>],
     atropisomer_mode: bool,
@@ -1042,9 +1042,9 @@ enum DuplicateNode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LigandNode {
     Atom {
-        atom: AtomId,
-        previous: Option<AtomId>,
-        path: Vec<AtomId>,
+        atom: AtomIndex,
+        previous: Option<AtomIndex>,
+        path: Vec<AtomIndex>,
         duplicate: Option<DuplicateNode>,
         terminal: bool,
     },
@@ -1126,7 +1126,7 @@ impl LigandNode {
         atom_descriptor_for_ligand_node(context, *atom, path)
     }
 
-    fn rule6_atom(&self) -> Option<AtomId> {
+    fn rule6_atom(&self) -> Option<AtomIndex> {
         match self {
             Self::Atom { atom, .. } => Some(*atom),
             Self::Hydrogen | Self::LonePair => None,
@@ -1266,8 +1266,8 @@ fn ring_duplicate_priority(reference_depth: usize) -> u32 {
 
 fn atom_descriptor_for_ligand_node(
     context: &LigandBuildContext<'_>,
-    atom: AtomId,
-    path: &[AtomId],
+    atom: AtomIndex,
+    path: &[AtomIndex],
 ) -> Option<StereoDescriptor> {
     context.mol.stereo_elements().find_map(|(id, _)| {
         if context.descriptor_context.skips(id) {
@@ -1331,7 +1331,7 @@ fn collect_auxiliary_occurrences_from_molecule(
 
 /// The atoms from the first end of a double-bond, cumulene, allene or axis
 /// element to its second: the bond's endpoints, or the cumulated chain.
-fn stereo_chain(mol: &Molecule, kind: &StereoElementKind) -> Option<Vec<AtomId>> {
+fn stereo_chain(mol: &Molecule, kind: &StereoElementKind) -> Option<Vec<AtomIndex>> {
     let (bond, left, right) = match kind {
         StereoElementKind::Tetrahedral(_) => return None,
         StereoElementKind::Axis(stereo) => {
@@ -1359,7 +1359,7 @@ fn stereo_chain(mol: &Molecule, kind: &StereoElementKind) -> Option<Vec<AtomId>>
 
 /// Whether `node` holds the end of `chain` nearer the root, where a
 /// double-bond, cumulene or axis descriptor stands in the graph.
-fn auxiliary_bond_occurrence(graph: &AuxiliaryGraph, node: usize, chain: &[AtomId]) -> bool {
+fn auxiliary_bond_occurrence(graph: &AuxiliaryGraph, node: usize, chain: &[AtomIndex]) -> bool {
     let Some((left_node, right_node)) = auxiliary_bond_nodes(graph, node, chain) else {
         return false;
     };
@@ -1375,7 +1375,7 @@ fn auxiliary_bond_occurrence(graph: &AuxiliaryGraph, node: usize, chain: &[AtomI
 fn auxiliary_bond_nodes(
     graph: &AuxiliaryGraph,
     node: usize,
-    chain: &[AtomId],
+    chain: &[AtomIndex],
 ) -> Option<(usize, usize)> {
     let LigandNode::Atom {
         atom,
@@ -1391,7 +1391,7 @@ fn auxiliary_bond_nodes(
         return None;
     }
     let mut current = node;
-    let steps: Vec<AtomId> = if forward {
+    let steps: Vec<AtomIndex> = if forward {
         chain[1..].to_vec()
     } else {
         chain[..chain.len() - 1].iter().rev().copied().collect()
@@ -1633,7 +1633,7 @@ fn auxiliary_carrier_signatures(
     })
 }
 
-fn auxiliary_graph_node_matches_atom(graph: &AuxiliaryGraph, node: usize, atom: AtomId) -> bool {
+fn auxiliary_graph_node_matches_atom(graph: &AuxiliaryGraph, node: usize, atom: AtomIndex) -> bool {
     matches!(
         &graph.nodes[node].node,
         LigandNode::Atom {

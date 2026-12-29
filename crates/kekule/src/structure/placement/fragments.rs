@@ -1,7 +1,7 @@
 //! Named fragments with ideal 3D coordinates and an attachment atom.
 use super::PlacementError;
 use crate::math::Point3;
-use crate::molecule::{AtomId, BondId, BondOrder, Molecule};
+use crate::molecule::{AtomIndex, BondIndex, BondOrder, Molecule};
 use std::collections::BTreeSet;
 
 /// What a [`Fragment`] is.
@@ -43,12 +43,12 @@ pub struct Fragment {
     pub(crate) molecule: Molecule,
     /// Canonical positions in molecule atom order.
     pub(crate) positions: Vec<Point3>,
-    pub(crate) attachment: AtomId,
-    pub(crate) leaving: AtomId,
+    pub(crate) attachment: AtomIndex,
+    pub(crate) leaving: AtomIndex,
     /// The locant of each ring atom of a ring, in molecule atom order.
     pub(crate) locants: Vec<Option<Box<str>>>,
     /// The bond of a ring that fuses onto a target bond.
-    pub(crate) fusion: Option<BondId>,
+    pub(crate) fusion: Option<BondIndex>,
 }
 
 impl Fragment {
@@ -71,24 +71,24 @@ impl Fragment {
     }
     /// The ideal position of one atom of [`Self::molecule`], or `None` when
     /// it names none.
-    pub fn position(&self, atom: AtomId) -> Option<Point3> {
+    pub fn position(&self, atom: AtomIndex) -> Option<Point3> {
         let index = self.molecule.atom_ids().position(|id| id == atom)?;
         Some(self.positions[index])
     }
     /// The IUPAC locant of a ring atom of a ring fragment (`"1"`, `"4a"`), or
     /// `None` for an atom outside the ring, a group's atom, or an atom the
     /// molecule does not have.
-    pub fn locant(&self, atom: AtomId) -> Option<&str> {
+    pub fn locant(&self, atom: AtomIndex) -> Option<&str> {
         let index = self.molecule.atom_ids().position(|id| id == atom)?;
         self.locants.get(index)?.as_deref()
     }
     /// The atom that bonds to the atom the fragment is attached to.
-    pub const fn attachment_atom(&self) -> AtomId {
+    pub const fn attachment_atom(&self) -> AtomIndex {
         self.attachment
     }
     /// The atom bonded to the attachment atom that attaching removes, with
     /// any branch beyond it; usually a hydrogen.
-    pub const fn leaving_atom(&self) -> AtomId {
+    pub const fn leaving_atom(&self) -> AtomIndex {
         self.leaving
     }
     /// The bond order between the attachment and leaving atoms, which the
@@ -114,7 +114,7 @@ impl Fragment {
     /// pyrazole 1H-indazole, oxazole benzoxazole, thiazole benzothiazole,
     /// cyclopentadiene 1H-indene, naphthalene phenanthrene, indole carbazole,
     /// quinoline acridine, and benzimidazole a naphthimidazole.
-    pub const fn fusion_bond(&self) -> Option<BondId> {
+    pub const fn fusion_bond(&self) -> Option<BondIndex> {
         self.fusion
     }
     /// The same fragment attached through `atom` instead, which must carry an
@@ -125,7 +125,7 @@ impl Fragment {
     ///
     /// [`PlacementError::FragmentAtomWithoutHydrogen`] when `atom` is not an atom
     /// of the fragment with a hydrogen.
-    pub fn with_attachment(&self, atom: AtomId) -> Result<Self, PlacementError> {
+    pub fn with_attachment(&self, atom: AtomIndex) -> Result<Self, PlacementError> {
         let leaving = self
             .molecule
             .neighbors(atom)
@@ -149,7 +149,7 @@ impl Fragment {
     }
     /// The atoms an attachment keeps: all but the leaving atom and the branch
     /// beyond it, in molecule order, with their positions.
-    pub(crate) fn kept_atoms(&self) -> Vec<(AtomId, Point3)> {
+    pub(crate) fn kept_atoms(&self) -> Vec<(AtomIndex, Point3)> {
         let mut removed = BTreeSet::from([self.leaving]);
         let mut pending = vec![self.leaving];
         while let Some(atom) = pending.pop() {

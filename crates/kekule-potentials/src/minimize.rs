@@ -36,7 +36,7 @@ use kekule::diagnostics::{Cancelled, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureView};
-use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::topology::{AtomSelection, AtomIndex, Topology};
 use kekule::units::{Length, MolarEnergy};
 
 use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
@@ -248,7 +248,7 @@ impl MinimizationScope {
     /// and non-negative.
     pub fn with_position_restraint(
         mut self,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         reference: Point3,
         force_constant: f64,
     ) -> Result<Self, MinimizationError> {
@@ -290,14 +290,14 @@ impl MinimizationScope {
 /// A harmonic restraint `k/2 |r - reference|^2` holding one atom near a point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PositionRestraint {
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     reference: Point3,
     force_constant: f64,
 }
 
 impl PositionRestraint {
     /// The restrained atom.
-    pub const fn atom(&self) -> InstanceAtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -1097,7 +1097,7 @@ pub enum MinimizationError {
     /// A position restraint is unusable.
     InvalidRestraint {
         /// The restrained atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// What is wrong with the restraint.
         problem: RestraintProblem,
     },

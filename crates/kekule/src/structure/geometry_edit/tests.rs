@@ -21,10 +21,10 @@ fn chain() -> Structure {
     )
 }
 
-fn ids(structure: &Structure) -> [InstanceAtomId; 4] {
+fn ids(structure: &Structure) -> [AtomIndex; 4] {
     structure.topology().atom_ids().try_into().unwrap()
 }
-fn point(structure: &Structure, atom: InstanceAtomId) -> Point3 {
+fn point(structure: &Structure, atom: AtomIndex) -> Point3 {
     structure.position(atom).unwrap()
 }
 fn close(a: f64, b: f64) {

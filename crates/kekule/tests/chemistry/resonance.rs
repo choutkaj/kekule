@@ -302,13 +302,13 @@ fn present_empty_sections_and_prerequisite_invalidation() {
     let conjugation = m.perception().conjugation().unwrap();
     assert!(!conjugation.atom_is_conjugated(a));
     // The section answers membership; an ID outside the molecule is not a member.
-    assert!(!conjugation.atom_is_conjugated(AtomId::new(999)));
+    assert!(!conjugation.atom_is_conjugated(AtomIndex::new(999)));
     let bond = m.bond_ids().next().unwrap();
     assert!(!conjugation.bond_is_conjugated(bond));
-    assert!(!conjugation.bond_is_conjugated(BondId::new(999)));
+    assert!(!conjugation.bond_is_conjugated(BondIndex::new(999)));
     let resonance = m.perception().resonance().unwrap();
     assert!(!resonance.bond_is_delocalized(bond));
-    assert!(!resonance.bond_is_delocalized(BondId::new(999)));
+    assert!(!resonance.bond_is_delocalized(BondIndex::new(999)));
     assert_eq!(resonance.atom_group(a), None);
     perception::valence::perceive_valence(&mut m, ValenceModel::RdkitLike, Default::default())
         .unwrap();
@@ -367,7 +367,7 @@ fn detached_group_validation_is_structural_and_atomic() {
     empty.push(ResonanceGroup::new(vec![], vec![]));
     malformed.push(empty);
     // Replaces the first group by one with edited atoms and bonds.
-    let edited = |edit: fn(&mut Vec<AtomId>, &mut Vec<BondId>)| {
+    let edited = |edit: fn(&mut Vec<AtomIndex>, &mut Vec<BondIndex>)| {
         let (mut atoms, mut bonds) = (groups[0].atoms().to_vec(), groups[0].bonds().to_vec());
         edit(&mut atoms, &mut bonds);
         let mut groups = groups.clone();
@@ -379,7 +379,7 @@ fn detached_group_validation_is_structural_and_atomic() {
     malformed.push(edited(|atoms, _| {
         atoms.pop();
     }));
-    malformed.push(edited(|_, bonds| bonds[0] = BondId::new(999)));
+    malformed.push(edited(|_, bonds| bonds[0] = BondIndex::new(999)));
     malformed.push(vec![ResonanceGroup::new(
         groups
             .iter()
@@ -526,7 +526,7 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     let [a, b, c, d] = [a, b, c, d].map(|atom| ids.atom(atom).unwrap());
     assert_eq!(
         [a, b, c, d],
-        [0, 1, 2, 3].map(kekule::molecule::AtomId::new)
+        [0, 1, 2, 3].map(kekule::molecule::AtomIndex::new)
     );
     m.perceive().unwrap();
     let state = m.perception().clone();
@@ -546,8 +546,8 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
         .unwrap()
         .with_conjugation(
             ConjugationModel::RdkitLike,
-            vec![a, kekule::molecule::AtomId::new(4)],
-            vec![kekule::molecule::BondId::new(3)],
+            vec![a, kekule::molecule::AtomIndex::new(4)],
+            vec![kekule::molecule::BondIndex::new(3)],
         )
         .unwrap()
         .build();

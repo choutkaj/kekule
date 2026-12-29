@@ -6,8 +6,8 @@ use crate::diagnostics::{AtomField, FormatError};
 use crate::provenance::{EntityKind, StructureProvenance};
 use crate::structure::StructureView;
 use crate::topology::{
-    AtomSiteView, ChainView, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass,
-    ResidueId, ResidueView, Topology,
+    AtomSiteView, ChainView, AtomIndex, MoleculeClass, MoleculeInstanceId, ResidueClass,
+    ResidueIndex, ResidueView, Topology,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,10 +80,10 @@ pub(super) struct AtomEntityAssignment {
 pub(super) struct EntityPlan {
     pub(super) entities: Vec<EntityRow>,
     pub(super) asyms: Vec<AsymRow>,
-    pub(super) atoms: BTreeMap<InstanceAtomId, AtomEntityAssignment>,
+    pub(super) atoms: BTreeMap<AtomIndex, AtomEntityAssignment>,
     /// The provenance's metal coordination between residues, written as
     /// `metalc` rows: the records that still match the structure.
-    pub(super) coordination: Vec<[InstanceAtomId; 2]>,
+    pub(super) coordination: Vec<[AtomIndex; 2]>,
     /// The provenance's coordination records left out because they no longer
     /// match the structure.
     pub(super) omitted_coordination: usize,
@@ -689,13 +689,13 @@ struct ChainSegment {
     places: BTreeSet<i32>,
     /// The first residue of the glycan it is, when it is one that a
     /// polymer holds.
-    glycan: Option<ResidueId>,
+    glycan: Option<ResidueIndex>,
     /// The chemistry of its non-polymer residues, in residue order.
     chemistry: Vec<ResidueChemistry>,
     /// Its residues' author numbers and insertion codes, which identify
     /// residues that have no label number.
     author_keys: BTreeSet<(Option<String>, Option<String>)>,
-    sites: Vec<InstanceAtomId>,
+    sites: Vec<AtomIndex>,
 }
 
 impl ChainSegment {
@@ -823,7 +823,7 @@ struct ResidueRole {
     chained: bool,
     /// The saccharides bonded to it and to each other, with it: their
     /// first residue and their number.
-    glycan: Option<(ResidueId, usize)>,
+    glycan: Option<(ResidueIndex, usize)>,
 }
 
 impl ResidueRole {
@@ -833,7 +833,7 @@ impl ResidueRole {
         self,
         molecule_kind: AssignedEntityKind,
         kind: AssignedEntityKind,
-    ) -> Option<ResidueId> {
+    ) -> Option<ResidueIndex> {
         self.glycan
             .filter(|_| {
                 molecule_kind == AssignedEntityKind::Polymer && kind == AssignedEntityKind::Branched
@@ -850,7 +850,7 @@ impl ResidueRole {
 /// bonds it, as a modified residue's neighbours do. A residue that states
 /// its place and bonds another that states one is chained to it.
 /// Saccharides bonded to each other are one glycan.
-fn residue_roles(chain: ChainView<'_>) -> BTreeMap<ResidueId, ResidueRole> {
+fn residue_roles(chain: ChainView<'_>) -> BTreeMap<ResidueIndex, ResidueRole> {
     let residues = chain.residues().collect::<Vec<_>>();
     let classes = residues
         .iter()
@@ -911,7 +911,7 @@ fn residue_roles(chain: ChainView<'_>) -> BTreeMap<ResidueId, ResidueRole> {
             monomers.extend(joined);
         }
     }
-    let saccharide = |residue: &ResidueId| classes[residue] == ResidueClass::Carbohydrate;
+    let saccharide = |residue: &ResidueIndex| classes[residue] == ResidueClass::Carbohydrate;
     let mut glycans = BTreeMap::new();
     for residue in residues.iter().map(|residue| residue.id()) {
         if !saccharide(&residue) || glycans.contains_key(&residue) {
@@ -963,7 +963,7 @@ struct ResidueKind {
     canonical: bool,
     /// The first residue of the glycan it is part of, when canonical
     /// classification makes it branched.
-    glycan: Option<ResidueId>,
+    glycan: Option<ResidueIndex>,
 }
 
 /// One residue's entity kind and atoms, before it joins a segment.
@@ -976,10 +976,10 @@ struct ResidueEntry {
     canonical: bool,
     /// Its stated place in a sequence (`label_seq_id`).
     place: Option<i32>,
-    glycan: Option<ResidueId>,
+    glycan: Option<ResidueIndex>,
     chemistry: Option<ResidueChemistry>,
     author_key: (Option<String>, Option<String>),
-    sites: Vec<InstanceAtomId>,
+    sites: Vec<AtomIndex>,
 }
 
 impl ResidueEntry {
@@ -1014,7 +1014,7 @@ impl ResidueEntry {
 /// so that no two waters of an asym share an author number.
 fn chain_segments<'h>(
     chain: ChainView<'h>,
-    mut classify: impl FnMut(ResidueView<'h>, &[InstanceAtomId]) -> Result<ResidueKind, FormatError>,
+    mut classify: impl FnMut(ResidueView<'h>, &[AtomIndex]) -> Result<ResidueKind, FormatError>,
 ) -> Result<Vec<ChainSegment>, FormatError> {
     let mut sourced = Vec::new();
     let mut added = Vec::new();
@@ -1168,7 +1168,7 @@ fn segment_asym_ids(
 }
 
 fn assign_sites(
-    atoms: &mut BTreeMap<InstanceAtomId, AtomEntityAssignment>,
+    atoms: &mut BTreeMap<AtomIndex, AtomEntityAssignment>,
     segment: &ChainSegment,
     entity_id: &str,
     asym_id: &str,
@@ -1195,8 +1195,8 @@ fn assign_sites(
 
 /// Assigns every atom of a molecule outside the hierarchy.
 fn assign_atoms(
-    atoms: &mut BTreeMap<InstanceAtomId, AtomEntityAssignment>,
-    molecule_atoms: Vec<InstanceAtomId>,
+    atoms: &mut BTreeMap<AtomIndex, AtomEntityAssignment>,
+    molecule_atoms: Vec<AtomIndex>,
     entity_id: &str,
     asym_id: &str,
     kind: AssignedEntityKind,
@@ -1220,8 +1220,8 @@ fn assign_atoms(
 /// fails with the first atom without an atom site.
 fn unplaced_molecules(
     structure: StructureView<'_>,
-    atoms: &BTreeMap<InstanceAtomId, AtomEntityAssignment>,
-) -> Result<Vec<(MoleculeInstanceId, Vec<InstanceAtomId>)>, FormatError> {
+    atoms: &BTreeMap<AtomIndex, AtomEntityAssignment>,
+) -> Result<Vec<(MoleculeInstanceId, Vec<AtomIndex>)>, FormatError> {
     let mut unplaced = Vec::new();
     for (id, molecule) in structure.topology().instance_records() {
         let molecule_atoms = structure
@@ -1270,7 +1270,7 @@ fn canonical_residue_kind(
     structure: StructureView<'_>,
     chain: ChainView<'_>,
     residue: ResidueView<'_>,
-    sites: &[InstanceAtomId],
+    sites: &[AtomIndex],
     role: ResidueRole,
 ) -> Result<AssignedEntityKind, FormatError> {
     let kinds = sites

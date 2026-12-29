@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use super::error::StandardizationError;
 use super::mixture::{Edit, Edited, Mixture, Part, StandardizationChange};
-use crate::molecule::{AtomId, BondOrder};
+use crate::molecule::{AtomIndex, BondOrder};
 use crate::query::QueryGraph;
 use crate::smarts;
 
@@ -240,7 +240,7 @@ impl NormalizationRule {
 
     /// The part after the rule is applied to one match, or `None` when it
     /// matches nowhere.
-    fn apply(self, part: &Part) -> Result<Option<(Edited, Vec<AtomId>)>, StandardizationError> {
+    fn apply(self, part: &Part) -> Result<Option<(Edited, Vec<AtomIndex>)>, StandardizationError> {
         let product = self.product();
         let matches = part.matches(self.query(), false)?;
         let mut products = Vec::with_capacity(matches.len());

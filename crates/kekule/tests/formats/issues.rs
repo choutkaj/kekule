@@ -4,7 +4,7 @@
 use crate::support::issue_containing;
 use kekule::diagnostics::{Severity, SourceLocation};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::{mmcif, smiles};
 
 // Synthetic coordinate examples are focused unit regressions, not benchmarks.
@@ -89,10 +89,10 @@ fn smiles_issues_name_atoms_of_the_whole_record() {
     );
     assert_eq!(issue.severity(), Severity::Note);
     assert_eq!(issue.location(), Some(SourceLocation::at_column(1, 6)));
-    assert_eq!(issue.atoms(), [TopologyAtomIndex::new(4)]);
+    assert_eq!(issue.atoms(), [AtomIndex::new(4)]);
     assert!(issue.residues().is_empty());
     // In the record's topology, the marked atom bonds three carbons.
     let topology = interpretation.into_topology().unwrap();
-    let marked = topology.atom_at(TopologyAtomIndex::new(4)).unwrap();
+    let marked = topology.atom_at(AtomIndex::new(4)).unwrap();
     assert_eq!(marked.neighbors().count(), 3);
 }

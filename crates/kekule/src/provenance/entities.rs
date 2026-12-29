@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::ccd::{ComponentLinking, TemplateSources};
 use crate::sequence::{CodeSources, ResidueCode};
-use crate::topology::{ChainId, InstanceAtomId, ResidueId, Topology};
+use crate::topology::{ChainIndex, AtomIndex, ResidueIndex, Topology};
 
 /// The kind of an mmCIF entity, the `_entity.type` of a structural instance.
 ///
@@ -193,7 +193,7 @@ impl EntityMonomer {
 pub struct PolymerEntityInstance {
     pub(crate) asym_id: String,
     pub(crate) author_chain_id: Option<String>,
-    pub(crate) chain: Option<ChainId>,
+    pub(crate) chain: Option<ChainIndex>,
     pub(crate) positions: Vec<SequencePosition>,
 }
 
@@ -211,7 +211,7 @@ impl PolymerEntityInstance {
 
     /// The structure's chain of this instance; `None` when the structure has no
     /// atoms of it.
-    pub const fn chain(&self) -> Option<ChainId> {
+    pub const fn chain(&self) -> Option<ChainIndex> {
         self.chain
     }
 
@@ -226,7 +226,7 @@ impl PolymerEntityInstance {
 /// author numbering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SequencePosition {
-    pub(crate) residue: Option<ResidueId>,
+    pub(crate) residue: Option<ResidueIndex>,
     pub(crate) author_seq_id: Option<String>,
     pub(crate) insertion_code: Option<String>,
 }
@@ -234,7 +234,7 @@ pub struct SequencePosition {
 impl SequencePosition {
     /// The structure's residue at this position; `None` where the structure
     /// does not observe the monomer.
-    pub const fn residue(&self) -> Option<ResidueId> {
+    pub const fn residue(&self) -> Option<ResidueIndex> {
         self.residue
     }
 
@@ -261,11 +261,11 @@ pub(super) fn follow_polymer_entities(
     entities: &[PolymerEntity],
     source: &Topology,
     edited: &Topology,
-    published: impl Fn(InstanceAtomId) -> Option<InstanceAtomId>,
-    published_chain: impl Fn(ChainId) -> Option<ChainId>,
+    published: impl Fn(AtomIndex) -> Option<AtomIndex>,
+    published_chain: impl Fn(ChainIndex) -> Option<ChainIndex>,
 ) -> Vec<PolymerEntity> {
     let sources = CodeSources::new(None, TemplateSources::of_caller(None));
-    let followed_residue = |id: ResidueId| {
+    let followed_residue = |id: ResidueIndex| {
         source
             .residue(id)?
             .atom_sites()
@@ -393,7 +393,7 @@ fn place_added_residues<'a>(
     monomers: &[EntityMonomer],
     given: &[Vec<&str>],
     edited: &'a Topology,
-    placed: &mut HashSet<ResidueId>,
+    placed: &mut HashSet<ResidueIndex>,
 ) -> Vec<(usize, &'a str)> {
     let mut filled = Vec::new();
     let chain = instance.chain.and_then(|id| edited.chain(id));

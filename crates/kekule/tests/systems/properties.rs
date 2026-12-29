@@ -2,7 +2,7 @@ use kekule::diagnostics::Countable;
 use kekule::diagnostics::LengthMismatch;
 use std::sync::Arc;
 
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, Positions, Structure, StructureError, StructureSet};
 use kekule::topology::{
@@ -21,7 +21,7 @@ fn molecule(smiles: &str) -> Molecule {
 /// One methane in a chain and residue of its own.
 fn editor() -> TopologyEditor {
     let mut editor = TopologyEditor::new();
-    let atom = editor.add_molecule(molecule("C")).unwrap().atoms()[&AtomId::new(0)];
+    let atom = editor.add_molecule(molecule("C")).unwrap().atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
     editor

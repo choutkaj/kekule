@@ -19,7 +19,7 @@ use std::sync::Arc;
 use kekule::diagnostics::DiagnosticKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
+    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
 };
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
@@ -43,8 +43,8 @@ use kekule::structure::{
     StructureSetDescription, TimeAxis, Velocities,
 };
 use kekule::topology::{
-    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
-    ResidueClass, Topology, TopologyAtomIndex,
+    edit::TopologyEditor, AtomSiteMetadata, AtomIndex, MoleculeClass, MoleculeInstanceId,
+    ResidueClass, Topology, AtomIndex,
 };
 use kekule::units::Area;
 
@@ -692,10 +692,10 @@ fn key(name: &str) -> PropertyKey {
 /// stated, and properties at every molecule scope.
 fn perceived_molecule() -> Molecule {
     let mut molecule = smiles::to_molecules("OC1=CC=CC=C1").unwrap().remove(0);
-    let ring = (1..7).map(AtomId::new).collect::<Vec<_>>();
-    let ring_bonds = (1..7).map(BondId::new).collect::<Vec<_>>();
+    let ring = (1..7).map(AtomIndex::new).collect::<Vec<_>>();
+    let ring_bonds = (1..7).map(BondIndex::new).collect::<Vec<_>>();
     let hydrogens = [(0, 1), (1, 0), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]
-        .map(|(atom, count)| (AtomId::new(atom), count));
+        .map(|(atom, count)| (AtomIndex::new(atom), count));
     let mut flags = vec![true; 7];
     flags[0] = false;
     let perception = Perception::builder()
@@ -726,7 +726,7 @@ fn perceived_molecule() -> Molecule {
         .atoms_mut()
         .set_value(
             key("charge"),
-            AtomId::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::real(-0.5, PropertyUnit::ElementaryCharge).unwrap()),
         )
         .unwrap();
@@ -734,7 +734,7 @@ fn perceived_molecule() -> Molecule {
         .bonds_mut()
         .set_value(
             key("rotatable"),
-            BondId::new(0),
+            BondIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -783,9 +783,9 @@ fn topology() -> Topology {
     // the waters until a second edit moves their sites in, which empties and
     // so removes the waiting residue. Sites are numbered in creation order.
     let mut editor = TopologyEditor::new();
-    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomId::new(0)];
+    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomIndex::new(0)];
     let ligand = editor.add_molecule(acetate).unwrap().atoms().clone();
-    let second = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let second = editor.add_molecule(water).unwrap().atoms()[&AtomIndex::new(0)];
     let chain = editor.add_chain("B", Some("A".into())).unwrap();
     let residue = editor
         .add_residue(chain, "ACT", Some(1), Some("101".into()), Some("A".into()))
@@ -807,7 +807,7 @@ fn topology() -> Topology {
             .with_type_symbol(Some("C".into()));
         let place = if index == 0 { residue } else { waiting };
         editor
-            .add_atom_site(place, ligand[&AtomId::new(index)], metadata)
+            .add_atom_site(place, ligand[&AtomIndex::new(index)], metadata)
             .unwrap();
     }
     for (residue, atom) in [(late, second), (early, first)] {
@@ -829,14 +829,14 @@ fn topology() -> Topology {
         .set_residue_class(residue, ResidueClass::Other)
         .unwrap();
     let atom = editor
-        .atom_handle(InstanceAtomId::new(ligand, AtomId::new(0)))
+        .atom_handle(AtomIndex::new(ligand, AtomIndex::new(0)))
         .unwrap();
     editor
         .set_molecule_class(atom, MoleculeClass::Other)
         .unwrap();
     let mut topology = editor.finish().unwrap();
     let residue = topology
-        .atom_site_at(TopologyAtomIndex::new(0))
+        .atom_site_at(AtomIndex::new(0))
         .unwrap()
         .residue()
         .id();
@@ -1133,7 +1133,7 @@ fn coded_molecule() -> Molecule {
     .unwrap()
     .remove(0);
     let carbon = Element::from_symbol("C").unwrap();
-    let other_neighbor = |atom: AtomId, except: AtomId| {
+    let other_neighbor = |atom: AtomIndex, except: AtomIndex| {
         skeleton
             .neighbors(atom)
             .unwrap()
@@ -1217,7 +1217,7 @@ fn coded_molecule() -> Molecule {
     }
     // Zero, quadruple, and dative bonds, charges, and radicals.
     let rhenium = || Atom::new(Element::from_symbol("Re").unwrap());
-    let last = AtomId::new(skeleton.atom_count() as u32 - 1);
+    let last = AtomIndex::new(skeleton.atom_count() as u32 - 1);
     let first_metal = editor.add_atom(rhenium().with_formal_charge(-1)).unwrap();
     editor.add_bond(last, first_metal, BondOrder::Zero).unwrap();
     let second_metal = editor.add_atom(rhenium()).unwrap();
@@ -1294,7 +1294,7 @@ fn coded_molecule() -> Molecule {
             ValenceModel::RdkitLike,
             ValenceValidation::Permissive,
             (0..atoms as u32)
-                .map(|atom| (AtomId::new(atom), 0))
+                .map(|atom| (AtomIndex::new(atom), 0))
                 .collect(),
         )
         .unwrap()
@@ -1320,7 +1320,7 @@ fn coded_molecule() -> Molecule {
         .atoms_mut()
         .set_value(
             key("rank"),
-            AtomId::new(2),
+            AtomIndex::new(2),
             Some(PropertyValue::Int(i64::MIN)),
         )
         .unwrap();
@@ -1336,14 +1336,14 @@ fn rewired_molecule() -> Molecule {
         .remove(0)
         .into_editor();
     editor
-        .set_bond_endpoints(BondId::new(0), AtomId::new(0), AtomId::new(2))
+        .set_bond_endpoints(BondIndex::new(0), AtomIndex::new(0), AtomIndex::new(2))
         .unwrap();
     let mut molecule = editor.finish().unwrap();
     let neighbors = molecule
-        .neighbors(AtomId::new(2))
+        .neighbors(AtomIndex::new(2))
         .unwrap()
         .collect::<Vec<_>>();
-    assert_eq!(neighbors, [1, 3, 0].map(AtomId::new));
+    assert_eq!(neighbors, [1, 3, 0].map(AtomIndex::new));
     let mut properties = molecule.properties_mut();
     properties
         .owner_mut()
@@ -1356,7 +1356,7 @@ fn rewired_molecule() -> Molecule {
         .atoms_mut()
         .set_value(
             key("reach"),
-            AtomId::new(2),
+            AtomIndex::new(2),
             Some(PropertyValue::real(0.5, PropertyUnit::Picometer).unwrap()),
         )
         .unwrap();
@@ -1420,7 +1420,7 @@ fn classified_topology() -> Topology {
         let molecule = smiles::to_molecules(symbol).unwrap().remove(0);
         let added = editor.add_molecule(molecule).unwrap();
         if let Some(&class) = classes.get(index) {
-            let atom = added.atoms()[&AtomId::new(0)];
+            let atom = added.atoms()[&AtomIndex::new(0)];
             editor.set_molecule_class(atom, class).unwrap();
         }
     }

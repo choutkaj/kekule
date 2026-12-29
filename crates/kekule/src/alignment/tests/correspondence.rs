@@ -1,9 +1,9 @@
 use crate::alignment::*;
 use crate::diagnostics::TopologyMismatch;
 use crate::math::Point3;
-use crate::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
+use crate::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
 use crate::structure::{Positions, Structure};
-use crate::topology::{InstanceAtomId, Topology};
+use crate::topology::{AtomIndex, Topology};
 
 fn structure(points: &[Point3]) -> Structure {
     let mut editor = MoleculeEditor::new();
@@ -39,7 +39,7 @@ fn correspondence_rejects_invalid_and_duplicate_atoms_on_each_side() {
     let reference = structure(&points());
     let a = moving.topology().atom_ids()[0];
     let b = reference.topology().atom_ids()[0];
-    let invalid = InstanceAtomId::new(a.instance(), AtomId::new(99));
+    let invalid = AtomIndex::new(a.instance(), AtomIndex::new(99));
     for (side, input) in [
         (CorrespondenceSide::Moving, [(invalid, b)]),
         (CorrespondenceSide::Reference, [(a, invalid)]),

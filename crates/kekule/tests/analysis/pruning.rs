@@ -9,7 +9,7 @@ use kekule::alignment::{
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Length;
 
 /// A topology of `atoms` carbons in a chain.
@@ -165,7 +165,7 @@ fn kept_pairs_are_fitted_with_their_weights() {
 
     // The same fit, directly over the kept pairs and their weights.
     let topology = chain(12);
-    let atoms = |indices: &[usize]| -> Vec<InstanceAtomId> {
+    let atoms = |indices: &[usize]| -> Vec<AtomIndex> {
         indices
             .iter()
             .map(|&index| topology.atom_ids()[index])

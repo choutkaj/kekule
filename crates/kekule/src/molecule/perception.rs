@@ -3,7 +3,7 @@ use std::fmt;
 
 use crate::fixed_u32_id::ids_fit;
 
-use super::{AtomId, BondId, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};
+use super::{AtomIndex, BondIndex, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};
 mod error;
 pub use error::{PerceptionError, PerceptionErrorKind, PerceptionStep};
 
@@ -133,38 +133,38 @@ impl RingMembership {
         }
     }
 
-    /// Returns one ring-membership flag per atom, indexed by [`AtomId::index`].
+    /// Returns one ring-membership flag per atom, indexed by [`AtomIndex::index`].
     pub fn atom_flags(&self) -> &[bool] {
         &self.atom_flags
     }
 
-    /// Returns one ring-membership flag per bond, indexed by [`BondId::index`].
+    /// Returns one ring-membership flag per bond, indexed by [`BondIndex::index`].
     pub fn bond_flags(&self) -> &[bool] {
         &self.bond_flags
     }
 
     /// Whether an atom is in a ring; `false` for an ID beyond the flags.
-    pub fn atom_in_ring(&self, atom: AtomId) -> bool {
+    pub fn atom_in_ring(&self, atom: AtomIndex) -> bool {
         self.atom_flags.get(atom.index()).copied().unwrap_or(false)
     }
 
     /// Whether a bond is in a ring; `false` for an ID beyond the flags.
-    pub fn bond_in_ring(&self, bond: BondId) -> bool {
+    pub fn bond_in_ring(&self, bond: BondIndex) -> bool {
         self.bond_flags.get(bond.index()).copied().unwrap_or(false)
     }
 
     /// Ring atoms in ascending ID order.
-    pub fn ring_atom_ids(&self) -> impl Iterator<Item = AtomId> + '_ {
+    pub fn ring_atom_ids(&self) -> impl Iterator<Item = AtomIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.atom_flags.iter())
-            .filter_map(|(raw, in_ring)| in_ring.then_some(AtomId::new(raw)))
+            .filter_map(|(raw, in_ring)| in_ring.then_some(AtomIndex::new(raw)))
     }
 
     /// Ring bonds in ascending ID order.
-    pub fn ring_bond_ids(&self) -> impl Iterator<Item = BondId> + '_ {
+    pub fn ring_bond_ids(&self) -> impl Iterator<Item = BondIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.bond_flags.iter())
-            .filter_map(|(raw, in_ring)| in_ring.then_some(BondId::new(raw)))
+            .filter_map(|(raw, in_ring)| in_ring.then_some(BondIndex::new(raw)))
     }
 }
 
@@ -174,24 +174,24 @@ impl RingMembership {
 /// bonds as atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring {
-    pub(crate) atoms: Vec<AtomId>,
-    pub(crate) bonds: Vec<BondId>,
+    pub(crate) atoms: Vec<AtomIndex>,
+    pub(crate) bonds: Vec<BondIndex>,
 }
 
 impl Ring {
     /// A ring of `atoms` in order around the cycle and `bonds` in ascending ID
     /// order, checked when its [`Perception`] is installed on a molecule.
-    pub const fn new(atoms: Vec<AtomId>, bonds: Vec<BondId>) -> Self {
+    pub const fn new(atoms: Vec<AtomIndex>, bonds: Vec<BondIndex>) -> Self {
         Self { atoms, bonds }
     }
 
     /// The ring atoms; perception lists them in order around the cycle.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
     /// The ring bonds; perception lists them in ascending ID order.
-    pub fn bonds(&self) -> &[BondId] {
+    pub fn bonds(&self) -> &[BondIndex] {
         &self.bonds
     }
 }
@@ -250,7 +250,7 @@ pub struct ValencePerception {
     pub(super) model: ValenceModel,
     pub(super) revision: u16,
     pub(super) validation: ValenceValidation,
-    pub(super) inferred_hydrogens: BTreeMap<AtomId, u8>,
+    pub(super) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
 }
 
 /// Installed ring membership and, when requested, a selected ring basis.
@@ -265,8 +265,8 @@ pub struct RingPerception {
 pub struct AromaticityPerception {
     pub(super) model: AromaticityModel,
     pub(super) revision: u16,
-    pub(super) atoms: BTreeSet<AtomId>,
-    pub(super) bonds: BTreeSet<BondId>,
+    pub(super) atoms: BTreeSet<AtomIndex>,
+    pub(super) bonds: BTreeSet<BondIndex>,
 }
 
 /// Installed stereo-derived perception, currently CIP descriptor assignments.
@@ -343,14 +343,14 @@ impl ValencePerception {
     /// The model's inferred count for one atom. It is the implicit count of
     /// an atom whose count is inferred and zero for a fixed count; chemical
     /// callers use [`Molecule::implicit_hydrogens`], which resolves both.
-    pub fn inferred_hydrogen_count(&self, atom: AtomId) -> Option<u8> {
+    pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }
 
     /// Iterates every installed inferred-hydrogen assignment.
     pub fn inferred_hydrogens(
         &self,
-    ) -> impl ExactSizeIterator<Item = (AtomId, u8)> + DoubleEndedIterator + '_ {
+    ) -> impl ExactSizeIterator<Item = (AtomIndex, u8)> + DoubleEndedIterator + '_ {
         self.inferred_hydrogens
             .iter()
             .map(|(atom, count)| (*atom, *count))
@@ -446,22 +446,22 @@ impl AromaticityPerception {
     }
 
     /// Whether one atom is aromatic.
-    pub fn atom_is_aromatic(&self, atom: AtomId) -> bool {
+    pub fn atom_is_aromatic(&self, atom: AtomIndex) -> bool {
         self.atoms.contains(&atom)
     }
 
     /// Whether one bond is aromatic.
-    pub fn bond_is_aromatic(&self, bond: BondId) -> bool {
+    pub fn bond_is_aromatic(&self, bond: BondIndex) -> bool {
         self.bonds.contains(&bond)
     }
 
     /// Iterates every installed aromatic atom.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomId> + DoubleEndedIterator + '_ {
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         self.atoms.iter().copied()
     }
 
     /// Iterates every installed aromatic bond.
-    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
+    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds.iter().copied()
     }
 }
@@ -665,8 +665,8 @@ impl PerceptionBuilder {
     pub fn with_conjugation(
         mut self,
         model: ConjugationModel,
-        atoms: Vec<AtomId>,
-        bonds: Vec<BondId>,
+        atoms: Vec<AtomIndex>,
+        bonds: Vec<BondIndex>,
     ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(atoms.len(), PerceptionComponent::Conjugation)?;
         check_perception_component_capacity(bonds.len(), PerceptionComponent::Conjugation)?;
@@ -720,7 +720,7 @@ impl PerceptionBuilder {
         mut self,
         model: ValenceModel,
         validation: ValenceValidation,
-        assignments: Vec<(AtomId, u8)>,
+        assignments: Vec<(AtomIndex, u8)>,
     ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(
             assignments.len(),
@@ -760,8 +760,8 @@ impl PerceptionBuilder {
     pub fn with_aromaticity(
         mut self,
         model: AromaticityModel,
-        atoms: Vec<AtomId>,
-        bonds: Vec<BondId>,
+        atoms: Vec<AtomIndex>,
+        bonds: Vec<BondIndex>,
     ) -> Result<Self, PerceptionError> {
         check_perception_component_capacity(atoms.len(), PerceptionComponent::AromaticAtoms)?;
         check_perception_component_capacity(bonds.len(), PerceptionComponent::AromaticBonds)?;
@@ -1209,16 +1209,16 @@ fn validate_ring_state(molecule: &Molecule, state: &RingPerception) -> Result<()
         ));
     }
     for (raw, in_ring) in (0..=u32::MAX).zip(membership.atom_flags()) {
-        if *in_ring && molecule.atom(AtomId::new(raw)).is_none() {
+        if *in_ring && molecule.atom(AtomIndex::new(raw)).is_none() {
             return Err(PerceptionError::install(
-                PerceptionErrorKind::InvalidAtomId(AtomId::new(raw)),
+                PerceptionErrorKind::InvalidAtomId(AtomIndex::new(raw)),
             ));
         }
     }
     for (raw, in_ring) in (0..=u32::MAX).zip(membership.bond_flags()) {
-        if *in_ring && molecule.bond(BondId::new(raw)).is_none() {
+        if *in_ring && molecule.bond(BondIndex::new(raw)).is_none() {
             return Err(PerceptionError::install(
-                PerceptionErrorKind::InvalidBondId(BondId::new(raw)),
+                PerceptionErrorKind::InvalidBondId(BondIndex::new(raw)),
             ));
         }
     }
@@ -1309,8 +1309,8 @@ fn validate_installed_ring(
         ));
     }
 
-    let mut degrees = BTreeMap::<AtomId, usize>::new();
-    let mut adjacency = BTreeMap::<AtomId, Vec<AtomId>>::new();
+    let mut degrees = BTreeMap::<AtomIndex, usize>::new();
+    let mut adjacency = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();
     for atom in atom_set.iter().copied() {
         if molecule.atom(atom).is_none() {
             return Err(PerceptionError::install(

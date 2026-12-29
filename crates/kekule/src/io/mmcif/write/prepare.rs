@@ -14,19 +14,19 @@ use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use crate::io::residue_bonds::{link_sides, reads_as_metal_donor, writer_templates};
 use crate::math::Point3;
-use crate::molecule::{Atom, AtomId, BondOrder, ImplicitHydrogens};
+use crate::molecule::{Atom, AtomIndex, BondOrder, ImplicitHydrogens};
 use crate::structure::placement::ResidueNames;
 use crate::structure::StructureView;
 use crate::topology::{
-    AtomSiteView, InstanceAtomId, MoleculeDefinition, MoleculeInstance, ResidueId,
+    AtomSiteView, AtomIndex, MoleculeDefinition, MoleculeInstance, ResidueIndex,
 };
 use crate::units::{Area, ANGSTROM_PER_NM};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct AtomRow {
-    pub(super) atom: InstanceAtomId,
-    pub(super) residue: Option<ResidueId>,
+    pub(super) atom: AtomIndex,
+    pub(super) residue: Option<ResidueIndex>,
     pub(super) entity_id: String,
     pub(super) asym_id: String,
     pub(super) group_pdb: String,
@@ -50,8 +50,8 @@ pub(super) struct AtomRow {
 /// derives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ConnectionRow {
-    pub(super) left: InstanceAtomId,
-    pub(super) right: InstanceAtomId,
+    pub(super) left: AtomIndex,
+    pub(super) right: AtomIndex,
     pub(super) order: BondOrder,
     /// Perceived aromaticity, `None` before perception and for
     /// coordination between residues.
@@ -94,7 +94,7 @@ pub(super) struct PreparedModel {
     /// The atoms readers bond from their distance that the structure leaves
     /// unbonded, each pair in row order: geometries count them together
     /// as [`WriteOmission::InferredBonds`].
-    pub(super) inferred_bonds: BTreeSet<[InstanceAtomId; 2]>,
+    pub(super) inferred_bonds: BTreeSet<[AtomIndex; 2]>,
 }
 
 /// Counts of the chemistry the rows leave out, by kind.
@@ -483,8 +483,8 @@ fn collect_macro_rows(
     structure: StructureView<'_>,
     molecule: &MoleculeInstance,
     definition: &MoleculeDefinition,
-    assignments: &BTreeMap<InstanceAtomId, AtomEntityAssignment>,
-    names: &BTreeMap<InstanceAtomId, String>,
+    assignments: &BTreeMap<AtomIndex, AtomEntityAssignment>,
+    names: &BTreeMap<AtomIndex, String>,
     rows: &mut Vec<AtomRow>,
 ) -> Result<(), FormatError> {
     for (atom_id, atom) in definition.molecule().atoms() {
@@ -580,7 +580,7 @@ fn collect_small_rows(
     structure: StructureView<'_>,
     molecule: &MoleculeInstance,
     definition: &MoleculeDefinition,
-    assignments: &BTreeMap<InstanceAtomId, AtomEntityAssignment>,
+    assignments: &BTreeMap<AtomIndex, AtomEntityAssignment>,
     rows: &mut Vec<AtomRow>,
 ) -> Result<(), FormatError> {
     for (atom_id, atom) in definition.molecule().atoms() {
@@ -629,7 +629,7 @@ fn collect_small_rows(
 }
 
 /// The Chemical Component Dictionary names of water atoms: `O`, `H1`, `H2`.
-fn water_atom_name(molecule: &crate::molecule::Molecule, atom: AtomId) -> String {
+fn water_atom_name(molecule: &crate::molecule::Molecule, atom: AtomIndex) -> String {
     let hydrogen = molecule
         .atoms()
         .filter(|(_, candidate)| candidate.element.atomic_number() == 1)
@@ -655,7 +655,7 @@ fn type_symbol(atom: &Atom) -> &'static str {
 fn unnamed_site_names(
     structure: StructureView<'_>,
     templates: TemplateSources<'_>,
-) -> BTreeMap<InstanceAtomId, String> {
+) -> BTreeMap<AtomIndex, String> {
     let stated = |site: AtomSiteView<'_>| {
         site.metadata()
             .label_atom_id
@@ -695,7 +695,7 @@ fn unnamed_site_names(
     names
 }
 
-fn generated_atom_name(symbol: &str, atom: AtomId) -> String {
+fn generated_atom_name(symbol: &str, atom: AtomIndex) -> String {
     format!("{symbol}{}", one_based_serial(atom.raw()))
 }
 
@@ -721,9 +721,9 @@ impl<'a> ConnectionSelectors<'a> {
 
     fn validate(
         &self,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         rows: &[AtomRow],
-        indexes: &BTreeMap<InstanceAtomId, usize>,
+        indexes: &BTreeMap<AtomIndex, usize>,
     ) -> Result<(), FormatError> {
         let row = &rows[*indexes
             .get(&atom)
@@ -773,7 +773,7 @@ fn number_unsequenced_polymers(
         .filter(|entity| entity.kind == AssignedEntityKind::Polymer)
         .map(|entity| entity.id.as_str())
         .collect::<BTreeSet<_>>();
-    let chain_position = |residue: ResidueId| {
+    let chain_position = |residue: ResidueIndex| {
         hierarchy
             .chain_residues(hierarchy.residue_chain(residue))
             .iter()
@@ -818,7 +818,7 @@ fn number_unsequenced_polymers(
 /// residue: the chain continues before it.
 fn opens_before(
     rows: &[AtomRow],
-    residue: ResidueId,
+    residue: ResidueIndex,
     structure: StructureView<'_>,
     templates: TemplateSources<'_>,
 ) -> bool {
@@ -990,7 +990,7 @@ fn written_b_factor(stored: Area) -> f64 {
     }
 }
 
-fn missing_position(atom: InstanceAtomId) -> FormatError {
+fn missing_position(atom: AtomIndex) -> FormatError {
     invalid_structure(format!("{} has no position.", Capitalized(atom)))
 }
 
@@ -1060,8 +1060,8 @@ fn same_static_atom_row(left: &AtomRow, right: &AtomRow) -> bool {
 
 fn dense_index(
     structure: StructureView<'_>,
-    atom: InstanceAtomId,
-) -> Result<crate::topology::TopologyAtomIndex, FormatError> {
+    atom: AtomIndex,
+) -> Result<crate::topology::AtomIndex, FormatError> {
     structure
         .topology()
         .atom_index(atom)

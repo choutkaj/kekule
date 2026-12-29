@@ -25,7 +25,7 @@ use kekule::structure::{
     Geometry, LogWeightError, ObservationError, Order, Positions, Structure, StructureSet,
     StructureView, TimeAxis, Velocities,
 };
-use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::topology::{AtomSelection, AtomIndex, Topology};
 use kekule::units::Length;
 
 const ATOMS: usize = 6;
@@ -319,7 +319,7 @@ fn group_contact_values(result: &GroupContactOccupancyResult) -> impl Debug + Pa
 
 const CONTACT_PAIRS: [(usize, usize); 3] = [(0, 5), (1, 4), (0, 1)];
 
-fn contact_pairs(topology: &Topology) -> Vec<(InstanceAtomId, InstanceAtomId)> {
+fn contact_pairs(topology: &Topology) -> Vec<(AtomIndex, AtomIndex)> {
     let ids = topology.atom_ids();
     CONTACT_PAIRS
         .iter()

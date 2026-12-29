@@ -10,10 +10,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{
-    AtomSelection, HierarchyError, InstanceAtomId, InstanceBondId, ResidueId, SelectionError,
-    Topology, TopologyAtomIndex, TopologyBondIndex, TopologyBuildError, TopologyBuilder,
+    AtomSelection, HierarchyError, AtomIndex, BondIndex, ResidueIndex, SelectionError,
+    Topology, AtomIndex, BondIndex, TopologyBuildError, TopologyBuilder,
 };
-use crate::molecule::{AtomId, BondId, MoleculeError, MoleculePublicationError};
+use crate::molecule::{AtomIndex, BondIndex, MoleculeError, MoleculePublicationError};
 use crate::properties::PropertyError;
 
 /// Result of hierarchy-aware structural subsetting.
@@ -50,10 +50,10 @@ impl TopologySubset {
 pub struct TopologySubsetCorrespondence {
     source: Arc<Topology>,
     target: Arc<Topology>,
-    atom_targets: BTreeMap<InstanceAtomId, InstanceAtomId>,
-    bond_targets: BTreeMap<InstanceBondId, InstanceBondId>,
-    source_atom_indices: Vec<TopologyAtomIndex>,
-    source_bond_indices: Vec<TopologyBondIndex>,
+    atom_targets: BTreeMap<AtomIndex, AtomIndex>,
+    bond_targets: BTreeMap<BondIndex, BondIndex>,
+    source_atom_indices: Vec<AtomIndex>,
+    source_bond_indices: Vec<BondIndex>,
 }
 
 impl TopologySubsetCorrespondence {
@@ -69,23 +69,23 @@ impl TopologySubsetCorrespondence {
 
     /// The subset atom for a source atom, or `None` when the atom was not kept or
     /// is not in the source.
-    pub fn target_atom(&self, source: InstanceAtomId) -> Option<InstanceAtomId> {
+    pub fn target_atom(&self, source: AtomIndex) -> Option<AtomIndex> {
         self.atom_targets.get(&source).copied()
     }
 
     /// The subset bond for a source bond, or `None` when the bond was not kept or
     /// is not in the source.
-    pub fn target_bond(&self, source: InstanceBondId) -> Option<InstanceBondId> {
+    pub fn target_bond(&self, source: BondIndex) -> Option<BondIndex> {
         self.bond_targets.get(&source).copied()
     }
 
     /// Source dense atom index for every target atom in target dense order.
-    pub fn source_atom_indices(&self) -> &[TopologyAtomIndex] {
+    pub fn source_atom_indices(&self) -> &[AtomIndex] {
         &self.source_atom_indices
     }
 
     /// Source dense bond index for every target bond in target dense order.
-    pub fn source_bond_indices(&self) -> &[TopologyBondIndex] {
+    pub fn source_bond_indices(&self) -> &[BondIndex] {
         &self.source_bond_indices
     }
 }
@@ -147,7 +147,7 @@ impl Topology {
             let source_molecule = molecule_view.molecule();
             let selected_local = source_molecule
                 .atom_ids()
-                .filter(|atom| selected.contains(&InstanceAtomId::new(molecule_view.id(), *atom)))
+                .filter(|atom| selected.contains(&AtomIndex::new(molecule_view.id(), *atom)))
                 .collect::<BTreeSet<_>>();
             if selected_local.is_empty() {
                 continue;
@@ -183,14 +183,14 @@ impl Topology {
                     .push(whole_instance_selected.then_some(molecule_view.id().index()));
                 for (index, &source_atom) in definition.source_atoms.iter().enumerate() {
                     atom_targets.insert(
-                        InstanceAtomId::new(molecule_view.id(), source_atom),
-                        InstanceAtomId::new(target_instance, AtomId::from_index(index)),
+                        AtomIndex::new(molecule_view.id(), source_atom),
+                        AtomIndex::new(target_instance, AtomIndex::from_index(index)),
                     );
                 }
                 for (index, &source_bond) in definition.source_bonds.iter().enumerate() {
                     bond_targets.insert(
-                        InstanceBondId::new(molecule_view.id(), source_bond),
-                        InstanceBondId::new(target_instance, BondId::from_index(index)),
+                        BondIndex::new(molecule_view.id(), source_bond),
+                        BondIndex::new(target_instance, BondIndex::from_index(index)),
                     );
                 }
             }
@@ -206,7 +206,7 @@ impl Topology {
             copy_filtered_hierarchy(this, builder.hierarchy_mut(), &atom_targets)?;
         for (target_index, &source_index) in hierarchy_projection.residues.iter().enumerate() {
             let residue = this
-                .residue(ResidueId::from_index(source_index))
+                .residue(ResidueIndex::from_index(source_index))
                 .expect("projected residues are source residues");
             let complete = residue
                 .atom_sites()
@@ -214,7 +214,7 @@ impl Topology {
             if complete {
                 let assignment = residue.class_assignment();
                 builder.preserve_residue_class(
-                    ResidueId::from_index(target_index),
+                    ResidueIndex::from_index(target_index),
                     assignment.class(),
                     assignment.is_explicit(),
                 )?;
@@ -281,7 +281,7 @@ struct HierarchyProjection {
 fn copy_filtered_hierarchy(
     source: &Topology,
     target: &mut super::HierarchyBuilder,
-    atom_targets: &BTreeMap<InstanceAtomId, InstanceAtomId>,
+    atom_targets: &BTreeMap<AtomIndex, AtomIndex>,
 ) -> Result<HierarchyProjection, HierarchyError> {
     let mut projection = HierarchyProjection::default();
     for source_chain in source.chains() {
@@ -335,8 +335,8 @@ fn project_topology_properties(
     source: &Topology,
     target: &Topology,
     instance_sources: &[Option<usize>],
-    atom_targets: &BTreeMap<InstanceAtomId, InstanceAtomId>,
-    bond_targets: &BTreeMap<InstanceBondId, InstanceBondId>,
+    atom_targets: &BTreeMap<AtomIndex, AtomIndex>,
+    bond_targets: &BTreeMap<BondIndex, BondIndex>,
     hierarchy: &HierarchyProjection,
 ) -> Result<crate::topology::TopologyProperties, PropertyError> {
     let atom_sources = atom_targets

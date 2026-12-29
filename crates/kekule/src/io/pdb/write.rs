@@ -57,8 +57,8 @@ use crate::math::{PeriodicCell, PeriodicCellError, Point3};
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
 use crate::topology::{
-    is_water, ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId,
-    Topology, TopologyAtomIndex,
+    is_water, ChainIndex, AtomIndex, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueIndex,
+    Topology, AtomIndex,
 };
 use crate::units::{Area, ANGSTROM_PER_NM};
 
@@ -582,7 +582,7 @@ fn is_written_placeholder(parameters: [f64; 6]) -> bool {
 /// The identity columns of one atom record, shared by every model.
 #[derive(Debug, Clone)]
 struct AtomRecord {
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     hetatm: bool,
     serial: i64,
     /// Columns 13-16, aligned.
@@ -650,7 +650,7 @@ struct SiteValues {
 /// One residue's identity, for grouping and polymer adjacency.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum ResidueKey {
-    Hierarchy(ResidueId),
+    Hierarchy(ResidueIndex),
     /// The synthetic residue of an instance without atom sites.
     Instance(MoleculeInstanceId),
 }
@@ -660,7 +660,7 @@ enum ResidueKey {
 struct AtomResidue {
     key: ResidueKey,
     /// The hierarchy chain, which a `TER` record ends.
-    chain: Option<ChainId>,
+    chain: Option<ChainIndex>,
     polymer: bool,
     class: ResidueClass,
     /// The residue's place in its polymer's sequence, `label_seq_id`.
@@ -700,7 +700,7 @@ struct Plan<'o> {
     /// The residues other than water that readers apply a template to.
     templated: Vec<Templated<'o>>,
     /// The atoms with fixed implicit hydrogen counts.
-    fixed_atoms: Vec<(InstanceAtomId, ImplicitHydrogens)>,
+    fixed_atoms: Vec<(AtomIndex, ImplicitHydrogens)>,
     /// The residue names of the chains `SEQRES` states, by chain.
     seqres: Vec<(char, Vec<String>)>,
 }
@@ -1001,7 +1001,7 @@ impl<'o> Plan<'o> {
     /// symbol in upper case and the 1-based molecule-local atom number.
     fn identity(
         topology: &Topology,
-        atom_id: InstanceAtomId,
+        atom_id: AtomIndex,
         synthetic: &mut BTreeMap<MoleculeInstanceId, usize>,
     ) -> Identity {
         let view = topology
@@ -1268,7 +1268,7 @@ impl<'o> Plan<'o> {
         provenance: &[StructureProvenance],
         omissions: &mut Omissions,
     ) -> Vec<[usize; 2]> {
-        let pair = |[left, right]: [InstanceAtomId; 2]| {
+        let pair = |[left, right]: [AtomIndex; 2]| {
             if left <= right {
                 [left, right]
             } else {
@@ -1458,7 +1458,7 @@ fn polymer_ends(
     let mut last_polymer_chain = BTreeMap::new();
     let mut ends = BTreeMap::new();
     // By chain: the linking atoms that end its polymer so far.
-    let mut tails = BTreeMap::<Option<ChainId>, Vec<usize>>::new();
+    let mut tails = BTreeMap::<Option<ChainIndex>, Vec<usize>>::new();
     let mut start = 0;
     while start < records.len() {
         let key = &residues[start].key;
@@ -1543,7 +1543,7 @@ fn listed_metal_bond(
 ) -> MetalListing {
     let atom = |index: usize| {
         topology
-            .atom_at(TopologyAtomIndex::from_index(index))
+            .atom_at(AtomIndex::from_index(index))
             .expect("records follow dense atoms")
     };
     let in_template = |left: usize, right: usize| {
@@ -1607,7 +1607,7 @@ fn residue_templates<'r, 'c>(
     }
     let element = |index: usize| {
         topology
-            .atom_at(TopologyAtomIndex::from_index(index))
+            .atom_at(AtomIndex::from_index(index))
             .expect("records follow dense atoms")
             .atom()
             .element
@@ -1626,7 +1626,7 @@ fn residue_templates<'r, 'c>(
                     .filter(|&&index| !is_hydrogen(index))
                     .map(|&index| {
                         let atom = topology
-                            .atom_at(TopologyAtomIndex::from_index(index))
+                            .atom_at(AtomIndex::from_index(index))
                             .expect("records follow dense atoms");
                         let hydrogens = atom
                             .neighbors()
@@ -1802,7 +1802,7 @@ impl<'o> Plan<'o> {
     fn implies_charges(&self, topology: &Topology, atoms: &[usize]) -> bool {
         let atom = |index: usize| {
             topology
-                .atom_at(TopologyAtomIndex::from_index(index))
+                .atom_at(AtomIndex::from_index(index))
                 .expect("records follow dense atoms")
         };
         let name = &self.records[atoms[0]].residue_name;
@@ -1889,7 +1889,7 @@ impl<'o> Plan<'o> {
         }
         let atom = |index: usize| {
             topology
-                .atom_at(TopologyAtomIndex::from_index(index))
+                .atom_at(AtomIndex::from_index(index))
                 .expect("records follow dense atoms")
         };
         let hydrogen = |index: usize| atom(index).atom().element.atomic_number() == 1;
@@ -1932,7 +1932,7 @@ impl<'o> Plan<'o> {
             .map(|member| member.key)
             .collect::<BTreeSet<_>>();
         let unobserved = unobserved_hydrogens((0..self.records.len()).map(|index| {
-            let occupancy = view.occupancy(TopologyAtomIndex::from_index(index));
+            let occupancy = view.occupancy(AtomIndex::from_index(index));
             (
                 &self.residues[index].key,
                 atom(index).atom().element,
@@ -1961,7 +1961,7 @@ impl<'o> Plan<'o> {
                             let isotope = atom(other).atom().isotope;
                             (
                                 isotope.is_some_and(|isotope| isotope.get() == 2),
-                                view.occupancy(TopologyAtomIndex::from_index(other)),
+                                view.occupancy(AtomIndex::from_index(other)),
                                 None,
                                 positions[other],
                             )
@@ -2345,7 +2345,7 @@ impl<'o> Plan<'o> {
         index: usize,
     ) -> impl Iterator<Item = (usize, BondOrder)> + 't {
         topology
-            .atom_at(TopologyAtomIndex::from_index(index))
+            .atom_at(AtomIndex::from_index(index))
             .expect("records follow dense atoms")
             .bonds()
             .filter_map(move |bond| {
@@ -2497,7 +2497,7 @@ fn template_conflict(
             continue;
         };
         let order = topology
-            .atom_at(TopologyAtomIndex::from_index(left))
+            .atom_at(AtomIndex::from_index(left))
             .expect("records follow dense atoms")
             .bonds()
             .find(|candidate| {
@@ -2523,7 +2523,7 @@ fn template_conflict(
 }
 
 /// Each hierarchy residue's chain and position within it.
-fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueId, (usize, usize)> {
+fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueIndex, (usize, usize)> {
     let mut positions = BTreeMap::new();
     for (chain_index, chain) in topology.chains().enumerate() {
         for (position, residue) in chain.residues().enumerate() {
@@ -2536,7 +2536,7 @@ fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueId, (usize, u
 /// The element of the atom at dense `index`.
 fn element_of(topology: &Topology, index: usize) -> Element {
     topology
-        .atom_at(TopologyAtomIndex::from_index(index))
+        .atom_at(AtomIndex::from_index(index))
         .expect("records follow dense atoms")
         .atom()
         .element
@@ -2545,7 +2545,7 @@ fn element_of(topology: &Topology, index: usize) -> Element {
 /// Whether a bond joins the atoms at dense indices `a` and `b`.
 fn bonded(topology: &Topology, a: usize, b: usize) -> bool {
     topology
-        .atom_at(TopologyAtomIndex::from_index(a))
+        .atom_at(AtomIndex::from_index(a))
         .expect("records follow dense atoms")
         .bonds()
         .any(|bond| bond.atoms().iter().any(|end| end.index().index() == b))
@@ -2568,7 +2568,7 @@ fn written_positions(view: StructureView<'_>) -> Vec<Option<Point3>> {
 }
 
 fn adjacent(
-    positions: &BTreeMap<ResidueId, (usize, usize)>,
+    positions: &BTreeMap<ResidueIndex, (usize, usize)>,
     left: &ResidueKey,
     right: &ResidueKey,
 ) -> bool {
@@ -2591,7 +2591,7 @@ fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValu
     };
     let mut rows = Vec::with_capacity(plan.records.len());
     for (index, record) in plan.records.iter().enumerate() {
-        let dense = TopologyAtomIndex::from_index(index);
+        let dense = AtomIndex::from_index(index);
         let position = view
             .positions()
             .get(index)

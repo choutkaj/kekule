@@ -11,8 +11,8 @@ fn backbone(count: usize) -> Vec<BackboneResidue> {
     (0..count)
         .zip(0..=u32::MAX)
         .map(|(index, raw)| BackboneResidue {
-            key: ResidueId::new(raw),
-            source_chain: ChainId::new(0),
+            key: ResidueIndex::new(raw),
+            source_chain: ChainIndex::new(0),
             label_sequence_id: None,
             chain: 0,
             n: Vec3 {

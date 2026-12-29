@@ -9,7 +9,7 @@ use crate::structure::placement::{
     models_lone_pairs, AtomShape,
 };
 use crate::structure::StructureView;
-use crate::topology::{AtomSelection, AtomView, MoleculeClass, Topology, TopologyAtomIndex};
+use crate::topology::{AtomSelection, AtomView, MoleculeClass, Topology, AtomIndex};
 use crate::units::{Angle, Length};
 
 use super::{ValidationError, ValidationIssue, ValidationOptions, ValidationReport};
@@ -134,8 +134,8 @@ fn in_polymer(atom: AtomView<'_>) -> bool {
     )
 }
 
-fn index(atom: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::from_index(atom)
+fn index(atom: usize) -> AtomIndex {
+    AtomIndex::from_index(atom)
 }
 
 const fn length(value: f64) -> Length {

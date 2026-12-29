@@ -5,7 +5,7 @@ use kekule::descriptors::{
 };
 use kekule::diagnostics::UnknownHydrogenCount;
 use kekule::molecule::{
-    Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
+    Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
 };
 use kekule::perception::aromaticity::{self as aromaticity_api, AromaticityModel};
 use kekule::perception::rings::{self as rings_api, RingPerceptionOptions};
@@ -33,7 +33,7 @@ fn inferred_hydrogens_are_counted_or_the_formula_fails() {
     // masses fail rather than describe methane as "C".
     let mut molecule = read_smiles("C").expect("methane parses");
     let unknown = Err(MolecularDescriptorError::UnknownHydrogenCount(
-        UnknownHydrogenCount::new(AtomId::new(0)),
+        UnknownHydrogenCount::new(AtomIndex::new(0)),
     ));
     assert_eq!(molecular_formula(&molecule), unknown);
     assert!(matches!(

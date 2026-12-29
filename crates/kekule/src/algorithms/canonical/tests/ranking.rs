@@ -1,5 +1,5 @@
 use crate::descriptors;
-use crate::molecule::{AtomId, AtomRadical, BondOrder, ImplicitHydrogens};
+use crate::molecule::{AtomIndex, AtomRadical, BondOrder, ImplicitHydrogens};
 use crate::test_fixtures::{carbon, perceive, read_smiles};
 
 #[test]
@@ -11,16 +11,16 @@ fn canonical_ranking_groups_symmetric_atoms() {
 
     assert_eq!(ranking.rank_count(), 2);
     assert_eq!(
-        ranking.rank_of(AtomId::new(0)),
-        ranking.rank_of(AtomId::new(2))
+        ranking.rank_of(AtomIndex::new(0)),
+        ranking.rank_of(AtomIndex::new(2))
     );
     assert_eq!(
-        ranking.rank_of(AtomId::new(0)),
-        ranking.rank_of(AtomId::new(3))
+        ranking.rank_of(AtomIndex::new(0)),
+        ranking.rank_of(AtomIndex::new(3))
     );
     assert_ne!(
-        ranking.rank_of(AtomId::new(0)),
-        ranking.rank_of(AtomId::new(1))
+        ranking.rank_of(AtomIndex::new(0)),
+        ranking.rank_of(AtomIndex::new(1))
     );
 }
 
@@ -77,8 +77,8 @@ fn canonical_ranking_uses_isotope_hydrogens_and_atom_maps() {
     let ranking = descriptors::canonical_atom_ranking(&molecule);
 
     assert_ne!(
-        ranking.rank_of(AtomId::new(0)),
-        ranking.rank_of(AtomId::new(1))
+        ranking.rank_of(AtomIndex::new(0)),
+        ranking.rank_of(AtomIndex::new(1))
     );
 }
 
@@ -125,8 +125,8 @@ fn canonical_ranking_uses_current_hydrogen_counts_without_changing_declarations(
 #[test]
 fn canonical_ranking_preserves_radical_spin_assertions() {
     let mut molecule = read_smiles("[CH]C[CH]").unwrap();
-    let left = AtomId::new(0);
-    let right = AtomId::new(2);
+    let left = AtomIndex::new(0);
+    let right = AtomIndex::new(2);
     assert_eq!(
         descriptors::canonical_atom_ranking(&molecule).rank_of(left),
         descriptors::canonical_atom_ranking(&molecule).rank_of(right)
@@ -154,8 +154,8 @@ fn canonical_ranking_propagates_chemical_equivalence_across_hydrogen_spellings()
         let ranking = descriptors::canonical_atom_ranking(&molecule);
         assert_eq!(ranking.rank_count(), 2, "{source}");
         assert_eq!(
-            ranking.rank_of(AtomId::new(0)),
-            ranking.rank_of(AtomId::new(2)),
+            ranking.rank_of(AtomIndex::new(0)),
+            ranking.rank_of(AtomIndex::new(2)),
             "{source}"
         );
     }

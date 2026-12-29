@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use kekule::molecule::{AtomId, Molecule};
+use kekule::molecule::{AtomIndex, Molecule};
 use kekule::smiles;
 use kekule::stereo::cip::{
     assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignmentFailure,
@@ -319,9 +319,9 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
         .unwrap()
         .remove(0)
         .into_editor();
-    let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomId::new(index)));
+    let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomIndex::new(index)));
     let center = TetrahedralStereo::new(
-        AtomId::new(1),
+        AtomIndex::new(1),
         carriers,
         Some(TetrahedralOrientation::Clockwise),
     );

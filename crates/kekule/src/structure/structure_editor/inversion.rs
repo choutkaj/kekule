@@ -5,7 +5,7 @@ use super::StructureEditor;
 use crate::math::{Point3, Vector3};
 use crate::molecule::BondOrder;
 use crate::structure::placement::{unit, PlacementError};
-use crate::topology::edit::{EditAtomId, EditBondId};
+use crate::topology::edit::{AtomIndex, BondIndex};
 
 /// Bond directions whose bisector is shorter than this, as a fraction of a
 /// unit direction, lie on one line.
@@ -33,8 +33,8 @@ impl StructureEditor {
     /// lie on one line. The draft is unchanged on error.
     pub fn invert_stereocenter(
         &mut self,
-        atom: EditAtomId,
-    ) -> Result<Vec<EditAtomId>, PlacementError> {
+        atom: AtomIndex,
+    ) -> Result<Vec<AtomIndex>, PlacementError> {
         let mut branches = Vec::new();
         for neighbor in self.topology.neighbors(atom)?.collect::<Vec<_>>() {
             if let Some(branch) = self.side(neighbor, atom) {
@@ -47,7 +47,7 @@ impl StructureEditor {
             return Err(PlacementError::NoMovableBranches { atom });
         };
         let center = self.canonical_point(atom);
-        let direction = |other: EditAtomId| unit(self.canonical_point(other) - center);
+        let direction = |other: AtomIndex| unit(self.canonical_point(other) - center);
         let axis = match (direction(*first), direction(*second)) {
             (Some(a), Some(b)) if (a + b).norm() >= COLLINEAR => unit(a + b),
             _ => None,
@@ -79,8 +79,8 @@ impl StructureEditor {
     /// endpoints coincide. The draft is unchanged on error.
     pub fn flip_double_bond(
         &mut self,
-        bond: EditBondId,
-    ) -> Result<Vec<EditAtomId>, PlacementError> {
+        bond: BondIndex,
+    ) -> Result<Vec<AtomIndex>, PlacementError> {
         let edit = self.topology.require_bond(bond)?;
         if edit.order != BondOrder::Double {
             return Err(PlacementError::NotDoubleBond {
@@ -109,7 +109,7 @@ impl StructureEditor {
 
     /// `start` with every atom reached from it without passing through
     /// `from`; `None` when a ring leads back to `from`.
-    fn side(&self, start: EditAtomId, from: EditAtomId) -> Option<BTreeSet<EditAtomId>> {
+    fn side(&self, start: AtomIndex, from: AtomIndex) -> Option<BTreeSet<AtomIndex>> {
         let mut side = BTreeSet::from([start]);
         let mut stack = vec![start];
         while let Some(atom) = stack.pop() {
@@ -127,13 +127,13 @@ impl StructureEditor {
     }
 
     /// The position of a live atom in nm.
-    fn canonical_point(&self, atom: EditAtomId) -> Point3 {
+    fn canonical_point(&self, atom: AtomIndex) -> Point3 {
         self.position(atom).expect("live atoms have positions")
     }
 
     /// Turns `atoms` half a turn about the line through `origin` along the
     /// unit `axis`.
-    fn half_turn(&mut self, atoms: &[EditAtomId], origin: Point3, axis: Vector3) {
+    fn half_turn(&mut self, atoms: &[AtomIndex], origin: Point3, axis: Vector3) {
         for &atom in atoms {
             let offset = self.canonical_point(atom) - origin;
             let turned = axis * (2.0 * offset.dot(axis)) - offset;

@@ -7,19 +7,19 @@ pub enum TopologyEditError {
     /// Publication was requested with no atoms left.
     EmptyTopology,
     /// An atom handle is deleted or belongs to another editor.
-    InvalidAtom(EditAtomId),
+    InvalidAtom(AtomIndex),
     /// A bond handle is deleted or belongs to another editor.
-    InvalidBond(EditBondId),
+    InvalidBond(BondIndex),
     /// A chain handle is deleted or belongs to another editor.
-    InvalidChain(EditChainId),
+    InvalidChain(ChainIndex),
     /// A residue handle is deleted or belongs to another editor.
-    InvalidResidue(EditResidueId),
+    InvalidResidue(ResidueIndex),
     /// An atom-site handle is deleted or belongs to another editor.
     InvalidAtomSite(EditAtomSiteId),
     /// A source-topology atom has no live editing handle.
-    InvalidSourceAtom(InstanceAtomId),
+    InvalidSourceAtom(AtomIndex),
     /// A source-topology bond has no live editing handle.
-    InvalidSourceBond(InstanceBondId),
+    InvalidSourceBond(BondIndex),
     /// A source molecule instance is absent or no longer matches its edited atoms.
     InvalidSourceInstance(MoleculeInstanceId),
     /// The editor has no source topology, or its source has no such
@@ -29,20 +29,20 @@ pub enum TopologyEditError {
     /// the instance's atoms and bonds.
     StereoSourceMismatch(MoleculeInstanceId),
     /// A source-topology chain has no live editing handle.
-    InvalidSourceChain(ChainId),
+    InvalidSourceChain(ChainIndex),
     /// A source-topology residue has no live editing handle.
-    InvalidSourceResidue(ResidueId),
+    InvalidSourceResidue(ResidueIndex),
     /// A source-topology atom site has no live editing handle.
     InvalidSourceAtomSite(AtomSiteId),
     /// The atom already has a hierarchy site.
-    DuplicateAtomPlacement(EditAtomId),
+    DuplicateAtomPlacement(AtomIndex),
     /// An edit would raise an atom's fixed implicit-hydrogen count past 255,
     /// the most an
     /// [`ImplicitHydrogens::Fixed`](crate::molecule::ImplicitHydrogens::Fixed)
     /// count holds.
     HydrogenCountOverflow {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
         /// The count it would hold.
         count: usize,
     },
@@ -50,7 +50,7 @@ pub enum TopologyEditError {
     /// valence, with no hydrogen left to give up.
     HydrogenDeficit {
         /// The atom.
-        atom: EditAtomId,
+        atom: AtomIndex,
         /// The hydrogens it lacks.
         missing: usize,
     },

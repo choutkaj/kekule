@@ -3,7 +3,7 @@ use kekule::diagnostics::IndexOutOfRange;
 use std::error::Error;
 
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::properties::{
     PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
 };
@@ -11,10 +11,10 @@ use kekule::smiles;
 use kekule::structure::{
     DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
 };
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, MoleculeInstanceId, AtomIndex};
 use kekule::units::Length;
 
-fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
+fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, BondIndex) {
     let mut graph = kekule::molecule::MoleculeEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = graph
@@ -99,7 +99,7 @@ fn borrowed_property_reads_retain_string_storage_and_missing_cells() {
     let key = PropertyKey::new("label").unwrap();
     let text = String::from("a property that should be borrowed");
     let pointer = text.as_ptr();
-    let row = TopologyAtomIndex::new;
+    let row = AtomIndex::new;
     let mut geometry = Geometry::new(Positions::zeros(2));
     geometry
         .properties_mut()
@@ -268,7 +268,7 @@ fn positions_convert_source_units_before_structure_construction() {
     let small = graph.finish().unwrap();
 
     let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let qualified = InstanceAtomId::new(MoleculeInstanceId::new(0), atom);
+    let qualified = AtomIndex::new(MoleculeInstanceId::new(0), atom);
     assert_eq!(structure.position(qualified).unwrap().x, 0.15);
     assert_eq!(source[0].x, 0.15);
 }
@@ -280,7 +280,7 @@ fn topology_allocation_is_shared_only_by_structure_clones() {
     let mut cloned = structure.clone();
     cloned
         .set_position(
-            InstanceAtomId::new(MoleculeInstanceId::new(0), b),
+            AtomIndex::new(MoleculeInstanceId::new(0), b),
             (Point3::new(2.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
@@ -304,7 +304,7 @@ fn construction_copies_positions_and_preserves_sources() {
     let (small, positions, _a, _, _) = two_atom_small(1.0);
     let source = small.clone();
     let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let atom = InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(0));
+    let atom = AtomIndex::new(MoleculeInstanceId::new(0), AtomIndex::new(0));
     structure
         .set_position(
             atom,

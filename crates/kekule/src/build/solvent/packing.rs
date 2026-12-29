@@ -4,10 +4,10 @@ use crate::diagnostics::{CapacityExceeded, Countable};
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
     molecule::{
-        Atom, AtomId, BondOrder, Element, Molecule, MoleculeEditor, VanDerWaalsRadiusSource,
+        Atom, AtomIndex, BondOrder, Element, Molecule, MoleculeEditor, VanDerWaalsRadiusSource,
     },
     structure::{Positions, StructureBuilder},
-    topology::{AtomSiteMetadata, ChainId, MoleculeClass, MoleculeDefinitionId, ResidueClass},
+    topology::{AtomSiteMetadata, ChainIndex, MoleculeClass, MoleculeDefinitionId, ResidueClass},
 };
 
 // TIP3P oxygen LJ sigma * 2^(1/6)/2, matching OpenMM's exclusion convention.
@@ -392,7 +392,7 @@ fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
     molecule.perceive().expect("built-in species perceive");
     molecule
 }
-fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainId, SystemBuildError> {
+fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainIndex, SystemBuildError> {
     let mut suffix = 1_u64;
     loop {
         let label = format!("{prefix}{suffix}");
@@ -413,9 +413,9 @@ fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainId, Sy
 fn append(
     builder: &mut StructureBuilder,
     definition: MoleculeDefinitionId,
-    atoms: &[AtomId],
+    atoms: &[AtomIndex],
     points: &[Point3],
-    chain: ChainId,
+    chain: ChainIndex,
     residue_name: &str,
     names: &[&str],
     index: usize,
@@ -433,7 +433,7 @@ fn append(
     for (&atom, &name) in atoms.iter().zip(names) {
         builder.topology_mut().hierarchy_mut().add_atom_site(
             residue,
-            InstanceAtomId::new(instance, atom),
+            AtomIndex::new(instance, atom),
             AtomSiteMetadata::default().with_label_atom_id(Some(name.into())),
         )?;
     }

@@ -10,7 +10,7 @@ use kekule::clustering::{AllPairs, ClusteringError};
 use kekule::math::Point3;
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
-use kekule::topology::{AtomSelection, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, AtomIndex};
 
 /// Five geometries of one pentanol backbone, each turned, moved and bent
 /// differently, so no two are related by a rigid motion.
@@ -50,7 +50,7 @@ fn selection(set: &StructureSet, atoms: &[usize]) -> AtomSelection {
         set.shared_topology(),
         atoms
             .iter()
-            .map(|&atom| TopologyAtomIndex::new(atom as u32)),
+            .map(|&atom| AtomIndex::new(atom as u32)),
     )
     .unwrap()
 }

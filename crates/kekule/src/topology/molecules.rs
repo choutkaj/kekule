@@ -2,10 +2,10 @@
 
 use super::entity_views::{AtomView, BondView};
 use super::{
-    AtomSiteView, ChainView, ClassAssignment, InstanceAtomId, InstanceBondId, MoleculeClass,
+    AtomSiteView, ChainView, ClassAssignment, AtomIndex, BondIndex, MoleculeClass,
     MoleculeDefinitionId, MoleculeInstanceId, ResidueView, Topology,
 };
-use crate::molecule::{AtomId, BondId, Molecule};
+use crate::molecule::{AtomIndex, BondIndex, Molecule};
 use crate::properties::{PropertyKey, PropertyValue, PropertyValueRef};
 use std::fmt;
 use std::sync::Arc;
@@ -65,8 +65,8 @@ impl MoleculeInstance {
         self.definition
     }
 
-    pub(crate) const fn qualify_atom(&self, atom: AtomId) -> InstanceAtomId {
-        InstanceAtomId::new(self.id, atom)
+    pub(crate) const fn qualify_atom(&self, atom: AtomIndex) -> AtomIndex {
+        AtomIndex::new(self.id, atom)
     }
 }
 
@@ -152,7 +152,7 @@ impl<'a> InstanceView<'a> {
         let instance = self.id;
         self.molecule().atom_ids().map(move |atom| {
             topology
-                .atom(InstanceAtomId::new(instance, atom))
+                .atom(AtomIndex::new(instance, atom))
                 .expect("instance atoms are topology atoms")
         })
     }
@@ -163,7 +163,7 @@ impl<'a> InstanceView<'a> {
         let instance = self.id;
         self.molecule().bond_ids().map(move |bond| {
             topology
-                .bond(InstanceBondId::new(instance, bond))
+                .bond(BondIndex::new(instance, bond))
                 .expect("instance bonds are topology bonds")
         })
     }
@@ -210,12 +210,12 @@ impl<'a> InstanceView<'a> {
     }
 
     /// Qualifies a local atom ID with this instance. Nothing is validated.
-    pub const fn qualify_atom(self, atom: AtomId) -> InstanceAtomId {
-        InstanceAtomId::new(self.id, atom)
+    pub const fn qualify_atom(self, atom: AtomIndex) -> AtomIndex {
+        AtomIndex::new(self.id, atom)
     }
 
     /// Qualifies a local bond ID with this instance. Nothing is validated.
-    pub const fn qualify_bond(self, bond: BondId) -> InstanceBondId {
-        InstanceBondId::new(self.id, bond)
+    pub const fn qualify_bond(self, bond: BondIndex) -> BondIndex {
+        BondIndex::new(self.id, bond)
     }
 }

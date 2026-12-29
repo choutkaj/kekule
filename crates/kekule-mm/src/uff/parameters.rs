@@ -1,7 +1,7 @@
 //! The typed result of UFF parameterization.
 use std::sync::Arc;
 
-use kekule::topology::{InstanceAtomId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Angle, Length, MolarEnergy};
 
 use crate::uff::atom_types::UffAtomType;
@@ -9,7 +9,7 @@ use crate::uff::atom_types::UffAtomType;
 /// A harmonic bond stretch, `k / 2 * (r - length)^2`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UffBond {
-    pub(crate) atoms: [InstanceAtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) order: f64,
     pub(crate) length: f64,
     pub(crate) k: f64,
@@ -17,7 +17,7 @@ pub struct UffBond {
 
 impl UffBond {
     /// The bonded atoms.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 
@@ -56,7 +56,7 @@ impl UffBond {
 /// substituents from collapsing onto each other.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UffAngle {
-    pub(crate) atoms: [InstanceAtomId; 3],
+    pub(crate) atoms: [AtomIndex; 3],
     pub(crate) k: f64,
     pub(crate) angle: f64,
     pub(crate) periodicity: Option<u8>,
@@ -64,7 +64,7 @@ pub struct UffAngle {
 
 impl UffAngle {
     /// The three atoms, the central atom second.
-    pub const fn atoms(&self) -> [InstanceAtomId; 3] {
+    pub const fn atoms(&self) -> [AtomIndex; 3] {
         self.atoms
     }
 
@@ -91,7 +91,7 @@ impl UffAngle {
 /// `V = 2 k` already divided among the torsions about the central bond.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UffTorsion {
-    pub(crate) atoms: [InstanceAtomId; 4],
+    pub(crate) atoms: [AtomIndex; 4],
     pub(crate) k: f64,
     pub(crate) periodicity: u8,
     pub(crate) phase: f64,
@@ -99,7 +99,7 @@ pub struct UffTorsion {
 
 impl UffTorsion {
     /// The four atoms, the central bond between the second and third.
-    pub const fn atoms(&self) -> [InstanceAtomId; 4] {
+    pub const fn atoms(&self) -> [AtomIndex; 4] {
         self.atoms
     }
 
@@ -128,14 +128,14 @@ impl UffTorsion {
 /// plane of the other two.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UffInversion {
-    pub(crate) atoms: [InstanceAtomId; 4],
+    pub(crate) atoms: [AtomIndex; 4],
     pub(crate) k: f64,
     pub(crate) coefficients: [f64; 3],
 }
 
 impl UffInversion {
     /// The four atoms: the central atom second, the out-of-plane atom fourth.
-    pub const fn atoms(&self) -> [InstanceAtomId; 4] {
+    pub const fn atoms(&self) -> [AtomIndex; 4] {
         self.atoms
     }
 
@@ -164,12 +164,12 @@ impl UffInversion {
 pub struct UffParameters {
     pub(crate) topology: Arc<Topology>,
     pub(crate) atom_types: Vec<UffAtomType>,
-    pub(crate) approximated: Vec<InstanceAtomId>,
+    pub(crate) approximated: Vec<AtomIndex>,
     pub(crate) bonds: Vec<UffBond>,
     pub(crate) angles: Vec<UffAngle>,
     pub(crate) torsions: Vec<UffTorsion>,
     pub(crate) inversions: Vec<UffInversion>,
-    pub(crate) excluded: Vec<[InstanceAtomId; 2]>,
+    pub(crate) excluded: Vec<[AtomIndex; 2]>,
 }
 
 impl UffParameters {
@@ -199,7 +199,7 @@ impl UffParameters {
     /// coordination, as was its natural angle where the angles use it. Atoms
     /// bonded to nothing, such as free metal ions, are not listed: they read
     /// only van der Waals parameters, which every row of an element shares.
-    pub fn approximated_atoms(&self) -> &[InstanceAtomId] {
+    pub fn approximated_atoms(&self) -> &[AtomIndex] {
         &self.approximated
     }
 
@@ -226,7 +226,7 @@ impl UffParameters {
     /// The atom pairs without a van der Waals interaction: bonded pairs and
     /// pairs bonded to a common atom, each with its lower molecule-local atom
     /// ID first, ordered by instance and then by atom IDs.
-    pub fn excluded_pairs(&self) -> &[[InstanceAtomId; 2]] {
+    pub fn excluded_pairs(&self) -> &[[AtomIndex; 2]] {
         &self.excluded
     }
 }

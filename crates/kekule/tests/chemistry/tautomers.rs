@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use kekule::diagnostics::Cancellation;
-use kekule::molecule::{AtomId, Molecule, MoleculeEditor};
+use kekule::molecule::{AtomIndex, Molecule, MoleculeEditor};
 use kekule::parallel::Run;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::tautomers::{
@@ -23,8 +23,8 @@ fn canonical(molecule: &Molecule) -> String {
         .unwrap()
 }
 
-fn atom(index: u32) -> AtomId {
-    AtomId::new(index)
+fn atom(index: u32) -> AtomIndex {
+    AtomIndex::new(index)
 }
 
 fn enumerate(source: &str) -> TautomerSet {

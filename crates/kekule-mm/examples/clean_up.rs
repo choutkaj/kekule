@@ -22,7 +22,7 @@ use kekule::diagnostics::Cancellation;
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::structure::Structure;
-use kekule::topology::{AtomSelection, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, AtomIndex};
 use kekule::{mmcif, sdf};
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .iter()
         .enumerate()
         .filter(|(_, index)| targets.contains_at(**index))
-        .map(|(k, _)| TopologyAtomIndex::new(k as u32));
+        .map(|(k, _)| AtomIndex::new(k as u32));
     let scope = MinimizationScope::moving(AtomSelection::from_indices(
         molecule.shared_topology(),
         moving,

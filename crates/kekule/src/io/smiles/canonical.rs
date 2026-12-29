@@ -144,8 +144,8 @@ fn canonical_hydrogen_graph(mol: &Molecule) -> Result<Molecule, FormatError> {
 /// Graph hydrogens that carry a double bond's configuration at an endpoint
 /// with no other single-bond substituent, such as the H of `[H]/N=C/C`. A
 /// SMILES direction mark needs an explicit atom there, so they stay explicit.
-fn double_bond_reference_hydrogens(mol: &Molecule) -> BTreeSet<AtomId> {
-    let is_hydrogen = |atom: AtomId| {
+fn double_bond_reference_hydrogens(mol: &Molecule) -> BTreeSet<AtomIndex> {
+    let is_hydrogen = |atom: AtomIndex| {
         mol.atom(atom)
             .is_some_and(|atom| atom.element.atomic_number() == 1)
     };
@@ -252,8 +252,8 @@ fn restore_projection_valence(
 fn restore_projection_aromaticity(
     projected: &mut Molecule,
     original: &Perception,
-    atom_id: impl Fn(AtomId) -> Option<AtomId>,
-    bond_id: impl Fn(BondId) -> Option<BondId>,
+    atom_id: impl Fn(AtomIndex) -> Option<AtomIndex>,
+    bond_id: impl Fn(BondIndex) -> Option<BondIndex>,
 ) {
     // Changing the storage location of an unchanged hydrogen count invalidates
     // aromaticity through the ordinary edit helper. This private export copy
@@ -301,7 +301,7 @@ fn canonical_atom_style(mol: &Molecule) -> CanonicalAtomStyle {
 
 fn write_canonical_smiles_component(
     mol: &Molecule,
-    root: AtomId,
+    root: AtomIndex,
     ranking: &CanonicalOrder,
     atom_style: CanonicalAtomStyle,
     stereo: &SmilesStereoWriteContext,
@@ -324,7 +324,7 @@ fn write_canonical_smiles_component(
 
 fn plan_canonical_smiles_component(
     mol: &Molecule,
-    root: AtomId,
+    root: AtomIndex,
     ranking: &CanonicalOrder,
     atom_style: CanonicalAtomStyle,
     rings: &RingMembership,
@@ -335,7 +335,7 @@ fn plan_canonical_smiles_component(
 }
 
 fn sort_canonical_smiles_neighbors(
-    neighbors: &mut [(BondId, SmilesBondOrder, AtomId)],
+    neighbors: &mut [(BondIndex, SmilesBondOrder, AtomIndex)],
     ranking: &CanonicalOrder,
     rings: &RingMembership,
 ) {
@@ -355,7 +355,7 @@ fn sort_canonical_smiles_neighbors(
     });
 }
 
-fn canonical_label(ranking: &CanonicalOrder, atom: AtomId) -> usize {
+fn canonical_label(ranking: &CanonicalOrder, atom: AtomIndex) -> usize {
     ranking.rank(atom).1
 }
 
@@ -375,7 +375,7 @@ fn reverse_bond_order_code(order: SmilesBondOrder) -> u8 {
 
 fn canonical_smiles_atom(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
 ) -> Result<String, FormatError> {
@@ -386,7 +386,7 @@ fn canonical_smiles_atom(
 
 fn canonical_smiles_atom_representation(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
 ) -> Result<(Atom, bool, u8), FormatError> {
@@ -430,7 +430,7 @@ fn canonical_smiles_atom_representation(
 
 fn canonical_smiles_atom_normalized(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
     inferred_hydrogens: u8,
@@ -491,7 +491,7 @@ fn canonical_smiles_atom_normalized(
 
 fn canonical_smiles_should_bracket_metal_bound_hydrogens(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
     inferred_hydrogens: u8,
@@ -508,7 +508,7 @@ fn canonical_smiles_should_bracket_metal_bound_hydrogens(
 
 fn canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     inferred_hydrogens: u8,
 ) -> bool {
@@ -526,7 +526,7 @@ fn canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
 
 fn canonical_smiles_atom_for_sort(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom_style: CanonicalAtomStyle,
 ) -> String {
     let atom = mol
@@ -538,7 +538,7 @@ fn canonical_smiles_atom_for_sort(
 
 pub(super) fn canonical_smiles_can_use_organic_form(
     mol: &Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
     inferred_hydrogens: u8,
@@ -584,7 +584,7 @@ pub(super) fn canonical_smiles_can_use_organic_form(
     )
 }
 
-fn atom_has_metal_neighbor(mol: &Molecule, atom_id: AtomId) -> bool {
+fn atom_has_metal_neighbor(mol: &Molecule, atom_id: AtomIndex) -> bool {
     mol.incident_bonds(atom_id)
         .expect("the writer visits live atoms")
         .any(|(_, bond)| {
@@ -693,7 +693,7 @@ fn canonical_organic_valence_target(atom: &Atom, aromatic: bool) -> Option<u8> {
     }
 }
 
-fn smiles_bond_valence_sum(mol: &Molecule, atom_id: AtomId, stored_kekule: bool) -> u8 {
+fn smiles_bond_valence_sum(mol: &Molecule, atom_id: AtomIndex, stored_kekule: bool) -> u8 {
     mol.incident_bonds(atom_id)
         .expect("the writer visits live atoms")
         .map(|(bond_id, bond)| {

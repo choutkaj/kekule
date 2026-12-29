@@ -28,7 +28,7 @@ impl MoleculeEditor {
     /// published ID. Without deletions the correspondence is the identity.
     ///
     /// ```
-    /// use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
+    /// use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
     ///
     /// let carbon = || Atom::new(Element::from_symbol("C").unwrap());
     /// let mut editor = MoleculeEditor::new();
@@ -39,9 +39,9 @@ impl MoleculeEditor {
     /// editor.delete_atom(removed)?;
     /// let (molecule, ids) = editor.finish_with_correspondence()?;
     ///
-    /// assert_eq!(ids.atom(last), Some(AtomId::new(1)));
+    /// assert_eq!(ids.atom(last), Some(AtomIndex::new(1)));
     /// assert_eq!(ids.atom(removed), None);
-    /// assert_eq!(molecule.atom_ids().collect::<Vec<_>>(), [AtomId::new(0), AtomId::new(1)]);
+    /// assert_eq!(molecule.atom_ids().collect::<Vec<_>>(), [AtomIndex::new(0), AtomIndex::new(1)]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn finish_with_correspondence(
@@ -137,7 +137,7 @@ impl MoleculeEditor {
     /// assert_eq!(perchlorate.atom(chlorine).map(|atom| atom.formal_charge()), Some(3));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn normalize_oxohalogens(&mut self) -> Vec<AtomId> {
+    pub fn normalize_oxohalogens(&mut self) -> Vec<AtomIndex> {
         let halogens = unnormalized_oxohalogens(self.graph());
         for &atom_id in &halogens {
             let oxo_bonds = oxo_bonds_to_oxygen(self.graph(), atom_id);
@@ -187,7 +187,7 @@ pub(crate) fn canonicalize_represented_chemistry(editor: &mut MoleculeEditor) {
 }
 
 /// Neutral in-model oxohalogens that still carry oxo double bonds.
-fn unnormalized_oxohalogens<L: SlotLiveness>(graph: &Graph<L>) -> Vec<AtomId> {
+fn unnormalized_oxohalogens<L: SlotLiveness>(graph: &Graph<L>) -> Vec<AtomIndex> {
     graph
         .atoms()
         .filter_map(|(atom_id, atom)| {
@@ -200,7 +200,7 @@ fn unnormalized_oxohalogens<L: SlotLiveness>(graph: &Graph<L>) -> Vec<AtomId> {
         .collect()
 }
 
-fn is_rdkit_oxohalogen<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomId, atom: &Atom) -> bool {
+fn is_rdkit_oxohalogen<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomIndex, atom: &Atom) -> bool {
     // RDKit 2026.03.3 halogenCleanup: oxygen-only neighbors and represented
     // explicit valence 3, 5 or 7. Bridging ester oxygen is allowed. This reads
     // represented bond/H contributions, never installed perception.
@@ -222,8 +222,8 @@ fn is_rdkit_oxohalogen<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomId, atom:
 
 fn oxo_bonds_to_oxygen<L: SlotLiveness>(
     graph: &Graph<L>,
-    atom_id: AtomId,
-) -> Vec<(AtomId, BondId)> {
+    atom_id: AtomIndex,
+) -> Vec<(AtomIndex, BondIndex)> {
     graph
         .incident_bonds(atom_id)
         .into_iter()

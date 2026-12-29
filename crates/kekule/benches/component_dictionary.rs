@@ -30,7 +30,7 @@ use kekule::formats::{
 };
 use kekule::molecule::BondOrder;
 use kekule::provenance::{AtomProvenance, StructureProvenance};
-use kekule::topology::{ResidueId, Topology};
+use kekule::topology::{ResidueIndex, Topology};
 use kekule::{mmcif, pdb};
 
 const ROUNDS: usize = 7;
@@ -220,7 +220,7 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
 fn residue_keys(
     topology: &Topology,
     provenance: &StructureProvenance,
-) -> BTreeMap<ResidueId, Residue> {
+) -> BTreeMap<ResidueIndex, Residue> {
     provenance
         .instances()
         .iter()

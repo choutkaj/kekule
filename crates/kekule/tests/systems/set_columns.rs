@@ -12,7 +12,7 @@ use kekule::structure::{
     Structure, StructureSet, StructureSetDescription, StructureSetError, StructureSetRead,
     StructureSetReadError, TimeAxis,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
 use kekule::units::Time;
 
@@ -136,7 +136,7 @@ fn a_selection_picks_rows_in_the_requested_order() {
 fn an_atom_subset_and_a_processed_reader_keep_the_columns() {
     let set = numbered(3);
     let atoms =
-        AtomSelection::from_indices(set.shared_topology(), [TopologyAtomIndex::new(0)]).unwrap();
+        AtomSelection::from_indices(set.shared_topology(), [AtomIndex::new(0)]).unwrap();
     let subset = set.subset(&atoms).unwrap();
     assert_eq!(subset.topology().atom_count(), 1);
     assert_eq!(subset.columns(), set.columns());
@@ -555,7 +555,7 @@ fn a_set_geometry_editor_edits_atom_tables_and_leaves_the_row() {
         .atom_properties_mut()
         .set_value(
             key("charge"),
-            TopologyAtomIndex::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Int(-1)),
         )
         .unwrap();
@@ -564,7 +564,7 @@ fn a_set_geometry_editor_edits_atom_tables_and_leaves_the_row() {
         geometry
             .properties()
             .atoms()
-            .value(&key("charge"), TopologyAtomIndex::new(0))
+            .value(&key("charge"), AtomIndex::new(0))
             .unwrap(),
         Some(PropertyValue::Int(-1))
     );

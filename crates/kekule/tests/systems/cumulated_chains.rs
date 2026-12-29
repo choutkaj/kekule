@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kekule::smiles;
 use kekule::stereo::CumulatedChainCenter;
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, MoleculeInstanceId, AtomIndex};
 
 use crate::support::ordered_topology;
 
@@ -23,10 +23,10 @@ fn each_instance_of_a_definition_has_its_own_chain() {
     assert_eq!(topology.definition_count(), 2);
 
     for (instance, expected) in [(first, [9, 8, 7]), (second, [3, 2, 1])] {
-        let expected = expected.map(TopologyAtomIndex::new);
+        let expected = expected.map(AtomIndex::new);
         let index = |atom| {
             topology
-                .atom_index(InstanceAtomId::new(instance, atom))
+                .atom_index(AtomIndex::new(instance, atom))
                 .unwrap()
         };
         let doubles: Vec<_> = topology

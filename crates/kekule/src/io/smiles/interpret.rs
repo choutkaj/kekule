@@ -15,12 +15,12 @@ use crate::io::{
     NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::molecule::{
-    AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, BondId, BondOrder, Element, Graph,
+    AlleneStereo, Atom, AtomIndex, AtomRadical, AxisOrientation, BondIndex, BondOrder, Element, Graph,
     ImplicitHydrogens, Molecule, MoleculeEditor, SlotLiveness, StereoCarrier, StereoElement,
     StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::topology::{
-    InstanceAtomId, Topology, TopologyAtomIndex, TopologyBuildError, TopologyBuilder,
+    AtomIndex, Topology, AtomIndex, TopologyBuildError, TopologyBuilder,
 };
 
 use super::cx::{CxFeatures, CxStereoGroup, SmilesCxField};
@@ -74,20 +74,20 @@ fn component_count_error(actual: usize) -> FormatError {
 /// Correspondence between one interpreted atom and its source atom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesAtomMapping {
-    atom: AtomId,
+    atom: AtomIndex,
     source_index: usize,
     source_span: Range<usize>,
 }
 
 impl SmilesAtomMapping {
     /// Zero-based atom index in the complete source record, before partitioning.
-    /// CXSMILES atom references use this index, not a component-local `AtomId`.
+    /// CXSMILES atom references use this index, not a component-local `AtomIndex`.
     pub const fn source_index(&self) -> usize {
         self.source_index
     }
 
     /// The atom in the component's molecule.
-    pub const fn atom(&self) -> AtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -100,13 +100,13 @@ impl SmilesAtomMapping {
 /// Correspondence between one interpreted bond and its source syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmilesBondMapping {
-    bond: BondId,
+    bond: BondIndex,
     source_offset: usize,
 }
 
 impl SmilesBondMapping {
     /// The bond in the component's molecule.
-    pub const fn bond(&self) -> BondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
 
@@ -292,7 +292,7 @@ impl SmilesInterpretation {
             source.extend(report.atom_mappings.iter().map(|mapping| {
                 (
                     mapping.source_index,
-                    InstanceAtomId::new(instance, mapping.atom),
+                    AtomIndex::new(instance, mapping.atom),
                 )
             }));
         }
@@ -515,7 +515,7 @@ fn interpret_smiles_program_component(
     let end_offset = source.len();
 
     let mut editor = crate::molecule::MoleculeEditor::new();
-    let mut source_to_atom = BTreeMap::<usize, AtomId>::new();
+    let mut source_to_atom = BTreeMap::<usize, AtomIndex>::new();
     let mut atom_mappings = Vec::new();
     for &index in &component.atoms {
         let record = &program.atoms[index];
@@ -756,20 +756,20 @@ fn omitted_stereo_issues(
     molecule: &Molecule,
     atom_mappings: &[SmilesAtomMapping],
     bond_mappings: &[SmilesBondMapping],
-    [centers, allenes]: [&[AtomId]; 2],
-    [double_bonds, unpaired]: [&[BondId]; 2],
+    [centers, allenes]: [&[AtomIndex]; 2],
+    [double_bonds, unpaired]: [&[BondIndex]; 2],
 ) -> Vec<Issue> {
-    let mapping = |atom: AtomId| atom_mappings.iter().find(|mapping| mapping.atom == atom);
+    let mapping = |atom: AtomIndex| atom_mappings.iter().find(|mapping| mapping.atom == atom);
     let number =
-        |atom: AtomId| mapping(atom).map_or(atom.index(), |mapping| mapping.source_index) + 1;
-    let at_atom = |atom: AtomId| mapping(atom).map(|mapping| mapping.source_span.start);
-    let at_bond = |bond: BondId| {
+        |atom: AtomIndex| mapping(atom).map_or(atom.index(), |mapping| mapping.source_index) + 1;
+    let at_atom = |atom: AtomIndex| mapping(atom).map(|mapping| mapping.source_span.start);
+    let at_bond = |bond: BondIndex| {
         (bond_mappings.iter())
             .find(|mapping| mapping.bond == bond)
             .map(|mapping| mapping.source_offset)
     };
-    let index = |atom: AtomId| u32::try_from(atom.index()).ok().map(TopologyAtomIndex::new);
-    let issue = |message: String, offset: Option<usize>, atoms: &[AtomId]| {
+    let index = |atom: AtomIndex| u32::try_from(atom.index()).ok().map(AtomIndex::new);
+    let issue = |message: String, offset: Option<usize>, atoms: &[AtomIndex]| {
         Issue::note(message)
             .at(offset.map(|offset| SourceLocation::at_column(1, offset + 1)))
             .with_atoms(atoms.iter().filter_map(|&atom| index(atom)))
@@ -796,7 +796,7 @@ fn omitted_stereo_issues(
             &[atom],
         ));
     }
-    let ends = |bond: BondId| molecule.bond(bond).map(|bond| [bond.a(), bond.b()]);
+    let ends = |bond: BondIndex| molecule.bond(bond).map(|bond| [bond.a(), bond.b()]);
     for (bonds, message) in [
         (
             double_bonds,
@@ -958,11 +958,11 @@ const fn interpret_smiles_direction(direction: SmilesDirectionToken) -> SourceSt
 
 fn add_smiles_bond(
     editor: &mut MoleculeEditor,
-    left: AtomId,
-    right: AtomId,
+    left: AtomIndex,
+    right: AtomIndex,
     order: BondOrder,
     offset: usize,
-) -> Result<BondId, FormatError> {
+) -> Result<BondIndex, FormatError> {
     editor.add_bond(left, right, order).map_err(|error| {
         interpret_error(DiagnosticKind::Chemistry, offset, "Cannot add the bond.")
             .with_source(error)
@@ -981,11 +981,11 @@ fn add_smiles_bond(
 /// center.
 fn add_smiles_chirality_elements(
     editor: &mut MoleculeEditor,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     centers: &[PendingChirality],
     program: &SmilesProgram,
     offset: usize,
-) -> Result<(Vec<AtomId>, Vec<AtomId>), FormatError> {
+) -> Result<(Vec<AtomIndex>, Vec<AtomIndex>), FormatError> {
     let (mut omitted_allenes, mut omitted_centers) = (Vec::new(), Vec::new());
     let marked = centers
         .iter()
@@ -1093,7 +1093,7 @@ fn add_smiles_chirality_elements(
 }
 
 /// The atom at the other end of a double, triple or quadruple bond of `atom`.
-fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomId) -> Option<AtomId> {
+fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomIndex) -> Option<AtomIndex> {
     molecule
         .incident_bonds(atom)?
         .find(|(_, bond)| {
@@ -1109,11 +1109,11 @@ fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomId) -> 
 /// false when an end has not two distinct substituents to carry it.
 fn add_smiles_allene_element(
     editor: &mut MoleculeEditor,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     program: &SmilesProgram,
     pending: &PendingChirality,
-    center: AtomId,
-    ends: [(AtomId, AtomId); 2],
+    center: AtomIndex,
+    ends: [(AtomIndex, AtomIndex); 2],
     offset: usize,
 ) -> Result<bool, FormatError> {
     let mut lists = Vec::with_capacity(2);
@@ -1209,8 +1209,8 @@ fn add_smiles_allene_element(
 
 fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    center: AtomIndex,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     carriers: Vec<PendingStereoCarrier>,
     offset: usize,
 ) -> Result<Vec<StereoCarrier>, FormatError> {
@@ -1258,7 +1258,7 @@ fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
 
 fn smiles_tetrahedral_center_can_have_lone_pair<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
+    center: AtomIndex,
 ) -> bool {
     mol.atom(center)
         .map(|atom| {

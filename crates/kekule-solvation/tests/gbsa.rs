@@ -7,10 +7,10 @@ use std::sync::Arc;
 use common::{assert_close, charges, floats, golden, norm, structure, Golden};
 use kekule::charges::{assign, EeqGraph, FormalCharges, Gasteiger};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::AtomId;
+use kekule::molecule::AtomIndex;
 use kekule::structure::Structure;
 use kekule::topology::{
-    InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex,
+    AtomIndex, MoleculeDefinitionId, MoleculeInstanceId, AtomIndex,
 };
 use kekule_nagl::NaglModel;
 use kekule_potentials::{EvaluationError, Potential, SingularGeometry, TermKey, Workspace};
@@ -40,8 +40,8 @@ fn formal(smiles: &str) -> Result<GbsaPotential, SolvationError> {
     GbsaPotential::new(&assign(&FormalCharges, topology).unwrap())
 }
 
-fn atom(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
+fn atom(instance: u32, atom: u32) -> AtomIndex {
+    AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(atom))
 }
 
 /// `golden-gbsa.json` comes from `tools/gbsa-reference/generate.py`.
@@ -130,7 +130,7 @@ fn radii_and_the_atoms_that_only_have_tabulated_ones() {
         ),
     ] {
         let potential = formal(smiles).unwrap();
-        let radius = |i| potential.radius_at(TopologyAtomIndex::new(i));
+        let radius = |i| potential.radius_at(AtomIndex::new(i));
         let found: Vec<f64> = (0..)
             .map_while(radius)
             .map(|radius| radius.as_angstrom())
@@ -172,7 +172,7 @@ fn definitions_the_model_cannot_take_are_named() {
     assert_eq!(
         error.preparation_error(),
         Some(&kekule::perception::PreparationError::ImplicitHydrogens(
-            [AtomId::new(0), AtomId::new(1)].into()
+            [AtomIndex::new(0), AtomIndex::new(1)].into()
         ))
     );
     let promethium = kekule::molecule::Element::from_symbol("Pm").unwrap();

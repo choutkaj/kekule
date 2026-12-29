@@ -8,7 +8,7 @@ use kekule::parallel::Run;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
 use kekule::perception::{prepare, PreparationError, PreparationPolicy};
 use kekule::structure::StructureView;
-use kekule::topology::{MoleculeDefinition, Topology, TopologyAtomIndex};
+use kekule::topology::{MoleculeDefinition, Topology, AtomIndex};
 use kekule::units::MolarEnergy;
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
@@ -158,7 +158,7 @@ impl AlpbPotential {
     ///
     /// The crate's `MODEL.md` lists the types. The parameters may lack a type
     /// and supply the values of one it falls back to.
-    pub fn atom_type_at(&self, index: TopologyAtomIndex) -> Option<&str> {
+    pub fn atom_type_at(&self, index: AtomIndex) -> Option<&str> {
         self.atom_types.get(index.index()).map(AsRef::as_ref)
     }
 

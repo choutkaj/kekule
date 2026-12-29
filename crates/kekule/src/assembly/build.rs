@@ -11,13 +11,13 @@ use crate::diagnostics::Cancellation;
 use crate::math::Point3;
 use crate::molecule::valence_model::is_s_block_metal;
 use crate::molecule::{
-    AtomId, BondOrder, Element, Molecule, StereoCarrier, StereoElement, StereoElementKind,
+    AtomIndex, BondOrder, Element, Molecule, StereoCarrier, StereoElement, StereoElementKind,
 };
 use crate::parallel::Run;
 use crate::structure::{Structure, StructureEditor, StructureError};
-use crate::topology::edit::{EditAtomId, EditCorrespondence};
+use crate::topology::edit::{AtomIndex, EditCorrespondence};
 use crate::topology::{
-    AtomSelection, ChainId, InstanceAtomId, InstanceBondId, Topology, TopologyAtomIndex,
+    AtomSelection, ChainIndex, AtomIndex, BondIndex, Topology, AtomIndex,
 };
 use crate::units::ANGSTROM_PER_NM;
 
@@ -94,7 +94,7 @@ impl Assembly {
         let topology = structure.shared_topology();
         let links = ChainLinks::of(&topology);
         let mut editor = StructureEditor::new();
-        let mut copies = HashSet::<(ChainId, String)>::new();
+        let mut copies = HashSet::<(ChainIndex, String)>::new();
         let mut placed = Vec::<PlacedCopy>::new();
         let mut lost_stereo = Vec::new();
         for (generator_index, generator) in self.generators.iter().enumerate() {
@@ -235,7 +235,7 @@ impl Assembly {
         published: &EditCorrespondence,
     ) -> AssemblyCorrespondence {
         // Every published atom is an atom of one copy, so each entry is set.
-        let mut source_atom_indices = vec![TopologyAtomIndex::new(0); target.atom_count()];
+        let mut source_atom_indices = vec![AtomIndex::new(0); target.atom_count()];
         let mut atom_copies = vec![0; target.atom_count()];
         for (index, copy) in placed.iter().enumerate() {
             for (&handle, &atom) in copy.handles.iter().zip(copy.sources.0.iter()) {
@@ -311,17 +311,17 @@ fn stereo_outside(
     topology: &Topology,
     selection: &AtomSelection,
     part: &Topology,
-) -> Vec<Vec<InstanceAtomId>> {
-    let mut in_part = None::<HashMap<InstanceAtomId, InstanceAtomId>>;
+) -> Vec<Vec<AtomIndex>> {
+    let mut in_part = None::<HashMap<AtomIndex, AtomIndex>>;
     let mut lost = Vec::new();
     for instance in topology.instances() {
         let molecule = instance.molecule();
-        let id = |atom| InstanceAtomId::new(instance.id(), atom);
+        let id = |atom| AtomIndex::new(instance.id(), atom);
         for (_, element) in molecule.stereo_elements() {
             let focus = stereo_focus(molecule, element);
             let carriers = stereo_carriers(element);
             let selected =
-                |atoms: &[AtomId]| atoms.iter().all(|&atom| selection.contains(id(atom)));
+                |atoms: &[AtomIndex]| atoms.iter().all(|&atom| selection.contains(id(atom)));
             if !focus.iter().any(|&atom| selection.contains(id(atom)))
                 || (selected(&focus) && selected(&carriers))
             {
@@ -343,7 +343,7 @@ fn stereo_outside(
                     molecule.stereo_elements().any(|(_, kept)| {
                         let mut atoms = stereo_focus(molecule, kept)
                             .into_iter()
-                            .map(|atom| InstanceAtomId::new(target.id(), atom))
+                            .map(|atom| AtomIndex::new(target.id(), atom))
                             .collect::<Vec<_>>();
                         atoms.sort_unstable();
                         atoms == mapped
@@ -361,7 +361,7 @@ fn stereo_outside(
 
 /// A tetrahedral center, the two atoms of a double bond or axis, or the
 /// ends and the center of a cumulene.
-fn stereo_focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomId> {
+fn stereo_focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomIndex> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
         StereoElementKind::DoubleBond(stereo) => vec![stereo.left, stereo.right],
@@ -374,7 +374,7 @@ fn stereo_focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomId> {
 }
 
 /// The atoms an element's carriers name.
-fn stereo_carriers(element: &StereoElement) -> Vec<AtomId> {
+fn stereo_carriers(element: &StereoElement) -> Vec<AtomIndex> {
     let carriers: &[StereoCarrier] = match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => &stereo.carriers,
         StereoElementKind::DoubleBond(stereo) => &[stereo.left_carrier, stereo.right_carrier],
@@ -394,11 +394,11 @@ fn stereo_carriers(element: &StereoElement) -> Vec<AtomId> {
 struct PlacedCopy {
     generator: usize,
     operation: usize,
-    chains: HashSet<ChainId>,
+    chains: HashSet<ChainIndex>,
     /// The draft handles of its tracked atoms, by source atom.
-    atoms: HashMap<InstanceAtomId, EditAtomId>,
+    atoms: HashMap<AtomIndex, AtomIndex>,
     /// The draft handles of all its atoms, in the order of `sources`.
-    handles: Vec<EditAtomId>,
+    handles: Vec<AtomIndex>,
     sources: PartSources,
 }
 
@@ -406,7 +406,7 @@ struct PlacedCopy {
 /// copies, in the order of the part's atom identifiers. The generator's
 /// copies share it.
 #[derive(Clone)]
-struct PartSources(Arc<[TopologyAtomIndex]>);
+struct PartSources(Arc<[AtomIndex]>);
 
 impl PartSources {
     /// `part` holds the atoms of `selection` in the source's dense order.
@@ -424,9 +424,9 @@ impl PartSources {
 
 /// A bond of the source between two chains.
 struct ChainLink {
-    bond: InstanceBondId,
-    atoms: [InstanceAtomId; 2],
-    chains: [ChainId; 2],
+    bond: BondIndex,
+    atoms: [AtomIndex; 2],
+    chains: [ChainIndex; 2],
     order: BondOrder,
 }
 
@@ -434,7 +434,7 @@ struct ChainLink {
 /// and the cysteine sulfurs free to form a disulfide.
 struct ChainLinks {
     bonds: Vec<ChainLink>,
-    sulfurs: Vec<(InstanceAtomId, ChainId)>,
+    sulfurs: Vec<(AtomIndex, ChainIndex)>,
 }
 
 impl ChainLinks {
@@ -478,7 +478,7 @@ impl ChainLinks {
     }
 
     /// The atoms of `chains` a copy of them is tracked by.
-    fn tracked(&self, chains: &HashSet<ChainId>) -> Vec<InstanceAtomId> {
+    fn tracked(&self, chains: &HashSet<ChainIndex>) -> Vec<AtomIndex> {
         let mut atoms = self
             .bonds
             .iter()
@@ -499,9 +499,9 @@ fn bond_disulfides(
     links: &ChainLinks,
     placed: &[PlacedCopy],
     editor: &mut StructureEditor,
-) -> Result<Vec<[EditAtomId; 2]>, StructureError> {
+) -> Result<Vec<[AtomIndex; 2]>, StructureError> {
     let sulfur = Element::from_symbol("S").expect("sulfur");
-    let mut sulfurs = Vec::<(usize, EditAtomId, Point3)>::new();
+    let mut sulfurs = Vec::<(usize, AtomIndex, Point3)>::new();
     for (index, copy) in placed.iter().enumerate() {
         for (atom, _) in &links.sulfurs {
             let Some(&handle) = copy.atoms.get(atom) else {

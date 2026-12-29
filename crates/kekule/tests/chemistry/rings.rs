@@ -1,6 +1,6 @@
 //! Ring perception limits and transactional failure.
 use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::perception::rings::{self as rings_api, perceive_rings, RingPerceptionOptions};
 use kekule::perception::PerceptionErrorKind;
 
@@ -21,7 +21,7 @@ fn graph(size: usize, edges: &[(usize, usize)]) -> Molecule {
     editor.finish().unwrap()
 }
 
-fn ring_molecule(symbols: &[&str], orders: &[BondOrder]) -> (Molecule, Vec<AtomId>, Vec<BondId>) {
+fn ring_molecule(symbols: &[&str], orders: &[BondOrder]) -> (Molecule, Vec<AtomIndex>, Vec<BondIndex>) {
     assert_eq!(symbols.len(), orders.len());
     let mut mol = MoleculeEditor::new();
     let atoms = symbols

@@ -11,7 +11,7 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::Point3;
 use kekule::smiles;
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::units::Length;
 
 /// Atoms on a cubic lattice of this many points a side.
@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         AtomSelection::from_sorted_indices(
             Arc::clone(&topology),
             (r * RESIDUE..(r + 1) * RESIDUE)
-                .map(|index| TopologyAtomIndex::new(index as u32))
+                .map(|index| AtomIndex::new(index as u32))
                 .collect(),
         )
     };

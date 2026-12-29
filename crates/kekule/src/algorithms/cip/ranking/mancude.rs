@@ -31,7 +31,7 @@ pub(super) struct MancudeAtom {
     /// The atom carries the part's delocalized charge and has no double bond
     /// in the drawn structure; it gets one duplicate, standing for this
     /// neighbour.
-    pub(super) charged_duplicate_of: Option<AtomId>,
+    pub(super) charged_duplicate_of: Option<AtomIndex>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,9 +228,9 @@ fn parts(
 
 fn part_neighbors<'a>(
     mol: &'a Molecule,
-    atom_id: AtomId,
+    atom_id: AtomIndex,
     ring_membership: &'a RingMembership,
-) -> impl Iterator<Item = (&'a Bond, AtomId)> + 'a {
+) -> impl Iterator<Item = (&'a Bond, AtomIndex)> + 'a {
     mol.incident_bonds(atom_id)
         .into_iter()
         .flatten()

@@ -1,9 +1,9 @@
 //! The parameterization entry point.
 use std::collections::BTreeMap;
 
-use kekule::molecule::AtomId;
+use kekule::molecule::AtomIndex;
 use kekule::structure::StructureView;
-use kekule::topology::InstanceAtomId;
+use kekule::topology::AtomIndex;
 
 use crate::uff::atom_types::UffAtomType;
 use crate::uff::error::UffError;
@@ -68,7 +68,7 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
     };
     for instance in topology.instances() {
         let terms = &definitions[&instance.definition_id()];
-        let qualify = |atom: AtomId| InstanceAtomId::new(instance.id(), atom);
+        let qualify = |atom: AtomIndex| AtomIndex::new(instance.id(), atom);
         result.bonds.extend(terms.bonds.iter().map(|bond| UffBond {
             atoms: bond.atoms.map(qualify),
             order: bond.order,
@@ -91,7 +91,7 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
             let origin = structure
                 .position(qualify(center))
                 .expect("instance atoms have positions");
-            let direction = |atom: AtomId| {
+            let direction = |atom: AtomIndex| {
                 let point = structure
                     .position(qualify(atom))
                     .expect("instance atoms have positions");

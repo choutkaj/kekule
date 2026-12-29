@@ -22,7 +22,7 @@ impl<'a> PreparedTarget<'a> {
         query: &QueryGraph,
         options: SubstructureMatchOptions,
         complete: bool,
-        visitor: &mut dyn FnMut(&[AtomId]) -> bool,
+        visitor: &mut dyn FnMut(&[AtomIndex]) -> bool,
     ) -> Result<MatchCompletion, SubstructureMatchError> {
         engine::visit(&self.data, query, options, complete, &mut |indices| {
             let atoms = indices
@@ -206,7 +206,7 @@ impl<'a> TaggedQuery<'a> {
     ///
     /// [`TaggedMatchError::MappingSize`] when the match does not have this
     /// query's atom count.
-    pub fn project(&self, matched: &QueryMatch) -> Result<Vec<AtomId>, TaggedMatchError> {
+    pub fn project(&self, matched: &QueryMatch) -> Result<Vec<AtomIndex>, TaggedMatchError> {
         if matched.atoms.len() != self.query.atom_count() {
             return Err(TaggedMatchError::MappingSize);
         }
@@ -229,7 +229,7 @@ impl<'a> TaggedQuery<'a> {
         target: &PreparedTarget<'_>,
         mut options: SubstructureMatchOptions,
         tuples: TupleMode,
-    ) -> Result<Vec<Vec<AtomId>>, TaggedMatchError> {
+    ) -> Result<Vec<Vec<AtomIndex>>, TaggedMatchError> {
         options.uniquify = false;
         let mut result = Vec::new();
         let mut seen = BTreeSet::new();

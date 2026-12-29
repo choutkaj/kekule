@@ -37,7 +37,7 @@ impl AnalysisGraph {
         // Terminal chalcogens that proton transfer and resonance interchange
         // (a phosphate's `=O`, `-OH`, `-O⁻`, `-O-Mg`) are one kind of vertex
         // with one kind of bond, and their hydrogens and metals are detached.
-        let detached = |atom: AtomId| {
+        let detached = |atom: AtomIndex| {
             let element = mol.atom(atom).expect("live atom").element;
             element.symbol() == "H" || element.is_metal()
         };
@@ -144,7 +144,7 @@ impl AnalysisGraph {
         })
     }
 
-    fn carrier(&self, center: AtomId, carrier: StereoCarrier) -> Option<usize> {
+    fn carrier(&self, center: AtomIndex, carrier: StereoCarrier) -> Option<usize> {
         match carrier {
             StereoCarrier::Atom(id) => Some(self.atoms[id.index()]),
             StereoCarrier::ImplicitHydrogen => self.hydrogens[center.index()],
@@ -388,7 +388,7 @@ impl Site {
 /// vertices, a lone pair standing for the missing second one.
 fn end_carriers(
     graph: &AnalysisGraph,
-    ends: [(AtomId, &Vec<StereoCarrier>); 2],
+    ends: [(AtomIndex, &Vec<StereoCarrier>); 2],
 ) -> Vec<Vec<usize>> {
     ends.into_iter()
         .map(|(end, carriers)| {
@@ -521,7 +521,7 @@ fn cage_components(mol: &Molecule, candidates: &[StereoCandidate]) -> Vec<Option
 
 /// Whether `a` and `b` are the bridgeheads of a cage whose rings forbid
 /// inverting one of them alone; see [`cage_components`].
-pub(super) fn cage_pair(mol: &Molecule, a: AtomId, b: AtomId) -> bool {
+pub(super) fn cage_pair(mol: &Molecule, a: AtomIndex, b: AtomIndex) -> bool {
     const LARGEST_RING: usize = 8;
     const LARGEST_FUSED_RING: usize = 4;
     let bonded = mol.bond_between(a, b).is_some();
@@ -531,8 +531,8 @@ pub(super) fn cage_pair(mol: &Molecule, a: AtomId, b: AtomId) -> bool {
         LARGEST_RING - 3
     };
     // Interior atoms of the simple paths from `a` to `b`.
-    let mut paths: Vec<Vec<AtomId>> = Vec::new();
-    let mut stack: Vec<(AtomId, Vec<AtomId>)> = vec![(a, Vec::new())];
+    let mut paths: Vec<Vec<AtomIndex>> = Vec::new();
+    let mut stack: Vec<(AtomIndex, Vec<AtomIndex>)> = vec![(a, Vec::new())];
     while let Some((atom, interior)) = stack.pop() {
         for (_, bond) in mol.incident_bonds(atom).expect("live atom") {
             if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
@@ -550,14 +550,14 @@ pub(super) fn cage_pair(mol: &Molecule, a: AtomId, b: AtomId) -> bool {
             }
         }
     }
-    let disjoint = |p: &[AtomId], q: &[AtomId]| p.iter().all(|atom| !q.contains(atom));
+    let disjoint = |p: &[AtomIndex], q: &[AtomIndex]| p.iter().all(|atom| !q.contains(atom));
     if bonded {
         return paths
             .iter()
             .enumerate()
             .any(|(i, p)| paths[i + 1..].iter().any(|q| disjoint(p, q)));
     }
-    let fits = |p: &[AtomId], q: &[AtomId]| p.len() + q.len() + 2 <= LARGEST_RING && disjoint(p, q);
+    let fits = |p: &[AtomIndex], q: &[AtomIndex]| p.len() + q.len() + 2 <= LARGEST_RING && disjoint(p, q);
     paths.iter().enumerate().any(|(i, p)| {
         paths[i + 1..]
             .iter()

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::ErrorChain;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::MmPotential;
 use kekule_potentials::ComponentKey;
 use serde_json::json;
@@ -35,7 +35,7 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     let topology: Arc<Topology> =
         Arc::new(Topology::from_molecules(molecules).map_err(|e| Failure::new("topology", e))?);
     // Instances were added in component order.
-    let source = |atom: InstanceAtomId| components[atom.instance().index()].atom(atom.atom());
+    let source = |atom: AtomIndex| components[atom.instance().index()].atom(atom.atom());
     let points = topology
         .atom_ids()
         .iter()

@@ -2,7 +2,7 @@
 
 use kekule::molecule::Molecule;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::InstanceAtomId;
+use kekule::topology::AtomIndex;
 use kekule::units::Length;
 use kekule::{molfile, sdf, smiles};
 
@@ -11,14 +11,14 @@ use crate::Failure;
 /// One connected molecule and the source position of each of its atoms.
 pub(crate) struct Component {
     pub molecule: Molecule,
-    /// Source atom index, by `AtomId::index()`.
+    /// Source atom index, by `AtomIndex::index()`.
     pub source: Vec<usize>,
     /// Coordinates in molecule atom order, when the source has them.
     pub positions: Option<Positions>,
 }
 
 impl Component {
-    pub(crate) fn atom(&self, atom: kekule::molecule::AtomId) -> usize {
+    pub(crate) fn atom(&self, atom: kekule::molecule::AtomIndex) -> usize {
         self.source[atom.index()]
     }
 }
@@ -92,7 +92,7 @@ fn from_structure(structure: &Structure) -> Result<Vec<Component>, Failure> {
             let mut source = Vec::with_capacity(molecule.atom_count());
             let mut points = Vec::with_capacity(molecule.atom_count());
             for atom in molecule.atom_ids() {
-                let qualified = InstanceAtomId::new(instance.id(), atom);
+                let qualified = AtomIndex::new(instance.id(), atom);
                 let dense = topology
                     .atom_index(qualified)
                     .ok_or_else(|| Failure::new("parse", "atom missing from dense layout"))?;

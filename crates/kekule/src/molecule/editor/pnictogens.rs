@@ -50,7 +50,7 @@ impl MoleculeEditor {
     /// assert_eq!(charges, [0, 1, -1, 0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn normalize_pnictogens(&mut self, repeated: RepeatedSeparation) -> Vec<AtomId> {
+    pub fn normalize_pnictogens(&mut self, repeated: RepeatedSeparation) -> Vec<AtomIndex> {
         // RDKit lists the nitrogens before it changes any.
         let nitrogens = pentavalent(self.graph(), "N");
         let mut separated = vec![false; nitrogens.len()];
@@ -107,8 +107,8 @@ impl MoleculeEditor {
     /// Makes `cation` +1 and the partner -1, with `order` between them.
     fn separate_charges(
         &mut self,
-        cation: AtomId,
-        (bond, anion): (BondId, AtomId),
+        cation: AtomIndex,
+        (bond, anion): (BondIndex, AtomIndex),
         order: BondOrder,
     ) {
         for (atom, charge) in [(cation, 1), (anion, -1)] {
@@ -121,7 +121,7 @@ impl MoleculeEditor {
 }
 
 /// The neutral atoms of the element whose represented valence is five.
-fn pentavalent<L: SlotLiveness>(graph: &Graph<L>, symbol: &str) -> Vec<AtomId> {
+fn pentavalent<L: SlotLiveness>(graph: &Graph<L>, symbol: &str) -> Vec<AtomIndex> {
     graph
         .atoms()
         .filter(|&(id, atom)| {
@@ -138,10 +138,10 @@ fn pentavalent<L: SlotLiveness>(graph: &Graph<L>, symbol: &str) -> Vec<AtomId> {
 /// joins to it, in bond order, each with that bond.
 fn neutral_partners<'a, L: SlotLiveness>(
     graph: &'a Graph<L>,
-    atom: AtomId,
+    atom: AtomIndex,
     symbol: &'a str,
     order: BondOrder,
-) -> impl Iterator<Item = (BondId, AtomId)> + 'a {
+) -> impl Iterator<Item = (BondIndex, AtomIndex)> + 'a {
     graph
         .incident_bonds(atom)
         .into_iter()

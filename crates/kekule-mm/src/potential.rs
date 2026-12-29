@@ -5,7 +5,7 @@ use std::sync::Arc;
 use kekule::diagnostics::TopologyMismatch;
 use kekule::parallel::Run;
 use kekule::structure::StructureView;
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
@@ -427,6 +427,6 @@ impl Potential for MmPotential {
 }
 
 /// Kernel indices of validated atoms.
-fn dense<const N: usize>(atoms: [TopologyAtomIndex; N]) -> [usize; N] {
-    atoms.map(TopologyAtomIndex::index)
+fn dense<const N: usize>(atoms: [AtomIndex; N]) -> [usize; N] {
+    atoms.map(AtomIndex::index)
 }
